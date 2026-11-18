@@ -29,6 +29,7 @@ entries:
   - motion-canvas
   - moneyprinter-turbo
   - auto-editor
+  - vhs
   # content / audio
   - kokoro-onnx
   # content / slides

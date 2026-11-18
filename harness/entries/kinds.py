@@ -198,8 +198,8 @@ _ADDED: tuple[Kind, ...] = (
          "A 3D model or scene: glTF binary (.glb) or a Blender file (.blend).",
          ("glb", "blend"), media="model/gltf-binary"),
     Kind("image", "Image", "evidence", "agent",
-         "A picture the step made: a render, a screenshot or a drawing (PNG, JPEG, WebP or "
-         "SVG).", ("png", "jpg", "jpeg", "webp", "svg"), media="image/png"),
+         "A picture the step made: a render, a screenshot or a drawing (PNG, JPEG, WebP, "
+         "GIF or SVG).", ("png", "jpg", "jpeg", "webp", "gif", "svg"), media="image/png"),
     # A PDF a step makes as a file of its own (a catalog entry's translated or rendered
     # document), checked to start as a PDF does (check_file). Haskap's own PDFs (a paper it
     # compiles, a CAD drawing) are their own kinds.
@@ -410,7 +410,7 @@ def check_file(kid: str, path: Path) -> str:
 _MAGIC = {"glb": (b"glTF",), "blend": (b"BLENDER", b"\x28\xb5\x2f\xfd"),
           "png": (b"\x89PNG\r\n\x1a\n",), "jpg": (b"\xff\xd8\xff",), "jpeg": (b"\xff\xd8\xff",),
           "pdf": (b"%PDF-",), "flac": (b"fLaC",), "ogg": (b"OggS",),
-          "webm": (b"\x1a\x45\xdf\xa3",)}
+          "webm": (b"\x1a\x45\xdf\xa3",), "gif": (b"GIF87a", b"GIF89a")}
 
 
 # Returns: Why ``path`` (extension ``ext``, first bytes ``head``) is not what kind ``kid``

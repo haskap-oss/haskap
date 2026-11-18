@@ -65,8 +65,9 @@ TEXT_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".rst", ".csv", ".tsv", "
                            ".yaml", ".yml", ".tex", ".bib", ".xml", ".svg", ".html", ".htm",
                            ".py", ".js", ".ts", ".css", ".dot", ".gv", ".mmd", ".d2", ".sarif",
                            ".gd", ".toml", ".ini", ".log"})
-# The videos a reviewer is shown frames of (harness.documents.frames).
-VIDEO_SUFFIXES = frozenset({".mp4", ".webm", ".mov", ".mkv", ".m4v"})
+# The videos a reviewer is shown frames of (harness.documents.frames); an animated GIF (a
+# terminal recording) is shown the same way.
+VIDEO_SUFFIXES = frozenset({".mp4", ".webm", ".mov", ".mkv", ".m4v", ".gif"})
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp"}
 

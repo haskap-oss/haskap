@@ -731,6 +731,16 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
     x86-64 builds of FFmpeg 4.1 and FFprobe (GPL-3.0), which its video exporter runs.
   * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same
     pinned builds as Playwright Test (see there).
+* **VHS** v0.12.1 (Charmbracelet, Inc): MIT, https://github.com/charmbracelet/vhs; its source
+  is in `upstream/vhs` at commit 24fa2254a9806091e6ee6a980e9f3bcfe0a9ba53 (the v0.12.1 tag).
+  Its release build (Go, with go-rod, MIT, and its other Go modules under MIT, BSD and
+  Apache-2.0 licences) is downloaded unmodified from its GitHub release at install.
+  * ttyd 1.7.7 (Shuanglei Tao): MIT, https://github.com/tsl0922/ttyd; its static build
+    (with libwebsockets, MIT, libuv, MIT, and json-c, MIT) downloaded unmodified from its
+    GitHub release at install.
+  * The same FFmpeg 4.1 build (GPL-3.0) as Motion Canvas's, from the
+    @ffmpeg-installer/linux-x64 4.1.0 npm tarball, and the same Chrome Headless Shell
+    156.0.8078.4 as Playwright Test (see there), each run unmodified.
 
 ## Catalog entries: host agents and browser testing
 

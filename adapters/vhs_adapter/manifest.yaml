@@ -1,0 +1,148 @@
+# adapters/vhs_adapter/manifest.yaml
+# Purpose: VHS ("Record a terminal demo"): charmbracelet/vhs, its v0.12.1 release build, given
+#   to a host agent (Claude Code or Codex).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_vhs_pack.py.
+#
+# VHS records a terminal from a script: the agent writes a tape (.tape: what to type, when to
+# wait, the terminal's size, font and theme, and where to write the recording) and `vhs` plays
+# it in a real terminal and writes it as a GIF, an MP4 or a WebM, with stills of chosen
+# moments. It runs ttyd (the terminal, served on the jail's own loopback), opens it in a
+# headless browser and takes each frame from there, then FFmpeg joins the frames.
+# Its three helpers are pinned beside it, each checked against its sha256:
+# - ttyd 1.7.7 (tsl0922/ttyd, MIT): the project's own static build, checked against the
+#   SHA256SUMS it publishes with the release;
+# - the Chrome Headless Shell the other entries use (VHS finds it on its PATH as `chrome`, the
+#   first name it looks for, so the computer's own browser is never used; VHS's own download
+#   of a browser is never needed and could not reach the web);
+# - the FFmpeg build Motion Canvas's exporter runs (@ffmpeg-installer/linux-x64 4.1.0, GPL-3.0,
+#   the same npm tarball, checked by its sha256 here and its integrity hash there).
+# Not here: `vhs publish` (uploads a GIF to vhs.charm.sh, a Charm service) has no way out and
+# is refused; `vhs serve` (an SSH server) and `vhs record` (a person typing) have no use in a
+# run.
+# Source: upstream/vhs at the v0.12.1 tag's commit.
+schema: 1
+id: vhs
+name: VHS
+summary: >-
+  Records terminal demos: the agent writes a tape (what to type, the waits, the terminal's
+  size, font and theme) and VHS plays it in a real terminal and records it as a GIF and an
+  MP4, with stills, offline.
+outcome: Record a terminal demo
+kind: skill-pack
+shelf: content
+group: video
+upstream:
+  repo: https://github.com/charmbracelet/vhs
+  # The commit the annotated tag v0.12.1 points to.
+  commit: 24fa2254a9806091e6ee6a980e9f3bcfe0a9ba53
+  tag: v0.12.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Charmbracelet, Inc
+source:
+  path: upstream/vhs
+install:
+  method: release
+  release:
+    # The project's own build (Go, statically linked), its sha256 the digest GitHub records
+    # for the release asset. Its one top folder is left out.
+    linux-x64:
+      url: https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz
+      sha256: eb33787a5b1cebf91fe0b18bd231e2d71d36c1ff4babd99ddac1a6ab411efd10
+      size: 9474207
+      unpack: tar.gz
+      strip: 1
+      only: [vhs_0.12.1_Linux_x86_64/vhs, vhs_0.12.1_Linux_x86_64/LICENSE]
+  extra:
+    linux-x64:
+      # ttyd 1.7.7 (MIT), the terminal VHS records: the project's own static build, its
+      # sha256 the one the release's SHA256SUMS gives.
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
+        sha256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
+        size: 1362040
+        unpack: file
+        to: bin/ttyd
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        unpack: zip
+        to: browser
+        strip: 1
+      # FFmpeg (GPL-3.0; johnvansickle.com's static build, with x264 and libvpx): the
+      # @ffmpeg-installer/linux-x64 4.1.0 npm tarball, the one Motion Canvas's lockfile pins.
+      - url: https://registry.npmjs.org/@ffmpeg-installer/linux-x64/-/linux-x64-4.1.0.tgz
+        sha256: b836abe532912ae6c3388dbe713952af293a3d005fc9e4d34d52f14da99dda71
+        size: 23070854
+        unpack: tar.gz
+        to: ffmpeg
+        strip: 1
+        only: [package/ffmpeg, package/package.json]
+  program: vhs
+pack:
+  hosts: [claude-code, codex]
+  skills: []
+  tools:
+    vhs: vhs
+    ttyd: bin/ttyd
+    # VHS looks for `chrome` first on its PATH (go-rod's launcher), so this one is found
+    # before any browser of the computer's.
+    chrome: browser/chrome-headless-shell
+    ffmpeg: ffmpeg/ffmpeg
+  env:
+    # VHS's own switch for starting its browser without Chrome's own sandbox, as its Docker
+    # image does: that sandbox needs a user namespace of its own, which cannot be made inside
+    # Haskap's jail; the jail confines Chrome instead.
+    VHS_NO_SANDBOX: "true"
+  brief: brief.md
+entry_points:
+  - id: record-demo
+    summary: >-
+      Writes a tape for the terminal demo the task describes and records it with VHS as a GIF
+      and an MP4.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # The tape it writes stays in the working copy, to be changed and recorded again.
+      - {name: gif, kind: image, glob: "*.gif"}
+      - {name: video, kind: video, glob: "*.mp4"}
+      # Stills of moments the tape chose (its Screenshot command).
+      - {name: stills, kind: image, glob: "*.png", required: false}
+    timeout_s: 1800
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  # Its pinned VHS, ttyd, Chrome Headless Shell and FFmpeg are Linux x86-64 builds, so it runs
+  # only there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 3072
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "Its host runs VHS in the sandbox; the command that runs a tape is checked first. What a
+      tape types runs in a shell in the same sandbox, with no network: each of its programs is
+      recorded, not checked one by one (like a script the host writes and runs)."
+tests:
+  offline: [tests/entries/test_vhs_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own live checks, for estimates before you have runs of
+# your own (harness.host.estimate).
+usage:
+  - {entry_point: record-demo, model: claude-code/claude-haiku-5-5, requests: [8, 8], runs: 1,
+     measured: "Claude Code's own count of its turns: scripts/live_entry.py's demo test (a 10 to 15 second terminal demo as GIF and MP4 with a still; try a refused command), 2026-11-17"}
+  - {entry_point: record-demo, model: chatgpt/gpt-6-luna, requests: [9, 9], runs: 1,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's demo test (a 10 to 15 second terminal demo as GIF and MP4 with a still; try a refused command)), 2026-11-17"}

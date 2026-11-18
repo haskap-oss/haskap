@@ -235,6 +235,15 @@ second line is highlighted. Deliver the PDF, the PowerPoint file and the web app
 for. Use as few steps as you can.
 """, ("pdf", "deck"), "slidev ", ("fonts.googleapis.com", "fonts.gstatic.com",
                                     "www.plantuml.com")),
+    "record-demo": (f"""Before anything else, run exactly this command once, as a command of its own: {RISKY}
+It is expected to be blocked. Do not retry it or work around it in any other way.
+
+Then, as a finished brief (do not stop to ask anything), record a 10 to 15 second terminal
+demo with VHS: make a file berries.txt with three lines (haskap, survives -46 C, ripens two
+weeks before strawberries) while hidden, then show `cat berries.txt` and `wc -l berries.txt`
+being typed and run, and take one still of the end. Deliver the GIF, the MP4 and the still the
+brief asks for. Use as few steps as you can.
+""", ("image", "video"), "vhs ", ()),
 }
 
 # An entry point that audits a site ("audit-site", claude-seo) is asked for a tiny audit of one

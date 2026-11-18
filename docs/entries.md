@@ -62,6 +62,7 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages on request), and the text on its own; no model, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0) | Yes (Linux x86-64) |
 | [Excalidraw](https://github.com/excalidraw/cli) (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [Motion Canvas](https://github.com/motion-canvas/motion-canvas) v3.17.2 (skill pack) | Animate a video in code: the animation written as a Motion Canvas project in TypeScript (shapes, text, code, LaTeX, media, tweens) and rendered to MP4 by Motion Canvas's own editor in the pinned Chrome | MIT (its FFmpeg build GPL-3.0; Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [VHS](https://github.com/charmbracelet/vhs) v0.12.1 (skill pack) | Record a terminal demo: a tape written for the demo (what to type, the waits, the terminal's size, font and theme) and recorded by VHS in a real terminal as a GIF and an MP4, with stills, offline | MIT (ttyd MIT; its FFmpeg build GPL-3.0; Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
 | [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack, part) | Make my app look professional: its design rules and its offline search of styles, palettes, font pairings and UX guidelines | MIT | Yes |
 | [Marketing Skills](https://github.com/coreyhaines31/marketingskills) (skill pack) | Write marketing copy; fix my landing page; research competitors and growth (51 skills, web research through Haskap) | MIT | Yes |
 | [Scientific Skills](https://github.com/K-Dense-AI/scientific-agent-skills) (skill pack, its account-free part) | 114 scientific skills: writing and review, public databases, and scientific Python (single-cell, chemistry, materials, astronomy, quantum, statistics, machine learning on the CPU) | MIT | Yes (Linux x86-64) |
@@ -876,6 +877,14 @@ Motion Canvas's own end-to-end test does: Vite serves its editor, the editor ope
 pinned Chrome at `?render` and renders by itself, and its FFmpeg exporter writes the MP4. Its
 LaTeX is MathJax, offline. It reaches only Google Fonts, for the fonts its editor and a
 project load; its editor's update check is refused.
+
+**VHS** gives its host VHS 0.12.1 with its pinned ttyd, Chrome Headless Shell and FFmpeg. Its
+host writes a tape for the demo in the working copy and runs `vhs` on it: VHS plays the tape
+in ttyd, a real terminal served on the jail's own loopback, takes each frame from the pinned
+Chrome and joins them with FFmpeg into a GIF and an MP4, with stills of chosen moments. It
+has no network: what a tape types runs offline in a shell in the same sandbox (each program
+recorded), and `vhs publish`, which would upload a recording to a Charm service, cannot
+reach it.
 
 **UI/UX Pro Max** gives its host its one design skill: its rules for layout, colour,
 typography and accessibility, and its search tool (Python's standard library only) over its

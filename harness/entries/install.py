@@ -667,8 +667,9 @@ def _tar_filter(strip: int, only: tuple[str, ...] = ()):
 
 # Installs a release: every download for this platform fetched, checked against its pinned
 # sha256 and only then unpacked into a new folder (tar archives through tarfile's "data"
-# filter, which refuses links and paths leading out and special files), the program made
-# executable, the marker written, the folder renamed into place. Nothing is run.
+# filter, which refuses links and paths leading out and special files), the program (and
+# each pack tool it gives its host) made executable, the marker written, the folder renamed
+# into place. Nothing is run.
 def _release(entry: Entry, *, index_url: str = "") -> str:
     m = entry.manifest.install
     here = platform_key()
@@ -691,6 +692,13 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
         if not prog.is_file() or prog.is_symlink():
             _refuse(f"refused: {entry.manifest.name}'s download holds no {m.program}")
         prog.chmod(0o755)
+        # Each program it gives its host as a pack tool too: a helper published as a bare
+        # program (VHS's ttyd) is kept as a plain file, which could not be run.
+        pack = entry.manifest.pack
+        for rel in (pack.tools.values() if pack is not None else ()):
+            tool = work / rel
+            if tool.is_file() and not tool.is_symlink():
+                tool.chmod(tool.stat().st_mode | 0o555)
         if m.node_lockfile:
             _node_packages(entry, work / "node", Path(tmp))
         if m.lockfile:
