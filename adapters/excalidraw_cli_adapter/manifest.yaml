@@ -116,3 +116,43 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's diagram test (a three-box flowchart as a scene, SVG and PNG; try a refused command), 2026-11-15"}
   - {entry_point: draw, model: chatgpt/gpt-6-luna, requests: [5, 5], runs: 1,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's diagram test (a three-box flowchart as a scene, SVG and PNG; try a refused command)), 2026-11-15"}
+# Its own steps, from this adapter's brief (brief.md: write Mermaid in a .mmd file, excalidraw
+# mermaid to an editable scene, excalidraw render to SVG and PNG with the installed fonts) and
+# the CLI's own guide (upstream/excalidraw-cli/docs/mermaid.md: as the editor's Mermaid import,
+# laid out by Pele, its text measured in the browser; other diagram types become one picture;
+# "A syntax error fails the command with the line and column to fix"; docs/rendering.md). One
+# agent, on your host agent.
+graph:
+  rows:
+    - id: write
+      label: Write
+      steps:
+        - id: writer
+          kind: agent
+          label: Diagram writer
+          note: Your coding agent
+          does: >-
+            Writes the diagram as Mermaid (a flowchart, sequence, class, ER, state, Gantt,
+            quadrant or timeline diagram) in a .mmd file.
+    - id: convert
+      label: Make it editable
+      steps:
+        - id: convert
+          kind: tool
+          label: excalidraw mermaid
+          note: Editable shapes
+          does: >-
+            Turns the Mermaid into Excalidraw's own shapes and arrows, as the editor's
+            Mermaid import does, laid out and measured in the pinned Chrome, as
+            diagram.excalidraw; another diagram type becomes one picture.
+    - id: render
+      label: Render
+      steps:
+        - {id: svg, kind: tool, label: SVG, note: excalidraw render, does: Renders the scene as SVG with Excalidraw's own fonts.}
+        - {id: png, kind: tool, label: PNG, note: excalidraw render, does: Renders the scene as a PNG picture.}
+  loops:
+    - {id: tries, rows: [write, convert], label: Until it converts}
+  edges:
+    - {from: writer, to: convert}
+    - {from: convert, to: writer, back: true, label: "A syntax error: fix the line it names"}
+    - {from: convert, to: [svg, png], label: When it converts}

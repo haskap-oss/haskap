@@ -1252,3 +1252,39 @@ risk:
     - Reads the given Mermaid sources read-only and writes only its pictures; calls no model, reaches only public pages (through Haskap's public-web way out) and runs no command of its own. The renderer (Mermaid in a headless Chrome, at Mermaid's strict security level) is the exposed part, so it runs in the jail, whose only way out is that gate.
 tests:
   offline: [tests/entries/test_mermaid_cli_adapter.py]
+# Its own steps, from this adapter's program (shim/haskap_mermaid_render.py: the folder's
+# .mmd and .mermaid files, or else the task's ```mermaid blocks; mmdc run once per format; a
+# source it cannot draw named with mmdc's own words) and Mermaid CLI's own renderer
+# (upstream/mermaid-cli/src/index.js: renderMermaid, mermaid.render in the browser, then the
+# SVG as drawn, a screenshot for PNG or the page printed for PDF). One program; no model.
+graph:
+  rows:
+    - id: sources
+      label: Sources
+      steps:
+        - id: sources
+          kind: tool
+          label: Mermaid sources
+          note: Files or task blocks
+          does: >-
+            Takes the .mmd and .mermaid files given, or else the ```mermaid blocks written in
+            the task.
+    - id: draw
+      label: Draw
+      steps:
+        - id: render
+          kind: tool
+          label: Draw it
+          note: Mermaid, in Chrome
+          does: >-
+            mmdc opens the pinned headless Chrome and Mermaid draws each diagram there; a
+            source it cannot read is named with mmdc's own words.
+    - id: save
+      label: Save
+      steps:
+        - {id: svg, kind: tool, label: SVG, note: As drawn, does: Saves the drawing as SVG.}
+        - {id: png, kind: tool, label: PNG, note: A screenshot, does: Takes a picture of the drawing as PNG.}
+        - {id: pdf, kind: tool, label: PDF, note: The page printed, does: Prints the drawing to a PDF.}
+  edges:
+    - {from: sources, to: render}
+    - {from: render, to: [svg, png, pdf]}

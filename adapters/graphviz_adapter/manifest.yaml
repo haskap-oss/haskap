@@ -118,3 +118,40 @@ risk:
     - Reads the given DOT sources read-only and writes only its pictures; calls no model, reaches no network and runs no command of its own. The renderer is the exposed part, so it runs in a jail with no network, each dot held to a memory and time limit.
 tests:
   offline: [tests/entries/test_graphviz_adapter.py]
+# Its own steps, from this adapter's program (shim/haskap_graphviz_render.py: the folder's
+# .dot and .gv files, or else the task's ```dot blocks; dot run once per format, each held to
+# a time and memory limit; a source it cannot draw named with dot's own words) and Graphviz's
+# dot (upstream/graphviz: cmd/dot, its layout engines in lib/ and its renderers in plugin/).
+# One program; no model.
+graph:
+  rows:
+    - id: sources
+      label: Sources
+      steps:
+        - id: sources
+          kind: tool
+          label: DOT sources
+          note: Files or task blocks
+          does: >-
+            Takes the .dot and .gv files given, or else the ```dot blocks written in the
+            task.
+    - id: layout
+      label: Lay out
+      steps:
+        - id: layout
+          kind: tool
+          label: Lay out
+          note: dot, neato, fdp and more
+          does: >-
+            dot reads each source and places its nodes, edges and clusters with the layout
+            engine the source names (dot unless it says neato, fdp, sfdp, circo, twopi,
+            osage or patchwork); a source it cannot read is named with dot's own words.
+    - id: draw
+      label: Draw
+      steps:
+        - {id: svg, kind: tool, label: SVG, does: Writes the drawing as SVG.}
+        - {id: png, kind: tool, label: PNG, does: Writes the drawing as a PNG picture.}
+        - {id: pdf, kind: tool, label: PDF, does: Writes the drawing as a PDF.}
+  edges:
+    - {from: sources, to: layout}
+    - {from: layout, to: [svg, png, pdf]}

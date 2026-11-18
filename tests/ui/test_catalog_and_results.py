@@ -26,6 +26,26 @@ from tests.support import signin
 ROOT = Path(__file__).resolve().parents[2]
 
 
+# Makes entry ``entry_id`` load for this test as if its manifest had no graph: section, so the
+# catalog's "not drawn yet" is checked whichever real entries have graphs drawn. Also used by
+# tests/ui/test_catalog_pages_ui.py.
+def without_graph(monkeypatch, entry_id: str) -> None:
+    import dataclasses
+
+    from harness.entries import registry
+
+    real = registry.entries
+
+    def entries(base=None):
+        got = real(base)
+        e = got[entry_id]
+        got[entry_id] = dataclasses.replace(
+            e, manifest=e.manifest.model_copy(update={"graph": None}))
+        return got
+
+    monkeypatch.setattr(registry, "entries", entries)
+
+
 # The real UI server over tmp_path's runs and tickets, signed in. Stopped after the test.
 @pytest.fixture
 def ui(tmp_path):
@@ -119,8 +139,10 @@ def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
 
 
 # Checks an entry's graph: the owner's only; its own steps with Haskap's ring around them, as a
-# preview graph.js draws; another entry point's own graph by ?entry_point=; and the refusals.
-def test_an_entry_graph_is_its_own_steps_inside_haskaps_ring(ui):
+# preview graph.js draws; another entry point's own graph by ?entry_point=; and the refusals,
+# among them an entry whose graph is not drawn (graphviz's, taken away for this test).
+def test_an_entry_graph_is_its_own_steps_inside_haskaps_ring(ui, monkeypatch):
+    without_graph(monkeypatch, "graphviz")
     assert call(ui, "GET", "/api/catalog/godogen/graph", session=False)[0] == 401
     status, g = call(ui, "GET", "/api/catalog/godogen/graph")
     assert status == 200 and g["run"]["preview"] is True and g["entry_point"] == "make-game"

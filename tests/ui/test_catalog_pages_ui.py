@@ -13,7 +13,7 @@ import pytest
 
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
-from tests.ui.test_catalog_and_results import results_run
+from tests.ui.test_catalog_and_results import results_run, without_graph
 from tests.ui.test_workflow_pages import _page
 
 pytestmark = [pytest.mark.browser,
@@ -32,7 +32,9 @@ def _overflows(page) -> bool:
 # names, and plain cards with View workflow and View graph (disabled, said why, for an entry
 # whose graph is not drawn yet); an entry's page has its credit, how a run goes, its graph,
 # where it works per connection and a compute picker where only This PC can be chosen.
-def test_catalog_home_shelves_and_an_entry_page(journey, tmp_path):
+def test_catalog_home_shelves_and_an_entry_page(journey, tmp_path, monkeypatch):
+    # An entry whose graph is not drawn: graphviz's, taken away for this test.
+    without_graph(monkeypatch, "graphviz")
     page = _page(journey, tmp_path)
     try:
         home = page.js("""await until(() => document.querySelector('[data-part=catalog-home]:not([hidden]) button'), 15000);

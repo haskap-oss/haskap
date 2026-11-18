@@ -112,3 +112,53 @@ risk:
     - Reads the given D2 sources read-only and writes only its pictures; calls no model, reaches only D2's icon library and runs no command of its own.
 tests:
   offline: [tests/entries/test_d2_adapter.py]
+# Its own steps, from this adapter's program (shim/haskap_d2_render.py: the folder's .d2
+# files, or else the task's ```d2 blocks; d2 run once per format; a source it cannot draw
+# named with D2's own words) and D2's own command (upstream/d2/d2cli/main.go: compile, the
+# layout engine, dagre unless the source names ELK; the SVG renderer in d2renderers with its
+# images bundled (lib/imgbundler); its own PNG encoder in lib/png). One program; no model.
+graph:
+  rows:
+    - id: sources
+      label: Sources
+      steps:
+        - id: sources
+          kind: tool
+          label: D2 sources
+          note: Files or task blocks
+          does: Takes the .d2 files given, or else the ```d2 blocks written in the task.
+    - id: compile
+      label: Compile
+      steps:
+        - id: compile
+          kind: tool
+          label: Compile
+          note: Reads the source
+          does: >-
+            D2 parses each source into its shapes, connections, containers, tables and
+            sequence and class diagrams; a source it cannot read is named with D2's own
+            words.
+    - id: layout
+      label: Lay out
+      steps:
+        - id: layout
+          kind: tool
+          label: Lay out
+          note: dagre, or ELK
+          does: Places everything with its dagre layout engine, or ELK when the source asks for it.
+    - id: draw
+      label: Draw
+      steps:
+        - id: svg
+          kind: tool
+          label: SVG
+          note: Its fonts and theme
+          does: >-
+            Draws it as SVG with its own fonts and theme, its icons bundled in (D2's own icon
+            library is the one place on the web it reaches).
+        - {id: png, kind: tool, label: PNG, does: Turns the drawing into a PNG picture.}
+  edges:
+    - {from: sources, to: compile}
+    - {from: compile, to: layout}
+    - {from: layout, to: svg}
+    - {from: svg, to: png}
