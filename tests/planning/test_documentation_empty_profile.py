@@ -70,8 +70,9 @@ def test_an_empty_documentation_profile_is_named_as_missing_at_start(monkeypatch
     assert p["agents"]["documentation"]["chain"] == []
     # One problem, the one that says what to do; nothing says it was removed.
     assert _problems(rts) == [("parameters.agents.documentation.chain",
-                               ("Documentation has no model. Choose one in Agent profiles. It runs "
-                                "only when the work needs it, but a run needs a model ready for it."))]
+                               ("Documentation has no model. Choose one in Agents and workflows. "
+                                "It runs only when the work needs it, but a run needs a model "
+                                "ready for it."))]
     [miss] = v4.team_payload(p, cfg, tw.CONFIG, rts=rts)["missing"]
     assert (miss["profile"], miss["blocks_start"], miss["anchor"]) == (
         "documentation", True, "#agent-profiles/documentation"), miss

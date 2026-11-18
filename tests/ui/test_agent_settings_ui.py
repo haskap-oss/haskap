@@ -127,7 +127,7 @@ def test_shared_agent_settings_work_by_keyboard_and_stay_in_the_viewport(journey
     assert linked == {"into": True, "back": True}
     assert dismissed == {"focus": True, "hidden": True}
     assert settings["globalSwitch"] is False
-    assert "Each agent searches as its Agent profile says" in settings["explanation"]
+    assert "Each agent searches as its own settings say" in settings["explanation"]
     assert settings["kept"] == ["ws-fallback", "ws-limit", "ws-strict", "ws-paid"]
 
 

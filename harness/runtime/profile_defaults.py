@@ -1669,7 +1669,7 @@ def cmd_apply_defaults(args) -> int:
         else:
             print(f"not applied: the recommended models for {profile or 'an agent'} were "
                   f"refused ({exc}). Nothing was changed. Check the connections in Model "
-                  "providers, or choose the models in Agent profiles.", file=sys.stderr)
+                  "providers, or choose the models in Agents and workflows.", file=sys.stderr)
         return 1
     if getattr(args, "json", False):
         print(json.dumps({k: v for k, v in out.items()}, indent=1, default=str))

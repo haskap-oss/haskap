@@ -168,7 +168,7 @@ def test_dispatch_skips_a_text_only_entry_and_a_chain_without_vision_does_not_ru
     with pytest.raises(spec.SpecError) as stopped:
         _turn(tmp_path, config, repo, tickets, s)
     assert str(stopped.value) == ("Haskap needs a model that can see images. Choose "
-                                  "one in Agent profiles.")
+                                  "one in Agents and workflows.")
     assert rec.requests == []
 
 

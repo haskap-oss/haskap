@@ -671,8 +671,9 @@ function customChips(id, label, artifacts, chosen, onPick){
 //   conversations" for an agent that does, Duplicate and Export); a workflow's View workflow (its
 //   steps in order, Haskap's checks, what it delivers) and View graph (a wide pop-up, drawn by
 //   page/graph.js); one split button at the top right: New agent ▾ (New workflow ▾ on the
-//   Workflows tab), whose ▾ holds Import, Export all, Apply recommended setup and Restore
-//   previous models. Reads GET /api/agents/library (harness.ui.agents_page).
+//   Workflows tab), whose ▾ holds Import an agent, Export all agents, Apply recommended setup and
+//   Restore previous models (on the Workflows tab: Import a workflow and Export all workflows,
+//   not available yet). Reads GET /api/agents/library (harness.ui.agents_page).
 const AW_CSS = `
 .aw-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .aw-head .tabs{margin:0}
@@ -793,8 +794,9 @@ function awSplit(page, rerender){
   const wrap = el('div', 'aw-split'); wrap.dataset.part = 'agents-new';
   const main = el('button', 'primary'); main.type = 'button'; main.id = 'agents-new-main';
   const more = el('button', 'primary aw-more', '▾'); more.type = 'button'; more.id = 'agents-new-more';
-  more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false'); more.setAttribute('aria-label', 'More: Import, Export all, Apply recommended setup, Restore previous models');
-  const label = () => { main.textContent = awState.tab === 'agents' ? 'New agent' : 'New workflow'; };
+  more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
+  const label = () => { const agents = awState.tab === 'agents'; main.textContent = agents ? 'New agent' : 'New workflow';
+    more.setAttribute('aria-label', agents ? 'More agent actions' : 'More workflow actions'); };
   label();
   main.onclick = () => { if (awState.tab === 'agents') { if (typeof npStartAgent === 'function') npStartAgent(); } else open('none'); };
   // Apply recommended setup and Restore previous models (page/defaults.js), kept out of sight:
@@ -808,11 +810,18 @@ function awSplit(page, rerender){
     menu = el('div', 'aw-menu'); menu.setAttribute('role', 'menu'); menu.dataset.part = 'agents-menu';
     const item = (key, text, go, off) => { const b = el('button', null, text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.action = key;
       b.disabled = !!off; b.onclick = () => { shut(); go(); }; menu.append(b); return b; };
-    item('import', 'Import', () => customImport(more));
-    item('export-all', 'Export all', awExportAll);
-    const apply = hidden.querySelector('#defaults-apply'), restore = hidden.querySelector('#defaults-restore-open');
-    item('apply', 'Apply recommended setup', () => apply && apply.click(), !apply || apply.disabled);
-    item('restore', 'Restore previous models', () => restore && restore.click(), !restore || restore.disabled);
+    if (awState.tab === 'agents') {
+      item('import', 'Import an agent', () => customImport(more));
+      item('export-all', 'Export all agents', awExportAll);
+      const apply = hidden.querySelector('#defaults-apply'), restore = hidden.querySelector('#defaults-restore-open');
+      item('apply', 'Apply recommended setup', () => apply && apply.click(), !apply || apply.disabled);
+      item('restore', 'Restore previous models', () => restore && restore.click(), !restore || restore.disabled);
+    } else {
+      // A plan's workflow is kept with its conversation: no file of one is read or written yet,
+      // so both are offered as the page will have them, and say so.
+      item('import-workflow', 'Import a workflow', () => {}, true).title = 'Not available yet: a workflow is made with Haskap, in a conversation.';
+      item('export-workflows', 'Export all workflows', () => {}, true).title = 'Not available yet: a workflow stays with the conversation that planned it.';
+    }
     wrap.append(menu); more.setAttribute('aria-expanded', 'true');
     const first = menu.querySelector('button:not(:disabled)'); if (first) first.focus();
     menu.addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); more.focus(); } });

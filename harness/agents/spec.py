@@ -1085,8 +1085,8 @@ def _attached(tickets_root: Path, pictures: list[str] = (), tools: bool = False)
                                              readers=readers)
 
 
-NO_VISION = ("Haskap needs a model that can see images. Choose one in Agent "
-             "profiles.")
+NO_VISION = ("Haskap needs a model that can see images. Choose one in Agents and "
+             "workflows.")
 
 
 # Returns whether a chain entry's model reads images, as the catalogue records it (the rule
@@ -2184,7 +2184,7 @@ def exhausted_text(tried: list[dict]) -> str:
                                  if t.get("auth") and t.get("outcome") == "failed"
                                  else t["reason"]) for t in tried)
     return ("None of Haskap's models could answer (" + parts + "). Change its models "
-            "in Agent profiles, or try again later.")
+            "in Agents and workflows, or try again later.")
 
 
 # Raised when a turn could not be answered because every model of Haskap's chain

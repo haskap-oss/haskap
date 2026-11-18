@@ -204,8 +204,8 @@ def vision_recovery(rts: dict[str, accounts.Route], profile: str = "") -> dict:
     if any(a["available"] for _r, a in reachable):
         return {"capability": "vision", "state": "available",
                 "message": "A model that reads images is available. Choose one for this agent in "
-                           "Agent profiles.",
-                "links": [{"label": "Agent profiles", "anchor": "#agent-profiles"}]}
+                           "Agents and workflows.",
+                "links": [{"label": "Agents and workflows", "anchor": "#agent-profiles"}]}
     reach = routes_where(lambda a: True)
     off = [r for r in reach if r.connected and not r.permitted]
     held = [r for r in reach if r.connected and r.permitted and not r.usable]

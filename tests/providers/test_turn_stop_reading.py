@@ -18,7 +18,7 @@ from harness.ui.server import classify_turn_failure
 # stand-ins, 2026-10-11).
 REFUSED = (
     "None of Haskap's models could answer (kimi-code/kimi-for-coding: Plan usage "
-    "limit reached). Change its models in Agent profiles, or try again later.\n"
+    "limit reached). Change its models in Agents and workflows, or try again later.\n"
     'HASKAP_TURN_STOP {"agent": "spec", "entries": [{"auth": false, "kind": "limit", "model": '
     '"kimi-code/kimi-for-coding", "outcome": "failed", "reason": "Plan usage limit reached", '
     '"reset_at": null, "route": "kimi-code", "route_kind": "subscription", "route_name": '

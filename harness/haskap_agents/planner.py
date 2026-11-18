@@ -608,8 +608,7 @@ def save_agent(cid: str, version: int, *, root: Path | None = None) -> dict:
             p["message"] for p in exc.problems)) from None
     with conv.mu:
         conv.doc["agent"]["saved"] = {"id": agent.id, "name": agent.name, "at": _now()}
-        conv.add("haskap", f"Saved {agent.name} as your agent. It is in Agent profiles, My "
-                           "agents.")
+        conv.add("haskap", f"Saved {agent.name} as your agent. It is in Agents and workflows.")
     conv.save()
     return conv.view()
 

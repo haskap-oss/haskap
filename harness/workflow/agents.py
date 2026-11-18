@@ -765,7 +765,7 @@ def check(params: dict) -> list:
         label = by_slot[aid].label if aid in by_slot else pdef.name
         raw = a.get("chain", [])
         if not raw:
-            out.append(Problem(p, f"{label} has no model. Choose one in Agent profiles."
+            out.append(Problem(p, f"{label} has no model. Choose one in Agents and workflows."
                                + (" It runs only when the work needs it, but a run needs "
                                   "a model ready for it." if aid in by_slot and conditional(
                                       params, by_slot[aid]) else ""),
@@ -1488,7 +1488,7 @@ def _effective_of(chain: list[dict], status: dict | None, profile_id: str):
     off = list(dict.fromkeys(e["route"] for e in rows if e.get("kind") == "not_permitted"))
     links = [{"label": f"Turn {av._route_name(r)} back on",
               "anchor": f"#settings/models/{r}"} for r in off]
-    links.append({"label": "Agent profiles", "anchor": anchor(profile_id)})
+    links.append({"label": "Agents and workflows", "anchor": anchor(profile_id)})
     why = ("every connection in its list is turned off" if len(off) == len(rows) and off else
            "no model in its list can be used now")
     return None, {"message": f"Cannot start: {why}.", "links": links,
@@ -1606,7 +1606,7 @@ def team_view(params: dict, *, problems=(), rts=None, saved: dict | None = None,
         rows.append(row)
         if not chain:
             item = {"agent": aid, "profile": d.id, "name": label,
-                    "why": f"{label} has no model yet. Choose one in Agent profiles.",
+                    "why": f"{label} has no model yet. Choose one in Agents and workflows.",
                     "anchor": anchor(d.id), "blocks_start": True}
             if "vision" in d.needs and not any(r.usable for r in resolve.vision_routes(rts)):
                 item["recovery"] = vision()
@@ -1626,7 +1626,7 @@ def team_view(params: dict, *, problems=(), rts=None, saved: dict | None = None,
         lead = label_of(params, u["parent"])
         missing.append({"agent": u["agent"], "profile": d.id, "name": d.name,
                         "why": f"{lead} has no {d.name.lower()} model, so it works on its own. "
-                               "Choose one in Agent profiles to give it helpers.",
+                               "Choose one in Agents and workflows to give it helpers.",
                         "anchor": anchor(d.id), "blocks_start": False})
     run_usd = float(params.get("run_usd") or 0)
     routing = routing_for(params, rts)

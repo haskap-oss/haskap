@@ -437,7 +437,7 @@ def test_an_exhausted_chain_stops_the_turn_naming_each_model_and_tries_no_other(
                                             CHAIN[1]["model"]: _Rejected("401"),
                                             CHAIN[2]["model"]: _ask()})
     said = str(err.value)
-    assert CHAIN[0]["model"] in said and CHAIN[1]["model"] in said and "Agent profiles" in said
+    assert CHAIN[0]["model"] in said and CHAIN[1]["model"] in said and "Agents and workflows" in said
     assert CHAIN[2]["model"] not in said
 
 

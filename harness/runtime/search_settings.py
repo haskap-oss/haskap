@@ -133,7 +133,7 @@ class Settings:
         return {"fallback": self.fallback,
                 "limit_per_run": self.limit_per_run, "paid_enabled": self.paid_enabled,
                 "strict": self.strict,
-                "agent_line": ("Each agent searches as its Agent profile says; a workflow can "
+                "agent_line": ("Each agent searches as its own settings say; a workflow can "
                                "set it for its own steps, and a run can turn it off for itself."),
                 "profiles": {p.id: {"mode": self.mode_of(p.id), "saved": p.id in self.profiles,
                                     "default": role_default(p.id)} for p in ap.PROFILES},

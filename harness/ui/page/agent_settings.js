@@ -128,7 +128,7 @@ function agentSettingChip(entry, options = {}){
   for (const v of entry.values) { const one = el('span', null, v.label || v.value); if (v.value === entry.value) one.setAttribute('aria-current', 'true'); scale.append(one); }
   const source = el('p', 'as-meta', AGENT_SOURCE_WORDS[entry.source] || entry.source);
   if (options.profileLink && entry.source === 'profile' && entry.profileId) {
-    source.append(' '); const a = el('a', null, 'Open Agent profile'); a.href = '#agent-profiles/' + encodeURIComponent(entry.profileId); source.append(a);
+    source.append(' '); const a = el('a', null, 'Open this agent'); a.href = '#agent-profiles/' + encodeURIComponent(entry.profileId); source.append(a);
   }
   if (entry.recorded) source.append(' · recorded with this run');
   tip.append(scale, source);

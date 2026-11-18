@@ -1825,10 +1825,10 @@ class UIState:
         ready = [c["name"] for c in connections if c["available"]]
         why = ("" if selected else
                "Haskap has no model yet. "
-               + (f"{resolve._join(ready, 'and')} can run it. Choose one in Agent profiles."
+               + (f"{resolve._join(ready, 'and')} can run it. Choose one in Agents and workflows."
                   if ready else
                   "Nothing that can run it is connected yet: connect a plan or add an API key "
-                  "in Model providers, then choose its model in Agent profiles.")
+                  "in Model providers, then choose its model in Agents and workflows.")
                if not chain
                # Every model of the chain must see images (the planner is shown attached
                # pictures itself): a chain with none says so, not each model's reason.
@@ -3221,7 +3221,7 @@ def _plan_stop_failure(view: dict) -> dict:
         return {"failure": kind, "provider": lead.get("route") or "", "detail": detail,
                 "error": error, "recovery": recovery,
                 "stop": {**carry, **({"approval": approval} if approval else {})}}
-    backup = ("add a backup model for " + who + " in Agent profiles")
+    backup = ("add a backup model for " + who + " in Agents and workflows")
     if stop == "plan_limit":
         if not reset:
             # No time to wait for: only a person's Try again lets it take one
@@ -3249,7 +3249,7 @@ def _plan_stop_failure(view: dict) -> dict:
     return out("planner_unavailable",
                f"No model saved for {who} can answer now. {reasons}".strip(),
                f"Reconnect it in Model providers, or choose other models for {who} in "
-               "Agent profiles, then retry this saved message.")
+               "Agents and workflows, then retry this saved message.")
 
 
 # Classifies a failed turn for the page from the last line of its stderr: the stop markers

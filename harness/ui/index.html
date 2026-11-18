@@ -2440,7 +2440,7 @@ async function showReady(){
     }
     s.body.append(el('h4', null, 'On this computer'), ul);
   }
-  s.body.append(el('h4', null, 'Next'), el('p', null, 'Connect a model provider: a Claude or ChatGPT subscription, a Kimi membership, a GLM Coding Plan, or an API key. Then choose each agent\'s models in Agent profiles, choose a repository and describe a change.'));
+  s.body.append(el('h4', null, 'Next'), el('p', null, 'Connect a model provider: a Claude or ChatGPT subscription, a Kimi membership, a GLM Coding Plan, or an API key. Then choose each agent\'s models in Agents and workflows, choose a repository and describe a change.'));
   const later = el('button', 'ghost', 'Later'); later.type = 'button'; later.onclick = () => s.close();
   const go = el('button', 'primary', 'Open Model providers'); go.type = 'button'; go.id = 'ready-providers';
   go.onclick = () => { s.close(); open('settings', 'models'); };
@@ -5294,7 +5294,7 @@ async function renderProfilesPage(item){
   const page = el('div', 'page libpage aprofiles'); page.id = 'profiles-page'; page.dataset.part = 'library-page';
   const back = el('button', 'ghost back', '← ' + backLabel()); back.type = 'button'; back.id = 'profiles-back';
   back.onclick = backToWork;
-  const h = el('h2', null, item ? 'Agent profiles' : 'Agents and workflows'); h.id = 'profiles-heading'; h.tabIndex = -1;
+  const h = el('h2', null, 'Agents and workflows'); h.id = 'profiles-heading'; h.tabIndex = -1;
   page.append(back, h, el('p', 'lead', item ? 'The model each agent uses, and up to five backups in order.'
     : 'The agents that work for you, and the workflows your plans run.'));
   $('#thread').append(page);
@@ -5307,7 +5307,7 @@ async function renderProfilesPage(item){
     !item && typeof defLoad === 'function' ? defLoad() : null]); } catch (e) { d = {error: String(e)}; }
   if (mine !== renderSeq) return;
   if (d.error || !Array.isArray(d.profiles)) {
-    await loading.error('Could not load the agent profiles. ' + (d.error || 'No answer.'), () => render()); return; }
+    await loading.error('Could not load the agents. ' + (d.error || 'No answer.'), () => render()); return; }
   const p = item && d.profiles.find(x => x.id === item);
   if (p) {
     // The choices (and a custom agent's details, page/myagents.js) are read before the editor is
@@ -5399,7 +5399,7 @@ function drawProfilesOverview(page, d, mine){
 // Side effects: Save sends PUT /api/agent-profiles/<id> {primary, backups} (DELETE to clear) when
 //   the models changed, then the agent-setting, web search and context saves; a refusal is shown.
 function drawProfileEditor(page, p, opts, settingChoices){
-  const all = el('a', 'small', '‹ All agent profiles'); all.id = 'profiles-all'; all.href = hashOf({kind: 'profiles', tab: ''});
+  const all = el('a', 'small', '‹ Agents and workflows'); all.id = 'profiles-all'; all.href = hashOf({kind: 'profiles', tab: ''});
   all.onclick = e => { e.preventDefault(); open('profiles'); };
   const c = el('section', 'aprof'); c.id = 'agent-profile-' + p.id; c.setAttribute('aria-labelledby', 'aprof-h-' + p.id);
   const head = el('div', 'aprof-head'); const h = el('h3', null, p.name); h.id = 'aprof-h-' + p.id; h.tabIndex = -1;
@@ -5553,10 +5553,10 @@ const lower = s => String(s || '').replace(/^./, c => c.toLowerCase());
 const HELP = [
   {id: 'getting-started', q: 'Getting started', a: [
     '1. **Sign in.** Each device asks for the owner’s email address, password and a 6-digit code emailed to you.\n2. **Connect a subscription.** In Settings → Models & usage → Model providers, sign in to a Claude, ChatGPT, Kimi Code or GLM Coding Plan subscription. Connecting sends no request to a model and uses no quota. API keys are optional and billed per token.\n3. **Start a task.** Say what you want in the conversation. Haskap proposes a task with a workflow and a team; check them, then choose Start.'],
-   links: [['Model providers', 'settings', 'models'], ['Agent profiles', 'profiles', '']]},
+   links: [['Model providers', 'settings', 'models'], ['Agents and workflows', 'profiles', '']]},
   {id: 'tasks', q: 'Conversations and tasks', a: [
     '**Haskap** is the agent you talk to. It reads your project, asks what it needs and proposes a task. It changes nothing in your project. In a project, it can also use relevant information from the other conversations in the project (see Project context).',
-    '**Attached files.** Attach pictures (.png, .jpg, .webp, .gif), PDF, Word and OpenDocument text (.docx, .odt), spreadsheets (.xlsx, .ods, .csv, .tsv), SQLite databases, ZIP archives, and plain text, Markdown, JSON, YAML, XML, logs and source code, up to 20 MB a file and 5 files a message. Any other file is refused when you attach it, with what is supported. Haskap sees pictures itself, so each of its models must read images (choose them in Agent profiles). It reads the other files with its read-only tools; a long file is read part by part, not pasted whole. Word, OpenDocument and Excel files need the document readers, which ./setup.sh installs.',
+    '**Attached files.** Attach pictures (.png, .jpg, .webp, .gif), PDF, Word and OpenDocument text (.docx, .odt), spreadsheets (.xlsx, .ods, .csv, .tsv), SQLite databases, ZIP archives, and plain text, Markdown, JSON, YAML, XML, logs and source code, up to 20 MB a file and 5 files a message. Any other file is refused when you attach it, with what is supported. Haskap sees pictures itself, so each of its models must read images (choose them in Agents and workflows). It reads the other files with its read-only tools; a long file is read part by part, not pasted whole. Word, OpenDocument and Excel files need the document readers, which ./setup.sh installs.',
     'For a large project, Haskap can send a **repository reader**. It reads the project in a conversation of its own and returns findings with file and line references. It changes nothing and uses Haskap’s model and connection. Its model requests and spending count as the conversation’s. Activity shows what it was asked and its result.',
     'A task holds what to do, its **acceptance criteria** (what the finished work must do; tests, reviews and the completeness check use them) and its **protected files** (files agents may not change; writes to them are blocked).',
     '**Adjust plan** changes a proposed task and its plan before Start.'],
@@ -5617,35 +5617,35 @@ const HELP = [
     '**Step**: one assignment in a workflow: an agent, what it must do, its inputs and its outputs.',
     '**Workflow**: connected steps, with the rules for review, parallel work, conditions and repeats.',
     '**Artifact**: a concrete output, for example a candidate change, a document, measurements or review findings.'],
-   links: [['Agent profiles', 'profiles', '']]},
+   links: [['Agents and workflows', 'profiles', '']]},
   {id: 'import-export', sub: true, q: 'Import and export', a: [
     '**Export** is in the **⋯** menu of your agents. Haskap shows the file, and **Download** saves it. The file holds the structure and your words only. It holds no model choices, keys, sign-ins, passwords, Web search, project context, paths, conversations or authorizations.',
-    '**Import** is on Agent profiles. It reads a JSON file of 256 KB or less. Haskap checks the file first and shows what each agent can do. It writes nothing until you choose **Import**. A file that is not correct is refused with the reason.',
+    '**Import** is in the ▾ beside **New agent** on Agents and workflows. It reads a JSON file of 256 KB or less. Haskap checks the file first and shows what each agent can do. It writes nothing until you choose **Import**. A file that is not correct is refused with the reason.',
     'An imported agent has no model, Web search Off, project context Off, and no Web access. A legacy import without Downloads stays Registries only, never gaining Open. An import never gives paid API use, network or file access, Git publishing or access to other projects. Choose models for imported agents before you use them.'],
-   links: [['Agent profiles', 'profiles', '']]},
+   links: [['Agents and workflows', 'profiles', '']]},
   {id: 'profiles', q: 'Agents and profiles', a: [
-    'Each agent has a profile: the model to use first, then ordered backups. An agent moves to its next backup only when the one before is unavailable or at a limit, and never to a model outside its list. The page has two tabs: **Built-in agents** and **My agents**.',
+    'Each agent has a profile: the model to use first, then ordered backups. An agent moves to its next backup only when the one before is unavailable or at a limit, and never to a model outside its list. The page has two tabs: **Agents** and **Workflows**.',
     '**Apply recommended setup** shows the whole setup first: subscription models suited to each role, with the reasoning setting for each. It fills empty profiles and updates the ones that still hold an earlier recommended setup; profiles you chose yourself are kept unless you tick them. It backs up your profiles first; **Restore previous profiles** puts a backup back. See Model recommendations.',
     'Turning a connection off makes agents use their next eligible entry; the entry stays saved. Turning it back on makes it eligible again and starts nothing.',
     '**Web search** is off until you turn it on in Settings → Web search. Then each profile’s Web search (Auto, On or Off) and each run’s setting decide which agents may search. Paid search needs its own approval for each run.',
     '**Downloads** is Offline, Registries only or Open on each agent’s profile. Offline allows no downloads; Registries only reaches package registries; Open also reaches other hosts. Documentation and the CAD Builder default to Offline, and other profiles default to Open. A run uses the value it started with.',
     '**Reviewer independence**: reviewers use a different model family from the work they review, helpers included. When your connections cannot provide that, Haskap says so. It never picks an API instead.',
     'A team page changes that run only; Save to profile keeps a change. A lead can hand work to helpers, each on its own model and with no more permissions than the lead. Keyboard: the arrow keys move between agents, Enter opens one, Left and Right fold its helpers.'],
-   links: [['Agent profiles', 'profiles', '']]},
+   links: [['Agents and workflows', 'profiles', '']]},
   {id: 'custom-agents', sub: true, q: 'Custom agents', a: [
     'A **custom agent** is an agent of yours: a name, a purpose, instructions, tools, models and limits. Its tools decide what it may do. Its name and instructions never do.',
-    'On **Agent profiles**, choose **New agent**: a new conversation opens, you describe the agent, and Haskap asks what it needs and proposes it with its tools; **Save agent** keeps it. Or open a built-in agent and choose **Duplicate**: the built-in agent does not change. **Import** reads an agent file. Each new agent is in **My agents**, and you can choose it in a workflow step.',
+    'On **Agents and workflows**, choose **New agent**: a new conversation opens, you describe the agent, and Haskap asks what it needs and proposes it with its tools; **Save agent** keeps it. Or choose **Duplicate** in a built-in agent’s **View agent** to make one like it with Haskap: the built-in agent does not change. **Import**, in the ▾ beside **New agent**, reads an agent file. Each new agent is on the **Agents** tab, by your GitHub @handle, and you can choose it in a workflow step.',
     '**Purpose** tells Haskap when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. Haskap writes them when it makes the agent; you can change them in its editor.',
     '**Tools** are in groups: Read, Change, Run, Web, Project, See, Documents and CAD. Each tool has one line that says what it does. A tool that needs another tool turns it on too, and the editor says so. **Web access** gives the web search and web page reader tools; it is off until you turn it on, and the agent, workflow and run settings must also allow it. **Downloads** is a separate agent setting: Offline, Registries only or Open. **Roles it can take** lists the roles the agent can have in a step, and why not the others. **What holds it** lists the limits that Haskap enforces, and any that it does not. **Agent settings** has Web search, Downloads, Communication and Interrupts with a live label preview. **More** has the expected inputs and outputs, the limits per call and Context management.',
     '**Runs.** A run keeps a copy of each custom agent as it was at Start. To edit, disable or delete an agent does not change a run that started. A step can only narrow what an agent may do. Web access works only when the agent, workflow and run settings allow it. Use **⋯** in its editor to duplicate, disable, export or delete it. You cannot delete an agent that one of your workflows uses.',
     'An agent that an earlier build of Haskap made is listed as **Made by an earlier build: recreate it.** Haskap does not use it. Delete it and create it again.'],
-   links: [['Agent profiles', 'profiles', '']]},
+   links: [['Agents and workflows', 'profiles', '']]},
   {id: 'recommendations', sub: true, q: 'Model recommendations', a: [
     'In **Apply recommended setup**, each agent is one line: its name, the primary model it gets, how many backups and what Apply does. Select a line to see its full card: the backups in order, the reason and a **Confidence** word: **Not measured yet**, **Low** or **Medium**. Confidence counts only Haskap’s own runs on this computer. Published comparisons are not proof that a model is better for your task.',
     '**Apply only this** changes one agent’s profile and no other. A profile you chose yourself is kept and listed as yours until you replace it.',
     '**Connections** shows which connections are available. A connection you turned off is **Unavailable** and is never recommended or used. A paid API is only a last backup, used when a run’s spending is approved. **Refresh availability** reads the model lists again and sends no model request.',
     'In a task’s setup, **Suggested for this task** can name a better suited model for an agent. **Use for this run** changes that run only.'],
-   links: [['Agent profiles', 'profiles', '']]},
+   links: [['Agents and workflows', 'profiles', '']]},
   {id: 'runs', q: 'Runs', a: [
     'A started task is a run. **Activity** shows what each agent did, in order. **Files** shows the changed files and their diffs; for a CAD task also the model in 3D: views, turning, parts shown or hidden, a section, and the CAD check’s measurements. Anything that belongs to an earlier candidate is marked **Older candidate**. **Review** shows the checks and the result. **Approve** appears when a change is ready for your approval: what it does, the final checks and the Approve button. **Graph** shows the plan with each step’s recorded state.',
     '**Limits.** A subscription agent stops after a set number of model requests per call and at the stage’s time limit. When every model an agent may use is at a limit, the run does what you chose before Start: pause and ask you, or save its work and resume when the limit resets. **Continue** carries a paused run on.',
@@ -5927,7 +5927,7 @@ async function tokenLimitsCard(){
     else refuse((r.errors || {}).task_limit || r.error || 'Try again', v); };
   const f = field('token-task-limit', label, n);
   fieldHint(f, n, 'token-task-limit-range', 'Input tokens, from ' + fmt(lo) + ' to ' + fmt(hi) + '.');
-  box.append(f, el('p', 'hint', 'A run and its resumes share it; at the limit the run pauses with its work saved. It never limits a model’s context: that is each agent’s Context management, on Agent profiles. Usage that was not reported counts as unknown, never as 0.'));
+  box.append(f, el('p', 'hint', 'A run and its resumes share it; at the limit the run pauses with its work saved. It never limits a model’s context: that is each agent’s Context management, on Agents and workflows. Usage that was not reported counts as unknown, never as 0.'));
   if (routes.length) {
     const t = el('table', 'spec-asserts'); t.dataset.part = 'token-routes'; t.setAttribute('aria-label', 'How each connection holds the request and token limits');
     t.style.tableLayout = 'auto'; t.style.overflowWrap = 'normal';
@@ -6584,7 +6584,7 @@ function failedTurn(s){
   }
   // Haskap's own models are where a backup is added or another chosen.
   if (['plan_limit', 'planner_unavailable'].includes(t.failure)) {
-    const prof = el('button', 'ghost', 'Open Agent profiles'); prof.id = 'open-planner-profile'; prof.type = 'button';
+    const prof = el('button', 'ghost', 'Change Haskap’s model'); prof.id = 'open-planner-profile'; prof.type = 'button';
     prof.onclick = () => goHash('#agent-profiles/spec'); row.append(prof);
   }
   const more = el('button', 'link small', 'Error details'); more.id = 'error-details';
@@ -7327,7 +7327,7 @@ function updateComposer(){
     const po = plannerOpts || {}, where_ = po.anchor || '#agent-profiles/spec';
     // The model is changed where every agent's is: its profile.
     const chg = $('#planner-change'); chg.hidden = !plannerOpts; chg.textContent = 'Haskap’s model';
-    chg.setAttribute('aria-label', 'Change Haskap’s model in Agent profiles');
+    chg.setAttribute('aria-label', 'Change Haskap’s model in Agents and workflows');
     // Haskap's connection at a limit with no reset time (or open for the one attempt a person allowed): Try again.
     // Try again for Haskap's connection at a limit with no reset time, or null.
     const planLimit = () => { const c = pl && pl.limit ? pl : (po.chain || []).find(x => x.limit);
@@ -7342,11 +7342,11 @@ function updateComposer(){
       if (onBackup && ps.primary_note) { const pn = el('span', 'dim', ' ' + ps.primary_note + '.'); pn.id = 'planner-primary'; line.append(pn); }
       const ta = planLimit(); if (ta) line.append(' ', ta); }
     else if (plannerOpts) {
-      // The sentence says where to go; the words "Agent profiles" in it are the link.
-      const why = sentence(po.why || 'Haskap has no model yet.'), k = why.indexOf('Agent profiles');
-      const a = el('a', null, k >= 0 ? 'Agent profiles' : 'Choose it in Agent profiles'); a.href = where_; a.id = 'planner-profile-link';
+      // The sentence says where to go; the words "Agents and workflows" in it are the link.
+      const why = sentence(po.why || 'Haskap has no model yet.'), k = why.indexOf('Agents and workflows');
+      const a = el('a', null, k >= 0 ? 'Agents and workflows' : 'Choose it in Agents and workflows'); a.href = where_; a.id = 'planner-profile-link';
       a.onclick = e => { e.preventDefault(); goHash(where_); };
-      if (k >= 0) line.append(why.slice(0, k), a, why.slice(k + 'Agent profiles'.length) + ' ');
+      if (k >= 0) line.append(why.slice(0, k), a, why.slice(k + 'Agents and workflows'.length) + ' ');
       else line.append(why + ' ', a);
       const ta = planLimit(); if (ta) line.append(' · ', ta);
       // Nothing connected can run it: the connection comes first.
@@ -7664,7 +7664,7 @@ $('#send').onclick = async () => {
     r = !catalogConn
       // No connection Haskap can run on: said here, nothing is sent.
       ? {error: sentence(catalog.why || 'Haskap has no model yet.'), kind: 'no_planner',
-         recovery: 'Your text is still in the box. Choose Haskap’s model in Agent profiles, then send it again.'}
+         recovery: 'Your text is still in the box. Choose Haskap’s model in Agents and workflows, then send it again.'}
       : await post('/api/agents/planner', {request: text, connection: catalogConn, request_id: rid,
           attachments: files, acknowledge_partial: ack,
           workflow: where === 'new' && typeof wfNewInId === 'function' ? wfNewInId() : '',

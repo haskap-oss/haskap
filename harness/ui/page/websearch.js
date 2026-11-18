@@ -152,9 +152,9 @@ async function drawWebSearchSettings(page){
   };
   // Web search is an agent setting, with workflow and per-run overrides; there is no global switch.
   const g = el('fieldset'); g.append(el('legend', null, 'Web search'));
-  const gh = el('p', 'hint', 'Each agent searches as its Agent profile says; a workflow can set it for its own steps; a run can turn it off for itself.');
+  const gh = el('p', 'hint', 'Each agent searches as its own settings say; a workflow can set it for its own steps; a run can turn it off for itself.');
   gh.id = 'ws-profile-policy'; g.append(gh);
-  const prof = el('a', 'small', 'Agent profiles'); prof.href = hashOf({kind: 'profiles', tab: ''}); prof.id = 'ws-profiles-link';
+  const prof = el('a', 'small', 'Agents and workflows'); prof.href = hashOf({kind: 'profiles', tab: ''}); prof.id = 'ws-profiles-link';
   prof.onclick = e => { e.preventDefault(); open('profiles'); };
   gh.append(' ', prof);
   // The preferred fallback connection.

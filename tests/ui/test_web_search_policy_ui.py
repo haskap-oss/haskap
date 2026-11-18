@@ -217,7 +217,7 @@ def test_settings_web_search_round_trip_and_saving_starts_no_search(world, tmp_p
                       " fallback: document.getElementById('ws-fallback').value,"
                       " options: [...document.querySelectorAll('#ws-fallback option')].map(o => [o.value, o.disabled, o.textContent]),"
                       " line: document.getElementById('ws-fallback-line').innerText}")
-        assert not got["globalSwitch"] and "Each agent searches as its Agent profile says" in got["explanation"]
+        assert not got["globalSwitch"] and "Each agent searches as its own settings say" in got["explanation"]
         assert got["paid"] is False and got["limit"] == "20"
         assert got["fallback"] == "" and got["options"][0] == ["", False, "Automatic"]
         opts = {o[0]: o[1] for o in got["options"]}

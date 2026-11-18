@@ -103,9 +103,9 @@ def _shot(page, name, selector="#chat"):
     page.shot(SHOTS / name)
 
 
-# The page's one split button is New agent, and its ▾ holds Import and Export all, then the only
-# setup actions, Apply recommended setup and Restore previous models; no recommend panel, no
-# defaults map and no Spread reviewers switch (that is a run's modifier now).
+# The page's one split button is New agent, and its ▾ holds Import an agent and Export all
+# agents, then the only setup actions, Apply recommended setup and Restore previous models; no
+# recommend panel, no defaults map and no Spread reviewers switch (that is a run's modifier now).
 @pytest.mark.parametrize("size", ["desktop"])
 def test_the_profiles_page_offers_only_apply_and_restore(world, tmp_path, size):
     page = _page(world, tmp_path, size)
@@ -122,7 +122,8 @@ def test_the_profiles_page_offers_only_apply_and_restore(world, tmp_path, size):
             spread: !!document.querySelector('#spread-reviewers, #spread-reviewers-row'),
             text: document.getElementById('profiles-page').innerText}""")
         assert seen["main"] == "New agent", seen
-        assert seen["actions"] == [["import", "Import", False], ["export-all", "Export all", False],
+        assert seen["actions"] == [["import", "Import an agent", False],
+                                   ["export-all", "Export all agents", False],
                                    ["apply", "Apply recommended setup", False],
                                    ["restore", "Restore previous models", not pd.backups()]], seen["actions"]
         assert not seen["rec"] and not seen["panel"] and not seen["spread"]

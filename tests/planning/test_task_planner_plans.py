@@ -354,7 +354,7 @@ def test_a_plan_stop_is_a_failure_the_page_can_act_on_not_a_generic_error():
     reset = time.time() + 5400
     f = failure(_view("plan_limit", reset=reset))
     assert f["failure"] == "plan_limit" and "ChatGPT plan has reached its usage limit" in f["error"]
-    assert "Retry this saved message" in f["recovery"] and "Agent profiles" in f["recovery"]
+    assert "Retry this saved message" in f["recovery"] and "Agents and workflows" in f["recovery"]
     assert f["stop"]["reset_at"] == reset and f["stop"]["route"] == "chatgpt"
     nodate = failure(_view("plan_limit"))
     assert "did not say when it resets" in nodate["recovery"]

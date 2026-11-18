@@ -4,8 +4,9 @@
 #   they do and their model line (no tools line); View agent as a centred document pop-up with
 #   "@ Joins conversations" only for an agent that joins; a workflow's View workflow (steps in
 #   order, Haskap's checks, what it delivers) and View graph (a wide pop-up with its graph); the
-#   split button (New agent ▾, New workflow ▾ on the Workflows tab) with Import, Export all,
-#   Apply recommended setup and Restore previous models under ▾; no Spread reviewers switch; no
+#   split button (New agent ▾, New workflow ▾ on the Workflows tab) with Import an agent, Export
+#   all agents, Apply recommended setup and Restore previous models under ▾ (Import a workflow and
+#   Export all workflows on the Workflows tab, not available yet); no Spread reviewers switch; no
 #   sideways scroll.
 # Used by: pytest browser runs; no model or provider is contacted.
 
@@ -101,11 +102,19 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
         assert wf["rows"][1:4] == ["Its steps, in order", "Haskap’s checks", "What it delivers"]
         assert wf["gw"] >= min(width - 60, 1100) and wf["overflow"] <= 1
         page.shot(shots / f"workflow-graph-{width}.png")
-        menu = page.js("""document.querySelector('.modal.aw-graph .foot2 .primary').click();
-            document.getElementById('agents-new-more').click();
-            await until(() => document.querySelector('[data-part=agents-menu]'), 5000);
-            return [...document.querySelectorAll('[data-part=agents-menu] [role=menuitem]')].map(b => b.innerText)""")
-        assert menu == ["Import", "Export all", "Apply recommended setup", "Restore previous models"]
+        # The ▾ on each tab, as the mockup has it: the Workflows tab's first, then the Agents tab's.
+        menus = page.js("""document.querySelector('.modal.aw-graph .foot2 .primary').click();
+            const items = async () => { document.getElementById('agents-new-more').click();
+              await until(() => document.querySelector('[data-part=agents-menu]'), 5000);
+              const got = [...document.querySelectorAll('[data-part=agents-menu] [role=menuitem]')].map(b => [b.innerText, b.disabled]);
+              document.getElementById('agents-new-more').click(); return got; };
+            const wf = await items();
+            document.getElementById('aw-tab-agents').click();
+            return {wf, agents: await items(), label: document.getElementById('agents-new-more').getAttribute('aria-label')}""")
+        assert menus["wf"] == [["Import a workflow", True], ["Export all workflows", True]], menus
+        assert [x[0] for x in menus["agents"]] == ["Import an agent", "Export all agents",
+                                                   "Apply recommended setup", "Restore previous models"], menus
+        assert menus["label"] == "More agent actions", menus
         assert not page.errors, page.errors
     finally:
         page.close()
