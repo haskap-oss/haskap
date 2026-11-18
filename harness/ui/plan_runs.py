@@ -300,11 +300,12 @@ def _chosen(v: dict, working: list[str], default_model: str, compute: list[dict]
 def _setup_line(chosen: dict, connections: list[dict], compute: list[dict],
                 works_on: list[dict], needs_model: bool) -> str:
     c = next((x for x in connections if x["ref"] == chosen["model"]), None)
-    parts = [(f"{c['model']} on {c['route_name']}" if c else chosen["model"])
-             if needs_model else "No model"]
+    # Each model on its connection's name ("ChatGPT plan"), else its route's.
+    on = lambda x: x.get("connection_name") or x["route_name"]
+    parts = [(f"{c['model']} on {on(c)}" if c else chosen["model"]) if needs_model else "No model"]
     two = next((x for x in connections if x["ref"] == chosen.get("second_model")), None)
     if two is not None:
-        parts[0] += f" and {two['model']} on {two['route_name']}"
+        parts[0] += f" and {two['model']} on {on(two)}"
     where = next((x for x in compute if x["id"] == chosen["compute"]), None)
     parts.append(where["name"] if where else "This PC")
     works = next((o for o in works_on if o["id"] == chosen["works_on"]), None)

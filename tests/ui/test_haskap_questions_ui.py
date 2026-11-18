@@ -157,7 +157,7 @@ def test_questions_come_in_a_panel_and_the_answers_set_up_the_plan(world, tmp_pa
     assert back == ["1 of 3", "1\nClaude Opus 5.5 on your Claude plan\nRecommended: the strongest you have"], back
     assert any("Claude Opus 5.5 on your Claude plan · Yes · about 12 dollars" in t
                for t in after["said"]), after["said"]
-    assert after["setup"] == ("claude-opus-5-5 on Claude · This PC · works on a copy of your "
+    assert after["setup"] == ("claude-opus-5-5 on Claude plan · This PC · works on a copy of your "
                               "project · up to $12.00 · from your answers"), after["setup"]
     assert after["chips"] == ["Spread reviewers"]
     assert after["send"] is False and after["place"] == "Message Haskap, or @Critic"
