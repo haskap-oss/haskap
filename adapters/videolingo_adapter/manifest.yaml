@@ -116,20 +116,17 @@ install:
     - {url: "https://github.com/google/fonts/raw/5bb28733cec313b63fbd415b574b5ae35c8aa8b8/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf",
        sha256: c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f, size: 9589900,
        unpack: file, to: "fonts/NotoSansJP[wght].ttf"}
-    # FFmpeg and FFprobe (GPL-3.0), for its documented VIDEOLINGO_FFMPEG_DIR in place of the
-    # build static-ffmpeg would download: Haskap's own pinned FFmpeg-Builds 8.1.3 build
-    # (config/toolchains.yaml ffmpeg, the same archive and sha256), its two programs and
-    # licence only.
-    - url: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-14-12-37/ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1.tar.xz
-      sha256: b8277443ba6332534c1cdb272f7bfa8322905f22d08208f5db0b56bc17b5fb3e
-      size: 151593044
-      unpack: tar.xz
-      to: ffmpeg
-      strip: 1
-      only:
-        - ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1/bin/ffmpeg
-        - ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1/bin/ffprobe
-        - ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1/LICENSE.txt
+    # FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later), for its documented VIDEOLINGO_FFMPEG_DIR in
+    # place of the build static-ffmpeg would download: the PyPI wheel portable-ffmpeg-full
+    # 0.5.0 Haskap pins for its own FFmpeg (config/toolchains.yaml ffmpeg, the same wheel and
+    # sha256), its build archive's two programs, licence and SOURCE.txt only.
+    - url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
+      sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
+      size: 66335849
+      unpack: zip
+      member: portable_ffmpeg_full/ffmpeg.tar.xz
+      to: ffmpeg/bin
+      only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
 entry_points:
   - id: subtitle-video
     summary: >-

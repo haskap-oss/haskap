@@ -141,6 +141,11 @@ class Download(_Strict):
     #   before ``strip``), for a download of which an entry uses a small part (one
     #   platform's export templates of an engine's all-platform bundle); () unpacks all.
     only: tuple[str, ...] = ()
+    # A zip whose one member is the archive meant (a Python wheel carrying a build as a
+    #   .tar.xz or .tar.gz, such as portable-ffmpeg-full's FFmpeg): that member is what is
+    #   unpacked into ``to``, ``strip`` and ``only`` naming its own members ("": the zip
+    #   itself).
+    member: str = ""
     # Its exact size in bytes, checked as it is downloaded (0: not pinned; the sha256 is).
     size: int = Field(default=0, ge=0)
 
@@ -169,6 +174,10 @@ class Download(_Strict):
                 raise ValueError("only an archive's members can be chosen ('only')")
             for member in self.only:
                 _inside(member, "a download's 'only' member")
+        if self.member:
+            if self.unpack != "zip" or not self.member.endswith((".tar.xz", ".tar.gz")):
+                raise ValueError("a download's 'member' is a .tar.xz or .tar.gz inside a zip")
+            _inside(self.member, "a download's 'member'")
         return self
 
 

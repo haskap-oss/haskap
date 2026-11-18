@@ -46,6 +46,7 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 from harness.runtime import mirror, toolchains
@@ -916,14 +917,21 @@ def install_voice() -> str:
     return put()
 
 
-# Installs Haskap's own FFmpeg (config/toolchains.yaml ffmpeg: its build for this machine)
-# unless toolchains.ffmpeg() reports it: the archive downloaded to a temporary folder beside
-# the destination, its size and sha256 checked, then only its bin/ffmpeg program and its
-# licence taken out of it (no link, no other member), the marker written and the folder
-# renamed into place.
+# The files of Haskap's own FFmpeg taken from its build archive (the wheel's member): the
+# program, its licence and where its corresponding source is.
+FFMPEG_FILES = ("ffmpeg", "FFmpeg-GPL-3.0.txt", "SOURCE.txt")
+
+
+# Installs Haskap's own FFmpeg (config/toolchains.yaml ffmpeg: its wheel for this machine)
+# unless toolchains.ffmpeg() reports it: the wheel downloaded to a temporary folder beside
+# the destination, its size and sha256 checked, then its build archive (``member``, a
+# tar.xz) read from it and only FFMPEG_FILES taken out of that (regular files, no link, no
+# other member), the program checked against its pinned ffmpeg_sha256, the marker written
+# and the folder renamed into place.
 # Returns: A line for the person.
 # Errors: InstallError when the build is not pinned for this machine, the download is not
-#   the pinned one, or it holds no ffmpeg program.
+#   the pinned one, it holds no build archive or no ffmpeg program, or that program is not
+#   the pinned one.
 def install_ffmpeg() -> str:
     found = toolchains.ffmpeg()
     decl = toolchains.ffmpeg_decl()
@@ -935,12 +943,12 @@ def install_ffmpeg() -> str:
     dest = toolchains.ffmpeg_home_dir()
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-        archive = Path(tmp) / "ffmpeg.tar.xz"
+        wheel = Path(tmp) / "ffmpeg.whl"
 
         def attempt(url: str) -> None:
             size = 0
             h = hashlib.sha256()
-            with urllib.request.urlopen(url, timeout=300) as resp, open(archive, "wb") as fh:
+            with urllib.request.urlopen(url, timeout=300) as resp, open(wheel, "wb") as fh:
                 for chunk in iter(lambda: resp.read(1 << 20), b""):
                     size += len(chunk)
                     if size > int(decl.get("size") or 0):
@@ -948,31 +956,41 @@ def install_ffmpeg() -> str:
                     h.update(chunk)
                     fh.write(chunk)
             if size != int(decl.get("size") or 0) or h.hexdigest() != decl["sha256"]:
-                _refuse(f"refused: {archive.name} is not the pinned build "
+                _refuse(f"refused: {Path(url).name} is not the pinned build "
                         f"(sha256 {h.hexdigest()})")
 
-        # FFmpeg-Builds prunes its dated builds, so this pin's own URL goes away in time.
         came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        archive = Path(tmp) / "ffmpeg.tar.xz"
+        try:
+            with zipfile.ZipFile(wheel) as z, z.open(str(decl.get("member") or "")) as src, \
+                    open(archive, "wb") as out:
+                shutil.copyfileobj(src, out)
+        except (KeyError, zipfile.BadZipFile) as exc:
+            _refuse(f"refused: the pinned FFmpeg wheel holds no build archive "
+                    f"{decl.get('member')!r} ({exc}); nothing was installed")
         unpacked = Path(tmp) / "unpacked"
         unpacked.mkdir()
         taken = set()
         with tarfile.open(archive, "r:xz") as tar:
             for member in tar:
-                parts = Path(member.name).parts
-                name = "/".join(parts[1:])
-                if name in ("bin/ffmpeg", "LICENSE.txt") and member.isfile():
-                    with tar.extractfile(member) as src, open(unpacked / Path(name).name,
-                                                              "wb") as out:
+                name = member.name.removeprefix("./")
+                if name in FFMPEG_FILES and member.isfile():
+                    with tar.extractfile(member) as src, open(unpacked / name, "wb") as out:
                         shutil.copyfileobj(src, out)
                     taken.add(name)
-        if "bin/ffmpeg" not in taken:
-            _refuse("refused: the pinned FFmpeg build holds no bin/ffmpeg; nothing was installed")
+        if "ffmpeg" not in taken:
+            _refuse("refused: the pinned FFmpeg build holds no ffmpeg; nothing was installed")
+        got = toolchains.file_sha256(unpacked / "ffmpeg")
+        if got != decl.get("ffmpeg_sha256"):
+            _refuse(f"refused: the pinned FFmpeg build's ffmpeg has sha256 {got}, not the "
+                    f"pinned {decl.get('ffmpeg_sha256')}; nothing was installed")
         (unpacked / "ffmpeg").chmod(0o755)
         (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
         _note_fetched(unpacked, decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
-    return f"FFmpeg {decl['version']} installed at {dest} (size and sha256 checked)"
+    return (f"FFmpeg {decl['version']} installed at {dest} (the wheel's size and sha256, and "
+            "its ffmpeg's sha256, checked)")
 
 
 INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,

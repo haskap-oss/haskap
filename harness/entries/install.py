@@ -16,10 +16,12 @@
 # Pinned data files (a model's weights, fonts, a rule set) are fetched the same way for
 # every method: by URL from a pinned revision, checked against their sha256 (and size)
 # before they are placed, and part of the pin (lock_sha256), so a changed one is another
-# installation. Each download is asked of its original first; only when the original cannot
-# serve the pinned file is it asked of Haskap's mirror, when one is set
-# (harness.runtime.mirror), and checked against the same sha256 and size. The marker records
-# which served each (``fetched_from``), and where the source came from when it was fetched.
+# installation; a wheel carrying a build as an archive member (``member``) has that archive
+# unpacked, by the same rules as a tar download. Each download is asked of its original
+# first; only when the original cannot serve the pinned file is it asked of Haskap's mirror,
+# when one is set (harness.runtime.mirror), and checked against the same sha256 and size.
+# The marker records which served each (``fetched_from``), and where the source came from
+# when it was fetched.
 
 from __future__ import annotations
 
@@ -537,6 +539,9 @@ def _place(d, got: Path, work: Path) -> None:
     elif d.unpack == "gz":
         target.parent.mkdir(parents=True, exist_ok=True)
         _gunzip(got, target, Path(d.url).name)
+    elif d.unpack == "zip" and d.member:
+        target.mkdir(parents=True, exist_ok=True)
+        _untar_member(got, d, target)
     elif d.unpack == "zip":
         target.mkdir(parents=True, exist_ok=True)
         _unzip(got, target, d.strip, d.only)
@@ -554,6 +559,33 @@ def _place(d, got: Path, work: Path) -> None:
                 tar.extractall(target, filter=_tar_filter(d.strip, d.only))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
+
+
+# Unpacks the archive held at member ``d.member`` of the checked zip ``got`` (a wheel's
+#   build) into ``target``, as a tar download is (_tar_filter, with ``d.strip`` and
+#   ``d.only`` naming its own members). The member is read to a temporary file beside
+#   ``target``, removed afterwards.
+# Errors: InstallError when the zip holds no such plain file or it cannot be unpacked.
+def _untar_member(got: Path, d, target: Path) -> None:
+    name = Path(d.url).name
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        inner = Path(tmp) / "member"
+        try:
+            with zipfile.ZipFile(got) as z:
+                info = z.getinfo(d.member)
+                if info.is_dir() or (info.external_attr >> 16) & 0o170000 not in (0, 0o100000):
+                    _refuse(f"refused: {name}'s {d.member} is not a plain file")
+                with z.open(info) as src, inner.open("wb") as out:
+                    shutil.copyfileobj(src, out)
+        except (KeyError, zipfile.BadZipFile, OSError) as exc:
+            _refuse(f"refused: {name} holds no {d.member} that can be read: {exc}")
+        try:
+            with tarfile.open(inner, "r:xz" if d.member.endswith(".xz") else "r:gz") as tar:
+                if d.only and not any(_wanted(m.name, d.only) for m in tar.getmembers()):
+                    _refuse(f"refused: {name}'s {d.member} holds none of {', '.join(d.only)}")
+                tar.extractall(target, filter=_tar_filter(d.strip, d.only))
+        except (tarfile.TarError, OSError) as exc:
+            _refuse(f"refused: {name}'s {d.member} could not be unpacked: {exc}")
 
 
 # The largest data archive of a Debian package unpacked (decompressed, for zstd).

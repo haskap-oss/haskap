@@ -89,12 +89,16 @@ def test_its_manifest_pins_the_release_and_checks_every_program_it_starts():
     kokoro = {d.to: d.sha256 for d in registry.get("kokoro-onnx").manifest.install.data}
     assert all(data[k].sha256 == v for k, v in kokoro.items())
     assert {f"fonts/{n}" for n in _mod().CJK_FONTS} <= set(data)
-    # FFmpeg: Haskap's own pinned FFmpeg-Builds archive, its two programs and licence.
+    # FFmpeg: the PyPI wheel Haskap pins for its own FFmpeg, its build archive's two
+    # programs, licence and source note, where VIDEOLINGO_FFMPEG_DIR points.
     from harness.runtime import toolchains
 
-    ff = data["ffmpeg"]
-    assert ff.sha256 == toolchains.ffmpeg_decl()["sha256"]
-    assert sorted(Path(p).name for p in ff.only) == ["LICENSE.txt", "ffmpeg", "ffprobe"]
+    ff = data["ffmpeg/bin"]
+    assert ff.url.startswith("https://files.pythonhosted.org/")
+    assert (ff.sha256, ff.size) == (toolchains.declared()["ffmpeg"]["sha256"],
+                                    toolchains.declared()["ffmpeg"]["size"])
+    assert ff.member == toolchains.declared()["ffmpeg"]["member"]
+    assert sorted(ff.only) == ["FFmpeg-GPL-3.0.txt", "SOURCE.txt", "ffmpeg", "ffprobe"]
 
 
 def test_its_lockfile_holds_only_open_pipelines_and_cpu_torch():

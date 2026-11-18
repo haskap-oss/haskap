@@ -96,6 +96,7 @@ package declares.
 | The CAD tools | `config/toolchains.yaml`, `config/cad/requirements.txt` and `config/cad/licences.yaml` | official wheels and npm: see [The CAD tools](#the-cad-tools) | the declared upstream-component policy: see below |
 | The document readers | `config/documents/readers.txt` and `config/cad/licences.yaml` | PyPI wheels: see [The document readers](#the-document-readers) | the same declared policy: see below |
 | git (only where the computer's git is older than 2.45.1) | `config/toolchains.yaml` | kernel.org source tarball, built here | GPL-2.0: see below |
+| FFmpeg (only on request: `./setup.sh install ffmpeg`) | `config/toolchains.yaml` | PyPI, `portable-ffmpeg-full` 0.5.0 (its `ffmpeg` program only) | GPL-3.0-or-later: see below |
 
 A run of Codex CLI's extracted agent copies three pure-Python packages from
 `requirements.lock` into that run's folder, unchanged: Jinja2 and MarkupSafe
@@ -106,6 +107,19 @@ git is GPL-2.0. Haskap uses it only as a separate program that it starts. Where
 the computer's git is too old, `./setup.sh` builds git from the unchanged
 upstream source on that computer, into its own folder under the toolchains
 folder. git is not in this repository or the release archive.
+
+FFmpeg 9.0.2 (n9.0.2-39-g7adfbe40dc) is FFmpeg-Builds' static GPL build (autobuild
+2026-10-31-12-59, linux64 and linuxarm64), as the `portable-ffmpeg-full` 0.5.0 wheel
+(https://github.com/mrkbac/portable-ffmpeg) publishes it on PyPI; its `ffmpeg` is byte for byte
+the one in FFmpeg-Builds' archive. It is GPL-3.0-or-later, with the bundled libraries' own
+licences. Haskap starts it only as a separate program, to take still frames of a video result.
+Its licence (`FFmpeg-GPL-3.0.txt`) and `SOURCE.txt` are installed with it. `SOURCE.txt` names
+the complete corresponding source: the FFmpeg source, the build scripts and patches and every
+bundled library's source archive, published with the wheel's release at
+https://github.com/mrkbac/portable-ffmpeg/releases/tag/ffmpeg-9.0.2-1. FFmpeg's own source at
+commit 7adfbe40dc is also at https://git.ffmpeg.org/ffmpeg.git. FFmpeg is not in this
+repository or the release archive. VideoLingo and Podcastfy install their FFmpeg and FFprobe
+from the same wheel.
 
 Python packages whose declared licence is not a permissive one (as read from
 the installed metadata):
@@ -819,8 +833,9 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
   * Kokoro TTS for its dubbing: the same kokoro-onnx, Kokoro-82M files, espeak-ng and
     phonemizer as Kokoro TTS's entry (see there); edge-tts 7.3.1 (LGPL-3.0), installed
     because it is imported, never used.
-  * FFmpeg and FFprobe 8.1.3 (GPL-3.0), the FFmpeg-Builds archive Haskap pins for its own
-    FFmpeg (see there).
+  * FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later), from the same `portable-ffmpeg-full` 0.5.0
+    wheel as Haskap's own FFmpeg, with its licence and `SOURCE.txt` (see "Installed, not
+    included").
   * Its other dependencies, each hash-pinned in `adapters/videolingo_adapter/requirements.lock`,
     under MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 and LGPL licences.
 * **Podcastfy** 0.4.3 (Tharsis T. P. Souza and the Podcastfy contributors): Apache-2.0, with
@@ -836,8 +851,9 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
     youtube-transcript-api (MIT) and playwright (Apache-2.0, no browser).
   * Kokoro TTS for its two voices: the same kokoro-onnx, Kokoro-82M files, espeak-ng and
     phonemizer as Kokoro TTS's entry (see there).
-  * FFmpeg and FFprobe 8.1.3 (GPL-3.0), the FFmpeg-Builds archive Haskap pins for its own
-    FFmpeg (see there).
+  * FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later), from the same `portable-ffmpeg-full` 0.5.0
+    wheel as Haskap's own FFmpeg, with its licence and `SOURCE.txt` (see "Installed, not
+    included").
   * Its other dependencies, each hash-pinned in `adapters/podcastfy_adapter/requirements.lock`,
     under MIT, BSD, Apache-2.0, ISC, PSF and MPL-2.0 licences.
 

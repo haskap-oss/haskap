@@ -89,7 +89,12 @@ def test_its_manifest_pins_its_release_and_reads_pages_only_through_haskap():
     assert all(data[k].sha256 == v for k, v in kokoro.items())
     from harness.runtime import toolchains
 
-    assert data["ffmpeg"].sha256 == toolchains.ffmpeg_decl()["sha256"]
+    # FFmpeg: the PyPI wheel Haskap pins for its own FFmpeg, its two programs in ffmpeg/bin.
+    ff = data["ffmpeg/bin"]
+    assert ff.url.startswith("https://files.pythonhosted.org/")
+    assert (ff.sha256, ff.member) == (toolchains.declared()["ffmpeg"]["sha256"],
+                                      toolchains.declared()["ffmpeg"]["member"])
+    assert {"ffmpeg", "ffprobe"} <= set(ff.only)
 
 
 def test_its_prompts_are_the_ones_its_config_names():

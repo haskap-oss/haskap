@@ -326,3 +326,59 @@ def test_an_environments_data_files_are_checked(method, to, why):
                else {"method": "binary", "toolchain": "codex", "data": data})
     with pytest.raises(ValueError, match=why):
         manifest.EntryManifest.model_validate(_m(install=section))
+
+
+# ------------------------------------------------------------------ a wheel's build archive
+
+# A wheel (a zip) carrying a build as a tar.gz member, beside its own files.
+def _wheel(build: bytes) -> bytes:
+    return zip_bytes({"pkg/build.tar.gz": (build, 0o100644), "pkg/__init__.py": (b"", 0o100644),
+                      "pkg-1.0.dist-info/RECORD": (b"", 0o100644)})
+
+
+def _with_member(world, wheel: bytes, **extra) -> registry.Entry:
+    world["rel"].put("/tool/releases/download/v1/pkg-1.0-py3-none-any.whl", wheel)
+    section = _release(_sha(world["archive"]), _sha(DATA))
+    section["data"].append({"url": f"{BASE}/pkg-1.0-py3-none-any.whl", "sha256": _sha(wheel),
+                            "unpack": "zip", "member": "pkg/build.tar.gz", "to": "ffmpeg/bin",
+                            **extra})
+    return world["write"](section)
+
+
+def test_a_wheels_build_archive_is_unpacked_from_its_member(world):
+    build = tar_gz({"ffmpeg": (PROGRAM, 0o755), "ffprobe": (PROGRAM, 0o755),
+                    "LICENSE.txt": (b"GPL\n", 0o644), "NOTICES.txt": (b"big\n", 0o644)})
+    entry = _with_member(world, _wheel(build), only=["ffmpeg", "ffprobe", "LICENSE.txt"])
+    install.install(entry, index_url=world["rel"].url)
+    dest = install.installed(entry)
+    assert dest is not None
+    got = sorted(p.name for p in (dest / "ffmpeg" / "bin").iterdir())
+    # Only the chosen members of the build, none of the wheel's own files, nothing left over.
+    assert got == ["LICENSE.txt", "ffmpeg", "ffprobe"]
+    assert (dest / "ffmpeg" / "bin" / "ffprobe").stat().st_mode & 0o111
+    assert not (dest / "pkg").exists() and not list(dest.glob("**/member"))
+    assert not (world["tmp"] / "home" / "ran-at-install").exists()
+
+
+def test_a_wheels_build_archive_leading_out_or_missing_is_refused(world):
+    entry = _with_member(world, _wheel(tar_gz({"ffmpeg": (PROGRAM, 0o755)},
+                                              {"evil": "/etc/passwd"})))
+    with pytest.raises(InstallError, match="could not be unpacked"):
+        install.install(entry, index_url=world["rel"].url)
+    assert install.installed(entry) is None
+    entry = _with_member(world, zip_bytes({"pkg/other.tar.gz": (b"x", 0o100644)}))
+    with pytest.raises(InstallError, match="holds no pkg/build.tar.gz"):
+        install.install(entry, index_url=world["rel"].url)
+    entry = _with_member(world, _wheel(tar_gz({"ffmpeg": (PROGRAM, 0o755)})), only=["ffprobe"])
+    with pytest.raises(InstallError, match="holds none of ffprobe"):
+        install.install(entry, index_url=world["rel"].url)
+    assert install.installed(entry) is None
+
+
+@pytest.mark.parametrize("unpack,member", [("tar.gz", "pkg/build.tar.gz"),
+                                           ("zip", "pkg/build.zip"), ("zip", "../build.tar.xz")])
+def test_a_member_is_a_tar_inside_a_zip(unpack, member):
+    section = _ok()
+    section["data"][0].update(unpack=unpack, member=member, to="ffmpeg")
+    with pytest.raises(ValueError, match="member"):
+        manifest.EntryManifest.model_validate(_m(install=section))

@@ -386,19 +386,29 @@ writing:
 # ./setup.sh with apt. git is GPL-2.0: a separate program, built on this computer, not shipped.
 # FFmpeg: Haskap's own, for reading a video result (a few still frames shown to its reviewer
 # of another model family: harness.documents.frames), run confined; never given to an entry or
-# an agent. A static GPL build from FFmpeg-Builds, its ffmpeg program and licence only.
+# an agent. A static GPL build of FFmpeg 9.0.2 (n9.0.2-39-g7adfbe40dc), as the PyPI wheel
+# portable-ffmpeg-full 0.5.0 carries it (PyPI keeps a published file; GPL-3.0-or-later, its
+# corresponding source named in the wheel's SOURCE.txt): wheel size and sha256, then the
+# ffmpeg program inside its archive member by its own sha256, which equals the ffmpeg of the
+# linux64 / linuxarm64 GPL builds of FFmpeg-Builds' autobuild-2026-10-31-12-59 (compared byte
+# for byte with those archives, themselves checked against that release's checksums.sha256).
+# Only that program, its licence and SOURCE.txt are installed. VideoLingo and Podcastfy pin
+# the same wheel for their FFmpeg and FFprobe (their manifests).
 # Installed by `./setup.sh install ffmpeg`; without it a video's reviewer sees its facts.
 ffmpeg:
-  version: "8.1.3"
-  url: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-14-12-37/ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1.tar.xz
-  sha256: b8277443ba6332534c1cdb272f7bfa8322905f22d08208f5db0b56bc17b5fb3e
-  size: 151593044
-  checked: "2026-11-15"          # against the release's checksums.sha256 and the digest GitHub records
+  version: "9.0.2"
+  url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
+  sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
+  size: 66335849
+  member: portable_ffmpeg_full/ffmpeg.tar.xz
+  ffmpeg_sha256: 384742b75419584d065bbf372613f9f7e8ccf22525b421c16a2ee679a78ee748
+  checked: "2026-11-18"          # against PyPI's sha256, and its ffmpeg against FFmpeg-Builds' archive
   aarch64:
-    url: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-14-12-37/ffmpeg-n8.1.3-35-gf1acb0a266-linuxarm64-gpl-8.1.tar.xz
-    sha256: 48e0630405ea360619cc37da0a9c02d974fb59f65812a694bcab6e6c9b7af545
-    size: 127565168
-    checked: "2026-11-15"        # against the release's checksums.sha256 and the digest GitHub records
+    url: https://files.pythonhosted.org/packages/f2/22/19c9cc6cb788cf0af23d31a62e47b899ebe340d58d9c1c6a0a1f093407af/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_aarch64.whl
+    sha256: 52b3eb145eb259a9a5115860c478a8149cd889dd92e659cb4f0def673c53e7dd
+    size: 58327661
+    ffmpeg_sha256: 091fe4df4902fedd20f4d5accab14d02947a531d14d789cc7e8f18b0a808e6d1
+    checked: "2026-11-18"        # against PyPI's sha256, and its ffmpeg against FFmpeg-Builds' archive
 git:
   version: "2.53.0"
   url: https://www.kernel.org/pub/software/scm/git/git-2.53.0.tar.xz
