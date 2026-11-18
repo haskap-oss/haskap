@@ -43,13 +43,22 @@ install:
   method: npm-ci
   lockfile: package-lock.json
   node: "22.23.4"
+  # REA's runtime is TypeScript compiled to dist/, which its source tree does not carry
+  # (the published npm package builds it). `npm run compile` is the project's own build
+  # (clean -> tsc -p tsconfig.build.json -> record digests/MCP catalog -> bundle runtime);
+  # it writes dist/ (dist/mcp/main.js and the cli-runtime modules rea.mjs loads) offline
+  # from the pinned devDependencies. The install runs it on a copy of the pinned source,
+  # which becomes the installation the MCP server runs from.
+  build: [compile]
 pack:
   hosts: [claude-code, codex]
   tools: {}
   mcp:
     rea:
       command: node
-      args: ["{source}/scripts/rea.mjs", "mcp"]
+      # Runs from the built installation ({install}: the source copy with dist/), not the
+      # pinned upstream, which carries no dist/ and is read-only.
+      args: ["{install}/scripts/rea.mjs", "mcp"]
       env:
         REA_ACCEPT_DISCLAIMER: "1"
         DO_NOT_TRACK: "1"

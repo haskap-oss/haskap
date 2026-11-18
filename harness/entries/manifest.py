@@ -193,6 +193,13 @@ class Install(_Strict):
     #   environment (its build backend must be in the lockfile; nothing is fetched to
     #   build it). "path": run from the read-only upstream folder on PYTHONPATH.
     source_use: Literal["package", "path"] = "package"
+    # npm-ci: npm run scripts the install runs, in order, to build the project's own
+    #   compiled runtime from a copy of its pinned source (its devDependencies must be in
+    #   the lockfile; the build runs offline, no install scripts, telemetry off). The copy
+    #   with the build's output is the installation, so a project whose published build
+    #   (dist/) is not in its source tree (e.g. a TypeScript package) runs from what it
+    #   built. Empty: npm ci only, the dependencies and nothing built.
+    build: tuple[str, ...] = ()
     # release: the project's own published build, by platform (PLATFORMS) and the
     #   program's path in the installation (the same on every platform).
     release: dict[str, Download] = Field(default_factory=dict)
@@ -216,6 +223,8 @@ class Install(_Strict):
             raise ValueError("install.method pip-venv needs a pinned python version")
         if self.method == "binary" and not self.toolchain:
             raise ValueError("install.method binary needs the toolchain it is pinned in")
+        if self.build and self.method != "npm-ci":
+            raise ValueError("install.build is for install.method npm-ci only")
         if self.method == "release":
             if not self.release:
                 raise ValueError("install.method release needs a download for a platform")

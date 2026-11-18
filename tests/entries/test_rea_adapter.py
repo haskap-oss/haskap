@@ -31,6 +31,9 @@ def test_its_manifest_is_a_skill_pack_on_claude_code_and_codex():
     assert list(m.pack.hosts) == ["claude-code", "codex"]
     assert m.install.method == "npm-ci"
     assert m.install.node == "22.23.4"
+    # The install builds REA's compiled runtime (dist/) from its pinned source, which the
+    # source tree itself does not carry.
+    assert m.install.build == ("compile",)
     assert m.risk.tier == "R3"
     p = m.entry_points[0]
     assert p.id == "analyse"
@@ -44,7 +47,10 @@ def test_its_mcp_server_names_all_its_tools():
     m = e.manifest
     mcp = m.pack.mcp["rea"]
     assert mcp.command == "node"
-    assert "{source}" in mcp.args[0]
+    # REA runs from its built installation ({install}: the source copy with dist/), not the
+    # read-only, dist-less pinned upstream.
+    assert "{install}" in mcp.args[0]
+    assert mcp.args[0].endswith("scripts/rea.mjs")
     assert len(mcp.tools) >= 100
     assert all(re.match(r"[A-Za-z0-9_-]{1,64}$", t) for t in mcp.tools)
     assert len(mcp.tools) == len(set(mcp.tools))
@@ -84,6 +90,64 @@ def test_its_brief_exists_and_mentions_rea():
     text = (e.adapter_dir / "brief.md").read_text()
     assert "REA" in text or "rea" in text
     assert "MCP" in text or "mcp" in text
+
+
+# ------------------------------------------------------------------ build / install plan
+
+def test_the_build_selection_is_part_of_the_install_pin():
+    # A different build selection must be a different installation folder, so the build
+    # scripts fold into the lock pin (their code is in the pinned source commit).
+    import dataclasses
+
+    e = _entry()
+    with_build = install.lock_sha256(e)
+    m2 = e.manifest.model_copy(update={"install": e.manifest.install.model_copy(
+        update={"build": ()})})
+    e2 = dataclasses.replace(e, manifest=m2)
+    assert install.lock_sha256(e2) != with_build
+
+
+def test_the_install_builds_dist_from_a_copy_of_the_pinned_source(tmp_path, monkeypatch):
+    # The build is heavy and needs the npm registry and a REA-compatible Node, so the real
+    # npm steps are stubbed: this checks the install plan _npm_build_into carries out, that
+    # it copies the pinned source, runs npm ci then `npm run compile`, links in node, and
+    # that the compile writes dist/ into the copy that becomes the installation.
+    import subprocess
+
+    e = _entry()
+    if e.source_refusal():
+        pytest.skip("REA upstream is not restored")
+
+    calls: list[tuple] = []
+
+    def fake_npm_ci(work, node_bin, tmp, **kw):
+        (Path(work) / "node_modules").mkdir(exist_ok=True)
+        (Path(work) / "node_modules" / ".package-lock.json").write_text("{}")
+        calls.append(("ci",))
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    def fake_npm_run(work, node_bin, tmp, script, **kw):
+        # The documented compile writes REA's runtime that rea.mjs loads for `mcp`.
+        out = Path(work) / "dist" / "mcp"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "main.js").write_text("// built")
+        calls.append(("run", script))
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(install, "npm_ci", fake_npm_ci)
+    monkeypatch.setattr(install, "npm_run", fake_npm_run)
+
+    work = tmp_path / "env"
+    install._npm_build_into(e, work, tmp_path / "tmp", Path("/some/node/bin"))
+
+    # Source copied in (rea.mjs is what the MCP command runs), dist built, node linked.
+    assert (work / "scripts" / "rea.mjs").is_file()
+    assert (work / "dist" / "mcp" / "main.js").is_file()
+    assert (work / "node").is_symlink()
+    # The upstream record is never copied into the installation.
+    assert not (work / ".haskap-upstream.json").exists()
+    # npm ci first, then exactly the manifest's build scripts.
+    assert calls == [("ci",), ("run", "compile")]
 
 
 # ------------------------------------------------------------------ lockfile

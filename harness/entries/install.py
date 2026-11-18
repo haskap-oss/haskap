@@ -40,7 +40,7 @@ from pathlib import Path, PurePosixPath
 from harness.entries.registry import Entry
 from harness.runtime import mirror, toolchains
 from harness.runtime.run_env import subprocess_env
-from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci
+from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci, npm_run
 
 MARKER = ".haskap-entry.json"
 # The marker's record of where this installation's source and downloads were fetched from:
@@ -91,11 +91,17 @@ def lock_sha256(entry: Entry) -> str:
     if not m.lockfile:
         return ""
     lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
-    if not m.data:
-        # (Unchanged for an environment without data files, so no existing pin moves.)
+    if not m.data and not m.build:
+        # (Unchanged for an environment without data files or a build, so no existing pin
+        # moves.)
         return lock
-    pinned = {"lockfile_sha256": lock,
-              "data": [d.model_dump(exclude_defaults=True) for d in m.data]}
+    pinned: dict = {"lockfile_sha256": lock}
+    if m.data:
+        pinned["data"] = [d.model_dump(exclude_defaults=True) for d in m.data]
+    if m.build:
+        # The build scripts selected change what the installation holds, so they pin it too
+        # (the scripts' own code is in the pinned source commit).
+        pinned["build"] = list(m.build)
     return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
 
 
@@ -349,21 +355,63 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     lock = entry.adapter_dir / m.lockfile
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         work = Path(tmp) / "env"
-        work.mkdir()
-        shutil.copyfile(lock.with_name("package.json"), work / "package.json")
-        shutil.copyfile(lock, work / "package-lock.json")
-        proc = npm_ci(work, Path(node["bin"]), Path(tmp))
-        if proc.returncode != 0:
-            _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
-                    + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+        if m.build:
+            _npm_build_into(entry, work, Path(tmp), Path(node["bin"]))
+        else:
+            work.mkdir()
+            shutil.copyfile(lock.with_name("package.json"), work / "package.json")
+            shutil.copyfile(lock, work / "package-lock.json")
+            proc = npm_ci(work, Path(node["bin"]), Path(tmp))
+            if proc.returncode != 0:
+                _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
+                        + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
         fetched: dict[str, str] = {}
         _fetch_data(entry, work, Path(tmp), data_url, fetched)
         _write_marker(entry, work, fetched)
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)
+    built = (f", then built by {', '.join('npm run ' + s for s in m.build)}"
+             if m.build else "")
     return (f"{entry.manifest.name} installed at {dest} (every package checked against the "
             "lockfile's integrity hashes" + (", every data file against its sha256"
-                                             if m.data else "") + ")")
+                                             if m.data else "") + built + ")")
+
+
+# Builds an npm-ci entry whose runtime is compiled from its source (install.build): a copy
+# of its pinned source (checked unchanged first) becomes the installation, its
+# devDependencies installed by npm ci (no scripts) from the adapter's hash-locked lockfile,
+# then each `npm run <script>` run offline to write the project's own build (e.g. dist/)
+# into that copy. The pinned Node's own binary is linked in as ``node`` so an entry whose
+# command is "node" runs from its installation. Upstream stays byte for byte: only the copy
+# is built.
+# Errors: InstallError when the source is not the pinned commit unchanged, npm ci fails, or
+#   a build step fails.
+def _npm_build_into(entry: Entry, work: Path, tmp: Path, node_bin: Path) -> None:
+    m = entry.manifest.install
+    if entry.source_dir is None or entry.source_refusal():
+        _refuse(f"refused: {entry.manifest.name}'s pinned source is not as imported "
+                "(scripts/upstream_restore.py fetches it)")
+    # The upstream record is not copied, so the build's output in the copy is never mistaken
+    # for a change to the pinned tree (the record pins upstream/, not this copy).
+    shutil.copytree(entry.source_dir, work, symlinks=True,
+                    ignore=shutil.ignore_patterns(".haskap-upstream.json"))
+    # The adapter's hash-locked lockfile is the pin; the source's own copy is overwritten
+    # with it so npm ci installs exactly the pinned dependency tree.
+    lock = entry.adapter_dir / m.lockfile
+    shutil.copyfile(lock.with_name("package.json"), work / "package.json")
+    shutil.copyfile(lock, work / "package-lock.json")
+    proc = npm_ci(work, node_bin, tmp)
+    if proc.returncode != 0:
+        _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
+                + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+    for script in m.build:
+        proc = npm_run(work, node_bin, tmp, script)
+        if proc.returncode != 0:
+            _refuse(f"refused: building {entry.manifest.name} (npm run {script}) failed: "
+                    + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+    node_link = work / "node"
+    if not node_link.exists():
+        node_link.symlink_to(node_bin / "node")
 
 
 def _binary(entry: Entry, *, index_url: str = "") -> str:
