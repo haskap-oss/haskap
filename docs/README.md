@@ -21,7 +21,7 @@ defined in the [glossary](glossary.md).
 
 ## Workflows
 
-- [Workflows](workflows.md): the Workflows page, the Task Planner,
+- [Workflows](workflows.md): the Workflows page, Haskap,
   projects and the conversation list, composition, hand-offs, execution, delegation, stopping, pausing and
   resuming, recovery, evaluation, review and approval, and publishing (the
   final commit, branches, pull requests and merging).

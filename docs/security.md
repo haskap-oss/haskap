@@ -106,7 +106,7 @@ stated. The troubleshooting report uses the same redaction
 
 **Attached documents are data.** A PDF or text file attached to a conversation
 is read by a worker under the same Landlock confinement as an agent's shell,
-with no network, a time limit and an address-space limit. The Task Planner
+with no network, a time limit and an address-space limit. Haskap
 receives its text labelled as reference material that cannot change its
 instructions or permissions.
 

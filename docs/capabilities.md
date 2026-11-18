@@ -21,20 +21,20 @@ backend health do not establish complete platform feature acceptance.
   revision, with the pinned runtimes. They were not re-run on this release's
   source, which has changed since, also in code that every connection uses
   (request limits, the spending approval, picture input).
-  * Claude subscription (Claude Code) and ChatGPT plan (Codex): Task Planner
+  * Claude subscription (Claude Code) and ChatGPT plan (Codex): Haskap
     turns and full runs (builders, documentation, reviewers, coordinator).
     On the Claude subscription also one web search and a Stop during a turn.
-  * Kimi Code (Kimi Code CLI): Task Planner turns, a run with the Builder, its
+  * Kimi Code (Kimi Code CLI): turns of Haskap, a run with the Builder, its
     resume, and a Stop during a turn.
-  * GLM Coding Plan: one Task Planner turn of 2 requests; the sandbox reached
+  * GLM Coding Plan: one Haskap turn of 2 requests; the sandbox reached
     only Z.ai. Haskap then discarded the correct answer because of a fault in
     reading it. The fix was tested only against local stand-ins.
-  * Kimi Platform API: one Task Planner turn of 2 requests within its spending
+  * Kimi Platform API: one Haskap turn of 2 requests within its spending
     limit, and one turn refused before any request because the limit was too
     small.
-  * Anthropic API: one Task Planner turn of 2 requests, used when the first
+  * Anthropic API: one Haskap turn of 2 requests, used when the first
     connection of the chain was turned off.
-  * OpenAI API: one Task Planner request refused by OpenAI (key rejected; no
+  * OpenAI API: one Haskap request refused by OpenAI (key rejected; no
     retry), then one request with a new key through Haskap's egress proxy,
     outside any conversation or run.
 
@@ -62,9 +62,9 @@ backend health do not establish complete platform feature acceptance.
 
 ## Supported
 
-* **Task Planner and conversations**: a conversation with the Task Planner
+* **Haskap and conversations**: a conversation with Haskap
   writes a checked task with acceptance criteria
-  ([workflows.md](workflows.md#task-planner)).
+  ([workflows.md](workflows.md#haskap)).
 * **Workflows**: the **Workflows** page with every workflow; the task's workflow
   compiled into one plan; the workflows Plan a change,
   Build (with Write tests first) and Test in a browser, and the
@@ -138,7 +138,7 @@ These work and are tested, but are less complete or less verified.
   chosen items ([workflows.md](workflows.md#feedback-from-github)). Tested
   against the local GitHub stand-in only.
 * **Kimi Platform API** ([providers.md](providers.md#kimi)).
-* **GLM Coding Plan**, through Claude Code to Z.ai; one Task Planner turn was
+* **GLM Coding Plan**, through Claude Code to Z.ai; one Haskap turn was
   sent to Z.ai on an earlier revision
   ([providers.md](providers.md#glm-coding-plan)).
 * **Subscription usage and plan tier**: the usage snapshot on each card and

@@ -273,7 +273,7 @@ the setting.
 
 ## GLM Coding Plan
 
-The GLM Coding Plan is experimental. Real requests to Z.ai (one Task Planner
+The GLM Coding Plan is experimental. Real requests to Z.ai (one Haskap
 turn) were recorded on 2026-10-17 on an earlier revision; they were not re-run
 on this release's source. It runs through the pinned Claude Code against Z.ai's Anthropic-compatible coding
 endpoint, as Z.ai documents it for Claude Code. Z.ai has no sign-in to run.
@@ -436,7 +436,7 @@ give the first answer again. Nothing polls in the background. The last results a
 
 When a subscription refuses a request at its usage limit, Haskap records it for
 the connection with the provider's reset time, if the provider gave one. Every
-card, picker, the Task Planner and run setup then say the same sentence, for
+card, picker, Haskap and run setup then say the same sentence, for
 example "Kimi Code is at its usage limit; resets at 14:05."
 
 * With a reset time, the connection is Unavailable until that time. Haskap does

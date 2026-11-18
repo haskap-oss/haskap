@@ -146,7 +146,7 @@ is not shown, resumed, approved or published.
   has `context`: the pack id, the project, the index state, the budget, how
   many items were found and how many were left out for the budget, the items
   supplied (each with `ref`, source, kind, status, excerpt, why and `via`:
-  `prompt` or `tool`), the refs the Task Planner cited and its tool calls.
+  `prompt` or `tool`), the refs Haskap cited and its tool calls.
 * **Project context** (`tickets/context/index.sqlite3`) is a derived index of
   the conversation and run records, rebuilt when it is damaged.
   `tickets/project_knowledge.json` holds your corrections, exclusions,
@@ -167,7 +167,7 @@ is not shown, resumed, approved or published.
   A file of another format is refused.
 * **A conversation run is shorter.** One the removed harness spec command, or one turn in the UI,
   is its own run through the same egress proxy: `spec_start` (naming the
-  session), the Task Planner's spans, then one of `spec_ticket`, `spec_refused`,
+  session), Haskap's spans, then one of `spec_ticket`, `spec_refused`,
   `spec_no_ticket` or `spec_paused`, then `run_end` with what that run spent.
 
 ## Evidence

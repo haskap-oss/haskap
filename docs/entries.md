@@ -74,7 +74,7 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, its account-free part) | Write a paper, a grant proposal or a literature review, with LaTeX posters and slides, citation lookups, document conversion and clinical writing (14 skills) | MIT (TinyTeX: TeX Live's free licences) | Yes (Linux x86-64) |
 | [Legal (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Review a contract or an NDA: playbook review, NDA triage, legal risk, compliance checks, legal responses and briefs, vendor checks (7 skills; not legal advice) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
 | [Finance (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Close the books: journal entries, reconciliations, variance analysis, financial statements, close management, audit support, SOX testing (8 skills) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
-| [Plan Critique](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack, part) | Red-team my plan: hostile expert personas and a ranked list of risks and fixes, and an audit of its assumptions; also Critics in the Task Planner's group chat | MIT | Yes |
+| [Plan Critique](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack, part) | Red-team my plan: hostile expert personas and a ranked list of risks and fixes, and an audit of its assumptions; also Critics in Haskap's group chat | MIT | Yes |
 | [Game Dev Skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (skill pack) | Design my game: genres, game docs, game jams, Phaser, three.js | Apache-2.0 | Yes |
 | [Premortem](https://github.com/PabloNAX/premortem-skill) (skill pack) | Is this a good plan? A pre-mortem critique | MIT | Yes |
 | [Frontend Slides](https://github.com/zarazhangrui/frontend-slides) (skill pack) | Make a slide deck | MIT | Yes |
@@ -331,7 +331,7 @@ frame: no network, nothing in the PDF runs, and its links cannot be followed. Do
 the file itself; a PDF the viewer cannot read (one with a password, say) says so beside its
 download. It has no text to select or search, and it shows the first 500 pages.
 
-In a workflow you make with Designer, a step can name an entry and one of its entry points.
+In a custom workflow (the earlier workflow format), a step can name an entry and one of its entry points.
 A step whose entry point makes a code change is a writing step: the entry makes the builder's
 turn in the same working copy, and everything around it (commit, tests, reviews, the gate,
 approval) is unchanged. Any other entry point runs in a folder of its own and its outputs are
@@ -1040,7 +1040,7 @@ diagram, a 3D model, a game build) gets Haskap's general checks:
 "fail_at": "warning"}}`. It checks the outputs of the steps in `of`, or the working copy when
 `of` is empty. Its SARIF findings decide: any finding at `fail_at` or above (error, warning
 or note; warning by default) fails it, and its outcome is `passed` or `failed`. Its findings
-are on the run page. The Task Planner and the Designer can add such a step.
+are on the run page. Haskap can add such a step to a plan or to a workflow of its own.
 
 The run page lists Haskap's checks of its results in a section of their own: each check,
 how it ended, and the first of what it found.
@@ -1114,22 +1114,24 @@ python3, is refused before anything starts.
 Other commands:
 
 * `harness host import` and `harness host export` read and write Open Agent Spec;
-* `harness host convert` turns a Designer workflow of agent steps into a host workflow.
+* `harness host convert` turns an earlier custom workflow of agent steps into a host workflow.
 
 ## Haskap's own agents
 
-Haskap owns two agents, the Task Planner and the Designer. Each is a catalog host agent
-with a short skill file (`harness/haskap_agents/skills/`) and Haskap's tools. The tools
-only read the catalog and propose; neither agent runs anything.
+Haskap owns one agent of its own, called Haskap. It is a catalog host agent with a short skill
+file (`harness/haskap_agents/skills/task_planner.md`) and Haskap's tools. The tools only read
+the catalog and propose; it runs nothing. It plans the task and makes the workflow that runs
+it. There is no separate Designer: making a workflow from a plan happens in the same
+conversation.
 
 **Planning in the conversation box.** What you type in the conversation box goes to the Task
-Planner, on the Task Planner's model (Agent profiles). On a plan it runs on the plan's own
+Planner, on Haskap's model (Agent profiles). On a plan it runs on the plan's own
 client. On an API key or OpenRouter it runs on Claude Code through Haskap's proxy: the proxy
 holds the key, and the conversation keeps to a spending limit of its own ($2 to start; Approve
 the larger budget doubles it). On Kimi Code reached by its membership key it does not run; it
 says to use Kimi's sign-in.
 
-The conversation box is the conversation's chat box: Send, or Stop while the Task Planner
+The conversation box is the conversation's chat box: Send, or Stop while Haskap
 answers (its message is kept to retry). A message can bring what it starts from:
 
 * **Files you attach** (with any message), checked as before (none still being read, a partly read one only once
@@ -1139,8 +1141,8 @@ answers (its message is kept to retry). A message can bring what it starts from:
 * **A workflow of yours** (Use in a new task, for a first message): the plan starts from it, keeps its order, and
   says which of its steps no catalog entry can do.
 
-A conversation started with the earlier Task Planner stays readable. A message you send in it
-starts a Task Planner conversation that is given what was said there; later messages there go
+A conversation started with the earlier planner stays readable. A message you send in it
+starts a conversation with Haskap that is given what was said there; later messages there go
 to that same conversation. Planner conversations are listed in the sidebar with the runs of
 their plans, and are kept across a restart; a turn a restart cut off is kept to retry.
 
@@ -1148,7 +1150,11 @@ Its Proposed plan shows:
 
 * the goal, and the full task (what done shows, when to stop, its assumptions);
 * each step's entry, with its repository, version and licence;
-* the workflow that runs it: the steps in order, or one the Designer made from this plan;
+* the workflow that runs it, in words, with Download workflow (the `haskap-host/1` file
+  `harness host run` takes): the steps in order, then Haskap's checks, then your decision. When
+  the steps in order are not enough (a loop, a host agent's turn, a look of yours part way, a
+  measured claim), Haskap makes a workflow of its own for that version of the plan, using
+  only the plan's entries, and it is offered first. A new version of the plan replaces it;
 * the connection every step works on, a second connection for a step whose entry takes two,
   where it runs (this computer, or a saved machine every step can run on), what it works on,
   and the spending limit;
@@ -1160,7 +1166,7 @@ decision. Asking for changes runs the steps again, at most three times. The run 
 page as an entry started from its page. A plan revised after you read it is never started
 unseen.
 
-When a turn of the Task Planner cannot finish, the conversation says why where the reply
+When a turn of Haskap cannot finish, the conversation says why where the reply
 would have been, and keeps your message. If your plan has reached its usage limit, it says
 when the limit resets. Retry this saved message answers once it has; until then a retry
 sends nothing. If the plan gave no reset time, Try again allows one attempt. A conversation
@@ -1193,7 +1199,7 @@ Settings, Memory.
   * the protected paths;
   * which of its checks passed or failed, and why.
 * Your decisions on a run (approve, reject, ask for changes), with the reason you typed.
-* What you ask the Task Planner to remember. It keeps only your own words, from a message of
+* What you ask Haskap to remember. It keeps only your own words, from a message of
   yours that asks it to remember. You can also add a note in Settings.
 
 It never keeps what an agent says about itself or its work.
@@ -1209,7 +1215,7 @@ edit or delete any fact, or say an out-of-date one is still true.
 
 **Who is given it:**
 
-* **The Task Planner** is the only reader. Each step of its plan names the facts it needs, and
+* **Haskap** is the only reader. Each step of its plan names the facts it needs, and
   Haskap adds their text to that step's task.
 * **Guests** (the Critic, the Reviewer) start fresh on purpose, so they get only the facts
   Haskap checked, never your decisions or notes. Settings, Memory can give them those too.
@@ -1242,7 +1248,7 @@ Planner, once.
 
 ## Extracting an entry's agents
 
-An entry's agents are offered in Designer only once their extraction is complete. To
+An entry's agents are offered to Haskap (`list_agents`) only once their extraction is complete. To
 extract them, run `.venv/bin/python scripts/extract_entry.py <id> all`. It needs the entry
 installed and bubblewrap, but no model or key.
 

@@ -111,7 +111,7 @@ saved there.
 
 A workflow (`blueprints/<id>.yaml`) is one piece of work: what it uses and
 produces, its roles and their responsibilities, its checks, when it is complete
-and how it behaves in a revision round. The Task Planner composes workflows
+and how it behaves in a revision round. Haskap composes workflows
 into the task's workflow, and the task's setup adds, removes and reorders them.
 `harness/workflow/blueprints.py` connects each output to the later workflows
 and Haskap gates that use it, and compiles one plan for the engine. Haskap's
@@ -267,7 +267,7 @@ that differ in class, output or authority.
 
 Apart from the lead an implementation workflow starts with, a workflow lists no
 variant. On the setup page a person makes an agent a lead (**Edit**, then
-**Place in the team**), and the Task Planner may propose one. The run's
+**Place in the team**), and Haskap may propose one. The run's
 parameters then carry it, derived from that agent's profile
 (`parameters.agents`), as:
 
