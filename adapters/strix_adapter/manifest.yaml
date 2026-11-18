@@ -41,7 +41,9 @@ install:
   method: pip-venv
   lockfile: requirements.lock
   python: "3.12"
-  source_use: package
+  # Run from the read-only pinned source: building it as a package compiles its Go terminal
+  # interface (a hatch build hook needing Go), which headless runs (-n) never use.
+  source_use: path
 entry_points:
   - id: test
     summary: >-

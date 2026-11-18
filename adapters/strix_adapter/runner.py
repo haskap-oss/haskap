@@ -26,6 +26,7 @@ class _Runner:
         if target is None:
             raise ValueError("Strix needs a target")
         python = ctx.install_dir / "venv" / "bin" / "python"
+        source = ctx.entry.source_dir
         target_text = Path(target).read_text(encoding="utf-8").strip()
         base = model_env.base_url(ctx)
         strix_model = model_env.litellm_model(ctx, "openai-chat")
@@ -43,6 +44,7 @@ class _Runner:
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch),
             "LANG": "C.UTF-8", "TERM": "dumb", "NO_COLOR": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONPATH": str(source),
             "OPENAI_BASE_URL": base,
             "OPENAI_API_KEY": ctx.proxy_token,
             "LLM_API_BASE": base,
@@ -57,7 +59,7 @@ class _Runner:
 
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
-                          ro=(ctx.install_dir, HERE,
+                          ro=(ctx.install_dir, source, HERE,
                               *((interpreter,) if interpreter else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
 
