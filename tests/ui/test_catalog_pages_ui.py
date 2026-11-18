@@ -243,10 +243,34 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
 
 # The conversation box takes voice: Talk beside Attach, once (page/composer_voice.js).
 def test_the_conversation_box_takes_voice(journey, tmp_path):
+    # The shared composer (page/composer.js): its one round button talks while the box is empty
+    # and sends once something is typed; voice mode has one mute and one end voice button and the
+    # listening mark, and ending it brings the round button back. One voice control, no other.
     page = _page(journey, tmp_path)
     try:
-        assert page.js("return !!document.querySelector('#box [data-part=composer-voice] .vc-btn')"
-                       " && document.querySelectorAll('[data-part=composer-voice]').length === 1")
+        got = page.js("""await until(() => document.getElementById('box').haskapComposer, 15000);
+            const s = document.getElementById('send'), i = document.getElementById('input');
+            const out = {empty: s.dataset.mode, label: s.getAttribute('aria-label'),
+              controls: document.querySelectorAll('[data-part=composer-voice]').length,
+              talkButtons: [...document.querySelectorAll('#box .vc-btn')].filter(b => b.getClientRects().length).length};
+            i.value = 'hello'; i.dispatchEvent(new Event('input', {bubbles: true}));
+            out.typed = s.dataset.mode;
+            i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true}));
+            s.click();
+            await until(() => document.querySelector('[data-part=composer-listening]'), 10000);
+            out.mute = document.querySelectorAll('#box .cmp-voice-mute').length;
+            out.end = document.querySelectorAll('#box .cmp-voice-end').length;
+            out.marks = document.querySelectorAll('[data-part=composer-listening]').length;
+            out.voiceControls = document.querySelectorAll('[data-part=composer-voice]').length;
+            document.querySelector('#box .cmp-voice-end').click();
+            await new Promise(r => setTimeout(r, 50));
+            out.after = document.querySelectorAll('[data-part=composer-listening]').length;
+            out.back = s.dataset.mode;
+            return out""")
+        assert got["empty"] == "voice" and got["label"] == "Talk" and got["typed"] == "send"
+        assert got["controls"] <= 1 and got["talkButtons"] == 0
+        assert got["mute"] == got["end"] == got["marks"] == got["voiceControls"] == 1
+        assert got["after"] == 0 and got["back"] == "voice"
         assert not page.errors, page.errors
     finally:
         page.close()
