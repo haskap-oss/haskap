@@ -187,7 +187,7 @@ function catalogPopOpen(id, kind, pushed){
   sh.dataset.part = kind === 'graph' ? 'entry-graph-sheet' : 'entry-workflow-sheet';
   const title = sh.querySelector('h3'), head = el('div', 'cat-pop-head');
   title.replaceWith(head);
-  const close = el('button', 'ghost', 'Close'); close.type = 'button'; close.dataset.part = 'catalog-pop-close';
+  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'catalog-pop-close';
   head.append(title, close);
   const credit = el('p', 'cat-pop-credit'); credit.dataset.part = 'entry-credit-line';
   const repo = el('a', null, e.credit.repo); repo.href = e.credit.repo; repo.target = '_blank'; repo.rel = 'noopener noreferrer';
