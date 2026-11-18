@@ -322,7 +322,7 @@ def test_the_three_steps_stay_until_the_first_message(journey, tmp_path, size, m
                        " mine: [...document.querySelectorAll('[data-part=np-messages] .np-msg[data-who=person]')]"
                        "   .map(x => x.querySelector('.np-who').nextSibling.textContent.trim()),"
                        " files: [...document.querySelectorAll('[data-part=np-messages] [data-part=np-files]')].map(b => b.textContent),"
-                       " repo: (document.querySelector('[data-part=np-project]') || {}).title || '',"
+                       " repo: document.getElementById('target-name').textContent,"
                        " draft: document.getElementById('input').value, sid: location.hash.split('/')[1]}")
         _shot(page, f"{size}-7-first-message-sent.png")
         assert not page.errors, page.errors
@@ -398,13 +398,14 @@ def test_the_three_steps_stay_until_the_first_message(journey, tmp_path, size, m
     for when in ("cancelled", "failed", "failed switch", "cancelled switch"):
         assert focus[when]["opener"] and not focus[when]["input"], (when, focus[when])
 
-    # Sent: the conversation, its repository kept as its context.
+    # Sent: the conversation, its repository kept as its context. The conversation has no line
+    # naming its project (the mockup removed it): the sidebar's repository switcher says it.
     assert not sent["welcome"] and sent["steps"] == 0
     assert sent["mine"] == ["Pagination drops the last partial page."] and sent["draft"] == ""
     assert sent["files"] == ["Attached: notes.txt"], sent
     conv = new_planner.get(sent["sid"])
     assert Path(conv["project"]["path"]).resolve() == Path(meta_after_switch["repo_path"]).resolve()
-    assert sent["repo"] == conv["project"]["path"], sent
+    assert sent["repo"].startswith(OTHER), sent
     assert "notes.txt" in standin.texts[0], "the file went with the first message"
 
 
