@@ -65,6 +65,7 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [Excalidraw](https://github.com/excalidraw/cli) (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [Manim](https://github.com/ManimCommunity/manim) v0.22.1 (skill pack) | Animate a math explainer video: the animation written as a Manim scene in Python (shapes, graphs, LaTeX equations, text, code, 3D, camera moves) and rendered to MP4 by Manim's own `manim` on Manim's official image (by digest), offline | MIT (its image: Python, Cairo, Pango, PyAV's FFmpeg libraries and TeX Live under their own free licences, run unmodified; ctex and Fandol from TeX Live, LPPL and GPL) | Yes (Linux x86-64, on this computer) |
 | [MLT](https://github.com/mltframework/mlt) v7.42.0 (skill pack) | Edit my footage on a timeline: the edit written as an MLT XML project (tracks, cuts, transitions, filters, titles, audio mixing) and rendered to MP4 by MLT's `melt` on the MLT project's own image (by digest), offline | LGPL-2.1 (its image: FFmpeg, frei0r, Rubber Band and its audio plugins GPL, Qt 6 LGPL-3.0, run unmodified) | Yes (Linux x86-64, on this computer) |
+| [Penpot](https://github.com/penpot/penpot) 2.19.2 (skill pack) | Design a screen, post or flyer: each design built on a board in a real Penpot of its own, through Penpot's own MCP server, then every board exported by Penpot as PNG, SVG and PDF, with a .penpot file to keep editing; Penpot runs from its official images (by digest) on a private network for the run, offline | MPL-2.0, run unmodified (its images: PostgreSQL License, Valkey BSD-3-Clause, Node, nginx, OpenJDK and Chromium under their own free licences) | Yes (Linux x86-64, on this computer) |
 | [Motion Canvas](https://github.com/motion-canvas/motion-canvas) v3.17.2 (skill pack) | Animate a video in code: the animation written as a Motion Canvas project in TypeScript (shapes, text, code, LaTeX, media, tweens) and rendered to MP4 by Motion Canvas's own editor in the pinned Chrome | MIT (its FFmpeg build GPL-3.0; Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [VHS](https://github.com/charmbracelet/vhs) v0.12.1 (skill pack) | Record a terminal demo: a tape written for the demo (what to type, the waits, the terminal's size, font and theme) and recorded by VHS in a real terminal as a GIF and an MP4, with stills, offline | MIT (ttyd MIT; its FFmpeg build GPL-3.0; Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
 | [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack, part) | Make my app look professional: its design rules and its offline search of styles, palettes, font pairings and UX guidelines | MIT | Yes |
@@ -88,7 +89,7 @@ missing.
 | Control | How it is delivered today |
 |---|---|
 | Sandbox | Its own bubblewrap jail with no network of its own: it reads only its installation, its pinned source, its adapter and the run's places, and writes only the run's places. Your home folder is empty inside. No process in it, and nothing else Haskap starts for it (its X server, its browser, the agent on a saved machine), can write a core dump, which would hold its memory and tokens. |
-| A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for; a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). A skill pack's programs that run on its pinned images (Manim's `manim`, MLT's `melt`) go through the same engine, each container with no network at all and seeing only its host's own writable places in the run, behind the host's own hidden and read-only folders. |
+| A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for; a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). A skill pack's programs that run on its pinned images (Manim's `manim`, MLT's `melt`) go through the same engine, each container with no network at all and seeing only its host's own writable places in the run, behind the host's own hidden and read-only folders. A skill pack whose host drives a server of its own (Penpot) gets a service stack: each of the server's programs in a container of its own pinned image, all on a private network of loopback alone that reaches nowhere, held together to one memory limit and torn down after the run; its host reaches only the server's MCP endpoint, through Haskap's gate outside the host's sandbox. |
 | A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run` with `--max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
 | Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. |
 | Your connections and limits | Its only way out is one Haskap opens for the run. Usually that is Haskap's model proxy: the entry holds a grant token, never a provider key or plan token, and every request is admitted and charged against the run's limits like any agent's. For a plan's own client on its own sign-in, it is an allow-list gate to that plan's hosts, with the run's request bound as its turn limit and its usage taken from what it reports. Grants expire unless kept alive and are revoked when the entry ends. Each revocation is in the run's records, with what the grant was for, how many requests it carried and why it ended. Tools a provider would run itself (its web search, code execution) are refused unless the entry is allowed them. |
@@ -270,12 +271,12 @@ What only some entries need is given there too:
   the entry's jail there reaches the relay through the SSH tunnel home, so every page is
   checked, counted and recorded here.
 
-Not given on a machine yet: a container root and a container engine (Strix, ZAP, Manim and
-MLT, which run only on this computer), and Claude Code's own Claude-plan sign-in, which never
-leaves this computer (see the exceptions above). Tested against this computer as the machine
-(`tests/entries/test_remote_entry.py`, `tests/entries/test_remote_entries.py`, which runs the
-real gitleaks, opengrep, lychee, D2, Graphviz, Mermaid, Docling, Spec Kit, zipline-reloaded,
-axe-core and Lighthouse CI there).
+Not given on a machine yet: a container root, a container engine and a service stack (Strix,
+ZAP, Manim, MLT and Penpot, which run only on this computer), and Claude Code's own
+Claude-plan sign-in, which never leaves this computer (see the exceptions above). Tested
+against this computer as the machine (`tests/entries/test_remote_entry.py`,
+`tests/entries/test_remote_entries.py`, which runs the real gitleaks, opengrep, lychee, D2,
+Graphviz, Mermaid, Docling, Spec Kit, zipline-reloaded, axe-core and Lighthouse CI there).
 
 ## Research entries and web search
 
@@ -893,6 +894,35 @@ MLT XML project and renders it with `melt`, under the image's own Xvfb for its Q
 Movit's GPU filters are not given (no GPU). Both run only on this computer: the container
 engine is not given on a saved machine yet.
 
+**Penpot** gives its host a real Penpot 2.19.2 of its own for the run, and Penpot's own MCP
+server. Penpot is a self-hosted server, so it runs as a service stack (`sandbox.stack`,
+`harness/runtime/service_stack.py`):
+
+* **Its programs:** Penpot's official frontend, backend, exporter and MCP server images and its
+  compose's PostgreSQL 15 and Valkey 8.1, each pinned by digest, each in a container of its
+  own as its image's own user, with its compose's settings. They share a private network of
+  loopback alone (a network namespace of its own with no other interface), so nothing in the
+  stack reaches anywhere else; Penpot's own air-gapped settings and its telemetry setting turn
+  off what it would fetch. The whole stack is held to one memory limit (5120 MB) and torn down
+  after the run.
+* **Set up for the run:** a step in Penpot's exporter image makes a local account in that
+  instance with Penpot's own API (a random password, never kept), turns on its MCP
+  integration, makes its MCP token and a design file. A browser (the exporter image's own
+  Chromium) keeps the file open in Penpot's workspace, where Penpot's bundled MCP plugin
+  connects to its MCP server.
+* **Its host's way in:** only the MCP server's endpoint, through Haskap's gate outside the
+  host's sandbox (`harness/entries/stack_gate.py`), reached by Haskap's bridge as the host's
+  MCP server. It lets through only Penpot's four tools (its overview, its API's documentation,
+  `execute_code` and `export_shape`). Every `execute_code` call is shown to Haskap's command
+  check as the JavaScript it is before Penpot runs it, so a refused one never reaches Penpot.
+  The gate adds the token itself, so the host never holds it.
+* **What it makes:** when the host finishes, Penpot's own exporter exports every top-level
+  board of every page as PNG, SVG and PDF, and the file as a `.penpot` file, into the outputs.
+* **Not offered:** its Google Fonts catalogue and the dashboard's templates (both fetched from
+  the internet), so its designs use Penpot's own Source Sans Pro and the pictures the task
+  gives. Its admin console (instance administration) and mail are not started. It runs only
+  on this computer.
+
 **Motion Canvas** gives its host Motion Canvas 3.17.2, its Vite and the pinned Chrome. Its host
 writes the animation as a Motion Canvas project in the working copy and renders it the way
 Motion Canvas's own end-to-end test does: Vite serves its editor, the editor opens in the
@@ -1324,6 +1354,10 @@ These are the only features that stay out, because restoring them would break a 
   * VideoLingo's cloud dubbing voices.
   * Podcastfy's ElevenLabs, OpenAI and Google voices, and its Gemini-only features (a podcast
     from a topic alone, which Gemini searches for, and pictures as material).
+* **Fetched from the internet by a server that runs offline here:**
+  * Penpot's Google Fonts catalogue and its dashboard's templates: its stack's network
+    reaches nowhere, so its designs use Penpot's own Source Sans Pro and the pictures the
+    task gives.
 * **Outside what the way out can carry cleanly:**
   * GuardDog's WHOIS lookups (its domain-age rules): port 43, to whichever WHOIS server each
     domain's registry refers it to. The way out admits named hosts on 443 and the public
@@ -1366,6 +1400,16 @@ A skill pack whose tools run commands its host's hooks never see (a VHS tape's t
 run in VHS's own shell) sets `pack.exec_check: true`: its host keeps its own hooks, and every
 program started in the host's jail is also checked at the kernel (the `execve-audit` check)
 before it runs, refused unless Haskap's command check allows it.
+
+A skill pack whose host drives a self-hosted server declares it as a service stack:
+`needs: [service-stack]` and `stack:` in its `sandbox`, with the server's pinned images, its
+steps in order (each a program of one image, the user it runs as, its settings, the adapter's
+folders it reads, the stack's shared volumes, and when it is ready: a loopback port that
+accepts, a file in the run's state folder, or a job's end), its `end` jobs (which alone may
+write the outputs folder), its memory limit and its MCP server (its port, the tools its host
+may call, the tools that run code and their language, and the token file and parameter the
+gate adds). Every address in its settings must be the stack's own loopback; a "{secret}" is a
+random secret made for the run. Penpot's manifest is the example.
 
 Web search is declared in the manifest's `network`: `search: haskap` for an entry that needs
 Haskap's search service (it is given `HASKAP_SEARCH_URL` and `HASKAP_SEARCH_TOKEN` through

@@ -1,0 +1,243 @@
+# harness/runtime/stack_holder.py
+# Purpose: Standalone launcher (standard library only, run by the system Python with -I) that
+#   holds one run's service stack (harness.runtime.service_stack): it makes a user and network
+#   namespace of its own (rootless: this user is root only inside it) with loopback up and no
+#   other interface, so nothing in it can reach anywhere else, and in it
+#   * runs the stack's steps in order, each its own bubblewrap command already built and
+#     checked by Haskap (confine_check.jailed) with no network of its own, so every one shares
+#     this namespace's loopback: a service is started and waited for until its loopback port
+#     accepts (or its ready file appears in the run's state folder); a job is run to its end
+#     and must exit 0;
+#   * serves each relay: a Unix socket Haskap named, each connection to it carried to one
+#     loopback port of the stack (the only way into the stack, for Haskap's own side);
+#   * on {"op": "end"} runs the stack's end jobs, then tears everything down; on its stdin's
+#     end, a SIGTERM or a step's failure, tears down at once: every step's bubblewrap is ended
+#     (each dies with this process too, --die-with-parent, and takes its whole container with
+#     it).
+#   bubblewrap makes a user namespace of its own inside this one (--unshare-user), so no step
+#   holds any capability over this namespace: none can add an interface or a route.
+# Used by: harness.runtime.service_stack (started in a memory-limited scope of its own),
+#   tests/entries/test_service_stack.py.
+#
+#   python3 -I stack_holder.py SPEC.json
+#
+# SPEC: {"steps": [STEP...], "end": [STEP...], "relays": [{"socket", "port"}], "state": dir}
+# STEP: {"name", "argv", "job", "port", "ready_file", "timeout_s", "log"}
+# Its stdout is one JSON object per line: {"event": "up"|"done"|"failed"|"ready"|"exited"|
+# "ended", ...}; its stdin, one per line: {"op": "end"}.
+
+import contextlib
+import fcntl
+import json
+import os
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+_LOCK = threading.Lock()
+_PROCS = []
+_DOWN = threading.Event()
+# The ioctls that read and set an interface's flags, and IFF_UP.
+_SIOCGIFFLAGS, _SIOCSIFFLAGS, _IFF_UP = 0x8913, 0x8914, 0x1
+
+
+def _say(**event) -> None:
+    with _LOCK:
+        sys.stdout.write(json.dumps(event) + "\n")
+        sys.stdout.flush()
+
+
+def _fail(why: str) -> None:
+    _say(event="failed", name="", why=why)
+    sys.exit(125)
+
+
+# Makes the namespaces, maps this user to root in them and brings loopback up (the only
+# interface a new network namespace has).
+def _namespaces() -> None:
+    uid, gid = os.getuid(), os.getgid()
+    try:
+        os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNET)
+    except (AttributeError, OSError) as exc:
+        _fail(f"a user and network namespace of its own could not be made ({exc})")
+    for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"),
+                       ("gid_map", f"0 {gid} 1")):
+        with open(f"/proc/self/{name}", "w") as f:
+            f.write(text)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        req = struct.pack("16sH14s", b"lo", 0, b"")
+        flags = struct.unpack("16sH14s", fcntl.ioctl(s, _SIOCGIFFLAGS, req))[1]
+        fcntl.ioctl(s, _SIOCSIFFLAGS, struct.pack("16sH14s", b"lo", flags | _IFF_UP, b""))
+
+
+def _accepts(port: int) -> bool:
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+def _tail(path: str) -> str:
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 1500))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+# Starts ``step``: a job is waited for to its end, a service until it is ready.
+# Returns: "" when it is done or ready, else why not.
+def _run_step(step: dict, state: str) -> str:
+    log = open(step["log"], "ab")  # noqa: SIM115 - the step's own output, kept while it runs
+    try:
+        p = subprocess.Popen(step["argv"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                             env={}, start_new_session=True)
+    except OSError as exc:
+        log.close()
+        return f"it could not start ({exc})"
+    log.close()
+    with _LOCK:
+        _PROCS.append((step["name"], p, bool(step.get("job"))))
+    deadline = time.monotonic() + float(step.get("timeout_s") or 120)
+    if step.get("job"):
+        try:
+            code = p.wait(timeout=max(1.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            _end(p)
+            return f"it did not finish within {step.get('timeout_s')} s"
+        _say(event="done", name=step["name"], code=code)
+        return "" if code == 0 else f"it ended with exit code {code}: {_tail(step['log'])}"
+    ready = os.path.join(state, step["ready_file"]) if step.get("ready_file") else ""
+    while time.monotonic() < deadline:
+        if p.poll() is not None:
+            return f"it ended (exit code {p.returncode}) before it was ready: {_tail(step['log'])}"
+        if (step.get("port") and _accepts(int(step["port"]))) or (ready and os.path.isfile(ready)):
+            _say(event="up", name=step["name"])
+            return ""
+        time.sleep(0.25)
+    return f"it was not ready within {step.get('timeout_s')} s: {_tail(step['log'])}"
+
+
+def _end(p) -> None:
+    if p.poll() is not None:
+        return
+    with contextlib.suppress(OSError):
+        os.killpg(p.pid, signal.SIGTERM)
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):
+            os.killpg(p.pid, signal.SIGKILL)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            p.wait(timeout=5)
+
+
+def _pump(a: socket.socket, b: socket.socket) -> None:
+    try:
+        while True:
+            data = a.recv(1 << 16)
+            if not data:
+                break
+            b.sendall(data)
+    except OSError:
+        pass
+    for s in (a, b):
+        with contextlib.suppress(OSError):
+            s.shutdown(socket.SHUT_RDWR)
+
+
+def _relay(srv: socket.socket, port: int) -> None:
+    while not _DOWN.is_set():
+        try:
+            conn, _ = srv.accept()
+        except OSError:
+            return
+        try:
+            up = socket.create_connection(("127.0.0.1", port), timeout=10)
+            up.settimeout(None)
+        except OSError:
+            conn.close()
+            continue
+        threading.Thread(target=_pump, args=(conn, up), daemon=True).start()
+        threading.Thread(target=_pump, args=(up, conn), daemon=True).start()
+
+
+def _listen(path: str) -> socket.socket:
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o177)
+    try:
+        srv.bind(path)
+    finally:
+        os.umask(old)
+    srv.listen(32)
+    return srv
+
+
+# Tells of each service that ends while the stack runs (it should not), so Haskap can say so.
+def _watch() -> None:
+    told = set()
+    while not _DOWN.wait(1.0):
+        with _LOCK:
+            procs = list(_PROCS)
+        for name, p, job in procs:
+            if not job and p.poll() is not None and name not in told:
+                told.add(name)
+                _say(event="exited", name=name, code=p.returncode)
+
+
+def _teardown(relays) -> None:
+    _DOWN.set()
+    for srv in relays:
+        with contextlib.suppress(OSError):
+            srv.close()
+    with _LOCK:
+        procs = list(reversed(_PROCS))
+    for _name, p, _job in procs:
+        _end(p)
+    _say(event="ended")
+
+
+def main() -> None:
+    if len(sys.argv) != 2:
+        _fail("usage: stack_holder.py SPEC.json")
+    with open(sys.argv[1], encoding="utf-8") as f:
+        spec = json.load(f)
+    state = str(spec.get("state") or "")
+    _namespaces()
+    relays = []
+    signal.signal(signal.SIGTERM, lambda *_a: (_teardown(relays), os._exit(0)))
+    for step in spec.get("steps") or []:
+        why = _run_step(step, state)
+        if why:
+            _say(event="failed", name=step["name"], why=why[-2000:])
+            _teardown(relays)
+            return
+    for r in spec.get("relays") or []:
+        srv = _listen(str(r["socket"]))
+        relays.append(srv)
+        threading.Thread(target=_relay, args=(srv, int(r["port"])), daemon=True).start()
+    threading.Thread(target=_watch, daemon=True).start()
+    _say(event="ready")
+    for line in sys.stdin:
+        try:
+            op = json.loads(line).get("op")
+        except (ValueError, AttributeError):
+            continue
+        if op == "end":
+            for step in spec.get("end") or []:
+                why = _run_step(step, state)
+                if why:
+                    _say(event="failed", name=step["name"], why=why[-2000:])
+            break
+    _teardown(relays)
+
+
+if __name__ == "__main__":
+    main()

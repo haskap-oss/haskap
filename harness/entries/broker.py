@@ -162,6 +162,20 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named
 
 
 # Returns: The system Python the forwarder runs with inside the jail.
+# Returns: The text of small file ``path`` (a token a stack's step left in its state folder),
+#   stripped, or "" when it is not there, is a link, or is larger than 64 KB.
+def _read_small(path: Path) -> str:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return ""
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            return ""
+        data = f.read(65537)
+    return "" if len(data) > 65536 else data.decode("utf-8", "replace").strip()
+
+
 def _system_python() -> str:
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
@@ -227,10 +241,41 @@ class _Launch:
     # Sockets here of services its jail on a saved machine reaches through the tunnel home
     # (the skill check: harness.entries.rendered_skills).
     tunnels: tuple[Path, ...] = ()
+    # Its skill pack's service stack (sandbox.stack, harness.runtime.service_stack; started
+    # by _serve before the host, torn down when it ends) and the gate to the stack's MCP
+    # server (harness.entries.stack_gate), or None.
+    stack: object = None
+    gate: object = None
+
+    # Runs its stack's end jobs (exporting what was made into the run's outputs folder) and
+    # tears the stack down. Returns: A line for each end job that failed.
+    def finish_stack(self) -> list[str]:
+        if self.gate is not None:
+            with contextlib.suppress(Exception):
+                self.gate.close()
+            self.gate = None
+        if self.stack is None:
+            return []
+        try:
+            return self.stack.finish()
+        except Exception as exc:  # noqa: BLE001 - the stack is torn down whatever happens
+            return [f"its stack could not finish: {exc}"]
+        finally:
+            with contextlib.suppress(Exception):
+                self.stack.close()
+            self.stack = None
 
     # Removes the empty folders made for its covers, deepest first; one that is not empty
-    # any more is kept, and stops the container engine if there is one.
+    # any more is kept, and stops the container engine and the service stack if there are.
     def unmake(self) -> None:
+        if self.gate is not None:
+            with contextlib.suppress(Exception):
+                self.gate.close()
+            self.gate = None
+        if self.stack is not None:
+            with contextlib.suppress(Exception):
+                self.stack.close()
+            self.stack = None
         if self.engine is not None:
             with contextlib.suppress(Exception):
                 self.engine.close()
@@ -582,6 +627,17 @@ class Broker:
             mounts.append(("--bind", str(engine.path), CONTAINER_INSIDE))
             env[CONTAINER_SOCKET_ENV] = CONTAINER_INSIDE
             env[CONTAINER_TOOLS_ENV] = json.dumps(packs_mod.container_tools(pack_entry))
+        stack = gate = None
+        if pack_m is not None and "service-stack" in _needs(pack_m):
+            # A pack whose host drives a server of its own (sandbox.stack: Penpot's): its
+            # stack for this launch (started by _serve before the host), and the gate to its
+            # MCP server, the only way to it, bound in for the host's bridge.
+            if remote:
+                raise Refused(f"{pack_m.name} runs its own server stack, which Haskap gives "
+                              "only on this computer so far")
+            stack, gate = self._stack_for(pack_entry, risk, req, rw_named)
+            if gate is not None:
+                mounts.append(("--bind", str(gate.path), packs_mod.STACK_MCP_INSIDE))
         mounts += covers
         layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=forward, root=root,
                                root_ro=bool(plan.get("hidden")))
@@ -602,7 +658,7 @@ class Broker:
                 made.append(d)
         except OSError as exc:
             _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens, risk=None,
-                    gpu=gpu, made=tuple(made), engine=engine).unmake()
+                    gpu=gpu, made=tuple(made), engine=engine, stack=stack, gate=gate).unmake()
             raise Refused(f"the empty folder {d} it must see could not be made: "
                           f"{exc.strerror}") from exc
         memory_mb = 0
@@ -617,7 +673,8 @@ class Broker:
             if why:
                 # Never started without its limit.
                 _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens,
-                        risk=None, gpu=gpu, made=tuple(made), engine=engine).unmake()
+                        risk=None, gpu=gpu, made=tuple(made), engine=engine, stack=stack,
+                        gate=gate).unmake()
                 what = "on its image with a memory limit" if root is not None else \
                     "with a memory and process limit"
                 raise Refused(f"{entry.manifest.name} runs {what}, and {why}")
@@ -625,7 +682,7 @@ class Broker:
         return _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens,
                        risk=self._tmp_path(risk) if risk else None, gpu=gpu,
                        made=tuple(made), memory_mb=memory_mb, tasks_max=tasks_max,
-                       engine=engine, tunnels=tuple(tunnelled))
+                       engine=engine, tunnels=tuple(tunnelled), stack=stack, gate=gate)
 
     # The kernel-level exec check for one launch (harness.runtime.execve_guard), not yet
     # started: it refuses for an entry whose risky_commands delivery is execve-audit and
@@ -749,6 +806,114 @@ class Broker:
             memory_mb=int(m.compute.memory_mb), binds=binds, image_binds=image_binds,
             covers=covers)
 
+    # Returns: (the service stack of skill pack ``pack`` for this launch, not yet started;
+    #   the gate to its MCP server, or None when it has none). Everything about the stack is
+    #   from the pack's manifest, never the run's request: its pinned images, its steps, each
+    #   step's read-only folders of the pack's adapter, its shared volumes and the state folder
+    #   its steps hand on through (new for each launch, in the run's writable places), and for
+    #   its end jobs the run's outputs folder, which must be one the launch may write
+    #   (``rw_named``). Each "{secret}" in a step's settings is one new random secret. The
+    #   gate checks every code call with the run's risk service (``risk_raw``, the run's view
+    #   of its socket).
+    # Errors: Refused when containers or a memory limit cannot run here, an image is not
+    #   pulled as pinned, a folder is not the adapter's, or the outputs folder is not one the
+    #   launch may write.
+    def _stack_for(self, pack, risk_raw: str, req: dict, rw_named):
+        import tempfile
+
+        from harness.entries import stack_gate
+        from harness.entries.manifest import STACK_SECRET
+        from harness.runtime import container, memory_limit, service_stack
+
+        m = pack.manifest
+        st = m.sandbox.stack
+        why = container.problem() or memory_limit.problem()
+        if why:
+            raise Refused(f"{m.name} runs its own server stack, and {why}")
+        risk_host = str(self._tmp_path(risk_raw)) if risk_raw else ""
+        roots = {}
+        for img in st.images:
+            got = container.installed(container.Pin(ref=img.ref, digest=img.digest))
+            if got is None:
+                raise Refused(f"{m.name}'s pinned image {img.ref}@{img.digest} is not pulled "
+                              "(install the entry)")
+            roots[img.ref] = got
+        outputs = None
+        if any(s.outputs for s in st.end):
+            raw = str(req.get("outputs") or "")
+            if not raw:
+                raise Refused(f"{m.name}'s stack exports into the run's outputs folder, and "
+                              "none was named")
+            outputs = _real(raw)
+            if not any(outputs == real for _n, real in rw_named) or \
+                    not _within(outputs, self.writable):
+                raise Refused(f"its outputs folder {raw} is not one it may write")
+        base = Path(self.writable[0]) / "service-stack"
+        base.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix=f"{pack.id}-", dir=base))
+        state = work / "state"
+        state.mkdir()
+        adapter = pack.adapter_dir.resolve()
+        secret = service_stack.new_secret()
+
+        def step(s) -> service_stack.Step:
+            binds = []
+            for inside, rel in sorted(s.mounts.items()):
+                real = (adapter / rel).resolve()
+                if adapter not in real.parents or not real.is_dir():
+                    raise Refused(f"{m.name}: {rel} is not a folder of its adapter")
+                binds.append((real, inside, True))
+            for inside, vol in sorted(s.volumes.items()):
+                shared = work / "volumes" / vol
+                shared.mkdir(parents=True, exist_ok=True)
+                binds.append((shared, inside, False))
+            if s.state:
+                binds.append((state, s.state, False))
+            if s.outputs:
+                binds.append((outputs, s.outputs, False))
+            rootfs, cfg = roots[s.image]
+            return service_stack.Step(
+                name=s.name, rootfs=rootfs, image_env=cfg, argv=tuple(s.argv), user=s.user,
+                workdir=s.workdir,
+                env={k: v.replace(STACK_SECRET, secret) for k, v in s.env.items()},
+                port=s.port, ready_file=s.ready_file, job=s.job, timeout_s=s.timeout_s,
+                binds=tuple(binds))
+
+        try:
+            stack = service_stack.Stack(
+                [step(s) for s in st.steps], [step(s) for s in st.end], work=work,
+                memory_mb=st.memory_mb, relays=(st.mcp.port,) if st.mcp else (),
+                socket_dir=self.private_tmp, name=pack.id)
+        except Refused:
+            container._rmtree(work)
+            raise
+        if st.mcp is None:
+            return stack, None
+
+        def check(command: str, cwd: str) -> tuple[bool, str]:
+            if not risk_host:
+                return False, "no safety check is connected"
+            from adapters._shared.injail import risk_client
+
+            return risk_client.ask(command, cwd, path=risk_host)
+
+        def token() -> str:
+            if not st.mcp.token_file:
+                return ""
+            return _read_small(state / st.mcp.token_file)
+
+        try:
+            gate = stack_gate.Gate(
+                stack.socket(st.mcp.port), path=st.mcp.path, tools=st.mcp.tools,
+                code_tools=dict(st.mcp.code_tools), language=st.mcp.code_language,
+                token=token, token_param=st.mcp.token_param, risk=check,
+                emit=stack.records.append, socket_dir=self.private_tmp)
+        except OSError as exc:
+            stack.close()
+            raise Refused(f"the gate to {m.name}'s MCP server could not be made: {exc}") \
+                from exc
+        return stack, gate
+
     # Returns: A virtual display (not yet started) for ``req``'s entry when its manifest
     #   needs one, else None.
     # Errors: Refused when this computer has no X server for it.
@@ -870,6 +1035,9 @@ class Broker:
                 if browser is not None:
                     # Its own browser and relay, up before it starts, down when it ends.
                     browser.start()
+                if got.stack is not None:
+                    # Its skill pack's server stack, up and set up before its host starts.
+                    got.stack.start()
             except Exception as exc:  # noqa: BLE001 - every refusal is answered, nothing runs
                 if screen is not None:
                     self._close_display(screen)
@@ -954,10 +1122,13 @@ class Broker:
                        if stream else [threading.Thread(target=drain, daemon=True)])
             for r in readers:
                 r.start()
+            told = len(got.stack.records) if got.stack is not None else 0
             send({"event": "started", "pid": proc.pid,
                   **({"memory": {"limit_mb": watch.limit_mb, "unit": watch.unit,
                                  **({"tasks_max": got.tasks_max} if got.tasks_max else {})}}
-                     if watch is not None else {})})
+                     if watch is not None else {}),
+                  **({"stack_events": got.stack.records[:told]}
+                     if got.stack is not None else {})})
 
             def controls() -> None:
                 for line in iter(f.readline, b""):
@@ -1009,10 +1180,23 @@ class Broker:
                 self._close_display(screen)
             if browser is not None:
                 browser.close()
+            stack_events, stack_problems = [], []
+            if got.stack is not None:
+                # What its host made, exported by the stack's end jobs into the run's outputs
+                # folder, before the stack is torn down (and before the run collects them).
+                kept = got.stack
+                stack_problems = got.finish_stack()
+                stack_events = kept.records[told:]
+                if stack_problems:
+                    tail.append(("\n".join(["Its server stack's last steps:", *stack_problems])
+                                 + "\n")
+                                .encode())
             got.unmake()
             send({"event": "exited", "returncode": code,
                   "stopped": stopped.is_set() or bool(ended["why"]),
                   "output": b"".join(tail).decode("utf-8", "replace")[-4000:],
+                  **({"stack_events": stack_events, "stack_problems": stack_problems}
+                     if stack_events or stack_problems else {}),
                   **({"why": ended["why"]} if ended["why"] else {}),
                   **({"memory": memory} if memory is not None else {})})
 

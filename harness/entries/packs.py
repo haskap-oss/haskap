@@ -352,8 +352,11 @@ def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None,
 #   not in it.
 def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
     m = pack.manifest
-    if m.pack is None or not m.pack.mcp:
+    if m.pack is None:
         return {}
+    out = stack_mcp_server(pack)
+    if not m.pack.mcp:
+        return out
     from harness.entries import install
 
     found = install.installed(pack)
@@ -368,7 +371,6 @@ def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
             text = text.replace(token, value)
         return text
 
-    out = {}
     for name, server in sorted(m.pack.mcp.items()):
         command = Path(found) / server.command
         if not command.exists():
@@ -381,3 +383,26 @@ def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
                                     else {"arg": arg, "language": server.code_language}
                                     for t, arg in server.code_tools.items()}}
     return out
+
+
+# The bridge a pack's host runs as the MCP server of the pack's service stack
+# (adapters/_shared/injail/stack_mcp_bridge.py), and where it finds Haskap's gate in the jail
+# (harness.entries.broker binds the gate's socket there; harness.entries.stack_gate).
+STACK_BRIDGE = Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail" \
+    / "stack_mcp_bridge.py"
+STACK_MCP_INSIDE = "/run/haskap-stack-mcp.sock"
+
+
+# Returns: {name: {"command", "args", "env", "tools", "code_tools"}} for the MCP server of
+#   ``pack``'s service stack (sandbox.stack.mcp), {} for a pack without one. Its code tools
+#   are checked by Haskap's gate outside the host's jail (harness.entries.stack_gate), not
+#   by the host's hook, so the host is told of none.
+def stack_mcp_server(pack: registry.Entry) -> dict[str, dict]:
+    stack = pack.manifest.sandbox.stack
+    if stack is None or stack.mcp is None:
+        return {}
+    return {stack.mcp.name: {
+        "command": "/usr/bin/python3", "args": ["-I", str(STACK_BRIDGE)],
+        "env": {"HASKAP_STACK_MCP_SOCKET": STACK_MCP_INSIDE,
+                "HASKAP_STACK_MCP_PATH": stack.mcp.path},
+        "tools": list(stack.mcp.tools), "code_tools": {}}}

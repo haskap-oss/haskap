@@ -1,0 +1,17 @@
+{
+  "repo": "https://github.com/penpot/penpot",
+  "commit": "909a29cf50d180b7d4fbe4bd73746cb8604c68d8",
+  "tag": "2.19.2",
+  "licence": "MPL-2.0",
+  "imported": "2026-11-18",
+  "tree_sha256": "7b4729743a8b585e81c4774e8a1cf01b60ae3652f344cff63923ee485928adb2",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "backend/src/app/rpc/commands",
+    "docker/images",
+    "exporter/src/app/handlers",
+    "frontend/src/app/main/data/workspace/mcp.cljs",
+    "mcp"
+  ]
+}

@@ -48,6 +48,7 @@ entries:
   - d2
   - graphviz
   # content / design-copy
+  - penpot
   - typst
   - marketing-skills
   - claude-seo

@@ -77,12 +77,12 @@ def test_the_known_exceptions_are_the_deliberate_ones():
     # computer (Claude Code, and the orchestrators that run it on that plan), Gas Town's
     # Codex polecats would be Codex's TUI, whose "!command" escape skips every control, and
     # the container engine for ZAP and Strix (and for the programs Manim's and MLT's packs
-    # run on their pinned images) is given only on this computer.
+    # run on their pinned images) and Penpot's server stack are given only on this computer.
     listed = {(i, x.connection, k) for i in LISTED for x in _manifest(i).exceptions
               for k in x.compute}
     signin = {(i, "claude_sub", "remote")
               for i in ("claude-code", "bernstein", "ralph-orchestrator", "gastown")}
-    engine = {(i, c, "remote") for i in ("zaproxy", "strix", "manim", "mlt")
+    engine = {(i, c, "remote") for i in ("zaproxy", "strix", "manim", "mlt", "penpot")
               for c in manifest.CONNECTIONS}
     assert listed == signin | {("gastown", "chatgpt_sub", "local"),
                                ("gastown", "chatgpt_sub", "remote")} | engine

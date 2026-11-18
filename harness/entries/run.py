@@ -343,6 +343,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # Its working copy (pack.workdir), where the broker binds its installed
                 # packages read-only.
                 **({"workdir": str(workdir)} if pack and workdir else {}),
+                # Its outputs folder (one of plan.rw), where a skill pack's server stack
+                # exports what its host made before the stack is torn down.
+                **({"outputs": str(outputs_dir)}
+                   if pack and pack.manifest.sandbox.stack is not None else {}),
                 # The kernel-level exec check's record (harness.runtime.execve_guard), in
                 # the run's folder when its checker has one.
                 "exec_record": exec_record,
@@ -841,6 +845,10 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
                 "event": "refused", "reason": "the entry broker did not start it"}
+        for ev in first.get("stack_events") or []:
+            # Its skill pack's server stack: each step up, and the stack's memory limit.
+            if isinstance(ev, dict):
+                emit({**ev, "grant_id": grant_id})
         if first.get("memory"):
             # A container entry's memory limit, recorded with the run.
             emit({"event": "adapter_control", "control": "memory_limit",
@@ -933,6 +941,10 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 browser.event(ev, grant_id)
         exited = next((a for a in answers if a.get("event") == "exited"),
                       {"event": "exited", "returncode": -1, "stopped": True})
+        for ev in exited.get("stack_events") or []:
+            # Its server stack's gate refusals, its end jobs, its peak memory.
+            if isinstance(ev, dict):
+                emit({**ev, "grant_id": grant_id})
         if why:
             exited = {**exited, "stopped": True, "why": why}
         return exited

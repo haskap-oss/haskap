@@ -333,6 +333,16 @@ def _rmtree(path: Path) -> None:
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
         return
+    # Every folder opened first, top down (an overlay's own work folder is left mode 000,
+    # which rmtree cannot even list).
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o700)
+    for root, dirs, _files in os.walk(path):
+        for d in dirs:
+            p = os.path.join(root, d)
+            if not os.path.islink(p):
+                with contextlib.suppress(OSError):
+                    os.chmod(p, 0o700)
     shutil.rmtree(path, onexc=unlock)
 
 

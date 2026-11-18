@@ -453,15 +453,201 @@ class Image(_Strict):
         return v
 
 
+# A step name of a service stack ("postgres", "setup"), and what a stack step's settings may
+# not set: where programs and libraries are found, or Haskap's own.
+_STEP_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+_STACK_ENV_REFUSED = frozenset({"PATH", "BASH_ENV", "ENV", "NODE_OPTIONS"})
+_STACK_ENV_REFUSED_PREFIXES = ("HASKAP_", "LD_", "PYTHONPATH", "PYTHONHOME")
+# Every address a stack step is told of: its stack's own loopback, never anywhere else.
+_URL_HOST = re.compile(r"[a-z][a-z0-9+.-]*://(?:[^/@\s]*@)?(\[[^\]]*\]|[^/:?\s]+)", re.IGNORECASE)
+_LOOPBACK = frozenset({"127.0.0.1", "localhost", "[::1]"})
+# The placeholder in a stack step's setting that Haskap fills with a new random secret for
+# each run (a server's master key), the same in every step that names it.
+STACK_SECRET = "{secret}"
+
+
+# One step of a skill pack's service stack (ServiceStack): a program of one of its pinned
+# images, started by Haskap in a container of its own on the stack's private network
+# (harness.runtime.service_stack). A service keeps running until the stack is torn down and
+# is ready when its loopback ``port`` accepts (or when ``ready_file`` appears in the run's
+# state folder); a job (``job``) runs to its end and must exit 0.
+class StackStep(_Strict):
+    name: str
+    # The ref of one of the stack's images.
+    image: str
+    # The program and its arguments, as the image has them (its own entrypoint first when it
+    #   needs one).
+    argv: tuple[str, ...]
+    # The user it runs as in its container (the image's own user: PostgreSQL refuses to run
+    #   as root); every file of its image is its own there.
+    user: int = 0
+    workdir: str = "/"
+    # Its own documented settings: never where programs or libraries are found, nothing of
+    #   Haskap's, and every address in them its stack's own loopback. "{secret}" is filled
+    #   with a random secret made for the run.
+    env: dict[str, str] = Field(default_factory=dict)
+    # A service: ready when 127.0.0.1:port accepts in its stack (1024 or above), or when
+    #   ``ready_file`` (a plain file name) appears in the run's state folder.
+    port: int = 0
+    ready_file: str = ""
+    job: bool = False
+    # How long it may take to be ready (a service) or to finish (a job).
+    timeout_s: int = Field(default=120, ge=1, le=1800)
+    # Folders of its adapter bound read-only, by the path inside its container.
+    mounts: dict[str, str] = Field(default_factory=dict)
+    # Where the run's state folder (what its steps hand on, such as a token) is bound
+    #   writable in its container, or "" for none.
+    state: str = ""
+    # Where the run's outputs folder is bound writable in its container: only for a job run
+    #   at the stack's end (ServiceStack.end), or "" for none.
+    outputs: str = ""
+    # Folders of the stack's own, made empty for the run and shared by the steps that name
+    #   them (a compose file's named volumes: the files Penpot's backend stores and its
+    #   frontend serves), by the path inside its container: {path: volume name}.
+    volumes: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _sound(self) -> StackStep:
+        if not _STEP_NAME.match(self.name):
+            raise ValueError(f"stack step {self.name!r} must be a short lower-case name")
+        if not self.argv or not self.argv[0]:
+            raise ValueError(f"stack step {self.name} names its program")
+        bound = [*self.mounts, *self.volumes, *([self.state] if self.state else []),
+                 *([self.outputs] if self.outputs else [])]
+        for p in [self.workdir, *bound]:
+            if not p.startswith("/") or posixpath.normpath(p) != p:
+                raise ValueError(f"stack step {self.name}: {p!r} must be an absolute, normal "
+                                 "path in its container")
+        if len(set(bound)) != len(bound):
+            raise ValueError(f"stack step {self.name} binds two folders at one place")
+        for v in self.volumes.values():
+            if not _STEP_NAME.match(v):
+                raise ValueError(f"stack step {self.name}'s volume {v!r} must be a short "
+                                 "lower-case name")
+        for inside in bound:
+            if inside.split("/")[1] in ("", "proc", "dev", "usr", "etc", "bin", "sbin", "lib",
+                                        "lib64"):
+                raise ValueError(f"stack step {self.name}: {inside!r} must be a folder of its "
+                                 "own in its container, not a system place")
+        for rel in self.mounts.values():
+            _inside(rel, f"stack step {self.name}'s mount")
+        if not 0 <= self.user <= 65535:
+            raise ValueError(f"stack step {self.name}'s user must be a uid")
+        if self.job and (self.port or self.ready_file):
+            raise ValueError(f"stack step {self.name} is a job: it is done when it ends")
+        if not self.job and not (self.port or self.ready_file):
+            raise ValueError(f"stack service {self.name} says when it is ready (port or "
+                             "ready_file)")
+        if self.port and not 1024 <= self.port <= 65535:
+            raise ValueError(f"stack step {self.name}'s port must be 1024 to 65535")
+        if self.ready_file and (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}",
+                                                 self.ready_file) or not self.state):
+            raise ValueError(f"stack step {self.name}'s ready_file is a plain file name in "
+                             "the state folder it is given")
+        bad = sorted(k for k in self.env if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", k)
+                     or k in _STACK_ENV_REFUSED or k.startswith(_STACK_ENV_REFUSED_PREFIXES))
+        if bad:
+            raise ValueError(f"stack step {self.name}'s env may not set {bad}")
+        for k, v in [*self.env.items(), *((f"argv[{i}]", a) for i, a in enumerate(self.argv))]:
+            for host in _URL_HOST.findall(v):
+                if host.lower() not in _LOOPBACK:
+                    raise ValueError(f"stack step {self.name}: {k} names {host}, which is not "
+                                     "its stack's own loopback")
+        return self
+
+
+# The MCP server of a service stack its host is given (Penpot's): its Streamable HTTP
+# endpoint on a service's port, reached only through Haskap's gate outside the host's jail
+# (harness.entries.stack_gate), which lets through only ``tools``, shows each call of a
+# ``code_tools`` tool to Haskap's command check first (as the language it is), and adds the
+# token the stack's setup left in the state folder (``token_file``) as the query parameter
+# ``token_param``, so the host never holds it.
+class StackMcp(_Strict):
+    name: str
+    port: int
+    path: str = "/mcp"
+    token_file: str = ""
+    token_param: str = ""
+    tools: tuple[str, ...]
+    code_tools: dict[str, str] = Field(default_factory=dict)
+    code_language: Literal["javascript"] = "javascript"
+
+    @model_validator(mode="after")
+    def _sound(self) -> StackMcp:
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", self.name):
+            raise ValueError("stack.mcp.name must be a short lower-case name")
+        if not re.fullmatch(r"/[A-Za-z0-9/_-]{0,63}", self.path):
+            raise ValueError("stack.mcp.path must be a plain path")
+        if bool(self.token_file) != bool(self.token_param):
+            raise ValueError("stack.mcp names its token's file and its parameter together")
+        if self.token_param and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}",
+                                                 self.token_param):
+            raise ValueError("stack.mcp.token_param must be a plain name")
+        if self.token_file and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}",
+                                                self.token_file):
+            raise ValueError("stack.mcp.token_file must be a plain file name")
+        if not self.tools or len(set(self.tools)) != len(self.tools) or any(
+                not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", t) for t in self.tools):
+            raise ValueError("stack.mcp names the tools its host may call, each once")
+        stray = [t for t in self.code_tools if t not in self.tools]
+        if stray:
+            raise ValueError(f"stack.mcp code_tools {stray} are not among its tools")
+        return self
+
+
+# A skill pack's service stack (sandbox.needs "service-stack"): services of its pinned
+# images (Penpot's frontend, backend, exporter and MCP server, PostgreSQL and Valkey), each
+# in a container of its own, started by Haskap for one run on a private network that only
+# they share (loopback alone: nothing on it reaches anywhere else), all held together to
+# ``memory_mb``, and torn down when the run ends (harness.runtime.service_stack). ``steps``
+# run in order (each service ready before the next step); ``end`` are jobs run before the
+# stack is torn down (exporting what was made into the run's outputs folder). Only on this
+# computer so far.
+class ServiceStack(_Strict):
+    images: tuple[Image, ...]
+    memory_mb: int = Field(ge=256, le=16384)
+    steps: tuple[StackStep, ...]
+    end: tuple[StackStep, ...] = ()
+    mcp: StackMcp | None = None
+
+    @model_validator(mode="after")
+    def _sound(self) -> ServiceStack:
+        refs = [i.ref for i in self.images]
+        if not refs or len(set(refs)) != len(refs):
+            raise ValueError("sandbox.stack.images names each pinned image once")
+        names = [s.name for s in (*self.steps, *self.end)]
+        if not self.steps or len(set(names)) != len(names):
+            raise ValueError("sandbox.stack names its steps, each once")
+        for s in (*self.steps, *self.end):
+            if s.image not in refs:
+                raise ValueError(f"stack step {s.name}'s image {s.image} is not one of "
+                                 "sandbox.stack.images")
+        for s in self.end:
+            if not s.job:
+                raise ValueError(f"stack end step {s.name} must be a job")
+        if any(s.outputs for s in self.steps):
+            raise ValueError("only a job at the stack's end is given the outputs folder")
+        ports = [s.port for s in self.steps if s.port]
+        if len(set(ports)) != len(ports):
+            raise ValueError("two stack services listen on one port")
+        if self.mcp is not None and self.mcp.port not in ports:
+            raise ValueError("stack.mcp.port must be a port one of its services listens on")
+        if self.mcp is not None and self.mcp.token_file and not any(
+                s.state for s in self.steps):
+            raise ValueError("stack.mcp's token comes from a step given the state folder")
+        return self
+
+
 class Sandbox(_Strict):
     workspace: Literal["rw", "ro", "none"] = "rw"
     # What else its sandbox must have (harness.entries.needs): "display", a virtual X
     # display of its own; "container", its image (``image``) as the jail's root
     # filesystem; "gpu", the GPU's device nodes (the same as compute.gpu "required");
     # "browser", a browser in a jail of its own, reached only through Haskap's relay on its
-    # control channel (``browser``; harness.runtime.browser_relay).
-    needs: tuple[Literal["display", "container", "gpu", "container-engine", "browser"],
-                 ...] = ()
+    # control channel (``browser``; harness.runtime.browser_relay); "service-stack", a
+    # skill pack's stack of services on its pinned images (``stack``).
+    needs: tuple[Literal["display", "container", "gpu", "container-engine", "browser",
+                         "service-stack"], ...] = ()
     # The pinned browser an entry that needs one is given (Chrome Headless Shell), as a path
     # inside its installation; only with that need.
     browser: str = ""
@@ -477,6 +663,8 @@ class Sandbox(_Strict):
     # Docker-compatible socket (harness.runtime.container_engine) that starts only these, as
     # Haskap's own container sandboxes. Only with that need.
     engine_images: tuple[Image, ...] = ()
+    # A skill pack's service stack (sandbox.needs "service-stack"); only with that need.
+    stack: ServiceStack | None = None
 
     # Returns: The sandbox, when its needs are distinct and an image is given exactly when
     #   a container is needed. Errors: ValueError naming the problem.
@@ -484,6 +672,9 @@ class Sandbox(_Strict):
     def _coherent(self) -> Sandbox:
         if len(set(self.needs)) != len(self.needs):
             raise ValueError("sandbox.needs names a need twice")
+        if ("service-stack" in self.needs) != (self.stack is not None):
+            raise ValueError("an entry that needs a service stack names its sandbox.stack, "
+                             "and only such an entry does")
         if "container" in self.needs and self.image is None:
             raise ValueError("an entry that needs a container names its pinned "
                              "sandbox.image")
@@ -1047,6 +1238,9 @@ class EntryManifest(_Strict):
     # other entry has none of a pack's parts.
     def _pack_coherent(self) -> None:
         uses = [e.id for e in self.entry_points if e.uses]
+        if self.sandbox.stack is not None and self.kind != "skill-pack":
+            raise ValueError("a service stack (sandbox.stack) is given to a skill pack only "
+                             "so far")
         if self.kind != "skill-pack":
             if self.pack is not None or self.models is None or uses \
                     or self.install.method == "none":
@@ -1086,6 +1280,9 @@ class EntryManifest(_Strict):
         if _TIER_ORDER.index(self.risk.tier) < _TIER_ORDER.index(self.pack.tier):
             raise ValueError(f"risk.tier {self.risk.tier} is below its riskiest skill's "
                              f"({self.pack.tier})")
+        if self.sandbox.stack is not None and self.risk.tier == "R0":
+            # Its host drives the stack's programs (code its MCP server runs among them).
+            raise ValueError("a skill pack with a service stack is at least risk.tier R1")
 
     # A skill pack's container tools run on its own pinned images, given through the
     # container engine: it needs the engine exactly when it has them, and each names one of

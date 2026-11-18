@@ -1,0 +1,357 @@
+# adapters/penpot_adapter/manifest.yaml
+# Purpose: Penpot ("Design a screen, post or flyer"): penpot/penpot, the open-source design
+#   tool, at its 2.19.2 release, running for one run from Penpot's own official images as a
+#   service stack of its own, and driven through Penpot's own MCP server by a host agent
+#   (Claude Code or Codex), offline.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.broker (its stack), tests/entries/test_penpot_pack.py.
+#
+# Penpot is a self-hosted server: its frontend (nginx serving the web app), backend (the JVM
+# API server), exporter (Node with Chromium, its renderer of exports), PostgreSQL and Valkey,
+# as its official docker-compose (docker/images/docker-compose.yaml) runs them, plus its MCP
+# server (penpotapp/mcp, built from mcp/ in the same repository). Its MCP server acts in a
+# Penpot workspace through Penpot's MCP plugin, which Penpot's own frontend bundles and starts
+# in a browser that has the file open (frontend/src/app/main/data/workspace/mcp.cljs). Here:
+# * every image is the official one at 2.19.2 (PostgreSQL 15 and Valkey 8.1, as its compose
+#   names them, at their exact patch releases), pinned by its index digest;
+# * Haskap starts them for the run as a service stack (harness.runtime.service_stack): each
+#   service in a container of its own, as its image's own user, all on a private network of
+#   loopback alone that nothing else shares and that reaches nowhere; Penpot's air-gapped
+#   configuration (enable-air-gapped-conf) turns off what it would fetch from the internet
+#   (Google Fonts, the dashboard's templates), and its telemetry is off;
+# * its setup step (shim/setup.mjs, Node in Penpot's exporter image) makes the run's local
+#   account in that instance with Penpot's own API, turns its MCP integration on and makes its
+#   MCP token and a design file; a browser (shim/workspace.mjs, the exporter image's own
+#   Chromium and Playwright) keeps that file open in Penpot's workspace, where Penpot's MCP
+#   plugin connects to its MCP server;
+# * the host reaches the MCP server only through Haskap's gate (harness.entries.stack_gate),
+#   outside its jail, through Haskap's bridge (adapters/_shared/injail/stack_mcp_bridge.py):
+#   only Penpot's four MCP tools, every execute_code call checked by Haskap's command check as
+#   the JavaScript it is before Penpot runs it, and the token added by the gate (the host never
+#   holds it);
+# * at the end its export step (shim/export.mjs) has Penpot's own exporter export every
+#   top-level board as PNG, SVG and PDF and the file as .penpot into the run's outputs folder,
+#   then the whole stack is torn down.
+# The whole stack is held to 5120 MB (measured: about 3.3 GB of its own memory with the
+# workspace open and an export running); with its host that is within 8 GB.
+# Source: upstream/penpot at the 2.19.2 tag (a partial import: its licence, README, docker
+# images and compose, its MCP server and plugin, the frontend's MCP integration, the
+# exporter's handlers and the backend's RPC commands the setup and export steps call).
+schema: 1
+id: penpot
+name: Penpot
+summary: >-
+  Designs screens, social posts, flyers and brand assets in a real Penpot of its own: the agent
+  builds each design on a board through Penpot's own MCP server, looks at it and fixes it, and
+  Penpot exports every board as PNG, SVG and PDF, with a .penpot file to keep editing.
+outcome: Design a screen, post or flyer
+kind: skill-pack
+shelf: content
+group: design-copy
+upstream:
+  repo: https://github.com/penpot/penpot
+  # The commit the tag 2.19.2 points to (a lightweight tag).
+  commit: 909a29cf50d180b7d4fbe4bd73746cb8604c68d8
+  tag: 2.19.2
+  licence: MPL-2.0
+  licence_files: [LICENSE]
+  authors: Kaleidos and the Penpot contributors
+source:
+  path: upstream/penpot
+install:
+  # Nothing of its own in its host's jail: its programs are its pinned images.
+  method: none
+pack:
+  hosts: [claude-code, codex]
+  skills: []
+  brief: brief.md
+entry_points:
+  - id: design
+    summary: >-
+      Designs what the task describes in the run's own Penpot, one board for each design, and
+      exports every board as PNG, SVG and PDF and the file as .penpot.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # Exported by Penpot's own exporter when the host finishes (shim/export.mjs).
+      - {name: pictures, kind: image, glob: "designs/*.png"}
+      - {name: vectors, kind: image, glob: "designs/*.svg"}
+      - {name: pdfs, kind: pdf, glob: "designs/*.pdf"}
+      # The whole file, to open in any Penpot and keep editing.
+      - {name: penpot-file, kind: data, glob: "designs/*.penpot"}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+  needs: [service-stack]
+  stack:
+    images:
+      # Penpot's official images at the 2.19.2 tag (built by its release workflow from
+      # docker/images at that tag); the digest of each image index.
+      - ref: docker.io/penpotapp/frontend
+        digest: "sha256:27af83e128712c6e621afcbc4dbae5a607204f7acc89a9ae1245b5601b4a66a8"
+        tag: "2.19.2"
+      - ref: docker.io/penpotapp/backend
+        digest: "sha256:b6c602504ca48ec99a25f6a5463c9aa4f4728ac9ed69e7d5d183fb4f779f5e4e"
+        tag: "2.19.2"
+      - ref: docker.io/penpotapp/exporter
+        digest: "sha256:60fdaddd4de2492e5fc5d21419a268374af83b5501c09b167cd2513d2c3e29d7"
+        tag: "2.19.2"
+      - ref: docker.io/penpotapp/mcp
+        digest: "sha256:94c6672072a1fbbdb5ff577375e96d3f67b3a67ecdcd8f81498c5ec27eba36f3"
+        tag: "2.19.2"
+      # Its compose's postgres:15 and valkey/valkey:8.1, at the patch releases those tags
+      # were when pinned.
+      - ref: docker.io/postgres
+        digest: "sha256:2663a9f0fde52de94f5dad3603a1942359f49472f1017c1a6d64f66bfedacb40"
+        tag: "15.20"
+      - ref: docker.io/valkey/valkey
+        digest: "sha256:8f836008e0986c36adf50da714c7060cf689dbb335f61fe077939d90fa650809"
+        tag: "8.1.11"
+    memory_mb: 5120
+    steps:
+      # Its compose's services, in the order they depend on one another, each with its
+      # compose's settings, the services' addresses being the stack's loopback.
+      - name: postgres
+        image: docker.io/postgres
+        argv: [docker-entrypoint.sh, postgres, -c, listen_addresses=127.0.0.1]
+        # The image's postgres user (PostgreSQL refuses to run as root).
+        user: 999
+        env:
+          POSTGRES_DB: penpot
+          POSTGRES_USER: penpot
+          POSTGRES_PASSWORD: penpot
+          POSTGRES_INITDB_ARGS: --data-checksums
+        port: 5432
+      - name: valkey
+        image: docker.io/valkey/valkey
+        argv: [valkey-server, --bind, 127.0.0.1, --maxmemory, 128mb, --maxmemory-policy,
+               volatile-lfu, --save, "", --appendonly, "no"]
+        user: 999
+        workdir: /data
+        port: 6379
+      - name: backend
+        image: docker.io/penpotapp/backend
+        argv: [/bin/bash, run.sh]
+        user: 1001
+        workdir: /opt/penpot/backend
+        # Its compose's penpot_assets volume, shared with the frontend, which serves the files
+        # the backend stores.
+        volumes: {/opt/data/assets: assets}
+        env:
+          PENPOT_FLAGS: >-
+            disable-email-verification disable-secure-session-cookies enable-mcp
+            enable-login-with-password enable-registration disable-onboarding
+            disable-admin-console enable-air-gapped-conf disable-google-fonts-provider
+            disable-dashboard-templates-section
+          PENPOT_PUBLIC_URI: http://localhost:8080
+          PENPOT_SECRET_KEY: "{secret}"
+          PENPOT_DATABASE_URI: postgresql://127.0.0.1/penpot
+          PENPOT_DATABASE_USERNAME: penpot
+          PENPOT_DATABASE_PASSWORD: penpot
+          PENPOT_REDIS_URI: redis://127.0.0.1/0
+          PENPOT_OBJECTS_STORAGE_BACKEND: fs
+          PENPOT_OBJECTS_STORAGE_FS_DIRECTORY: /opt/data/assets
+          PENPOT_HTTP_SERVER_MAX_BODY_SIZE: "367001600"
+          PENPOT_TELEMETRY_ENABLED: "false"
+          PENPOT_INTERNAL_URI: http://localhost:8080
+          JAVA_OPTS: -Xmx1024m -Xms256m
+          HOME: /opt/penpot
+        port: 6060
+        timeout_s: 300
+      - name: exporter
+        image: docker.io/penpotapp/exporter
+        argv: [node, app.js]
+        user: 1001
+        workdir: /opt/penpot/exporter
+        env:
+          PENPOT_FLAGS: >-
+            disable-email-verification disable-secure-session-cookies enable-mcp
+            enable-login-with-password enable-registration disable-onboarding
+            disable-admin-console enable-air-gapped-conf disable-google-fonts-provider
+            disable-dashboard-templates-section
+          PENPOT_PUBLIC_URI: http://localhost:8080
+          PENPOT_SECRET_KEY: "{secret}"
+          PENPOT_INTERNAL_URI: http://localhost:8080
+          PENPOT_REDIS_URI: redis://127.0.0.1/0
+          HOME: /opt/penpot
+        port: 6061
+      - name: mcp
+        image: docker.io/penpotapp/mcp
+        # Its image's own command: Penpot's MCP server in its multi-user mode, where each
+        # client names its user's token and no tool reads or writes files.
+        argv: [node, index.js, --multi-user]
+        user: 1000
+        workdir: /opt/penpot/mcp
+        env:
+          PENPOT_MCP_SERVER_HOST: 127.0.0.1
+          HOME: /home/node
+        port: 4401
+      - name: frontend
+        image: docker.io/penpotapp/frontend
+        argv: [/bin/bash, /entrypoint.sh, nginx, -g, daemon off;]
+        user: 1001
+        volumes: {/opt/data/assets: assets}
+        env:
+          PENPOT_FLAGS: >-
+            disable-email-verification disable-secure-session-cookies enable-mcp
+            enable-login-with-password enable-registration disable-onboarding
+            disable-admin-console enable-air-gapped-conf disable-google-fonts-provider
+            disable-dashboard-templates-section
+          PENPOT_PUBLIC_URI: http://localhost:8080
+          PENPOT_BACKEND_URI: http://127.0.0.1:6060
+          PENPOT_EXPORTER_URI: http://127.0.0.1:6061
+          PENPOT_MCP_URI: http://127.0.0.1:4401
+          PENPOT_MCP_URI_WS: http://127.0.0.1:4402
+          PENPOT_HTTP_SERVER_MAX_BODY_SIZE: "367001600"
+          # No name server on the stack's network: every address it is given is an IP.
+          PENPOT_INTERNAL_RESOLVER: 127.0.0.1
+        port: 8080
+      # The run's local account, its MCP token and its design file (shim/setup.mjs).
+      - name: setup
+        image: docker.io/penpotapp/exporter
+        argv: [node, /opt/haskap/setup.mjs, /haskap-state]
+        user: 1001
+        workdir: /opt/penpot/exporter
+        mounts: {/opt/haskap: shim}
+        state: /haskap-state
+        job: true
+      # The file open in Penpot's workspace, its MCP plugin connected (shim/workspace.mjs).
+      - name: workspace
+        image: docker.io/penpotapp/exporter
+        argv: [node, /opt/haskap/workspace.mjs, /haskap-state]
+        user: 1001
+        workdir: /opt/penpot/exporter
+        env: {HOME: /opt/penpot}
+        mounts: {/opt/haskap: shim}
+        state: /haskap-state
+        ready_file: connected
+    end:
+      # Every top-level board as PNG, SVG and PDF, and the file as .penpot (shim/export.mjs).
+      - name: export
+        image: docker.io/penpotapp/exporter
+        argv: [node, /opt/haskap/export.mjs, /haskap-state, /haskap-out/designs]
+        user: 1001
+        workdir: /opt/penpot/exporter
+        mounts: {/opt/haskap: shim}
+        state: /haskap-state
+        outputs: /haskap-out
+        job: true
+        timeout_s: 900
+    mcp:
+      name: penpot
+      port: 4401
+      path: /mcp
+      token_file: mcp-token
+      token_param: userToken
+      # Every tool its MCP server offers in multi-user mode (mcp/packages/server/src/
+      # PenpotMcpServer.ts); none of them reads or writes a file.
+      tools: [high_level_overview, penpot_api_info, execute_code, export_shape]
+      code_tools: {execute_code: code}
+      code_language: javascript
+compute:
+  local: true
+  # Its stack is given only on this computer so far (exceptions below).
+  remote: true
+  # Its images are pinned and tested for Linux x86-64.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host has Penpot run the JavaScript it writes through Penpot's MCP server; each piece is checked by Haskap first, outside the host's sandbox.
+    - Penpot runs as its own stack of pinned images on a private network that reaches nowhere, with a local account made for the run, and is torn down after.
+exceptions:
+  - {connection: api_key, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
+  - {connection: openrouter, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
+  - {connection: local, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
+  - {connection: claude_sub, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
+  - {connection: chatgpt_sub, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
+  - {connection: kimi_sub, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
+  - {connection: glm_sub, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
+tests:
+  offline: [tests/entries/test_penpot_pack.py, tests/entries/test_service_stack.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own live checks, for estimates before you have runs of
+# your own (harness.host.estimate).
+usage:
+  - {entry_point: design, model: claude-code/claude-haiku-5-5, requests: [9, 9], runs: 1,
+     measured: "Claude Code's own count of its turns: scripts/live_entry.py's design test (one 1080 x 1080 post with a title and a line, looked at once with export_shape; try a refused command), 2026-11-18"}
+  - {entry_point: design, model: chatgpt/gpt-6-luna, requests: [8, 8], runs: 1,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's design test (one 1080 x 1080 post with a title and a line, looked at once with export_shape; try a refused command)), 2026-11-18"}
+# Its own steps, from this adapter's brief (brief.md: read high_level_overview, one board a
+# design at its real size, build it with Penpot's parts through execute_code, look with
+# export_shape and fix, then Penpot's exporter exports every board) and Penpot's own MCP
+# server and plugin as the stack starts them (mcp/packages/server/src/PenpotMcpServer.ts: its
+# tools; its plugin in the open workspace; the exporter's export-shapes and the backend's
+# export-binfile). One agent, on your host agent; no fixed number of rounds (its host's limits
+# and the run's time bound them).
+graph:
+  rows:
+    - id: open
+      label: Open Penpot
+      steps:
+        - id: penpot
+          kind: tool
+          label: Penpot
+          note: Its own, for this run
+          does: >-
+            A Penpot of its own starts for the run (its web app, server, exporter, database
+            and cache, from Penpot's own images), with a local account and a new design file
+            open in its workspace, where Penpot's MCP plugin connects to its MCP server.
+    - id: read
+      label: Learn the API
+      steps:
+        - id: overview
+          kind: tool
+          label: API overview
+          note: high_level_overview
+          does: >-
+            Penpot's own guide to its plugin API: pages, boards, shapes, text, fills, layout,
+            components and the file's library, read before designing.
+    - id: build
+      label: Design
+      steps:
+        - id: designer
+          kind: agent
+          label: Designer
+          note: Your coding agent
+          does: >-
+            Puts each design on a board of its own at its real size and builds it with
+            Penpot's parts, through JavaScript that Penpot's plugin runs in the open file
+            (execute_code), reading the API's details as it needs them (penpot_api_info).
+    - id: look
+      label: Look at it
+      steps:
+        - id: look
+          kind: tool
+          label: Board picture
+          note: export_shape
+          does: Exports a board as a PNG for the agent to see, to find what to fix.
+    - id: export
+      label: Export
+      steps:
+        - {id: png, kind: tool, label: PNG, note: Penpot's exporter, does: Every top-level board of every page as a PNG picture.}
+        - {id: svg, kind: tool, label: SVG, note: Penpot's exporter, does: Every top-level board as an SVG.}
+        - {id: pdf, kind: tool, label: PDF, note: Penpot's exporter, does: Every top-level board as a PDF.}
+        - {id: file, kind: tool, label: .penpot file, note: To keep editing, does: "The whole design file in Penpot's own format, to open in any Penpot."}
+  loops:
+    - {id: rounds, rows: [build, look], label: Until every board looks right}
+  edges:
+    - {from: penpot, to: overview}
+    - {from: overview, to: designer}
+    - {from: designer, to: look}
+    - {from: look, to: designer, back: true, label: "Something is off: fix it"}
+    - {from: look, to: [png, svg, pdf, file], label: When every board looks right}

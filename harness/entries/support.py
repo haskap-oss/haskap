@@ -62,12 +62,12 @@ AVAILABLE_COMPUTE = frozenset({"local", "remote"})
 # The sandbox needs Haskap can give (harness.entries.needs); whether this computer can is
 # checked for each, and a need it cannot give names what is missing.
 AVAILABLE_NEEDS: frozenset[str] = frozenset({"display", "container", "gpu", "container-engine",
-                                             "browser"})
+                                             "browser", "service-stack"})
 # The sandbox needs Haskap gives on a saved machine too: a display is an Xvfb of its own
 # there (harness.entries.remote_agent), the GPU the machine's own; a browser stays on this
 # computer with its relay, and the jail there reaches it through the tunnel home
-# (harness.entries.broker). A container root and a container engine are given only on this
-# computer so far.
+# (harness.entries.broker). A container root, a container engine and a service stack are
+# given only on this computer so far.
 REMOTE_NEEDS: frozenset[str] = frozenset({"display", "gpu", "browser"})
 # The connection kinds Haskap has: every kind there is (manifest.CONNECTIONS).
 AVAILABLE_CONNECTIONS = frozenset({"api_key", "openrouter", "local", "claude_sub",
@@ -96,6 +96,7 @@ _MISSING = {
     "container-engine": "needs the container engine for the containers it starts, which is not built yet",
     "gpu": "needs a GPU passed into its sandbox, which is not built yet",
     "browser": "needs a browser in a sandbox of its own, which is not built yet",
+    "service-stack": "needs a server stack of its own on its pinned images, which is not built yet",
 }
 
 _CONNECTION_NAMES = {

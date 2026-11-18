@@ -591,6 +591,37 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
 * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
   builds as Playwright Test (see there).
 
+**Penpot 2.19.2**
+
+* MPL-2.0, Kaleidos and the Penpot contributors. https://github.com/penpot/penpot; its source
+  is in `upstream/penpot` at commit 909a29cf50d180b7d4fbe4bd73746cb8604c68d8 (the 2.19.2 tag;
+  a partial import: its licence, README, docker images, MCP server and plugin, and the parts
+  its setup and export call). Its MCP server's `packages/server/package.json` says MIT; the
+  repository's licence, and its published `@penpot/mcp` package's, is MPL-2.0.
+* Run unmodified as Penpot's own official images at the 2.19.2 tag, each pulled by its digest
+  and never changed, not redistributed by Haskap:
+  * `docker.io/penpotapp/frontend`
+    (sha256:27af83e128712c6e621afcbc4dbae5a607204f7acc89a9ae1245b5601b4a66a8): Penpot's web app
+    (MPL-2.0) on nginx (BSD-2-Clause), with its Source Sans Pro fonts (SIL OFL-1.1);
+  * `docker.io/penpotapp/backend`
+    (sha256:b6c602504ca48ec99a25f6a5463c9aa4f4728ac9ed69e7d5d183fb4f779f5e4e): Penpot's server
+    (MPL-2.0) on an OpenJDK runtime (GPL-2.0 with the Classpath Exception) and ImageMagick
+    (ImageMagick License);
+  * `docker.io/penpotapp/exporter`
+    (sha256:60fdaddd4de2492e5fc5d21419a268374af83b5501c09b167cd2513d2c3e29d7): Penpot's
+    exporter (MPL-2.0) on Node.js (MIT), with Playwright (Apache-2.0) and its Chromium build
+    (BSD-3-Clause and the licences its credits list);
+  * `docker.io/penpotapp/mcp`
+    (sha256:94c6672072a1fbbdb5ff577375e96d3f67b3a67ecdcd8f81498c5ec27eba36f3): Penpot's MCP
+    server (MPL-2.0) on Node.js (MIT);
+  * its compose's PostgreSQL, `docker.io/postgres` 15.20
+    (sha256:2663a9f0fde52de94f5dad3603a1942359f49472f1017c1a6d64f66bfedacb40, the PostgreSQL
+    License), and Valkey, `docker.io/valkey/valkey` 8.1.11
+    (sha256:8f836008e0986c36adf50da714c7060cf689dbb335f61fe077939d90fa650809, BSD-3-Clause).
+  Each image's Debian base carries its packages under their own free licences.
+* Its setup, workspace and export steps (`adapters/penpot_adapter/shim`) are Haskap's own,
+  run by the exporter image's Node; nothing of Penpot is patched.
+
 **Typst 0.15.1**
 
 * Apache-2.0, Typst GmbH and the Typst contributors. https://github.com/typst/typst; its

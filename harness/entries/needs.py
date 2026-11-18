@@ -14,6 +14,8 @@
 #   hosts      an allow-list way out to exactly its hosts on 443 (harness.entries.way_out)
 #   browser    its pinned browser in a jail of its own, reached through Haskap's relay
 #              (harness.runtime.browser_relay)
+#   service-stack  a skill pack's server stack on its pinned images, on a private network of
+#              its own (harness.runtime.service_stack)
 
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ import sys
 
 from harness.entries.manifest import EntryManifest
 
-NEEDS = ("display", "container", "gpu", "container-engine", "browser")
+NEEDS = ("display", "container", "gpu", "container-engine", "browser", "service-stack")
 
 
 # Returns: How ``m`` uses the GPU: "required" (sandbox.needs "gpu" or compute.gpu
@@ -47,6 +49,12 @@ def problem(need: str) -> str:
         from harness.runtime import container
 
         return container.problem()
+    if need == "service-stack":
+        # Each of its steps is a Haskap container sandbox, the whole stack held to one memory
+        # limit: it needs both to work here.
+        from harness.runtime import container, memory_limit
+
+        return container.problem() or memory_limit.problem()
     if need == "container-engine":
         # The engine starts each container as a Haskap container sandbox, held to a memory
         # limit: it needs both to work here.
@@ -75,7 +83,8 @@ def problem(need: str) -> str:
 _WHAT = {"display": "a virtual display", "container": "a container sandbox",
          "gpu": "a GPU passed into its sandbox",
          "container-engine": "a container engine for the containers it starts",
-         "browser": "a browser in a sandbox of its own"}
+         "browser": "a browser in a sandbox of its own",
+         "service-stack": "a server stack of its own on its pinned images"}
 
 
 # Returns: Every need ``m`` has, with "" when this computer can give it or the reason it
@@ -106,6 +115,11 @@ def install_for(entry) -> list[str]:
         from harness.runtime import container
 
         for img in m.sandbox.engine_images:
+            out.append(container.pull(container.pin_of(img)))
+    if "service-stack" in m.sandbox.needs and m.sandbox.stack is not None:
+        from harness.runtime import container
+
+        for img in m.sandbox.stack.images:
             out.append(container.pull(container.pin_of(img)))
     if "display" in m.sandbox.needs:
         from harness.runtime import display
