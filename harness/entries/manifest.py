@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 from pathlib import Path
 from typing import Literal
@@ -635,6 +636,45 @@ class PackMcp(_Strict):
         return self
 
 
+# A program of a skill pack that runs on one of its pinned images (sandbox.engine_images),
+# not in its host's jail: its host calls it by its command name, and Haskap's container
+# engine runs it in a container of that image that sees only its host's own writable places
+# (with its host's covers), these read-only folders of the pack's installation, and no
+# network; the command is checked first and held to the pack's memory limit
+# (adapters/_shared/injail/container_tool.py, harness.entries.broker).
+class PackContainerTool(_Strict):
+    # The image it runs on: the ref of one of the pack's sandbox.engine_images.
+    image: str
+    # The program and its first arguments, as the image has them (its own entrypoint, when
+    #   the image's program needs one: MLT's dumb-init and xvfb-run before melt).
+    argv: tuple[str, ...]
+    # Folders of the pack's installation bound read-only in its containers, by the path
+    #   inside the container (a TeX tree of the packages the image lacks).
+    mounts: dict[str, str] = Field(default_factory=dict)
+    # Its own documented settings in its container, never a path where programs or
+    #   libraries are found, a way out, a key or a token.
+    env: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _sound(self) -> PackContainerTool:
+        if not self.argv or not self.argv[0].startswith("/"):
+            raise ValueError("pack.container_tools argv starts with the program's absolute "
+                             "path in its image")
+        for inside, rel in self.mounts.items():
+            if not inside.startswith("/") or posixpath.normpath(inside) != inside \
+                    or inside.split("/")[1] in ("", "proc", "dev", "tmp", "run", "usr", "etc",
+                                                "bin", "sbin", "lib", "lib64"):
+                raise ValueError(f"pack.container_tools mount {inside!r} must be a folder of "
+                                 "its own in the container, not a system place")
+            _inside(rel, "a pack.container_tools mount")
+        bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
+               or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)
+               or k.endswith(_PACK_ENV_REFUSED_SUFFIXES)]
+        if bad:
+            raise ValueError(f"pack.container_tools env may not set {sorted(bad)}")
+        return self
+
+
 # What a pack's env may never set: Haskap's own, where programs and libraries are found, a way
 # out, a key, a token, a model's address.
 _PACK_ENV_REFUSED = frozenset({"PATH", "HOME", "TMPDIR", "SHELL", "USER", "LOGNAME", "PWD",
@@ -716,6 +756,10 @@ class Pack(_Strict):
     # never see (the commands a VHS tape types into its own shell). The host's controls stay
     # as they are; this only adds the exec check over the whole jail.
     exec_check: bool = False
+    # Its programs that run on its pinned images rather than in its host's jail, by the
+    #   command name its host calls them by (PackContainerTool): each a link first on its
+    #   host's PATH to Haskap's container tool (harness.entries.broker).
+    container_tools: dict[str, PackContainerTool] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _sound(self) -> Pack:
@@ -739,6 +783,10 @@ class Pack(_Strict):
             if not _TOOL_NAME.match(name):
                 raise ValueError(f"pack.tools: {name!r} is not a command name")
             _inside(path, f"pack.tools {name}")
+        for name in self.container_tools:
+            if not _TOOL_NAME.match(name) or name in self.tools:
+                raise ValueError(f"pack.container_tools: {name!r} is not a command name of "
+                                 "its own")
         if self.brief:
             _inside(self.brief, "pack.brief")
         if self.python:
@@ -760,7 +808,8 @@ class Pack(_Strict):
     @property
     def tier(self) -> str:
         tiers = [s.risk for s in self.skills] + (["R1"] if self.tools or self.mcp
-                                                  or self.python else ["R0"])
+                                                  or self.python or self.container_tools
+                                                  else ["R0"])
         return max(tiers, key=_TIER_ORDER.index)
 
 
@@ -1003,7 +1052,9 @@ class EntryManifest(_Strict):
                 self.install.method == "release" and self.install.lockfile)):
             raise ValueError("a skill pack's pack.python is its own Python environment "
                              "(install.method pip-venv, or a release with a lockfile)")
-        if self.pack.tools or self.pack.mcp or self.pack.python:
+        self._pack_containers_coherent()
+        mounted = [rel for t in self.pack.container_tools.values() for rel in t.mounts.values()]
+        if self.pack.tools or self.pack.mcp or self.pack.python or mounted:
             # Its tools and servers are its own installation's programs, installed as
             # pinned: a release (an engine, and the environment its MCP server runs in), or,
             # for an engine that is Python alone, a hash-locked Python environment, or for one
@@ -1013,8 +1064,11 @@ class EntryManifest(_Strict):
                                  "(install.method: release), a Python environment "
                                  "(pip-venv) or Node packages (npm-ci)")
             if self.install.method == "release" and self.install.program not in (
-                    *self.pack.tools.values(), *(s.command for s in self.pack.mcp.values())):
-                raise ValueError("a skill pack's install.program must be one of its tools")
+                    *self.pack.tools.values(), *(s.command for s in self.pack.mcp.values())) \
+                    and not any(Path(rel) in Path(self.install.program).parents
+                                for rel in mounted):
+                raise ValueError("a skill pack's install.program must be one of its tools "
+                                 "(or a file of a folder its container tools mount)")
         elif self.install.method != "none":
             raise ValueError("a skill pack installs nothing (install.method: none) unless it "
                              "gives its host tools")
@@ -1023,6 +1077,20 @@ class EntryManifest(_Strict):
         if _TIER_ORDER.index(self.risk.tier) < _TIER_ORDER.index(self.pack.tier):
             raise ValueError(f"risk.tier {self.risk.tier} is below its riskiest skill's "
                              f"({self.pack.tier})")
+
+    # A skill pack's container tools run on its own pinned images, given through the
+    # container engine: it needs the engine exactly when it has them, and each names one of
+    # its engine_images.
+    def _pack_containers_coherent(self) -> None:
+        tools = self.pack.container_tools
+        if bool(tools) != ("container-engine" in self.sandbox.needs):
+            raise ValueError("a skill pack needs the container engine (sandbox.needs "
+                             "container-engine) exactly when it has pack.container_tools")
+        refs = {i.ref for i in self.sandbox.engine_images}
+        stray = sorted(n for n, t in tools.items() if t.image not in refs)
+        if stray:
+            raise ValueError(f"pack.container_tools {stray} name an image that is not one of "
+                             "its sandbox.engine_images")
 
 
 # Returns: The manifest in ``path``, checked.

@@ -26,6 +26,7 @@ entries:
   - pynguin
   - mutmut
   # content / video
+  - manim
   - motion-canvas
   - moneyprinter-turbo
   - auto-editor

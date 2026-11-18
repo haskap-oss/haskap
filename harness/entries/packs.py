@@ -227,6 +227,50 @@ def tools(pack: registry.Entry) -> tuple[Path | None, tuple[tuple[str, Path], ..
     return root, tuple(out)
 
 
+# The container tool every link of a pack's container tools leads to (manifest
+# pack.container_tools), read-only in its host's jail: it asks Haskap's container engine to run
+# the program on its pinned image (harness.entries.broker).
+CONTAINER_TOOL = Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail" \
+    / "container_tool.py"
+
+
+# Returns: What ``pack``'s host's container tool is told of each of its container tools, by
+#   command name: {"image": ref, "argv": [...], "env": {...}} ({} for a pack without any).
+def container_tools(pack: registry.Entry) -> dict[str, dict]:
+    m = pack.manifest
+    if m.pack is None:
+        return {}
+    return {name: {"image": t.image, "argv": list(t.argv), "env": dict(t.env)}
+            for name, t in sorted(m.pack.container_tools.items())}
+
+
+# Returns: The read-only folders of ``pack``'s installation its containers are given, by image
+#   ref, each (folder, path inside the container, read-only) ({} for a pack without any).
+# Errors: ValueError when it is not installed as pinned, or a folder is not in its
+#   installation.
+def container_mounts(pack: registry.Entry) -> dict[str, list[tuple[Path, str, bool]]]:
+    m = pack.manifest
+    if m.pack is None or not any(t.mounts for t in m.pack.container_tools.values()):
+        return {}
+    from harness.entries import install
+
+    found = install.installed(pack)
+    if found is None:
+        raise ValueError(f"{m.name} is not installed as pinned (harness entries install "
+                         f"{pack.id})")
+    root = found.resolve()
+    out: dict[str, list[tuple[Path, str, bool]]] = {}
+    for _name, t in sorted(m.pack.container_tools.items()):
+        for inside, rel in sorted(t.mounts.items()):
+            real = (root / rel).resolve()
+            if root not in real.parents or not real.is_dir():
+                raise ValueError(f"{m.name}: {rel} is not a folder of its installation")
+            got = out.setdefault(t.image, [])
+            if (real, inside, True) not in got:
+                got.append((real, inside, True))
+    return out
+
+
 # Returns: The folder ``pack``'s host finds first on its PATH for its Python environment
 #   (pack.python: <its installation>/<pack.python>/bin), or None for a pack without one.
 def python_bin(pack: registry.Entry, root: Path | None) -> str | None:

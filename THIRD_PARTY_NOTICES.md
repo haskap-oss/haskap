@@ -712,6 +712,22 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
     espeakng-loader 0.2.4, which bundles espeak-ng (GPL-3.0-or-later), and phonemizer
     3.6.0 (GPL-3.0).
   * onnxruntime 1.31.0: MIT.
+* **Manim** v0.22.1 (3Blue1Brown LLC and the Manim Community Developers): MIT,
+  https://github.com/ManimCommunity/manim; its source is in `upstream/manim` at commit
+  16ea443e2a5f1d79db0a721161411ce916d6e733 (the v0.22.1 tag).
+  * Run unmodified as Manim's own image, `docker.io/manimcommunity/manim` at the v0.22.1 tag,
+    pulled by its digest (sha256:af29da8765a26ab1f9f1d61d401e95d50520753634ed8e343fd5c05283a459e7)
+    and never changed: built by the Manim project from its `docker/Dockerfile` on Debian
+    (`python:3.14-slim`), with Python 3.14 (PSF), Manim and the Python packages its `uv.lock`
+    pins, each under its own licence (pycairo LGPL-2.1 or MPL-1.1, ManimPango MIT, PyAV
+    BSD-3-Clause with the FFmpeg libraries its wheel carries, LGPL-2.1 or later and GPL parts,
+    NumPy BSD-3-Clause, Pillow MIT-CMU, moderngl MIT, JupyterLab BSD-3-Clause and the
+    others), Debian's Cairo (LGPL-2.1 or MPL-1.1), Pango (LGPL-2.0 or later), Mesa (MIT),
+    Ghostscript (AGPL-3.0) and Noto fonts (OFL-1.1), and TeX Live 2025 (each package under its
+    own free licence, most of them LPPL-1.3c; https://tug.org/texlive/copying.html).
+  * The TeX packages its image lacks, from TeX Live 2025's frozen final archive, each by
+    sha256, unmodified: ctex 2.5.10, xeCJK 3.9.1, zhnumber 3.0 and tools (LPPL-1.3c), and the
+    Fandol fonts 0.3 (GPL).
 * **MoneyPrinterTurbo** v1.3.10 (harry0703): MIT, in `upstream/moneyprinter-turbo` (partial).
   * Be Vietnam Pro fonts: OFL-1.1.
   * MoviePy 2.2.1: MIT.

@@ -63,6 +63,7 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, the answer as result.csv; no model, offline | MIT | Yes (Linux x86-64 and arm64, macOS arm64) |
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages on request), and the text on its own; no model, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0) | Yes (Linux x86-64) |
 | [Excalidraw](https://github.com/excalidraw/cli) (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [Manim](https://github.com/ManimCommunity/manim) v0.22.1 (skill pack) | Animate a math explainer video: the animation written as a Manim scene in Python (shapes, graphs, LaTeX equations, text, code, 3D, camera moves) and rendered to MP4 by Manim's own `manim` on Manim's official image (by digest), offline | MIT (its image: Python, Cairo, Pango, PyAV's FFmpeg libraries and TeX Live under their own free licences, run unmodified; ctex and Fandol from TeX Live, LPPL and GPL) | Yes (Linux x86-64, on this computer) |
 | [Motion Canvas](https://github.com/motion-canvas/motion-canvas) v3.17.2 (skill pack) | Animate a video in code: the animation written as a Motion Canvas project in TypeScript (shapes, text, code, LaTeX, media, tweens) and rendered to MP4 by Motion Canvas's own editor in the pinned Chrome | MIT (its FFmpeg build GPL-3.0; Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [VHS](https://github.com/charmbracelet/vhs) v0.12.1 (skill pack) | Record a terminal demo: a tape written for the demo (what to type, the waits, the terminal's size, font and theme) and recorded by VHS in a real terminal as a GIF and an MP4, with stills, offline | MIT (ttyd MIT; its FFmpeg build GPL-3.0; Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
 | [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack, part) | Make my app look professional: its design rules and its offline search of styles, palettes, font pairings and UX guidelines | MIT | Yes |
@@ -86,7 +87,7 @@ missing.
 | Control | How it is delivered today |
 |---|---|
 | Sandbox | Its own bubblewrap jail with no network of its own: it reads only its installation, its pinned source, its adapter and the run's places, and writes only the run's places. Your home folder is empty inside. No process in it, and nothing else Haskap starts for it (its X server, its browser, the agent on a saved machine), can write a core dump, which would hold its memory and tokens. |
-| A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for; a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). |
+| A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for; a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). A skill pack's programs that run on its pinned images (Manim's `manim`) go through the same engine, each container with no network at all and seeing only its host's own writable places in the run, behind the host's own hidden and read-only folders. |
 | A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run` with `--max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
 | Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. |
 | Your connections and limits | Its only way out is one Haskap opens for the run. Usually that is Haskap's model proxy: the entry holds a grant token, never a provider key or plan token, and every request is admitted and charged against the run's limits like any agent's. For a plan's own client on its own sign-in, it is an allow-list gate to that plan's hosts, with the run's request bound as its turn limit and its usage taken from what it reports. Grants expire unless kept alive and are revoked when the entry ends. Each revocation is in the run's records, with what the grant was for, how many requests it carried and why it ended. Tools a provider would run itself (its web search, code execution) are refused unless the entry is allowed them. |
@@ -268,9 +269,9 @@ What only some entries need is given there too:
   the entry's jail there reaches the relay through the SSH tunnel home, so every page is
   checked, counted and recorded here.
 
-Not given on a machine yet: a container root and a container engine (no listed entry needs
-either), and Claude Code's own Claude-plan sign-in, which never leaves this computer (see the
-exceptions above). Tested against this computer as the machine
+Not given on a machine yet: a container root and a container engine (Strix, ZAP and Manim,
+which run only on this computer), and Claude Code's own Claude-plan sign-in, which never
+leaves this computer (see the exceptions above). Tested against this computer as the machine
 (`tests/entries/test_remote_entry.py`, `tests/entries/test_remote_entries.py`, which runs the
 real gitleaks, opengrep, lychee, D2, Graphviz, Mermaid, Docling, Spec Kit, zipline-reloaded,
 axe-core and Lighthouse CI there).
@@ -872,6 +873,21 @@ and renders it as SVG and PNG in the pinned Chrome Headless Shell. Its Excalidra
 (sharing, its API) need an account and a key and are never given one; its update notice is
 off. Its renders use Excalidraw's own fonts, Chinese, Japanese and Korean included, from a
 pinned copy in its installation, with nothing fetched.
+
+**Manim** gives its host a program that runs on Manim's own image, pinned by digest, rather
+than in the host's sandbox (`pack.container_tools`): `manim` (Manim Community v0.22.1). It is a
+link on the host's PATH to Haskap's container tool, which asks Haskap's container engine (the
+one Strix uses) for a container of the pack's image: it sees only the host's own writable
+places in the run (the working copy, the outputs and the scratch, never the plan's sign-in),
+with the host's hidden folders kept empty and its read-only ones read-only, and the pack's own
+read-only files the manifest names; it has no network and none of Haskap's environment; the
+command is checked by Haskap's command check before it runs, as the host's own command was;
+it is held to the pack's memory limit and removed after. Manim's image carries Python, Cairo,
+Pango, PyAV's FFmpeg, the Mesa libraries of its OpenGL renderer and TeX Live with every LaTeX
+package Manim's guide lists but ctex; ctex and what it needs come pinned from TeX Live's
+frozen archive, so Chinese in LaTeX works. Its host writes a scene in the working copy and
+runs `manim render` on it. It runs only on this computer: the container engine is not given
+on a saved machine yet.
 
 **Motion Canvas** gives its host Motion Canvas 3.17.2, its Vite and the pinned Chrome. Its host
 writes the animation as a Motion Canvas project in the working copy and renders it the way

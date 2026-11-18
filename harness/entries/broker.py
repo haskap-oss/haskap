@@ -54,6 +54,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness.entries import install, registry
+from harness.entries import packs as packs_mod
 from harness.runtime import execve_guard, jail, no_core
 from harness.runtime.run_env import subprocess_env
 
@@ -63,6 +64,12 @@ PROXY_INSIDE = "/run/haskap-proxy.sock"
 RISK_INSIDE = "/run/haskap-risk.sock"
 # The Docker-compatible socket Haskap serves an entry that starts containers of its own.
 DOCKER_INSIDE = "/run/haskap-docker.sock"
+# The container engine's socket a skill pack's container tool asks (pack.container_tools),
+# and the environment naming it and the pack's container tools to it
+# (adapters/_shared/injail/container_tool.py).
+CONTAINER_INSIDE = "/run/haskap-container.sock"
+CONTAINER_SOCKET_ENV = "HASKAP_CONTAINER_SOCKET"
+CONTAINER_TOOLS_ENV = "HASKAP_CONTAINER_TOOLS"
 # The loopback port the forwarder listens on inside every entry's jail (the jail has a
 # network namespace of its own, so the port is the same for every entry).
 PROXY_PORT = 18080
@@ -575,6 +582,19 @@ class Broker:
         covers, to_make = _covers([Path(str(p)) for p in plan.get("hidden") or []],
                                   [Path(str(p)) for p in plan.get("sealed") or []],
                                   ro_named, rw_named)
+        if pack_m is not None and "container-engine" in _needs(pack_m):
+            # A pack whose programs run on its pinned images (pack.container_tools): an engine
+            # of its own for this launch, its socket bound in for its container tool.
+            if remote:
+                raise Refused(f"{pack_m.name}'s programs run on its pinned images, which "
+                              "Haskap gives only on this computer so far")
+            if engine is not None:
+                raise Refused(f"{entry.manifest.name} and {pack_m.name} each need a container "
+                              "engine of their own")
+            engine = self._pack_engine_for(pack_entry, risk, rw_named, covers)
+            mounts.append(("--bind", str(engine.path), CONTAINER_INSIDE))
+            env[CONTAINER_SOCKET_ENV] = CONTAINER_INSIDE
+            env[CONTAINER_TOOLS_ENV] = json.dumps(packs_mod.container_tools(pack_entry))
         mounts += covers
         layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=forward, root=root,
                                root_ro=bool(plan.get("hidden")))
@@ -697,6 +717,50 @@ class Broker:
         return container_engine.Engine(
             images, work, way_out=way, risk=check, socket_dir=self.private_tmp,
             memory_mb=int(entry.manifest.compute.memory_mb))
+
+    # Returns: The container engine for skill pack ``pack``'s container tools
+    #   (pack.container_tools), serving the socket its host's container tool asks: it starts
+    #   only the pack's pinned engine_images, each container with no network at all, every
+    #   command checked by the run's risk service (``risk_raw``, the run's view of its
+    #   socket), held to the pack's memory limit, and seeing only what its host may write
+    #   that is in the run's own places (``rw_named``: (path the host sees, real path)),
+    #   behind the same covers as its host's jail (``covers``), and the pack's read-only
+    #   folders its manifest names. Never a way out, and never the host's plan sign-in.
+    # Errors: Refused when containers or a memory limit cannot run here, or an image or the
+    #   pack is not installed as pinned.
+    def _pack_engine_for(self, pack, risk_raw: str, rw_named, covers):
+        from harness.runtime import container, container_engine, memory_limit
+
+        m = pack.manifest
+        why = container.problem() or memory_limit.problem()
+        if why:
+            raise Refused(f"{m.name}'s programs run on its pinned images, and {why}")
+        images = {img.ref: img.digest for img in m.sandbox.engine_images}
+        for ref, digest in images.items():
+            if container.installed(container.Pin(ref=ref, digest=digest)) is None:
+                raise Refused(f"{m.name}'s pinned image {ref}@{digest} is not pulled "
+                              "(install the entry)")
+        try:
+            image_binds = packs_mod.container_mounts(pack)
+        except ValueError as exc:
+            raise Refused(str(exc)) from exc
+        binds = [(real, str(named), False) for named, real in rw_named
+                 if _within(real, self.writable)]
+        work = Path(self.writable[0]) / "container-engine" / pack.id
+        work.mkdir(parents=True, exist_ok=True)
+        risk_host = str(self._tmp_path(risk_raw)) if risk_raw else ""
+
+        def check(command: str, cwd: str) -> tuple[bool, str]:
+            if not risk_host:
+                return False, "no safety check is connected"
+            from adapters._shared.injail import risk_client
+
+            return risk_client.ask(command, cwd, path=risk_host)
+
+        return container_engine.Engine(
+            images, work, way_out=None, risk=check, socket_dir=self.private_tmp,
+            memory_mb=int(m.compute.memory_mb), binds=binds, image_binds=image_binds,
+            covers=covers)
 
     # Returns: A virtual display (not yet started) for ``req``'s entry when its manifest
     #   needs one, else None.
@@ -1159,6 +1223,13 @@ def _pack_tool_mounts(req: dict, base: Path | None):
     if root is not None:
         out += [("--ro-bind", str(root), str(root)),
                 *(("--symlink", str(p), f"{packs.TOOLS_INSIDE}/{name}") for name, p in found)]
+    ctools = packs.container_tools(pack)
+    if ctools:
+        # Its programs that run on its pinned images: each a link to Haskap's container tool,
+        # which asks the container engine started for this launch (Broker._pack_engine_for).
+        tool = packs.CONTAINER_TOOL
+        out += [("--ro-bind", str(tool), str(tool)),
+                *(("--symlink", str(tool), f"{packs.TOOLS_INSIDE}/{name}") for name in ctools)]
     return pack, out
 
 

@@ -20,7 +20,10 @@
 #   overlay, so writes persist across execs and the entry can exec into a "running" container
 #   as it would a real one.
 # Used by: harness.entries.run / broker for an entry whose manifest declares the engine
-#   (sandbox.needs "container-engine"); tests/entries/test_container_engine.py.
+#   (sandbox.needs "container-engine"), and for a skill pack whose programs run on pinned
+#   images (pack.container_tools: its host asks through adapters/_shared/injail/
+#   container_tool.py, its containers given no network and only its host's own writable
+#   places); tests/entries/test_container_engine.py, tests/entries/test_pack_containers.py.
 #
 # This serves only what Strix v1.7.1 (docker-py 7.1.0, openai-agents 0.19.0) calls: GET
 # /version and /_ping; GET /images/<ref>/json and POST /images/create (pinned only);
@@ -94,10 +97,22 @@ class Engine:
 
     def __init__(self, images: dict[str, str], work_root: Path, *,
                  way_out: tuple[Path, int] | None = None, risk=None, memory_mb: int = 2048,
-                 emit=None, socket_dir: Path | None = None) -> None:
+                 emit=None, socket_dir: Path | None = None, binds=(), image_binds=None,
+                 covers=()) -> None:
         import tempfile
 
         self.images = dict(images)
+        # What every container is given beside what it asks for, decided by Haskap, never by
+        # the caller: ``binds`` as (host path, path inside, read-only) in each container;
+        # ``image_binds`` more of them for containers of one image ref; ``covers``, bwrap
+        # argument groups put after every bind (folders kept hidden or read-only, as in the
+        # caller's own jail). For a skill pack's container tools (harness.entries.broker):
+        # its host's own writable places with its host's covers, and the pack's read-only
+        # files. None for Strix's.
+        self.binds = [(Path(s), str(t), bool(r)) for s, t, r in binds]
+        self.image_binds = {str(k): [(Path(s), str(t), bool(r)) for s, t, r in v]
+                            for k, v in (image_binds or {}).items()}
+        self.covers = [tuple(str(a) for a in g) for g in covers]
         self.work_root = Path(work_root)
         self.work_root.mkdir(parents=True, exist_ok=True)
         self.way_out, self.risk = way_out, risk
@@ -295,7 +310,8 @@ class Engine:
         labels = {k: str(v) for k, v in (doc.get("Labels") or {}).items()}
         exposed = tuple(sorted(int(k.split("/")[0]) for k in (doc.get("ExposedPorts") or {})
                                if k.split("/")[0].isdigit()))
-        binds = self._checked_binds(doc.get("HostConfig") or {}, work)
+        binds = [*self.binds, *self.image_binds.get(pin.ref, ()),
+                 *self._checked_binds(doc.get("HostConfig") or {}, work)]
         c = _Container(cid=cid, image_ref=pin.ref, rootfs=rootfs, image_env=image_cfg,
                        labels=labels, work=work, binds=binds, exposed=exposed)
         with self._lock:
@@ -401,7 +417,9 @@ class Engine:
         if not bwrap:
             raise EngineError(500, "bubblewrap is not installed")
         root = container.root_for(c.rootfs, "/usr/bin/python3")
-        base = [bwrap, "--unshare-user", "--uid", "0", "--gid", "0",
+        # Its environment is its image's and the exec's alone (as a Docker container's is),
+        # never the environment of the Haskap process that serves the engine.
+        base = [bwrap, "--clearenv", "--unshare-user", "--uid", "0", "--gid", "0",
                 "--overlay-src", str(c.rootfs),
                 "--overlay", str(c.work / "upper"), str(c.work / "overlay-work"), "/",
                 *jail.BASE_FLAGS, *root.after(),
@@ -412,6 +430,8 @@ class Engine:
             base += [*jail.setenv(k, v)]
         for src, tgt, ro in c.binds:
             base += [("--ro-bind" if ro else "--bind"), str(src), tgt]
+        for group in self.covers:
+            base += [*group]
         # The command is the image's own binary, run directly. With a way out, the host's
         # forwarder (host python, through the host loader) sets up the relay and then execs
         # that same image binary.

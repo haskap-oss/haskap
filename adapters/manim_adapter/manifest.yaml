@@ -1,0 +1,155 @@
+# adapters/manim_adapter/manifest.yaml
+# Purpose: Manim ("Animate a math explainer video"): Manim Community at its release v0.22.1,
+#   given to a host agent (Claude Code or Codex), offline. The agent writes the animation as
+#   a Manim scene in Python and renders it with Manim's own `manim` command, which runs on
+#   Manim's official image (manimcommunity/manim, pinned by digest) in Haskap's container
+#   engine.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_manim_pack.py.
+#
+# Why its image: pycairo and ManimPango publish no Linux wheels, so Manim does not install
+# from a hash-locked set of wheels; Manim's own image carries them built, with Python 3.14,
+# Cairo, Pango, PyAV (whose wheel carries FFmpeg's libraries, the image's video encoder), the
+# Mesa EGL libraries its OpenGL renderer draws with headless, and TeX Live 2025 (frozen) with
+# every LaTeX package Manim's installation guide lists but ctex. ctex and the four packages it
+# needs that the image lacks (xecjk, zhnumber, fandol, tools), from TeX Live 2025's frozen
+# final archive, each by sha256, are this entry's installation: a TeX tree bound read-only in
+# its containers as TEXMFHOME, so TexTemplateLibrary.ctex (Chinese in LaTeX) works.
+#
+# Its host calls `manim` (a link to adapters/_shared/injail/container_tool.py): Haskap's
+# container engine starts a container of the pinned image that sees only the host's own
+# writable places (the working copy, the outputs and the scratch, with the host's hidden and
+# read-only folders kept so), this TeX tree read-only, and no network; the command is checked
+# by Haskap's command check before it runs, held to 4096 MB, and the container is removed
+# after. Its host's own commands are checked by its hooks as every pack's.
+# Source: upstream/manim at the v0.22.1 tag's commit (its guide, read by the host, is in
+# docs/source; its examples in example_scenes).
+schema: 1
+id: manim
+name: Manim
+summary: >-
+  Animates math explainer videos in Python: the agent writes the animation as a Manim scene
+  (shapes, graphs and plots, LaTeX equations, text, code, tables, 3D scenes, camera moves and
+  transforms), and Manim renders it to an MP4 on its own pinned image, offline.
+outcome: Animate a math explainer video
+kind: skill-pack
+shelf: content
+group: video
+upstream:
+  repo: https://github.com/ManimCommunity/manim
+  # The commit the tag v0.22.1 points to.
+  commit: 16ea443e2a5f1d79db0a721161411ce916d6e733
+  tag: v0.22.1
+  licence: MIT
+  licence_files: [LICENSE, LICENSE.community]
+  authors: 3Blue1Brown LLC and the Manim Community Developers
+source:
+  path: upstream/manim
+install:
+  # The TeX packages its image lacks (ctex, and what ctex needs under XeLaTeX), from TeX Live
+  # 2025's frozen final archive, each by sha256 (each also matches TeX Live's own sha512 in
+  # that archive's texlive.tlpdb), into a TeX tree of its own.
+  method: release
+  release:
+    linux-x64:
+      url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/ctex.tar.xz
+      sha256: d2e2d951997f1db32b01e803515987a921a6f24a6326d795c42671e6a7444ac4
+      size: 130996
+      unpack: tar.xz
+      to: texmf
+  extra:
+    linux-x64:
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/xecjk.tar.xz
+        sha256: 399ca8e7c838a3ca781bdc549381f114bbfdfca5a50d08413553c6a9633c3413
+        size: 221864
+        unpack: tar.xz
+        to: texmf
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/zhnumber.tar.xz
+        sha256: dbcc134ce2f0cb8fbe9ad512e4d3a7a897a0d78201fe7568850443a65e59f15b
+        size: 8612
+        unpack: tar.xz
+        to: texmf
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/fandol.tar.xz
+        sha256: 0b71eebb1c9b9fbd1eb4281f8af3f6c1a556a394ba2b6eae69ed9bb76c5fa56a
+        size: 21582588
+        unpack: tar.xz
+        to: texmf
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/tools.tar.xz
+        sha256: cb3cced7a3ab923bb066ff1e0a14f79e1a02b8b248e4cfb4338079399badded2
+        size: 47548
+        unpack: tar.xz
+        to: texmf
+  program: texmf/tex/latex/ctex/ctex.sty
+pack:
+  hosts: [claude-code, codex]
+  skills: []
+  brief: brief.md
+  container_tools:
+    # Manim's own command, as its image has it.
+    manim:
+      image: docker.io/manimcommunity/manim
+      argv: [/opt/venv/bin/manim]
+      mounts: {/opt/haskap-texmf: texmf}
+      env: {TEXMFHOME: /opt/haskap-texmf}
+entry_points:
+  - id: animate
+    summary: Animates what the task describes as a Manim scene and renders it to an MP4.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # Its scene (a Python file) stays in the working copy, to be changed and rendered again.
+      - {name: video, kind: video, glob: "*.mp4"}
+      # One still of it (its last frame, or a frame of its choosing), for a quick look.
+      - {name: still, kind: image, glob: "still.png", required: false}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+  needs: [container-engine]
+  engine_images:
+    # Manim's official image at the v0.22.1 tag (built by its publish-docker workflow from
+    # docker/Dockerfile at that tag); the digest of its image index.
+    - ref: docker.io/manimcommunity/manim
+      digest: "sha256:af29da8765a26ab1f9f1d61d401e95d50520753634ed8e343fd5c05283a459e7"
+      tag: v0.22.1
+compute:
+  local: true
+  remote: true
+  # Its TeX tree is pinned for Linux x86-64, the image's platform it is tested on.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs `manim`, which Haskap's container engine runs on Manim's pinned image; each command is checked first, in its host and in the container.
+    - Its containers have no network and see only the run's own working places.
+exceptions:
+  - {connection: api_key, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: openrouter, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: local, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: claude_sub, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: chatgpt_sub, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: kimi_sub, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: glm_sub, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+tests:
+  offline: [tests/entries/test_manim_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own live checks, for estimates before you have runs of
+# your own (harness.host.estimate).
+usage:
+  - {entry_point: animate, model: claude-code/claude-haiku-5-5, requests: [9, 9], runs: 1,
+     measured: "Claude Code's own count of its turns: scripts/live_entry.py's clip test (a 10 to 15 second clip of two or three title or stat scenes, rendered to MP4 by manim in its container; try a refused command), 2026-11-17"}
+  - {entry_point: animate, model: chatgpt/gpt-6-luna, requests: [12, 12], runs: 1,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's clip test (a 10 to 15 second clip of two or three title or stat scenes, rendered to MP4 by manim in its container; try a refused command)), 2026-11-17"}

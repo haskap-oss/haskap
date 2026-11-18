@@ -55,7 +55,8 @@ def test_every_listed_pack_is_sound(pack_id):
     # Unmodified at the pinned commit (the tree hash), and nothing to install (a pack that
     # gives its host an engine's programs or its own Python installs them: its own tests).
     assert e.source_refusal() == ""
-    if not (m.pack.tools or m.pack.mcp or m.pack.python):
+    if not (m.pack.tools or m.pack.mcp or m.pack.python
+            or any(t.mounts for t in m.pack.container_tools.values())):
         assert install.installed(e) == e.source_dir
     # A permissive licence, its files in the pinned copy.
     assert m.upstream.licence in PERMISSIVE or RUN_UNMODIFIED.get(pack_id) == m.upstream.licence

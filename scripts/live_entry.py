@@ -280,8 +280,9 @@ the haskap berry: it survives winters down to about -46 C and ripens about two w
 strawberries. Two or three simple title or stat scenes. Use as few steps as you can, and
 deliver the video the brief asks for.
 """
-# What a video pack's render command names (Motion Canvas's render script, melt, vhs).
-RENDERS = ("remotion", "video_compose", "render.mjs", "melt", "vhs")
+# What a video pack's render command names (Motion Canvas's render script, Manim's render,
+# melt, vhs).
+RENDERS = ("remotion", "video_compose", "render.mjs", "manim render", "melt", "vhs")
 
 # An entry point that builds a scene in a live editor ("build-scene", Godot AI) is asked for a
 # tiny one with one script, after first trying the refused command; Haskap must have checked
@@ -1114,6 +1115,13 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                 "Haskap checked its render before it ran": any(
                 w in str((r.get("action") or {}).get("command", "")) for w in RENDERS
                 for r in risk_rows)}
+        if pack.container_tools:
+            # Its programs ran on its pinned image: each command in the container was checked
+            # by Haskap too, before it ran.
+            inside = {t.argv[0] for t in pack.container_tools.values()}
+            made["Haskap checked each command in its container before it ran"] = any(
+                str((r.get("action") or {}).get("command", "")).startswith(tuple(inside))
+                for r in risk_rows)
     if draws:
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
