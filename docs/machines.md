@@ -77,8 +77,10 @@ On this PC's own Incus the image steps start from is built the first time a step
 (a Debian instance with network only while it is prepared, then published as `haskap-base`),
 through the pinned client and your own Incus access, never sudo. Its steps' instances there
 are made with no profile at all, so they have no network device either, and only a root disk.
-The one-time install is yours: `sudo apt install incus`, `sudo incus admin init --minimal`, and
-`sudo adduser $USER incus`, then sign in again.
+`./setup.sh` installs Incus on Debian 13+ and Ubuntu 24.04+ from the system's own package, sets
+it up once (`incus admin init --minimal`) and adds you to the `incus` group (your own restricted
+project; never `incus-admin`), asking for your password once. It then starts Haskap in that group
+through `sg`, so there is no signing out. `./setup.sh --required-only` skips it.
 
 A step is placed on a machine by the run's `--machine`, a workflow node's `machine`, or a step's
 "Machine for a step" modifier. "This PC" with Incus installed here (and you in the `incus`

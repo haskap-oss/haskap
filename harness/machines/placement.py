@@ -88,8 +88,8 @@ def target(name: str) -> Target:
     if name in (registry.LOCAL_ID, "local", "this PC"):
         if incus.local_socket() is None:
             raise registry.MachineError(
-                "This PC has no Incus you can use. Install it (Ubuntu: sudo apt install incus), "
-                "add yourself to the incus group (sudo adduser $USER incus), and sign in again.")
+                "This PC has no Incus you can use yet. Run ./setup.sh again: it installs Incus and "
+                "sets it up for you, asking for your password once.")
         return Target(remote=incus.LOCAL_REMOTE, project=None, machine=None,
                       gpu=_local_gpu())
     m = registry.get(name)

@@ -275,7 +275,8 @@ def _path_without(tmp_path: Path, *missing: str) -> str:
     bin_dir.mkdir()
     for name in ("bash", "uname", "id", "dirname", "cat", "cut", "sort", "head", "awk", "git",
                  "curl", "tar", "sha256sum", "ss", "bwrap", "python3", "mktemp", "mkdir",
-                 "mv", "rm", "printf", "env", "apt-get", "gpgv", "cc", "c++"):
+                 "mv", "rm", "printf", "env", "apt-get", "gpgv", "cc", "c++", "tr", "grep",
+                 "true", "realpath", "dpkg-query", "sg"):
         if name in missing:
             continue
         found = shutil.which(name)
@@ -413,6 +414,60 @@ def test_setup_sh_takes_its_documented_options(tmp_path, args):
                          capture_output=True, text=True, timeout=60, check=False)
     assert "Checking this computer" in out.stdout, out.stderr
     assert "Unknown option" not in out.stderr and "needs a port number" not in out.stderr
+
+
+# True when this computer's own archive has Incus (Debian 13+, Ubuntu 24.04+), as setup.sh asks.
+def _incus_packaged() -> bool:
+    try:
+        facts = dict(line.split("=", 1) for line in
+                     Path("/etc/os-release").read_text().splitlines() if "=" in line)
+    except OSError:
+        return False
+    name = facts.get("ID", "").strip('"')
+    major = facts.get("VERSION_ID", "0").strip('"').split(".")[0]
+    return major.isdigit() and ((name == "debian" and int(major) >= 13)
+                                or (name == "ubuntu" and int(major) >= 24))
+# Runs setup.sh with a stand-in sudo that records what it is asked and succeeds, no incus
+# command, and no curl (so it stops at the uv download, before installing anything of Haskap's).
+# Returns: (the completed process, the sudo calls in order).
+def _setup_with_sudo(tmp_path: Path, *args: str):
+    root = _bare_checkout(tmp_path)
+    path = _path_without(tmp_path, "curl")
+    asked = tmp_path / "sudo-asked"
+    sudo = Path(path) / "sudo"
+    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\nexit 0\n")
+    sudo.chmod(0o755)
+    out = subprocess.run(["bash", str(root / "setup.sh"), *args], cwd=tmp_path,
+                         stdin=subprocess.DEVNULL,
+                         env={"PATH": path, "HOME": str(tmp_path / "home"), "USER": "nobody-here",
+                              "TMPDIR": str(tmp_path)},
+                         capture_output=True, text=True, timeout=60, check=False)
+    return out, (asked.read_text().splitlines() if asked.exists() else [])
+
+
+# Checks that where the system packages Incus, setup.sh installs it with apt, initialises it
+# once, and adds the person to the incus group (their own restricted project, never
+# incus-admin), all through sudo: the person runs nothing themselves.
+def test_setup_sh_installs_and_sets_up_incus_itself(tmp_path):
+    if shutil.which("incus") or not _incus_packaged() or not shutil.which("apt-get"):
+        pytest.skip("needs a Debian 13+ or Ubuntu 24.04+ without Incus installed")
+    out, asked = _setup_with_sudo(tmp_path)
+    said = out.stdout + out.stderr
+    assert any(a.startswith("env DEBIAN_FRONTEND=noninteractive apt-get install") and
+               a.split()[-1] == "incus" for a in asked), (asked, said)
+    assert "incus admin init --minimal" in asked, asked
+    assert "usermod -aG incus nobody-here" in asked, asked
+    assert not any("incus-admin" in a for a in asked)
+    assert "Incus:" in out.stdout and "sign in again" not in said and "sign out" not in said
+
+
+# Checks that --required-only leaves Incus alone: nothing about it is asked of sudo.
+def test_setup_sh_required_only_skips_incus(tmp_path):
+    if not _incus_packaged() or not shutil.which("apt-get"):
+        pytest.skip("needs a Debian 13+ or Ubuntu 24.04+")
+    out, asked = _setup_with_sudo(tmp_path, "--required-only")
+    assert not any("incus" in a for a in asked), asked
+    assert "Incus:" not in out.stdout
 
 
 # Checks that without sudo setup.sh exits 1 with the apt-get command to run as

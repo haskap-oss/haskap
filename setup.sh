@@ -21,7 +21,8 @@
 # (.venv, with a pinned uv it downloads and checks), then hands over to
 # `harness setup`, which installs the runtimes, Google Chrome, the CAD
 # tools and, where this computer's git is too old, Haskap's own git, and
-# starts Haskap (harness/setup_cli.py). sudo is used for system packages only.
+# starts Haskap (harness/setup_cli.py). sudo is used for system packages and for
+# Incus's one-time setup (initialising it, the incus group) only.
 set -euo pipefail
 umask 022
 
@@ -49,7 +50,8 @@ password and a Gmail app password (Google creates it so Haskap can send your
 sign-in codes from that Gmail account); a code emailed to you finishes it.
 Run again before that is done, it continues the unfinished setup. Afterwards
 it opens the sign-in page.
-System packages are installed with sudo, which asks for your password. The
+System packages and Incus (which runs steps in instances of their own) are
+installed with sudo, which asks for your password once. The
 first run also downloads the pinned CAD wheels and viewer, which takes a few
 minutes. Run it again at any time: finished steps are kept, and a part that is
 missing or damaged is installed again.
@@ -160,7 +162,7 @@ x86_64 | aarch64) ;;
 *) fail "Haskap runs on x86_64 or aarch64 Linux only. This computer is $MACHINE." ;;
 esac
 [ "$(id -u)" != 0 ] ||
-	fail "Run ./setup.sh as your own user, not as root. It asks for sudo only to install system packages."
+	fail "Run ./setup.sh as your own user, not as root. It asks for sudo only to install system packages and set Incus up."
 
 # Landlock: read the ABI from the kernel when a Python is at hand, else go by
 # the kernel's version. Haskap checks the ABI itself again once installed.
@@ -224,7 +226,7 @@ quietly() {
 	return "$rc"
 }
 
-# Installs system packages with sudo and apt, the only thing sudo is used for,
+# Installs system packages with sudo and apt (sudo's only other use is Incus's setup),
 # or stops saying what to run. apt's own output goes to a temporary log: on
 # failure its last lines are shown and the log is kept; on success it is removed.
 # Inputs: $1 what needs them (said when apt is not there), then the packages.
@@ -363,6 +365,55 @@ if [ -n "$GIT_VERSION" ] &&
 		apt_install "to build git $GIT_VERSION for Haskap" "${git_pkgs[@]}"
 	fi
 fi
+# ------------------------------------------------------------------ Incus
+
+# Incus runs a step in an instance of its own on this PC, or on another machine
+# (harness/machines). Setup installs it from Debian's or Ubuntu's own package,
+# initialises it once (incus admin init --minimal: a storage pool and a bridge) and
+# adds you to the incus group, whose members each get a restricted project of their
+# own (never incus-admin, which would be root's power). All through sudo, asked once.
+# Haskap is then started in that group at once (sg), so no signing out is needed.
+# Skipped with --required-only, and where the system has no Incus package of its own.
+INCUS_GROUP_NEW=0
+# True when $1 is one of this setup's options.
+has_arg() { local a; for a in "${ARGS[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1; }
+# True when this Debian or Ubuntu has Incus in its own archive (Debian 13+, Ubuntu 24.04+).
+incus_packaged() {
+	[ -r /etc/os-release ] || return 1
+	local id major
+	id="$(. /etc/os-release && printf '%s' "$ID")"
+	major="$(. /etc/os-release && printf '%s' "${VERSION_ID%%.*}")"
+	case "$id:$major" in
+	debian:1[3-9] | debian:[2-9][0-9] | ubuntu:2[4-9] | ubuntu:[3-9][0-9]) return 0 ;;
+	esac
+	return 1
+}
+if ! has_arg --required-only && command -v apt-get >/dev/null 2>&1 && incus_packaged; then
+	say ""
+	if ! command -v incus >/dev/null 2>&1; then
+		say "Incus: not installed; setup installs it so steps can run in instances of their own"
+		apt_install "to run steps in instances of their own (Incus)" incus
+	fi
+	if [ ! -e /var/lib/incus/storage-pools/default ] &&
+		! { sudo -v && [ -n "$(sudo incus storage list --format csv 2>/dev/null)" ]; }; then
+		say "  Setting Incus up once (incus admin init --minimal)"
+		sudo incus admin init --minimal ||
+			fail "Incus could not be set up (above). Run ./setup.sh again; or start Haskap with
+  ./setup.sh --required-only
+and set Incus up later."
+	fi
+	if [ ! -S /var/lib/incus/unix.socket.user ]; then
+		sudo systemctl enable --now incus-user.socket >/dev/null 2>&1 || true
+	fi
+	if ! id -nG "$USER" | tr ' ' '\n' | grep -qx incus; then
+		say "  Giving you your own Incus project (the incus group)"
+		sudo usermod -aG incus "$USER" ||
+			fail "You could not be added to the incus group (above). Run ./setup.sh again."
+		INCUS_GROUP_NEW=1
+	fi
+	say "Incus: $(incus --version 2>/dev/null || echo installed), yours through the incus group"
+fi
+
 UV_VERSION="$(pin uv version)"
 UV_URL="$(pin uv url)"
 UV_SHA="$(pin uv sha256)"
@@ -449,4 +500,12 @@ fi
 # ------------------------------------------------------------------ the rest
 
 say ""
+# Joined the incus group just now, or earlier in a session that started before: this
+# session does not have it yet, so Haskap starts in it through sg (no signing out). A
+# Haskap already running without it is restarted once it is idle, so it has it too.
+if id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx incus &&
+	! id -nG | tr ' ' '\n' | grep -qx incus && command -v sg >/dev/null 2>&1; then
+	[ "$INCUS_GROUP_NEW" = 0 ] || has_arg --restart || ARGS+=(--restart)
+	exec sg incus -c "$(printf '%q ' "$PY" -m harness.cli setup run "${ARGS[@]}")"
+fi
 exec "$PY" -m harness.cli setup run "${ARGS[@]}"

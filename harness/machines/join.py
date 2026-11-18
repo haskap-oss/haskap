@@ -211,9 +211,8 @@ def this_pc(*, call=None) -> dict:
            "incus": bool(sock)}
     if sock is None:
         out["detail"] = ("Steps run here in Haskap's own sandbox. To run them in Incus "
-                         "instances here too: install Incus (Ubuntu: sudo apt install incus), "
-                         "then add yourself to the incus group (sudo adduser $USER incus) and "
-                         "sign in again.")
+                         "instances here too, run ./setup.sh again: it installs Incus and sets it "
+                         "up for you, asking for your password once.")
         return out
     run = call or (lambda args, input=None: incus.run(*args, input=input))
     try:

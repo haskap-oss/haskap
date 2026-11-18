@@ -226,7 +226,7 @@ def test_a_gpu_step_is_refused_on_a_machine_without_one(monkeypatch):
 
 
 def test_this_pc_without_incus_says_what_to_do():
-    with pytest.raises(registry.MachineError, match="incus group"):
+    with pytest.raises(registry.MachineError, match=r"Run \./setup\.sh again: it installs Incus"):
         placement.target("this-pc")
     assert "has no Incus" in placement.any_ready()
 
