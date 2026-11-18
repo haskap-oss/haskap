@@ -40,6 +40,10 @@
 # GET  /api/entry-runs/<id>/live?after=  its live signals since the cursor given
 #                                           (harness.entries.signals.stream)
 # GET  /api/entry-runs/<id>/deliverables  its deliverables by entry (harness.host.deliverables)
+# GET  /api/entry-runs/<id>/graph        its workflow as a live graph (harness.ui.plan_graph), each
+#                                           step's state and what it is doing now
+# POST /api/entry-runs/<id>/propose {handle, text}  Haskap's proposal to put an agent in after a step
+# POST /api/entry-runs/<id>/proposal {id, decision: approve | not_now}   the person's answer
 # POST /api/entry-runs/<id>/steer {text, step}   a note for a running step's next model request
 # POST /api/entry-runs/<id>/hold {step, on}      hold one running step, or let it go on
 # POST /api/entry-runs/<id>/publish {action, confirm, commit, ...}  one publishing step
@@ -1319,7 +1323,180 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
 
 _START = re.compile(r"^/api/catalog/([a-z0-9][a-z0-9-]{1,62})/start$")
 _RUN = re.compile(r"^/api/entry-runs/([^/]+)(?:/(decide|pause|resume|stop|publish|"
-                  r"approve-action|live|deliverables|steer|hold))?$")
+                  r"approve-action|live|deliverables|steer|hold|graph|propose|proposal))?$")
+
+
+# What each node of a host workflow is called when it has run, by how it ended.
+_NODE_STATE = {"completed": "completed", "passed": "completed", "accept": "completed",
+               "failed": "failed", "stopped": "stopped", "reject": "failed",
+               "revise": "completed", "cannot_verify": "warning"}
+
+
+# Returns: (status, GET /api/entry-runs/<id>/graph): the run's workflow drawn as its plan was
+#   (harness.ui.plan_graph.of_workflow), live: each step's state from its records (working,
+#   completed, failed, waiting for you), each entry's own steps as its live signals follow them
+#   (harness.entries.signals), and on each card what it is doing now (its latest signals, in
+#   ``detail``) and what it has made so far (``result``), shown in the graph's details panel.
+def run_graph(state, run_id: str) -> tuple[int, dict]:
+    from harness.entries import signals
+    from harness.host import deliverables as dv
+    from harness.record.jsonl import read_jsonl
+    from harness.ui import plan_graph
+
+    folder = run_dir(state, run_id)
+    if folder is None:
+        return 404, {"error": "There is no such run."}
+    wf = _read(folder / "host" / "workflow.json")
+    if not isinstance(wf, dict):
+        return 404, {"error": "This run has no workflow yet."}
+    live = signals.collect(folder)
+    states: dict[str, str] = {}
+    try:
+        rows = [r for r in read_jsonl(folder / "audit.jsonl") if isinstance(r, dict)]
+    except (OSError, ValueError):
+        rows = []
+    for r in rows:
+        if r.get("event") == "host_step":
+            states[str(r.get("node"))] = _NODE_STATE.get(str(r.get("outcome")), "completed")
+    for node, s in live["steps"].items():
+        states[node] = "working" if s["state"] == "working" else _NODE_STATE.get(s["state"], s["state"])
+    status = (_describe(folder) or {}).get("status") or {}
+    if status.get("status") == "waiting" and status.get("node"):
+        states[str(status["node"])] = "waiting"
+    if not states:
+        states = {str(wf.get("start") or ""): "planned"}
+    g = plan_graph.of_workflow(wf, states)
+    made = {d["node"]: d for grp in dv.of_run(folder)["groups"] for d in grp["deliverables"]}
+    recent: dict[str, list[str]] = {}
+    for ev in live["events"]:
+        if ev.get("node") and ev["kind"] in ("model", "tool", "command", "file", "note", "check"):
+            recent.setdefault(ev["node"], []).append(ev["text"])
+    for n in g["nodes"]:
+        nid = n["id"]
+        node = nid[3:] if nid.startswith("wf:") else nid.split("/", 1)[0]
+        own = nid.split("/own:", 1)[1] if "/own:" in nid else ""
+        step = live["steps"].get(node) or {}
+        if own and own in step.get("own", {}):
+            n["state"] = step["own"][own]
+        if own and step.get("current") == own or nid == "wf:" + node:
+            lines = recent.get(node, [])[-5:]
+            if lines:
+                n["detail"] = "What it is doing now:\n" + "\n".join(lines)
+            d = made.get(node)
+            if d and d["items"]:
+                n["result"] = (f"{len(d['items'])} {d['kind_name'].lower()} so far" if d["set"]
+                               else f"{d['name']}: {d['items'][-1]['name']}")
+    for grp in g.get("groups") or []:
+        node = grp["id"].split(":", 1)[1]
+        if node in states:
+            grp["state"] = states[node]
+    st = (_describe(folder) or {}).get("state", "")
+    g["run"] = {**g["run"], "running": st == "running", "status": st or "running",
+                "label": entryrun_words(st), "preview": False}
+    return 200, g
+
+
+def entryrun_words(st: str) -> str:
+    return {"running": "Running", "waiting": "Waiting for you", "paused": "Paused",
+            "ended": "Ended", "stopped": "Stopped"}.get(st, st.title())
+
+
+# The run's proposals, Haskap's to put an agent in after a step (host/proposals.json, written
+# here only): [{"id", "handle", "name", "after", "after_name", "does", "text", "status" (open |
+# approved | not_now | refused), "why", "at"}].
+PROPOSALS = "proposals.json"
+
+
+def _proposals(folder: Path) -> list[dict]:
+    got = _read(folder / "host" / PROPOSALS)
+    return got if isinstance(got, list) else []
+
+
+# Haskap proposes to put the agent the person @mentioned (``handle``, one that joins
+#   conversations: harness.ui.agents_page.joiners) in after the step working now, else after the
+#   last entry step still to run, as a reviewer that passes the work on or sends it back at most
+#   twice (harness.entries.injection.insert). The person approves or not (proposal).
+# Returns: (201, {"proposal"}) or (400 | 404 | 409, {"error"}).
+def propose(state, run_id: str, body: dict) -> tuple[int, dict]:
+    from harness.entries import signals
+    from harness.ui import agents_page
+
+    folder = run_dir(state, run_id)
+    if folder is None:
+        return 404, {"error": "There is no such run."}
+    body = body if isinstance(body, dict) else {}
+    handle = str(body.get("handle") or "").lstrip("@").lower()
+    agent = next((a for a in agents_page.joiners()["agents"]
+                  if handle in (a["handle"].lower(), a["id"].lower(), a["name"].lower())), None)
+    if agent is None:
+        return 400, {"error": f"There is no agent @{handle} to put in."}
+    wf = _read(folder / "host" / "workflow.json") or {}
+    steps = [n for n in wf.get("nodes") or [] if n.get("type") in ("entry", "agent", "extracted")]
+    if not steps:
+        return 409, {"error": "This run has no step to put an agent after."}
+    working = [k for k, s in signals.collect(folder)["steps"].items() if s["state"] == "working"]
+    trail = set(((_describe(folder) or {}).get("status") or {}).get("trail") or [])
+    after = next((n for n in steps if n["id"] in working), None) or next(
+        (n for n in reversed(steps) if n["id"] not in trail), steps[-1])
+    rec = {"id": "prop-" + secrets.token_hex(4), "handle": agent["handle"], "name": agent["name"],
+           "agent": agent["id"], "after": after["id"],
+           "after_name": after.get("label") or after.get("entry") or after["id"],
+           "does": agent["does"], "text": str(body.get("text") or "")[:MAX_NOTE],
+           "status": "open", "why": "", "at": time.time()}
+    _write(folder / "host" / PROPOSALS, [*_proposals(folder), rec])
+    return 201, {"proposal": rec}
+
+
+# The person's answer to proposal ``id`` (POST .../proposal {id, decision}): Not now closes it;
+#   Approve puts the agent into the run's workflow after its step (a reviewing turn on the run's
+#   model that passes the work on or sends it back at most twice), only while the run is not
+#   running and that step has not run yet, so nothing already decided changes; else it says why.
+# Returns: (200, {"proposal"}) or (400 | 404 | 409, {"error"}).
+def answer_proposal(state, run_id: str, body: dict) -> tuple[int, dict]:
+    from harness.entries import injection
+    from harness.haskap_agents import groupchat
+    from harness.host import workflow as hw
+
+    folder = run_dir(state, run_id)
+    if folder is None:
+        return 404, {"error": "There is no such run."}
+    body = body if isinstance(body, dict) else {}
+    props = _proposals(folder)
+    rec = next((p for p in props if p["id"] == str(body.get("id") or "")), None)
+    if rec is None or rec["status"] != "open":
+        return 400, {"error": "There is no such proposal waiting."}
+    decision = str(body.get("decision") or "")
+    if decision not in ("approve", "not_now"):
+        return 400, {"error": "Approve it, or not now."}
+    if decision == "not_now":
+        rec["status"] = "not_now"
+    else:
+        d = _describe(folder) or {}
+        trail = set((d.get("status") or {}).get("trail") or [])
+        if d.get("state") == "running":
+            return 409, {"error": "It goes in while the run is paused or waiting for you: pause "
+                                  "it first, then approve."}
+        if rec["after"] in trail:
+            rec.update(status="refused", why=f"{rec['after_name']} has run already, so nothing "
+                                             "is put in after it")
+        else:
+            g = groupchat.GUESTS.get(rec["agent"])
+            task = ((groupchat.instructions(g) + "\n\n") if g is not None else "") + (
+                hw._review_brief({"of": rec["after"]})
+                + (f"\n\nThe person asked: {rec['text']}" if rec["text"] else ""))
+            node = {"id": f"{rec['agent']}-{rec['id'][5:]}"[:40], "type": "agent",
+                    "label": rec["name"], "agent": hw.DEFAULT_HOST_AGENT, "task": task,
+                    "verdict_file": hw.VERDICT_FILE, "workspace": "shared"}
+            try:
+                wf = injection.insert(_read(folder / "host" / "workflow.json") or {}, node,
+                                      after=rec["after"], send_back=2)
+            except (ValueError, hw.HostWorkflowError) as exc:
+                rec.update(status="refused", why=str(exc)[:400])
+            else:
+                _write(folder / "host" / "workflow.json", wf)
+                rec.update(status="approved", node=node["id"])
+    _write(folder / "host" / PROPOSALS, props)
+    return 200, {"proposal": rec}
 
 
 # Returns: (status, GET /api/entry-runs/<id>/live): the run's live signals since cursor
@@ -1342,7 +1519,17 @@ def deliverables(state, run_id: str) -> tuple[int, dict]:
     folder = run_dir(state, run_id)
     if folder is None:
         return 404, {"error": "There is no such run."}
-    return 200, dv.of_run(folder)
+    out = dv.of_run(folder)
+    # Each item's result number, for the Results viewers (GET /api/run/<id>/result?n=).
+    from harness.ui import result_view
+
+    n_of = {r["path"]: n for n, r in enumerate(result_view.recorded(folder))}
+    for g in out["groups"]:
+        for d in g["deliverables"]:
+            for x in [*d["items"], *(i for e in d["earlier"] for i in e["items"])]:
+                if x["path"] in n_of:
+                    x["n"] = n_of[x["path"]]
+    return 200, out
 
 
 # Writes the person's note for a running step (POST /api/entry-runs/<id>/steer {text, step}):
@@ -1406,6 +1593,14 @@ def get(handler, path: str, query: dict) -> bool:
     if m and m.group(2) == "deliverables":
         handler._json(*deliverables(handler.state, m.group(1)))
         return True
+    if m and m.group(2) == "graph":
+        handler._json(*run_graph(handler.state, m.group(1)))
+        return True
+    if m and m.group(2) in ("propose", "proposal"):
+        folder = run_dir(handler.state, m.group(1))
+        handler._json(*((200, {"proposals": _proposals(folder)}) if folder is not None
+                        else (404, {"error": "There is no such run."})))
+        return True
     if m and m.group(2) == "publish":
         got = query.get("method") if isinstance(query, dict) else ""
         method = (got[0] if isinstance(got, list) and got else got) or ""
@@ -1438,7 +1633,11 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(*steer(handler.state, rid, body))
         elif act == "hold":
             handler._json(*hold(handler.state, rid, body))
-        elif act in ("live", "deliverables"):
+        elif act == "propose":
+            handler._json(*propose(handler.state, rid, body))
+        elif act == "proposal":
+            handler._json(*answer_proposal(handler.state, rid, body))
+        elif act in ("live", "deliverables", "graph"):
             handler._json(405, {"error": "Read it with GET."})
         else:
             handler._json(*stop(handler.state, rid))

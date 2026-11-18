@@ -125,6 +125,23 @@ def test_a_persons_agent_put_after_a_step_sends_it_back_at_most_n_times():
     assert {"from": "research", "to": "make", "when": []} in first["edges"]
 
 
+# After an entry step whose completion goes on to the next step and whose failure goes
+# otherwise (as harness.ui.host_runs.workflow_of makes it): the node goes on the completion, and
+# the failure still goes where it went.
+def test_insert_after_a_step_with_a_way_out_on_failure():
+    wf = {"format": hw.FORMAT, "name": "leaks", "start": "run",
+          "nodes": [{"id": "run", "type": "entry", "entry": "gitleaks", "entry_point": "scan"},
+                    {"id": "approve", "type": "person", "question": "Keep it?"},
+                    {"id": "blocked", "type": "end", "outcome": "external_blocker"}],
+          "edges": [{"from": "run", "to": "approve", "when": ["completed"]},
+                    {"from": "run", "to": "blocked"}, {"from": "approve", "to": "end"}]}
+    node = {"id": "critic", "type": "agent", "agent": "claude-code", "verdict_file": hw.VERDICT_FILE}
+    got = injection.insert(wf, node, after="run", send_back=2)
+    edges = [(e["from"], e["to"], tuple(e.get("when") or ())) for e in got["edges"]]
+    assert ("run", "critic", ("completed",)) in edges and ("run", "blocked", ()) in edges
+    assert ("critic", "approve", ()) in edges and ("critic", "run", ("revise",)) in edges
+
+
 @pytest.mark.parametrize("kw,words", [
     ({"after": "nowhere"}, "not an entry"),
     ({"after": "make", "send_back": 2, "node": {"id": "x", "type": "agent",

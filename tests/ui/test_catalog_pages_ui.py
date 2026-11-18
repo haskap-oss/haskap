@@ -455,19 +455,22 @@ def test_results_tab_shows_each_viewer(journey, tmp_path):
 
 
 # Haskap of the catalog: opened from the home, started with a request (its box
-# takes voice), a question answered by its recommended option, the Proposed plan card with each
-# entry's credit and the workflow that runs it (in words, to download), the Critic invited and
-# @mentioned giving its verdict card; nothing on the page says Task Planner or offers a Designer.
+# takes voice), its question answered in the questions' panel by the recommended option, the
+# Proposed plan card with each entry's credit and the workflow that runs it (in words, to
+# download), the Critic brought in by @mention, its reply under its name and its coming and going
+# said as system lines; nothing on the page says Task Planner or offers a Designer.
 # The plan's client is the fake host sessions of tests/haskap_agents in place of the session broker.
 def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_path, monkeypatch):
     from harness.haskap_agents import hosting
     from harness.subscription import broker
     from tests.haskap_agents.test_haskap_agents import CLAUDE, QUESTION, TASK, opener
 
-    op, _made = opener([[("call", "ask_question", QUESTION), ("text", "One question.")],
-                        [("call", "propose_task", TASK), ("text", "Proposed.")]],
+    op, _made = opener([[("call", "ask_questions", {"questions": [{**QUESTION, "sets": "other"}]}),
+                         ("text", "One question.")],
+                        [("call", "propose_task", TASK), ("text", "Proposed.")],
+                        [("text", "Good point: I will check expiry first.")]],
                        [[("call", "give_verdict", {"verdict": "concerns", "summary": "Check expiry first.",
-                                                    "points": ["sessions expire"]}), ("text", "ok")]])
+                                                    "points": ["sessions expire"]}), ("text", "Check expiry first.")]])
     monkeypatch.setattr(broker, "session", op)
     monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", **_kw: [CLAUDE])
     page = _page(journey, tmp_path)
@@ -477,16 +480,14 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
         assert page.js("return !!document.querySelector('[data-part=new-planner-form] .vc-btn')")
         page.js("""const t = document.querySelector('[data-part=new-planner-form] textarea'); t.value = 'Fix my login bug';
             document.getElementById('np-start').click();
-            await until(() => document.querySelector('[data-part=np-question] [data-choice=\"0\"]'), 30000); return 1""")
+            await until(() => document.querySelector('#np-survey .np-survey-opt[data-n=\"1\"]'), 30000); return 1""")
         assert page.js("return location.hash").startswith("#planner/planner-")
-        q = page.js("return document.querySelector('[data-part=np-question]').innerText")
-        assert "Which language?" in q and "(recommended)" in q
-        page.js("document.querySelector('[data-part=np-question] [data-choice=\"0\"]').click();"
+        q = page.js("return document.getElementById('np-survey').innerText")
+        assert "Which language?" in q and "recommended" in q, q
+        page.js("document.querySelector('#np-survey .np-survey-opt[data-n=\"1\"]').click();"
                 " await until(() => document.querySelector('#plan-card[data-flow=host] [data-part=plan-steps] li')"
                 "   && !document.querySelector('[data-part=agent-conversation]').innerText.includes('Working…'), 30000);"
-                " await until(() => document.querySelector('#plan-card[data-flow=host] [data-part=plan-steps] li'), 30000);"
-                " (await until(() => document.querySelector('[data-guest=critic] [data-part=np-invite]'), 15000)).click();"
-                " await until(() => document.querySelector('[data-guest=critic] [data-part=np-dismiss]'), 15000); return 1")
+                " return 1")
         # The proposed task and plan: the Proposed plan card, each step's entry with its credit.
         # The card fills from its start form once the turn's last redraw is in.
         task = page.js("return (await until(() => { const c = document.getElementById('plan-card');"
@@ -494,18 +495,24 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
         assert "Fix the login bug" in task and "Superpowers" in task and "Start run" in task
         # The workflow that runs the plan, made with it: its steps in words, Haskap's checks, your
         # decision, and a download. No Designer to ask.
-        flow = page.js("return document.querySelector('#plan-card [data-part=plan-workflow]').innerText")
+        # (Its words are in a closed "The workflow in words", so read as text, not as shown.)
+        flow = page.js("return document.querySelector('#plan-card [data-part=plan-workflow]').textContent")
         assert "Haskap's checks" in flow and "Your decision" in flow and "Download workflow" in flow, flow
         assert "you ask for changes: back to 1" in flow, flow
         assert not page.js("return !!document.getElementById('np-design')")
         assert page.js("return document.getElementById('title').textContent") == "Haskap"
-        # The conversation's chat box is the composer.
+        # The conversation's chat box is the composer; the Critic comes in by @mention.
         page.js("""await until(() => !document.getElementById('send').disabled, 15000);
             const box = document.getElementById('input');
             box.value = '@Critic is this sound?'; box.dispatchEvent(new Event('input')); document.getElementById('send').click();
-            await until(() => document.querySelector('[data-part=np-verdict]'), 30000); return 1""")
-        card = page.js("const c = document.querySelector('[data-part=np-verdict]'); return [c.dataset.verdict, c.innerText]")
-        assert card[0] == "concerns" and "Check expiry first." in card[1]
+            await until(() => [...document.querySelectorAll('.np-msg[data-who=planner]')].some(m => /check expiry first/.test(m.innerText)), 30000);
+            return 1""")
+        got = page.js("""return {guest: [...document.querySelectorAll('.np-msg[data-who=guest]')].map(m => m.innerText),
+            notices: [...document.querySelectorAll('[data-part=np-notice]')].map(n => n.innerText),
+            panel: !!document.querySelector('[data-part=np-guests]')}""")
+        assert [" ".join(g.split()) for g in got["guest"]] == ["Critic Check expiry first."], got
+        assert got["notices"] == ["Critic joined the conversation", "Critic left the conversation"], got
+        assert not got["panel"]
         said = page.js("return document.querySelector('[data-part=agent-conversation]').innerText")
         assert "Task Planner" not in said and "Designer" not in said, said
         assert "Haskap" in said

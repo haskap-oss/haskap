@@ -165,7 +165,10 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
                                         "path": str(r["path"]), "sha256": "",
                                         "size": int(r.get("size") or 0)} for r in got]
         dels = []
-        names = [p.name for p in ports] or sorted({n for v in versions for n in v})
+        # Its declared outputs, then any other it recorded (an output its entry point named
+        # differently, a run of an earlier version of it).
+        names = [p.name for p in ports]
+        names += sorted({n for v in versions for n in v} - set(names))
         for name in names:
             port = next((p for p in ports if p.name == name), None)
             kind = port.kind if port is not None else next(

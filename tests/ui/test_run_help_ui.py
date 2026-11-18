@@ -1,11 +1,11 @@
 # tests/ui/test_run_help_ui.py
-# Purpose: Checks in a real Chrome the two helps around a host run (page/run_help.js): the
-#   estimate line on an entry's start form; on a run that waits for you, the "needs you" card
-#   (what happened, why, the options) with Explain this, which starts `harness host explain`
-#   at the chosen level and shows its answer, and the estimate against what the run used; and
+# Purpose: Checks in a real Chrome the helps around a host run (page/run_help.js): on a run that
+#   waits for you, the "needs you" card (what happened, why, the options) with Explain this,
+#   which starts `harness host explain` at the chosen level and shows its answer, and the estimate against what the run used; and
 #   Settings > Approval's "Before and after a run" card saving its choices. Nothing scrolls
 #   sideways on a phone. A host-written run folder and a stand-in for `harness host` stand in
-#   for the host.
+#   for the host. (The estimate line of the Catalog's start form went with that form: a run now
+#   starts from Haskap's plan, which shows no estimate.)
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -66,11 +66,6 @@ def test_the_needs_you_card_explain_this_and_the_estimate(journey, tmp_path, mon
     run_help_settings.save({"explain": {"level": "detailed"}})
     page = _page(journey, tmp_path)
     try:
-        page.js("location.hash = '#catalog/gitleaks';"
-                " await until(() => { const p = document.querySelector('[data-part=estimate]'); return p && !p.hidden; }, 20000);"
-                " return 1")
-        line = page.js("return document.querySelector('[data-part=estimate]').innerText")
-        assert line.startswith("Estimate: It calls no model; Haskap's own:"), line
         page.js("location.hash = '#entryrun/host-help1';"
                 " await until(() => document.querySelector('[data-part=needs-you]'), 20000); return 1")
         got = page.js("""const c = document.querySelector('[data-part=needs-you]');

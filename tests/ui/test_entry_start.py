@@ -197,8 +197,9 @@ def _waiting(root: Path, rid: str, entry: str = LEAKS) -> Path:
         "approval_mode": {"mode": "ask", "mode_name": "Ask every time", "why": "You decide."}}))
     rows = [{"ts": "2026-11-14T10:00:00Z", "event": "host_started", "resumed": False},
             {"ts": "2026-11-14T10:00:01Z", "event": "adapter_started", "entry_id": entry,
-             "model": "a/b", "connection": "api_key"},
+             "model": "a/b", "connection": "api_key", "state": "run", "entry_point": "scan"},
             {"ts": "2026-11-14T10:00:02Z", "event": "adapter_finished", "entry_id": entry,
+             "state": "run",
              "entry_point": "scan", "status": "completed", "detail": "done",
              "outputs": [{"name": "report", "kind": "report", "sha256": sha,
                           "path": "host/nodes/run-1/outputs/report.md"}], "problems": []},

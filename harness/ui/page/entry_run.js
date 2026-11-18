@@ -1,6 +1,11 @@
 // harness/ui/page/entry_run.js
 // Purpose: The page of a run on the LangGraph host (#entryrun/<id>), of a catalog entry started
-//   from its page or of a plan started from its conversation with Haskap: where it is (running,
+//   from its page or of a plan started from its conversation with Haskap: its status line, then
+//   its tabs: Chat (Haskap's updates, your notes to a step through the shared composer, Haskap's
+//   proposals to put one of your agents in, with Approve and Not now), Workflow (its live graph),
+//   Deliverables (by entry, sets with their progress, search and one Show menu, one viewer, Open
+//   in a pop-up, Download) and Activity (every signal of the run, newest first: harness.entries
+//   .signals); and, as before: where it is (running,
 //   waiting for you, paused, ended), where its steps run (this computer or a machine), the
 //   decision it waits for (approve, ask for changes, reject), pause, resume and stop (a resume
 //   may move the steps still to run to this computer or a machine every one of them can
@@ -29,6 +34,36 @@ const ENTRY_RUN_CSS = `
 .er-checklist ul{margin:0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}.er-check-status{font-size:12px}
 .er-checklist>li[data-status=passed] .er-check-status{color:var(--st-completed)}.er-checklist>li:not([data-status=passed]) .er-check-status{color:var(--st-failed)}
 .er-output{max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:10px;background:var(--panel);border-radius:var(--r-box);font-size:12px}
+.er-status{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.er-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
+.er-tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:8px 12px;color:var(--dim);font:inherit;cursor:pointer;white-space:nowrap}
+.er-tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.er-panel{display:grid;gap:10px;min-width:0}
+.er-chat{display:grid;gap:10px}.er-msg{display:grid;gap:6px}
+.er-note{border:1px solid var(--line);border-radius:var(--r-box);padding:8px 10px;display:grid;gap:4px;background:var(--panel);font-size:13.5px;overflow-wrap:anywhere}
+.er-panel > .composer.cmp-own{position:sticky;bottom:0}
+/* (A hidden model picker, for a run that calls no model, leaves the round button on the right.) */
+.er-panel .box-bar .cmp-model[hidden] + .send,.er-panel .box-bar .cmp-model[hidden] ~ .cmp-voice-ctl{margin-left:auto}
+.er-graph{height:min(640px,72vh);min-height:360px;display:flex;flex-direction:column;min-width:0}
+.er-dv-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.er-dv-bar input[type=search]{flex:1 1 220px;min-width:0}
+.er-dd{position:relative}.er-dd > summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:var(--r-ctl);padding:5px 10px;white-space:nowrap}
+.er-dd > summary::-webkit-details-marker{display:none}
+.er-dd-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;display:grid;min-width:220px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-md)}
+.er-dd-opt{display:block;text-align:left;border:0;background:transparent;padding:6px 10px;border-radius:6px;font:inherit;color:inherit;cursor:pointer}
+.er-dd-opt[aria-checked=true]{background:var(--accent-soft)}.er-dd-opt[role=menuitemcheckbox]::before{content:'☐ '}.er-dd-opt[role=menuitemcheckbox][aria-checked=true]::before{content:'☑ '}
+.er-totals{margin:0;font-size:13px}
+.er-dv{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:12px;min-width:0}
+.er-dv-list{display:grid;gap:6px;align-content:start;min-width:0}.er-dv-grp > summary{cursor:pointer;padding:4px 0}
+.er-dv-row{display:grid;gap:2px;width:100%;text-align:left;border:1px solid transparent;border-radius:var(--r-box);padding:6px 8px;background:transparent;color:inherit;font:inherit;cursor:pointer;min-width:0}
+.er-dv-row[aria-selected=true],.er-dv-row:hover{background:var(--accent-soft);border-color:var(--line)}
+.er-dv-row[data-pending] .er-dv-name{color:var(--dim)}.er-dv-meta{color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
+.er-dv-prog{display:block;height:4px;background:var(--line-soft);border-radius:2px;overflow:hidden}.er-dv-prog > span{display:block;height:100%;background:var(--accent)}
+.er-dv-view{border:1px solid var(--line);border-radius:var(--r-card);padding:10px 12px;display:grid;gap:8px;align-content:start;min-width:0}
+.er-dv-vhead{display:grid;gap:2px}.er-dv-vhead h3{margin:0;font-size:15px}.er-dv-items{margin:0;padding-left:18px;font-size:13px;max-height:240px;overflow:auto}
+.er-feed{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}
+.er-feed li{display:grid;grid-template-columns:auto auto auto 1fr;gap:10px;align-items:baseline}.er-feed time{color:var(--dim);font-variant-numeric:tabular-nums}
+.er-feed-kind{color:var(--dim);white-space:nowrap}.er-feed-who{font-weight:600;white-space:nowrap}.er-feed-text{overflow-wrap:anywhere;min-width:0}
+@media (max-width:640px){.er-dv{grid-template-columns:1fr}.er-feed li{grid-template-columns:auto 1fr}.er-feed-kind,.er-feed-who{display:none}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'entry-run-css'; s.textContent = ENTRY_RUN_CSS; document.head.append(s); })();
 
@@ -41,8 +76,11 @@ function entryRunStateWords(state, outcome){
 
 // How often the page reads the run again while something is under way, in milliseconds.
 const ENTRY_RUN_POLL = 2000;
+// The tabs of the run page, in order.
+const ER_TABS = [['chat', 'Chat'], ['workflow', 'Workflow'], ['deliverables', 'Deliverables'], ['activity', 'Activity']];
 
-// Draws the run page for run id, then reads it again while it runs, redrawing what changed.
+// Draws the run page for run id: the status line, then its tabs (Chat, Workflow, Deliverables,
+// Activity), then reads it again while it runs, redrawing what changed.
 async function renderEntryRun(id){
   const mine = renderSeq;
   $('#title').textContent = 'Run';
@@ -50,13 +88,42 @@ async function renderEntryRun(id){
   $('#thread').append(page);
   const back = el('button', 'ghost back', '← Back to the catalog'); back.type = 'button'; back.onclick = () => open('catalog');
   const head = el('div'), stateBox = el('section', 'er-state'), results = el('section'), happened = el('section'), output = el('section');
+  const status = el('div', 'er-status'); status.dataset.part = 'entry-run-status';
   const checksBox = el('section', 'er-checks'); checksBox.dataset.part = 'entry-run-checks'; checksBox.hidden = true;
   const helpBox = el('section'); helpBox.dataset.part = 'entry-run-help'; helpBox.hidden = true;
   const publishBox = el('section', 'er-publish'); publishBox.dataset.part = 'entry-run-publish'; publishBox.hidden = true;
   stateBox.dataset.part = 'entry-run-state'; results.dataset.part = 'entry-run-results'; happened.dataset.part = 'entry-run-events';
   output.dataset.part = 'entry-run-output';
-  page.append(back, head, helpBox, stateBox, publishBox, results, checksBox, happened, output);
-  let lastKey = '', resultsKey = null, note = '';
+  // The tabs and their panels; the one chosen is kept for this run while the page is open.
+  const tabs = el('div', 'er-tabs'); tabs.setAttribute('role', 'tablist'); tabs.dataset.part = 'entry-run-tabs';
+  const panels = {};
+  let chosen = 'chat';
+  try { chosen = sessionStorage.getItem('er-tab:' + id) || 'chat'; } catch (e) { /* private window */ }
+  const select = t => {
+    chosen = t;
+    try { sessionStorage.setItem('er-tab:' + id, t); } catch (e) { /* private window */ }
+    for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.tab === t));
+    for (const [k, p] of Object.entries(panels)) p.hidden = k !== t;
+    if (t === 'workflow') erGraph(panels.workflow, id);
+  };
+  for (const [k, words] of ER_TABS) {
+    const b = el('button', 'er-tab', words); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.tab = k;
+    b.id = 'er-tab-' + k; b.onclick = () => select(k);
+    tabs.append(b);
+    const p = el('section', 'er-panel'); p.setAttribute('role', 'tabpanel'); p.setAttribute('aria-labelledby', b.id);
+    p.dataset.part = 'entry-run-' + k; panels[k] = p;
+  }
+  tabs.onkeydown = e => { if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return;
+    const k = ER_TABS.findIndex(([t]) => t === chosen), n = ER_TABS[(k + (e.key === 'ArrowRight' ? 1 : ER_TABS.length - 1)) % ER_TABS.length][0];
+    select(n); document.getElementById('er-tab-' + n).focus(); e.preventDefault(); };
+  const chat = erChat(panels.chat, id);
+  const delivered = el('div'); delivered.dataset.part = 'entry-run-deliverable-list';
+  panels.deliverables.append(delivered, publishBox, checksBox, results);
+  const activity = erActivity(panels.activity, id);
+  panels.activity.append(happened, output);
+  page.append(back, head, status, helpBox, stateBox, tabs, ...Object.values(panels));
+  select(ER_TABS.some(([t]) => t === chosen) ? chosen : 'chat');
+  let lastKey = '', resultsKey = null, note = '', liveKey = '', dvKey = '';
   // Reads the run and redraws the parts whose content changed; schedules the next read while it
   // is under way (running, starting, or a process of this window still at work).
   const tick = async () => {
@@ -66,6 +133,9 @@ async function renderEntryRun(id){
     catch (err) { if (err.message !== 'locked' && mine === renderSeq) { stateBox.textContent = ''; stateBox.append(el('div', 'problem', 'Could not read this run: ' + err.message)); setTimeout(tick, ENTRY_RUN_POLL * 3); } return; }
     if (mine !== renderSeq) return;
     if (v.error) { stateBox.textContent = ''; stateBox.append(el('div', 'problem', v.error)); return; }
+    // Its live signals (GET .../live), for the chat's updates, the Activity feed and the status line.
+    const live = await activity.read().catch(() => null);
+    if (mine !== renderSeq) return;
     const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish, (v.searches || []).length, (v.browser || []).length, v.browser_approval, (v.checks || []).map(c => c.check + c.status), v.needs_you, (v.explanations || []).length, (v.estimate || {}).actual]);
     if (key !== lastKey) {
       lastKey = key;
@@ -80,16 +150,303 @@ async function renderEntryRun(id){
       output.textContent = '';
       if (v.output) output.append(el('h3', null, 'What it printed'), el('pre', 'er-output', v.output));
     }
+    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && live.notes.length]);
+    if (lk !== liveKey) { liveKey = lk; erStatus(status, v, activity); chat.draw(v, activity); }
+    const dk = JSON.stringify([live && live.files, live && live.count, v.state]);
+    if (dk !== dvKey) { dvKey = dk; erDeliverables(delivered, id); }
     const finished = v.events.filter(x => x.event === 'adapter_finished').length;
     if (finished !== resultsKey) {
       resultsKey = finished; results.textContent = '';
-      results.append(el('h3', null, 'Results'));
-      if (finished) resultsPanel({run_id: id}, results);
-      else results.append(el('p', 'dim', v.state === 'running' || v.state === 'starting' ? 'Its results appear here when it finishes.' : 'No results yet.'));
+      // Every result each viewer shows, as before (the Deliverables above are the same files).
+      const more = el('details', 'er-more'); more.append(el('summary', null, 'Every result in its viewer'));
+      if (finished) resultsPanel({run_id: id}, more);
+      else more.append(el('p', 'dim', 'Nothing yet.'));
+      results.append(more);
     }
-    if (['running', 'starting'].includes(v.state) || v.busy) setTimeout(tick, ENTRY_RUN_POLL);
+    if (['running', 'starting', 'waiting', 'paused'].includes(v.state) || v.busy) setTimeout(tick, ENTRY_RUN_POLL);
   };
   await tick();
+}
+
+// The status line: where the run is in words, then how many steps work now, how long it has run,
+// its model requests and what it spent of its limit (from its live signals).
+function erStatus(box, v, activity){
+  box.textContent = '';
+  const steps = Object.values(activity.steps || {}), working = steps.filter(s => s.state === 'working').length;
+  const evs = activity.all || [];
+  const requests = evs.filter(e => e.kind === 'model' && !e.safety).length;
+  const first = (evs[0] || {}).at || v.started, last = v.state === 'running' ? new Date().toISOString() : ((evs[evs.length - 1] || {}).at || first);
+  const mins = first ? Math.max(0, Math.round((new Date(last) - new Date(first)) / 60000)) : null;
+  const parts = [working ? working + (working === 1 ? ' step working' : ' steps working') : '',
+    mins != null ? mins + ' min' : '', requests ? requests + (requests === 1 ? ' request' : ' requests') : '',
+    v.spent_usd != null ? money(v.spent_usd) + (v.max_usd != null ? ' of ' + money(v.max_usd) : '') : ''].filter(Boolean);
+  const words = el('b', null, entryRunStateWords(v.state, v.outcome)); words.dataset.part = 'entry-run-state-words';
+  box.append(words);
+  if (parts.length) box.append(el('span', 'dim', parts.join(' · ')));
+}
+
+// The Chat tab: Haskap's updates on the run as messages (each step starting and ending, Haskap's
+// checks, a step held, the run waiting for you or ended), your notes to a step (each a card that
+// says it goes into the step's next model request, and then which request carried it), Haskap's
+// proposals to put one of your agents in after a step (Approve, Not now), and the composer
+// (page/composer.js: voice, @ for an agent, the model). A message goes to the step working now as a
+// note (POST .../steer); one that @mentions an agent asks Haskap to put it in (POST .../propose).
+// Returns {draw(v, activity)}.
+function erChat(panel, id){
+  panel.append(el('p', 'dim er-chat-lead', 'Haskap posts its updates here. Tell a step something, or put one of your agents in with @ and its name.'));
+  const list = el('div', 'er-chat'); list.dataset.part = 'entry-run-chat'; list.setAttribute('aria-live', 'polite');
+  const said = el('p', 'dim'); said.setAttribute('role', 'status');
+  panel.append(list, said);
+  let v = {}, act = {}, proposals = [];
+  const working = () => Object.entries(act.steps || {}).filter(([, s]) => s.state === 'working').map(([k]) => k)[0] || '';
+  const send = async text => {
+    text = String(text || '').trim(); if (!text) return;
+    const m = /(^|\s)@([\w-]+)/.exec(text);
+    const r = m ? await post('/api/entry-runs/' + encodeURIComponent(id) + '/propose', {handle: m[2], text}).catch(e => reachError(e))
+      : await post('/api/entry-runs/' + encodeURIComponent(id) + '/steer', {text, step: working()}).catch(e => reachError(e));
+    if (!r || r.error) { said.textContent = (r && r.error) || 'Not sent.'; return; }
+    said.textContent = ''; cmp.clear();
+    await act.read(); draw(v, act);
+  };
+  const cmp = window.HaskapComposer ? window.HaskapComposer.create({
+    placeholder: 'Tell a step something, or @ one of your agents', label: 'Message for this run', onSend: send,
+    model: {label: () => v.calls_model === false ? '' : (v.model || '').split('/').pop(), title: () => 'This run’s model: ' + (v.model || ''),
+      menu: holder => { holder.append(el('p', 'dim', 'This run uses ' + (v.model || 'no model') + '. Its model was set when it started; a step you put in with @ runs on its own model.')); }}}) : null;
+  if (cmp) { cmp.el.dataset.part = 'entry-run-composer'; panel.append(cmp.el); }
+  const msg = (who, at, ...body) => { const d = el('div', 'np-msg er-msg'); d.dataset.who = who;
+    d.append(el('div', 'np-who', (who === 'person' ? 'You' : 'Haskap') + (at ? ' · ' + whenText(at).split(' ').pop() : ''))); d.append(...body); return d; };
+  const draw = async (view, activity) => {
+    v = view || v; act = activity || act;
+    try { proposals = (await api('/api/entry-runs/' + encodeURIComponent(id) + '/proposal')).proposals || []; } catch (e) { proposals = []; }
+    const rows = [];
+    const steps = new Map((v.steps || []).map(s => [s.id || s.node, s]));
+    const name = node => ((steps.get(node) || {}).name) || node;
+    for (const e of act.all || []) {
+      if (e.kind === 'step') rows.push([e.at, 'haskap', el('div', null, e.state === 'working' ? name(e.node) + ' started in its sandbox.'
+        : name(e.node) + (e.state === 'completed' ? ' finished.' : ' ended ' + e.state + '.'))]);
+      else if (e.kind === 'check' && e.check === 'checks') rows.push([e.at, 'haskap', el('div', null, e.text + '.')]);
+      else if (e.kind === 'control' && ['step_boundary', 'spending_cap', 'stop'].includes(e.control)) rows.push([e.at, 'haskap', el('div', null, sentence(e.text))]);
+      else if (e.kind === 'note') rows.push([e.at, 'haskap', erNoteCard(name(e.node), e.note || '', e.via === 'proxy'
+        ? 'added to its model request ' + e.request_id + ' · recorded' : 'given as a message in its own session · recorded')]);
+    }
+    for (const n of act.notes || []) {
+      rows.push([n.posted, 'person', el('div', null, n.text)]);
+      rows.push([n.posted, 'haskap', el('div', null, n.step ? 'Done. Haskap will add your note to ' + name(n.step) + '’s next model request:'
+        : 'Done. Haskap will give your note to the step that runs next, with its next model request:'),
+        erNoteCard(n.step ? name(n.step) : 'the next step', n.text, 'goes into its next request · recorded')]);
+    }
+    for (const p of proposals) {
+      const at = new Date((p.at || 0) * 1000).toISOString();
+      rows.push([at, 'person', el('div', null, p.text || '@' + p.handle)]);
+      rows.push([at, 'haskap', el('div', null, 'I can put ' + p.name + ' after ' + p.after_name + '. It looks at what that step made and passes it on, or sends it back with what to change, at most twice.'),
+        erProposal(id, p, () => draw(v, act))]);
+    }
+    if (v.state === 'waiting') rows.push([new Date().toISOString(), 'haskap', el('div', null, 'It waits for your decision: ' + sentence(v.question || 'approve, ask for changes or reject') + ' Answer it above.')]);
+    if (v.state === 'ended') rows.push([new Date().toISOString(), 'haskap', el('div', null, sentence(v.detail || entryRunStateWords(v.state, v.outcome)))]);
+    rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    list.textContent = '';
+    if (!rows.length) list.append(el('p', 'dim', 'Nothing yet.'));
+    for (const [at, who, ...body] of rows) list.append(msg(who, at, ...body));
+    if (cmp) cmp.refresh();
+  };
+  return {draw};
+}
+
+// A note card: "Note for <step>", its words, and where it goes.
+function erNoteCard(step, text, where){
+  const c = el('div', 'er-note'); c.dataset.part = 'entry-run-note-card';
+  c.append(el('b', null, 'Note for ' + step), el('span', null, '“' + text + '” · ' + where));
+  return c;
+}
+
+// Haskap's proposal p to put an agent in after a step: what, then Approve and Not now while it is
+// open (POST .../proposal), else how it was answered. again() redraws.
+function erProposal(id, p, again){
+  const c = el('div', 'er-note er-proposal'); c.dataset.part = 'entry-run-proposal'; c.dataset.status = p.status;
+  c.append(el('b', null, 'Put ' + p.name + ' after ' + p.after_name), el('span', 'dim', p.does || ''));
+  if (p.status === 'open') {
+    const row = el('div', 'er-actions'), out = el('span', 'dim');
+    for (const [dec, words, cls] of [['approve', 'Approve', 'primary small'], ['not_now', 'Not now', 'ghost small']]) {
+      const b = el('button', cls, words); b.type = 'button'; b.dataset.decision = dec;
+      b.onclick = async () => { for (const x of row.querySelectorAll('button')) x.disabled = true;
+        const r = await post('/api/entry-runs/' + encodeURIComponent(id) + '/proposal', {id: p.id, decision: dec}).catch(e => reachError(e));
+        if (!r || r.error) { out.textContent = (r && r.error) || 'Not done.'; for (const x of row.querySelectorAll('button')) x.disabled = false; return; }
+        again(); };
+      row.append(b);
+    }
+    row.append(out); c.append(row);
+  } else c.append(el('span', p.status === 'approved' ? null : 'dim', {approved: 'Approved: it goes in after ' + p.after_name + '.',
+    not_now: 'Not now.', refused: 'Not put in: ' + sentence(p.why)}[p.status] || p.status));
+  return c;
+}
+
+// The Workflow tab: the run's workflow as a live graph (page/graph.js, GET .../graph, read again
+// while it runs); a step clicked shows in the graph's details panel what it is doing now.
+function erGraph(panel, id){
+  if (panel.dataset.mounted === '1' || !window.HaskapGraph) return;
+  panel.dataset.mounted = '1';
+  panel.append(el('p', 'dim', 'Click a step for its details and what it is making right now.'));
+  const box = el('div', 'er-graph'); box.dataset.part = 'entry-run-graph'; panel.append(box);
+  const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(id) + '/graph',
+    {key: 'entry-run-graph-' + id, preview: false, remember: false, poll: true, fill: true,
+     headers: () => Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {})});
+  requestAnimationFrame(() => setTimeout(() => { if (document.contains(g.host)) g.fit(); }, 300));
+}
+
+// The kinds the Deliverables menu shows, by Haskap's viewer.
+const ER_KINDS = [['all', 'All deliverables'], ['document', 'Documents'], ['image', 'Images'], ['video', 'Videos'],
+  ['audio', 'Sound'], ['build', 'Builds'], ['code-diff', 'Code'], ['findings', 'Findings'], ['3d-model', '3D models'], ['download', 'Files']];
+
+// One "Show: … ▾" menu: its choices (one picked) and its switches. onChange(value, switches).
+// Returns the element.
+function erShowMenu(choices, switches, onChange, part){
+  const d = el('details', 'er-dd'); d.dataset.part = part;
+  const sm = el('summary', 'er-dd-btn'); const lab = el('span', null, 'Show: ' + choices[0][1]); sm.append(lab, el('span', 'dim', ' ▾')); d.append(sm);
+  const menu = el('div', 'er-dd-menu'); menu.setAttribute('role', 'menu');
+  let value = choices[0][0]; const sw = Object.fromEntries(switches.map(([k, , on]) => [k, on]));
+  for (const [k, t] of choices) {
+    const b = el('button', 'er-dd-opt', t); b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(k === value)); b.dataset.value = k;
+    b.onclick = () => { value = k; lab.textContent = 'Show: ' + t; for (const x of menu.querySelectorAll('[role=menuitemradio]')) x.setAttribute('aria-checked', String(x === b)); d.open = false; onChange(value, sw); };
+    menu.append(b);
+  }
+  for (const [k, t] of switches) {
+    const b = el('button', 'er-dd-opt', t); b.type = 'button'; b.setAttribute('role', 'menuitemcheckbox'); b.setAttribute('aria-checked', String(sw[k])); b.dataset.value = k;
+    b.onclick = () => { sw[k] = !sw[k]; b.setAttribute('aria-checked', String(sw[k])); onChange(value, sw); };
+    menu.append(b);
+  }
+  d.append(menu);
+  return d;
+}
+
+// The Deliverables tab (GET .../deliverables): grouped by the entry that made them in the
+// workflow's order; a set is one row with its progress; search and one "Show: … ▾" menu (kinds,
+// and whether what is still to come is shown); one viewer beside the list. Open (only what Haskap
+// can show) opens it in a centred pop-up; Download is always there.
+const erDvState = new Map();
+async function erDeliverables(box, id){
+  let out;
+  try { out = await api('/api/entry-runs/' + encodeURIComponent(id) + '/deliverables'); } catch (e) { return; }
+  const st = erDvState.get(id) || {q: '', kind: 'all', come: true, sel: ''}; erDvState.set(id, st);
+  box.textContent = '';
+  const bar = el('div', 'er-dv-bar');
+  const q = el('input'); q.type = 'search'; q.placeholder = 'Search deliverables'; q.setAttribute('aria-label', 'Search deliverables'); q.value = st.q;
+  q.dataset.part = 'entry-run-deliverables-search';
+  const menu = erShowMenu(ER_KINDS, [['come', 'Show what is still to come', st.come]], (k, sw) => { st.kind = k; st.come = sw.come; filter(); }, 'entry-run-deliverables-show');
+  bar.append(q, menu);
+  const working = (out.groups || []).filter(g => g.state === 'working').length;
+  const sum = el('p', 'dim er-totals', out.ready + ' of ' + out.total + ' deliverables so far' + (working ? ' · ' + working + (working === 1 ? ' entry' : ' entries') + ' working' : '') + ' · latest versions shown');
+  sum.dataset.part = 'entry-run-deliverables-totals';
+  const body = el('div', 'er-dv'), list = el('div', 'er-dv-list'), view = el('div', 'er-dv-view');
+  list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Deliverables'); view.dataset.part = 'entry-run-deliverable-view';
+  const all = [];
+  for (const g of out.groups || []) {
+    const grp = el('details', 'er-dv-grp'); grp.open = true; grp.dataset.node = g.node;
+    const sm = el('summary'); sm.append(el('b', null, g.entry_name), el('span', 'dim', ' · ' + ({working: 'Working', completed: 'Done', waiting: 'Waiting', failed: 'Failed', stopped: 'Stopped'}[g.state] || g.state) + (g.check ? ' · ' + g.check_words : '')));
+    grp.append(sm);
+    for (const d of g.deliverables || []) {
+      const r = el('button', 'er-dv-row'); r.type = 'button'; r.setAttribute('role', 'option'); r.dataset.dv = d.id; r.dataset.kind = d.view;
+      if (d.pending) r.dataset.pending = '1';
+      const meta = d.pending ? 'Not made yet' : d.set ? d.progress.made + (d.progress.expected ? ' of ' + d.progress.expected : '') + ' ' + d.kind_name.toLowerCase() + (d.in_progress ? ' so far' : '')
+        : (d.items[0] ? d.items[0].name + ' · ' + resultBytes(d.items[0].size) : d.kind_name);
+      r.append(el('span', 'er-dv-name', d.name), el('span', 'er-dv-meta', meta + (d.version ? ' · Version ' + d.version : '')));
+      if (d.set && d.progress.expected) { const pr = el('span', 'er-dv-prog'); const f = el('span'); f.style.width = Math.min(100, Math.round(100 * d.progress.made / d.progress.expected)) + '%'; pr.append(f); r.append(pr); }
+      r.onclick = () => { st.sel = d.id; show(d, g); };
+      grp.append(r); all.push([d, g, r]);
+    }
+    list.append(grp);
+  }
+  body.append(list, view);
+  box.append(bar, sum, body);
+  const show = (d, g) => {
+    for (const [, , r] of all) r.setAttribute('aria-selected', String(r.dataset.dv === d.id));
+    view.textContent = '';
+    const h = el('div', 'er-dv-vhead'); h.append(el('h3', null, d.name), el('span', 'dim', g.entry_name + ' · ' + d.kind_name + (d.version ? ' · Version ' + d.version : '') + (d.check_words ? ' · ' + d.check_words : '')));
+    view.append(h);
+    if (d.pending) { view.append(el('p', 'dim', 'Not made yet. It appears here as soon as ' + g.entry_name + ' writes it, then Haskap checks it.')); return; }
+    const item = d.items[d.items.length - 1] || {};
+    if (d.set) { const ul = el('ul', 'er-dv-items'); for (const x of d.items.slice(0, 200)) ul.append(el('li', null, x.name + ' · ' + resultBytes(x.size))); view.append(ul); }
+    const acts = el('div', 'er-actions');
+    if (d.renderable && item.n != null) {
+      const o = el('button', 'ghost small', 'Open'); o.type = 'button'; o.dataset.part = 'entry-run-deliverable-open';
+      o.onclick = () => erOpen(id, d, item.n, item.name); acts.append(o);
+    }
+    if (item.n != null && typeof resultDownload === 'function') acts.append(resultDownload(id, {n: item.n, file: item.name}, 'Download'));
+    else if (d.view === 'code-diff') acts.append(el('span', 'dim', 'The change is checked on the run’s working copy; it is put on a branch when you approve it.'));
+    view.append(acts);
+    if (d.earlier.length) { const o = el('details', 'er-more'); o.append(el('summary', null, 'Earlier versions (' + d.earlier.length + ')'));
+      for (const x of d.earlier) o.append(el('p', 'dim', 'Version ' + x.version + ': ' + x.items.map(i => i.name).join(', '))); view.append(o); }
+  };
+  const filter = () => {
+    const text = q.value.trim().toLowerCase(); st.q = q.value;
+    for (const [d, , r] of all) r.hidden = (st.kind !== 'all' && d.view !== st.kind) || (!st.come && d.pending) || (text && !r.textContent.toLowerCase().includes(text));
+    for (const grp of list.querySelectorAll('.er-dv-grp')) grp.hidden = ![...grp.querySelectorAll('[data-dv]')].some(r => !r.hidden);
+  };
+  q.oninput = filter; filter();
+  const first = all.find(([d]) => d.id === st.sel) || all.find(([d]) => !d.pending) || all[0];
+  if (first) show(first[0], first[1]);
+  else view.append(el('p', 'dim', 'Nothing yet.'));
+}
+
+// Opens deliverable d (result n of run id) in a centred pop-up, in its viewer (page/results.js).
+async function erOpen(id, d, n, file){
+  const s = sheet(d.name, 'wide er-pop');
+  s.wrap.dataset.part = 'entry-run-deliverable-popup';
+  if (typeof resultDownload === 'function') s.foot.append(resultDownload(id, {n, file: file || d.name}, 'Download'));
+  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+  try {
+    const out = await api('/api/run/' + encodeURIComponent(id) + '/results');
+    const x = (out.results || []).find(r => r.n === n);
+    if (x) s.body.append(resultCard(id, x)); else s.body.append(el('p', 'dim', 'It cannot be shown here: download it.'));
+  } catch (e) { s.body.append(el('p', 'problem', String(e.message || e))); }
+}
+
+// The kinds the Activity menu shows.
+const ER_ACT_KINDS = [['all', 'All'], ['model', 'Model requests'], ['tool', 'Tool calls'], ['command', 'Commands'], ['file', 'Files'], ['check', 'Haskap checks'], ['note', 'Steering']];
+
+// The Activity tab: every model request, tool call, command check, file, Haskap check and note of
+// the run (its live signals, GET .../live, read with its cursor so only what is new is fetched),
+// newest first; search and one "Show: … ▾" menu; a totals line. Returns {read() (reads what is new;
+// resolves to {count, files, notes}), all, steps, notes}.
+function erActivity(panel, id){
+  const st = {q: '', kind: 'all'};
+  const bar = el('div', 'er-dv-bar');
+  const q = el('input'); q.type = 'search'; q.placeholder = 'Search activity'; q.setAttribute('aria-label', 'Search activity'); q.dataset.part = 'entry-run-activity-search';
+  const menu = erShowMenu(ER_ACT_KINDS, [], k => { st.kind = k; filter(); }, 'entry-run-activity-show');
+  bar.append(q, menu);
+  const totals = el('p', 'dim er-totals'); totals.dataset.part = 'entry-run-activity-totals';
+  const feed = el('ul', 'er-feed'); feed.dataset.part = 'entry-run-activity-feed';
+  panel.append(bar, totals, feed);
+  const words = {model: 'Model request', tool: 'Tool call', command: 'Command', file: 'File', check: 'Haskap check', note: 'Steering', step: 'Step', control: 'Control'};
+  const me = {all: [], steps: {}, notes: [], cursor: ''};
+  const filter = () => {
+    const text = q.value.trim().toLowerCase();
+    for (const li of feed.children) li.hidden = (st.kind !== 'all' && li.dataset.kind !== st.kind) || (text && !li.textContent.toLowerCase().includes(text));
+  };
+  q.oninput = filter;
+  const sumUp = () => {
+    const a = me.all, n = k => a.filter(e => e.kind === k).length;
+    const cmds = a.filter(e => e.kind === 'command'), refused = cmds.filter(e => e.allowed === false).length;
+    totals.textContent = [n('model') + ' model requests', n('tool') + ' tool calls', cmds.length + ' commands checked' + (refused ? ', ' + refused + ' refused' : ''),
+      n('file') + ' files written', n('check') + ' Haskap checks', n('note') ? n('note') + ' notes' : ''].filter(Boolean).join(' · ');
+  };
+  me.read = async () => {
+    let got;
+    do {
+      got = await api('/api/entry-runs/' + encodeURIComponent(id) + '/live' + (me.cursor ? '?after=' + encodeURIComponent(me.cursor) : ''));
+      me.cursor = got.next; me.steps = got.steps || {}; me.notes = got.notes || [];
+      for (const e of got.events || []) {
+        me.all.push(e);
+        if (e.kind === 'step' || e.kind === 'control') continue;
+        const li = el('li'); li.dataset.kind = e.kind; li.dataset.id = e.id;
+        const t = el('time', null, whenText(e.at).split(' ').pop()); t.dateTime = e.at;
+        li.append(t, el('span', 'er-feed-kind', words[e.kind] || e.kind), el('span', 'er-feed-who', e.entry || e.node || ''), el('span', 'er-feed-text', e.text));
+        feed.prepend(li);
+      }
+    } while (got.more);
+    sumUp(); filter();
+    return {count: me.all.length, files: me.all.filter(e => e.kind === 'file').length, notes: me.notes};
+  };
+  return me;
 }
 
 // The run's heading: the entry's name, credit, the task and its connection; for a run of several

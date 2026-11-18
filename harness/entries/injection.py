@@ -312,7 +312,10 @@ def insert(data: dict, node: dict, *, after: str = "", before: str = "",
         nodes.append(dict(node))
         return hw.parse(wf).dump()
     mine = [e for e in edges if e.get("from") == at]
-    onward = [e for e in mine if not e.get("when") or set(e["when"]) & onward_words]
+    # Onward: the edges taken when the step went well; one with no condition is taken otherwise,
+    # so it is onward only when no such edge is (else it is where a failure goes).
+    onward = [e for e in mine if set(e.get("when") or ()) & onward_words] or [
+        e for e in mine if not e.get("when")]
     targets = {e.get("to") for e in onward}
     if len(targets) != 1:
         raise ValueError(f"{at} goes on to {len(targets)} next steps; put the node after a step "
