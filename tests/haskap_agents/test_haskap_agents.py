@@ -171,6 +171,16 @@ def test_questions_before_a_plan_come_together_once_a_turn(tmp_path):
         planner.answer_survey(view["id"], [{"choice": 0}], root=tmp_path, opener=op)
 
 
+# A spending limit typed in cents is cents: "80 cents" is $0.80, never $80.
+@pytest.mark.parametrize("typed, usd", [("80 cents", 0.8), ("80c", 0.8), ("50¢", 0.5),
+                                        ("1 cent", 0.01), ("$0.80", 0.8), ("about 12 dollars", 12.0),
+                                        ("3", 3.0)])
+def test_a_spending_limit_answered_in_cents_is_cents(typed, usd):
+    setup: dict = {}
+    planner._set(setup, "max_usd", typed, "A spending limit?", typed)
+    assert setup["max_usd"] == usd and setup["words"]["max_usd"] == typed
+
+
 def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):
     op, made = opener([[("call", "ask_questions", SURVEY), ("text", "?")]])
     view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)

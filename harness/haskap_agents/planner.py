@@ -836,7 +836,7 @@ def reject_survey(cid: str, *, root: Path | None = None, opener=None) -> dict:
 # Sets ``key`` (tools.SETS) of the run's ``setup`` from an answer's ``value`` (and its label, for
 #   the line the plan shows): model (route/model), machine ("local" or a machine's id), works_on,
 #   memory and spread_reviewers ("on"/"off"), guests (ids, comma-separated, or "none"), max_usd
-#   (US dollars); anything else (or a value that is not one) is kept as a note Haskap reads.
+#   (US dollars; "80 cents", "80c" or "80¢" is $0.80); anything else (or a value that is not one) is kept as a note Haskap reads.
 def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
     v = str(value or "").strip()
     low = v.lower()
@@ -860,9 +860,11 @@ def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
     elif key == "max_usd":
         import re
 
-        m = re.search(r"[0-9]+(?:\.[0-9]+)?", v)
-        if m and 0 < float(m.group()) <= 1000:
-            setup["max_usd"] = float(m.group())
+        # "80 cents", "80c" and "80¢" are cents; any other number is dollars.
+        m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(cents?\b|c\b|¢)?", low)
+        usd = (float(m.group(1)) / (100 if m.group(2) else 1)) if m else 0.0
+        if 0 < usd <= 1000:
+            setup["max_usd"] = round(usd, 2)
     else:
         setup.setdefault("notes", []).append(f"{question} {label}")
         return
