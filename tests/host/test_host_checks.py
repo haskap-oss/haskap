@@ -12,7 +12,8 @@
 #   made after the check; the approval mode approves for the person only when every check
 #   passed, and a real-world risk always asks; a step the allowance does not admit pauses
 #   the run, and a resume after raising it runs the step; and the run is listed with its
-#   state.
+#   state. The reviewers are told the person's own notes to the step that made the change,
+#   labelled as theirs (never Haskap's), and still decide.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -88,6 +89,8 @@ def test_a_change_gets_the_loops_candidate_checks_and_an_approval_makes_a_branch
     assert rv["model"] == REVIEWER and rv["workspace"] != w.workspace
     assert (rv["workspace"] / "app.py").read_text() == FIXED
     assert "hello, world" in rv["task"] and "claude-code" not in rv["task"]
+    # A step given no note: the reviewer is told of none.
+    assert "The person's notes" not in rv["task"] and "own note" not in rv["task"]
     evs = w.events()
     verdict = next(e for e in evs if isinstance(e, events.Verdict))
     assert verdict.family == "openai" and verdict.verdict == "pass"
@@ -176,6 +179,42 @@ def test_a_blocking_review_fails_the_check(tmp_path, monkeypatch):
     w.host(_wf(), **SETTINGS).start()
     res = w.host(_wf(), **SETTINGS).results()["check"]
     assert res["outcome"] == "failed" and "reviewer_consensus" in res["detail"]
+
+
+# The person's note to the step, given while it worked (as Claude Code's session takes one),
+# and one of Haskap's own to the same step.
+def _fix_told(w):
+    from harness.entries import steering
+
+    def fix(_n):
+        steering.post(w.run_dir, "Also keep greet's docstring", by="person", step="code")
+        steering.post(w.run_dir, "Run the tests before you stop", by="haskap", step="code")
+        box = steering.Mailbox(w.run_dir, step="code", entry_id="claude-code")
+        box.delivered(box.take(), via="session", point="user-turn")
+        return act(workspace={"app.py": FIXED})
+    return fix
+
+
+@pytest.mark.parametrize("verdict", ["pass", "block"])
+def test_the_reviewers_are_told_the_persons_notes_and_still_decide(tmp_path, monkeypatch,
+                                                                   verdict):
+    w = World(tmp_path, monkeypatch, git=True)
+    w.script = {"claude-code": _fix_told(w)}
+    w.review = {"verdict": verdict, "reasoning": "read it", "findings": ["x"]}
+    w.host(_wf(), **SETTINGS).start()
+    (rv,) = w.reviews()
+    assert "The person's notes while the change was made" in rv["task"]
+    assert "The person's own note to step code, sent " in rv["task"]
+    assert "Also keep greet's docstring" in rv["task"]
+    assert "approve nothing" in rv["task"]
+    # Haskap's own note is not shown as the person's.
+    assert "Run the tests before you stop" not in rv["task"]
+    res = w.host(_wf(), **SETTINGS).results()["check"]
+    # The reviewer decides: a note passes nothing it blocks.
+    assert res["outcome"] == ("passed" if verdict == "pass" else "failed"), res["detail"]
+    rec = json.loads((w.run_dir / "host" / "candidates" / res["candidate"]["id"]
+                      / "checks.json").read_text())
+    assert len(rec["person_notes_shown"]) == 1
 
 
 def test_a_change_made_after_the_check_is_never_applied(tmp_path, monkeypatch):

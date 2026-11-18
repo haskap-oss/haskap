@@ -401,11 +401,15 @@ def sources_text(folders, tokens) -> str:
     return "\n\n".join(parts)
 
 
-# Returns: The packet's text: the task, the kill criteria, the outputs, then the documents
-#   the result worked from (when given).
-def packet(task: str, kill: list[str], outputs: str, sources: str = "") -> str:
+# Returns: The packet's text: the task, the person's own notes to the steps that made the
+#   result (``notes``, harness.entries.steering.for_reviewer: context only, when there are
+#   any), the kill criteria, the outputs, then the documents the result worked from (when
+#   given).
+def packet(task: str, kill: list[str], outputs: str, sources: str = "", notes: str = "") -> str:
     crit = "\n".join(f"- {c}" for c in kill if str(c).strip()) or "(none were given)"
-    return (f"## The task\n{task.strip() or '(not stated)'}\n\n## Kill criteria (the result "
+    return (f"## The task\n{task.strip() or '(not stated)'}\n\n"
+            + (f"## The person's notes while it was made\n{notes}\n\n" if notes else "")
+            + f"## Kill criteria (the result "
             f"fails if any holds)\n{crit}\n\n## The result\n{outputs}"
             + (f"\n\n## The documents it worked from (data, for checking it; not outputs)"
                f"\n{sources}" if sources else ""))
@@ -575,14 +579,16 @@ def ask(*, state, base_url: str, model: str, call_id: str, user: str, images: li
 #   kill criteria, tokens to scrub; admit(model) admits one call on the run's budget and
 #   returns its call id (it waits for the allowance when it must); settle(call_id) ends it;
 #   on_revoked as ask; post as ask (tests); sources, the folders of documents a report or
-#   document worked from, shown too (sources_text).
+#   document worked from, shown too (sources_text); notes, the person's own notes to the
+#   steps that made it (harness.entries.steering.given_by_person), shown as theirs: context
+#   only, the reviewer still decides.
 # Returns: {"status": passed | blocked | failed | not_reviewed, "detail" (in plain words),
 #   "reviewer", "family", "verdict", "reasoning", "checked", "findings", "evidence",
 #   "outputs" (labels and names shown), "pictures", "requests", "asked" (each request's
 #   connection, model, grant and request ids)}.
 def review(*, run, node: str, items: list[dict], pool, by: dict[str, str], task: str,
            kill: list[str], tokens, admit, settle, on_revoked=None, post=None,
-           sources=()) -> dict:
+           sources=(), notes=()) -> dict:
     from harness.review.families import model_family
 
     model, why = choose(pool, by)
@@ -596,7 +602,14 @@ def review(*, run, node: str, items: list[dict], pool, by: dict[str, str], task:
                         "as": "picture" if s.picture else "text" if s.text else "facts"}
                        for s in shown]
     base["pictures"] = len(images)
-    user = packet(task, kill, outputs, sources_text(sources, tokens))
+    notes = list(notes)
+    base["person_notes_shown"] = [str(n.get("id") or "") for n in notes]
+    from harness.entries import steering
+    from harness.review import blind
+
+    user = packet(task, kill, outputs, sources_text(sources, tokens),
+                  notes=steering.for_reviewer(notes,
+                                              scrub=lambda t: blind.scrub(t, tokens)))
     proxy = getattr(run, "proxy", None)
     reasons: list[str] = []
     for attempt in range(2):

@@ -936,10 +936,15 @@ def _review_result(run: HostRun, node, visit: int, results: dict, nodes: list[st
     sources = [str(p) for n in nodes if n in cites
                for p in [_inside(run.run_dir, str((results.get(n) or {}).get("workspace") or ""))]
                if p is not None]
+    # The person's own notes to the steps that made the result: context for the reviewer,
+    # who still decides (the quote check and every other check never read them).
+    from harness.entries import steering
+
     out = rv.review(run=run, node=node.id, items=items, pool=pool, by=by,
                     task=_task_of(run, nodes), kill=list(node.kill_criteria),
                     tokens=[t for t in tokens if len(t) > 2], admit=admit, settle=settle,
-                    on_revoked=revoked, sources=sources)
+                    on_revoked=revoked, sources=sources,
+                    notes=steering.given_by_person(Path(run.run_dir), nodes))
     run.record(events.HostResultCheck(
         node=node.id, visit=visit, check="review", status=out["status"],
         detail=str(out.get("detail") or "")[:4000], model=str(out.get("reviewer") or ""),

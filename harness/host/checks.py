@@ -166,8 +166,10 @@ def fail_to_pass(ids: list[str], cand: dict) -> tuple[bool, str, dict]:
 
 
 # Returns: The task a reviewer's host-agent turn is given: what the change is for, the
-#   change itself (scrubbed of who made it), its test results, and how to answer.
-def review_task(goal: str, patch: str, withheld: tuple, tests: str) -> str:
+#   person's own notes to the steps that made it (``notes``, harness.entries.steering.
+#   for_reviewer: context only, "" for none), the change itself (scrubbed of who made it), its
+#   test results, and how to answer.
+def review_task(goal: str, patch: str, withheld: tuple, tests: str, notes: str = "") -> str:
     shown = patch[:PATCH_CHARS] + ("\n[... the rest of the change is not shown ...]\n"
                                    if len(patch) > PATCH_CHARS else "")
     return "\n\n".join(p for p in (
@@ -176,6 +178,7 @@ def review_task(goal: str, patch: str, withheld: tuple, tests: str) -> str:
          "whether the change is correct, complete for what it is for, and safe. Do not "
          "change, add or remove any file other than the verdict file below."),
         f"What the change is for:\n{goal.strip() or '(not stated)'}",
+        (f"The person's notes while the change was made:\n{notes}" if notes else ""),
         f"The change (unified diff from the base):\n```diff\n{shown}```",
         (f"Files left out of what you are shown: {', '.join(withheld)}" if withheld else ""),
         f"Haskap's run of the tests on it:\n{tests.strip() or '(no test command)'}",
@@ -309,8 +312,17 @@ def run_checks(run, node, visit: int, results: dict,
     except FamilySeparationError as exc:
         problems_before.append(str(exc))
         roles = {}
+    # The person's own notes to the steps whose change this is (the check's, and each that
+    # worked in the copy): context for the reviewers, who still decide; no other check reads
+    # them.
+    from harness.entries import steering
+
+    told = steering.given_by_person(Path(run.run_dir), [
+        *node.of, *(k for k, r in results.items() if isinstance(r, dict) and r.get("shared"))])
     task = review_task(run.goal or node.label or "", shown, withheld,
-                       f"{suite.command}: {suite.summary}" if command else suite.summary)
+                       f"{suite.command}: {suite.summary}" if command else suite.summary,
+                       notes=steering.for_reviewer(told, scrub=lambda t: blind.scrub(
+                           t, [k for k in tokens if len(k) > 2])))
     verdicts, missing, reviews = [], [], {}
     for role, model in roles.items():
         doc, why = review(model, role, task, cand)
@@ -378,6 +390,7 @@ def run_checks(run, node, visit: int, results: dict,
               "tests": suite.model_dump(mode="json"),
               "efficacy": {"outcome": eff.outcome, "reason": eff.reason},
               "fail_to_pass": f2p, "reviews": reviews, "protected": protected,
+              "person_notes_shown": [n["id"] for n in told],
               "authors": by, "files_changed": list(diff.files)}
     graph.write_json(Path(cand["folder"]) / "checks.json", record)
     graph.write_json(Path(run.host_dir) / LATEST, cand)

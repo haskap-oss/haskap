@@ -9,7 +9,9 @@
 #   had special checks for is now checked like any other (no refusal); a catalog entry run
 #   as a check of a result or of the working copy, its SARIF findings deciding by the
 #   workflow's threshold and shown on the run's records; re-measuring a measured result with
-#   the person's evaluator from the repository; the workflow format's checks of these.
+#   the person's evaluator from the repository; the workflow format's checks of these. The
+#   result's reviewer is told the person's own notes to the step (never Haskap's), and still
+#   decides.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -63,12 +65,46 @@ def test_a_report_is_reviewed_by_another_family_and_its_quotes_checked(tmp_path,
     assert "recall rose on every benchmark" in user
     # ... and the document the report worked from, to check it against.
     assert "### document paper.md" in user and "We found that recall rose" in user
+    assert "The person's notes" not in user          # a step given no note
     assert w.result_asks[0]["call_id"].startswith("review-check-") and not w.ledger.holds
     res = w.host(_wf([RESEARCH, CHECK, STUCK], EDGES)).results()["check"]
     assert res["review"]["status"] == "passed" and res["not_reviewed"] == ""
     assert res["quotes"][0]["passed"] and res["quotes"][0]["found"][0]["source"] == "paper.md"
     got = {(e.check, e.status) for e in _checks(w)}
     assert got == {("review", "passed"), ("quotes", "passed")}
+
+
+@pytest.mark.parametrize("answer", ["pass", "block"])
+def test_the_result_reviewer_is_told_the_persons_notes_and_still_decides(tmp_path, monkeypatch,
+                                                                         answer):
+    from harness.entries import steering
+
+    w = World(tmp_path, monkeypatch)
+    (w.workspace / "paper.md").write_text("We found that recall rose on every benchmark we "
+                                          "tried.")
+
+    def research(_n):
+        steering.post(w.run_dir, "Only cover the 2024 paper", by="person", step="research")
+        steering.post(w.run_dir, "Keep it short", by="haskap", step="research")
+        box = steering.Mailbox(w.run_dir, step="research", entry_id="researcher")
+        box.delivered(box.take(), via="proxy", request_id="r1")
+        return act(outputs={"report": ("report", "report.md", REPORT)})
+
+    w.script = {"researcher": research}
+    if answer == "block":
+        w.result_answer = lambda user: json.dumps(
+            {"verdict": "block", "reasoning": "it misses a benchmark", "checked": ["recall"],
+             "findings": ["a benchmark is missing"],
+             "evidence": [{"output": "output 1", "quote": "# Recall", "observed": "short"}]})
+    w.host(_wf([RESEARCH, CHECK, STUCK], EDGES), reviewers=(REVIEWER,)).start()
+    user = w.result_asks[0]["user"]
+    assert "## The person's notes while it was made" in user
+    assert "The person's own note to step research, sent " in user
+    assert "Only cover the 2024 paper" in user and "Keep it short" not in user
+    res = w.host(_wf([RESEARCH, CHECK, STUCK], EDGES)).results()["check"]
+    assert res["review"]["status"] == ("passed" if answer == "pass" else "blocked")
+    assert res["outcome"] == ("passed" if answer == "pass" else "failed")
+    assert len(res["review"]["person_notes_shown"]) == 1
 
 
 def test_a_quote_not_in_its_source_fails_naming_it(tmp_path, monkeypatch):
