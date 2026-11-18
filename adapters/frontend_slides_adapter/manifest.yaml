@@ -77,3 +77,66 @@ tests:
 usage:
   - {entry_point: slides, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from its skill (upstream/frontend-slides/plugins/frontend-slides/skills/
+# frontend-slides/SKILL.md: Phase 0 the mode; Phase 1 the content, from the task here; Phase 2
+# three single-slide style previews (a preset, a bold template, a wildcard) and a pick; Phase 3
+# the deck on its fixed 1920x1080 stage, verified for overflow and overlap; Mode C's rules for
+# an existing deck). Its PowerPoint conversion (Phase 4: python-pptx) and sharing (Phase 6:
+# Vercel, PDF) cannot run here. Nobody is there to pick a preview in a run, so the agent
+# picks. One agent, on your host agent.
+graph:
+  rows:
+    - id: understand
+      label: Understand
+      steps:
+        - id: designer
+          kind: agent
+          label: Slide designer
+          note: Your coding agent
+          does: >-
+            Decides whether it is a new deck or an existing HTML deck to improve, and takes the
+            purpose, length, content and density (speaker-led or reading-first) from the task.
+    - id: style
+      label: Choose a style
+      steps:
+        - id: previews
+          kind: agent
+          label: Three previews
+          note: Preset, bold, wildcard
+          when: When it is a new deck.
+          when_tag: If a new deck
+          does: >-
+            Writes three different one-slide previews (one of its presets, one of its bold
+            templates and a wildcard) and, with no one there to choose, takes the one that fits
+            best.
+    - id: build
+      label: Build the deck
+      steps:
+        - id: build
+          kind: agent
+          label: Builds the deck
+          note: One HTML file
+          does: >-
+            Writes the deck as one self-contained HTML file in the chosen style, its CSS and
+            JavaScript inline: the fixed 16:9 stage, navigation, animations and in-browser
+            editing.
+    - id: check
+      label: Check the fit
+      steps:
+        - id: fit
+          kind: check
+          label: Fits the stage
+          note: Density limits
+          does: >-
+            Checks every slide against its stage and density rules (4 to 6 bullets, nothing
+            overflowing or overlapping); its screenshot check needs a browser, which this pack
+            does not bring.
+  loops:
+    - {id: fits, rows: [build, check], label: Until every slide fits}
+  edges:
+    - {from: designer, to: previews}
+    - {from: designer, to: build, label: Improving a deck}
+    - {from: previews, to: build}
+    - {from: build, to: fit}
+    - {from: fit, to: build, back: true, label: "Too much on a slide: split or redesign it"}
+    - {from: fit, to: end, label: When every slide fits}

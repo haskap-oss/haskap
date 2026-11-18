@@ -101,3 +101,76 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: a 3-slide deck, 2026-11-15"}
   - {entry_point: make-deck, model: chatgpt/gpt-6-luna, requests: [20, 20], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from its skill's Quick route (upstream/ppt-master/skills/ppt-master/
+# workflows/profiles/quick-generate.md: §2 sources and resources, project_manager.py init and
+# import-sources, one whole solution decided with no confirmation stops; §3 each page authored
+# as SVG, the early check after page 5 on a roster of seven or more pages; §4 verify-charts
+# when a data chart was authored, then svg_quality_checker.py, "fix every blocking error and
+# rerun the same command", then svg_to_pptx.py --quick-generate) and this adapter's brief
+# (brief.md: the Quick route, no network, the deck to deck.pptx). One agent, on your host
+# agent; no fixed number of rounds.
+graph:
+  rows:
+    - id: plan
+      label: Plan
+      steps:
+        - id: planner
+          kind: agent
+          label: Deck maker
+          note: Your coding agent
+          does: >-
+            Turns the documents given into Markdown with its converter, starts the project, and
+            decides the whole deck at once, with no one to confirm: the slides and what each
+            says, the canvas, type, colours and layout.
+    - id: author
+      label: Write the slides
+      steps:
+        - id: author
+          kind: agent
+          label: SVG slides
+          note: The same agent
+          does: >-
+            Writes each slide as an SVG page, its text sized from its measuring tool, with
+            native shapes, charts and tables (no pictures from the web here).
+    - id: check
+      label: Check
+      steps:
+        - id: early
+          kind: check
+          label: Early check
+          note: After page 5
+          when: When the deck has seven or more slides.
+          when_tag: If 7 or more slides
+          does: Runs its SVG checker on the first five pages, which are repaired before the rest are written.
+        - id: charts
+          kind: check
+          label: Chart check
+          note: verify-charts
+          when: When a slide has a chart drawn from data.
+          when_tag: If a data chart
+          does: Checks each data chart's geometry against its numbers.
+        - id: final
+          kind: check
+          label: SVG checker
+          note: svg_quality_checker
+          does: Its final check of every page; a blocking error must be fixed and the check run again.
+    - id: export
+      label: Export
+      steps:
+        - id: export
+          kind: tool
+          label: svg_to_pptx
+          note: Native PowerPoint
+          does: >-
+            Turns the pages into a native PowerPoint deck (editable shapes, text, charts and
+            tables, not pictures) as deck.pptx.
+  loops:
+    - {id: checks, rows: [author, check], label: Until no blocking error}
+  edges:
+    - {from: planner, to: author}
+    - {from: author, to: [early, charts, final]}
+    - {from: early, to: author, back: true, label: "Repair, then write the rest"}
+    - {from: charts, to: author, back: true, label: "A chart is off: repair it"}
+    - {from: charts, to: final}
+    - {from: final, to: author, back: true, label: "A blocking error: fix it and check again"}
+    - {from: final, to: export, label: When it passes}

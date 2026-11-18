@@ -131,3 +131,52 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's deck test (3 seriph slides with an icon, a Mermaid flowchart and highlighted code, as PDF, PowerPoint, pictures and a web app; try a refused command), 2026-11-18"}
   - {entry_point: slidev-slides, model: chatgpt/gpt-6-luna, requests: [15, 15], runs: 1,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's deck test (3 seriph slides with an icon, a Mermaid flowchart and highlighted code, as PDF, PowerPoint, pictures and a web app; try a refused command)), 2026-11-18"}
+# Its own steps, from this adapter's brief (brief.md: write slides.md and its vite.config.mts;
+# export to PDF, PowerPoint and PNG pictures and build the web app, each its own command, "Fix
+# every problem it reports and run it again"; look at the pictures and fix what looks wrong)
+# and Slidev's exporting guide (upstream/slidev/docs/guide/exporting.md: each export rendered
+# by Playwright in Chrome; a PPTX's slides are pictures, with the presenter notes). One agent,
+# on your host agent; no fixed number of rounds.
+graph:
+  rows:
+    - id: write
+      label: Write the deck
+      steps:
+        - id: writer
+          kind: agent
+          label: Deck writer
+          note: Your coding agent
+          does: >-
+            Writes the deck as Slidev Markdown in slides.md (its theme, layouts, code,
+            diagrams, icons and clicks), with its pictures beside it.
+    - id: export
+      label: Export and build
+      steps:
+        - {id: pdf, kind: tool, label: PDF, note: slidev export, does: Exports the deck to a PDF (drawn in the pinned Chrome).}
+        - id: pptx
+          kind: tool
+          label: PowerPoint
+          note: slidev export
+          does: Exports the deck to PowerPoint, each slide a picture, with its presenter notes.
+        - {id: png, kind: tool, label: Slide pictures, note: slidev export, does: Exports a PNG picture of each slide.}
+        - {id: web, kind: tool, label: Web app, note: slidev build, does: Builds the deck as a web app in dist/.}
+    - id: look
+      label: Look at it
+      steps:
+        - id: judge
+          kind: agent
+          label: Checks the slides
+          note: The same agent
+          does: >-
+            Reads what each command reported and looks at the pictures of the slides for
+            anything that looks wrong.
+  loops:
+    - {id: rounds, rows: [write, export, look], label: Until the slides look right}
+  edges:
+    - {from: writer, to: [pdf, pptx, png, web]}
+    - {from: pdf, to: judge}
+    - {from: pptx, to: judge}
+    - {from: png, to: judge}
+    - {from: web, to: judge}
+    - {from: judge, to: writer, back: true, label: "Something is wrong: fix it and run it again"}
+    - {from: judge, to: end, label: When the slides look right}
