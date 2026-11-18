@@ -182,7 +182,7 @@ def test_a_stack_is_given_only_on_this_computer(tmp_path):
     m = registry.get("penpot").manifest
     assert "service-stack" in support.AVAILABLE_NEEDS
     assert "service-stack" not in support.REMOTE_NEEDS
-    assert "only on this computer" in support._remote_gap(m, "claude_sub")
+    assert "only on this computer" in support._machine_gap(m, "claude_sub")
     # The broker refuses it there whatever the run asks.
     if install.installed(registry.get("codex")) is None:
         pytest.skip("the pinned Codex is not installed here")
