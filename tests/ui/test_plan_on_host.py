@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -208,6 +209,66 @@ def test_start_runs_the_plan_on_the_host(ui, world):  # noqa: F811
                             "title": "Fix the login bug"}
     started = json.loads((world["state"].host_runs_root / ".ui" / rid / "started.json").read_text())
     assert started["plan"]["conversation"] == cid and started["request_id"] == "start-1"
+    # A project that has no test command: none is given, as before.
+    assert not any(a.startswith("--test-command") for a in argv)
+    assert "test_command" not in started
+
+
+# Start gives the run the test command the project has, as `harness run --test-command` was
+# given it: the runner its files name, else the one chosen with it; the host reads it as the
+# run's tests (what Haskap's checks run), and a "tests must pass" modifier that names its own
+# command is the one used.
+def test_start_gives_the_run_the_projects_test_command(ui, world, monkeypatch):  # noqa: F811
+    from harness.cli import build_parser
+    from harness.host import modifiers
+
+    state = world["state"]
+    (world["project"] / "pytest.ini").write_text("[pytest]\n")
+    cid = _planned(ui, world)
+    body = {"task_version": 1, "workflow": "plan", "model": CLAUDE, "works_on": "project",
+            "max_usd": "2"}
+    status, out = call(ui, "POST", f"/api/agents/c/{cid}/start", {**body, "request_id": "t-1"})
+    assert status == 202, out
+    argv = world["started"][-1]
+    assert _arg(argv, "--test-command") == state.config.test_command
+    args = build_parser().parse_args(argv[argv.index("harness.cli") + 1:])
+    assert args.test_command == state.config.test_command and args.repo == str(world["project"])
+    started = json.loads((state.host_runs_root / ".ui" / out["run_id"] / "started.json")
+                         .read_text())
+    assert started["test_command"] == state.config.test_command
+    # The command chosen with the project (the project picker's), when it is this window's.
+    monkeypatch.setattr(state, "target_override", world["project"])
+    monkeypatch.setattr(state, "test_command_override", "make check -- --fast")
+    status, out = call(ui, "POST", f"/api/agents/c/{cid}/start", {**body, "request_id": "t-2"})
+    assert status == 202, out
+    argv = world["started"][-1]
+    # Bound to its flag: a command that starts with a dash is never read as an option.
+    assert "--test-command=make check -- --fast" in argv
+    assert build_parser().parse_args(argv[argv.index("harness.cli") + 1:]).test_command == \
+        "make check -- --fast"
+    # The host makes it the run's tests; a "tests must pass" modifier's own command wins, and
+    # one that names none keeps the project's.
+    run = SimpleNamespace(tests="make check", fail_to_pass=(), modifiers=[
+        {"kind": "tests_must_pass", "step": "", "settings": {"command": "", "fail_to_pass": ["t::x"]}}])
+    modifiers.apply_to_run(run)
+    assert run.tests == "make check" and run.fail_to_pass == ("t::x",)
+    run.modifiers = [{"kind": "tests_must_pass", "step": "",
+                      "settings": {"command": "pytest -q tests/a", "fail_to_pass": []}}]
+    modifiers.apply_to_run(run)
+    assert run.tests == "pytest -q tests/a"
+
+
+# A project the window has no command for, whose files name no runner: nothing is given.
+def test_a_project_with_no_test_command_is_started_as_before(ui, world, monkeypatch):  # noqa: F811
+    (world["project"] / "README.md").write_text("notes\n")
+    (world["project"] / "main.rs").write_text("fn main() {}\n")
+    assert host_runs.project_test_command(world["state"], str(world["project"])) == ""
+    cid = _planned(ui, world)
+    status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
+                       {"task_version": 1, "workflow": "plan", "model": CLAUDE,
+                        "works_on": "project", "max_usd": "2", "request_id": "t-none"})
+    assert status == 202, out
+    assert not any(a.startswith("--test-command") for a in world["started"][-1])
 
 
 # Haskap's questions set the run up: the plan says it in one line with the modifiers for this

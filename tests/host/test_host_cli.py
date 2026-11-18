@@ -93,6 +93,38 @@ def test_a_host_run_waits_for_the_person_and_resumes_to_the_end(tmp_path, monkey
     assert w.ran("claude-code") == 1
 
 
+# The test command as a plan's Start gives it (bound to its flag, harness.ui.host_runs.launch)
+# is the run's: Haskap's checks run it on the change, and its efficacy check runs as designed.
+def test_the_test_command_a_start_gives_is_the_one_the_checks_run(tmp_path, monkeypatch, capsys):
+    import pytest
+
+    from tests.host.test_host_jail import _bwrap_works
+
+    if not _bwrap_works():
+        pytest.skip("the sandbox the tests run in cannot start here")
+    w = World(tmp_path / "world", monkeypatch)
+    # The change adds the test that exercises it (failing on the base, passing on the change).
+    w.script = {"claude-code": lambda n: act(workspace={"app.py": FIXED,
+                                                        "tests/test_app.py": TEST})}
+    repo = git_repo(tmp_path / "repo", {"app.py": APP, "tests/test_base.py":
+                                        "def test_base():\n    assert True\n"})
+    wf = tmp_path / "wf.json"
+    wf.write_text(json.dumps(WORKFLOW))
+    root = tmp_path / "host-runs"
+    rc = main(["host", "run", str(wf), "--model", MODEL, "--max-usd", "2", "--goal=fix greet",
+               "--run-id", "host-tests", "--repo", str(repo), f"--test-command={TEST_COMMAND}",
+               "--reviewer", REVIEWER, "--runs-root", str(root)])
+    out = capsys.readouterr()
+    assert rc == 0, (out.out[-2000:], out.err[-2000:])
+    settings = json.loads((root / "host-tests" / "host" / "run.json").read_text())
+    assert settings["test_command"] == TEST_COMMAND
+    [checked] = (root / "host-tests" / "host" / "candidates").glob("*/checks.json")
+    rec = json.loads(checked.read_text())
+    assert rec["tests"]["command"] == TEST_COMMAND and rec["tests"]["passed"], rec["tests"]
+    assert rec["efficacy"]["outcome"] == "verified", rec["efficacy"]
+    assert "no test command" not in json.dumps(rec)
+
+
 def test_a_run_on_a_plan_that_cannot_run_now_is_refused_before_it_starts(
         tmp_path, monkeypatch, capsys):
     from harness.providers import chain

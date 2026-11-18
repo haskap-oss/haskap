@@ -210,6 +210,38 @@ def _project(state) -> dict | None:
     return {"path": str(Path(p).resolve()), "name": Path(p).name}
 
 
+# Returns: The test command the project at path has, as a run started from this window on it
+#   would be given (`harness run --test-command`, harness.ui.server.UIState.cli_argv): the one
+#   chosen with the project when path is the window's project (its test command override, from
+#   the project picker or a conversation's verification), else the runner the project's own
+#   files name (harness.decide.environment.detect_test_command, source "detected"); "" when it
+#   has none (then no command is given, as before).
+def project_test_command(state, path: str) -> str:
+    if not path or not Path(path).is_dir():
+        return ""
+    try:
+        current = state.target_path()
+    except Exception:  # noqa: BLE001 - no target is no override
+        current = None
+    lock = getattr(state, "_lock", None)
+    if lock is not None:
+        with lock:
+            override = str(getattr(state, "test_command_override", "") or "").strip()
+    else:
+        override = str(getattr(state, "test_command_override", "") or "").strip()
+    if override and current is not None and Path(current).resolve() == Path(path).resolve():
+        return override
+    from harness.decide.environment import detect_test_command
+
+    config = getattr(state, "config", None)
+    default = str(getattr(config, "test_command", "") or "")
+    try:
+        found = detect_test_command(Path(path), default)
+    except OSError:
+        return ""
+    return str(found["command"] or "") if found.get("source") == "detected" else ""
+
+
 # Returns: What entry point p can work on, in the order offered: [{"id", "name", "text",
 #   "available", "why"}]: "documents" (files you attach, when it takes some), "project" (the
 #   UI's project, when it reads or changes files), "nothing" (a folder of its own, when it
@@ -555,9 +587,13 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     except OSError as exc:
         return 500, {"error": f"The run could not be prepared: {type(exc).__name__}."}
     goal = (task.splitlines()[0][:200] if task else m.outcome)
+    # The project's own test command, for Haskap's checks of a change to it.
+    tests = project_test_command(state, repo) if works == "project" else ""
+    if tests:
+        record["test_command"] = tests
     return launch(state, run_id, record, model=model or NO_MODEL, usd=usd, goal=goal, repo=repo,
                   second=second, machine=compute if where["kind"] == "machine" else "",
-                  search=record["search"])
+                  search=record["search"], test_command=tests)
 
 
 # Returns: The run id a start request request_id already started, or "".
@@ -576,17 +612,20 @@ def new_run_id() -> str:
 # does: on model (the run's "route/model"), with the spending limit usd, the goal, the
 # repository repo ("" for none), a second connection and a machine when given, and web
 # search through Haskap unless search is False; record is what started.json keeps (with its
-# "request_id": the same request again starts nothing new).
+# "request_id": the same request again starts nothing new). test_command is the test command
+# Haskap's checks run on a code change (project_test_command of the project; "" for none).
 # Returns: (202, {"run_id"}) or (500, {"error"}).
 def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: str, repo: str,
            second: str = "", machine: str = "", search: bool = True,
-           modifiers: list | None = None) -> tuple[int, dict]:
+           modifiers: list | None = None, test_command: str = "") -> tuple[int, dict]:
     ui = _ui_dir(state, run_id)
     argv = _host_argv(state, "run", str(ui / "workflow.json"), "--model", model,
                       # The goal is the person's words: bound to its flag (--goal=...), so text
                       # that looks like a flag ("--no-search") is the goal, never an option.
                       "--max-usd", f"{usd:g}", f"--goal={goal}", "--run-id", run_id,
                       *(["--repo", repo] if repo else []),
+                      # Bound to its flag, as the goal is: the command is never an option.
+                      *([f"--test-command={test_command}"] if repo and test_command else []),
                       *(["--second-model", second] if second else []),
                       *(["--machine", machine] if machine else []),
                       *([] if search else ["--no-search"]),

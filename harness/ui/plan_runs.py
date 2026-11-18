@@ -491,9 +491,16 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
     goal = (form["title"] or form["goal"]).splitlines()[0][:200]
     # The modifiers Haskap attached from the answers (harness.host.modifiers), with the run only.
     record["modifiers"] = form["modifiers"]
+    # The project's own test command, for Haskap's checks of a change to it (a "tests must
+    # pass" modifier's own command, when it names one, is the one the run uses:
+    # harness.host.modifiers.apply_to_run).
+    tests = host_runs.project_test_command(state, repo) if works == "project" else ""
+    if tests:
+        record["test_command"] = tests
     code, out = host_runs.launch(state, run_id, record, model=model, usd=usd, goal=goal,
                                  repo=repo, second=second, modifiers=form["modifiers"],
-                                 machine=compute if where["kind"] == "machine" else "")
+                                 machine=compute if where["kind"] == "machine" else "",
+                                 test_command=tests)
     if code == 202:
         planner.record_run(cid, {"run_id": run_id, "at": time.time(),
                                  "task_version": form["task_version"],

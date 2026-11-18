@@ -121,7 +121,14 @@ def test_starting_a_scanner_on_the_project(ui, ready):  # noqa: F811
     # Before the host has made the folder, the page says it is starting or did not start.
     status, v = call(ui, "GET", f"/api/entry-runs/{rid}")
     assert status == 200 and v["state"] == "not_started" and v["entry"]["id"] == LEAKS
-
+    # A project with no test command: none is given, as before.
+    assert not any(a.startswith("--test-command") for a in argv)
+    # One whose files name its runner: the run is given it, for Haskap's checks.
+    project = Path(_arg(argv, "--repo"))
+    (project / "go.mod").write_text("module x\n")
+    status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start", {**body, "request_id": "r-2"})
+    assert status == 202, out
+    assert "--test-command=go test ./..." in started[-1]
 
 
 # The start form says whether the entry gets web search and pages through Haskap and its
