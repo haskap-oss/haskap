@@ -42,8 +42,6 @@ const ENTRY_RUN_CSS = `
 .er-chat{display:grid;gap:10px}.er-msg{display:grid;gap:6px}
 .er-note{border:1px solid var(--line);border-radius:var(--r-box);padding:8px 10px;display:grid;gap:4px;background:var(--panel);font-size:13.5px;overflow-wrap:anywhere}
 .er-panel > .composer.cmp-own{position:sticky;bottom:0}
-/* (A hidden model picker, for a run that calls no model, leaves the round button on the right.) */
-.er-panel .box-bar .cmp-model[hidden] + .send,.er-panel .box-bar .cmp-model[hidden] ~ .cmp-voice-ctl{margin-left:auto}
 .er-graph{height:min(640px,72vh);min-height:360px;display:flex;flex-direction:column;min-width:0}
 .er-dv-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.er-dv-bar input[type=search]{flex:1 1 220px;min-width:0}
 .er-dd{position:relative}.er-dd > summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:var(--r-ctl);padding:5px 10px;white-space:nowrap}

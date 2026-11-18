@@ -63,7 +63,11 @@
 .cmp-mention-by{justify-self:end;color:var(--link);font-size:12.5px;font-weight:500;white-space:nowrap}
 .cmp-mention-none{padding:8px 10px;color:var(--ink);font-size:13px}
 .box-bar .cmp-model{margin-left:auto;margin-right:6px;font-weight:500;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.box-bar .cmp-model + .send,.box-bar .cmp-model ~ .cmp-voice-ctl{margin-left:0}
+/* The round button (or voice mode's two) is always at the right end of the box: the picker, when
+   it is shown, is what takes the free space before it; hidden or not there, the button does. */
+.box-bar .send{margin-left:auto}
+.box-bar .cmp-model[hidden]{display:none}
+.box-bar .cmp-model:not([hidden]) + .send,.box-bar .cmp-model:not([hidden]) ~ .cmp-voice-ctl{margin-left:0}
 .cmp-model-menu{position:absolute;right:0;bottom:calc(100% + 8px);z-index:41;min-width:min(340px,100%);max-width:100%;padding:10px 12px;display:grid;gap:8px;
   background:var(--raised);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-md);font-size:13px;color:var(--ink)}
 .cmp-model-menu:empty{display:none}

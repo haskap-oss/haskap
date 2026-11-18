@@ -5,7 +5,8 @@
 #   the @ list above the box, as wide as it and 8px above it, one row per agent that joins
 #   conversations with its maker, picked with the arrows and Enter, closed by Escape; the model as
 #   a small picker inside the box and nothing under the composer; the page title in the left
-#   gutter, ending before the content column; no sideways scroll.
+#   gutter, ending before the content column; no sideways scroll. The round button stays at the
+#   right end of the box with the model picker shown, hidden, or not there at all.
 # Used by: pytest browser runs; no model or provider is contacted.
 
 from __future__ import annotations
@@ -113,6 +114,59 @@ def test_the_composer(world, tmp_path, width, height):  # noqa: F811
             document.getElementById('send').click();
             await until(() => document.querySelector('[data-part=composer-listening]'), 10000); return 1""")
         page.shot(shots / f"composer-voice-{width}.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# Where the round button sits in a box: how far its right edge is from the box's right edge
+# (inside its padding), and from the box's left, for the page's own box and for a composer of
+# its own with the model picker shown, hidden (a run that calls no model), and not there.
+BUTTON_AT = """
+const at = box => { const b = box.getBoundingClientRect(), s = box.querySelector('.send').getBoundingClientRect();
+  const pad = parseFloat(getComputedStyle(box).paddingRight) || 0;
+  return {right: Math.round(b.right - pad - s.right), left: Math.round(s.left - b.left),
+          shown: s.width > 0, row: Math.round(s.top - b.top)}; };
+const host = document.createElement('div');
+host.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:999';
+document.body.append(host);
+const make = model => { const c = HaskapComposer.create({placeholder: 'Say', onSend() {}, model});
+  host.append(c.el); return c; };
+const picked = make({label: () => 'GPT-6 Luna'});
+const hidden = make({label: () => ''});
+const none = make(null);
+const got = {page: at(document.getElementById('box')), picked: at(picked.box), hidden: at(hidden.box),
+  none: at(none.box),
+  pickerShown: getComputedStyle(picked.box.querySelector('[data-part=composer-model]')).display !== 'none',
+  pickerHidden: getComputedStyle(hidden.box.querySelector('[data-part=composer-model]')).display === 'none',
+  noPicker: !none.box.querySelector('[data-part=composer-model]')};
+for (const c of [picked, hidden, none]) {
+  c.input.value = 'hello'; c.input.dispatchEvent(new Event('input', {bubbles: true})); }
+got.typed = {picked: at(picked.box), hidden: at(hidden.box), none: at(none.box)};
+got.overflow = document.documentElement.scrollWidth - innerWidth;
+host.remove();
+return got;
+"""
+
+
+@pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
+def test_the_round_button_is_at_the_right_end_with_or_without_the_model(
+        world, tmp_path, width, height):  # noqa: F811
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        signin.open_signed_in(page, world, "/")
+        page.js("await until(() => document.getElementById('box').haskapComposer, 30000); return 1")
+        got = page.js(BUTTON_AT)
+        assert got["pickerShown"] and got["pickerHidden"] and got["noPicker"], got
+        for name in ("page", "picked", "hidden", "none"):
+            b = got[name]
+            assert b["shown"] and abs(b["right"]) <= 2, (name, got)
+            assert b["left"] > width / 4 if width > 860 else b["left"] > 150, (name, got)
+        for name, b in got["typed"].items():
+            assert b["shown"] and abs(b["right"]) <= 2, (name, got)
+        # The same row whatever the picker: hidden or none, it is where it is with one.
+        assert got["hidden"]["row"] == got["none"]["row"], got
+        assert got["overflow"] <= 1
         assert not page.errors, page.errors
     finally:
         page.close()
