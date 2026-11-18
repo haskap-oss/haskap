@@ -3171,13 +3171,20 @@ class AdapterStarted(AuditEvent):
 class AdapterControl(AuditEvent):
     """A person's or Haskap's control of a running entry: paused, resumed, or stopped
     (with why); or a connection its jail's allow-list gate refused (gate_refused: the
-    target and why)."""
+    target and why); or what the run noted of its way out and limits as it ran (its
+    requests counted by Haskap's meter, its memory, the hosts and public web pages it
+    reached and the web limit, its browser's limit and approvals), each with ``reason`` in
+    words; or a hold at one of its own steps' boundaries (step_boundary: the step it
+    finished, in ``reason``) for Haskap or the person to step in (harness.entries.steering)."""
 
     EVENT = "adapter_control"
     ticket_id: str
     state: str
     entry_id: str
-    control: Literal["pause", "resume", "stop", "gate_refused"]
+    control: Literal["pause", "resume", "stop", "gate_refused", "requests_counted",
+                     "memory_limit", "memory_used", "hosts_reached", "web_reached",
+                     "web_limit", "browser_limit", "browser_approval", "browser_answer",
+                     "step_boundary", "spending_cap"]
     reason: str = ""
     grant_id: str
 
@@ -3225,8 +3232,56 @@ class AdapterGrantRevoked(AuditEvent):
     reason: Literal["finished", "stopped", "failed", "expired"]
 
 
+class AdapterSignal(AuditEvent):
+    """What a running entry did that only its run can see, for the run's live signals
+    (harness.entries.signals): a file it wrote, changed or removed in its outputs or its
+    working copy (``signal`` file: ``path`` as outputs/<path> or workspace/<path>,
+    ``change`` added | changed | removed, its ``size`` and, for text, the lines added and
+    removed); one of the project's own log lines its manifest maps to a step (``signal``
+    log: ``text``); or a tool call its adapter sees (``signal`` tool: ``tool`` and ``text``,
+    what it was called with, shortened). Model requests, command checks, searches and pages
+    are in their own records (proxy.jsonl, risk-checks.jsonl, searches.jsonl,
+    browser.jsonl), never copied here."""
+
+    EVENT = "adapter_signal"
+    ticket_id: str
+    state: str
+    entry_id: str
+    signal: Literal["file", "log", "tool"]
+    path: str = ""
+    change: Literal["", "added", "changed", "removed"] = ""
+    size: int = 0
+    lines_added: int = 0
+    lines_removed: int = 0
+    text: str = ""
+    tool: str = ""
+
+
+class AdapterSteering(AuditEvent):
+    """A steering note reached a running entry (harness.entries.steering): the note
+    (``note_id``), its ``text`` as it was given, who wrote it (``by``: the person, or
+    Haskap), when (``posted``), and what carried it: ``via`` proxy, added to the model request
+    ``request_id`` (proxy.jsonl's row of that id says so too) on grant ``grant_id``, or ``via``
+    hook, given by its ``point`` (an inside injection point, its PreToolUse hook) before the
+    command it was about to run."""
+
+    EVENT = "adapter_steering"
+    ticket_id: str
+    state: str
+    entry_id: str
+    note_id: str
+    text: str
+    by: Literal["person", "haskap"]
+    posted: str = ""
+    via: Literal["proxy", "hook"]
+    request_id: str = ""
+    grant_id: str = ""
+    point: str = ""
+
+
 EVENTS.update({cls.EVENT: cls for cls in (AdapterStarted, AdapterControl, AdapterFinished,
-                                          AdapterGrantRevoked)})
+                                          AdapterGrantRevoked, AdapterSignal,
+                                          AdapterSteering)})
 
 
 # ------------------------------------------------------------------ the LangGraph host
@@ -3380,9 +3435,21 @@ class HostExplained(AuditEvent):
     detail: str = ""
 
 
+class HostModifiers(AuditEvent):
+    """The modifiers a host run was started with (harness.host.modifiers): how this run goes,
+    never part of the saved workflow. Each is {"kind", "scope" (run | step), "step" (the
+    node it is for, "" for the whole run), "settings" (its settings as JSON text), "words"
+    (what it does, in words)}; ``by`` is who attached them (Haskap, from the person's
+    answers, or the person)."""
+
+    EVENT = "host_modifiers"
+    modifiers: list[dict[str, str]]
+    by: str = "haskap"
+
+
 EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded,
                                           HostApplied, HostExtracted, HostSkillsOffered,
-                                          HostResultCheck, HostExplained)})
+                                          HostResultCheck, HostExplained, HostModifiers)})
 
 
 class HostPublished(AuditEvent):

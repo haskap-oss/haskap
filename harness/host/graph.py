@@ -138,6 +138,9 @@ class HostRun:
     # A second connection's "route/model", given to every entry step that takes two
     # (manifest models.max_connections: Ralph Orchestrator's second reviewer), or "".
     second_model: str = ""
+    # The run's modifiers (harness.host.modifiers.check): how this run goes, never part of
+    # its workflow; each {"kind", "scope", "step", "settings", "words"}.
+    modifiers: tuple = ()
 
     @property
     def host_dir(self) -> Path:
@@ -416,8 +419,13 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
         why = _copy_results(run, as_check.of, results, workspace)
         if why:
             return _failed(f"{node.id} has nothing to check: {why}")
-    route, model = (node.model.split("/", 1)[0], node.model) if node.model \
-        else (run.route, run.model)
+    from harness.host import modifiers as mods
+
+    chosen = (mods.of(run, "model", node.id) or {}).get("model") or node.model
+    route, model = (chosen.split("/", 1)[0], chosen) if chosen else (run.route, run.model)
+    limit = (mods.of(run, "time_limit", node.id) or {}).get("seconds")
+    cap = mods.of(run, "spending_cap", node.id)
+    stops = tuple(s for s in [(mods.of(run, "checkpoint", node.id) or {}).get("after_own")] if s)
     oid = journal_mod.op_id(root_run_id=run.run_id, phase="host", state=node.id,
                             iteration=visit, kind="entry",
                             inputs={"entry": entry_id, "entry_point": point.id,
@@ -446,7 +454,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
         _record_extracted(run, node, visit, agent, staged)
     while True:
         refused = len(getattr(ledger, "refusals", None) or ())
-        controls, watching = _held_while_paused(Path(run.run_dir))
+        controls, watching = _held_while_paused(Path(run.run_dir), node.id)
         token = proxy_mod._PROXY.set(run.proxy)
         try:
             rec = entry_step.run_in(
@@ -461,7 +469,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
                 **({"runner": runner} if runner is not None else {}),
                 **({"workspace_skills": offered} if offered else {}),
                 # Project notes from Haskap's memory: never in the working copy.
-                **({"notes": node.notes} if getattr(node, "notes", None) else {}))
+                **({"notes": node.notes} if getattr(node, "notes", None) else {}),
+                # Its step's modifiers: a time limit, a spending cap, a hold after its own step.
+                **({"timeout_s": int(limit)} if limit else {}),
+                **({"cap": dict(cap)} if cap else {}),
+                **({"stops": stops} if stops else {}))
         finally:
             proxy_mod._PROXY.reset(token)
             watching.set()
@@ -678,16 +690,32 @@ def _ask_person(run: HostRun, journal, node, visit: int, results: dict) -> dict:
     out = {"status": "completed", "outcome": DECISIONS[decision], "decision": decision,
            "note": str(answer.get("note") or "")[:4000],
            "by": str(answer.get("by") or "owner")[:80], "detail": why, "outputs": []}
+    from harness.host import modifiers as mods
+
+    to = mods.of(run, "deliverables_to") or {}
     if decision == "approve" and change:
         applied = apply.apply_change(run, node.id, by=out["by"])
-        out["applied"] = applied
+        if applied.get("kept"):
+            out["kept"] = applied
+            out["detail"] = f"{why}; the change stays in the run, as this run was set to"
+        else:
+            out["applied"] = applied
         if not applied.get("ok"):
             # Approval cannot stand in for Haskap's checks of the change.
             out.update({"outcome": "reject", "detail": f"{why}, but the change was not applied: "
                                                        f"{applied.get('why')}"})
-        else:
+        elif not applied.get("kept"):
             out["detail"] = f"{why}; the change is on branch {applied['branch']} of " \
-                            f"{applied['repo']}"
+                            f"{applied['repo']}" + (
+                "; open its pull request on the run page (Publish to GitHub)"
+                if to.get("to") == "pull_request" else "")
+    if decision == "approve" and to.get("to") == "folder":
+        try:
+            out["delivered_to"] = apply.deliver_to_folder(run, list(node.of), results,
+                                                          to["folder"])
+            out["detail"] += f"; its deliverables were copied to {to['folder']}"
+        except OSError as exc:
+            out["detail"] += f"; its deliverables could not be copied to {to['folder']}: {exc}"
     return out
 
 
@@ -1010,6 +1038,29 @@ ACTIONS = {"entry": _run_entry, "agent": _run_entry, "extracted": _run_entry,
            "check": _check, "end": _end}
 
 
+# A checkpoint before step ``node`` (its checkpoint modifier, harness.host.modifiers, without
+# an own step to stop after): the run waits for the person before the step starts, once per
+# visit (a LangGraph interrupt, kept in the checkpoint), as a person step does. Go on (approve)
+# runs it; anything else ends the run there.
+# Returns: None to run the step; the halt ({kind, detail}) when the person said not to.
+def _checkpoint(run: HostRun, node, visit: int) -> dict | None:
+    from harness.host import modifiers as mods
+
+    s = mods.of(run, "checkpoint", node.id) if node.type in ("entry", "agent", "extracted") \
+        else None
+    if s is None or s.get("after_own"):
+        return None
+    answer = interrupt({"kind": "person", "node": node.id, "visit": visit, "checkpoint": True,
+                        "question": s.get("question") or f"Go on with {node.label or node.id}?",
+                        "of": [], "approval_mode": {}, "not_reviewed": ""})
+    answer = answer if isinstance(answer, dict) else {}
+    if answer.get("decision") == "approve":
+        return None
+    return {"kind": "external_blocker",
+            "detail": f"you stopped the run before {node.id} at its checkpoint"
+                      + (f": {str(answer.get('note'))[:500]}" if answer.get("note") else "")}
+
+
 # ------------------------------------------------------------------ routing
 
 # Chooses the edge out of node nid for its outcome: the first whose `when` holds and whose
@@ -1049,6 +1100,9 @@ def _node_fn(run: HostRun, journal, node):
                               f"before {node.id}"}
             return {"route": GRAPH_END, "halt": halt}
         visit = int(visits.get(node.id, 0)) + 1
+        halted = _checkpoint(run, node, visit)
+        if halted is not None:
+            return {"route": GRAPH_END, "halt": {**halted, "at": node.id}}
         result = ACTIONS[node.type](run, journal, node, visit, results)
         halt = result.pop("halt", None)
         nxt = ""

@@ -113,6 +113,22 @@ def add_parser(sub) -> None:
                    help="an independent reviewer of the run's results (a code change or "
                         "any other); only one of another family than their authors reviews "
                         "them")
+    r.add_argument("--modifiers", default="", metavar="JSON|@FILE",
+                   help="how this run goes, never stored in the workflow: a JSON list of "
+                        "{kind, step, settings} (harness.host.modifiers), or @file holding one")
+    r.add_argument("--modifiers-by", choices=("haskap", "person"), default="haskap",
+                   help="who attached the modifiers (Haskap, from your answers, or you)")
+    sr = a.add_parser("steer", help="write a note into a running step's next model request")
+    sr.add_argument("run_id")
+    sr.add_argument("--text", required=True)
+    sr.add_argument("--step", default="", help="the step it is for (default: the one running)")
+    sr.add_argument("--by", choices=("person", "haskap"), default="person")
+    sr.add_argument("--runs-root", default="")
+    hd = a.add_parser("hold", help="hold one step of a running host run, or let it go on")
+    hd.add_argument("run_id")
+    hd.add_argument("--step", required=True)
+    hd.add_argument("--off", action="store_true", help="let it go on")
+    hd.add_argument("--runs-root", default="")
     s = a.add_parser("resume", help="resume a paused or waiting host run")
     s.add_argument("run_id")
     s.add_argument("--machine", default=None,
@@ -425,7 +441,11 @@ def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
                         protected=tuple(settings.get("protected") or ()),
                         reviewers=tuple(settings.get("reviewers") or ()),
                         machine=str(settings.get("machine") or ""),
-                        second_model=str(settings.get("second_model") or ""))
+                        second_model=str(settings.get("second_model") or ""),
+                        modifiers=tuple(settings.get("modifiers") or ()))
+    from harness.host import modifiers
+
+    modifiers.apply_to_run(run)
     return graph.Host(run)
 
 
@@ -471,6 +491,16 @@ def _run(args) -> int:
         print(f"not running: a saved machine it names cannot take it now: {'; '.join(away)}",
               file=sys.stderr)
         return 2
+    from harness.host import modifiers
+
+    try:
+        given = str(getattr(args, "modifiers", "") or "")
+        if given.startswith("@"):
+            given = Path(given[1:]).read_text(encoding="utf-8")
+        mods = modifiers.check(json.loads(given) if given.strip() else [], wf, args.model)
+    except (OSError, ValueError) as exc:
+        print(f"not running: its modifiers: {exc}", file=sys.stderr)
+        return 2
     root = runs_root(args.runs_root)
     run_id = args.run_id or time.strftime("host-%Y%m%d-%H%M%S-") + secrets.token_hex(3)
     run_dir = root / run_id
@@ -509,11 +539,17 @@ def _run(args) -> int:
                 "plan_accounts": plan_accounts(wf, {"model": args.model,
                                                     "reviewers": args.reviewer,
                                                     "second_model": second}),
-                "allowance": [{"usd": args.max_usd, "at": graph._now()}]}
+                "allowance": [{"usd": args.max_usd, "at": graph._now()}],
+                # How this run goes (never part of its workflow).
+                "modifiers": mods,
+                "modifiers_by": str(getattr(args, "modifiers_by", "") or "haskap")}
     graph.write_json(host_dir / RUN_FILE, settings)
     audit.record(events.RunStart(objective=args.goal or wf.name, ticket_path="", config="",
                                  resumed_from="", workflow_sha256=hw.sha256(wf),
                                  features=list(HOST_FEATURES)))
+    if mods:
+        audit.record(events.HostModifiers(modifiers=modifiers.recorded(mods),
+                                          by=settings["modifiers_by"]))
     print(f"run folder: {run_dir}", file=sys.stderr)
     with contextlib.suppress(Exception):   # an estimate is words only; it never stops a run
         from harness.host import estimate
@@ -773,6 +809,23 @@ def cmd_host(args: argparse.Namespace) -> int:
         return _explain(args)
     if act == "approve-action":
         return _approve_action(args)
+    if act in ("steer", "hold"):
+        from harness.entries import steering
+
+        run_dir = runs_root(args.runs_root) / args.run_id
+        if not (run_dir / graph.HOST_DIR / RUN_FILE).is_file():
+            print(f"no host run {args.run_id}", file=sys.stderr)
+            return 2
+        try:
+            if act == "steer":
+                _print(steering.post(run_dir, args.text, by=args.by, step=args.step))
+            else:
+                steering.hold(run_dir, args.step, not args.off, by="person")
+                _print({"step": args.step, "held": not args.off})
+        except ValueError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 2
+        return 0
     if act in ("pause", "status"):
         run_dir = runs_root(args.runs_root) / args.run_id
         if not (run_dir / graph.HOST_DIR / RUN_FILE).is_file():
