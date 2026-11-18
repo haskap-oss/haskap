@@ -1,7 +1,7 @@
 # tests/support/earlier_planner.py
-# Purpose: The earlier Task Planner's conversation (harness.decide.spec_session), reached on
+# Purpose: The earlier planner's conversation (harness.decide.spec_session), reached on
 #   purpose by browser tests that check what only it has: the conversation box no longer sends
-#   to it (every message goes to the Task Planner of harness.haskap_agents), so these tests start
+#   to it (every message goes to Haskap of harness.haskap_agents), so these tests start
 #   and continue its conversations through its own routes, as the conversation box once did
 #   (POST /api/session, POST /api/session/<id>/turn and /retry), then read the page as before.
 # Used by: tests/ui (test_ui_conversation.py, test_start_page.py, test_change_task_ui.py and the

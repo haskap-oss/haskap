@@ -326,8 +326,8 @@ def _kind_name(kid: str) -> str:
 def ring_checks(point) -> list[tuple[str, str, str, str]]:
     kinds_out = [o.kind for o in point.outputs]
     names = _words(sorted({_kind_name(k) for k in kinds_out}))
-    out = [("each", "Results checked", "",
-            (f"Haskap checks each result is what it says it is ({names}), and unchanged since "
+    out = [("each", "Deliverables checked", "",
+            (f"Haskap checks each deliverable is what it says it is ({names}), and unchanged since "
              "it was made."))]
     if any(k in CODE_KINDS for k in kinds_out):
         out.append(("change", "Change checked", "Tests, secrets, reviews",
@@ -364,7 +364,7 @@ def graph_object(m, point_id: str = "") -> dict:
              for r in flow.rows]
     rows += [{"id": "row:checks", "label": "Haskap checks", "within": ""},
              {"id": "row:approve", "label": "Your decision", "within": ""},
-             {"id": "row:produces", "label": "Produces", "within": ""}]
+             {"id": "row:produces", "label": "Deliverables", "within": ""}]
     loops = [{"id": f"loop:{lp.id}", "label": lp.title,
               "rows": [f"row:own-{r}" for r in lp.rows], "round": 0,
               "max_rounds": lp.rounds or 0, "rounds": []} for lp in flow.loops if lp.rows]
@@ -412,9 +412,9 @@ def graph_object(m, point_id: str = "") -> dict:
     optional = [_kind_name(o.kind) for o in point.outputs if not o.required]
     nodes.append(_node(id="haskap:produces", kind="io", label=_words(required) if required
                        else _words(optional), row="row:produces", order=300,
-                       line="To Results" + (f" · if made: {_words(optional)}"
+                       line="To Deliverables" + (f" · if made: {_words(optional)}"
                                             if required and optional else ""),
-                       assignment="What it made, checked, in the run's Results."))
+                       assignment="What it made, checked, in the run's Deliverables."))
     edges = []
     reached = {t for e in flow.edges if not e.back for t in e.to}
     # A step with any move of its own (on, or back into its round) is not led to the end.
@@ -444,7 +444,12 @@ def graph_object(m, point_id: str = "") -> dict:
                        label="If the checks pass"))
     edges.append(_edge("haskap:approve", "haskap:produces"))
     rid = f"catalog-{m.id}"
-    return {"run_id": rid, "schema": 1, "version": f"{m.id}:{point.id}:{m.pin[:12]}",
+    g = {"rows": rows, "loops": loops, "nodes": nodes, "edges": edges}
+    # Where Haskap or the person can step in: a small mark on each step and move it is at.
+    from harness.entries import injection
+
+    injection.place_marks(m, point.id, g)
+    return {"run_id": rid, "injection": g["injection"], "schema": 1, "version": f"{m.id}:{point.id}:{m.pin[:12]}",
             "run": {"id": rid, "status": "planned", "phase": "planned", "label": "Planned",
                     "running": False, "started": "", "ended": "", "working": 0, "team": True,
                     "state": "planned", "current_round": 0, "fault": None, "incomplete": [],

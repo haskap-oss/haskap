@@ -201,7 +201,7 @@ HEADING = """
   const cs = h ? getComputedStyle(h) : {};
   return {text: h ? h.textContent : '', part: h ? h.dataset.part : '',
     order: w ? [...w.children].map(c => c.dataset.appearanceRegion || c.tagName) : [],
-    intro: h ? !!h.closest('[data-appearance-region=intro]') && !!h.closest('[data-appearance-region=intro]').querySelector('[data-brand-logo], .mark') : false,
+    intro: h ? !!h.closest('[data-appearance-region=intro]') && !!h.closest('[data-appearance-region=intro]').querySelector('.welcome-logo, .mark') : false,
     size: cs.fontSize, animation: cs.animationName, transition: cs.transitionDuration,
     hour: new Date().getHours(), kind: view.kind, hash: location.hash};
 """

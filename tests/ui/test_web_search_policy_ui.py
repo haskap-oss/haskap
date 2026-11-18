@@ -143,7 +143,7 @@ PROFILE = """const id = 'aprof-ws-' + %s;
 
 # A profile's Web search sits with its models and is saved only by the card's Save
 # (Cancel restores it); changing the primary model keeps it, the overview tags each
-# profile, the Evaluator is Off by default and the Task Planner Auto.
+# profile, the Evaluator is Off by default and Haskap Auto.
 # No search is started.
 @pytest.mark.usefixtures("web_search_on")
 def test_each_profile_has_web_search_beside_its_models_and_switching_models_keeps_it(world, tmp_path):
@@ -192,7 +192,7 @@ def test_each_profile_has_web_search_beside_its_models_and_switching_models_keep
         assert got["mode"] == "off" and got["checked"] == "off", got
         assert "Never searches, nor reads web pages." in got["text"], got
         _both(page, "profile-evaluator-web-search", "#agent-profile-evaluator")
-        # The Task Planner searches in its conversation when its setting lets
+        # Haskap searches in its conversation when its setting lets
         # it: Auto by default (harness.research.planner_search). The Picture
         # reader keeps its "None" line (tests/ui/test_planner_search_profile_ui.py).
         page.js("location.hash = '#agent-profiles/spec'; await until(() => document.getElementById('aprof-ws-spec'), 30000); return 1")
@@ -257,7 +257,7 @@ TICKET = ("# T-1: Compare CSV libraries.\n\n<!-- haskap-ticket v2 -->\n"
           "## Definition of done\n\n1. The choice cites current sources.\n\n## Notes\n\n(none)\n")
 
 
-# Writes the ticket TICKET and a ready Task Planner conversation recommending prepare,
+# Writes the ticket TICKET and a ready conversation with Haskap recommending prepare,
 # implement and independent-review, plus `rec`.
 # Returns: the conversation's session id.
 def _task(ui, **rec) -> str:

@@ -2,7 +2,7 @@
 # Purpose: A scripted scenario for a new application built test-first on the stand-ins.
 # Used by: tests/execution/test_test_first_journey.py.
 # An empty repository, a task for a word counter that does not exist yet, and scripted models
-# (tests/support/standin.py) for the Task Planner, the test engineer, the builder and the
+# (tests/support/standin.py) for Haskap, the test engineer, the builder and the
 # reviewers. SCENARIO is added to the UI's scripted CLI (install). Switch files beside the
 # script choose how the test engineer works:
 # * none: it defines the interface (`wordcount.core.tally` and `python -m wordcount`), records a

@@ -13,7 +13,7 @@
 # a picture is refused before any request, on Haskap's own client and on the
 # Coding Plan route, and costs nothing; the tools Haskap serves a GLM role hold no
 # image or vision tool; Claude Code on the Coding Plan gets Haskap's one MCP server
-# and none of Z.ai's. (A GLM model is never the Task Planner, which sees pictures
+# and none of Z.ai's. (A GLM model is never Haskap, which sees pictures
 # itself: tests/research_vision/test_planner_sees_attachments.py.)
 
 from __future__ import annotations

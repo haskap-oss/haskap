@@ -1,5 +1,5 @@
 # tests/journeys/test_cad_journeys.py
-# Purpose: The CAD and Task Planner journeys through the real UI in Chrome: a plan of the person's own agents dispatched through the actual routing (J7), a Design a CAD part from ordinary chat through the CAD Builder, Haskap's fresh CAD check and the CAD Reviewer to approval (J8), a revision asked in the same conversation (J9), a misleading builder report caught by the CAD check (J11) and no evidence of an earlier candidate shown as current (J12).
+# Purpose: The CAD and Haskap journeys through the real UI in Chrome: a plan of the person's own agents dispatched through the actual routing (J7), a Design a CAD part from ordinary chat through the CAD Builder, Haskap's fresh CAD check and the CAD Reviewer to approval (J8), a revision asked in the same conversation (J9), a misleading builder report caught by the CAD check (J11) and no evidence of an earlier candidate shown as current (J12).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Real: the UI server, the conversation, the Proposed plan, Start, the sandboxed `harness run`

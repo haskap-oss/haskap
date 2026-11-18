@@ -47,7 +47,7 @@ SOCKET_ENV = "HASKAP_RECORDS_SOCKET"
 KEY_ENV = "HASKAP_RECORDS_KEY"
 REFUSALS = "record_refusals.jsonl"
 KINDS = ("session", "attachment", "ticket", "run")
-# The commands that may ask for their project's context (a Task Planner turn), and how many
+# The commands that may ask for their project's context (a turn of Haskap), and how many
 # project_context tool calls (search and read) and packs one command may ask for.
 CONTEXT_COMMANDS = ("spec-turn", "spec")
 MAX_TOOL_CALLS_PER_COMMAND = 6

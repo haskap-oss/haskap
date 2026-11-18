@@ -10,7 +10,7 @@
 # (scenario "walkthrough", the counter page application beside the paginate code), the stand-in
 # GitHub selected, and only the demo's "ready" lane prepared (two builders over two rounds). The
 # feedback goes through the run page's route (POST /api/run/<id>/git/request-changes); the
-# Task Planner turn and the revision run are the real sandboxed commands the
+# Haskap turn and the revision run are the real sandboxed commands the
 # UI starts, with the models scripted (WALK_REVISION in tests/support/standin.py).
 
 from __future__ import annotations

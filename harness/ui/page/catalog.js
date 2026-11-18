@@ -390,7 +390,7 @@ function catalogComputePicker(e, form){
     lab.append(r, words); fs.append(lab);
   }
   sec.append(fs);
-  if (!form) sec.append(el('p', 'dim', 'To use it, make a workflow with Designer and choose this entry for a step.'));
+  if (!form) sec.append(el('p', 'dim', 'To use it, ask Haskap for a plan with this entry as a step; Haskap makes the workflow.'));
   return sec;
 }
 
@@ -572,7 +572,7 @@ function catalogHomeBlock(){
       row.append(b);
     }
     const all = el('button', 'link', 'See the catalog'); all.type = 'button'; all.onclick = () => open('catalog');
-    // The Task Planner's conversations (page/new_planner.js): the plans made in the box below too.
+    // Haskap's conversations (page/new_planner.js): the plans made in the box below too.
     const np = el('button', 'link', 'Your plans'); np.type = 'button'; np.dataset.part = 'open-new-planner';
     np.onclick = () => open('planner');
     row.append(all, np); box.hidden = false;

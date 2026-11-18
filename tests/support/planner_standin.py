@@ -1,9 +1,9 @@
 # tests/support/planner_standin.py
-# Purpose: The Task Planner of the conversation box for browser tests: a stand-in for the plan's
+# Purpose: Haskap of the conversation box for browser tests: a stand-in for the plan's
 #   own client (put in place of the session broker) whose sessions answer each turn as the test
 #   says, calling Haskap's MCP tools over the real socket as the plan runtimes do, and the Task
 #   Planner's connection named as a plan, so every message typed in the conversation box goes to
-#   the Task Planner (harness.haskap_agents) as it does in the product.
+#   Haskap (harness.haskap_agents) as it does in the product.
 # Used by: tests/ui (test_composer_stop.py, test_ui_conversation.py, test_start_page.py and the
 #   other tests that send from the conversation box), tests/journeys, tests/planning.
 #
@@ -81,7 +81,7 @@ class _Session:
         pass
 
 
-# Puts the stand-in planner in place for this test: the Task Planner's connection is a plan
+# Puts the stand-in planner in place for this test: Haskap's connection is a plan
 # (GET /api/planner "catalog"), and its sessions are the stand-in's.
 # Returns: the PlannerStandin.
 def install(monkeypatch, *, reply: str | None = None) -> PlannerStandin:

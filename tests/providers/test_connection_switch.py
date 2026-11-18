@@ -12,7 +12,7 @@
 # Code and Kimi Platform, and the GLM Coding Plan: never one for two). Turning
 # one off keeps its key or sign-in and every saved profile that names it, and
 # sends nothing anywhere; the connection is then Unavailable in the pickers,
-# the Task Planner, run setup and execution, and each agent uses the next
+# Haskap, run setup and execution, and each agent uses the next
 # eligible entry of its own saved chain, which is never rewritten. Turned on
 # again, its entry is used again at its own place. A run already using it stops
 # sending requests through it at the next safe boundary and goes on with the
@@ -298,7 +298,7 @@ def test_the_pickers_say_unavailable_for_every_model_of_a_connection_that_is_off
     assert "not_permitted" in availability.NEEDS_CONNECTION
 
 
-# The Task Planner's next_entry passes over a connection that is off, saying
+# Haskap's next_entry passes over a connection that is off, saying
 # why, finds none when all are off, and is back at its own place when on.
 def test_the_task_planner_passes_over_a_connection_that_is_off_and_says_why(here, monkeypatch):
     from harness.agents import spec

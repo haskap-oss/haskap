@@ -245,7 +245,7 @@ _HOSTS = {
     # A run: its supervisor, killed outright or stopped (SIGTERM, as Stop).
     "run-killed": _RUN,
     "run-stopped": _RUN,
-    # A Task Planner turn: the UI's request thread starts it and waits.
+    # A turn of Haskap: the UI's request thread starts it and waits.
     "planner-turn": """
 from harness.ui import server
 def turn():
@@ -343,7 +343,7 @@ def _world(tmp_path: Path, kind: str, marker: str) -> tuple[Path, Path]:
 
 
 # Boundary: process lifetimes. For each kind of process Haskap starts (a run
-# killed or stopped, a Task Planner turn, a UI check, a confined git filter, a
+# killed or stopped, a turn of Haskap, a UI check, a confined git filter, a
 # provider runtime, the browser sandbox), the full tree starts, the provider
 # runtime survives the thread that started it, and after the authorized parent
 # is killed (or a run stopped with SIGTERM) no process carrying the marker is

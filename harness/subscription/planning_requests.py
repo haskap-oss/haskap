@@ -1,7 +1,7 @@
 # harness/subscription/planning_requests.py
-# Purpose: Counts and limits a Task Planner conversation's model requests in a request ledger of its own.
+# Purpose: Counts and limits a conversation with Haskap's model requests in a request ledger of its own.
 # Used by: harness.agents.spec, harness.cli, harness.runtime.record_scope, harness.ui.reader, harness.ui.server.
-# The Task Planner's turns are taken before any run exists, so no run's request limit
+# Haskap's turns are taken before any run exists, so no run's request limit
 # holds them. Each conversation therefore has a request ledger of its own, in a run's
 # format and counted by the same code (``request_ledger``, ``request_limit``), at
 # ``<tickets>/sessions/requests/<session id>/request_ledger.jsonl``. A process that
@@ -12,7 +12,7 @@
 # across turns, processes and restarts. The allowance is Settings, Execution's "Model
 # requests per conversation" (``request_settings`` ``planning``); at it the turn
 # pauses before sending (``request_limit.ScopePaused``), and "Approve the larger
-# budget" (``approve_more``) doubles it. Default 100: recorded Task Planner calls used
+# budget" (``approve_more``) doubles it. Default 100: recorded Haskap calls used
 # 3 to 13 requests each, a message may take up to 4 calls and a helper search up to
 # 4, so three messages with one retry each plus searches come to
 # about 86; 100 lets those finish and stops a runaway conversation well before one
@@ -37,7 +37,7 @@ MOST = 10000
 # The line a turn stopped at the allowance ends its stderr with: the page
 # reads it (harness.ui.server.classify_turn_failure).
 MARKER = "HASKAP_PLANNING_REQUESTS "
-BASIS = ("Settings → Execution, model requests per conversation: every Task Planner turn, "
+BASIS = ("Settings → Execution, model requests per conversation: every turn of Haskap, "
          "retry, search and picture reading of this conversation counts")
 APPROVED_BY = "you (Approve the larger budget)"
 

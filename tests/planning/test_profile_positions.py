@@ -1,14 +1,14 @@
 # tests/planning/test_profile_positions.py
 # Purpose: Checks the six positions of an agent profile as saved and loaded, the definition a run
 #   starts from without --workflow-json, the refusal of definitions without agents' chains, and
-#   the Task Planner's paid backup approval.
+#   Haskap's paid backup approval.
 # Used by: pytest (scripts/run_tests.py collects it).
 # A saved profile (a primary and up to five backups) loads as it was saved, in order, and Apply
 # recommended setup leaves a profile the person chose as it is. `harness run` without
 # `--workflow-json` starts from a current (wf.CURRENT) definition whose agents carry their chains:
 # the person's saved profiles, else the configuration's model and its fallbacks, in order. A
 # definition without agents' chains is refused as an earlier build's wherever a run would start
-# from it. A Task Planner's paid backup takes a turn only once the person allowed it for that
+# from it. A Haskap's paid backup takes a turn only once the person allowed it for that
 # conversation, never on the conversation's displayed limit. Profiles are written with
 # agent_profiles._write; connection states come from tests.execution.test_backup_layers.table.
 

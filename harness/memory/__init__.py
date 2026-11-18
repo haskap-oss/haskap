@@ -1,11 +1,11 @@
 # harness/memory/__init__.py
 # Purpose: Project memory: what Haskap keeps about a project between runs, and who is given it.
 #   Kept: facts Haskap itself verified from a run's records (harness.memory.harvest), the
-#   person's decisions on a run, and what the person asked the Task Planner (or Settings) to
+#   person's decisions on a run, and what the person asked Haskap (or Settings) to
 #   remember; never an agent's claim about itself or its work (harness.memory.store refuses any
 #   other source). Every fact names its source, the code version it was true for and the files
 #   it refers to, and is marked out of date once one of those files changes (``refresh``).
-#   Given to: the Task Planner, the only reader, which puts the facts each step needs into that
+#   Given to: Haskap, the only reader, which puts the facts each step needs into that
 #   step's task (``for_planner``, ``step_text``); guests in its chat, facts only unless Settings
 #   says otherwise (``for_guests``); and an entry started from its catalog page, as a short
 #   notes file it reads (``notes_for``: harness.entries.step gives it to a host agent as its
@@ -224,14 +224,14 @@ def source_words(f: Fact, you: bool = False, version: bool = True) -> str:
     if s.get("type") == "run":
         return f"verified by Haskap in run {s.get('run_id')}{at}"
     if s.get("type") == "conversation":
-        return (f"{who[0].upper() + who[1:]} asked to remember this (Task Planner "
+        return (f"{who[0].upper() + who[1:]} asked to remember this (Haskap "
                 f"conversation, message {s.get('message')})")
     if s.get("type") == "person":
         return f"{who[0].upper() + who[1:]} added this in Settings"
     return "unknown"
 
 
-# Returns: (what the Task Planner is told about ``project``'s memory for ``request``, the refs
+# Returns: (what Haskap is told about ``project``'s memory for ``request``, the refs
 #   of the facts given). ("", []) when memory is off for it or it has none.
 def for_planner(project: str, request: str, *, db: SqliteStore | None = None
                 ) -> tuple[str, list[str]]:
@@ -316,7 +316,7 @@ def _project_files(project: str, paths) -> list[dict]:
     return out
 
 
-# Keeps what the person asked the Task Planner to remember: ``text`` must be the person's own
+# Keeps what the person asked Haskap to remember: ``text`` must be the person's own
 #   words, found in one of their messages of ``messages`` (the conversation's, as {"who",
 #   "text"}) that asks to remember (the latest such, or message number ``message``, 1 first);
 #   ``files`` are paths of the project it refers to.

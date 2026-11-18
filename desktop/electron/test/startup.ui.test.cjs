@@ -1,13 +1,15 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-test('startup preserves the approved logo byte for byte and bundles canonical UI fonts',()=>{
+test('startup shows the same logo as the UI and bundles canonical UI fonts',()=>{
   const root=path.resolve(__dirname,'../../..'),startup=path.join(__dirname,'../startup');
-  const logo=fs.readFileSync(path.join(startup,'assets/logo.png'));
-  assert.deepEqual(logo,fs.readFileSync(path.join(root,'assets/logo.png')));
-  assert.equal(require('node:crypto').createHash('sha256').update(logo).digest('hex'),'c3bb622d0bdb2b892fc19252370de809c47c69afc7bc4386d5b699ae85c9173f');
+  // The same 512 px logo the UI serves (dev/tools/brand/build_assets.py makes both from assets/haskap.png).
+  const logo=fs.readFileSync(path.join(startup,'assets/haskap.png'));
+  assert.deepEqual(logo,fs.readFileSync(path.join(root,'harness/ui/assets/haskap.png')));
+  assert.equal(logo.readUInt32BE(16),512);assert.equal(logo.readUInt32BE(20),512);
+  assert(!fs.existsSync(path.join(startup,'assets/logo.png')),'no old logo is left beside it');
   for(const name of ['Geist-Variable.woff2','InstrumentSerif-Italic.woff2'])assert.deepEqual(fs.readFileSync(path.join(startup,'assets/fonts',name)),fs.readFileSync(path.join(root,'harness/ui/assets/fonts',name)));
   const html=fs.readFileSync(path.join(startup,'index.html'),'utf8'),css=fs.readFileSync(path.join(startup,'startup.css'),'utf8');
-  assert.match(html,/<img class="brand-mark" src="assets\/logo.png"/);
+  assert.match(html,/<img class="brand-mark" src="assets\/haskap.png"/);
   assert.match(html,/font-src 'self'/);
   assert.doesNotMatch(css,/brand-mark::|filter:|mask:|radial-gradient/);
   assert.match(css,/font:14px\/1\.5 Geist/);

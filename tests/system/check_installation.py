@@ -27,11 +27,15 @@ class InstallationChecks(unittest.TestCase):
         self.assertIsNotNone(load_config(ROOT / 'config/pipeline.yaml'))
 
     def test_workspace_assets(self):
-        for name in ('index.html', 'page/greetings.js', 'assets/logo-default.png',
-                     'assets/logo-christmas.png', 'assets/logo-halloween.png',
-                     'assets/fonts/Geist-Variable.woff2'):
+        for name in ('index.html', 'page/greetings.js', 'assets/haskap.png',
+                     'assets/favicon.ico', 'assets/fonts/Geist-Variable.woff2'):
             with self.subTest(asset=name):
                 self.assertTrue((ROOT / 'harness/ui' / name).is_file())
+        # The seasonal and earlier logos are gone with their themes.
+        for name in ('assets/logo-default.png', 'assets/logo-christmas.png',
+                     'assets/logo-halloween.png', 'assets/haskap-symbol.png'):
+            with self.subTest(gone=name):
+                self.assertFalse((ROOT / 'harness/ui' / name).exists())
 
     def test_font_catalogue(self):
         catalog = json.loads((ROOT / 'harness/ui/assets/fonts/font-catalog.json').read_text())

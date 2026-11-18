@@ -239,8 +239,7 @@ def test_preflight_reports_greenfield_without_creating_anything(tmp_path):
 
 # Checks from the real parser that no command opts in to creating a project: only run and
 #   spec did, and they went with the loop CLI (M13 S5).
-@pytest.mark.parametrize("argv", [["ui"], ["sandbox-check"],
-                                  ["designer-draft", "--drafting-id", "designer-draft-x"]])
+@pytest.mark.parametrize("argv", [["ui"], ["sandbox-check"]])
 def test_only_run_and_spec_may_create_a_project(argv):
     from harness.cli import build_parser
 

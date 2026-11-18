@@ -1,8 +1,8 @@
 # tests/ui/test_custom_ui.py
 # Purpose: Checks in Chrome the custom agent and custom workflow parts of Agent profiles and
-#   Workflows: Built-in agents first, then My agents, as on Workflows (create, duplicate, import,
-#   an earlier build's record), the agent editor's tools by group, My workflows and Create
-#   workflow (a conversation with Designer), a workflow of agent steps run from My workflows,
+#   Workflows: Built-in agents first, then My agents, as on Workflows (duplicate, import, an
+#   earlier build's record), New agent made through Haskap and saved, the agent editor's tools
+#   by group, a workflow of agent steps run from My workflows,
 #   pages that do not move after they are drawn, the layout at desktop, tablet and phone sizes,
 #   and the keyboard order.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -268,186 +268,103 @@ def test_the_agent_editor_groups_tools_without_the_network_capability(journey, t
     assert before["text"].count("Needs Read files") == 0, before["text"]
 
 
-# JS that keeps each answer of POST /api/custom/agents/draft the page receives, with what it sent,
-# in window.__drafts.
-KEEP_DRAFTS = """window.__drafts = []; const f0 = window.fetch;
-    window.fetch = async (u, o) => { const r = await f0(u, o);
-      if (String(u).includes('/api/custom/agents/draft')) window.__drafts.push({sent: JSON.parse(o.body), got: await r.clone().json()});
-      return r; }; return 1"""
-
-
 # JS returning the editor of agent cid as the person sees it: the three text fields, the line under
-#   each, the Draft with Designer panel and the editor's own status and Save.
+#   each, and the editor's own status and Save.
 def _editor(cid: str) -> str:
     pre = f"agent-{cid}"
     return f"""const v = id => (document.getElementById('{pre}-' + id) || {{}}).value;
         const t = id => (document.getElementById(id) || {{}}).textContent || '';
-        const d = document.getElementById('{pre}-draft');
         return {{fields: {{description: v('description'), purpose: v('purpose'), instructions: v('instructions')}},
                 help: Object.fromEntries(['description', 'purpose', 'instructions'].map(k => [k, t('{pre}-' + k + '-help')])),
                 described: ['description', 'purpose', 'instructions'].every(k => document.getElementById('{pre}-' + k).getAttribute('aria-describedby').split(' ').includes('{pre}-' + k + '-help')),
                 helpLines: document.querySelectorAll('#agent-profile-{cid} [data-part=custom-agent-help]').length,
-                panel: {{hidden: d.hidden, state: d.dataset.state, said: t('{pre}-draft-status'), undo: !document.getElementById('{pre}-draft-undo').hidden,
-                        link: (document.getElementById('{pre}-draft-designer') || {{}}).hash || '', err: t('{pre}-draft-notes-err')}},
-                status: t('aprof-status-{cid}'), save: !document.getElementById('aprof-save-{cid}').disabled,
-                drafts: window.__drafts || []}}"""
+                drafting: !!document.querySelector('[data-part=custom-agent-drafting]') || /Designer/.test(document.body.innerText),
+                status: t('aprof-status-{cid}'), save: !document.getElementById('aprof-save-{cid}').disabled}}"""
 
 
-# The editor says under Short description, Purpose and Instructions what reads each. Draft with
-# Designer is closed until opened; empty notes are refused on the page; with no model for
-# Designer the route's own reason is said, with a link to Designer, and nothing in the editor
-# changes. Writing the text by hand and Save work as before.
-def test_the_agent_editor_says_what_each_field_affects_and_drafting_needs_a_model(journey, tmp_path):
+# The editor says under Short description, Purpose and Instructions what reads each; there is no
+# Draft with Designer (and no Designer anywhere on the page). Editing the text and Save work.
+def test_the_agent_editor_says_what_each_field_affects_and_offers_no_designer(journey, tmp_path):
     from harness.catalog import custom
-    from harness.runtime import agent_profiles as ap
-    from harness.workflow import drafting
     from tests.support.browser import Page
 
-    ap.clear(drafting.PROFILE)
     a = custom.create({"name": "Notes keeper", "capabilities": ["read_files", "edit_files"]})
     pre = f"agent-{a.id}"
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
         signin.open_signed_in(page, journey, f"/#agent-profiles/{a.id}")
-        page.js(f"await until(() => document.getElementById('{pre}-draft-open'), 30000); return 1")
-        page.js(KEEP_DRAFTS)
+        page.js(f"await until(() => document.getElementById('{pre}-purpose'), 30000); return 1")
         first = page.js(_editor(a.id))
-        _fits(page, "agent-editor-help", (f"#{pre}-draft-open", f"#{pre}-purpose", f"#aprof-save-{a.id}"),
+        _fits(page, "agent-editor-help", (f"#{pre}-purpose", f"#aprof-save-{a.id}"),
               focus=f"#agent-profile-{a.id}")
-        page.click(f"#{pre}-draft-open")
-        page.click(f"#{pre}-draft-go")
-        empty = page.js(_editor(a.id))
-        _set(page, f"#{pre}-draft-notes", "Keeps meeting notes tidy; never deletes a note.")
-        page.click(f"#{pre}-draft-go")
-        page.js(f"await until(() => document.getElementById('{pre}-draft').dataset.state === 'no_model', 60000); return 1")
-        no_model = page.js(_editor(a.id))
-        _fits(page, "agent-draft-no-model", (f"#{pre}-draft-go", f"#{pre}-draft-designer"), focus=f"#{pre}-draft")
-        # By hand, as before.
         _set(page, f"#{pre}-purpose", "Keeps the team's meeting notes in order.")
         _set(page, f"#{pre}-instructions", "Never delete a note; move it instead.")
         page.click(f"#aprof-save-{a.id}")
         page.js(f"await until(() => document.getElementById('aprof-status-{a.id}').textContent === 'Saved.', 30000); return 1")
+        gone = page.js("location.hash = '#agent-profiles/designer'; await new Promise(r => setTimeout(r, 800));"
+                       " return !!document.getElementById('aprof-ws-designer')")
         assert not page.errors, page.errors
     finally:
         page.close()
 
     assert first["help"] == {
         "description": "One line shown in agent lists and pickers.",
-        "purpose": "How the Task Planner and Designer decide when to use this agent, and the job it is given.",
+        "purpose": "How Haskap decides when to use this agent, and the job it is given.",
         "instructions": "Added to this agent’s prompt for how it works. They never change its tools or permissions."}, first
-    assert first["described"] and first["helpLines"] == 3, first
-    assert first["panel"]["hidden"] and first["panel"]["state"] == "idle" and not first["save"], first
-    assert empty["panel"]["err"] == "Write a few notes about the agent first." and empty["drafts"] == [], empty
-    sent, got = no_model["drafts"][0]["sent"], no_model["drafts"][0]["got"]
-    assert len(no_model["drafts"]) == 1 and got["kind"] == "no_model" and got["requests"] == 0, no_model
-    assert sent == {"notes": "Keeps meeting notes tidy; never deletes a note.", "name": "Notes keeper",
-                    "capabilities": ["read_files", "edit_files"]}, sent
-    assert no_model["panel"]["said"] == got["message"] + " Open Designer", no_model
-    assert no_model["panel"]["link"] == "#agent-profiles/designer", no_model
-    assert no_model["fields"] == first["fields"] and not no_model["save"], no_model
+    assert first["described"] and first["helpLines"] == 3 and not first["save"], first
+    assert not first["drafting"] and not gone, first
     kept = custom.get(a.id)
     assert (kept.purpose, kept.instructions) == ("Keeps the team's meeting notes in order.",
                                                  "Never delete a note; move it instead."), kept
 
 
-# Provides `plan_ui_for(route)`, the real UI on that subscription plan's stand-ins; stopped after.
-@pytest.fixture
-def plan_ui_for(tmp_path, monkeypatch):
-    from tests.support.planner_world import plan_ui_factory
-
-    yield from plan_ui_factory(tmp_path, monkeypatch)
-
-
-# Applies the marks of a test on the pinned Codex runtime in the sandbox.
-def _on_codex(fn):
-    from tests.support.plan_standin import needs_codex
-
-    for m in (pytest.mark.slow, pytest.mark.toolchain, needs_codex(),
-              pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}"),
-              pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")):
-        fn = m(fn)
-    return fn
-
-
-# Draft with Designer on the ChatGPT plan (the real drafting child and Codex runtime; the plan's
-# Responses API stand-in answers as Designer): the draft fills Short description, Purpose and
-# Instructions as unsaved edits, says its model and its one request, and saves nothing. Undo
-# draft puts back the person's text. A second draft, changed by the person, is saved by Save
-# exactly as shown. No run starts.
-@_on_codex
-def test_draft_with_designer_fills_the_fields_unsaved_and_save_keeps_what_is_shown(plan_ui_for, tmp_path):
+# New agent opens a new conversation with Haskap for making an agent (the composer says so); the
+# description sent there starts it with that intent, Haskap (a scripted host session) proposes the
+# agent, which is shown with its tools, and Save agent saves it as one of the person's agents,
+# linked from the conversation. No form to fill in; Import stays beside New agent.
+def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypatch):
     from harness.catalog import custom
-    from harness.runtime import agent_profiles as ap
-    from harness.workflow import drafting
+    from harness.haskap_agents import hosting
+    from harness.subscription import broker
+    from harness.ui import plan_runs
+    from tests.haskap_agents.test_haskap_agents import CLAUDE, opener
     from tests.support.browser import Page
-    from tests.support.plan_standin import fill
-    from tests.support.standin_responses import text
 
-    ui, plan = plan_ui_for("chatgpt")
-    ap.save(drafting.PROFILE, {"route": "chatgpt", "model": "openai/gpt-5.6-terra"}, [])
-    a = custom.create({"name": "Migration reviewer", "purpose": "Looks at migrations.",
-                       "capabilities": ["read_files", "run_commands"]})
-    pre = f"agent-{a.id}"
-    draft = {"description": "Reviews SQL migrations for safety.",
-             "purpose": "Checks each SQL migration before it ships and names its risks.",
-             "instructions": "Read the migration. Name each risk. Never run it."}
-    seen: list[dict] = []
-
-    # The stand-in Designer: the agent's text, in the request's own schema.
-    def answer(body, n):
-        schema = ((body.get("text") or {}).get("format") or {}).get("schema") or {}
-        if "instructions" not in (schema.get("properties") or {}):
-            return {"status": 400, "error": {"code": "unscripted", "message": "not a draft"}}
-        seen.append(body)
-        return text(json.dumps(fill(draft, schema)))
-
-    plan.api.script = answer
-    wait_done = (f"await until(() => document.getElementById('{pre}-draft').dataset.state === 'done', 240000); return 1")
-    page = Page(tmp_path / "chrome", width=1440, height=900)
+    proposal = {"name": "Changelog writer", "description": "Writes the changelog from commits.",
+                "purpose": "Reads the commits since the last release and writes the changelog entry.",
+                "instructions": "Group changes by kind. Never invent a change.",
+                "capabilities": ["read_files", "git_history", "edit_files"]}
+    op, made = opener([[("call", "propose_agent", proposal), ("text", "Here is the agent.")]])
+    monkeypatch.setattr(broker, "session", op)
+    monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", **_kw: [CLAUDE])
+    # Haskap on the Claude plan's own client (the scripted session above).
+    monkeypatch.setattr(plan_runs, "catalog_connection", lambda selected: {"connection": CLAUDE, "why": ""})
+    page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
-        signin.open_signed_in(page, ui, f"/#agent-profiles/{a.id}", session=ui["session"])
-        page.js(f"await until(() => document.getElementById('{pre}-draft-open'), 30000); return 1")
-        page.js(KEEP_DRAFTS)
-        page.click(f"#{pre}-draft-open")
-        _set(page, f"#{pre}-draft-notes", "Reviews SQL migrations; never runs them.")
-        page.click(f"#{pre}-draft-go")
-        drafting_now = page.js(f"return document.getElementById('{pre}-draft').dataset.state")
-        page.js(wait_done, timeout=300)
-        done = page.js(_editor(a.id))
-        first_requests = len(seen)
-        stored_unsaved = custom.get(a.id)
-        _fits(page, "agent-drafted", (f"#{pre}-draft-undo", f"#aprof-save-{a.id}"), focus=f"#{pre}-draft")
-        page.click(f"#{pre}-draft-undo")
-        undone = page.js(_editor(a.id))
-        page.click(f"#{pre}-draft-go")
-        page.js(wait_done, timeout=300)
-        _set(page, f"#{pre}-instructions", draft["instructions"] + "\nSay which table each risk touches.")
-        shown = page.js(_editor(a.id))
-        page.click(f"#aprof-save-{a.id}")
-        page.js(f"await until(() => document.getElementById('aprof-status-{a.id}').textContent === 'Saved.', 30000); return 1")
-        after = page.js(_editor(a.id))
+        signin.open_signed_in(page, journey, "/#agent-profiles")
+        bar = page.js("""await until(() => document.getElementById('agent-create'), 30000);
+            const b = document.getElementById('agent-create');
+            return [b.textContent, !!document.getElementById('agent-import'), !!document.getElementById('agent-create-form')]""")
+        page.click("#agent-create")
+        said = page.js("""await until(() => view.kind === 'none' && /Describe the agent/.test(document.getElementById('input').placeholder), 15000);
+            return [document.getElementById('input').placeholder, (document.querySelector('[data-part=new-agent-hint]') || {}).textContent || '']""")
+        page.js("""const box = document.getElementById('input'); box.value = 'An agent that writes our changelog';
+            box.dispatchEvent(new Event('input')); document.getElementById('send').click();
+            await until(() => document.querySelector('[data-part=np-agent] #np-save-agent'), 30000); return 1""")
+        card = page.js("return document.querySelector('[data-part=np-agent]').innerText")
+        page.click("#np-save-agent")
+        page.js("await until(() => document.querySelector('[data-part=np-agent-open]'), 30000); return 1")
+        page.click("[data-part=np-agent-open]")
+        page.js("await until(() => location.hash.startsWith('#agent-profiles/ca-'), 15000); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()
 
-    assert drafting_now == "drafting", drafting_now
-    assert done["fields"] == draft and done["panel"]["undo"], done
-    assert done["panel"]["said"].startswith("Drafted by ") and "(1 request)" in done["panel"]["said"], done
-    assert done["panel"]["said"].endswith("Nothing is saved yet."), done
-    assert done["status"] == "Unsaved changes." and done["save"], done
-    assert done["drafts"][0]["got"]["requests"] == 1 and first_requests == 1, (done, first_requests)
-    assert done["drafts"][0]["sent"]["name"] == "Migration reviewer", done
-    assert "Reviews SQL migrations; never runs them." in json.dumps(seen[0]) and "Run commands" in json.dumps(seen[0])
-    # Nothing saved by the draft.
-    assert (stored_unsaved.description, stored_unsaved.purpose, stored_unsaved.instructions) == (
-        "", "Looks at migrations.", ""), stored_unsaved
-    assert undone["fields"] == {"description": "", "purpose": "Looks at migrations.", "instructions": ""}, undone
-    assert not undone["save"] and not undone["panel"]["undo"], undone
-    # Save keeps exactly what was shown.
-    saved = custom.get(a.id)
-    assert {"description": saved.description, "purpose": saved.purpose,
-            "instructions": saved.instructions} == shown["fields"], (saved, shown)
-    assert shown["fields"]["instructions"].endswith("Say which table each risk touches."), shown
-    assert len(seen) == 2 and not after["panel"]["undo"] and after["fields"] == shown["fields"], after
-    assert not ui["state"].started
-
+    assert bar == ["New agent", True, False], bar
+    assert said[0].startswith("Describe the agent you want") and "Haskap makes it" in said[1], said
+    assert "Changelog writer" in card and "Read git history" in card and "Save agent" in card, card
+    first = made[0].texts[0]
+    assert "they want an agent of their own" in first and "An agent that writes our changelog" in first
+    [saved] = custom.listing()["agents"].values()
+    assert (saved.name, saved.purpose, set(saved.capabilities)) == (
+        proposal["name"], proposal["purpose"], set(proposal["capabilities"]))

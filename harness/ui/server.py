@@ -4,7 +4,7 @@
 #   tests.support.standin; tests under tests/ui, tests/github, tests/journeys and others.
 #
 # The owner's local HTTP server: the page, its API over the run records, and the
-# children it starts (runs, resumes, Task Planner turns, commit-message drafting, publishes).
+# children it starts (runs, resumes, turns of Haskap, commit-message drafting, publishes).
 # Locality: serve() binds the socket to 127.0.0.1 only. Every request is also checked
 # for a loopback Host header, or the remote-access address while remote access is on
 # and the request came through the gateway (Handler._host_is_loopback), so a page
@@ -30,9 +30,8 @@
 # What the server does: reads run records (this package writes no file itself;
 # tests/ui/test_ui.py checks the ASTs for write-mode open() and the Path/shutil write
 # calls; os.open, used for the children's stderr files, is not among them); starts
-# host runs (harness.ui.host_runs) and a sandboxed "harness designer-draft" child per Designer
-# drafting call, with an argv list and no shell, each of which dies with the thread waiting
-# for it (the loop runs, resumes, publishes, Task Planner turns and git drafts it started
+# host runs (harness.ui.host_runs), with an argv list and no shell, each of which dies with
+# the thread waiting for it (the loop runs, resumes, publishes, turns of Haskap and git drafts it started
 # went with the old system, M13 S4 and S5); keeps control of what it
 # started across restarts (harness.runtime.run_control: control records in the state
 # directory, control_reattached and run_orphaned appended to a run's audit log); and
@@ -340,13 +339,11 @@ class UIState:
         # this window is stopping (stop_drafts, stop_checks): then none is started and each
         # is ended.
         self._draft_procs: dict[str, subprocess.Popen] = {}
-        # Held while Designer drafts an agent's text (run_designer_draft): one at a time.
-        self._designer_draft_lock = threading.Lock()
         # The targeted criterion-check children running now (run_criterion_tests).
         self._check_procs: dict[str, subprocess.Popen] = {}
         self._drafts_stopping = threading.Event()
         self._turn_stops: set[str] = set()
-        # Set when this window stops (stop_turns): no Task Planner turn child starts after it.
+        # Set when this window stops (stop_turns): no Haskap turn child starts after it.
         self._turns_stopping = threading.Event()
         self._allowances: dict[str, float | None] = {}
         # Requests already acted on (a run started, a run resumed), so a
@@ -518,7 +515,7 @@ class UIState:
                 proc.wait(timeout=5)
         drafts.join_all(timeout=10)
 
-    # Ends every Task Planner turn child this window started that still runs, by its verified
+    # Ends every turn of Haskap child this window started that still runs, by its verified
     # identity (run_control.pin_child, then run_control.end_tree: SIGTERM, TURN_STOP_GRACE, then
     # SIGKILL to it and every process it started), and starts no turn child after this: a turn
     # thread that has not spawned its child yet (still placing its conversation, for one) is
@@ -1032,64 +1029,6 @@ class UIState:
         return {**found, "repo": repo.to_json(), "clone": str(path), "access": access}
 
 
-    # Runs one Designer drafting call (harness.workflow.drafting) in a sandboxed "harness
-    # designer-draft" child for a request drafting.request_for made, and waits for it, at most
-    # drafting.DRAFT_SECONDS; one at a time in this window. stop_drafts ends it like a
-    # git-draft child (it is in _draft_procs).
-    # Returns: the child's answer (drafting.run_drafting's), or {"ok": False, "kind",
-    #   "error"} when it wrote none ("busy" while another draft runs, "stopping" while this
-    #   window stops).
-    # Side effects: stages the request and keeps the call's record in the data folder
-    #   (drafting.stage, drafting.collect).
-    def run_designer_draft(self, request: dict) -> dict:
-        from harness.workflow import drafting
-
-        lock = self._designer_draft_lock
-        if not lock.acquire(blocking=False):
-            return {"ok": False, "kind": "busy", "error": "Designer is drafting another text"}
-        try:
-            if self._drafts_stopping.is_set():
-                return {"ok": False, "kind": "stopping", "error": "this Haskap window is stopping"}
-            drafting_id = drafting.new_id()
-            drafting.stage(request, drafting_id)
-            argv = _dies_with_this_thread(self.cli_argv("designer-draft", "--drafting-id",
-                                                        drafting_id))
-            answer: dict = {}
-            try:
-                with self._lock:
-                    # Under the lock stop_drafts reads: a child is either ended by it or
-                    # not started at all.
-                    if self._drafts_stopping.is_set():
-                        return {"ok": False, "kind": "stopping",
-                                "error": "this Haskap window is stopping"}
-                    proc = self.spawn(argv, cwd=str(Path.cwd()), env=subprocess_env(),
-                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                      stderr=subprocess.PIPE, text=True)
-                    self._draft_procs[drafting_id] = proc
-                try:
-                    _out, err = proc.communicate(timeout=drafting.DRAFT_SECONDS)
-                except subprocess.TimeoutExpired:
-                    from harness.runtime import switchgate
-
-                    switchgate.kill_tree(proc)
-                    proc.communicate()
-                    answer = {"ok": False, "kind": "error", "error": "drafting took longer than "
-                              f"{drafting.DRAFT_SECONDS // 60} minutes"}
-                    err = ""
-                if not answer and proc.returncode not in (0, 4):
-                    said = (err or "").strip().splitlines()
-                    answer = {"ok": False, "kind": "error",
-                              "error": said[-1][:300] if said
-                              else f"the drafting process exited with {proc.returncode}"}
-            finally:
-                with self._lock:
-                    self._draft_procs.pop(drafting_id, None)
-                got = drafting.collect(drafting_id, Path(self.config.runs_root))
-            return got or answer or {"ok": False, "kind": "error", "error": "no answer"}
-        finally:
-            lock.release()
-
-
     # ---- Git stages (harness.github.stages) ------------------------------
     #
     # After review, each Git operation is its own authorization: prepare the
@@ -1251,7 +1190,7 @@ class UIState:
     # How long a resume waits for the run's own process to end.
     RESUME_WAIT = 20.0
 
-    # Stops the Task Planner turn running in a conversation: its process is sent SIGTERM
+    # Stops Haskap turn running in a conversation: its process is sent SIGTERM
     # (the turn records how it ended and closes its plan sessions), and whatever still runs
     # after TURN_STOP_GRACE (the supervisor, the turn, a runtime such as Claude Code, Codex
     # or the Kimi Code CLI) is killed, in a background thread. What the turn saved is kept
@@ -1490,7 +1429,7 @@ class UIState:
         return out
 
     # Returns each finished agent turn's activity in order (one entry per run of the
-    # conversation: steps, model calls, the Task Planner's web searches and reads, and the
+    # conversation: steps, model calls, Haskap's web searches and reads, and the
     # repository readers it sent).
     def turn_activity(self, session) -> list[dict]:
         out = []
@@ -1500,7 +1439,7 @@ class UIState:
                 out.append({"run_id": run_id, "steps": [], "model_calls": 0})
                 continue
             steps, calls = self._turn_steps(session, run_dir)
-            # The Task Planner's web searches in that turn, from its record
+            # Haskap's web searches in that turn, from its record
             # (harness.research.planner_search).
             from harness.agents import repository_reader
             from harness.research import planner_search
@@ -1543,7 +1482,7 @@ class UIState:
             if t.who == "human":
                 view["turns"][i].update(message_id=spec_session.message_id(t, i),
                                         revision=t.rev)
-        # Under each Task Planner reply that used other conversations of its project: which,
+        # Under each Haskap reply that used other conversations of its project: which,
         # and what of them (harness.ui.project_context_view); the raw records stay on disk.
         from harness.ui import project_context_view
 
@@ -1694,7 +1633,7 @@ class UIState:
             d = self.runs_root / run_id
             try:
                 ok = sum(1 for r in read_jsonl(d / "proxy.jsonl") if int(r.get("status") or 0) < 400)
-                # Any costed model span of the conversation (the Task Planner's,
+                # Any costed model span of the conversation (Haskap's,
                 # Designer's, a helper's) alike.
                 costed = any(not sp.get("tool_name") and (sp.get("tokens_in") or sp.get("cost_usd"))
                              for sp in read_jsonl(d / "spans.jsonl"))
@@ -1801,7 +1740,7 @@ class UIState:
     # Checks that the named attachments may be sent with a message
     # (attachments.check_sendable, with the partial reads the person acknowledged); designer
     # is the Designer chain for a Designer conversation (it has no tools, and sees pictures
-    # only on a model that reads images), None for the Task Planner's.
+    # only on a model that reads images), None for Haskap's.
     # Returns: (records, None), or (None, (422, the refusal; the message and files are kept)).
     def _sendable(self, ids, acknowledged, designer: list | None = None):
         from harness.agents import spec as spec_mod
@@ -1828,9 +1767,9 @@ class UIState:
         if recs:
             attachments.bind(self.tickets_root, recs, session.session_id, session.turns[-1].ts)
 
-    # ---- Task Planner and team resolution (harness.workflow.resolve) -------
+    # ---- Haskap and team resolution (harness.workflow.resolve) -------
 
-    # Describes the Task Planner's conversation as its saved agent profile sets it, and the
+    # Describes Haskap's conversation as its saved agent profile sets it, and the
     # allowance a new conversation may spend, shown before the first turn (which authorises
     # that spending). Nothing is chosen for the person.
     # Returns: {"configured", "profile", "anchor", "chain" (the saved primary and backups,
@@ -1907,7 +1846,7 @@ class UIState:
         connections = list(seen.values())
         ready = [c["name"] for c in connections if c["available"]]
         why = ("" if selected else
-               "The Task Planner has no model yet. "
+               "Haskap has no model yet. "
                + (f"{resolve._join(ready, 'and')} can run it. Choose one in Agent profiles."
                   if ready else
                   "Nothing that can run it is connected yet: connect a plan or add an API key "
@@ -1916,7 +1855,7 @@ class UIState:
                # Every model of the chain must see images (the planner is shown attached
                # pictures itself): a chain with none says so, not each model's reason.
                else spec_mod.NO_VISION if not any(spec_mod.sees_images(c) for c in chain)
-               else f"The Task Planner cannot run now: {chain[0]['reason']}")
+               else f"Haskap cannot run now: {chain[0]['reason']}")
         return {"configured": cfg is not None, "profile": "spec", "anchor": "#agent-profiles/spec",
                 "chain": chain, "selected": selected,
                 "status": {k: v for k, v in status.items() if k != "entries"},
@@ -1940,7 +1879,7 @@ class UIState:
             pass
         return ""
 
-    # Returns the ticket the Task Planner last offered and the harness then refused, read
+    # Returns the ticket Haskap last offered and the harness then refused, read
     # back from the conversation's run spans: (run id, its structured answer). None unless
     # the conversation is awaiting the person and nothing human was said since the refusal,
     # so a conversation that moved on is never taken back to it.
@@ -2090,7 +2029,7 @@ class UIState:
             return 200, self.session_view(session)
 
     # Checks the saved task again with the current checks, with no model call: the ticket is
-    # the one the Task Planner already wrote, from its records (saved_ticket). When it passes,
+    # the one Haskap already wrote, from its records (saved_ticket). When it passes,
     # the ticket is written (ticket_doc.write) and the conversation marked ready.
     # Returns: (200, view); 404 unknown session; 409 while busy or with no saved task; 422
     #   with the problems when it still fails.
@@ -2132,7 +2071,7 @@ class UIState:
             session.ticket_path = str(path)
             session.problems = []
             spec_session.append(session, "system",
-                                f"The task the Task Planner wrote in {run_id} passed the task "
+                                f"The task Haskap wrote in {run_id} passed the task "
                                 "check when checked again. No model was called.")
             spec_session.save(session, self.tickets_root)
             return 200, self.session_view(session)
@@ -2192,14 +2131,14 @@ class UIState:
     # ---- Revisions after Request changes (harness.record.revision) -----------
     #
     # The person's Request changes on a run's candidate (harness.github.stages.request_changes,
-    # recorded in its publication journal) starts a revision: the run's Task Planner
+    # recorded in its publication journal) starts a revision: the run's Haskap
     # conversation plans it (a revision turn), then a new run of the lineage builds it from
     # the reviewed candidate (`harness resume --revision`). The run revised keeps its records
     # and its candidate; its revision journal says how far the revision got.
 
 
     # Revisions that did not start for a reason that may pass (Try again starts them):
-    # the Task Planner was busy or not set up, the run could not start or its working copy
+    # Haskap was busy or not set up, the run could not start or its working copy
     # was not found.
     RETRYABLE_NOT_STARTED = ("failed", "working_copy", "busy", "no_planner")
 
@@ -2207,7 +2146,7 @@ class UIState:
     # ---- Clarification of unclear feedback (harness.record.revision) ---------
     #
     # Feedback that names nothing to change (revision.classify_feedback, no model), or that
-    # the Task Planner's revision turn asks about (RevisionPlanOut.clarify), opens a
+    # Haskap's revision turn asks about (RevisionPlanOut.clarify), opens a
     # clarification conversation: a new conversation linked to the run, its conversation,
     # the candidate and the change request. The run's revision waits ("clarifying"); the
     # change request stays open and the candidate stays as it was. The person's answer goes,
@@ -3271,7 +3210,7 @@ _SPEC_ENDING_STATE = {"spec_paused": "completed", "spec_ticket": "completed",
                       "run_interrupted": "interrupted"}
 
 
-# Returns how the Task Planner run in run_dir ended, from its last ending event in
+# Returns how Haskap run in run_dir ended, from its last ending event in
 # audit.jsonl ({"state", "ended", "error"?, "recovery"?}), or None if it has not (or the
 # log cannot be read). The record is the answer when another process ran the turn.
 def _spec_run_ending(run_dir: Path) -> dict | None:
@@ -3342,8 +3281,10 @@ def _plan_stop_failure(view: dict) -> dict:
     from harness.runtime.credentials import scrub
     from harness.workflow.resolve import _sentence
 
-    who = {"designer": "Designer"}.get(
-        str(view.get("agent") or ""), "Task Planner")
+    # Who could not answer, as a sentence names it (the earlier Designer's conversations keep
+    # their own name).
+    who = {"designer": "the Designer"}.get(str(view.get("agent") or ""), "Haskap")
+    Who = who[:1].upper() + who[1:]
     rows = [r for r in view.get("entries") or [] if isinstance(r, dict)]
     plans = [r for r in rows if r.get("route_kind") == "subscription"]
     lead = plans[0] if plans else (rows[0] if rows else {})
@@ -3375,34 +3316,34 @@ def _plan_stop_failure(view: dict) -> dict:
         return {"failure": kind, "provider": lead.get("route") or "", "detail": detail,
                 "error": error, "recovery": recovery,
                 "stop": {**carry, **({"approval": approval} if approval else {})}}
-    backup = ("add a backup model for the " + who + " in Agent profiles")
+    backup = ("add a backup model for " + who + " in Agent profiles")
     if stop == "plan_limit":
         if not reset:
             # No time to wait for: only a person's Try again lets it take one
             # attempt (``accounts.grant_retry``), and the page offers it from
             # the limit as it stands then (``limit_help``).
-            return out("plan_limit", f"The {who} could not answer: {name} has reached its "
+            return out("plan_limit", f"{Who} could not answer: {name} has reached its "
                                      f"usage limit.{tail}",
                        f"{name} did not say when it resets. Choose Try again when you are "
                        f"ready: it allows one attempt and retries this saved message. Or {backup}.")
-        return out("plan_limit", f"The {who} could not answer: {name} has reached its usage "
+        return out("plan_limit", f"{Who} could not answer: {name} has reached its usage "
                                  f"limit.{tail}",
                    f"It resets {_at(reset)}. Retry this saved message after the limit resets, "
                    f"or {backup}.")
     if stop == "plan_auth":
-        return out("plan_auth", f"The {who} could not answer: {name} needs to be signed in "
+        return out("plan_auth", f"{Who} could not answer: {name} needs to be signed in "
                                 f"again.{tail}",
                    f"Reconnect {name} in Model providers, then retry this saved message.")
     if stop == "plan_interrupted":
-        return out("plan_interrupted", f"The {who} could not answer: the connection to {name} "
+        return out("plan_interrupted", f"{Who} could not answer: the connection to {name} "
                                        "was interrupted.",
                    "Retry this saved message. Nothing the turn started was lost: your message "
                    "is kept and nothing was billed per token.")
     reasons = "; ".join(f"{r.get('route_name')}: {_sentence(r.get('reason') or 'is not usable')}"
                         for r in rows[:4]) or _sentence(str(view.get("reason") or ""))
     return out("planner_unavailable",
-               f"No model saved for the {who} can answer now. {reasons}".strip(),
-               f"Reconnect it in Model providers, or choose other models for the {who} in "
+               f"No model saved for {who} can answer now. {reasons}".strip(),
+               f"Reconnect it in Model providers, or choose other models for {who} in "
                "Agent profiles, then retry this saved message.")
 
 
@@ -3419,7 +3360,7 @@ def classify_turn_failure(code: int, err: str, session, allowance: float | None)
     import re
 
     lines = [x.strip() for x in err.strip().splitlines() if x.strip()]
-    last = (lines or ["the Task Planner's turn failed"])[-1]
+    last = (lines or ["Haskap's turn failed"])[-1]
     from harness.agents.spec import PlannerStop
     from harness.runtime.credentials import scrub
 
@@ -3458,10 +3399,10 @@ def classify_turn_failure(code: int, err: str, session, allowance: float | None)
     if code == 5 and last.startswith(PlannerStop.CALL_LIMIT):
         n = last[len(PlannerStop.CALL_LIMIT):].strip()
         return {"failure": "call_limit", "provider": "", "detail": last,
-                "error": f"Haskap stopped this turn after {n} Task Planner "
+                "error": f"Haskap stopped this turn after {n} model "
                          f"call{'' if n == '1' else 's'}, the most one message may take "
                          f"(HASKAP_PLANNER_MAX_CALLS={n}).",
-                "recovery": "Nothing more was sent. Try again lets the Task Planner continue "
+                "recovery": "Nothing more was sent. Try again lets Haskap continue "
                             "(a new model call); or answer below."}
 
     detail = scrub(last)
@@ -3489,9 +3430,9 @@ def classify_turn_failure(code: int, err: str, session, allowance: float | None)
             # case does not fit what is left, and nothing was sent.
             return out("allowance", f"This conversation's API spending limit ({cap} in "
                                     f"{getattr(session, 'mode', '') or 'this'} mode) is too small "
-                                    "for the Task Planner's next call on this model. Nothing was sent.",
+                                    "for Haskap's next call on this model. Nothing was sent.",
                         "Start a new conversation with a larger API spending limit, or choose a "
-                        "cheaper model for the Task Planner.")
+                        "cheaper model for Haskap.")
         return out("allowance", f"This conversation has used its API spending limit ({cap} in "
                                 f"{getattr(session, 'mode', '') or 'this'} mode).",
                     "Nothing more can be spent here. Start a new conversation if the task needs more.")
@@ -3976,7 +3917,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
 
         # The catalog pages, Settings > Approval and a run's Results (harness.ui.entries_routes);
-        # the new Task Planner, Designer and group chat (harness.ui.agents_routes).
+        # Haskap, Designer and group chat (harness.ui.agents_routes).
         from harness.ui import agents_routes, entries_routes
 
         if entries_routes.get(self, path, query) or agents_routes.get(self, path, query):
@@ -4123,7 +4064,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.state.hosts(needs))
 
         if path == "/api/planner":
-            # "catalog": the connection a new conversation's Task Planner runs on
+            # "catalog": the connection a new conversation's Haskap runs on
             # (harness.ui.plan_runs.catalog_connection), "" when today's planner answers.
             from harness.ui import plan_runs
 
@@ -4762,7 +4703,7 @@ class Handler(BaseHTTPRequestHandler):
         return out.stdout.strip() if out.returncode == 0 else ""
 
 
-    # Answers GET /api/ticket: a ticket the Task Planner wrote, confined to the tickets root
+    # Answers GET /api/ticket: a ticket Haskap wrote, confined to the tickets root
     # (its name only, resolved inside it; read with jsonl.read_text_safely, at most 1 MiB),
     # with the sha256 of exactly the text shown (approving a requirement change sends it
     # back), its declared requirement changes, its parsed fields and attachments.
@@ -4846,7 +4787,7 @@ def _attached(body: dict) -> dict:
 
 # The UI's threaded HTTP server. Shut down or closed, it stops the continuation scheduler
 # (which reads whatever environment is current at each scan, so outliving its server in
-# one process it would act on another's places), ends its Task Planner turns
+# one process it would act on another's places), ends its turns of Haskap
 # (UIState.stop_turns), then UIState.stop_control (releases every
 # run this window controls, ends its drafting children and the SSH hosts' shared connections).
 class _UIServer(ThreadingHTTPServer):
@@ -4867,7 +4808,7 @@ class _UIServer(ThreadingHTTPServer):
         system_checks.cancel()
         app_install.cancel()
         state = getattr(self.RequestHandlerClass, "state", None)
-        # Its Task Planner turns end with it (none starts after), and its runs are let go, for
+        # Its turns of Haskap end with it (none starts after), and its runs are let go, for
         # another window to take over.
         if state is not None and hasattr(state, "stop_turns"):
             state.stop_turns()
@@ -4892,7 +4833,7 @@ class _UIServer(ThreadingHTTPServer):
 # Builds the UI server on 127.0.0.1:port (never 0.0.0.0), not yet serving: restores the
 # repository chosen last, starts the continuation scheduler, the run-control scan and the
 # conversation cleanup (conversation_care.Sweeper),
-# removes what drafting calls and Task Planner turns of an ended window left
+# removes what drafting calls and turns of Haskap of an ended window left
 # (drafts.remove_leftovers, drafting.remove_leftovers), and fills empty agent profiles from subscriptions connected since Haskap last looked
 # (profile_defaults.fill_new_connections); a
 # failure of those is printed to stderr. Every request but the public routes needs the
@@ -4933,15 +4874,12 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     except Exception as exc:  # noqa: BLE001 - retrieval then says the index is not ready
         state.context_indexer = None
         print(f"starting the project context index failed: {type(exc).__name__}", file=sys.stderr)
-    # What drafting calls and Task Planner turns of a window that ended left in the runs
+    # What drafting calls and turns of Haskap of a window that ended left in the runs
     # folder, when their process is verified gone (harness.github.drafts.remove_leftovers).
     try:
         from harness.github import drafts
 
         drafts.remove_leftovers(Path(config.runs_root))
-        from harness.workflow import drafting
-
-        drafting.remove_leftovers(Path(config.runs_root))
     except Exception as exc:  # noqa: BLE001 - a tidy-up, never a reason not to start
         print(f"removing what interrupted drafting left failed: {type(exc).__name__}",
               file=sys.stderr)

@@ -7,7 +7,7 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Real: the UI server and the page in headless Chrome (each step a person takes is a click
-# or typing there), the Task Planner's turn as the sandboxed `harness spec-turn` child (its
+# or typing there), Haskap's turn as the sandboxed `harness spec-turn` child (its
 # ticket check, the ticket file it writes, the plan for the chosen workflow), the sandboxed
 # `harness run` child with the loop engine, its calls through the SDK and the egress proxy,
 # the confined builder terminal, Haskap's quotation checks, the preregistration freeze, the
@@ -42,7 +42,7 @@ ASKED = ("Our Lumen reader sorts each file's records, which arrive nearly sorted
          "say what a Lumen reader must know (encoding, maximum record length, compression), "
          "then measure whether median-of-three pivoting makes quicksort compare less than "
          "first-element pivoting on nearly sorted lists.")
-# The Task Planner's ticket for it (stand-in answer; Haskap checks it and writes the file).
+# Haskap's ticket for it (stand-in answer; Haskap checks it and writes the file).
 TICKET = {
     "id": "T-LQ",
     "problem": ("Answer what a Lumen reader must know from docs/, then measure the pivot rule "
@@ -81,9 +81,9 @@ def _journey(fn):
     return fn
 
 
-# The Task Planner's answer (stand-in): the ticket above, ready, in its first turn, with the
+# Haskap's answer (stand-in): the ticket above, ready, in its first turn, with the
 # workflow the person chose (named in the request) alone in setup.stack, as it is told to.
-# Returns: a Step for a Task Planner request, else None.
+# Returns: a Step for Haskap request, else None.
 def _planner(s):
     from tests.support.journey_world import say
 
@@ -95,7 +95,7 @@ def _planner(s):
                ticket=TICKET, setup={"stack": [chosen.group(1)] if chosen else []})
 
 
-# The world: the research-site pages and a README in the repository; the Task Planner, the
+# The world: the research-site pages and a README in the repository; Haskap, the
 # Lumen research and the quicksort study scripted (the study's design also names the prior
 # work's claim ids its request lists as its background, as a design that relies on them does).
 # Returns: the JourneyWorld; the caller closes it.
@@ -118,7 +118,7 @@ def _world(root: Path):
         w.connect("openai", "anthropic", "kimi")
         # Saved on the Kimi Platform: the Evaluator, which judges the Lead Researcher's and the
         # investigator's work and so must be of another family than both (OpenAI, Anthropic),
-        # and the Task Planner (that stand-in streams a conversation's turns, as the page reads
+        # and Haskap (that stand-in streams a conversation's turns, as the page reads
         # them).
         w.save_profiles({"evaluator": (lj.KIMI, []), "spec": (lj.KIMI, [])})
         lj.seed(w, lj.research_files() | {"README.md": "Lumen readers and a pivot study\n"})
@@ -176,7 +176,7 @@ def j6(tmp_path_factory):
             return document.getElementById('new-task-workflow').textContent""")
         page.click("#input")
         page.type(ASKED)
-        # The earlier Task Planner plans it, reached on purpose through its own route.
+        # The earlier planner plans it, reached on purpose through its own route.
         earlier_planner.start(page)
         page.js("await until(() => document.getElementById('plan-details'), 180000); return 1", timeout=240)
         card = page.js("return document.getElementById('plan-details').closest('.plan-card').innerText")

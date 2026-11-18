@@ -1,7 +1,7 @@
 # harness/decide/scope_fidelity.py
-# Purpose: Sends back a Task Planner proposal that defers part of the requested work without saying so under limitations.
+# Purpose: Sends back a proposal by Haskap that defers part of the requested work without saying so under limitations.
 # Used by: harness.agents.spec.
-# The Task Planner's prompt says to keep the requested scope; this check holds it to that.
+# Haskap's prompt says to keep the requested scope; this check holds it to that.
 # A proposal that defers part of the work (later tickets, a later version, "for now",
 # "start with 4-6 types") must say so in its `limitations`; otherwise it is sent back with
 # the reason like any other ticket problem, quoting the person's words when they asked

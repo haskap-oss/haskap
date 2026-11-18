@@ -15,7 +15,7 @@
 # Every text passes through redact() (secret shapes, known secret values, credential
 # assignments, the user part of URLs); an item whose text is empty after it is dropped.
 # Status rules (no model decides them): a ticket version a run started from is confirmed by
-# the person (starting a run accepts it); anything else the Task Planner wrote is proposed or
+# the person (starting a run accepts it); anything else Haskap wrote is proposed or
 # an agent's account; a reviewer's account is never a verified result; a candidate is
 # completed work only when it was approved or published. Supersession (Item.supersedes) is
 # deterministic: a newer ticket version replaces the older one, and a later candidate's
@@ -49,7 +49,7 @@ STATUSES = ("user_said", "user_confirmed", "proposed", "haskap_verified", "haska
             "not_approved")
 # How a status is said to a model and to the person (one table for prompt, page and tests).
 LABELS = {"user_said": "your words", "user_confirmed": "confirmed by you",
-          "proposed": "proposed by the Task Planner, not accepted",
+          "proposed": "proposed by Haskap, not accepted",
           "haskap_verified": "checked by Haskap", "haskap_measured": "measured by Haskap",
           "reviewer_claim": "a reviewer's account, not checked",
           "model_claim": "an agent's account, not checked", "unverified": "not verified",
@@ -60,7 +60,7 @@ KIND_LABELS = {"goal": "goal", "user_instruction": "your instruction",
                "user_decision": "your decision", "user_feedback": "your feedback",
                "requirement": "requirement", "constraint": "constraint",
                "acceptance_criterion": "acceptance criterion", "plan": "plan",
-               "model_suggestion": "Task Planner's or agent's words",
+               "model_suggestion": "Haskap's or agent's words",
                "open_question": "open question", "research_finding": "research finding",
                "research_hypothesis": "research hypothesis",
                "measured_result": "measured result", "test_passed": "passing test result",
@@ -83,7 +83,7 @@ REPLACE_CUE = re.compile(
     r"no longer use|stop using|drop)\s+(?P<old>[\w./+-]+(?:\s+[\w./+-]+){0,3})",
     re.IGNORECASE)
 
-# A Task Planner reply that opens with an acknowledgement or a stated intention ("Noted.",
+# Haskap reply that opens with an acknowledgement or a stated intention ("Noted.",
 # "I will use ...") and says little else is conversation, not project knowledge.
 _CHATTER = re.compile(
     r"^\W*(?:ok(?:ay)?|sure|thanks?(?: you)?|got it|understood|noted|great|done|alright|"
@@ -396,7 +396,7 @@ def _feedback_turns(session) -> set[int]:
 
 
 # Extracts a conversation's items (module description): its opening request, each of the
-#   person's current messages (edited-away versions are not read), the Task Planner's
+#   person's current messages (edited-away versions are not read), Haskap's
 #   replies (its account, never a decision), each ticket version, the proposed setup, the
 #   web sources its answers cited, the attachments named on messages (names only) and the
 #   answers to a clarification.
@@ -460,13 +460,13 @@ def extract_session(tickets_root: Path, sid: str, *,
     for i, t in enumerate(s.turns):
         if t.who != "spec":
             continue
-        # An open question is the Task Planner's last question, still waiting for the person;
+        # An open question is Haskap's last question, still waiting for the person;
         # any other reply is kept only when it says something (a claim, a finding, a plan).
         ask = i == last and s.awaiting_human and "?" in t.text
         if not ask and not substantive(t.text):
             continue
         replies.append(mk(f"t{i}", "open_question" if ask else "model_suggestion", "model_claim",
-                          "Task Planner's question" if ask else "Task Planner's reply",
+                          "Haskap's question" if ask else "Haskap's reply",
                           t.text, t.ts, n=SPEC_TEXT, message_id=f"t{i}"))
 
     # Ticket versions, oldest first; the current one is the next number.
@@ -515,7 +515,7 @@ def extract_session(tickets_root: Path, sid: str, *,
         extra.append(mk("setup", "plan", "proposed", "Proposed setup", words, s.updated))
     for n, w in enumerate(s.web_sources, 1):
         url = _URL_USER.sub(r"\1", str(w.get("url") or ""))
-        extra.append(mk(f"web{n}", "artifact_ref", "unverified", "Web page the Task Planner cited",
+        extra.append(mk(f"web{n}", "artifact_ref", "unverified", "Web page Haskap cited",
                         f"{w.get('title') or url} ({url}); untrusted web page"
                         + (f"; found by searching: {w.get('query')}" if w.get("query") else ""),
                         s.updated, artifact=f"url:{redact(url)}"))
@@ -611,7 +611,7 @@ def _latest_completeness_candidate(run_dir: Path) -> str:
 
 
 # Returns: The builder's own account of the selected candidate (its last answer's
-#   what_changed in spans.jsonl, as harness.record.revision reads it for the Task Planner).
+#   what_changed in spans.jsonl, as harness.record.revision reads it for Haskap).
 def _builder_account(run_dir: Path) -> str:
     said = ""
     for sp in _jsonl(Path(run_dir) / "spans.jsonl", (b"what_changed",)):

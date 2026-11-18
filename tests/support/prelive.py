@@ -31,7 +31,7 @@ API_ROUTES = ("anthropic", "openai", "kimi")
 # (path, [(routes, node id, how)]). A node id without a parameter selects all
 # of a test's parameters. Every route named must be one the test exercises.
 PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
-    ("planning: a Task Planner turn to a ticket", [
+    ("planning: a turn of Haskap to a ticket", [
         ("kimi-code", "tests/planning/test_task_planner_plans.py::test_kimi_code_runs_the_task_planner_through_its_cli_signed_in_not_with_a_key", "R"),
         ("openai", "tests/journeys/test_prelive_routes.py::test_the_task_planner_on_the_openai_api_writes_the_ticket_through_the_proxy", "P"),
         ("kimi", "tests/journeys/test_prelive_routes.py::test_the_task_planner_on_the_kimi_platform_api_writes_the_ticket_through_the_proxy", "P"),
@@ -56,7 +56,7 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("kimi-code", "tests/subscriptions/test_kimi_runtime.py::test_the_pinned_cli_signs_in_and_runs_a_turn_with_haskaps_tools_only", "R"),
         ("openai anthropic kimi", "tests/delegation/test_delegation_routes.py::test_on_an_api_route_a_helper_runs_on_the_same_route_with_haskaps_tools_only", "P"),
     ]),
-    ("images: the Task Planner and visual roles on a vision route; none where a model takes no images", [
+    ("images: Haskap and visual roles on a vision route; none where a model takes no images", [
         ("claude-code", "tests/subscriptions/test_claude_roles.py::test_the_visual_inspector_s_screenshots_and_closer_views_arrive_as_images", "R"),
         ("anthropic", "tests/research_vision/test_planner_sees_attachments.py::test_an_image_attachment_reaches_the_planner_request_as_an_image", "P"),
         ("glm-coding", "tests/research_vision/test_vision_no_glm_images.py::test_the_coding_plan_route_hands_claude_code_no_picture_and_starts_no_turn", "F"),

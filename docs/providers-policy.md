@@ -231,7 +231,7 @@ and a membership key. Sources:
 
 ### Sign-in through the Kimi Code CLI
 
-**Status: Open question. Offered in every mode: the Task Planner, the Picture
+**Status: Open question. Offered in every mode: Haskap, the Picture
 reader and a run's roles.**
 
 What Haskap does:
@@ -259,7 +259,7 @@ that then continues without a person is interactive use. The terms do not
 settle this. Kimi says it reviews use first and can then limit it, "such as
 limiting concurrent access".
 
-Haskap offers Kimi Code in every mode: the Task Planner, Designer and a run's
+Haskap offers Kimi Code in every mode: Haskap and a run's
 roles (`harness/catalog/models.yaml`, `routes.kimi-code.modes`:
 both modes eligible). Read Kimi's
 [Community Guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html)
@@ -371,7 +371,7 @@ to the work, as above.
 
 ## Haskap's own agents on an API key
 
-On an API key or OpenRouter, the Task Planner, the Designer and a planning chat's guests run
+On an API key or OpenRouter, Haskap and a planning chat's guests run
 on the same pinned, unmodified Claude Code as on the Claude plan, set up as Claude Code
 documents for an LLM gateway: `ANTHROPIC_BASE_URL` at Haskap's model proxy and a grant token
 as `ANTHROPIC_AUTH_TOKEN`, in a configuration folder with no sign-in. The key stays in the

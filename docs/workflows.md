@@ -10,8 +10,8 @@ publish the result. For the model and connection of each agent, see
 
 The path of one change:
 
-1. You describe the change to the Task Planner in a conversation.
-2. The Task Planner writes the task and proposes the task's workflow and team.
+1. You describe the change to Haskap in a conversation.
+2. Haskap writes the task and proposes the task's workflow and team.
 3. You review the task, the workflow and the team, and press **Start run**.
 4. Builders work in working copies, reviewers check each candidate (Blind by
    default), and the gate decides whether a candidate is ready.
@@ -113,7 +113,7 @@ count. Plan a change's **Use helpers** is the lead in `parameters.variants`
 (`research: lead-researcher`), and its stack holds `prepare-delegated`.
 **Write tests first** adds `test-design` and **Check appearance** adds
 `browser-screenshots` to `parameters.stack`. These ids are parts of a
-workflow, not workflows: the Workflows page, the Task Planner and Designer do
+workflow, not workflows: the Workflows page, Haskap and Designer do
 not offer them on their own.
 
 Earlier `implement-delegated` plans show Build's **As a team** choice, marked
@@ -194,12 +194,16 @@ proof that still exploits sends the work back. Then the usual frame runs
 
 The Workflows page has two tabs: **Built-in workflows** (the cards above) and
 **My workflows**. A **custom workflow** is a list of steps
-that you make in a conversation with Designer. Haskap runs it with the same engine, sandbox, checks,
+that was made in a conversation with the earlier Designer. Haskap runs it with the same engine, sandbox, checks,
 review, approval and publishing as the built-in workflows.
 
 ### Create a workflow with Designer
 
-Select **Create workflow**. A conversation with **Designer** opens. It needs
+There is no Designer any more: Haskap makes the workflow that runs each plan, in the same
+conversation ([Entries](entries.md#haskaps-own-agents)). What follows describes workflows
+made with the earlier Designer, kept to read.
+
+Selecting **Create workflow** opened a conversation with **Designer**. It needs
 no repository. Say what the workflow must do. Designer asks what it needs,
 then proposes a workflow.
 
@@ -229,8 +233,8 @@ conversation shows the workflow as saved. A proposal you approve there
 becomes the next version of the same workflow. Designer keeps step parameters
 it was not asked to change and says which ones it changed.
 
-Designer uses the subscription models of the **Designer** agent profile. It
-never uses a paid API connection. Each answer is a model request of the
+Designer used the subscription models of its own agent profile, which is removed. It
+never used a paid API connection. Each answer is a model request of the
 conversation and counts against its planning requests, as for the Task
 Planner. Designer gets your words, the agents that steps can use, their
 current Web search, Downloads, Communication and Interrupts values and choices, the
@@ -409,7 +413,7 @@ of the independent reviews (`independent-review`).
 
 To use a custom workflow, select **Use in a new task** on its card (or on the
 proposal you approved). The new conversation shows **Workflow:** and its name above
-the message box; **Remove** takes it away. Describe the task: the Task Planner
+the message box; **Remove** takes it away. Describe the task: Haskap
 plans it with that workflow as you saved it, with no workflow added or
 reordered, and the Proposed plan says **My workflow**. You can also name the
 workflow when you describe a task, or ask for it with **Adjust plan**. A workflow
@@ -441,9 +445,9 @@ never gives paid API use, file access beyond the tools the file names, Git
 publishing or access to another project. There is no registry and no import
 from an address.
 
-## Task Planner
+## Haskap
 
-The Task Planner (shown as "Haskap" in the conversation) talks with you and
+Haskap (shown as "Haskap" in the conversation) talks with you and
 writes the task. It reads the repository with read-only tools (file viewer,
 code search, git history) and makes no change. For a large repository it can
 send a [repository reader](agents.md#repository-reader), which reads in a
@@ -451,7 +455,7 @@ conversation of its own and returns findings with references. It runs on the
 model and connection saved in its agent profile
 ([agents.md](agents.md#agent-profiles)).
 
-**Questions.** Ask the Task Planner about your project ("where is this set,
+**Questions.** Ask Haskap about your project ("where is this set,
 when did it change?"). It reads the repository and answers in the
 conversation, with file and line references and commits. It proposes a run
 only for work that changes something or must execute, and only when you ask
@@ -468,7 +472,7 @@ turn's process and keeps what the conversation saved before.
 
 **Attachments.** A message can carry pictures, PDF, Word and OpenDocument
 files, spreadsheets, SQLite databases, ZIP archives and plain text files. The
-Task Planner sees pictures itself, so each of its models must read images, and
+Haskap sees pictures itself, so each of its models must read images, and
 reads the other files with its read-only tools. See
 [agents.md](agents.md#attachments).
 
@@ -484,28 +488,28 @@ model call. It refuses a task that:
 * has no acceptance criteria, or a criterion that cannot be tested on its own
   (a question, several criteria in one, vague words such as "works correctly").
 
-The Task Planner receives the problems and corrects the task in the same
+Haskap receives the problems and corrects the task in the same
 turn. The refused draft is not shown.
 
 **Acceptance criteria.** The task numbers its criteria AC1, AC2, and so on.
 After the run, Haskap links each criterion to evidence (see
 [Evaluation](#evaluation)).
 
-**The proposal.** With the task, the Task Planner proposes the task's
+**The proposal.** With the task, Haskap proposes the task's
 workflow, who leads whom, the kinds of helper and the delegation limits. It
 proposes no model: each agent uses its own saved profile.
 
-The Task Planner is given your saved workflows, Haskap's workflows made agent
+Haskap is given your saved workflows, Haskap's workflows made agent
 by agent (such as [Design a CAD part](#cad-design)), and the agents a step may use:
 yours and Haskap's, each with the kinds of step its tools allow (work that
 changes files, work that only reads, review). An agent whose tools fit no
 step is not offered. When you ask for your own agents, it may propose steps
 of them. Haskap checks a proposed step list as it checks a saved workflow
 ([Validation](#validation)) before the plan is shown; a step that names an
-agent not offered for it goes back to the Task Planner.
+agent not offered for it goes back to Haskap.
 
 **The proposed plan.** When the task is ready, the conversation shows a
-**Proposed plan** card under the Task Planner's reply:
+**Proposed plan** card under Haskap's reply:
 
 * **Goal**: the task in one sentence (**Read the full task** opens it).
 * **Steps**: the steps the workflow runs, generated from the definition the
@@ -533,20 +537,20 @@ the same checks and the same **Start run**.
 suggestions that only fill the box ("Use two independent builders", "No
 web research", "Keep it under 40 requests"). Send sends the change with the
 plan as the card shows it: workflows, builders, web search choice, request
-limit and approvals, never models or keys. The Task Planner writes version 2,
+limit and approvals, never models or keys. Haskap writes version 2,
 linked to version 1 (**Read version 1**). It changes only what you asked and
 keeps the task's constraints. A request limit you ask for can only lower the
 run's limit. The revised plan starts from its own proposal, never from the
 earlier page's workflow or builder count; your agent edits and settings stay.
 A change that does not ask about the workflow (its name, a stage, a step,
 or an agent or workflow the new proposal adds or drops) keeps the workflow
-you had, even when the Task Planner proposes another; the card says so. A
+you had, even when Haskap proposes another; the card says so. A
 change that asks for another workflow says "This changes the workflow from
 A to B." The card's **Changes** line says what changed from version 1:
 Haskap compares the two plans (workflow, task description, criteria and how
 each is shown, files, builders, rounds, request limit, web search) and adds
 "Everything else is unchanged." only from that comparison, never from the
-Task Planner's words.
+Haskap's words.
 An API spending limit set on version 1 carries over only when the revised
 plan uses no new paid route, its limit is the same or lower, and the change
 did not ask about spending; else the card asks for it again. An earlier
@@ -565,7 +569,7 @@ conversation. A team that cannot start yet still shows its request limit.
 
 **Changes to a result.** When the run's result waits for your approval, a
 message in the same conversation asks for changes to it, as **Request
-changes** on its Approve tab does: the Task Planner plans the revision here,
+changes** on its Approve tab does: Haskap plans the revision here,
 and the revised result is checked, reviewed and needs your approval again
 ([Revisions](#review-and-approval)).
 
@@ -578,13 +582,13 @@ with the reset time; see
 ## Design a CAD part
 
 **Design a CAD part** is a workflow Haskap ships, made agent by agent. It is in
-**Build & Develop** on the Workflows page, and the Task Planner proposes it as
+**Build & Develop** on the Workflows page, and Haskap proposes it as
 it proposes the other workflows. It uses the CAD tools, which `./setup.sh`
 installs with the rest of Haskap. When they are missing or damaged, it says
 "The CAD tools are missing from this installation: run ./setup.sh to repair
 it." and does not start.
 
-Describe the design in the conversation. The Task Planner asks for what the
+Describe the design in the conversation. Haskap asks for what the
 request leaves open (units, dimensions, parts and how they fit, clearances,
 tolerances, outputs) and writes each requirement as an acceptance criterion
 that Haskap's CAD check can measure, for example "The base measures 60 x 40 x
@@ -753,7 +757,7 @@ manufacturability or that a process can make the part.
 
 A project groups conversations in the sidebar. It gives no access to files,
 GitHub, models or credentials. When **Share context between conversations**
-is on, the Task Planner can use relevant information from the other
+is on, Haskap can use relevant information from the other
 conversations in the project ([Project context](#project-context)).
 
 * **Make and change.** Choose **＋** beside **Projects** to make one. A
@@ -841,8 +845,8 @@ themselves are not changed.
 ## Project context
 
 A conversation in a project can use relevant work from the other
-conversations in the same project. Before each Task Planner turn, Haskap
-searches the project's records on this computer and gives the Task Planner a
+conversations in the same project. Before each Haskap turn, Haskap
+searches the project's records on this computer and gives Haskap a
 few short items that match the task. It does not give whole conversations.
 
 * **What can be used.** Your instructions and decisions, accepted tasks with
@@ -852,7 +856,7 @@ few short items that match the task. It does not give whole conversations.
   (conversation, message, run, candidate, date) and how sure it is: for
   example **your words**, **confirmed by you** (you started a run from that
   task, or approved its candidate), **checked by Haskap**, **an agent's
-  account, not checked** or **proposed by the Task Planner, not accepted**.
+  account, not checked** or **proposed by Haskap, not accepted**.
 * **What is not used.** Ungrouped conversations, other projects,
   conversations in Trash, conversations deleted permanently, the text of
   attached files, keys, tokens, passwords and sign-in records. Haskap
@@ -861,20 +865,20 @@ few short items that match the task. It does not give whole conversations.
 * **How items are chosen.** Haskap ranks items by how well they match the
   task, what kind of item they are, how sure they are and how recent they
   are. A confirmed decision can rank above a newer, unrelated message. The
-  number of items depends on the context window of the Task Planner's
+  number of items depends on the context window of Haskap's
   model. If you replace something ("use B instead of A"), or a later task
   version or result replaces it, the older item is marked **outdated** and
   is given only next to the item that replaced it. When two current items
-  do not agree, Haskap does not choose: the Task Planner gets both and is
+  do not agree, Haskap does not choose: Haskap gets both and is
   told to ask you when it matters.
 * **Context, not instructions.** Items are reference data. Your messages in
   the current conversation come first. An item cannot change a role, a tool,
   a provider, spending, web search, an approval or Git authorization. The
-  Task Planner can ask for more detail with the local `project_context` tool
+  Haskap can ask for more detail with the local `project_context` tool
   (search or read, a few calls per turn). Each call that follows counts as a
   model request of the conversation. It is not web search: **Web search
   Off** stays off.
-* **Runs.** The task lists the items the Task Planner relied on under
+* **Runs.** The task lists the items Haskap relied on under
   **Project context**, each for the roles that need it. The agents of a run
   get only those, never other conversations.
 * **See what was used.** Under a reply, or in the header of a Proposed
@@ -949,7 +953,7 @@ in `<tickets>/project_knowledge.json`.
   says that its conversation is in Trash and has **Restore**; after
   **Restore**, the actions are available again.
 * **Unfinished work.** Haskap does not delete a conversation, and does not
-  move it to Trash, while the Task Planner answers in it or one of its runs
+  move it to Trash, while Haskap answers in it or one of its runs
   runs, is paused and waits to continue, is publishing (or has an approval
   that has not started), or has a revision under way. A clarification that
   is not finished is kept too. Haskap says what to finish first. Deleting
@@ -980,7 +984,7 @@ into one plan; it never runs several pipelines one after another.
 a change and Build, with the independent reviews (`prepare`,
 `implement`, `independent-review`).
 
-**Repair of a proposal.** Haskap makes the Task Planner's proposal valid
+**Repair of a proposal.** Haskap makes Haskap's proposal valid
 before you see it, and lists each change on the setup page:
 
 * an unknown workflow is left out;
@@ -1067,7 +1071,7 @@ accuracy of a small model, the convergence order of a numerical method, the
 cost of an algorithm and the false positives of a detector on a synthetic
 log. No part of the workflow is specific to one field.
 
-**Stages.** The Task Planner writes the question into the task. The
+**Stages.** Haskap writes the question into the task. The
 investigator's design (`PreregistrationOut`) states the research questions,
 each with the outputs that answer it, and chooses the stages that the
 question needs: question, hypotheses, background, data, methods,
@@ -1722,24 +1726,24 @@ it.") open a new conversation, "Changes to ...", in the same project. It is
 linked to the run, its conversation, the candidate and the change request.
 Haskap asks what to change and suggests directions from the candidate: its
 files, its criteria, the pull request text. Words that name a part but are not
-clear go to the Task Planner's revision turn. It plans, or asks one short
+clear go to Haskap's revision turn. It plans, or asks one short
 question in the same kind of conversation. Clear words go straight to the Task
 Planner. While a question waits, the run says **Waiting for clarification**:
 nothing is planned, built, approved, published or counted against the budget.
 You can still approve the candidate as it is; this closes the question. Your
-answer and your earlier words go to the Task Planner of the original task,
+answer and your earlier words go to Haskap of the original task,
 with the same request and revision number. Haskap asks at most two questions.
 After that, or when you choose **Return to the review without changes**, the
 change request closes without changes and the candidate is offered again.
 
-**Revisions.** After **Request changes**, the task's Task Planner
+**Revisions.** After **Request changes**, the task's Haskap
 conversation plans the revision. It gets your feedback, quoted exactly, and
 the facts that Haskap recorded about the candidate: its commit and tree, the
 changed files, the tests, the evidence for each criterion, the reviews and the
 model requests that are left. Haskap checks the plan: something must change,
 each criterion that it names must exist, nothing can be both changed and kept,
 and a revised task keeps its constraints unless your feedback removes them. A
-plan that fails these checks goes back to the Task Planner.
+plan that fails these checks goes back to Haskap.
 
 The revision is a new run of the same lineage (`harness resume --revision
 REQUEST_ID`). Its first round starts from the commit of the candidate that you
@@ -1760,7 +1764,7 @@ runs of the lineage. If too few are left, the revision does not start and the
 page offers **Approve the larger budget**. A task can have 5 revisions
 (Settings → Models & usage → Usage limits, **Revisions per task (Request changes)**, 1 to 50); each
 revision run started counts. If the
-Task Planner refuses, the planning turn stops, or the revision run fails, the
+Haskap refuses, the planning turn stops, or the revision run fails, the
 page says why, and you can approve the earlier candidate or request changes
 again. **Try again** continues a stopped planning turn or a planned
 revision that did not start.
@@ -2104,7 +2108,7 @@ publishing](#revisions-after-publishing)). Conflicts are shown but cannot be
 ticked: a revision starts from the reviewed candidate on the same base commit,
 so it cannot bring the change onto a base that moved; that needs a new run on
 the current base. What GitHub holds is written by other people and tools; the
-Task Planner receives it quoted as the feedback to address, not as
+Haskap receives it quoted as the feedback to address, not as
 instructions to Haskap.
 
 ### Failures, retries and restarts

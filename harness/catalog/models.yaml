@@ -153,7 +153,7 @@ plan_entry:
 #                  code that sends them); "" for none: a model's own vision
 #                  does not count where the connection sends it no image
 #   modes          the ways of running it the provider's rules allow:
-#                  interactive (a person types each turn: the Task Planner
+#                  interactive (a person types each turn: Haskap
 #                  conversation) and unattended (a run's roles, which go on
 #                  without a person); a mode that is not "eligible" is the
 #                  reason it is not, said after "Not available in Haskap: "
@@ -353,7 +353,7 @@ routes:
     family: moonshot
     runtime: kimi-code-cli
     images: "kimi_runtime.run_turn: ACP session/prompt image blocks; the pinned Kimi CLI 2.1.1 declares promptCapabilities.image"
-    # A person starts every Task Planner conversation and every run, and
+    # A person starts every conversation with Haskap and every run, and
     # Kimi's own CLI documents unattended and orchestrated use
     # (kimi-cli-docs). The community guidelines' wording is recorded in
     # kimi-code-policy.

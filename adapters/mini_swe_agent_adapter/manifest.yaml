@@ -109,3 +109,9 @@ graph:
     - {from: agent, to: bash}
     - {from: bash, to: agent, back: true, label: "Its output: the next step"}
     - {from: bash, to: end, label: When it runs the submit command}
+# How its signals map to its graph's steps (harness.entries.signals): every command it runs is
+# its Bash step, every model request its agent's turn.
+signals:
+  rules:
+    - {step: bash, command: "."}
+    - {step: agent, model: true}

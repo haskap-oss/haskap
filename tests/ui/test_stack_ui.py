@@ -142,7 +142,7 @@ def world(journey, monkeypatch):
     counter.server_close()
 
 
-# Writes the T-1 ticket and a ready Task Planner session recommending STACK (or
+# Writes the T-1 ticket and a ready Haskap session recommending STACK (or
 # recommendation).
 # Returns: the session id.
 def _task(ui, recommendation=None) -> str:

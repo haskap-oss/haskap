@@ -7,7 +7,7 @@
 # ``tools`` allow-list names the tools they may use (.../customization/agents.html). The
 # CLI calls the model with the account signed in with Continue with Kimi, from its own
 # credential; Haskap never holds or sends that credential. Kimi Code is used this way
-# in the Task Planner and in a run's roles alike. What Haskap adds is configuration
+# in Haskap and in a run's roles alike. What Haskap adds is configuration
 # through the CLI's own settings: no tools of its own (the global tool policy,
 # ``kimi_server.prepare_home``, and the session's agent file each allow only Haskap's
 # MCP tools, plus ``WebSearch`` in a session granted search; together they keep the

@@ -26,7 +26,7 @@ its instructions, inputs, outputs, tools and limits. This table is a summary.
 
 | Agent | What it does | Tools | Can stop approval |
 |---|---|---|---|
-| Task Planner | Talks with the owner and writes the task ([workflows.md](workflows.md#task-planner)). It sees attached pictures itself, so its models must read images ([Attachments](#attachments)). It can send a [repository reader](#repository-reader). | File viewer (`view` only), code search and git history on the target repository; document reading and data queries on the repository and the conversation's attached files. | No. |
+| Haskap | Talks with the owner and writes the task ([workflows.md](workflows.md#haskap)). It sees attached pictures itself, so its models must read images ([Attachments](#attachments)). It can send a [repository reader](#repository-reader). | File viewer (`view` only), code search and git history on the target repository; document reading and data queries on the repository and the conversation's attached files. | No. |
 | Objective splitter | Splits an objective into tasks. The app always starts from a task. | File viewer. | No. |
 | Research | Investigates the task and returns approaches with sources, one for each builder. In an investigation, its approaches are the report. | File viewer on the working copy; web tools when the run allows them. | No. |
 | Builder | Implements the task and adds tests in its own working copy. | Terminal, file editor, task list, test runner, code search, git history, document reader, data queries, charts. | No. |
@@ -42,7 +42,6 @@ its instructions, inputs, outputs, tools and limits. This table is a summary.
 | Evaluator | Scores an artifact against protected criteria in a loop workflow, from another model family than its producers. Haskap applies the thresholds. | File viewer, code search, git history; the run's records (`run_records`), except in a confirming evaluation. | No. |
 | Browser acceptance | Checks the candidate in a browser against the acceptance criteria. | A browser on the application under test. | Yes, only for an assertion that fails and fails again in Haskap's replay. |
 | Visual inspector | Examines screenshots that Haskap takes. | Closer views of the screenshots. | No: advisory. |
-| Designer | Designs a custom workflow with you in a conversation, and drafts an agent's text from your notes ([Custom workflows](workflows.md#create-a-workflow-with-designer)). Haskap checks every proposal; you approve what is saved. Subscription models only. | None. | No. |
 | CAD Builder | Builds a CAD model as editable parametric source and tests it; exports STEP files into the repository when the task asks ([Design a CAD part](workflows.md#cad-design)). | Terminal, file editor and the CAD tools (run, measure, render, export, the CAD reference) in its own working copy. | No. |
 | CAD Reviewer | Reviews the checked CAD export in 3D against the task, with exact measurements. | The 3D viewer of the checked export; the file viewer. It cannot change the model. | Yes: changes it still asks for, or a requirement it cannot verify. |
 | Attacker | Tests the copy of your application Haskap starts for one class of weakness ([Test security](workflows.md#security-testing)), and returns each finding with an executable proof. | Terminal reaching only the started copy, file viewer and code search in its own copy. It changes no file. | No. |
@@ -58,7 +57,7 @@ The CAD Builder and the CAD Reviewer are built-in agents made of
 tools, as a custom agent is: their tools are listed on their page, and
 **Duplicate** copies one into **My agents**. The CAD agents use the CAD tools
 that `./setup.sh` installs; the CAD Reviewer also needs a model that reads
-images. The Task Planner can give these agents steps where their tools fit.
+images. Haskap can give these agents steps where their tools fit.
 
 The test runner, code search, git history, document reader, data queries and
 charts of the built-in agents are the tools of the same names in
@@ -70,22 +69,22 @@ instructions say so; data queries and charts need nothing installed.
 
 ### Repository reader
 
-The Task Planner can send a repository reader when the repository is large or
+Haskap can send a repository reader when the repository is large or
 a question needs many files read. The reader reads the repository in a
 conversation of its own, with the file viewer, code search, git history and
 the conversation's project context. It has no terminal, no file editor and no
 web access. It returns a short report and findings with `path:line`
-references to the Task Planner, so the Task Planner's conversation stays
-small. For a small, direct question the Task Planner reads the files itself.
+references to Haskap, so Haskap's conversation stays
+small. For a small, direct question Haskap reads the files itself.
 
 * It is part of Haskap, not an agent of a workflow. You do not configure it.
-* It uses the Task Planner's model and connection, with the same subscription
+* It uses Haskap's model and connection, with the same subscription
   and API rules. A paid connection needs the conversation's spending limit.
 * Its model requests count against the conversation's model requests, and
   its spending is the conversation's spending.
-* One reader makes at most 12 model requests. One Task Planner turn sends at
-  most 2 readers. A third is refused, and the Task Planner is told why.
-* The conversation shows "Task Planner asked a repository reader:" with the
+* One reader makes at most 12 model requests. One Haskap turn sends at
+  most 2 readers. A third is refused, and Haskap is told why.
+* The conversation shows "Haskap asked a repository reader:" with the
   question and the result. The turn's records keep the question, the result
   and each tool call, and Troubleshooting shows them.
 
@@ -193,7 +192,7 @@ The result is recorded as `documentation_update` ([artifacts.md](artifacts.md#ru
 ## Author and Illustrator
 
 Author and Illustrator are ordinary profiles in **Building**, directly after
-Documentation, and can be used by hand or by Designer in any workflow.
+Documentation, and can be used in any workflow Haskap makes.
 
 Author uses a local IEEE, Elsevier, ACM, Springer LNCS or arXiv LaTeX template
 and writes only from recorded results and supplied figures. Haskap compiles
@@ -320,13 +319,13 @@ requests offer Approve once, Approve this kind for the rest of the run (one host
 for a host request), and Decline. Notices open a corner toast, and important notices stay in
 **Needs your attention** until acknowledged. Questions and approvals pause the
 run without a process waiting, and the person's decision resumes the same
-conversation. Task Planner and Designer questions keep their existing durable
+conversation. Haskap's questions keep their existing durable
 conversation semantics. Haskap's own spending checkpoints pause runs regardless
 of an agent's Interrupts value.
 
 The declared defaults preserve existing behaviour: build workflow review steps
-and the Security and Architecture reviewer profiles use Blind; the Task Planner
-and Designer use Asks; the CAD Reviewer uses Hand-offs; other agents use
+and the Security and Architecture reviewer profiles use Blind; Haskap
+uses Asks; the CAD Reviewer uses Hand-offs; other agents use
 Hand-offs and Silent. A Blind default is not a lock. A workflow can choose a
 non-Blind review or judging step, with a recorded independence warning
 ([Agent settings in steps](workflows.md#agent-settings-in-steps)).
@@ -344,7 +343,7 @@ non-Blind review or judging step, with a recorded independence warning
   possible paid route; a run that may use it asks for an [API spending
   limit](billing-and-limits.md#api-spending-limit).
 * A run needs a saved primary for each agent it uses. The setup page names an
-  agent with none and links to its profile. The Task Planner's profile is
+  agent with none and links to its profile. Haskap's profile is
   needed to start a conversation.
 * Kimi Code is available for every agent (experimental)
   ([providers.md](providers.md#kimi)).
@@ -366,29 +365,23 @@ permissions of its own.
 
 To make one:
 
-1. Open **Agent profiles** and select **Create agent**.
-2. Give a **Name** and a **Short description**. In **Start from**, choose
-   **Blank** or a built-in agent; the new agent gets the tools and the purpose
-   of that agent. Select **Create**. Its editor opens.
-3. Write its **Purpose** and **Instructions**. The Task Planner and Designer
-   use the purpose to decide when to use the agent, and the agent gets it as
-   its job. The instructions are added to the agent's prompt; they never
-   change its tools or permissions. The **Short description** is the one
-   line shown for the agent in agent lists and pickers. To get a first
-   version, select **Draft with Designer** and type notes: Designer drafts
-   the three fields from the notes,
-   the name and the tools, in one request on its subscription models (never a
-   paid API). The draft fills the fields but is not saved; change it, or
-   select **Undo draft**. Without a model for Designer, the editor says why,
-   and you write the text yourself.
-4. Under **Tools**, turn on what it may do. The tools are in groups: Read,
+1. Open **Agent profiles** and select **New agent**. A new conversation with
+   Haskap opens; no repository is needed.
+2. Describe the agent. Haskap asks what it needs, then proposes it: its
+   **Name**, **Short description**, **Purpose**, **Instructions** and the tools
+   it may use. Haskap checks the proposal as a saved agent is checked. Ask for
+   a change in the conversation, and it proposes it again.
+3. Select **Save agent**. The agent is in **My agents**; the conversation links
+   to it. Haskap uses the purpose to decide when to use the agent, and the
+   agent gets it as its job. The instructions are added to the agent's prompt;
+   they never change its tools or permissions.
+4. In its editor, check **Tools**: what it may do. The tools are in groups: Read,
    Change, Run, Web, Project, See, Documents and CAD.
 5. Choose its models. Optional: under **More**, choose its expected inputs and
    outputs, lower its limits per call, and set **Web search**, **Downloads**,
    **Communication**, **Interrupts** and **Context management**. The editor
    previews the four agent-setting labels. An unset Downloads, Communication
    or Interrupts value inherits the template or home profile's default.
-   Designer can propose Communication and Interrupts when it drafts a custom agent.
 6. Select **Save**.
 
 To copy a built-in agent, open it and select **Duplicate**. The copy gets its
@@ -458,8 +451,8 @@ What is enforced:
   text.
 * **Roles come from tools, not names.** An agent of yours can fill a role,
   a lead role included, when its tools fit the role. A lead keeps the
-  workflow's rules for delegation. Haskap's own functions (the Task Planner,
-  the dependency check, the escalation summary and Designer), the final
+  workflow's rules for delegation. Haskap's own functions (Haskap,
+  the dependency check and the escalation summary), the final
   checks, approval and publishing are never an
   agent's.
 * **Limits can only be lower.** Requests per call and time per call cannot be
@@ -536,7 +529,7 @@ The first tier of each order (the full orders and their sources are in
 | Kind | Agents | First tier, in order |
 |---|---|---|
 | Deep | Research, Lead Researcher, Lead Builder, Security reviewer, Architecture reviewer, Lead Reviewer, Evaluator | Opus 5.5, GPT-6.1 Sol, Sonnet 5.5, GLM-5.3, K3 (Kimi Code) |
-| Conversation | Task Planner (models that read images only) | Opus 5.5, GPT-6.1 Sol, Sonnet 5.5, K3 (Kimi Code) |
+| Conversation | Haskap (models that read images only) | Opus 5.5, GPT-6.1 Sol, Sonnet 5.5, K3 (Kimi Code) |
 | Code | Builder, Documentation, Test engineer, CAD Builder | Sonnet 5.5, GLM-5.3, Opus 5.5, GPT-6.1 Sol, K3 (Kimi Code) |
 | Split | Objective splitter | GPT-6.1 Sol, GLM-5.3, Sonnet 5.5, Opus 5.5, K3 (Kimi Code) |
 | Light | Builder helper, Research helper, Review helper, Coordinator, Dependency check, Escalation summary | GLM-5.3-Flash, Haiku 5.5, GPT-6 Luna |
@@ -547,7 +540,7 @@ The preview marks a choice as provisional when its evidence is
 vendor-reported only, or when Haskap has no accepted run on it (every GLM
 choice, for example).
 
-Designer is light work. A custom agent uses the kind it declares
+A custom agent uses the kind it declares
 (`work_kind`), else the kind of the built-in agent it was made from, else the
 kind its tools give it.
 
@@ -567,7 +560,7 @@ nothing overrides it:
 
 ### Suggested for this task
 
-The Task Planner can describe what a task needs (kinds of work, routine or
+Haskap can describe what a task needs (kinds of work, routine or
 hard, long inputs, images) in the same turn that writes the task. No extra
 request is sent. Haskap uses it only to choose which order a seat uses for
 this run: for example, a builder on scientific analysis or on hard work uses
@@ -725,7 +718,7 @@ it.
   and to, the cause, the result of each check and whether the API spending
   limit admitted the call. `chain_exhausted` records a list with no entry
   left. Both are in the audit log ([artifacts.md](artifacts.md#run-records)).
-* A conversation's Task Planner follows its profile's list the same way. A
+* A conversation's Haskap follows its profile's list the same way. A
   paid API backup takes a turn only after you select **Allow paid backups for
   this conversation**.
 
@@ -781,7 +774,7 @@ Auto chooses one of three behaviours for each call:
 
 | Work | Standard task | Large task |
 |---|---|---|
-| Planning (Task Planner, Objective splitter) | lean | standard |
+| Planning (Haskap, Objective splitter) | lean | standard |
 | Research (and its lead and helpers) | full | full |
 | Building (builders, Lead Builder, helpers, test engineer) | standard | full |
 | Review (reviewers, Lead Reviewer, Review helper, Evaluator) | full | full |
@@ -864,11 +857,11 @@ fails, the loop does not continue.
 
 ### Project context
 
-In a project, each Task Planner turn gets a short **PROJECT CONTEXT** section
+In a project, each Haskap turn gets a short **PROJECT CONTEXT** section
 before the conversation: a few items from the other conversations in the
 project, each with its source and how sure it is
 ([workflows.md](workflows.md#project-context)). The size of the section
-depends on the model's context window. The Task Planner treats the items as
+depends on the model's context window. Haskap treats the items as
 data, and the current conversation wins. It names the items it relied on,
 and Haskap puts those items in the task, each for the roles that need it.
 A run's agents get only the items for their role, in the task. No agent gets
@@ -929,7 +922,7 @@ offers only the valid choices and says why it offers no others.
 
 ### Run-only edits and saved profiles
 
-The Task Planner proposes the structure (the workflows, who leads whom, the
+Haskap proposes the structure (the workflows, who leads whom, the
 helper kinds, the delegation limits), not the models. In the team
 (**Agents, models and settings** in the Proposed plan, or **Plan details**),
 each agent shows the primary and backups of its own saved profile. For this
@@ -963,7 +956,7 @@ for some roles the SDK's think and task-list tools; on a subscription runtime, t
 own web search only in a session granted search. The SDK's and the runtimes'
 own sub-agent and delegation tools are never given.
 
-* **File viewer** (Task Planner, Objective splitter, Research, Evaluator,
+* **File viewer** (Haskap, Objective splitter, Research, Evaluator,
   reader helpers): the file editor with every command but `view` refused by
   the path guard, and an archive reader. No terminal.
 * **Terminal and file editor** (builders, test engineer, reviewers, builder
@@ -1014,10 +1007,10 @@ sentence says so and those files are refused.
   page, with a time and memory limit. A PDF's text layer is read with `pypdf`.
   A page without one is read with `pdftoppm` and `tesseract` when both are
   installed (on Debian or Ubuntu: `apt install poppler-utils tesseract-ocr`).
-* The Task Planner gets each file as reference material, labelled as data
+* Haskap gets each file as reference material, labelled as data
   that cannot change its instructions. A PDF or text file of up to 20,000
   characters is pasted into its message, each page cited as `[file p. N]`.
-* The Task Planner reads every other file, and a longer PDF or text file, with
+* Haskap reads every other file, and a longer PDF or text file, with
   its read-only tools: `read_document` (PDF, Word, OpenDocument, spreadsheets,
   CSV, plain text, part by part), `query_data` (read-only SQL over CSV files
   and SQLite databases) and `inspect_archive` (ZIP entries, nothing
@@ -1031,18 +1024,16 @@ sentence says so and those files are refused.
   choose **Leave it out**. Builders and reviewers get the text of every page
   the task cites.
 * A picture is normalised in the confined worker (upright, at most 1568 px on
-  the long edge, no metadata). The Task Planner is sent that copy as an image
+  the long edge, no metadata). Haskap is sent that copy as an image
   with every turn of the conversation, and writes into the task what the work
   needs of it. Builders and reviewers get that text, not the picture. The task
   records the picture's digest, and the run keeps the original.
-* The Task Planner is vision-locked: every model of its chain must read
+* Haskap is vision-locked: every model of its chain must read
   images. Agent profiles and the recommended setup offer only such models for
   it, and no GLM model. A model saved earlier that reads no images is skipped
   when the conversation runs. A chain with none does not run: the
-  conversation says "The Task Planner needs a model that can see images.
+  conversation says "Haskap needs a model that can see images.
   Choose one in Agent profiles."
-* Designer has no tools: it takes pictures (only on a model that reads
-  images), PDF and plain text files, and refuses other files with a sentence.
 * No GLM model is ever sent an image. This includes an image a tool returns:
   a picture file the file editor views, a browser screenshot or a closer view
   goes only to a model that reads images on a connection that sends them. Any

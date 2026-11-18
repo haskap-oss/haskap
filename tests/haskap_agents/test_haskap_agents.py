@@ -118,7 +118,8 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
     assert "# Haskap" in s.kw["instructions"] and "<!--" not in s.kw["instructions"]
     assert "Task Planner" not in s.kw["instructions"] and "Designer" not in s.kw["instructions"]
     assert set(s.names()) == {"list_entries", "read_entry", "list_agents", "ask_question",
-                              "propose_task", "propose_workflow", "suggest_guest"}
+                              "propose_task", "propose_workflow", "propose_agent",
+                              "suggest_guest"}
     assert "Fix my login bug" in s.texts[0] and "typed" in s.texts[0]
     assert view["host"]["entry"]["entry"] == "claude-code"
     assert view["host"]["family"] == "anthropic"
@@ -556,6 +557,47 @@ def test_haskap_makes_its_own_workflow_checked_against_the_catalog_and_its_plan(
     view = planner.say(view["id"], "Change the plan", root=tmp_path, opener=op)
     assert "replaced" in made[-1].results[-1]["content"][0]["text"]
     assert view["workflow_from"] == "plan" and view["workflow_task_version"] == 2
+
+
+# ----------------------------------------------------------------- making an agent
+
+AGENT = {"name": "Changelog writer", "description": "Writes the changelog.",
+         "purpose": "Reads the commits since the last release and writes the changelog entry.",
+         "instructions": "Group changes by kind.", "capabilities": ["read_files", "git_history"]}
+
+
+# A conversation started from New agent tells Haskap first that the person wants an agent;
+# propose_agent is checked as a new agent is (a tool that is none, a name that is too short)
+# and nothing is saved until the person saves it, once, the version they read; then it is one
+# of their agents and the conversation says so.
+def test_haskap_proposes_an_agent_and_the_person_saves_it(tmp_path):
+    from harness.catalog import custom
+
+    bad = {**AGENT, "name": "x", "capabilities": ["read_files", "fly"]}
+    op, made = opener([[("call", "propose_agent", bad), ("call", "propose_agent", AGENT),
+                        ("text", "Here it is.")]])
+    conv = planner.create("An agent that writes our changelog", CLAUDE, root=tmp_path,
+                          intent="agent")
+    v = planner.first_turn(conv, op)
+    first = made[0].texts[0]
+    assert first.startswith(planner.INTENTS["agent"]) and "changelog" in first
+    refused, why = _error(made[0].results[0])
+    assert refused and "name" in why and "capabilities" in why
+    assert not _error(made[0].results[1])[0]
+    assert v["intent"] == "agent" and v["agent"]["version"] == 1 and v["agent"]["saved"] is None
+    assert [t["label"] for t in v["agent"]["tools"]] == ["Read files", "Read git history"]
+    assert custom.listing()["agents"] == {}, "nothing is saved before the person saves it"
+    with pytest.raises(conversation.AgentError, match="changed"):
+        planner.save_agent(v["id"], 2, root=tmp_path)
+    v = planner.save_agent(v["id"], 1, root=tmp_path)
+    [kept] = custom.listing()["agents"].values()
+    assert (kept.name, kept.purpose, kept.capabilities) == (
+        AGENT["name"], AGENT["purpose"], ("read_files", "git_history"))
+    assert v["agent"]["saved"]["id"] == kept.id and "Saved Changelog writer" in v["messages"][-1]["text"]
+    with pytest.raises(conversation.AgentError, match="already saved"):
+        planner.save_agent(v["id"], 1, root=tmp_path)
+    with pytest.raises(conversation.AgentError):
+        planner.create("x", CLAUDE, root=tmp_path, intent="workflow")
 
 
 def test_connected_plans_are_hosted_on_their_own_route(monkeypatch):

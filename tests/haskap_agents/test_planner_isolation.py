@@ -1,5 +1,5 @@
 # tests/haskap_agents/test_planner_isolation.py
-# Purpose: Checks that another conversation's records never reach the Task Planner's provider
+# Purpose: Checks that another conversation's records never reach Haskap's provider
 #   (harness.haskap_agents): conversation A's request, transcript, attached file and the
 #   memory fact it kept are in no request conversation B's planner sends, nor in any file B's
 #   sandboxes can read.

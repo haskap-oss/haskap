@@ -160,6 +160,9 @@ def _refused(detail: str, cause: str) -> dict:
 # second connection's "route/model" for an entry that takes two (its requests on a grant
 # of its own, on the same admitted call: the same budget).
 # ``notes``, when given, are project notes from Haskap's memory, given as _notes says.
+# ``timeout_s``, ``cap`` and ``stops`` are its step's modifiers (harness.host.modifiers: a time
+# limit, a spending cap, holds after its own steps), given to run_entry; every step has a
+# steering mailbox for its notes (harness.entries.steering, step ``state`` of ``run_dir``).
 # ``workspace_skills``, when given, are skills an earlier host step wrote into the working
 # copy, already copied read-only by Haskap (harness.host.workspace_skills): (name, folder)
 # pairs a host agent is offered as a skill pack's are.
@@ -171,7 +174,8 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
            stage: str = "build", builder_id: str | None = None,
            documents: Path | None = None, inputs: dict[str, Path] | None = None,
            runner=None, machine: str = "", second_model: str = "",
-           workspace_skills: tuple = (), notes: str = "") -> dict:
+           workspace_skills: tuple = (), notes: str = "", timeout_s: int | None = None,
+           cap: dict | None = None, stops: tuple[str, ...] = ()) -> dict:
     from harness.record import events
     from harness.runtime import proxy as proxy_mod
 
@@ -230,6 +234,16 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
                 status=e["status"], detail=e["detail"][:4000],
                 outputs=[{**o, "path": _relative(o["path"], run_dir)} for o in e["outputs"]],
                 problems=e["problems"], grant_id=e["grant_id"]))
+        elif kind == "adapter_signal":
+            record(events.AdapterSignal(**common, entry_id=entry, **{
+                k: e[k] for k in ("signal", "path", "change", "size", "lines_added",
+                                  "lines_removed", "text", "tool") if k in e}))
+        elif kind == "adapter_steering":
+            record(events.AdapterSteering(
+                **common, entry_id=entry, note_id=str(e["note_id"]), text=str(e["text"]),
+                by=e["by"], posted=str(e.get("posted") or ""), via=e["via"],
+                request_id=str(e.get("request_id") or ""),
+                grant_id=str(e.get("grant") or ""), point=str(e.get("point") or "")))
         elif kind == "adapter_grant_revoked":
             record(events.AdapterGrantRevoked(**common, **{
                 k: e[k] for k in ("entry_id", "grant_id", "grant_role", "use", "requests",
@@ -238,6 +252,9 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
     # Its safety checks' grants are recorded with the entry's own (adapter_grant_revoked).
     _on_run_connection(checker, proxy, route, model, call_id, entry, on_event)
 
+    from harness.entries import steering
+
+    mailbox = steering.Mailbox(run_dir, step=state, entry_id=entry)
     try:
         outcome = entry_run.run_entry(
             entry, entry_point, proxy_state=proxy.state,
@@ -251,7 +268,8 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             **({"machine": machine} if machine else {}),
             **({"second": (second_model.split("/", 1)[0], second_model)}
                if second_model else {}),
-            **({"workspace_skills": tuple(workspace_skills)} if workspace_skills else {}))
+            **({"workspace_skills": tuple(workspace_skills)} if workspace_skills else {}),
+            steering=mailbox, timeout_s=timeout_s, cap=cap, stops=tuple(stops))
     except entry_run.EntryRefused as exc:
         return _refused(str(exc), "environment")
     finally:

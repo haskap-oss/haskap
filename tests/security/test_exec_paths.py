@@ -16,7 +16,7 @@
 #   covered in tests/security/test_platform_process.py.
 # - Workers must not be left running: a terminal's background job ends with a
 #   shell that ends with `exit` (as the SDK closes it), a stopped run that hangs
-#   is killed, a Task Planner turn ends with a UI killed outright, and a run is
+#   is killed, a turn of Haskap ends with a UI killed outright, and a run is
 #   not resumed while its own process is still stopping.
 
 from __future__ import annotations
@@ -225,16 +225,15 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from tests.security.test_exec_paths import _ui_state
 server, state = _ui_state(Path(sys.argv[2]))
-from harness.workflow import drafting
-drafting.stage = lambda request, drafting_id: None
-state.cli_argv = lambda *a, **k: ["/bin/sh", "-c", f"echo $$ > {sys.argv[2]}/turn.pid; exec sleep 120"]
-state.run_designer_draft({})
+import subprocess
+argv = server._dies_with_this_thread(["/bin/sh", "-c", f"echo $$ > {sys.argv[2]}/turn.pid; exec sleep 120"])
+state.spawn(argv, stdin=subprocess.DEVNULL).wait()
 """
 
 
-# Boundary: the sandboxed agent child a UI starts (a Designer drafting call; until M13 S5 also
-# a Task Planner `spec-turn`). One started by a UI process that is then killed outright ends
-# with it.
+# Boundary: a child a UI starts wrapped to die with it (server._dies_with_this_thread, the
+# wrapper its agent children had: Designer's drafting call, until M13 S5 also Haskap
+# `spec-turn`). One started by a UI process that is then killed outright ends with it.
 def test_a_planner_turn_ends_with_a_ui_killed_outright(tmp_path):
     root = Path(__file__).resolve().parents[2]
     ui = subprocess.Popen([sys.executable, "-c", _UI, str(root), str(tmp_path)], cwd=root,

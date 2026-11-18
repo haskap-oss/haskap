@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # scripts/live_haskap_agents.py
-# Purpose: Runs Haskap's own Task Planner for real, once, on a connected plan: a tiny request,
+# Purpose: Runs Haskap for real, once, on a connected plan: a tiny request,
 #   answered with the recommended option whenever it asks (at most three times), until it
 #   proposes a task; then, with --guest <route/model>, invites the Critic on that connection
 #   and @mentions it once. Prints each turn, the task, the plan and any verdict card, and

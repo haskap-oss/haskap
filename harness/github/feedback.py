@@ -6,7 +6,7 @@
 # failed, a reviewer's comment on a line, a base that moved into conflict. Nothing here
 # writes to GitHub or to a record. items_of() turns what GitHub answered into one list of
 # items with stable ids, words() quotes the chosen items as the person's change request
-# (harness.github.stages.request_changes gives them to the Task Planner as the instruction),
+# (harness.github.stages.request_changes gives them to Haskap as the instruction),
 # and select() finds the items a page chose in a fresh read, so a request can be refused when
 # GitHub no longer shows what the page showed. What GitHub says is data from other people:
 # it is quoted and bounded, never followed as an instruction here.

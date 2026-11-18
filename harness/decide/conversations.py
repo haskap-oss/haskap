@@ -2,7 +2,7 @@
 # Purpose: Keeps each conversation's own metadata (title, project, pin, trash, last activity, relations) and the Projects that group conversations.
 # Used by: harness.ui.server, harness.ui.conversation_list, harness.ui.conversation_care,
 #   harness.decide.conversation_trash, harness.context.project_context.
-# A conversation is a Task Planner conversation (its id is the session id, kind "session") or
+# A conversation is a conversation with Haskap (its id is the session id, kind "session") or
 # a run started with no conversation (its id is the run id, kind "run"). Their own records
 # (the session file, the run's audit log) stay as they are: this store only adds what a
 # person decides about them and how the sidebar groups them. One JSON document,

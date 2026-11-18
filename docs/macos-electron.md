@@ -2,7 +2,7 @@
 
 The Mac Electron build serves the **same `harness/ui/index.html`, page modules,
 fonts and assets as Linux**. It does not recreate the interface in SwiftUI.
-Theme presets, seasonal logos, custom colors, fonts, background effects,
+Theme presets, custom colors, fonts, background effects,
 hold-to-arrange gestures, hide/restore controls and layout persistence all use
 the existing frontend implementation. The renderer has no Node access or
 privileged preload; Chromium sandboxing and same-origin restrictions stay on.
@@ -34,7 +34,7 @@ validation is unfinished. It does not replace the installed chat path yet.
 
 Individual native tests now cover the outer filesystem boundary, scoped record
 promotion, real SDK editor and terminal execution, protected inputs and
-cancellation. A live canonical Claude Task Planner turn read a disposable
+cancellation. A live canonical Claude Haskap turn read a disposable
 repository successfully. Three complete existing engine fixtures also passed
 with simulated agents and real native Git/check execution; their model answers
 were scripted, so they do not establish live independent model review.
@@ -190,11 +190,11 @@ On Mac, **Settings → Models & usage → Model providers** detects the Claude a
 already signed in on this computer. It does not show the Linux `setup.sh install`
 instructions. For a connected Claude account, choose **Start conversation** and
 send a message in the main home-page composer. The main box uses the connected
-Claude account directly, without a separate chat button or a Task Planner model
+Claude account directly, without a separate chat button or a model for Haskap
 setup requirement. All original API and subscription connector cards remain
 below the Mac account section. This native conversation has an explicit empty tool
 list, no repository access, commands, MCP servers or customizations. It is
-separate from the Task Planner/build/review workflow, whose isolation port is
+separate from Haskap/build/review workflow, whose isolation port is
 still unfinished. No Linux workflow provider records or credentials are forged
 to enable this.
 

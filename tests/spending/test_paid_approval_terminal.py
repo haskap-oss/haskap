@@ -106,7 +106,7 @@ def test_an_approval_outside_the_configurations_ceiling_is_refused(usd):
         _terminal_billing(approved_usd=usd)
 
 
-# The Task Planner conversation's paid primary is billed up to the conversation's own
+# The conversation with Haskap's paid primary is billed up to the conversation's own
 # limit; a backup there still needs the person's Allow.
 def test_the_planner_conversation_keeps_its_own_rule():
     # Returns: whether the dispatch decision lets an Anthropic call at position go, in where
@@ -121,7 +121,7 @@ def test_the_planner_conversation_keeps_its_own_rule():
     assert dispatch_gate.Authorization.of({"position": 0, "approved_usd": 0}).in_run is True
 
 
-# The Task Planner conversation's billing is not a run's: its paid primary is sent with no
+# The conversation with Haskap's billing is not a run's: its paid primary is sent with no
 # run approval, a call there with no chain entry active included (the terminal `harness
 # spec`), while the same call under a run's billing is refused.
 def test_a_task_planner_conversation_is_not_held_to_a_runs_approval():

@@ -151,9 +151,6 @@ Stage = Literal[
     # Drafting a selected candidate's commit message and pull request text, after the run
     # (harness.github.drafts), in its own record.
     "git_drafting",
-    # Designer drafting an agent's text from a person's notes (harness.workflow.drafting),
-    # in its own record.
-    "designer_drafting",
 ]
 
 
@@ -270,7 +267,7 @@ class CriterionCheck(BaseModel):
 CONTEXT_ROLES = ("all", "builder", "researcher", "reviewer", "test_engineer", "evaluator")
 
 
-# One item of project context the Task Planner relied on, carried in the task for the run's
+# One item of project context Haskap relied on, carried in the task for the run's
 # agents (harness.context.planner_context builds it from what Haskap supplied, never from the
 # model's own words): its id in the project context ("K..."), the item key, kind and status
 # (harness.context.project_sources), a short excerpt, where it came from and which roles see it.
@@ -341,7 +338,7 @@ class Ticket(BaseModel):
     # so; a criterion without one is classified by fixed words
     # (harness.decide.criterion_kind), for tickets written before.
     criteria_checks: tuple[CriterionCheck, ...] = ()
-    # Items from other conversations of the same project the Task Planner cited
+    # Items from other conversations of the same project Haskap cited
     # (``context_used``), as Haskap supplied them: reference data for the run's
     # agents, each shown only to the roles it names (``## Project context``).
     project_context: tuple[ContextRef, ...] = ()

@@ -52,7 +52,7 @@ PLANNING, RESEARCH, BUILD, REVIEW, DOCUMENTATION = (
 # accumulate, and one bounded look (a dependency check, an escalation
 # summary, a screenshot description).
 SYNTHESIS, BROWSER, SHORT = "synthesis", "browser", "short"
-KIND = {"spec": PLANNING, "planner": PLANNING, "designer": PLANNING,
+KIND = {"spec": PLANNING, "planner": PLANNING,
         "research": RESEARCH, "lead-researcher": RESEARCH, "research-helper": RESEARCH,
         "builder": BUILD, "lead-builder": BUILD, "builder-helper": BUILD, "test-engineer": BUILD,
         "reviewer-security": REVIEW, "reviewer-architecture": REVIEW, "lead-reviewer": REVIEW,

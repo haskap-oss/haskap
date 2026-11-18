@@ -128,7 +128,7 @@ def test_a_partly_written_web_search_file_reads_as_the_defaults(raw):
 
 # A request limit that cannot be read is the strictest the setting allows (never the default
 # 500 or more): the ceiling a run can be given, the margin, the threshold for asking, and the
-# Task Planner's requests; the valid fields beside it are kept; the page names each. (0 is a
+# Haskap's requests; the valid fields beside it are kept; the page names each. (0 is a
 # valid margin, so it is left out here; it is below the ceiling's range in the next case.)
 @pytest.mark.parametrize("bad", [x for x in NOT_WHOLE if x != 0] + [-5, 10001])
 def test_an_unusable_request_limit_is_the_strictest_never_wider(bad):

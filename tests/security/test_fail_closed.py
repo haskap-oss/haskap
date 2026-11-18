@@ -397,12 +397,17 @@ def test_a_run_whose_probe_fails_is_refused_before_any_agent(monkeypatch, capsys
     monkeypatch.setattr(confine_check, "probe",
                         lambda: ("", ["open: no seccomp filter"]))
     ran = []
-    monkeypatch.setattr(cli, "cmd_designer_draft", lambda a: ran.append(a) or 0)
-    # The sandboxed command left that calls a model (the loop's run went with the loop CLI,
-    # M13 S5): refused before it runs, saying why.
-    args = cli.argparse.Namespace(func=cli.cmd_designer_draft, drafting_id="designer-draft-abc123",
-                                  tickets_root="tickets", config="config/pipeline.yaml")
-    assert cli._enter_sandbox(args, ["designer-draft", "designer-draft-abc123"]) == 7
+
+    # A stand-in for a sandboxed command that calls a model (the loop's run went with the loop
+    # CLI, M13 S5, and the Designer's draft with the Designer): refused before it runs, saying
+    # why.
+    def agent_command(a):
+        ran.append(a)
+        return 0
+
+    args = cli.argparse.Namespace(func=agent_command, tickets_root="tickets",
+                                  config="config/pipeline.yaml")
+    assert cli._enter_sandbox(args, ["agent-command"]) == 7
     assert ran == []
     err = capsys.readouterr().err
     assert "refusing to run agents" in err and "open: no seccomp filter" in err

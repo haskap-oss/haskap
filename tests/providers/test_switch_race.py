@@ -322,16 +322,15 @@ def test_an_off_message_for_a_connection_that_is_on_holds_up_no_request():
 
 # A sandboxed command that may make a model request gets its supervisor's switch lease
 # service socket and key in its sandbox, and that key is a registered credential name, so no
-# agent process inherits it. (Since M13 S5 the sandboxed commands that call a model are the
-# Designer's drafting call alone; a Task Planner `spec-turn` was checked here before.)
+# agent process inherits it. (No sandboxed command that calls a model is left: Haskap
+# `spec-turn` went in M13 S5 and the Designer's drafting call with the Designer, so a stand-in
+# command is checked.)
 def test_every_sandboxed_command_reads_the_switch_from_its_supervisor(monkeypatch, tmp_path):
     import shutil
     import tempfile
 
     from harness import cli
     from harness.config import load_config
-    from harness.subscription import broker as plan_broker
-    from harness.workflow import drafting
 
     assert switchgate.KEY_ENV in credentials_names()
     config = load_config(ROOT / "config/pipeline.yaml").model_copy(
@@ -339,11 +338,6 @@ def test_every_sandboxed_command_reads_the_switch_from_its_supervisor(monkeypatc
     monkeypatch.setattr(cli, "_config_for", lambda _args: config)
     monkeypatch.setattr(sandbox, "verify", lambda: ["not contained"])
     monkeypatch.setattr(sandbox, "available", lambda: (True, ""))
-    monkeypatch.setattr(drafting, "hand_in", lambda run_id, own: ("", {"entries": []}))
-    monkeypatch.setattr(drafting, "definition_for", lambda request: {})
-    monkeypatch.setattr(plan_broker, "supervise",
-                        lambda *a, **k: ({}, None, lambda *a2, **k2: type(
-                            "Started", (), {"stop": staticmethod(lambda: None)})()))
     got: dict = {}
 
     # Stand-in sandbox.run_supervised: keeps the extra environment and runs the services hook
@@ -361,11 +355,9 @@ def test_every_sandboxed_command_reads_the_switch_from_its_supervisor(monkeypatc
 
     monkeypatch.setattr(sandbox, "run_supervised", run_supervised)
     (tmp_path / "tickets").mkdir()
-    args = cli.build_parser().parse_args([
-        "--config", str(ROOT / "config/pipeline.yaml"), "--tickets-root", str(tmp_path / "tickets"),
-        "designer-draft", "--drafting-id", "designer-draft-abc123"])
-    assert cli._enter_sandbox(args, ["designer-draft", "--drafting-id",
-                                     "designer-draft-abc123"]) == 0
+    args = cli.argparse.Namespace(func=lambda a: 0, config=str(ROOT / "config/pipeline.yaml"),
+                                  tickets_root=str(tmp_path / "tickets"))
+    assert cli._enter_sandbox(args, ["agent-command"]) == 0
     env = got["env"]
     assert "HASKAP_PLAN_SOCKET" not in env
     assert env[switchgate.SOCKET_ENV] == "/tmp/" + switchgate.SOCKET_NAME

@@ -135,6 +135,11 @@ def mode_decision(run, node, visit: int, results: dict, *, change: bool) -> dict
         mode = approval_settings.mode_at(time.time())
     except Exception:  # noqa: BLE001 - a mode that cannot be read asks
         mode = approval_settings.DEFAULT
+    # This run's approval mode (its modifier, harness.host.modifiers): any mode; what follows
+    # (real-world actions, a change no other family reviewed, a GitHub project) asks as ever.
+    from harness.host import modifiers
+
+    mode = modifiers.approval_mode(run, mode)
     risk, _entries = risk_of(run)
     passed, failing = checks_of(run, node, results, change=change)
     d = approval_settings.decide(mode, checks_passed=passed, risk=risk)
@@ -180,6 +185,53 @@ def mode_decision(run, node, visit: int, results: dict, *, change: bool) -> dict
 #   {"ok": False, "why", "patch" (the change as a patch, when one was checked)}.
 # Side effects: the branch; a host_applied event; host/applied.json.
 def apply_change(run, node_id: str, *, by: str) -> dict:
+    from harness.host import modifiers
+
+    to = (modifiers.of(run, "deliverables_to") or {}).get("to", "branch")
+    if to in ("run_only", "folder"):
+        # Where its deliverables go (its modifier): kept in the run (and copied to a folder by
+        # deliver_to_folder), never put into the repository.
+        return {"ok": True, "kept": to, "branch": "", "repo": "", "by": by, "node": node_id}
+    return _apply_branch(run, node_id, by=by, branch_name=(
+        modifiers.of(run, "deliverables_to") or {}).get("branch") or "")
+
+
+# Copies what ``results`` of the nodes ``of`` (the run's last results) made into ``folder``
+# (a deliverables_to folder modifier, after the person's approval): each output as
+# <node>/<file>, never over a file there, and a code change as its patch.
+# Returns: The paths written.
+def deliver_to_folder(run, of: list[str], results: dict, folder: str) -> list[str]:
+    import shutil
+
+    from harness.host import checks, graph
+
+    dest = Path(folder).expanduser()
+    out = []
+    for n in of or list(results):
+        for o in (results.get(n) or {}).get("outputs") or ():
+            src = graph._inside(run.run_dir, str(o.get("path") or ""))
+            if src is None or not src.is_file() or src.is_symlink():
+                continue
+            target, k = dest / n / src.name, 1
+            while target.exists():
+                k += 1
+                target = dest / n / f"{src.stem}-{k}{src.suffix}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, target)
+            out.append(str(target))
+    cand = graph.read_json(Path(run.host_dir) / checks.LATEST)
+    patch = Path(cand["folder"]) / "change.patch" if isinstance(cand, dict) \
+        and cand.get("folder") else None
+    if patch is not None and patch.is_file():
+        target = dest / f"{run.run_id}.patch"
+        if not target.exists():
+            dest.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(patch, target)
+            out.append(str(target))
+    return out
+
+
+def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
     from harness.host import checks, graph
     from harness.record import events
     from harness.runtime import git_ops, host_git
@@ -199,7 +251,7 @@ def apply_change(run, node_id: str, *, by: str) -> dict:
         return {"ok": False, "patch": patch,
                 "why": "the run's repository is not a Git repository with a .git folder of "
                        f"its own, so no branch can be made there; the change is in {patch}"}
-    branch = BRANCH_PREFIX + run.run_id
+    branch = branch_name or BRANCH_PREFIX + run.run_id
     ref = f"refs/heads/{branch}"
     have = host_git.run_confined(repo, "rev-parse", "--verify", "--quiet",
                                  f"{ref}^{{commit}}").stdout.strip()

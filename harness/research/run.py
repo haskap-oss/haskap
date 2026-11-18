@@ -166,7 +166,7 @@ def search_route(rts=None) -> dict | None:
 
 
 # Returns the team's top-level agents that may search: their role's profiles declare
-# web_search, or the role is in permitted_roles (with the Task Planner on a conversation turn
+# web_search, or the role is in permitted_roles (with Haskap on a conversation turn
 # marked planner_search.MARK), held to search_policy.searching_agents (None there: no limit).
 # Fails closed: a team that cannot be read, or a failure in searching_agents, gives no agent.
 # Inputs: held False gives the agents whose roles declare web_search, whatever the permissions
@@ -187,7 +187,7 @@ def research_agents(params: Mapping | None, *, held: bool = True) -> list[str]:
     from harness.research import planner_search
 
     if (params or {}).get(planner_search.MARK):
-        # A conversation turn: its Task Planner, when its permission says so.
+        # A conversation turn: its Haskap, when its permission says so.
         permitted = permitted | {planner_search.ROLE}
     allowed: set[str] | None = set()
     with contextlib.suppress(Exception):

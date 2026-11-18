@@ -102,21 +102,16 @@ for (let which = 0; which < 3; which++) {
   assert(context.announcement.includes('Your draft is kept'));
   assert.equal(nodes.title.textContent, '');
   assert.equal(descendants(nodes.thread, x => x.dataset.part === 'greeting')[0].textContent, 'A useful idea starts here.');
-  assert.equal(descendants(nodes.thread, x => x.className === 'welcome-logo')[0].src, '/assets/logo-default.png');
+  assert.equal(descendants(nodes.thread, x => x.className === 'welcome-logo')[0].src, '/assets/haskap.png');
   checks++;
-}
-{
-  const {context, nodes, Element} = fixture();
-  context.designerNewInLine = () => new Element('div');
-  vm.runInContext(actualFunction('brandLogoUrl') + '\n' + actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context); context.renderWelcome();
-  assert.equal(descendants(nodes.thread, x => x.dataset.part === 'prompt-ideas').length, 0); checks++;
 }
 
 {
   const {context, nodes} = fixture();
+  // An old saved seasonal choice changes nothing: every page shows Haskap's one logo.
   context.document.body.dataset.brandLogo = 'christmas';
   vm.runInContext(actualFunction('brandLogoUrl') + '\n' + actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context); context.renderWelcome();
-  assert.equal(descendants(nodes.thread, x => x.className === 'welcome-logo')[0].src, '/assets/logo-christmas.png');
+  assert.equal(descendants(nodes.thread, x => x.className === 'welcome-logo')[0].src, '/assets/haskap.png');
   const ideas = descendants(nodes.thread, x => x.dataset.part === 'prompt-ideas')[0];
   const list = ideas.children[0], more = ideas.children[1], labels = new Set();
   for (let n = 0; n < 4; n++) {
@@ -280,7 +275,7 @@ function drawerFixture() {
 }
 
 {
-  // The shared loading placeholder: the theme's own logo (brandLogoUrl) hopping above its shadow,
+  // The shared loading placeholder: Haskap's logo (brandLogoUrl) hopping above its shadow,
   // with the loading marker and caption; no skeleton placeholder remains in the page's sources.
   const {context} = fixture();
   context.document.body.dataset.brandLogo = 'halloween';
@@ -290,7 +285,8 @@ function drawerFixture() {
   assert.equal(box.dataset.part, 'loading');
   assert.equal(box.getAttribute('aria-label'), 'Loading');
   const img = descendants(box, x => x.className === 'ui-logo-mark')[0];
-  assert.equal(img.src, '/assets/logo-halloween.png'); assert.equal(img.alt, '');
+  assert.equal(img.src, '/assets/haskap.png'); assert.equal(img.alt, '');
+  assert(!/christmas|halloween|logo-default/i.test(html), 'no seasonal logo is left in the page');
   assert.equal(descendants(box, x => x.className === 'ui-logo-shadow').length, 1);
   assert.equal(descendants(box, x => x.className === 'ui-logo-cap')[0].textContent, 'Loading…');
   assert(html.includes('@keyframes ui-logo-hop'));

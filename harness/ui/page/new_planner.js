@@ -9,8 +9,9 @@
 //   while a turn runs), a turn that did not finish said plainly with its retry (a plan's usage
 //   limit and when it resets, the conversation's model requests or spending limit, your Stop), a
 //   guest that could not answer with its own retry (at a plan's limit: when it resets, in your
-//   time), and what the conversation started from (attached files, a workflow of yours, an
-//   earlier conversation it continues).
+//   time), what the conversation started from (attached files, a workflow of yours, an
+//   earlier conversation it continues), and an agent Haskap proposed, with Save agent (New agent
+//   on Agent profiles opens a new conversation for that: npStartAgent).
 // Used by: index.html (render: renderNewPlanner; the conversation box opens a conversation here
 //   after its first message, when Haskap's model is on a plan); reads and writes
 //   /api/agents (harness.ui.agents_routes, harness.ui.plan_runs). A turn runs on the server in
@@ -31,6 +32,10 @@ const NEWPLAN_CSS = `
 .np-card[data-verdict=agree]{border-color:var(--st-completed)}.np-card[data-verdict=disagree]{border-color:var(--st-failed)}
 .np-box{display:grid;gap:6px}.np-box textarea{width:100%;min-height:60px}
 .np-problem{color:var(--st-failed)}
+.np-agent{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
+.np-agent h3{margin:0;font-size:15px}.np-agent dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0}
+.np-agent dt{color:var(--dim)}.np-agent dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+@media (max-width:640px){.np-agent dl{grid-template-columns:1fr}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'newplan-css'; s.textContent = NEWPLAN_CSS; document.head.append(s); })();
 
@@ -44,6 +49,48 @@ const agentViews = new Map();
 let npRefresh = null;
 // Conversations whose next message is the change Adjust plan asked for (the composer says so).
 const npAdjusting = new Set();
+// What the next new conversation is started for: 'agent' after New agent (the composer says so,
+// and its first message asks Haskap to make an agent); '' otherwise. index.html updateComposer
+// clears it once another page opens.
+let npNewIntent = '';
+
+// New agent (Agent profiles): agents are made through Haskap, never in a form. Opens a new
+// conversation whose first message describes the agent; Haskap asks what it needs and proposes it.
+function npStartAgent(){
+  open('none'); npNewIntent = 'agent';
+  if (typeof updateComposer === 'function') updateComposer();
+  const box = $('#input'); if (box) box.focus();
+}
+
+// The agent Haskap proposed (v.agent: {version, fields, tools, saved}): its name, what it is for,
+// its instructions and tools, and Save agent (POST /api/agents/c/<id>/save-agent with the version
+// read); once saved, a link to it in Agent profiles. Returns the element.
+function npAgent(cid, v, refresh){
+  const a = v.agent || {}, f = a.fields || {}, sec = el('section', 'np-agent'); sec.dataset.part = 'np-agent';
+  sec.dataset.version = String(a.version || 0);
+  sec.append(el('h3', null, 'Proposed agent: ' + (f.name || '')));
+  const dl = el('dl');
+  const row = (k, x) => { if (!String(x || '').trim()) return; dl.append(el('dt', null, k), el('dd', null, x)); };
+  row('Description', f.description); row('Purpose', f.purpose); row('Instructions', f.instructions);
+  row('Tools', (a.tools || []).map(t => t.label).join(', ') || 'None');
+  sec.append(dl, el('p', 'dim', 'Its tools alone decide what it may do; its words never grant anything. Saving approves no spending.'));
+  const out = el('div'); out.setAttribute('role', 'status');
+  if (a.saved) {
+    const go = el('a', null, 'Open ' + a.saved.name + ' in Agent profiles'); go.href = '#agent-profiles';
+    go.dataset.part = 'np-agent-open'; go.onclick = e => { e.preventDefault(); open('profiles', '', a.saved.id); };
+    out.append(el('span', null, 'Saved. '), go);
+  } else {
+    const save = el('button', 'primary', 'Save agent'); save.type = 'button'; save.id = 'np-save-agent';
+    save.disabled = !!v.speaking;
+    save.onclick = async () => { save.disabled = true; out.textContent = 'Saving…';
+      const r = await post('/api/agents/c/' + cid + '/save-agent', {version: a.version}).catch(e => reachError(e));
+      if (r && r.agent && r.agent.saved) { if (typeof customAgentsData !== 'undefined') customAgentsData = null; refresh(); return; }
+      save.disabled = false; out.textContent = ''; out.append(el('p', 'np-problem', (r && r.error) || 'Not saved.')); };
+    sec.append(save);
+  }
+  sec.append(out);
+  return sec;
+}
 
 // A text box with voice input (page/voice.js) that remembers whether its text came from speech.
 // Returns {box (the element), input, spoken () (true when voice put text in), clear ()}.
@@ -346,6 +393,7 @@ async function renderAgentConversation(cid){
         say: async text => { const r = await post('/api/agents/c/' + cid + '/say', {text}).catch(e => reachError(e));
           if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }}));
     } else if (v.task) body.append(npTask(v));
+    if (v.agent && v.agent.fields) body.append(npAgent(cid, v, refresh));
     // Project memory in this conversation (page/memory.js).
     const sw = typeof memoryConversationSwitch === 'function' ? memoryConversationSwitch(cid, v.memory_state) : null;
     if (sw) body.append(sw);

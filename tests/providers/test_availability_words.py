@@ -5,7 +5,7 @@
 #
 # Wherever the page says whether a model or a connection can be used (the Model
 # providers cards and their model lists, the Agent profiles pickers and saved
-# choices, the Task Planner's options, the setup tree, a paused run's
+# choices, Haskap's options, the setup tree, a paused run's
 # connections) the label is Available or Unavailable, with at most one short
 # reason. Whether a connection is made (Connected, Signed in, Not connected,
 # Disconnected) is only a detail line, never a competing status. Checked over
@@ -47,7 +47,7 @@ def _labels(doc, out=None) -> list:
 
 # Puts connections into several states: OpenAI's balance used up, an Anthropic
 # model the account is not given, the Kimi Platform key turned off for new
-# runs, and the Task Planner saved on those models.
+# runs, and Haskap saved on those models.
 def _states(monkeypatch):
     pk.save("openai", provider_standin.GOOD["openai"])
     pk.save("anthropic", provider_standin.GOOD["anthropic"])

@@ -34,12 +34,12 @@ def _help(section: str) -> str:
 
 
 # Kimi Code's Help says every agent can use it, naming exactly the interactive profiles
-# (Designer, Task Planner) and a run's roles.
+# (Haskap alone: there is no Designer) and a run's roles.
 def test_kimi_code_help_says_every_agent_may_use_it():
     from harness.runtime.agent_profiles import PROFILES
 
     interactive = sorted(p.name for p in PROFILES if p.mode == "interactive")
-    assert interactive == ["Designer", "Task Planner"]
+    assert interactive == ["Haskap"]
     text = _help("provider-kimi-code")
     said = re.search(r"Every agent can use Kimi Code: ([^.]*) and a run’s roles\.", text)
     assert said, text

@@ -58,10 +58,10 @@ const container = new Element();
   const tiles = () => descendants(studio(), isTileButton);
   const byAria = label => tiles().find(x => x.getAttribute('aria-label') === label);
   // Built-in themes only, in their own order, before anything is saved.
-  assert.equal(tiles().length, 14);
+  assert.equal(tiles().length, 12);
   assert.equal(tiles()[0].getAttribute('aria-label'), 'Apply Pearl theme'); checks++;
   // A name is required: an empty one is refused, nothing is saved.
-  const p = api.defaults(); p.colors.light.accent = '#31A96B'; p.text.fontSize = 17; p.material.radius = 21; p.brandLogo = 'halloween';
+  const p = api.defaults(); p.colors.light.accent = '#31A96B'; p.text.fontSize = 17; p.material.radius = 21;
   api.setPreferences(p);
   withId('as-theme-name').value = '  ';
   withId('as-save-theme').onclick();
@@ -73,9 +73,9 @@ const container = new Element();
   const saved = api.getPreferences().savedThemes;
   assert.equal(saved.length, 1); assert.equal(saved[0].name, 'Harbour');
   assert(/^st-[a-z0-9]{4,}$/.test(saved[0].id)); checks++;
-  assert.equal(tiles().length, 15);
-  assert.equal(tiles()[13].getAttribute('aria-label'), 'Apply Halloween theme');
-  assert.equal(tiles()[14].getAttribute('aria-label'), 'Apply Harbour theme'); checks++;
+  assert.equal(tiles().length, 13);
+  assert.equal(tiles()[11].getAttribute('aria-label'), 'Apply Contrast theme');
+  assert.equal(tiles()[12].getAttribute('aria-label'), 'Apply Harbour theme'); checks++;
   // Move away to a built-in theme, then restore: every saved setting returns.
   byAria('Apply Smoke theme').onclick();
   const moved = api.getPreferences();
@@ -86,17 +86,17 @@ const container = new Element();
   assert.equal(back.colors.light.accent, '#31A96B');
   assert.equal(back.colors.dark.accent, '#31A96B');
   assert.equal(back.text.fontSize, 17); assert.equal(back.material.radius, 21);
-  assert.equal(back.brandLogo, 'halloween'); checks++;
+  assert(!('brandLogo' in back) && !('brandLogo' in saved[0])); checks++;
   // Rename, then delete: the library follows, and built-ins are untouched throughout.
   withId('as-rename-' + saved[0].id).onclick();
   const input = descendants(studio(), x => (x.tagName || '').toLowerCase() === 'input' && (x.getAttribute('aria-label') || '').startsWith('New name for '))[0];
   input.value = 'Harbour night';
   descendants(input.parentElement, x => (x.tagName || '').toLowerCase() === 'button').find(b => b.textContent === 'Save').onclick();
   assert.equal(api.getPreferences().savedThemes[0].name, 'Harbour night');
-  assert.equal(tiles()[14].getAttribute('aria-label'), 'Apply Harbour night theme'); checks++;
+  assert.equal(tiles()[12].getAttribute('aria-label'), 'Apply Harbour night theme'); checks++;
   withId('as-delete-' + saved[0].id).onclick();
   assert.equal(api.getPreferences().savedThemes.length, 0);
-  assert.equal(tiles().length, 14); checks++;
+  assert.equal(tiles().length, 12); checks++;
   // What was saved persists in the browser's storage, and a reload reads it again.
   withId('as-theme-name').value = 'Kept';
   withId('as-save-theme').onclick();

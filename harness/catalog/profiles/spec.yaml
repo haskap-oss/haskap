@@ -1,6 +1,6 @@
 id: spec
 version: 1
-name: Task Planner
+name: Haskap
 class: Plan
 group: Planning
 executor: conversation.spec

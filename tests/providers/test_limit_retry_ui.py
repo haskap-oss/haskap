@@ -6,7 +6,7 @@
 # The real UI server and the Kimi Code CLI's stand-in are the product; only the providers are
 # stand-ins. What a person meets: a failed turn offers Try again in its own box; each refusal
 # is counted; after three the box says when Try again returns and offers no button.
-# (The card, picker and composer following a limit through an earlier Task Planner turn went
+# (The card, picker and composer following a limit through an earlier planner turn went
 # with those turns, M13 S5.)
 # HASKAP_TEST_SHOTS names a directory for screenshots of each state. Run with
 # HASKAP_BROWSER_TESTS=required where Chrome must be present.
@@ -44,13 +44,13 @@ pytestmark = [pytest.mark.browser, pytest.mark.toolchain, pytest.mark.slow,
 
 SHOTS = shots_folder("limit-retry-ui")
 SIZES = ["desktop", "phone"]
-# Provides plan_ui_factory's Task Planner UI worlds with one more: Kimi Code
+# Provides plan_ui_factory's Haskap UI worlds with one more: Kimi Code
 # reached with its membership key ("kimi-code:key"). Function scope.
 @pytest.fixture
 def plan_ui_for(tmp_path, monkeypatch):
     from tests.support import planner_world
 
-    # Kimi Code reached with its membership key is one more world of the Task Planner's turns.
+    # Kimi Code reached with its membership key is one more world of Haskap's turns.
     monkeypatch.setitem(planner_world.PLANS, "kimi-code:key", kimi_key_plan())
     yield from plan_ui_factory(tmp_path, monkeypatch)
 
@@ -80,7 +80,7 @@ def fits(page) -> None:
 
 # A failed turn's box offers Try again; each allowed attempt reaches the
 # provider and is counted; after three refusals the box says when Try again
-# returns and offers no button. The turn is the Task Planner's (the conversation box sends to
+# returns and offers no button. The turn is Haskap's (the conversation box sends to
 # it), which runs on Kimi Code's sign-in only: Kimi Code by its membership key was the earlier
 # planner's, whose page no longer offers Try again, so both sizes run on the sign-in.
 @pytest.mark.parametrize("size,mode", [("desktop", "kimi-code"), ("phone", "kimi-code")])

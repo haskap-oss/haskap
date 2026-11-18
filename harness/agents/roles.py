@@ -664,7 +664,7 @@ NO_DOCUMENT_READER = ("Tools: read_document is not offered on this computer, bec
 
 
 # Returns: True when the call being made is a helper of a profile in
-#   agent_profiles.SYSTEM_HELPERS (the Task Planner's repository reader).
+#   agent_profiles.SYSTEM_HELPERS (Haskap's repository reader).
 def _system_helper() -> bool:
     from harness import delegation as dlg
     from harness.runtime.agent_profiles import SYSTEM_HELPERS
@@ -764,7 +764,7 @@ def build_agent(
         "writable": [str(p) for p in writable] if edits else [], "scratch": str(scratch)})
     # What an archive in the workspace holds, without extracting it: read
     # only, confined, for every role that has the editor (archive_tool). The
-    # Task Planner's also reads the conversation's attached files
+    # Haskap's also reads the conversation's attached files
     # (harness.runtime.tool_paths.ATTACHED, set for its call by harness.agents.spec).
     from harness.runtime import tool_paths
 
@@ -799,7 +799,7 @@ def build_agent(
         from harness.context.records_tool import RECORDS_TOOL
 
         delegate = [*delegate, sdk(Tool, name=RECORDS_TOOL, params={"handle": records})]
-    # ``context`` is the handle of a Task Planner turn's project context
+    # ``context`` is the handle of a turn of Haskap's project context
     # (harness.context.project_context_tool): `project_context`, read only and
     # local, given only while the conversation has planning requests to spare.
     if context:

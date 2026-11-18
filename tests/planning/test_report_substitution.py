@@ -4,7 +4,7 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 # A report-only Delegated research and preparation is judged, recommended and started as itself:
 # an investigation whose Lead Researcher must delegate. A report of Plan a change alone
-# runs as Research from sources, and that is said wherever the plan is seen: the Task Planner's
+# runs as Research from sources, and that is said wherever the plan is seen: Haskap's
 # menu, the feedback it gets when a criterion does not fit, the recommendation the setup page
 # shows, and the Workflows card. The planner's schema has no journey, and an answer naming the
 # removed workflow is planned without it.
@@ -36,7 +36,7 @@ def test_a_delegated_report_is_judged_as_itself_with_its_required_delegation():
     assert cap["loop"] is True and cap["delegation"] is False
 
 
-# The Task Planner's workflow menu and the Workflows cards say that prepare alone runs as
+# Haskap's workflow menu and the Workflows cards say that prepare alone runs as
 # Research from sources and that prepare-delegated is a change or a report.
 def test_the_planner_menu_and_the_cards_say_what_runs():
     from harness.ui import team
@@ -56,7 +56,7 @@ def test_the_planner_menu_and_the_cards_say_what_runs():
 
 # ------------------------------------------------------------------ removed workflows
 
-# The Simulated user journey workflow is gone: the Task Planner's schema has no journey, and an
+# The Simulated user journey workflow is gone: Haskap's schema has no journey, and an
 # answer that still names user-journey gets a plan without it, with the sentence that says why.
 def test_an_answer_naming_the_removed_journey_workflow_is_planned_without_it():
     from harness.agents.schemas import SpecOut

@@ -1,5 +1,5 @@
 # harness/agents/spec.py
-# Purpose: The Task Planner (spec agent): a conversation with a person that ends in a ticket on
+# Purpose: Haskap (spec agent): a conversation with a person that ends in a ticket on
 #   disk.
 # Used by: harness.cli (harness spec, the turn subprocess), harness.ui.server,
 #   harness.github.drafts (leaves_model), harness.workflow.designer.
@@ -296,7 +296,7 @@ def recommendation_from(setup, config: PipelineConfig, *, preferred: str = "") -
     if preferred and not any(x.startswith(CUSTOM_PREFIX) for x in proposed):
         # The workflow the person chose for this task (preferred_of) stands, as saved.
         if proposed:
-            notes.append("the workflow you chose for this task is kept; the Task Planner "
+            notes.append("the workflow you chose for this task is kept; Haskap "
                          "proposed others")
         proposed = [preferred]
     mine = _custom_workflow(proposed, notes)
@@ -373,7 +373,7 @@ def recommendation_from(setup, config: PipelineConfig, *, preferred: str = "") -
             "notes": notes}
 
 
-# Words in a change request that ask about the workflow itself (then the Task Planner's
+# Words in a change request that ask about the workflow itself (then Haskap's
 # proposal stands, even when it leaves the person's chosen workflow).
 _ASKS_WORKFLOW = re.compile(r"workflow|built-in|builtin|stack|stage", re.IGNORECASE)
 
@@ -413,7 +413,7 @@ def recommendation_for(session, setup, config: PipelineConfig) -> dict:
         made = recommendation_from(proposed, config, preferred=session.preferred_workflow)
         if "request_limit" in made and not spec_session.person_set_requests(
                 session, made["request_limit"]):
-            # The Task Planner's own number, not the person's: Haskap's estimate stands.
+            # Haskap's own number, not the person's: Haskap's estimate stands.
             made.pop("request_limit")
         return made
 
@@ -592,7 +592,7 @@ def kept_workflow(before: dict, rec: dict, asked: str) -> dict:
     out.update({k: before[k] for k in WORKFLOW_KEYS if k in before})
     out["notes"] = [*(rec.get("notes") or []),
                     (f"the workflow {old} is kept: you did not ask to change it, and the "
-                     f"Task Planner proposed {new}")]
+                     f"Haskap proposed {new}")]
     return out
 
 
@@ -703,12 +703,12 @@ CUSTOM_PREFIX = "cw-"
 # The most of the person's workflows a turn is handed (custom_set).
 CUSTOM_SET_MAX = 40
 # The person's workflows the current turn was handed (Session.custom_workflows, set by advance):
-# the Task Planner's turn runs in a sandbox that cannot read the saved workflows.
+# Haskap's turn runs in a sandbox that cannot read the saved workflows.
 _TURN_SET: contextvars.ContextVar[dict | None] = contextvars.ContextVar("spec_turn_set",
                                                                          default=None)
 
 
-# Returns: The person's enabled workflows and agents the Task Planner may propose, and
+# Returns: The person's enabled workflows and agents Haskap may propose, and
 #   Haskap's workflows made agent by agent, as the host reads them for a turn: {"lines":
 #   planner_lines() (at most CUSTOM_SET_MAX), "workflows": {id: {"id", "version", "name",
 #   "stages": [blueprint ids, or the agent steps as saved]}}, "agents": step_agents(),
@@ -884,8 +884,8 @@ def _custom_recommendation(setup, config: PipelineConfig, rec, notes: list[str])
             "notes": notes}
 
 
-# The name a step list the Task Planner proposed is shown by.
-PROPOSED_STEPS = "Steps proposed by the Task Planner"
+# The name a step list Haskap proposed is shown by.
+PROPOSED_STEPS = "Steps proposed by Haskap"
 
 
 # Returns: The agent steps of the planner's step list (setup.steps) as stages of the custom
@@ -1085,7 +1085,7 @@ def _attached(tickets_root: Path, pictures: list[str] = (), tools: bool = False)
                                              readers=readers)
 
 
-NO_VISION = ("The Task Planner needs a model that can see images. Choose one in Agent "
+NO_VISION = ("Haskap needs a model that can see images. Choose one in Agent "
              "profiles.")
 
 
@@ -1125,7 +1125,7 @@ def reference_problems(session: Session, tickets_root: Path, ticket: Ticket,
 
 
 # Returns the task's notes as written, followed by the attachment references and the web
-# pages the Task Planner's answers relied on (marked untrusted).
+# pages Haskap's answers relied on (marked untrusted).
 def accepted_notes(session: Session, tickets_root: Path, ticket: Ticket, notes: str) -> str:
     from harness.research import planner_search
 
@@ -1443,7 +1443,7 @@ async def advance(
     # UI, which holds nothing between requests).
     spent_before = ledger_mark(ledger)
 
-    # The Task Planner sees the conversation's pictures itself, so every model of its chain
+    # Haskap sees the conversation's pictures itself, so every model of its chain
     # reads images: a chain saved with none does not run (a text-only entry among others is
     # skipped by next_entry, as the profile needs vision).
     chain = planner_chain(session)
@@ -1613,7 +1613,7 @@ async def advance(
     return session
 
 
-# Takes the Task Planner's answer to a revision turn (RevisionPlanOut): a refusal ends the
+# Takes Haskap's answer to a revision turn (RevisionPlanOut): a refusal ends the
 # planning as refused; a question instead of a plan (harness.record.revision.clarify_of)
 # ends it as clarify, with the question kept for the person; a plan that fails Haskap's
 # checks (harness.record.revision.plan_problems, and the task checks for a revised task)
@@ -1751,7 +1751,7 @@ async def propose(
     )
 
 
-# Returns the models this conversation's turns may run on, in order: the Task Planner
+# Returns the models this conversation's turns may run on, in order: Haskap
 # profile's saved chain as recorded when the conversation opened (primary, then the
 # person's own backups), each {route, model}; a conversation recorded with one model has
 # that one; [] for one recorded without a model (it runs on the configuration's model). An
@@ -2051,7 +2051,7 @@ def _remember_api(entry: dict, calls: list[str], *, completed: bool) -> None:
         chain_mod.remember_api_outcome(entry["route"], entry["model"], cause)
 
 
-# Makes one attempt of the turn on one chain entry: the Task Planner's role call through
+# Makes one attempt of the turn on one chain entry: Haskap's role call through
 # sdk_stages.run_traced_role on the connection the entry names (a plan's runtime through
 # the broker, or an API model through the egress proxy), never another.
 # Returns: run_traced_role's (answer, conversation).
@@ -2138,7 +2138,7 @@ async def _ask(entry: dict | None, index: int, *, session: Session, config: Pipe
         shutil.rmtree(view, ignore_errors=True)
 
 
-# Returns what the turn's message says when the Task Planner may search in it; "" otherwise.
+# Returns what the turn's message says when Haskap may search in it; "" otherwise.
 def _search_note() -> str:
     from harness.research import planner_search
     from harness.research.run import RESEARCH
@@ -2188,11 +2188,11 @@ def exhausted_text(tried: list[dict]) -> str:
             f"{t['model']}: " + ("The connection did not accept the key"
                                  if t.get("auth") and t.get("outcome") == "failed"
                                  else t["reason"]) for t in tried)
-    return ("None of the Task Planner's models could answer (" + parts + "). Change its models "
+    return ("None of Haskap's models could answer (" + parts + "). Change its models "
             "in Agent profiles, or try again later.")
 
 
-# Raised when a turn could not be answered because every model of the Task Planner's chain
+# Raised when a turn could not be answered because every model of Haskap's chain
 # (or Designer's) was unavailable, at a limit or ruled out; view (stop_view) says
 # which, per entry, for the page.
 class PlannerStop(SpecError):
@@ -2202,7 +2202,7 @@ class PlannerStop(SpecError):
         self.view = view
 
     MARKER = "HASKAP_TURN_STOP "
-    # The last line of a turn that used every Task Planner call one message
+    # The last line of a turn that used every Haskap call one message
     # may take (``HASKAP_PLANNER_MAX_CALLS``) while the planner still had a
     # next move: the number of calls follows.
     CALL_LIMIT = "HASKAP_PLANNER_CALL_LIMIT "
@@ -2340,7 +2340,7 @@ async def _keeping_spend(session: Session, ledger, tickets_root: Path):
 # drive takes the turns (propose for the CLI, a bounded advance loop for the UI) inside the
 # shared Metered frame (harness.lifecycle): the run's audit log and trace, a ledger bounded
 # by the session's remaining budget, prices pinned for the conversation's models, the
-# turn's billing frame, Task Planner search, and the conversation's
+# turn's billing frame, Haskap search, and the conversation's
 # request ledger. Calling advance without it would give the agent real provider keys and
 # leave no audit, span or proxy record.
 # Returns: the session drive returned.
@@ -2404,7 +2404,7 @@ async def metered_run(
         # plan.
         reading = image_inspection.AUDIT.set(m.audit)
         billed = plan_policy.BILLING.set(planner_billing(session, config, tickets_root))
-        # Web search for the Task Planner when its permission allows it this
+        # Web search for Haskap when its permission allows it this
         # turn: on this turn's record, within the conversation's search limit,
         # never paid (harness.research.planner_search).
         from harness.research import planner_search
@@ -2421,8 +2421,8 @@ async def metered_run(
         # (harness.subscription.planning_requests).
         # The project's other conversations, as the turn's sandbox supervisor finds them
         # relevant and allowed (harness.context.planner_context); never searched again by
-        # Task Planner search, which reads the person's own words only. The repository reader
-        # the Task Planner may send this turn, through the turn's own delegation tree
+        # Haskap search, which reads the person's own words only. The repository reader
+        # Haskap may send this turn, through the turn's own delegation tree
         # (harness.agents.repository_reader); none for Designer.
         from harness.agents import repository_reader
         from harness.context import planner_context

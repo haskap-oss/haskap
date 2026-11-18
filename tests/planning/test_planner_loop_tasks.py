@@ -1,5 +1,5 @@
 # tests/planning/test_planner_loop_tasks.py
-# Purpose: Checks that the Task Planner writes the tasks the loop workflows need (evaluator,
+# Purpose: Checks that Haskap writes the tasks the loop workflows need (evaluator,
 #   rubric, constraints), that Start and the task check accept or refuse them, and that the
 #   constraints reach the loop.
 # Used by: pytest (scripts/run_tests.py collects it); BENCH, PAGING and _commit are also imported
@@ -124,7 +124,7 @@ def _answer(kind: str, **ticket) -> SpecOut:
         "setup": {"stack": t["stack"], "builders": 1, "verification": ["the loop's own checks"]}})
 
 
-# Runs one Task Planner turn through `spec.advance`, answered by `answer`; starts a new session
+# Runs one Haskap turn through `spec.advance`, answered by `answer`; starts a new session
 # unless `session` is given.
 # Returns: the session after the turn, with `.seen` set to the transcripts the planner was asked.
 # Side effects: replaces spec._ask and spec.planner_chain; writes tickets under `tmp`/tickets.

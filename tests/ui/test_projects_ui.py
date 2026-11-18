@@ -4,7 +4,7 @@
 #   size (390x844).
 # Used by: pytest (scripts/run_tests.py collects it).
 # The real UI on the stand-ins (the journey fixture); every conversation is a synthetic
-# Task Planner session saved in the test's own tickets folder about an empty git folder whose
+# Haskap session saved in the test's own tickets folder about an empty git folder whose
 # origin names a GitHub repository (nothing is fetched). No model is asked anything.
 # HASKAP_TEST_SHOTS names a directory for screenshots (projects/).
 

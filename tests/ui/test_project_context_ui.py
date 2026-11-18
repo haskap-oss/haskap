@@ -1,5 +1,5 @@
 # tests/ui/test_project_context_ui.py
-# Purpose: Checks the project context on the UI server: each Task Planner reply's "Used context from
+# Purpose: Checks the project context on the UI server: each Haskap reply's "Used context from
 #   N project conversations." view (only what was supplied, each source's state now, the excerpt of a
 #   permanently deleted source hidden), the project context routes (readiness, knowledge, overrides,
 #   refusals), the sharing switches, the index woken after writes and never on a read, the page
@@ -66,7 +66,7 @@ def _ctx(pid: str, *items: dict, dropped: int = 0) -> dict:
             "cited": [items[0]["ref"]] if items else [], "tool_calls": []}
 
 
-# Saves conversation sid of the person's opening and the Task Planner's answers; turns is a list
+# Saves conversation sid of the person's opening and Haskap's answers; turns is a list
 # of (who, text, context).
 def _session(root: Path, sid: str, objective: str, turns=(), repo: str = "") -> str:
     s = spec_session.Session(session_id=sid, objective=objective, repo_path=repo)

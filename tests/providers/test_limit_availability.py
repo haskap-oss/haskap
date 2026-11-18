@@ -6,7 +6,7 @@
 # A subscription connection that its provider refused at a usage limit keeps a
 # `limit` record beside its sign-in or key. accounts.limit_state is the one
 # rule over that record, and every consumer (the Model providers cards, the
-# profile pickers, the Task Planner, run setup, execution, the paused-run
+# profile pickers, Haskap, run setup, execution, the paused-run
 # panel) reads it through accounts.routes and availability.of; none derives it
 # again. These tests hold that, and the bounded way out of a limit that came
 # with no reset time:
@@ -138,7 +138,7 @@ def test_a_refusal_counts_only_the_tries_a_person_allowed():
 # ------------------------------------------------------------------ every connection, every consumer
 
 # For each subscription connection, with and without a reset time, every
-# consumer (the card, the picker, the Task Planner, run setup and execution) says
+# consumer (the card, the picker, Haskap, run setup and execution) says
 # Unavailable with one shared sentence naming the connection and the limit (the
 # time, or that none was given); after the reset passes or a person's Try again,
 # every one says Available.
@@ -478,7 +478,7 @@ def test_try_again_for_a_connection_outside_the_agent_s_chain_does_nothing(journ
     ap.save("spec", {"route": "kimi-code", "model": MODELS["kimi-code"]}, [])
     hit_limit("claude-code")
     before = accounts.limit_record("claude-code")
-    # The Task Planner's saved chain is Kimi Code alone: the Claude subscription is not in it.
+    # Haskap's saved chain is Kimi Code alone: the Claude subscription is not in it.
     status, got = api(journey, "POST", "/api/providers/claude-code/try-again", {"profile": "spec"})
     assert status == 409 and got["granted"] is False and "not in this agent's chain" in got["error"]
     assert accounts.limit_record("claude-code") == before and at("claude-code").state == "limited"

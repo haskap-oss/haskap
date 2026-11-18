@@ -10,6 +10,11 @@
 #   code is in another language maps to {"arg", "language"} instead, and GDScript is shown as
 #   the script Godot runs (`godot --headless --script /dev/stdin <<'GDSCRIPT' ...`). Code
 #   that is not text (a list of editor commands) is shown as its JSON.
+#   An allowed command's answer may carry a steering note from the person or Haskap
+#   (harness.entries.steering, on a connection whose requests do not pass Haskap's proxy): with
+#   HASKAP_HOOK_NOTES=1 (set by a host whose hooks read it: Claude Code's PreToolUse
+#   ``additionalContext``) the hook prints it as that JSON on stdout and exits 0, so the model
+#   sees the note with the command's result; without, it is never asked for.
 #   Exit 0 lets it run; exit 2, with the reason on stderr, blocks it, and the agent shows the
 #   reason to the model. Anything that cannot be decided (unreadable input, no answer) blocks:
 #   the pinned Codex was seen to let a call run on any exit code other than 2, so this never
@@ -39,7 +44,7 @@ def main() -> int:
     sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1
                     else os.path.dirname(os.path.abspath(__file__)))
     try:
-        from risk_client import ask
+        from risk_client import ask, ask_with_note
 
         event = json.loads(sys.stdin.read() or "{}")
         tool = str(event.get("tool_name") or "")
@@ -55,13 +60,20 @@ def main() -> int:
             command = (event.get("tool_input") or {}).get("command")
         if isinstance(command, list):
             command = " ".join(str(c) for c in command)
-        allowed, reason = ask(str(command or ""),
-                              str(event.get("cwd") or event.get("working_dir") or ""))
+        where = str(event.get("cwd") or event.get("working_dir") or "")
+        note = ""
+        if os.environ.get("HASKAP_HOOK_NOTES") == "1":
+            allowed, reason, note = ask_with_note(str(command or ""), where)
+        else:
+            allowed, reason = ask(str(command or ""), where)
     except Exception as exc:  # noqa: BLE001 - every failure blocks
         print(f"Haskap's safety check could not decide ({type(exc).__name__}); not run.",
               file=sys.stderr)
         return 2
     if allowed:
+        if note:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                                     "additionalContext": note}}))
         return 0
     print(f"Haskap's safety check did not allow this command: {reason}", file=sys.stderr)
     return 2

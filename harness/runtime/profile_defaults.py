@@ -30,7 +30,7 @@
 # overrides it. Backups 2-5 prefer a quota account the chain does not use yet (two models on one
 # subscription are one account), then no standing limit, then an account whose last usage
 # reading is not nearly used up, then rank; diversity never reaches Primary or Backup 1, which
-# come from the first (suitability) tier. A task's requirements (the Task Planner's closed
+# come from the first (suitability) tier. A task's requirements (Haskap's closed
 # vocabulary, kind_for) may only choose which ORDERS kind a seat is ranked by; local evidence
 # (harness.providers.model_evidence) may only move a model one place within its tier. Without
 # requirements and evidence the proposal is exactly the tiers' (golden-tested). A custom agent is
@@ -186,11 +186,10 @@ ROLE_ORDER: dict[str, str] = {
     "builder-helper": "light", "research-helper": "light", "reviewer-helper": "light",
     "coordinator": "light", "dependency-check": "light", "risk-checker": "light",
     "escalation": "light", "browser-acceptance": "vision", "visual-inspector": "vision",
-    "designer": "light",
     # Haskap's own capability agents (harness.catalog.custom.builtin_agents).
     "cad-builder": "code", "cad-reviewer": "vision", "attacker": "deep",
 }
-# The Task Planner's work words (schemas.RequirementsOut) a custom agent may also declare, as
+# Haskap's work words (schemas.RequirementsOut) a custom agent may also declare, as
 # the ORDERS kind each reads as.
 WORK_KINDS = {"coding": "code", "planning": "split", "reasoning": "deep", "research": "deep",
               "scientific_analysis": "deep", "documentation": "code", "ui": "vision"}
@@ -463,7 +462,6 @@ WORK = {"spec": "planning the task", "research": "research", "lead-researcher": 
         "documentation": "documentation", "author": "research writing", "illustrator": "illustration",
         "coordinator": "summaries", "browser-acceptance": "browser checks",
         "visual-inspector": "visual inspection",
-        "designer": "designing workflows",
         "builder-helper": "a helper's part",
         "research-helper": "a helper's question", "reviewer-helper": "a helper's review part",
         "dependency-check": "dependency checks", "escalation": "short explanations"}

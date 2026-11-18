@@ -1,5 +1,5 @@
 # tests/planning/test_planner_project_context.py
-# Purpose: Checks that a Task Planner turn gets its project's context as framed, quoted data before
+# Purpose: Checks that a turn of Haskap gets its project's context as framed, quoted data before
 #   the conversation, may cite only what it was given, carries what it cited into the task, records
 #   what was supplied only after a model answered, and gets the bounded project_context tool only
 #   with requests to spare, every model step counted, without Web search reading the context.
@@ -77,7 +77,7 @@ def _conv(tickets: Path, sid: str, *texts: str, pid: str = "") -> str:
     return sid
 
 
-# Takes one Task Planner turn of the current conversation through `spec.metered_run` and
+# Takes one Haskap turn of the current conversation through `spec.metered_run` and
 # `advance` (advanced again, in the same turn, while the planner has the next move, up to
 # `advances` times), with `run_traced_role` answering from script: each entry is the answer or a
 # function of the call's keyword arguments returning it.
@@ -128,7 +128,7 @@ def _supplied(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r.get("event") == "project_context_supplied"]
 
 
-# Returns: A Task Planner question, citing refs.
+# Returns: Haskap question, citing refs.
 def _ask(reply="Which format should the client accept?", cites=()):
     return SpecOut(ready=False, reply=reply, context_used=[{"ref": r} for r in cites])
 
@@ -369,7 +369,7 @@ def test_a_revision_turn_gets_a_pack_without_the_revised_run(w, monkeypatch):
     assert _supplied(rows)
 
 
-# The project_context tool is on the Task Planner only when given its handle, allowed by the
+# The project_context tool is on Haskap only when given its handle, allowed by the
 # path guard for a read-only role whatever its words look like, and in the catalogue.
 def test_the_tool_is_declared_and_allowed_for_the_read_only_planner(monkeypatch):
     import os

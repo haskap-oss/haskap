@@ -1,5 +1,5 @@
 # tests/ui/test_ui_conversation.py
-# Purpose: Checks the Task Planner conversation through the real page, on the stand-ins.
+# Purpose: Checks the conversation with Haskap through the real page, on the stand-ins.
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/access/test_remote_access.py (TYPE, _signed_in_here),
 #   tests/installation/test_exec_hosts.py (_signed_in),
@@ -13,9 +13,9 @@
 # and come back, open it in another client, lose the connection, retry a failed turn,
 # type while the agent is still answering.
 # Each is checked against what the server recorded, not only against what the page drew.
-# The conversation box sends to the Task Planner (harness.haskap_agents; its client is the
+# The conversation box sends to Haskap (harness.haskap_agents; its client is the
 # stand-in of tests/support/planner_standin.py): a lost first answer resent is one
-# conversation, and text typed while it answers is kept. The earlier Task Planner's
+# conversation, and text typed while it answers is kept. The earlier planner's
 # conversation page (its working turn, its answer, a failed turn and a rejected key said as
 # before, with no retry of its own now) is reached on purpose through its own routes
 # (tests/support/earlier_planner.py).

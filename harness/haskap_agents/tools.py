@@ -3,7 +3,7 @@
 #   plan's own client) as its only tools: reading the catalog (list_entries, read_entry,
 #   list_agents) and the few actions each role may take: Haskap's planner asks one
 #   clarifying question, proposes a task with its plan, proposes a host workflow of its own
-#   for that plan, suggests a guest, or keeps what the person asked it to remember
+#   for that plan, proposes an agent of the person's own (agent_tool), suggests a guest, or keeps what the person asked it to remember
 #   (remember_tool, when it uses project memory); a guest gives its verdict card. Each action
 #   is checked here and recorded on the conversation (harness.haskap_agents.conversation,
 #   groupchat); a refused call is answered with why, so the model can fix it in the same
@@ -180,6 +180,30 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
         Spec("suggest_guest", "Suggest the person invite a guest (such as the Critic) for a "
              "second opinion. The person decides.", GUEST_SCHEMA, conv.suggest_guest),
     ]
+
+
+# Returns: The tool with which Haskap proposes an agent of the person's own (a custom agent,
+#   harness.catalog.custom), handled by ``handler`` (the planner's ``propose_agent``): its
+#   name, one-line description, purpose, instructions and the tools it may use, chosen from
+#   Haskap's selectable capabilities (harness.catalog.enforcement). The person saves it.
+def agent_tool(handler) -> Spec:
+    from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
+
+    schema = _obj({
+        "name": {**_STR, "description": "2 to 60 characters, not the name of another agent"},
+        "description": {**_STR, "description": "One line shown in agent lists (at most 160)"},
+        "purpose": {**_STR, "description": "Its job in two to four sentences: what Haskap reads "
+                    "to decide when to use it (at most 600)"},
+        "instructions": {**_STR, "description": "How it works, added to its prompt (at most "
+                         "8000). They never change its tools or permissions"},
+        "capabilities": {"type": "array", "items": {"type": "string", "enum": list(caps)},
+                         "description": "The tools it may use; only these decide what it may "
+                         "do: " + "; ".join(f"{k}: {v.label} ({v.summary.rstrip('.')})"
+                                            for k, v in caps.items())}},
+        ["name", "purpose", "capabilities"])
+    return Spec("propose_agent", "Propose an agent of the person's own: its name, purpose, "
+                "instructions and the tools it may use. Haskap checks it and shows it; the person "
+                "saves it. Call again to revise it.", schema, handler)
 
 
 REMEMBER_SCHEMA = _obj({

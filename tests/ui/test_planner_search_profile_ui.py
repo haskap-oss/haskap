@@ -1,15 +1,14 @@
 # tests/ui/test_planner_search_profile_ui.py
-# Purpose: Checks in Chrome the Task Planner's Web search choice on its Agent profile,
+# Purpose: Checks in Chrome Haskap's Web search choice on its Agent profile,
 #   and that choosing it starts no search and no runtime.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The Task Planner offers Auto (the default), On and Off beside its models; the Picture
+# Haskap offers Auto (the default), On and Off beside its models; the Picture
 # reader keeps its "None" line because it does not search.
 # HASKAP_TEST_SHOTS names a directory for screenshots (labelled -standin).
 
 from __future__ import annotations
 
-import json
 import subprocess
 import time
 from pathlib import Path
@@ -29,8 +28,8 @@ SHOTS = shots_folder("planner-search-profile-ui")
 OPUS = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 
 
-# The Task Planner profile offers auto, on and off with auto checked and Off can be
-# chosen; Designer shows "None" with no choice; no search class or claude,
+# The Haskap’s profile offers auto, on and off with auto checked and Off can be
+# chosen; no search class or claude,
 # codex or kimi process is started.
 # Search classes in harness.research.search and helper_search, and subprocess.Popen, are
 # patched to record any start.
@@ -40,8 +39,7 @@ def test_the_task_planner_profile_has_auto_on_off_and_choosing_starts_no_search(
     from tests.support.browser import Page
 
     rts = tw.routes(monkeypatch, connected=("claude-code",))
-    for pid in ("spec", "designer"):
-        ap.save(pid, OPUS, [], rts=rts)
+    ap.save("spec", OPUS, [], rts=rts)
     started: list = []
     for mod in (search, helper_search):
         for name in dir(mod):
@@ -76,12 +74,6 @@ def test_the_task_planner_profile_has_auto_on_off_and_choosing_starts_no_search(
                     " await new Promise(r => setTimeout(r, 400)); return 1")
             time.sleep(0.2)
             page.shot(SHOTS / "profile-task-planner-web-search-desktop-standin.png")
-        page.js("location.hash = '#agent-profiles/designer';"
-                " await until(() => document.getElementById('aprof-ws-designer'), 30000); return 1")
-        text = page.js("return document.getElementById('aprof-ws-designer').innerText")
-        assert "None: it works before the run starts" in text, text
-        assert not page.js("return document.querySelectorAll("
-                           + json.dumps("#aprof-ws-designer input[type=radio]") + ").length")
         assert started == [], "choosing started no search and no runtime"
         assert page.errors == [], page.errors
     finally:

@@ -1,5 +1,5 @@
 # harness/decide/conversation_trash.py
-# Purpose: Moves Task Planner conversations to Trash, restores them, deletes them permanently, and finds the inactive ones automatic cleanup moves to Trash.
+# Purpose: Moves conversations with Haskap to Trash, restores them, deletes them permanently, and finds the inactive ones automatic cleanup moves to Trash.
 # Used by: harness.ui.conversation_care, harness.ui.conversation_list, harness.decide.conversations.
 # A conversation is in Trash while its record in the conversations store
 # (harness.decide.conversations) has a trashed_at time. In Trash nothing of it is removed:
@@ -218,7 +218,7 @@ def hidden_runs(tickets_root: Path, hidden: set[str]) -> set[str]:
 # ---- activity ------------------------------------------------------------
 
 # Returns: The last meaningful activity of a conversation, the latest of: the time it was
-#   created, each message in it (the person's, the Task Planner's and Haskap's notes), the
+#   created, each message in it (the person's, Haskap's and Haskap's notes), the
 #   last explicit action recorded in its store record (stored, "last_activity": rename, move,
 #   pin, restore and the conversation's own controls), each of its runs' start and end as the
 #   run recorded them (runs: rows with "started" and "ended"), and each decision and
@@ -275,7 +275,7 @@ def retention_over(trashed_at, now: datetime) -> bool:
 # ---- protections ---------------------------------------------------------
 
 # Returns: Each reason a conversation cannot be moved to Trash or deleted now, as
-#   {"state", "run_id", "words", "todo"}: its Task Planner turn is running (turn_running), it
+#   {"state", "run_id", "words", "todo"}: its Haskap turn is running (turn_running), it
 #   is a clarification that is not finished (clarification_open), or one of its runs (rows:
 #   the run list's rows, harness.ui.server _run_list) is running, is publishing, waits for an
 #   approval decision, is paused and waits to continue, or has a revision under way.
@@ -286,7 +286,7 @@ def blockers(rows: list[dict], *, turn_running: bool = False, clarification_open
     out: list[dict] = []
     if turn_running:
         out.append({"state": "turn_running", "run_id": "",
-                    "words": "The Task Planner is answering in this conversation.",
+                    "words": "Haskap is answering in this conversation.",
                     "todo": "Wait for the answer, or stop it."})
     if clarification_open:
         out.append({"state": "clarification", "run_id": "",

@@ -183,3 +183,13 @@ graph:
     - {from: voice, to: subtitles}
     - {from: subtitles, to: clips}
     - {from: clips, to: compose}
+# How its signals map to its graph's steps (harness.entries.signals): its model requests are
+# the script writer's, and its own log lines name each stage it works through.
+signals:
+  rules:
+    - {step: voice, log: "## generating audio"}
+    - {step: subtitles, log: "## (generating|correcting) subtitle"}
+    - {step: clips, log: "## preprocess local materials"}
+    - {step: compose, log: "## (combining|generating) video:"}
+    - {step: compose, output: "*.mp4"}
+    - {step: script, model: true}

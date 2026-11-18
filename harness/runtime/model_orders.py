@@ -29,7 +29,7 @@ ORDERS: dict[str, tuple[tuple[str, ...], ...]] = {
     # against 45).
     "deep": ((_OPUS, _SOL, _SONNET, _GLM, _K3), (_ASTRA, _PK3, _GSOL, "openai/gpt-5.6-sol"),
              (_FLASH, _K3S, _HAIKU, _KFC, _PK27, "openai/gpt-5.6-terra", _LUNA)),
-    # The Task Planner conversation: as deep work, among models that read images (it sees
+    # The conversation with Haskap: as deep work, among models that read images (it sees
     # attached pictures itself; the spec profile needs vision, so GLM is never placed).
     "conversation": ((_OPUS, _SOL, _SONNET, _K3), (_ASTRA, _K3S, _PK3, _GSOL),
                      (_HAIKU, _KFC, _LUNA)),

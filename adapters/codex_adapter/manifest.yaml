@@ -129,3 +129,10 @@ graph:
     - {from: patch, to: agent, back: true, label: "The results: its next step"}
     - {from: subagent, to: agent, back: true, label: "The results: its next step"}
     - {from: agent, to: end, label: "Done: its last message saved"}
+# How its signals map to its graph's steps (harness.entries.signals): every command it runs is
+# its shell, every file it changes in the working copy its patch, every model request its turn.
+signals:
+  rules:
+    - {step: shell, command: "."}
+    - {step: patch, output: "workspace/*"}
+    - {step: agent, model: true}

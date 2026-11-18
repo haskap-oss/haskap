@@ -293,7 +293,7 @@ def cad_evidence(definition: dict | None, ticket) -> str:
 
 # Returns: The ceiling on the run's model requests the person set (the conversation's
 #   recommendation's request_limit when the person's own words or adjusted plan set it,
-#   spec_session.person_set_requests), else 0: a number only the Task Planner gave never
+#   spec_session.person_set_requests), else 0: a number only Haskap gave never
 #   becomes the limit, so Haskap's estimate stands.
 def asked_requests(conv) -> int:
     from harness.decide import spec_session
@@ -305,7 +305,7 @@ def asked_requests(conv) -> int:
 
 # Returns: The request-limit info of a team that cannot start yet, from its parameters as
 #   posted (request_budget.for_new_run: the expected use of its workflow, else the fallback),
-#   held to a ceiling the person asked the Task Planner for (requests_for, from conversation, or
+#   held to a ceiling the person asked Haskap for (requests_for, from conversation, or
 #   the conversation session_id under tickets_root); None when it cannot be worked out.
 def posted_requests(posted: dict | None, config, conversation=None, tickets_root=None,
                     session_id: str = "") -> dict | None:
@@ -488,7 +488,7 @@ def workflow_words(definition: dict | None) -> str:
 #   "billing" ("api" or "subscriptions"), "run_usd" (the approved API spending limit, or
 #   None), "search" (the plan's web search line)}, from the check Start made (checked:
 #   workflow_check's answer), the limit the run was given and the name of the steps the
-#   Task Planner proposed (name; their definition does not carry it). A definition that
+#   Haskap proposed (name; their definition does not carry it). A definition that
 #   names its workflow (parameters.custom_workflow) is said by that name.
 def started_record(run_id: str, checked: dict, limit: int | None, name: str = "") -> dict:
     from datetime import UTC, datetime
