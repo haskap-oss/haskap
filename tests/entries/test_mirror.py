@@ -326,6 +326,15 @@ def test_the_catalog_plan_refuses_the_proprietary_entry_and_chrome():
     assert all(i.status in ("mirror", "registry", "refused") for i in items)
 
 
+def test_the_ffmpeg_pins_come_from_a_registry_and_are_not_copied():
+    _pins, items, _ = build_mirror.collect(only=("toolchains", "videolingo", "podcastfy"))
+    ffmpeg = [i for i in items if "portable_ffmpeg_full" in i.url]
+    # Haskap's own FFmpeg (both machines) and the same wheel the two entries pin.
+    assert len(ffmpeg) == 2
+    assert all(i.kind == "registry" and i.status == "registry" for i in ffmpeg)
+    assert not [i for i in items if i.kind == "dated-build"]
+
+
 def test_the_mirror_setting_is_unset_by_default(monkeypatch):
     for name in ("HASKAP_MIRROR", "HASKAP_MIRROR_FILES", "HASKAP_MIRROR_GIT"):
         monkeypatch.delenv(name, raising=False)

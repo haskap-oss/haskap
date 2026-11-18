@@ -1591,8 +1591,7 @@ Before Part 2 (publishing), the owner decides:
   Treasury curves). Haskap never reads them. Decide whether they may be mirrored. (LEAN,
   which was held for its sample data, is no longer in the catalog.)
 * Whether the GPL binaries' recorded source locations are enough, or their complete source
-  must be published too. These are FFmpeg-Builds' FFmpeg, auto-editor's FFmpeg-linked
-  builds, and TinyTeX.
+  must be published too. These are auto-editor's FFmpeg-linked builds and TinyTeX.
 
 Still to wire: the fallback in the remaining installers, which are Xvfb
 (`harness/runtime/display.py`), the voice model, CAD, documents, writing and git. The

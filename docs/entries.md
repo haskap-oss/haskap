@@ -1581,9 +1581,8 @@ right, then its export, with its own graph for each target whose build and deliv
 ## Mirror
 
 A pin only helps while its original is there. If an upstream repository is deleted or
-force-pushed, or a release file or dated build is pruned (FFmpeg-Builds prunes its
-autobuilds), a fresh install of that version would break for good. Haskap's mirror covers
-that. It is built locally and is not published yet.
+force-pushed, or a release file or dated build is pruned, a fresh install of that version
+would break for good. Haskap's mirror covers that. It is built locally and is not published yet.
 
 * **Building it.** `scripts/build_mirror.py` plans by default (`--dry-run`). It reports
   what would be mirrored and its size, asking hosts for sizes without downloading anything.

@@ -71,7 +71,7 @@ ASSETS_PER_RELEASE = 1000
 REGISTRY_HOSTS = ("registry.npmjs.org", "files.pythonhosted.org", "pypi.org",
                   "static.crates.io", "crates.io", "api.nuget.org")
 COPYLEFT = re.compile(r"GPL|MPL|EPL")
-_DATED = re.compile(r"autobuild-|nightly|\d{4}-\d{2}-\d{2}|/\d{8}/")
+_DATED = re.compile(r"nightly|\d{4}-\d{2}-\d{2}|/\d{8}/")
 
 GOOGLE_CFT = ("Google's own build of Chrome (Chrome for Testing), offered for download under "
               "Google's terms, which grant no right to redistribute the build; its "
@@ -152,9 +152,6 @@ LICENCE_RULES: tuple[Rule, ...] = (
     Rule(r"^https://github\.com/astral-sh/uv/", "MIT OR Apache-2.0"),
     Rule(r"^https://github\.com/astral-sh/python-build-standalone/",
          "PSF-2.0 (CPython) and its bundled libraries' permissive licences"),
-    Rule(r"^https://github\.com/FFmpeg-Builds/FFmpeg-Builds/",
-         "GPL-3.0-or-later (FFmpeg's GPL build with x264, x265 and other GPL libraries)",
-         source="FFMPEG"),
     Rule(r"^https://github\.com/tectonic-typesetting/tectonic/", "MIT"),
     Rule(r"^https://ftp\.gnu\.org/gnu/", "GPL-3.0-or-later",
          source="the archive is the program's source"),
@@ -258,7 +255,7 @@ def decide(item: Item, own: dict[str, tuple[str, str, str]]) -> None:
     for rule in LICENCE_RULES:
         if re.search(rule.pattern, url):
             item.licence, item.status, item.reason = rule.licence, rule.status, rule.reason
-            item.source_at = _ffmpeg_source(url) if rule.source == "FFMPEG" else rule.source
+            item.source_at = rule.source
             version = re.search(r"download\.blender\.org/release/.*blender-(\d+\.\d+\.\d+)-",
                                 url)
             if version:
@@ -281,16 +278,6 @@ def decide(item: Item, own: dict[str, tuple[str, str, str]]) -> None:
             return
     item.licence, item.status = "not determined", "held"
     item.reason = "no licence decided for this file yet: nothing is copied until one is"
-
-
-def _ffmpeg_source(url: str) -> str:
-    commit = re.search(r"-g([0-9a-f]{7,40})-", url)
-    tag = re.search(r"/releases/download/([^/]+)/", url)
-    return ("FFmpeg's source at commit " + (commit.group(1) if commit else "(see file name)")
-            + " (https://git.ffmpeg.org/ffmpeg.git) and FFmpeg-Builds' scripts at tag "
-            + (tag.group(1) if tag else "?") + " (https://github.com/FFmpeg-Builds/FFmpeg-Builds),"
-            " which name each bundled library's source; FFmpeg-Builds publishes no source "
-            "archive")
 
 
 def _decide_deb(item: Item, deb: re.Match) -> None:
@@ -648,8 +635,8 @@ def risks(pins: list[Pin], items: list[Item]) -> list[str]:
                    f"upstream only while a branch keeps it: {', '.join(untagged)}")
     dated = [i for i in items if i.kind == "dated-build" and i.status == "mirror"]
     for i in dated:
-        out.append(f"dated build (a project that publishes dated builds prunes old ones; "
-                   f"FFmpeg-Builds does): {i.url}")
+        out.append(f"dated build (a project that publishes dated builds prunes old ones): "
+                   f"{i.url}")
     debs = [i for i in items if i.kind == "ubuntu-deb" and "ubuntu.com/" in i.url]
     if debs:
         out.append(f"{len(debs)} Ubuntu .debs are fetched from the archive's pool, which drops "
