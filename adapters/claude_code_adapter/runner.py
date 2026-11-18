@@ -26,7 +26,11 @@
 #   2.1.296 loads --plugin-dir skills even with --setting-sources "", which turns off its
 #   user, project and --add-dir skills), its bundled skills are off, the skills' folders and
 #   the plugin folder itself are bound read-only (so nothing can be added to it during the
-#   run), and its Skill tool is allowed. Skills an earlier host step wrote into
+#   run), and its Skill tool is allowed. A pack that is a Claude Code plugin (manifest
+#   pack.plugin) also has its own agents and hooks linked into that folder from its pinned
+#   source, read-only: its agents are sub-agents under exactly the controls above (their
+#   tools only ever fewer), and its hooks run beside Haskap's, which still check every
+#   command (a deny from either stops a call). Skills an earlier host step wrote into
 #   the working copy (harness.host.workspace_skills, copied read-only by Haskap) are offered
 #   the same way, as the plugin "workspace". A pack's MCP servers (harness.entries.packs
 #   .mcp_servers) are its only MCP servers, given by --mcp-config with only their named tools
@@ -118,6 +122,9 @@ class _Runner:
             (plugin / ".claude-plugin" / "plugin.json").write_text(
                 json.dumps({"name": ctx.pack or WORKSPACE_PLUGIN}), encoding="utf-8")
             pack_ro = skills.link(ctx.skills, plugin / "skills")
+            # A pack that is a Claude Code plugin: its own agents and hooks too, from its
+            # pinned source, as the plugin ships them (harness.entries.packs.plugin_parts).
+            pack_ro = (*pack_ro, *skills.link_plugin_parts(ctx.pack, plugin))
             tools, pack_args = (*TOOLS, "Skill"), ["--plugin-dir", str(plugin)]
         # A pack's MCP servers (MCP for Blender's): given by --mcp-config, only their named
         # tools allowed, and each tool that runs code checked by the same hook first.

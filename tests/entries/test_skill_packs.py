@@ -30,6 +30,10 @@ PERMISSIVE = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
 # MPL-2.0 named), run as its project's own published images, unchanged.
 RUN_UNMODIFIED: dict[str, str] = {"strudel": "AGPL-3.0-or-later", "mlt": "LGPL-2.1",
                                   "penpot": "MPL-2.0"}
+# A non-free pack (harness.entries.areas), its source kept apart in nonfree_upstream/ and its
+# use asked about before a plan uses it: Academic Research Skills (CC BY-NC 4.0, asked for by
+# the owner on 2026-11-18).
+NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0"}
 # Where a pack's own repository may be.
 FORGES = ("https://github.com/", "https://codeberg.org/")
 
@@ -61,8 +65,9 @@ def test_every_listed_pack_is_sound(pack_id):
     if not (m.pack.tools or m.pack.mcp or m.pack.python
             or any(t.mounts for t in m.pack.container_tools.values())):
         assert install.installed(e) == e.source_dir
-    # A permissive licence, its files in the pinned copy.
-    assert m.upstream.licence in PERMISSIVE or RUN_UNMODIFIED.get(pack_id) == m.upstream.licence
+    # A permissive licence (or one named above), its files in the pinned copy.
+    assert m.upstream.licence in PERMISSIVE or m.upstream.licence in (
+        RUN_UNMODIFIED.get(pack_id), NON_FREE.get(pack_id))
     assert m.upstream.licence_files
     for f in m.upstream.licence_files:
         assert (e.source_dir / f).is_file(), f

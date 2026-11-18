@@ -419,8 +419,9 @@ class Broker:
         if entry.source_dir is not None:
             readable.append(entry.source_dir.resolve())
         if req.get("pack"):
-            # A skill pack run on this entry as its host: the pack's skill folders, read-only
-            # (harness.entries.packs), only for a listed pack this entry hosts.
+            # A skill pack run on this entry as its host: the pack's skill folders (and on
+            # Claude Code its own plugin agents and hooks), read-only (harness.entries.packs),
+            # only for a listed pack this entry hosts.
             readable += [p for _n, p in _pack_skills(str(req["pack"]), entry.id, self.base)]
         # An orchestrator's sub-agents (manifest ``agents``): each host agent's pinned
         # installation, read-only (adapters/_shared/host_agents.py).
@@ -1380,7 +1381,9 @@ def _pinned_display():
 
 
 # Returns: The skills of skill pack ``pack_id`` as (name, folder) pairs, its source checked
-#   unchanged (tree hash), when ``host_id`` is one of its hosts.
+#   unchanged (tree hash), when ``host_id`` is one of its hosts; for Claude Code, the pack's
+#   own plugin agents and hooks and the folders its hooks run too (manifest pack.plugin,
+#   harness.entries.packs.plugin_parts), which no other host is given.
 # Errors: Refused for an unlisted pack, a pack this entry does not host, or a changed source.
 def _pack_skills(pack_id: str, host_id: str, base: Path | None):
     from harness.entries import packs
@@ -1394,7 +1397,8 @@ def _pack_skills(pack_id: str, host_id: str, base: Path | None):
     if why:
         raise Refused(f"{pack.manifest.name}: {why}")
     try:
-        return packs.skills(pack)
+        parts = packs.plugin_parts(pack) if host_id == "claude-code" else ()
+        return (*packs.skills(pack), *parts)
     except ValueError as exc:
         raise Refused(str(exc)) from exc
 

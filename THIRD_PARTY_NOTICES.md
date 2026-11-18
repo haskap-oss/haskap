@@ -465,6 +465,11 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * premortem-skill: MIT, Copyright (c) 2026 premortem-skill contributors.
 * frontend-slides: MIT, Copyright (c) 2025 Zara Zhang.
 * superpowers: MIT, Copyright (c) 2025 Jesse Vincent.
+* academic-research-skills v3.24.3: CC BY-NC 4.0 (Attribution-NonCommercial 4.0
+  International), Copyright (c) 2026 Cheng-I Wu. **Non-free, not part of Haskap**: carried
+  unmodified in `nonfree_upstream/academic-research-skills/` with its LICENSE word for word,
+  as its licence allows; free for non-commercial use only, and Haskap asks before a plan uses
+  it.
 * claude-scientific-writer v2.9.1 (part: 15 skills): MIT, Copyright (c) 2025 K-Dense Inc.;
   its markitdown skill's LICENSE.txt is Microsoft's MIT. Its scripts' Python wheels are pinned
   by hash in `adapters/scientific_writer_adapter/requirements.lock` (markitdown MIT, magika

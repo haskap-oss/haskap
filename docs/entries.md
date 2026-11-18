@@ -72,6 +72,7 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [Marketing Skills](https://github.com/coreyhaines31/marketingskills) (skill pack) | Write marketing copy; fix my landing page; research competitors and growth (51 skills, web research through Haskap) | MIT | Yes |
 | [Scientific Skills](https://github.com/K-Dense-AI/scientific-agent-skills) (skill pack, its account-free part) | 114 scientific skills: writing and review, public databases, and scientific Python (single-cell, chemistry, materials, astronomy, quantum, statistics, machine learning on the CPU) | MIT | Yes (Linux x86-64) |
 | [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, its account-free part) | Write a paper, a grant proposal or a literature review, with LaTeX posters and slides, citation lookups, document conversion and clinical writing (14 skills) | MIT (TinyTeX: TeX Live's free licences) | Yes (Linux x86-64) |
+| [Academic Research Skills](https://github.com/Imbad0202/academic-research-skills) v3.24.3 (skill pack) | Research, write and review an academic paper: its research team, paper team and five-reviewer panel, the whole pipeline with a checkpoint at each stage and integrity checks before and after review, and screening for a systematic review (5 skills; on Claude Code also its plugin agents and hooks) | CC BY-NC 4.0 · non-free (free for non-commercial use only; kept in `nonfree_upstream/`) | Yes |
 | [Legal (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Review a contract or an NDA: playbook review, NDA triage, legal risk, compliance checks, legal responses and briefs, vendor checks (7 skills; not legal advice) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
 | [Finance (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Close the books: journal entries, reconciliations, variance analysis, financial statements, close management, audit support, SOX testing (8 skills) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
 | [Plan Critique](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack, part) | Red-team my plan: hostile expert personas and a ranked list of risks and fixes, and an audit of its assumptions; also Critics in Haskap's group chat | MIT | Yes |
@@ -118,8 +119,9 @@ Guidelines](https://www.debian.org/social_contract)):
   and it runs without anything non-free. *contrib*: its licence is free, but every way it can
   run needs a non-free entry (a skill pack whose only host is Claude Code, an orchestrator
   whose only agent is). *non-free*: its licence is not on the list. A manifest cannot set its
-  own area. Today Claude Code ("proprietary") is non-free and Gas Town (its polecats are
-  Claude Code) is contrib; every other listed entry is main.
+  own area. Today Claude Code ("proprietary") and Academic Research Skills (CC BY-NC 4.0)
+  are non-free and Gas Town (its polecats are Claude Code) is contrib; every other listed
+  entry is main.
 * **The area is a label, not a shelf.** An entry stays on its shelf, in the same search. Its
   credit says the area beside the licence (`MIT`, `CC BY-NC 4.0 · non-free`, `MIT · needs
   Claude Code`), and View workflow adds what the licence allows in one sentence. `harness
@@ -858,6 +860,28 @@ and clinical decision support, reports and treatment plans. Its scripts' Python 
 hash-locked environment first on its host's PATH. Not offered: research-lookup, generate-image,
 scientific-schematics and paper-2-web (keys), document-skills (a proprietary licence), and
 scholar-evaluation (no front matter; Scientific Skills offers its own).
+
+**Academic Research Skills** (non-free: CC BY-NC 4.0, kept in `nonfree_upstream/`, and
+Haskap asks before a plan uses it) offers its five skills, unmodified at v3.24.3: Deep
+Research, Academic Paper, Academic Paper Reviewer, Academic Pipeline and SR-Screener, one
+entry point each (`research`, `write`, `review`, `pipeline`, `screen`), one brief naming the
+skill each starts. It is a Claude Code plugin, and on Claude Code it runs as its plugin is
+installed: its four plugin agents (each with its own short list of tools) and its two hooks
+(the start-up announce and the write-scope guard, which can only refuse a write) are linked
+into the plugin folder Haskap gives Claude Code, read-only, beside Haskap's own hooks
+(manifest `pack.plugin`; `harness/entries/packs.py` refuses a plugin agent that sets hooks,
+MCP servers, a permission mode or its own model, and a hook that is not a command of the
+plugin's own). On Codex it runs as its skills alone: the agents' roles run as Codex's own
+sub-agents from the prompts in the skills, and no hook runs. Its checkpoints are kept: the
+task is your turn, any checkpoint the task does not answer ends the run with its question in
+the report, and in the pipeline each one is a reset boundary in its Material Passport
+(`ARS_PASSPORT_RESET=1`, its own switch), so you continue with a new run whose task begins
+`resume_from_passport=<hash>`. Its searches and pages go through Haskap, and its Semantic
+Scholar lookups (a public API with no key) through Haskap's fetch, on the run's limits; its
+scripts that call an index themselves have no way out and say so. Not offered: cross-model
+verification (`ARS_CROSS_MODEL` stays unset: a pack's run holds one connection, and its own
+transports need keys of their own), DOCX (no Pandoc is pinned) and PDF (Haskap's tectonic is
+its writing tools' own, offline, without ARS's `apa7` class and fonts): it writes Markdown.
 
 **Scientific Skills** offers 114 of its 177 skills: every one that needs no account and whose
 packages install from wheels. Their scripts run on one hash-locked scientific Python

@@ -58,9 +58,11 @@ def test_anything_not_on_the_list_or_unreadable_is_not_free(expr):
 
 
 def test_every_licence_the_catalog_uses_is_known():
-    # Each licence a manifest names today is on the list, but Claude Code's.
+    # Each licence a manifest names today is on the list, but Claude Code's and Academic
+    # Research Skills' (CC BY-NC 4.0), whose limit Haskap knows (NON_FREE_TERMS).
     used = {m.upstream.licence for m in ALL.values()}
-    assert {x for x in used if not areas.is_free(x)} == {"proprietary"}
+    assert {x for x in used if not areas.is_free(x)} == {"proprietary", "CC-BY-NC-4.0"}
+    assert all(x in areas.NON_FREE_TERMS for x in used if not areas.is_free(x))
 
 
 def test_what_a_licence_allows_and_how_it_is_written():
@@ -84,6 +86,8 @@ NOT_MAIN = {
     "gastown": ("contrib", ("Claude Code",)),
     # (Not listed.) AI-Scientist v3 starts Claude Code as its only agent.
     "ai-scientist-v3": ("contrib", ("Claude Code",)),
+    # CC BY-NC 4.0; it runs on Claude Code or Codex, so it needs nothing non-free besides.
+    "academic-research-skills": ("non-free", ()),
 }
 
 

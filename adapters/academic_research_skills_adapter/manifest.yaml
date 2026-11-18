@@ -1,0 +1,719 @@
+# adapters/academic_research_skills_adapter/manifest.yaml
+# Purpose: Academic Research Skills (ARS): Cheng-I Wu's Claude Code plugin of five skills with
+#   agent teams (Deep Research, Academic Paper, Academic Paper Reviewer, Academic Pipeline and
+#   SR-Screener), unmodified at its v3.24.3 release in nonfree_upstream/academic-research-skills,
+#   run on a host agent (Claude Code or Codex).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, tests/entries/test_academic_research_skills_pack.py.
+#
+# Non-free: its licence is CC BY-NC 4.0 (free for non-commercial use only), so its source is
+# kept apart in nonfree_upstream/ and Haskap asks before a plan uses it (harness.entries.areas).
+# It runs on Claude Code or Codex, so it does not need Claude Code.
+#
+# On Claude Code it runs as its plugin is installed: its five skills, and from the same pinned
+# source its four plugin agents (synthesis, research architect, report compiler, screening
+# reviewer: each with its own short list of tools) and its two hooks (the SessionStart
+# announce with its routing rules, and the PreToolUse write-scope guard, which only ever adds a
+# refusal), beside Haskap's own hooks (pack.plugin; adapters/claude_code_adapter/runner.py).
+# On Codex it runs as the skills alone: Codex reads Agent Skills, not Claude Code plugins, so
+# the agents' roles run as Codex's own sub-agents from the prompt files in the skills, without
+# their lists of tools, and neither hook runs (ARS's own "skills copy" column in
+# docs/CONTROL_AVAILABILITY.md; its routing rules are in every SKILL.md too). The repository
+# ships no Codex distribution of its own; its author's separate academic-research-skills-codex
+# repository repackages an older ARS (v3.23.1) as one router skill, so Codex is given the same
+# five skills at this pin instead.
+#
+# What it reaches: web search and page reading through Haskap (network.search: haskap); its
+# Semantic Scholar lookups, reads of a public API with no key, through Haskap's fetch on the
+# run's page limit (the brief says how). Its scripts that call an index themselves (its
+# citation gate's clients) have no way out and say so; ARS records such an index as not
+# checked. Not offered: cross-model verification (ARS_CROSS_MODEL stays unset: a pack's run
+# holds one connection, and its transports would use keys of their own), DOCX (no Pandoc is
+# pinned) and PDF (Haskap's tectonic is its Author tools' own, offline, without ARS's apa7 class
+# and fonts): Markdown output, as ARS does without them. Its update check is off
+# (ARS_UPDATE_CHECK=0); its scripts run on the system Python as its plugin's do.
+#
+# Its checkpoints: the task is the person's own turn; a checkpoint the task does not answer
+# ends the run with its question in the report, and in the pipeline each FULL and MANDATORY
+# checkpoint is a reset boundary in its Material Passport (ARS_PASSPORT_RESET=1, its own
+# switch), continued by a new run with resume_from_passport=<hash>.
+schema: 1
+id: academic-research-skills
+name: Academic Research Skills
+summary: >-
+  Teams of agents for academic work: research from verified sources, the paper written,
+  reviewed by five reviewers, revised and checked for integrity, or studies screened for a
+  systematic review. It stops at each checkpoint for your decision.
+outcome: Research, write and review an academic paper
+kind: skill-pack
+shelf: research
+upstream:
+  repo: https://github.com/Imbad0202/academic-research-skills
+  # The commit the annotated tag v3.24.3 points to (its latest release, 2026-11-14).
+  commit: 36b22af2ff7b463e5f616f1d616a8f0cb7f43c35
+  tag: v3.24.3
+  licence: CC-BY-NC-4.0
+  licence_files: [LICENSE]
+  authors: Cheng-I Wu
+source:
+  path: nonfree_upstream/academic-research-skills
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client, and the plugin's own; Codex is the
+  # ChatGPT plan's.
+  hosts: [claude-code, codex]
+  # Each runs the Python scripts the repository ships (its checks, ledgers and exports); each
+  # command is checked first.
+  skills:
+    - {name: academic-pipeline, path: academic-pipeline, risk: R1}
+    - {name: deep-research, path: deep-research, risk: R1}
+    - {name: academic-paper, path: academic-paper, risk: R1}
+    - {name: academic-paper-reviewer, path: academic-paper-reviewer, risk: R1}
+    - {name: sr-screener, path: sr-screener, risk: R1}
+  # Claude Code only (see above): its plugin agents, its hooks, and the scripts its hooks run.
+  plugin:
+    agents: agents
+    hooks: hooks
+    folders: [scripts]
+  # Its own documented switches: each checkpoint of the pipeline a reset boundary; no update
+  # check (it would reach GitHub).
+  env:
+    ARS_PASSPORT_RESET: "1"
+    ARS_UPDATE_CHECK: "0"
+  # One brief for every entry point, naming the skill each starts ({entry_point}).
+  brief: brief.md
+entry_points:
+  - id: pipeline
+    summary: >-
+      Takes a paper from a question to a finished draft one stage at a time (research, write,
+      integrity check, review, revise, final check, finalize), stopping at each stage's
+      checkpoint for your go-ahead.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # Its Material Passport, the stage's deliverables and the run ledger in the working copy.
+      - {name: change, kind: files}
+      - {name: report, kind: document, glob: report.md}
+    timeout_s: 7200
+  - id: research
+    summary: >-
+      Researches a question with Deep Research's team of agents: sources searched, verified
+      and graded, synthesised and written up as a report, challenged by its devil's advocate.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+      - {name: report, kind: report, glob: report.md}
+    timeout_s: 7200
+  - id: write
+    summary: >-
+      Writes an academic paper with Academic Paper's team: its configuration, outline,
+      arguments, draft, citation check, abstract and peer review.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+      - {name: report, kind: document, glob: report.md}
+    timeout_s: 7200
+  - id: review
+    summary: >-
+      Reviews the manuscript in your files with a five-reviewer panel, then an editorial
+      decision and a revision roadmap; the manuscript is never changed.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+      - {name: report, kind: document, glob: report.md}
+    timeout_s: 7200
+  - id: screen
+    summary: >-
+      Screens records for a systematic, scoping or rapid review against a confirmed protocol:
+      two blinded reviewers, an adjudicator, quality checks and PRISMA counts.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # Its screening folder: decisions, the log, RIS groups, PRISMA counts, the methods draft.
+      - {name: change, kind: files}
+      - {name: report, kind: document, glob: report.md}
+    timeout_s: 7200
+network:
+  models: proxy-only
+  # Its literature searches, and its pages and Semantic Scholar lookups (fetch), through
+  # Haskap, on the run's search and page limits.
+  search: haskap
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them.
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its skills run the Python scripts its repository ships, on files in the working copy; each command is checked before it runs.
+    - On Claude Code its own two hooks run its shipped scripts at the start and before each write; they can refuse a write, never allow one Haskap refuses.
+    - It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits; its sandbox has no other way out.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_academic_research_skills_pack.py]
+  live: []
+# Its own steps, drawn from its own documents (nonfree_upstream/academic-research-skills/):
+# the pipeline's ten stages and its state machine (academic-pipeline/SKILL.md, "Pipeline
+# Stages", "Pipeline State Machine", "Adaptive Checkpoint System"); Deep Research's six phases
+# and three devil's-advocate checkpoints (deep-research/SKILL.md, "Orchestration Workflow");
+# Academic Paper's eight phases (academic-paper/SKILL.md); the reviewer's three phases with its
+# conformance and synthesis checks (academic-paper-reviewer/SKILL.md, "v3.6.2 Sprint Contract
+# Hard Gate"); and SR-Screener's seven phases (sr-screener/SKILL.md). Each "Your go-ahead" is a
+# checkpoint of its own: the run stops there unless the task answers it. Steps that are a
+# dialogue with you (Socratic modes, revision coaching) are left out: a run cannot hold one.
+graph:
+  rows:
+    - id: research
+      label: 1 Research
+      steps:
+        - id: researcher
+          kind: agent
+          label: Research team
+          note: deep-research
+          does: >-
+            Deep Research's team scopes the question, searches and verifies sources, and writes
+            the research brief, methodology, bibliography and synthesis.
+        - id: go-research
+          kind: check
+          label: Your go-ahead
+          note: Ends this run
+          does: >-
+            The stage's checkpoint, with what it made and its decision dashboard: recorded in
+            the Material Passport, and the run stops unless the task answers it. You continue
+            with resume_from_passport.
+    - id: write
+      label: 2 Write
+      steps:
+        - id: writer
+          kind: agent
+          label: Paper team
+          note: academic-paper
+          does: Academic Paper's team outlines, argues and drafts the paper from the research.
+        - id: go-write
+          kind: check
+          label: Your go-ahead
+          note: Ends this run
+          does: The stage's checkpoint, as after research.
+    - id: integrity
+      label: 2.5 Integrity
+      steps:
+        - id: integrity
+          kind: check
+          label: Integrity check
+          note: Before review
+          does: >-
+            Its integrity agent checks every reference, citation, figure and claim against its
+            source (Semantic Scholar through Haskap's fetch); a failure is fixed and checked
+            again, then your recorded decision.
+    - id: review
+      label: 3 Review
+      steps:
+        - id: panel
+          kind: agent
+          label: Review panel
+          note: Five reviewers
+          does: >-
+            A journal-fit reviewer, three peer reviewers and a devil's advocate review it
+            apart, then an editorial decision and a revision roadmap.
+        - id: decision
+          kind: check
+          label: Your decision
+          note: Accept, revise or reject
+          does: >-
+            A checkpoint that cannot be skipped: you choose from the editorial decision; the
+            run stops here.
+    - id: revise
+      label: 4 Revise
+      steps:
+        - id: reviser
+          kind: agent
+          label: Revision
+          note: Against the roadmap
+          does: Revises the draft item by item against the roadmap and answers the reviewers.
+        - id: go-revise
+          kind: check
+          label: Your go-ahead
+          note: Ends this run
+          does: The stage's checkpoint, as after research.
+    - id: rereview
+      label: 3' Re-review, 4' Re-revise
+      steps:
+        - id: rereviewer
+          kind: agent
+          label: Re-review
+          note: Was each item fixed?
+          does: >-
+            Checks each roadmap item against the revision and lists what is left, with a new
+            decision.
+        - id: rereviser
+          kind: agent
+          label: Second revision
+          note: No return to review
+          when: When the re-review still asks for major revision.
+          when_tag: If major revision
+          does: Revises once more; it goes on to the final check, not back to review.
+    - id: final
+      label: 4.5 Final integrity
+      steps:
+        - id: final
+          kind: check
+          label: Final integrity
+          note: Must pass
+          does: >-
+            The integrity check again on the final draft: every declared check must pass;
+            failures are fixed and checked again, then your recorded decision.
+    - id: finalize
+      label: 5 Finalize, 6 Summary
+      steps:
+        - id: go-final
+          kind: check
+          label: Your go-ahead
+          note: Before finalizing
+          does: A checkpoint that cannot be skipped, before the final paper is made.
+        - id: finalizer
+          kind: agent
+          label: Final paper
+          note: And how it was made
+          does: >-
+            The final paper in Markdown (and its .tex source when asked; DOCX and PDF are not
+            made here), then, unless you decline it, stage 6: a record of how the paper was
+            made, stage by stage, with your decisions.
+  loops:
+    - {id: fix, repeats: integrity, rounds: 3, label: Up to 3 fix rounds}
+    - {id: final-fix, repeats: final, rounds: 3, label: Up to 3 fix rounds}
+    - {id: rejected, rows: [write, integrity, review], label: If the review rejects it}
+  edges:
+    - {from: researcher, to: go-research}
+    - {from: go-research, to: writer}
+    - {from: writer, to: go-write}
+    - {from: go-write, to: integrity}
+    - {from: integrity, to: panel, label: When it passes}
+    - {from: panel, to: decision}
+    - {from: decision, to: reviser, label: Revise}
+    - {from: decision, to: final, label: Accept}
+    - {from: decision, to: writer, back: true, label: "Reject: write it again, or stop"}
+    - {from: reviser, to: go-revise}
+    - {from: go-revise, to: rereviewer}
+    - {from: rereviewer, to: final, label: Accept or minor}
+    - {from: rereviewer, to: rereviser, label: Major}
+    - {from: rereviser, to: final}
+    - {from: final, to: go-final, label: When it passes}
+    - {from: go-final, to: finalizer}
+  entry_points:
+    research:
+      rows:
+        - id: scope
+          label: Scope
+          steps:
+            - id: question
+              kind: agent
+              label: Research question
+              note: Scored, bounded
+              does: >-
+                Turns the topic into a precise research question scored on its criteria
+                (feasible, interesting, novel, ethical, relevant), with its scope and
+                sub-questions.
+            - id: method
+              kind: agent
+              label: Methodology
+              note: Research architect
+              does: "Designs the method: paradigm, data, analysis and validity criteria."
+        - id: checkpoint
+          label: Checkpoint 1
+          steps:
+            - id: devil-1
+              kind: check
+              label: Devil's advocate
+              note: Is it answerable?
+              does: >-
+                Challenges the question, the method and the scope: pass, or revise with
+                specific feedback.
+            - id: go-scope
+              kind: check
+              label: Your go-ahead
+              note: Ends this run
+              does: You confirm the question and method before any search; the run stops here unless the task answers it.
+        - id: investigate
+          label: Investigate
+          steps:
+            - id: bibliography
+              kind: agent
+              label: Bibliography
+              note: Search and annotate
+              does: >-
+                Searches the literature through Haskap, screens the sources and writes an
+                annotated bibliography.
+            - id: verify
+              kind: agent
+              label: Source verification
+              note: Grades every source
+              does: >-
+                Checks each source exists (Semantic Scholar, the DOI, a search), grades its
+                evidence and flags predatory journals and conflicts of interest.
+        - id: analyse
+          label: Analyse
+          steps:
+            - id: synthesis
+              kind: agent
+              label: Synthesis
+              note: Themes, conflicts, gaps
+              does: Integrates the findings across sources and maps where they agree, disagree and fall short.
+        - id: checkpoint-2
+          label: Checkpoint 2
+          steps:
+            - id: devil-2
+              kind: check
+              label: Devil's advocate
+              note: Checkpoint 2
+              does: Looks for cherry-picking, confirmation bias and unexplored explanations.
+        - id: compose
+          label: Compose
+          steps:
+            - id: compiler
+              kind: agent
+              label: Report compiler
+              note: APA 7.0 draft
+              does: Writes the full report, from the abstract to the references.
+        - id: review
+          label: Review
+          steps:
+            - id: editor
+              kind: agent
+              label: Editor in chief
+              note: Its verdict
+              does: Reviews originality, rigour, evidence and writing, with a verdict.
+            - id: ethics
+              kind: check
+              label: Ethics review
+              note: Integrity
+              does: >-
+                Checks attribution, disclosure and fair representation; a critical integrity
+                concern stops for your confirmation.
+            - id: devil-3
+              kind: check
+              label: Devil's advocate
+              note: Checkpoint 3
+              does: 'The final test: the strongest counter-argument and the "so what?".'
+        - id: revise
+          label: Revise
+          steps:
+            - id: final
+              kind: agent
+              label: Final report
+              note: Report compiler
+              does: >-
+                Answers the review; what is still open goes into its acknowledged
+                limitations.
+      loops:
+        - {id: scoping, rows: [scope, checkpoint], label: Until the devil's advocate passes it}
+        - {id: analysis, rows: [analyse, checkpoint-2], label: Until checkpoint 2 passes}
+        - {id: revisions, rows: [review, revise], rounds: 2}
+      edges:
+        - {from: question, to: method}
+        - {from: method, to: devil-1}
+        - {from: devil-1, to: go-scope, label: Pass}
+        - {from: devil-1, to: question, back: true, label: "Revise: sharpen the question and method"}
+        - {from: go-scope, to: bibliography}
+        - {from: bibliography, to: verify}
+        - {from: verify, to: synthesis}
+        - {from: synthesis, to: devil-2}
+        - {from: devil-2, to: synthesis, back: true, label: "Revise: a bias or a gap to answer"}
+        - {from: devil-2, to: compiler, label: Pass}
+        - {from: compiler, to: [editor, ethics, devil-3]}
+        - {from: editor, to: final}
+        - {from: ethics, to: final}
+        - {from: devil-3, to: final}
+        - {from: final, to: editor, back: true, label: "Revised: reviewed again, up to 2 rounds"}
+        - {from: final, to: end, label: When the review is answered}
+    write:
+      rows:
+        - id: configure
+          label: Configure
+          steps:
+            - id: intake
+              kind: agent
+              label: Intake
+              note: The paper's configuration
+              does: >-
+                Sets the paper type, discipline, journal, citation style, language and length,
+                from the task.
+            - id: go-config
+              kind: check
+              label: Your go-ahead
+              note: Ends this run
+              does: You confirm the configuration; the run stops here unless the task answers it.
+        - id: sources
+          label: Sources
+          steps:
+            - id: literature
+              kind: agent
+              label: Literature
+              note: Search strategy
+              when: Unless you bring your own sources.
+              when_tag: Unless you bring sources
+              does: Designs the search, screens the sources and builds a literature matrix, through Haskap's search.
+        - id: structure
+          label: Structure
+          steps:
+            - id: architect
+              kind: agent
+              label: Structure architect
+              note: Outline, evidence map
+              does: Chooses the paper's structure and maps the evidence to each section.
+            - id: go-outline
+              kind: check
+              label: Your go-ahead
+              note: Approve the outline
+              does: You approve or change the outline; the run stops here unless the task answers it.
+        - id: argue
+          label: Argue
+          steps:
+            - id: argument
+              kind: agent
+              label: Argument builder
+              note: Claim and evidence
+              does: Builds each claim's chain of evidence and its answer to counter-arguments.
+        - id: draft
+          label: Draft
+          steps:
+            - id: drafter
+              kind: agent
+              label: Draft writer
+              note: Section by section
+              does: Writes the full draft in the discipline's register, tracking the word count.
+        - id: cite
+          label: Citations and abstract
+          steps:
+            - id: citations
+              kind: check
+              label: Citation check
+              note: Format, DOIs
+              does: Checks every citation's format, the reference list and each DOI.
+            - id: abstract
+              kind: agent
+              label: Abstract
+              note: In two languages
+              does: Writes the abstract in two languages, with keywords.
+        - id: review
+          label: Peer review
+          steps:
+            - id: reviewer
+              kind: agent
+              label: Peer reviewer
+              note: Double-blind
+              does: Reviews the draft from five perspectives; critical issues block finishing.
+        - id: format
+          label: Format
+          steps:
+            - id: formatter
+              kind: agent
+              label: Formatter
+              note: Markdown here
+              does: The final package in the citation style chosen, in Markdown; DOCX and PDF are not made here.
+      loops:
+        - {id: revisions, rows: [draft, cite, review], rounds: 2}
+      edges:
+        - {from: intake, to: go-config}
+        - {from: go-config, to: [literature, architect]}
+        - {from: literature, to: architect}
+        - {from: architect, to: go-outline}
+        - {from: go-outline, to: argument}
+        - {from: argument, to: drafter}
+        - {from: drafter, to: [citations, abstract]}
+        - {from: citations, to: reviewer}
+        - {from: abstract, to: reviewer}
+        - {from: reviewer, to: drafter, back: true, label: "Critical issues: revise the draft"}
+        - {from: reviewer, to: formatter, label: When none is left}
+    review:
+      rows:
+        - id: field
+          label: Field analysis
+          steps:
+            - id: analyst
+              kind: agent
+              label: Field analyst
+              note: The reviewers' cards
+              does: >-
+                Reads the whole paper, finds its field and method, and writes a card for each
+                of four reviewers.
+            - id: go-cards
+              kind: check
+              label: Your go-ahead
+              note: Confirm the cards
+              does: >-
+                You confirm the reviewer cards before any reviewer starts; the run stops here
+                unless the task says to skip it.
+        - id: panel
+          label: Panel
+          steps:
+            - {id: fit, kind: agent, label: Journal fit, note: Fit and originality}
+            - {id: method, kind: agent, label: Methodology, note: Design and statistics}
+            - {id: domain, kind: agent, label: Domain, note: Literature and theory}
+            - {id: perspective, kind: agent, label: Perspective, note: Other fields and impact}
+            - {id: devil, kind: agent, label: Devil's advocate, note: Counter-arguments}
+        - id: checks
+          label: Panel checks
+          steps:
+            - id: conformance
+              kind: check
+              label: Conformance
+              note: Roles and evidence
+              does: >-
+                Its script (check_phase_conformance.py) checks each reviewer kept to its role
+                and plan and cited the paper's own words.
+        - id: decide
+          label: Decision
+          steps:
+            - id: synthesizer
+              kind: agent
+              label: Editorial decision
+              note: And the roadmap
+              does: >-
+                Weighs the five reports, settles disagreements and writes the decision letter
+                and the revision roadmap.
+            - id: synthesis-check
+              kind: check
+              label: Synthesis check
+              note: The decision recomputed
+              does: >-
+                Its script (check_panel_synthesis.py) recomputes the decision from the reports;
+                a devil's advocate's critical issue cannot be passed over.
+      edges:
+        - {from: analyst, to: go-cards}
+        - {from: go-cards, to: [fit, method, domain, perspective, devil]}
+        - {from: fit, to: conformance}
+        - {from: method, to: conformance}
+        - {from: domain, to: conformance}
+        - {from: perspective, to: conformance}
+        - {from: devil, to: conformance}
+        - {from: conformance, to: synthesizer}
+        - {from: synthesizer, to: synthesis-check}
+    screen:
+      rows:
+        - id: protocol
+          label: Protocol
+          steps:
+            - id: architect
+              kind: agent
+              label: Protocol architect
+              note: Eligibility rules
+              does: Turns your proposal or protocol into exact screening rules and exclusion codes.
+            - id: go-protocol
+              kind: check
+              label: Your go-ahead
+              note: Confirm the protocol
+              does: No record is read until you confirm the rules; the run stops here unless the task does.
+        - id: records
+          label: Records
+          steps:
+            - id: prepare
+              kind: tool
+              label: Prepare records
+              note: prepare_records.py
+              does: >-
+                Reads the RIS, PubMed, Web of Science or CSV exports, removes duplicates,
+                finds the seed studies and makes the batches.
+        - id: pilot
+          label: Pilot
+          steps:
+            - id: pilot
+              kind: agent
+              label: Pilot screening
+              note: Reviewers A and B
+              does: Both reviewers screen the pilot records.
+            - id: calibrate
+              kind: check
+              label: Pilot check
+              note: Against your labels
+              does: >-
+                Compares them with your team's own labels; the full run waits until no record
+                your team advanced was excluded and you approve.
+        - id: screen
+          label: Screen
+          steps:
+            - id: cost
+              kind: check
+              label: Your go-ahead
+              note: The cost estimate
+              does: Shows how many agent calls the run needs and waits for your yes.
+            - id: reviewer-a
+              kind: agent
+              label: Reviewer A
+              note: Content expert, blinded
+              does: Decides every record by the rules, batch by batch, without seeing Reviewer B.
+            - id: reviewer-b
+              kind: agent
+              label: Reviewer B
+              note: Methodologist, blinded
+              does: Decides every record by the rules, batch by batch, without seeing Reviewer A.
+        - id: adjudicate
+          label: Adjudicate
+          steps:
+            - id: adjudicator
+              kind: agent
+              label: Adjudicator
+              note: Third reviewer
+              when: When the two reviewers disagree on a record.
+              when_tag: If they disagree
+              does: Decides each record the two reviewers disagreed on.
+        - id: qc
+          label: Quality checks
+          steps:
+            - id: merge
+              kind: check
+              label: Agreement, seeds
+              note: merge_decisions.py
+              does: >-
+                Merges the decisions, checks the seed studies and reports agreement (kappa and
+                PABAK); no record is decided by default.
+            - id: recheck
+              kind: agent
+              label: Senior recheck
+              note: Joint exclusions
+              does: A sample of the records both excluded, and the near misses, are rechecked by a senior reviewer.
+        - id: report
+          label: Report
+          steps:
+            - id: outputs
+              kind: tool
+              label: Build outputs
+              note: build_outputs.py
+              does: The Excel log, RIS groups, PRISMA 2020 counts and a handoff to the paper.
+            - id: reporter
+              kind: agent
+              label: Reporter
+              note: Methods draft
+              does: Writes the methods text and what your team must verify before reporting.
+      edges:
+        - {from: architect, to: go-protocol}
+        - {from: go-protocol, to: prepare}
+        - {from: prepare, to: pilot}
+        - {from: pilot, to: calibrate}
+        - {from: calibrate, to: cost, label: When the pilot passes}
+        - {from: cost, to: [reviewer-a, reviewer-b]}
+        - {from: reviewer-a, to: [adjudicator, merge]}
+        - {from: reviewer-b, to: [adjudicator, merge]}
+        - {from: adjudicator, to: merge}
+        - {from: merge, to: recheck}
+        - {from: recheck, to: outputs}
+        - {from: outputs, to: reporter}

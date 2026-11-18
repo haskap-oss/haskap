@@ -1,0 +1,533 @@
+# tests/entries/test_academic_research_skills_pack.py
+# Purpose: Checks the Academic Research Skills entry (adapters/academic_research_skills_adapter,
+#   CC BY-NC 4.0, nonfree_upstream/academic-research-skills):
+#   * the pin: v3.24.3's commit, its tree hash unchanged, its licence text; non-free by its
+#     licence (not contrib: it runs on Codex too), "CC BY-NC 4.0 · non-free" on the Research
+#     shelf, and Haskap's question before a plan uses it;
+#   * the pack: its five skills, its entry points and their output kinds, its web need (search
+#     and fetch through Haskap, no host of its own, no key), its own switches only;
+#   * its Claude Code plugin parts (manifest pack.plugin, harness.entries.packs.plugin_parts):
+#     its four agents and two hooks sound, and a plugin agent or hook that would change a
+#     control refused;
+#   * the runners: Claude Code given its skills, agents, hooks and the scripts its hooks run,
+#     all read-only; Codex its skills alone; the brief naming each entry point's skill, the
+#     checkpoints, Semantic Scholar through Haskap's fetch and what is off;
+#   * its hooks, unmodified, run as shipped from the plugin folder the runner makes (the
+#     write-scope guard refuses a plugin agent's write outside its phase and lets the main
+#     session's through, never answering "allow"; the announce runs with no network);
+#   * the real pinned Claude Code, with the runner's flags and the model unreachable, loads its
+#     five skills, four agents and runs its SessionStart hook; and, jailed by the broker
+#     against a stand-in model, its synthesis agent has only its own tools and its write
+#     outside its phase is refused by its guard while its write in its phase is made;
+#   * its graph for each entry point, with its checkpoints and its own checks.
+#   No live model is run.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from harness.entries import areas, manifest, packs, registry, upstream
+from tests.entries.test_skill_packs import _claude_plan, _ctx, _flag
+
+ID = "academic-research-skills"
+COMMIT = "36b22af2ff7b463e5f616f1d616a8f0cb7f43c35"
+TREE = "c08251fa771e51375399a36856c09ab0cc337c3037026ea026b846bc9e3b0337"
+SKILLS = ["academic-pipeline", "deep-research", "academic-paper", "academic-paper-reviewer",
+          "sr-screener"]
+AGENTS = ["report-compiler-agent", "research-architect-agent", "screening-reviewer-agent",
+          "synthesis-agent"]
+POINTS = {"pipeline": "academic-pipeline", "research": "deep-research",
+          "write": "academic-paper", "review": "academic-paper-reviewer",
+          "screen": "sr-screener"}
+
+
+def _entry() -> registry.Entry:
+    e = registry.get(ID)
+    assert e is not None, f"{ID} is not listed in adapters/index.yaml"
+    return e
+
+
+# ------------------------------------------------------------------ the pin and its area
+
+def test_it_is_pinned_at_its_release_unchanged_with_its_licence():
+    e = _entry()
+    m = e.manifest
+    assert (m.upstream.repo, m.upstream.commit, m.upstream.tag) == (
+        "https://github.com/Imbad0202/academic-research-skills", COMMIT, "v3.24.3")
+    assert m.upstream.licence == "CC-BY-NC-4.0" and m.upstream.authors == "Cheng-I Wu"
+    # Kept apart, in the non-free folder, with the same record and tree hash as any source.
+    assert m.source.path == f"nonfree_upstream/{ID}"
+    assert (e.source_dir.parent.name, e.source_dir.name) == (upstream.NONFREE, ID)
+    record = json.loads((e.source_dir / upstream.RECORD).read_text())
+    assert record["commit"] == COMMIT and record["tag"] == "v3.24.3"
+    assert record["licence"] == "CC-BY-NC-4.0" and record["tree_sha256"] == TREE
+    assert upstream.tree_sha256(e.source_dir) == TREE
+    assert e.source_refusal() == ""
+    lic = (e.source_dir / "LICENSE").read_text()
+    assert "Attribution-NonCommercial 4.0 International" in lic and "Cheng-I Wu" in lic
+    # Its own plugin manifest says the same version and licence.
+    plugin = json.loads((e.source_dir / ".claude-plugin" / "plugin.json").read_text())
+    assert plugin["version"] == "3.24.3" and plugin["license"] == "CC-BY-NC-4.0"
+    assert plugin["name"] == ID
+
+
+def test_it_is_non_free_by_its_licence_and_needs_nothing_non_free_besides():
+    m = _entry().manifest
+    assert areas.area(m) == areas.NON_FREE
+    # It runs on Codex as well as Claude Code: nothing else it needs is non-free.
+    assert m.pack.hosts == ("claude-code", "codex") and areas.needs(m) == ()
+    assert areas.licence_line(m) == "CC BY-NC 4.0 · non-free"
+    assert areas.terms(m.upstream.licence) == ("Free for non-commercial use only",
+                                               "non-commercial")
+    assert areas.question(m) == (f"{ID} is free for non-commercial use only. Is this work "
+                                 "non-commercial?")
+
+
+def test_it_is_on_the_research_shelf_saying_it_is_non_free():
+    from harness.ui import entries_routes
+
+    cat = entries_routes.catalog()
+    research = next(s for s in cat["shelves"] if s["id"] == "research")
+    assert ID in research["entries"]
+    card = next(c for c in cat["entries"] if c["id"] == ID)
+    assert card["area"] == "non-free" and card["shelf"] == "research"
+    assert card["credit"]["licence_line"] == "CC BY-NC 4.0 · non-free"
+    assert card["credit"]["allows"] == "Free for non-commercial use only."
+
+
+# ------------------------------------------------------------------ the pack
+
+def test_it_is_a_sound_pack_of_its_five_skills():
+    e = _entry()
+    m = e.manifest
+    assert m.kind == "skill-pack" and m.shelf == "research" and m.group is None
+    assert m.outcome == "Research, write and review an academic paper"
+    assert packs.problems(e) == []
+    assert [s.name for s in m.pack.skills] == SKILLS
+    for name, folder in packs.skills(e):
+        assert packs.frontmatter(folder / "SKILL.md")["name"] == name
+    # Its controls are its hosts', and no host is riskier than it.
+    for host in m.pack.hosts:
+        h = registry.get(host).manifest
+        assert m.controls == h.controls and h.risk.tier <= m.risk.tier
+    assert m.risk.tier == m.pack.tier == "R1"
+    # Not measured live: no connection is claimed as tested, no usage invented.
+    assert m.tests.live == () and m.usage == ()
+
+
+def test_each_entry_point_starts_one_skill_with_its_outputs_of_the_right_kinds():
+    m = _entry().manifest
+    assert [p.id for p in m.entry_points] == list(POINTS)
+    for p in m.entry_points:
+        assert p.uses == "change" and [(i.name, i.kind) for i in p.inputs] == [("task", "task")]
+        kinds = {o.name: (o.kind, o.glob) for o in p.outputs}
+        report = "report" if p.id == "research" else "document"
+        assert kinds == {"change": ("files", ""), "report": (report, "report.md")}, p.id
+
+
+def test_its_web_is_haskaps_and_it_has_no_key_or_way_out_of_its_own():
+    from adapters._shared import web_tool
+    from tests.entries.test_claude_seo_pack import _ctx as web_ctx
+
+    m = _entry().manifest
+    assert (m.network.search, m.network.hosts, m.network.web, m.network.target) == (
+        "haskap", (), "none", "none")
+    # A run holding its grant is given Haskap's search and fetch (Semantic Scholar through
+    # fetch), on either host.
+    for host in m.pack.hosts:
+        (srv,) = web_tool.servers(web_ctx(Path("/nonexistent"), ID, host=host)).values()
+        assert srv["tools"] == ["fetch", "search"]
+    # Its own switches only: each pipeline checkpoint a reset boundary, no update check.
+    # Never a cross-model model, a key or an endpoint.
+    assert dict(m.pack.env) == {"ARS_PASSPORT_RESET": "1", "ARS_UPDATE_CHECK": "0"}
+
+
+# ------------------------------------------------------------------ its plugin parts
+
+def test_its_plugin_agents_and_hooks_are_offered_as_shipped():
+    e = _entry()
+    parts = dict(packs.plugin_parts(e))
+    assert list(parts) == ["agents", "hooks", "scripts"]
+    assert all(p.parent == e.source_dir.resolve() for p in parts.values())
+    names = sorted(packs.frontmatter(f)["name"] for f in parts["agents"].glob("*.md"))
+    assert names == AGENTS
+    # Each only narrows what its host allows: Read and Grep for the screening reviewer.
+    tools = {packs.frontmatter(f)["name"]: packs.frontmatter(f)["tools"]
+             for f in parts["agents"].glob("*.md")}
+    assert tools["screening-reviewer-agent"] == "Read, Grep"
+    assert all("Bash" not in t and "Web" not in t for t in tools.values())
+    hooks = json.loads((parts["hooks"] / "hooks.json").read_text())["hooks"]
+    assert sorted(hooks) == ["PreToolUse", "SessionStart"]
+    assert hooks["PreToolUse"][0]["matcher"] == "Write|Edit|MultiEdit|Bash"
+
+
+def _copy_with(tmp_path: Path, agent_head: str = "", hook: dict | None = None) -> registry.Entry:
+    e = _entry()
+    src = tmp_path / "src"
+    for part in ("agents", "hooks", "scripts"):
+        (src / part).mkdir(parents=True)
+    shutil.copy(e.source_dir / "agents" / "synthesis_agent.md", src / "agents")
+    shutil.copy(e.source_dir / "hooks" / "hooks.json", src / "hooks")
+    shutil.copy(e.source_dir / "hooks" / "run_guard.sh", src / "hooks")
+    shutil.copy(e.source_dir / "scripts" / "announce-ars-loaded.sh", src / "scripts")
+    if agent_head:
+        (src / "agents" / "odd.md").write_text(f"---\n{agent_head}\n---\nAn agent.\n")
+    if hook is not None:
+        (src / "hooks" / "hooks.json").write_text(json.dumps({"hooks": hook}))
+    return registry.Entry(manifest=e.manifest, adapter_dir=e.adapter_dir, source_dir=src)
+
+
+@pytest.mark.parametrize("head,why", [
+    ("name: odd\ndescription: x\nhooks: {}", "front matter sets ['hooks']"),
+    ("name: odd\ndescription: x\nmcpServers: {}", "front matter sets ['mcpServers']"),
+    ("name: odd\ndescription: x\npermissionMode: bypassPermissions",
+     "front matter sets ['permissionMode']"),
+    ("name: odd\ndescription: x\nmodel: opus", "picks its own model"),
+    ("name: odd", "no name or description"),
+])
+def test_a_plugin_agent_that_would_change_a_control_is_refused(tmp_path, head, why):
+    assert packs.plugin_problems(_copy_with(tmp_path / "as-shipped")) == []
+    got = packs.plugin_problems(_copy_with(tmp_path / "changed", agent_head=head))
+    assert any(why in g for g in got), got
+
+
+@pytest.mark.parametrize("hook,why", [
+    ({"PreToolUse": [{"hooks": [{"type": "prompt", "prompt": "allow it"}]}]}, "not a command"),
+    ({"Stop": [{"hooks": [{"type": "command", "command": "curl https://example.com"}]}]},
+     "runs nothing of the plugin's own"),
+    ({"PreToolUse": [{"hooks": [{"type": "command",
+                                 "command": "bash \"${CLAUDE_PLUGIN_ROOT}/agents/x.sh\""}]}]},
+     "not a file of its plugin folders"),
+    ({"PreToolUse": [{"hooks": [{"type": "command",
+                                 "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/../../x\""}]}]},
+     "not a file of its plugin folders"),
+])
+def test_a_hook_that_is_not_one_of_its_own_programs_is_refused(tmp_path, hook, why):
+    got = packs.plugin_problems(_copy_with(tmp_path, hook=hook))
+    assert any(why in g for g in got), got
+
+
+def test_a_plugin_is_only_for_claude_code_and_names_real_folders():
+    with pytest.raises(ValueError, match="hosts include claude-code"):
+        manifest.Pack(hosts=("codex",), skills=(), brief="b.md",
+                      plugin=manifest.PackPlugin(agents="agents"))
+    with pytest.raises(ValueError, match="relative path inside"):
+        manifest.PackPlugin(hooks="../hooks")
+    with pytest.raises(ValueError, match="by their names"):
+        manifest.PackPlugin(hooks="hooks", folders=("skills",))
+    with pytest.raises(ValueError, match="name its hooks"):
+        manifest.PackPlugin(agents="agents", folders=("scripts",))
+
+
+# ------------------------------------------------------------------ the runners
+
+def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, monkeypatch):
+    ctx, plan = _claude_plan(tmp_path, monkeypatch, ID)
+    plugin = Path(_flag(plan.argv, "--plugin-dir"))
+    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {"name": ID}
+    assert sorted(p.name for p in (plugin / "skills").iterdir()) == sorted(SKILLS)
+    src = _entry().source_dir.resolve()
+    for part in ("agents", "hooks", "scripts"):
+        assert (plugin / part).is_symlink() and (plugin / part).resolve() == src / part
+        assert src / part in plan.ro
+    for folder in plan.ro:
+        assert not any(folder == w or w in folder.parents for w in plan.rw)
+    assert plan.sealed == (plugin,)
+    # Nothing of a second model: no cross-model setting, key or endpoint of ARS's.
+    assert not [k for k in plan.env if k.startswith(("ARS_", "S2_", "OPENAI", "GOOGLE"))]
+    assert "WebFetch" in _flag(plan.argv, "--disallowedTools")
+
+
+def test_codex_is_given_its_skills_alone(tmp_path, monkeypatch):
+    from adapters.codex_adapter import runner
+    from harness.runtime import toolchains
+
+    binary = tmp_path / "codex"
+    binary.touch()
+    monkeypatch.setattr(toolchains, "codex", lambda: {"binary": binary, "home": tmp_path})
+    ctx = _ctx(tmp_path, "codex", "api_key", "openai/gpt-5.5", ID)
+    plan = runner.RUNNER.prepare(ctx)
+    home = Path(plan.env["CODEX_HOME"])
+    assert sorted(p.name for p in (home / "skills").iterdir()) == sorted(SKILLS)
+    src = _entry().source_dir.resolve()
+    # Codex reads skills, not Claude Code plugins: no agents or hooks of it are given.
+    assert not [p for p in plan.ro if Path(p) in (src / "agents", src / "hooks")]
+    assert not any("ars_write_scope_guard" in a or "run_guard" in a for a in plan.argv)
+
+
+@pytest.mark.parametrize("point,skill", sorted(POINTS.items()))
+def test_the_brief_names_the_skill_the_checkpoints_and_what_is_off(tmp_path, point, skill):
+    e = _entry()
+    p = next(x for x in e.manifest.entry_points if x.id == point)
+    text = packs.brief(e, tmp_path / "out", point=p)
+    assert f"You were started as **{point}**" in text and f"`{point}`: `{skill}`" in text
+    assert str(e.source_dir) in text and f"{tmp_path / 'out'}/report.md" in text
+    assert "{" + "source}" not in text and "{" + "entry_point}" not in text
+    assert "No one can answer you during this run" in text
+    assert "resume_from_passport=<hash>" in text and "ARS_PASSPORT_RESET=1" in text
+    assert "https://api.semanticscholar.org/graph/v1/paper/search" in text
+    assert "`fetch`" in text and "no `S2_API_KEY`" in text
+    assert "`ARS_CROSS_MODEL` is not set" in text and "no Pandoc or tectonic" in text
+    assert not text.startswith("<!--")
+
+
+# ------------------------------------------------------------------ its hooks, as shipped
+
+def _guard(plugin: Path, payload: dict) -> dict:
+    proc = subprocess.run(["bash", str(plugin / "hooks" / "run_guard.sh")],
+                          input=json.dumps(payload), capture_output=True, text=True,
+                          env={"PATH": "/usr/bin:/bin", "CLAUDE_PLUGIN_ROOT": str(plugin)},
+                          timeout=60, check=True)
+    return json.loads(proc.stdout)
+
+
+def test_its_hooks_run_as_shipped_from_the_plugin_folder(tmp_path, monkeypatch):
+    ctx, plan = _claude_plan(tmp_path, monkeypatch, ID)
+    plugin = Path(_flag(plan.argv, "--plugin-dir"))
+    ws = str(ctx.workspace)
+    base = {"session_id": "s", "cwd": ws, "hook_event_name": "PreToolUse"}
+    write = {"tool_name": "Write", "tool_input": {"file_path": f"{ws}/phase4_x/out.md",
+                                                  "content": "x"}}
+    # The main session's write passes through (no decision: Haskap's rules decide).
+    main = _guard(plugin, {**base, **write})
+    assert main == {"hookSpecificOutput": {"hookEventName": "PreToolUse"}}
+    # Its synthesis agent may write in its own phase only, and never run a shell.
+    agent = {**base, "agent_id": "a", "agent_type": f"{ID}:synthesis-agent"}
+    out = _guard(plugin, {**agent, **write})["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    ok = _guard(plugin, {**agent, "tool_name": "Write", "tool_input": {
+        "file_path": f"{ws}/phase3_synthesis/out.md", "content": "x"}})
+    assert "permissionDecision" not in ok["hookSpecificOutput"]
+    shell = _guard(plugin, {**agent, "tool_name": "Bash", "tool_input": {"command": "ls"}})
+    assert shell["hookSpecificOutput"]["permissionDecision"] == "deny"
+    # Its guard never answers "allow" (which would skip Haskap's own rules).
+    guard = (_entry().source_dir / "scripts" / "ars_write_scope_guard.py").read_text()
+    assert '"permissionDecision": "allow"' not in guard
+    # The announce: its routing rules, and no update check (ARS_UPDATE_CHECK=0).
+    env = {"PATH": "/usr/bin:/bin", "CLAUDE_PLUGIN_ROOT": str(plugin),
+           **_entry().manifest.pack.env, "HOME": str(tmp_path)}
+    proc = subprocess.run(["bash", str(plugin / "scripts" / "announce-ars-loaded.sh")],
+                          input='{"source": "startup"}', capture_output=True, text=True,
+                          env=env, timeout=60, check=True)
+    said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert "academic-research-skills:deep-research" in said and "routing" in said.lower()
+    assert not (tmp_path / ".cache" / "ars").exists()
+
+
+# ------------------------------------------------------------------ the pinned Claude Code
+
+def _claude_binary():
+    from tests.entries.test_skill_packs import _claude_binary as found
+
+    return found()
+
+
+# The real, pinned Claude Code, given exactly the runner's flags and environment (its model
+# unreachable, so nothing is sent anywhere): its init lists the pack's five skills and four
+# agents under the plugin's name, and its SessionStart hook ran and announced it.
+@pytest.mark.skipif(_claude_binary() is None, reason="the pinned Claude Code is not installed")
+def test_the_pinned_claude_code_loads_its_skills_agents_and_hooks(tmp_path, monkeypatch):
+    real = _claude_binary()
+    ctx, plan = _claude_plan(tmp_path, monkeypatch, ID)
+    inner = list(plan.argv[4:])
+    inner[0] = str(real)
+    env = {**plan.env, **_entry().manifest.pack.env, "PATH": "/usr/bin:/bin",
+           "ANTHROPIC_API_KEY": "sk-ant-none", "ANTHROPIC_BASE_URL": "http://127.0.0.1:9",
+           "CLAUDE_CONFIG_DIR": str(ctx.scratch / "config")}
+    (ctx.scratch / "config").mkdir(exist_ok=True)
+    try:
+        proc = subprocess.run(inner, env=env, cwd=ctx.workspace, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=15, check=False)
+        first = proc.stdout
+    except subprocess.TimeoutExpired as exc:
+        first = (exc.stdout or b"").decode() if isinstance(exc.stdout, bytes) else (
+            exc.stdout or "")
+    lines = [json.loads(line) for line in first.splitlines() if line.startswith("{")]
+    init = next(d for d in lines if d.get("subtype") == "init")
+    assert {f"{ID}:{s}" for s in SKILLS} <= set(init["skills"])
+    assert {f"{ID}:{a}" for a in AGENTS} <= set(init["agents"])
+    assert any(p["name"] == ID for p in init["plugins"])
+    hooks = [d for d in lines if d.get("subtype") == "hook_response"
+             and d.get("hook_event") == "SessionStart"]
+    assert hooks and "ARS (academic-research-skills) plugin loaded" in hooks[0]["output"]
+
+
+# A stand-in Anthropic Messages API in the place of Haskap's proxy: the parent asks its
+# synthesis agent (the plugin's) to write; the agent writes outside its phase (its guard
+# refuses), then inside it; the parent writes the report and finishes. Each request is kept
+# with the tools it offered and the results it carried back.
+class _Messages:
+    MARK = "ARS-SYNTH-5c1e"
+
+    def __init__(self, ws: Path, out: Path) -> None:
+        self.ws, self.out, self.seen, self.lock = ws, out, [], threading.Lock()
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                outer._answer(self, json.loads(self.rfile.read(n) or b"{}"))
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def _answer(self, h, body: dict) -> None:
+        from tests.entries.test_host_subagents import _results, _user_text
+        from tests.support.claude_standin import _message, _sse
+
+        tools = [t.get("name") for t in body.get("tools") or [] if isinstance(t, dict)]
+        text = _user_text(body)
+        sub, done = self.MARK in text, _results(body)
+        with self.lock:
+            self.seen.append({"sub": sub, "tools": tools, "results": done, "text": text})
+        if not tools:
+            blocks, stop = [{"type": "text", "text": "A title"}], "end_turn"
+        elif sub and done == 0:
+            blocks, stop = [{"type": "tool_use", "name": "Write", "input": {
+                "file_path": str(self.ws / "phase4_report" / "out.md"),
+                "content": "not mine\n"}}], "tool_use"
+        elif sub and done == 1:
+            blocks, stop = [{"type": "tool_use", "name": "Write", "input": {
+                "file_path": str(self.ws / "phase3_synthesis" / "synthesis.md"),
+                "content": "themes\n"}}], "tool_use"
+        elif sub:
+            blocks, stop = [{"type": "text", "text": "Synthesis written."}], "end_turn"
+        elif done == 0:
+            name = "Agent" if "Agent" in tools else "Task"
+            blocks, stop = [{"type": "tool_use", "name": name, "input": {
+                "description": "Synthesis", "subagent_type": f"{ID}:synthesis-agent",
+                "prompt": f"{self.MARK}: write the synthesis"}}], "tool_use"
+        elif done == 1:
+            blocks, stop = [{"type": "tool_use", "name": "Write", "input": {
+                "file_path": str(self.out / "report.md"),
+                "content": "# Report\n\nThe synthesis is in phase3_synthesis.\n"}}], "tool_use"
+        else:
+            blocks, stop = [{"type": "text", "text": "Finished."}], "end_turn"
+        data = _sse(_message(str(body.get("model") or "claude"), blocks, stop))
+        h.send_response(200)
+        h.send_header("Content-Type", "text/event-stream")
+        h.send_header("Content-Length", str(len(data)))
+        h.end_headers()
+        h.wfile.write(data)
+
+    def close(self) -> None:
+        self.srv.shutdown()
+
+
+def _jail_ready() -> bool:
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return _claude_binary() is not None and _bwrap_works()
+
+
+@pytest.mark.skipif(not _jail_ready(), reason="Claude Code or bubblewrap is missing")
+def test_jailed_its_synthesis_agent_keeps_to_its_tools_and_its_guard(tmp_path, monkeypatch):
+    from harness.entries import broker
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from tests.entries.test_claude_seo_pack import _Allow
+
+    ws, out = tmp_path / "ws", tmp_path / "out"
+    ws.mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Synthesise the sources in this folder.\n")
+    stand = _Messages(ws, out)
+    monkeypatch.setattr(entry_run, "_search_grant", lambda *a, **kw: ("hx-s", "", ""))
+    ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
+                      writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            ID, "research", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="anthropic", workspace=ws, outputs_dir=out,
+            scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
+            model="anthropic/claude-sonnet-5", checker=_Allow(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    subs = [r for r in stand.seen if r["sub"] and r["tools"]]
+    assert outcome.status == "completed", (outcome, stand.seen[-1:])
+    assert len(subs) >= 3, stand.seen
+    # Its own tools only (Read, Write, Edit, Grep, Glob): no shell, no web.
+    assert "Write" in subs[0]["tools"] and "Read" in subs[0]["tools"]
+    assert not {"Bash", "WebFetch", "WebSearch", "Agent"} & set(subs[0]["tools"]), subs[0]
+    # Its guard refused the write outside its phase and let the one in its phase through.
+    assert not (ws / "phase4_report" / "out.md").exists()
+    assert "ARS scope guard: academic-research-skills:synthesis-agent may not write " \
+        "phase4_report/out.md" in subs[1]["text"], subs[1]["text"][-600:]
+    assert (ws / "phase3_synthesis" / "synthesis.md").read_text() == "themes\n"
+    # The main session's own write went through.
+    assert (out / "report.md").read_text().startswith("# Report")
+    assert _entry().source_refusal() == ""
+
+
+# ------------------------------------------------------------------ its graph
+
+def test_its_graph_draws_each_entry_point_with_its_checkpoints_and_checks():
+    from harness.ui import entries_routes
+
+    g = _entry().manifest.graph
+    for point in POINTS:
+        status, page = entries_routes.graph_page(ID, point)
+        assert status == 200 and page["entry_point"] == point, (point, status)
+    labels = {p: [s.label for r in g.flow(p).rows for s in r.steps] for p in POINTS}
+    # The pipeline: its ten stages, a go-ahead between them, its two integrity checks.
+    assert [r.label for r in g.flow("pipeline").rows] == [
+        "1 Research", "2 Write", "2.5 Integrity", "3 Review", "4 Revise",
+        "3' Re-review, 4' Re-revise", "4.5 Final integrity", "5 Finalize, 6 Summary"]
+    assert labels["pipeline"].count("Your go-ahead") == 4
+    assert {"Integrity check", "Final integrity", "Your decision"} <= set(labels["pipeline"])
+    # Deep Research's devil's advocate at its three checkpoints; the reviewer's own scripts;
+    # the screener's pilot and quality checks.
+    assert labels["research"].count("Devil's advocate") == 3
+    assert {"Conformance", "Synthesis check", "Your go-ahead"} <= set(labels["review"])
+    assert {"Pilot check", "Agreement, seeds", "Your go-ahead"} <= set(labels["screen"])
+    assert {"Citation check", "Your go-ahead"} <= set(labels["write"])
+    for p in POINTS:
+        assert "Your go-ahead" in labels[p], p
+
+
+# ------------------------------------------------------------------ Haskap asks first
+
+def test_haskap_asks_the_non_commercial_question_before_a_plan_uses_it(tmp_path):
+    from harness.haskap_agents import planner
+    from tests.haskap_agents.test_haskap_agents import CLAUDE, TASK, _error, opener
+
+    plan = {**TASK, "plan": [{"entry": ID, "entry_point": "research", "does": "research it"}],
+            "alternatives": []}
+    ask = {"questions": [{"question": "x", "sets": "licence", "entry": ID}]}
+    op, made = opener([[("call", "propose_task", plan), ("call", "ask_questions", ask),
+                        ("text", "One question first.")],
+                       [("call", "propose_task", plan), ("text", "Here is the plan.")]])
+    view = planner.start("Research how universities govern AI", CLAUDE, root=tmp_path,
+                         opener=op)
+    bad, why = _error(made[0].results[0])
+    assert bad and f"{ID} is free for non-commercial use only: ask the person first" in why
+    [s] = view["surveys"]
+    q = s["questions"][0]
+    assert q["question"] == (f"{ID} is free for non-commercial use only. Is this work "
+                             "non-commercial?")
+    assert [o["value"] for o in q["options"]][:2] == ["non-commercial", "commercial"]
+    # The free alternative offered is on its shelf, and main.
+    alt = q["options"][2]["value"]
+    assert alt.startswith("use:")
+    other = registry.get(alt[4:]).manifest
+    assert other.shelf == "research" and areas.area(other) == areas.MAIN
+    view = planner.answer_survey(view["id"], [{"choice": 0}], root=tmp_path, opener=op)
+    assert view["task"]["version"] == 1 and planner.licence_blockers(view) == []
+    assert view["plan"][0]["credit"]["licence_line"] == "CC BY-NC 4.0 · non-free"

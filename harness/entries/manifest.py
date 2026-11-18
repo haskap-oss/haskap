@@ -963,6 +963,41 @@ class PackWorkdir(_Strict):
         return self
 
 
+# What a pack that is a Claude Code plugin offers besides its skills: its own plugin agents
+# and hooks, folders of its pinned source put in the plugin folder Haskap gives Claude Code
+# (adapters/claude_code_adapter/runner.py), read-only, under the names Claude Code reads them
+# by (agents/, hooks/hooks.json), with the folders its hooks run programs from beside them
+# (${CLAUDE_PLUGIN_ROOT}/<name>). Claude Code only: Codex and OpenCode read skills alone, so on
+# them the agents' roles run as the host's own sub-agents from the skills' prompts and the hooks
+# do not run. Each agent may only narrow what Claude Code allows (its tools); each hook is a
+# command of the pinned source, run beside Haskap's own hooks, never instead of them
+# (harness.entries.packs.problems checks both).
+class PackPlugin(_Strict):
+    # Its agents folder in the source: Markdown files, one agent each.
+    agents: str = ""
+    # Its hooks folder in the source, holding hooks.json.
+    hooks: str = ""
+    # Other folders of the source its hooks run programs from, each found by its folder name
+    #   at the plugin's root.
+    folders: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _paths(self) -> PackPlugin:
+        if not self.agents and not self.hooks:
+            raise ValueError("pack.plugin names its agents or its hooks folder")
+        for p in (self.agents, self.hooks, *self.folders):
+            if p:
+                _inside(p, "a pack.plugin folder")
+        names = [Path(f).name for f in self.folders]
+        if len(set(names)) != len(names) or set(names) & {"agents", "hooks", "skills",
+                                                          "commands", ".claude-plugin"}:
+            raise ValueError("pack.plugin folders are found by their names, each once, never "
+                             "one Claude Code reads a plugin's parts from")
+        if self.folders and not self.hooks:
+            raise ValueError("pack.plugin folders are what its hooks run: name its hooks")
+        return self
+
+
 class Pack(_Strict):
     hosts: tuple[str, ...]
     skills: tuple[PackSkill, ...] = ()
@@ -1011,11 +1046,17 @@ class Pack(_Strict):
     #   command name its host calls them by (PackContainerTool): each a link first on its
     #   host's PATH to Haskap's container tool (harness.entries.broker).
     container_tools: dict[str, PackContainerTool] = Field(default_factory=dict)
+    # Its Claude Code plugin's own agents and hooks (PackPlugin), for a pack that is one and
+    #   runs on Claude Code; None for every other pack.
+    plugin: PackPlugin | None = None
 
     @model_validator(mode="after")
     def _sound(self) -> Pack:
         if not self.hosts or len(set(self.hosts)) != len(self.hosts):
             raise ValueError("pack.hosts must name its host entries, each once")
+        if self.plugin is not None and "claude-code" not in self.hosts:
+            raise ValueError("pack.plugin is a Claude Code plugin's agents and hooks: its "
+                             "hosts include claude-code")
         unknown = [h for h in self.hosts if h not in PACK_HOSTS]
         if unknown:
             raise ValueError(f"pack.hosts {unknown} are not host agents a pack runs on "
@@ -1055,11 +1096,12 @@ class Pack(_Strict):
         return self
 
     # The highest risk tier of the skills it offers; a pack whose host runs its tools is R1
-    # at least (each command checked first).
+    # at least (each command checked first), as is one whose plugin hooks run its programs.
     @property
     def tier(self) -> str:
         tiers = [s.risk for s in self.skills] + (["R1"] if self.tools or self.mcp
                                                   or self.python or self.container_tools
+                                                  or (self.plugin and self.plugin.hooks)
                                                   else ["R0"])
         return max(tiers, key=_TIER_ORDER.index)
 
