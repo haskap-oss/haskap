@@ -817,7 +817,7 @@ def test_a_choice_already_in_the_chain_is_disabled_for_the_other_places(journey,
     assert seen == {"disabled": "true", "state": "in-chain", "why": True} and still
 
 
-# Haskap's picker lists every subscription before the API connections, each unavailable
+# The Task Planner's picker lists every subscription before the API connections, each unavailable
 # only for its own connection's reason (nothing is signed in here), never as a kind.
 def test_the_task_planner_lists_every_subscription_with_its_own_state_not_a_rule_against_plans(journey, tmp_path):
     page = open_page(journey, tmp_path, anchor="spec")

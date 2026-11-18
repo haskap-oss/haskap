@@ -39,14 +39,14 @@ RUNTIME, CLIENT = "runtime", "client"
 # (the code the provider shows, passed by Haskap to the runtime's input).
 SIGNIN_RELAY = "signin_relay"
 # How the connection is run, whichever way in: a person typing each turn (the
-# conversation with Haskap), or a run's roles going on without a person.
+# Task Planner conversation), or a run's roles going on without a person.
 # The provider capability registry records which each connection's rules
 # allow (harness.catalog.capabilities, ``modes``).
 INTERACTIVE, UNATTENDED = "interactive", "unattended"
 
 
 # The run mode of a dispatch made for ``where``: ``INTERACTIVE`` for ``planner``
-# (the conversation with Haskap), ``UNATTENDED`` for anything else (a run).
+# (the Task Planner conversation), ``UNATTENDED`` for anything else (a run).
 def execution_mode(where: str) -> str:
     return INTERACTIVE if where == "planner" else UNATTENDED
 

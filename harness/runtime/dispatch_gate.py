@@ -14,7 +14,7 @@
 # request on an API route behind the primary (position > 0), or on the primary of a run
 # (``in_run``: a run's billing is in force and the work is unattended), an approved
 # allowance above $0. A run's budget from the configuration is a limit, never that
-# approval. The conversation with Haskap's paid primary is billed up to the
+# approval. The Task Planner conversation's paid primary is billed up to the
 # conversation's own limit and is not checked against an allowance here. Billing is the
 # connection's class (catalog or adapter), never inferred from what a credential looks like.
 # Enforcement happens where the request is sent: harness.runtime.switchgate runs decide()
@@ -205,7 +205,7 @@ def decide(route: str, *, purpose: str = MODEL, auth: Authorization | None = Non
                         f"{a.name} was {'disconnected' if gone else 'turned off'} in Model "
                         "providers", state)
     r = route_policy.restriction(route, mode)
-    # Also how the work runs: a person at the conversation (Haskap) or a run
+    # Also how the work runs: a person at the conversation (the Task Planner) or a run
     # unattended, where a provider's rules tell them apart.
     if auth.where:
         r = r or route_policy.restriction(route, route_policy.execution_mode(auth.where))
@@ -260,7 +260,7 @@ def _search(route: str, name: str, billing: str, auth: Authorization, s, state: 
 #   is active), approved_usd = the billing's allowance_usd (0 when there is no billing),
 #   where = "planner" when agent_profiles.interactive judges the active entry the conversation's,
 #   else "run" (also "run" when no entry is active), and in_run when there is a billing
-#   other than a conversation with Haskap's (RunBilling.conversation).
+#   other than a Task Planner conversation's (RunBilling.conversation).
 def for_call(billing=None, *, search: bool = True, paid_search: bool = False,
              strict: bool = False, model: str = "") -> Authorization:
     from harness.providers import chain

@@ -1,6 +1,6 @@
 // harness/ui/page/composer_voice.js
 // Purpose: Puts the Talk button (voice input, page/voice.js) beside Attach in the conversation
-//   box, the one box Haskap's chat and its guests' @mentions are typed in.
+//   box, the one box the Task Planner's chat and its guests' @mentions are typed in.
 // Used by: inlined into the page by harness.ui.server.page_bytes; attaches once the page's parts
 //   have all run (voice.js is a later part), so window.HaskapVoice exists by then.
 //

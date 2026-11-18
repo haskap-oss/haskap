@@ -1,5 +1,5 @@
 # tests/planning/test_planner_steps.py
-# Purpose: Checks what Haskap is offered and may propose for workflows made agent by agent: the person's agents by eligibility, step lists checked before anything runs, and Haskap's Design a CAD part workflow with its CAD Builder and CAD Reviewer.
+# Purpose: Checks what the Task Planner is offered and may propose for workflows made agent by agent: the person's agents by eligibility, step lists checked before anything runs, and Haskap's Design a CAD part workflow with its CAD Builder and CAD Reviewer.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The planner's turn runs in a sandbox that cannot read the stores, so the host hands it the

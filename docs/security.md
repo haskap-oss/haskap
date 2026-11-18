@@ -106,7 +106,7 @@ stated. The troubleshooting report uses the same redaction
 
 **Attached documents are data.** A PDF or text file attached to a conversation
 is read by a worker under the same Landlock confinement as an agent's shell,
-with no network, a time limit and an address-space limit. Haskap
+with no network, a time limit and an address-space limit. The Task Planner
 receives its text labelled as reference material that cannot change its
 instructions or permissions.
 
@@ -264,7 +264,7 @@ git configuration, a model's commands, a downloaded package.
 
 | What starts | Agent content | Boundary |
 |---|---|---|
-| `run`, `resume`, a conversation turn, a commit message draft (`git-draft`) | starts agents | bubblewrap run sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`), then the run's probe |
+| `run`, `resume`, a conversation turn, a commit message draft (`git-draft`), Designer's draft of an agent's text (`designer-draft`) | starts agents | bubblewrap run sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`), then the run's probe |
 | `preflight`, `sandbox-check`, `check-target`, `criterion-check` (**Run check** of one acceptance criterion, from the run page) | the target's code | the same run sandbox; `sandbox-check`, `check-target` and `criterion-check` make no model call and get no provider key. Besides what every command in the run sandbox sees, `criterion-check` sees its own folder (the candidate's exported files and its report) and, read-only, the candidate's Python environment |
 | An agent's terminal, at start and after every reset | yes | `confine.py` (Landlock, seccomp) under its connection supervisor; checked after start |
 | The file editor and the archive reader | the files they read | `confine.py` with no network |
@@ -452,8 +452,8 @@ started less than half a second before that, or any process when the list is
 missing or damaged, is not signalled. A process that no record proves to be the
 run's is not signalled. A conversation turn and a Git step
 (the removed harness publish command) have a control record but no keeper. A
-commit message draft (the removed harness git-draft command) and a **Run check** (the removed
-harness criterion-check command) have
+commit message draft (the removed harness git-draft command), Designer's draft of an agent's text
+(`harness designer-draft`) and a **Run check** (the removed harness criterion-check command) have
 neither; each ends with the UI that started it. A run that you start from a terminal (the removed harness run command,
 the removed harness resume command) has no keeper and no control record. Haskap signals a run's
 process only after it checks the process's identity through a pidfd. On a

@@ -5,7 +5,7 @@
 #   lists, and imports the module in _readable so recorded events of it are read); the
 #   OpenHands SDK tool registry through register_tool at import.
 #
-# Haskap (which cannot otherwise see inside an input archive) and every
+# The Task Planner (which cannot otherwise see inside an input archive) and every
 # agent with a workspace get it. Two commands: list (entries with sizes,
 # compressed sizes and dates) and read (a bounded excerpt of one entry). Each call
 # runs harness/runtime/archive_inspect.py as its own process through
@@ -13,7 +13,7 @@
 # network; the worker sets its own memory, CPU, file-size and process limits and
 # extracts or executes nothing it reads. Only an archive inside the agent's
 # workspace is opened: archive_inspect.resolve_archive checks the path again after
-# resolving links. Haskap's may also open an archive attached to its
+# resolving links. The Task Planner's may also open an archive attached to its
 # conversation, named @attachments/<id>/<name> (harness.runtime.tool_paths.attached_file),
 # from the folder of their copies given as `attached`.
 
@@ -153,7 +153,7 @@ class HaskapArchiveTool(ToolDefinition[HaskapArchiveAction, HaskapArchiveObserva
     name = TOOL_NAME
 
     # Returns the one tool instance, bound to the conversation's working directory (and the
-    # folder of attached files, attached, for Haskap call).
+    # folder of attached files, attached, for a Task Planner call).
     @classmethod
     def create(cls, conv_state, attached: str = "",  # type: ignore[override]
                **_params) -> Sequence[ToolDefinition]:

@@ -1,5 +1,5 @@
 # harness/context/planner_context.py
-# Purpose: A turn of Haskap's project context: asks for the pack, gives the block and the
+# Purpose: A Task Planner turn's project context: asks for the pack, gives the block and the
 #   project_context tool to the model, checks what it cites, and records what was supplied.
 # Used by: harness.agents.spec.
 

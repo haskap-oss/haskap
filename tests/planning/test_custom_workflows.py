@@ -452,7 +452,7 @@ def test_damaged_and_unsupported_records(team):
 
 
 # A custom agent used by a saved workflow is reported as used (so it is not deleted under
-# it); Haskap's lines list enabled workflows that can run; Start finds a plan made
+# it); the Task Planner's lines list enabled workflows that can run; Start finds a plan made
 # from an older version stale.
 def test_users_planner_lines_and_stale_plans(team):
     planner = _agent("Planner", "research", team, model=(tw.KIMI_API, tw.KIMI))

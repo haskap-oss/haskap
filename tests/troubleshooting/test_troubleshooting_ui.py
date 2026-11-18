@@ -86,7 +86,7 @@ def test_a_conversations_troubleshooting_reads_its_recorded_planner_and_runs_at_
         assert not page.errors, page.errors
     finally:
         page.close()
-    for expected in ("Conversation ID", "spec-aaaaaaaaaaaa", "Haskap", "GPT-5.6", "OpenAI API",
+    for expected in ("Conversation ID", "spec-aaaaaaaaaaaa", "Task Planner", "GPT-5.6", "OpenAI API",
                      "$3.00", "Calculated spend", "$0.42", "Runs it led to", "run-mixed",
                      "Download troubleshooting report"):
         assert expected in text, expected

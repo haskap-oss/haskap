@@ -3,7 +3,7 @@
 #   off per project and for new projects, what guests are given, which kinds of fact are kept),
 #   a project's memory view (every fact with its source, its code version and whether it is
 #   out of date, read again from finished runs first), and the person's own changes: add a note,
-#   edit, delete, or say an out-of-date fact still holds; and a conversation with Haskap's
+#   edit, delete, or say an out-of-date fact still holds; and a Task Planner conversation's
 #   "don't use memory" switch.
 # Used by: harness.ui.agents_routes (hands these paths here, after the owner's session and the
 #   same-site rule were checked); harness/ui/page/memory.js and page/new_planner.js;

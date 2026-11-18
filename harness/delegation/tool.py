@@ -68,7 +68,7 @@ helper never gets more permissions than you have."""
 
 
 # A lead's own description of the tool, by its agent profile, where the generic one would
-# tell it of what it cannot do: Haskap's only helper is Haskap's read-only
+# tell it of what it cannot do: the Task Planner's only helper is Haskap's read-only
 # repository reader (harness.agents.repository_reader).
 LEAD_DESCRIPTIONS = {
     "spec": ("Send a read-only repository reader with a question; it reads in its own context "

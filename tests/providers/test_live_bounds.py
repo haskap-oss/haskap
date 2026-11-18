@@ -1,6 +1,6 @@
 # tests/providers/test_live_bounds.py
 # Purpose: Checks the output-token and retry bounds for live API use, through
-#   the production path of one Haskap turn.
+#   the production path of one Task Planner turn.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The path is spec.metered_run and advance (as the sandboxed turn runs them),
@@ -56,7 +56,7 @@ def apis(monkeypatch):
 ALLOWANCE = 1.0
 
 
-# Runs one metered Haskap turn on the route's model with the given
+# Runs one metered Task Planner turn on the route's model with the given
 # allowance; returns (result or None, the exception raised or None, the run's
 # requests.jsonl rows).
 def _turn(tmp_path, config, route: str, *, allowance: float = ALLOWANCE,
@@ -156,7 +156,7 @@ def test_without_the_owner_s_bound_the_model_s_own_limit_is_sent(tmp_path, confi
 
 # The bound never raises a limit: when the allowance covers fewer output tokens
 # than the bound, the allowance's figure is sent. The allowance still covers the
-# Haskap's first request (its input bound, about $0.55 at Opus prices, and
+# Task Planner's first request (its input bound, about $0.55 at Opus prices, and
 # the 4,096-token minimum output).
 def test_the_allowance_lowers_the_limit_below_the_owner_s_bound(tmp_path, config, monkeypatch,
                                                                apis):

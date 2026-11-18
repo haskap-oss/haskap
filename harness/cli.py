@@ -119,7 +119,7 @@ MAX_REQUEST_LIMIT = 10000
 
 
 # For a new run from a conversation's ticket, puts what that conversation's
-# Haskap used on the run's ledger as a reference
+# Task Planner used on the run's ledger as a reference
 # (planning_requests.associate()), never counted as the run's. Errors are
 # ignored.
 def _record_planning(args, audit, run_id: str, resumed_from: str, config) -> None:
@@ -2122,6 +2122,33 @@ def cmd_sandbox_check(args: argparse.Namespace) -> int:
     return 0 if not problems else 7
 
 
+# `harness designer-draft`: one call in which Designer drafts a custom agent's text from a
+# person's notes (harness.workflow.drafting.run_drafting), on Designer's subscription
+# models, in the call's own metered record. Sandboxed like every agent command; the UI
+# waits for it and reads the answer. It saves nothing and starts no run.
+# Returns: 0 with a draft; 4 without one (the answer says why).
+def cmd_designer_draft(args: argparse.Namespace) -> int:
+    from harness.runtime.sandbox import RUN_ID_ENV
+    from harness.workflow import drafting
+
+    config = getattr(args, "_config", None) or _config_for(args)
+    own = os.environ.get(RUN_ID_ENV) or args.drafting_id
+    root = Path(config.runs_root) / own
+    try:
+        request = json.loads((root / drafting.REQUEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"not drafting: no request: {exc}", file=sys.stderr)
+        return 4
+    try:
+        answer = asyncio.run(drafting.run_drafting(
+            request, record_root=root, config=config, config_path=Path(args.config).resolve(),
+            drafting_run_id=own))
+    except Exception as exc:  # noqa: BLE001 - said in the answer; the person writes the text
+        answer = {"ok": False, "kind": "error", "error": f"{type(exc).__name__}: {exc}"[:300]}
+    drafting.write_answer(root, answer)
+    return 0 if answer.get("ok") else 4
+
+
 # Where a missing provider key is given to Haskap.
 KEY_HELP = ("Save each key in Settings > Model providers, or export it in this shell "
             "for a command-line run.")
@@ -2143,8 +2170,9 @@ def _accepted_task(args: argparse.Namespace) -> dict:
 
 # Returns: The credential names (best effort) of the provider routes a run's
 #   version 4 team (or a resumed run's saved definition) names, plus paid web
-#   search's key when paid search is allowed for it now; for a conversation
-#   turn, its Haskap chain's routes (or only its API
+#   search's key when paid search is allowed for it now; for a drafting call
+#   (git-draft), the staged request's models; for a conversation
+#   turn, its Task Planner chain's routes (or only its API
 #   entries' when a plan is among them). A subscription route served by the
 #   plan path keeps its key with the broker and is left out.
 def _definition_key_names(args: argparse.Namespace, config) -> list[str]:
@@ -2153,6 +2181,12 @@ def _definition_key_names(args: argparse.Namespace, config) -> list[str]:
     names: set[str] = set()
     with contextlib.suppress(Exception):
         refs: list[str] = []
+        if args.func is cmd_designer_draft:
+            from harness.workflow import drafting
+
+            staged = drafting.staged_dir(args.drafting_id) / drafting.REQUEST
+            refs = [e["model"] for e in json.loads(staged.read_text(encoding="utf-8"))
+                    .get("entries") or [] if isinstance(e, dict) and e.get("model")]
         for m in refs:
             a = providers.adapter_of(m)
             # A subscription route the plan path runs keeps its key with the
@@ -2164,7 +2198,7 @@ def _definition_key_names(args: argparse.Namespace, config) -> list[str]:
 
 
 # Returns: The agents a conversation turn may call, with the chains they may
-#   move along, as parameters.agents has them: Haskap (spec), or
+#   move along, as parameters.agents has them: the Task Planner (spec), or
 #   Designer for a Designer conversation; {} for a conversation that recorded
 #   none (it runs on the configuration's model).
 def _planner_agents(args: argparse.Namespace) -> dict:
@@ -2182,20 +2216,20 @@ def _planner_agents(args: argparse.Namespace) -> dict:
     return out
 
 
-# Returns: A definition holding only _planner_agents() (and Haskap's
+# Returns: A definition holding only _planner_agents() (and the Task Planner's
 #   search parameters when it may search), for the plan broker's supervisor.
 def _planner_definition(args: argparse.Namespace) -> dict:
     agents = _planner_agents(args)
     return {"version": workflow_def.CURRENT,
             "parameters": {"agents": agents,
-                           # Haskap's web search this turn, when it may
+                           # The Task Planner's web search this turn, when it may
                            # search: what the broker may grant for it.
                            **(_planner_search(args)[0] if "spec" in agents else {})}}
 
 
 # Decides a conversation turn's web search out here, where the settings and
 # earlier turns' records can be read (harness.research.planner_search).
-# Returns: (the parameters its definition carries when Haskap may
+# Returns: (the parameters its definition carries when the Task Planner may
 #   search, else {}; the environment the sandboxed turn is handed: the
 #   settings and the searches already used).
 def _planner_search(args: argparse.Namespace) -> tuple[dict, dict]:
@@ -2320,6 +2354,10 @@ def build_parser() -> argparse.ArgumentParser:
                                                "the sandbox")
     sc.set_defaults(func=cmd_sandbox_check)
 
+    wd = sub.add_parser("designer-draft", help=argparse.SUPPRESS)
+    wd.add_argument("--drafting-id", required=True)
+    wd.set_defaults(func=cmd_designer_draft, _greenfield_create=False)
+
     en = sub.add_parser("entries", help="the catalog's entries: list them with where they "
                                         "work, check their pinned sources, install one")
     en.add_argument("action", choices=("list", "check", "install"))
@@ -2330,10 +2368,6 @@ def build_parser() -> argparse.ArgumentParser:
     from harness.host import cli as host_cli
 
     host_cli.add_parser(sub)
-    # `harness machines`: this PC and the machines steps can run on (harness.machines.cli).
-    from harness.machines import cli as machines_cli
-
-    machines_cli.add_parser(sub)
     return parser
 
 
@@ -2438,7 +2472,7 @@ def main(argv: list[str] | None = None) -> int:
 # They run only inside `harness.runtime.sandbox`; see its header comment for what
 # that boundary is and is not. `ui` and `publish` are deliberately absent: they
 # are the two processes that hold the GitHub token, and they run neither.
-SANDBOXED_COMMANDS = frozenset({cmd_sandbox_check})
+SANDBOXED_COMMANDS = frozenset({cmd_sandbox_check, cmd_designer_draft})
 # Sandboxed commands that make no model call, and so get no provider key.
 _KEYLESS = frozenset({cmd_sandbox_check})
 
@@ -2462,7 +2496,11 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
     # that run's record directories writable (sandbox.binds_for), and a refusal
     # below is recorded under it.
     run_id = None
+    given = os.environ.get(sandbox.RUN_ID_ENV)      # set when this is the inside
     func = getattr(args, "func", None)
+    if func is cmd_designer_draft:
+        # A drafting call's own record, named by the UI that staged its request.
+        run_id = given or args.drafting_id
     problems = sandbox.verify()
     if not problems:
         # Contained. Then the confinement every agent process gets, started
@@ -2592,7 +2630,9 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
     # The run's own provider keys, which hardening moved out of os.environ;
     # never a publishing credential (the sandbox unsets those regardless).
     from harness.runtime.credentials import secret_for
-    keys = ({} if args.func in _KEYLESS else
+    # A drafting call is given the keys of the request's own API entries alone
+    # (_definition_key_names), never the configuration's.
+    keys = ({} if args.func in _KEYLESS or args.func is cmd_designer_draft else
             {n: v for n in credential_env_names(config) if (v := secret_for(n))})
     if args.func not in _KEYLESS:
         # A version 4 team, or a conversation's chosen model, can name a
@@ -2632,6 +2672,32 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
     if run_id:
         keys = {**keys, sandbox.RUN_ID_ENV: run_id, **resume_copy_env}
     services = None
+    if func is cmd_designer_draft:
+        # A Designer drafting call: as a git-draft call, its request staged by the UI in
+        # the data folder's designer-drafting directory (harness.workflow.drafting) and
+        # handed into its own run directory; its subscription entries served by a broker.
+        from harness.subscription import broker as plan_broker
+        from harness.workflow import drafting
+
+        own = Path(config.runs_root) / str(run_id)
+        why, request = drafting.hand_in(str(run_id), own)
+        if why:
+            print(f"not drafting: {why}", file=sys.stderr)
+            return 2
+        plan_env, refusal, plan_start = plan_broker.supervise(
+            drafting.definition_for(request), config, Path(args.config).resolve())
+        if refusal:
+            drafting.write_answer(own, {"ok": False, "kind": "no_model",
+                                        "error": refusal[:300]})
+            print(f"not drafting: {refusal}", file=sys.stderr)
+            return 2
+        keys = {**keys, **plan_env}
+
+        # Starts the Designer drafting call's broker in private_tmp.
+        # Returns: ({} (no extra environment), the broker's stop function).
+        def services(private_tmp: Path):
+            started = plan_start(private_tmp, [*binds.writable, *records.readable_roots()])
+            return {}, started.stop
     if args.func not in _KEYLESS:
         # Every provider request the sandboxed command makes is sent under a
         # lease on its connection's switch, read by this supervisor for it

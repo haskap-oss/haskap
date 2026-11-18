@@ -1,7 +1,7 @@
 # harness/decide/attachments.py
 # Purpose: The earlier name of harness.documents.attachments, kept for the old system until it
 #   is deleted.
-# Used by: the old system's imports of harness.decide.attachments (the earlier planner
+# Used by: the old system's imports of harness.decide.attachments (the earlier Task Planner
 #   (harness.decide.image_inspection, harness.agents, harness.ui.server)); new code imports
 #   harness.documents.attachments.
 #

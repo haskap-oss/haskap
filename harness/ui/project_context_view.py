@@ -1,5 +1,5 @@
 # harness/ui/project_context_view.py
-# Purpose: Serves a project's shared context to the UI (its sharing switch, the index's readiness and the project knowledge with the person's corrections) and builds the "Used context from N project conversations." view of each Haskap reply.
+# Purpose: Serves a project's shared context to the UI (its sharing switch, the index's readiness and the project knowledge with the person's corrections) and builds the "Used context from N project conversations." view of each Task Planner reply.
 # Used by: harness.ui.server (do_GET, do_POST, session_view).
 # Routes (every one needs the owner's session, Handler._locked; answered by answer_get and
 # answer_post; the sharing switches themselves are harness.ui.conversation_list.post):
@@ -248,7 +248,7 @@ def reply_view(records: list[dict], store: dict, deleted: set[str]) -> dict | No
             "sources": sources}
 
 
-# Adds "context_view" to each Haskap reply of a conversation view and removes the raw
+# Adds "context_view" to each Task Planner reply of a conversation view and removes the raw
 # "context" records from every turn (the page gets the view only).
 # Inputs: turns: the view's turn dicts (Session.to_json order); tickets_root: the store's root.
 # Returns: turns (changed in place). A reply covers the turns since the person's last message

@@ -14,7 +14,7 @@ to five backups, on the **Agent profiles** page. See
 
 **API spending limit.** The amount in US dollars that the owner sets before a
 run that can use a paid API connection. It is the only approval of paid
-spending in a run. A conversation with Haskap has a fixed limit, shown before
+spending in a run. A Task Planner conversation has a fixed limit, shown before
 its first message. See
 [API spending limit](billing-and-limits.md#api-spending-limit).
 
@@ -52,17 +52,16 @@ the OpenAI API, the ChatGPT plan, the Kimi Platform (API), Kimi Code and the
 GLM Coding Plan. In code, a connection is a route. See
 [Model providers](providers.md).
 
-**Conversation.** The exchange between the owner and Haskap that
-produces a task, its plan and the workflow that runs it.
+**Conversation.** The exchange between the owner and the Task Planner that
+produces a task, or between the owner and Designer that produces a workflow.
 
 **Data folder.** `haskap-data/` in the checkout, or the folder that
 `HASKAP_HOME` names. It holds settings, credentials, conversations, runs and
 the pinned runtimes.
 
-**Designer.** The earlier workflow editor's agent, and the profile that drafts a custom
-agent's text. Haskap itself now makes the workflow that runs each plan, in the same
-conversation; there is no separate Designer conversation. See
-[Custom workflows](workflows.md#create-a-workflow-with-designer) for workflows made before.
+**Designer.** The agent that designs a custom workflow with the owner in a
+conversation, and drafts an agent's text. Haskap checks each of its proposals
+before the owner sees it. See [Custom workflows](workflows.md#create-a-workflow-with-designer).
 
 **Egress proxy.** Haskap's local proxy for model requests on a paid API
 connection. An agent sends its requests to the proxy and never holds a provider
@@ -78,10 +77,6 @@ candidate's tree on the run's base, with the approved message. See
 
 **Gate.** The deterministic checks that decide whether a candidate is ready.
 The gate makes no model call.
-
-**Haskap.** Besides the product, Haskap's one agent of its own: it talks with the owner in a
-conversation, writes the task and its plan of catalog entries, and makes the workflow that
-runs it (role `spec`; it was called the Task Planner). See [Entries](entries.md#haskaps-own-agents).
 
 **Interrupts.** The agent setting that controls how far an agent may interrupt
 the owner: **Silent**, **Notifies**, **Asks** or **Requests approval**. See
@@ -153,7 +148,10 @@ subscription, the ChatGPT plan, Kimi Code and the GLM Coding Plan. Haskap never
 bills it per token.
 
 **Task.** The checked description of a change, with its acceptance criteria,
-that Haskap writes. It is stored as a ticket file.
+that the Task Planner writes. It is stored as a ticket file.
+
+**Task Planner.** The agent that talks with the owner in a conversation and
+writes the task (role `spec`). See [Task Planner](workflows.md#task-planner).
 
 **Task's workflow.** The ordered list of workflows that a run of the task
 executes. In code, it is the stack.

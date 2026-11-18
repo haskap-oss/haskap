@@ -4,13 +4,12 @@
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_status_colours.py (_purple, _rgb, contrast).
 #
-# The served logo is the 512 px haskap.png that dev/tools/brand/build_assets.py makes from
-# assets/haskap.png (the purple berry), never the 4096 px original. Every asset the page names carries
+# The served logo is assets/logo.png byte for byte. Every asset the page names carries
 # its version (harness.ui.asset_version), so a replaced file gets a new URL: the current
 # versioned URL is cached as immutable, any other is revalidated (ETag, 304).
 # In Chrome, light and dark: the primary button, links, focus rings and the graph's
 # accents use the brand tokens at readable contrast (WCAG 2.x, from the colours the
-# browser resolved); the symbol on screen is the served logo and shows its purple berry;
+# browser resolved); the symbol on screen is the served file and shows the brand blue;
 # no purple is left in any computed colour on home. HASKAP_TEST_SHOTS names a directory for
 # screenshots.
 
@@ -37,8 +36,8 @@ pytestmark = [pytest.mark.browser,
 
 SHOTS = shots_folder("brand")
 ROOT = Path(__file__).resolve().parents[2]
+LOGO = ROOT / "assets" / "logo.png"
 ASSETS = ROOT / "harness" / "ui" / "assets"
-LOGO = ASSETS / "haskap.png"
 BRAND = (82, 107, 152)
 
 
@@ -105,19 +104,14 @@ def _purple(c) -> bool:
     return 250 <= h * 360 <= 320 and s > 0.25 and 0.08 < l < 0.95 and max(c[:3]) - min(c[:3]) > 30
 
 
-# The logo is served byte for byte at 512 px and the old logos are not served at all; each
-# asset the page names carries its digest version, is immutable at that URL, and is revalidated
-# (no-cache, ETag, 304) without it or with a stale version.
+# The logo is served byte for byte; each asset the page names carries its digest
+# version, is immutable at that URL, and is revalidated (no-cache, ETag, 304) without it
+# or with a stale version.
 def test_the_new_logo_is_served_whole_and_every_asset_by_version(served):
-    from PIL import Image
-
     base = served["base"]
-    status, _headers, body = _get(base + "/assets/haskap.png")
+    status, _headers, body = _get(base + "/assets/logo.png")
     assert status == 200 and body == LOGO.read_bytes()
-    assert Image.open(io.BytesIO(body)).size == (512, 512)
-    for old in ("logo.png", "logo-default.png", "logo-christmas.png", "logo-halloween.png",
-                "haskap-symbol.png", "favicon.svg"):
-        assert _get(base + "/assets/" + old)[0] == 404, old
+    assert hashlib.sha256(body).hexdigest() == "c3bb622d0bdb2b892fc19252370de809c47c69afc7bc4386d5b699ae85c9173f"
     # The page names each asset by its version, the first 12 hex digits of its SHA-256.
     page = _get(base + "/")[2].decode()
     refs = set(re.findall(r'(/(?:assets/[\w./-]+|favicon\.ico))(\?v=(\w+))?', page))
@@ -136,18 +130,18 @@ def test_the_new_logo_is_served_whole_and_every_asset_by_version(served):
         # An old page's version is not trusted to be the current file.
         s, h, _ = _get(base + path + "?v=000000000000")
         assert s == 200 and h["Cache-Control"] == "no-cache", path
-    assert any(p == "/assets/haskap.png" for p, _, _ in refs)
+    assert any(p == "/assets/haskap-symbol.png" for p, _, _ in refs)
 
 
 # asset_version.versioned gives a replaced file a new version in every reference form
 # and leaves names outside its table unchanged.
 def test_a_replaced_asset_gets_a_new_url(tmp_path):
-    f = tmp_path / "haskap.png"
+    f = tmp_path / "haskap-symbol.png"
     f.write_bytes(b"one")
-    page = b'<img src="/assets/haskap.png"> url("/assets/haskap.png") \'/favicon.ico\' "/assets/none.png"'
-    first = asset_version.versioned(page, {"haskap.png": f, "favicon.ico": f})
+    page = b'<img src="/assets/haskap-symbol.png"> url("/assets/haskap-symbol.png") \'/favicon.ico\' "/assets/none.png"'
+    first = asset_version.versioned(page, {"haskap-symbol.png": f, "favicon.ico": f})
     f.write_bytes(b"two!")                       # replaced (another size, so another stat)
-    second = asset_version.versioned(page, {"haskap.png": f, "favicon.ico": f})
+    second = asset_version.versioned(page, {"haskap-symbol.png": f, "favicon.ico": f})
     v1 = hashlib.sha256(b"one").hexdigest()[:12].encode()
     v2 = hashlib.sha256(b"two!").hexdigest()[:12].encode()
     assert first.count(b"?v=" + v1) == 3 and second.count(b"?v=" + v2) == 3
@@ -229,7 +223,7 @@ def test_the_brand_tokens_contrast_symbol_and_no_purple(served, tmp_path, scheme
         page.close()
     t = {k: _rgb(v) for k, v in seen["tokens"].items()}
     # A primary button and a link are drawn in the theme's own accent tokens (the accent is
-    # the theme's, which a person may change in Appearance; the logo stays the same).
+    # the theme's, which a person may change in Appearance; the logo stays the brand blue).
     assert _rgb(seen["button"]["bg"])[:3] == t["--accent-fill"][:3]
     assert _rgb(seen["button"]["fg"])[:3] == t["--on-accent"][:3]
     assert _rgb(seen["button"]["link"])[:3] == t["--link"][:3]
@@ -242,12 +236,13 @@ def test_the_brand_tokens_contrast_symbol_and_no_purple(served, tmp_path, scheme
     # Success, warning and failure keep their own colours.
     ok, err, warn = t["--st-completed"], t["--st-failed"], t["--st-warning"]
     assert ok[1] > ok[0] and err[0] > err[2] and warn[0] > warn[2]
-    # The symbol: the served logo, showing its purple berry (blue above red and green, well
-    # off the ground) on screen.
-    assert seen["mark"]["sha"] == hashlib.sha256(LOGO.read_bytes()).hexdigest()
+    # The symbol: a served logo file (the symbol, or the theme's logo, which for the default
+    # theme is the logo itself), showing the brand blue.
+    assert seen["mark"]["sha"] in {hashlib.sha256((ASSETS / f).read_bytes()).hexdigest()
+                                   for f in ("haskap-symbol.png", "logo-default.png")}
     assert "?v=" in seen["mark"]["url"]
-    ink = [p for p in seen["mark_px"].get_flattened_data() if p[2] > p[0] + 25 and p[2] > p[1] + 10]
-    assert len(ink) >= 0.2 * seen["mark_px"].width * seen["mark_px"].height, len(ink)
+    ink = [p for p in seen["mark_px"].get_flattened_data() if max(abs(p[i] - BRAND[i]) for i in range(3)) <= 20]
+    assert len(ink) >= 0.25 * seen["mark_px"].width * seen["mark_px"].height, len(ink)
     # No purple anywhere.
     for where, colours in sweeps.items():
         assert colours, where

@@ -97,7 +97,7 @@ FORMAT = 2
 # loop's ``handoff`` gains ``keeps``; Delegated Plan a change
 # hands its plan to Build in milestones; Refine against a rubric's revised text).
 # 13 (Delegated Plan a change's purpose and when it helps: preparing a
-# change, never answering a question about the project, which Haskap
+# change, never answering a question about the project, which the Task Planner
 # answers in the conversation).
 # 14 (the workflow lineup: Review independently, the delegated variants, Test
 # design and the appearance check are parts of a workflow (PARTS), chosen by its
@@ -326,7 +326,7 @@ def hidden_part(bid: Any) -> bool:
     return wf is not None and not _representative(wf, bid)
 
 
-# Returns: The ids a person or Haskap chooses from: every blueprint but the
+# Returns: The ids a person or the Task Planner chooses from: every blueprint but the
 #   parts, in listing order.
 def selectable() -> list[str]:
     return [x for x in blueprints() if x not in PARTS]
@@ -1570,7 +1570,7 @@ def with_leads(ids: list[str], variants: dict | None) -> list[str]:
 
 # ------------------------------------------------------------------ for the planner and pages
 
-# Makes a proposed stack valid for Haskap and pages: drops unknown
+# Makes a proposed stack valid for the Task Planner and pages: drops unknown
 # ids, merges duplicates, drops conflicts and loops that cannot hand on to the
 # kept chain, adds what a blueprint requires, drops what does not run in the
 # resulting kind of plan, falls back to DEFAULT when nothing is left, and puts

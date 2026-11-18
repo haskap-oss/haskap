@@ -6,7 +6,7 @@
 # Every model-driven agent role has one profile, derived from the catalogue
 # (harness/catalog/profiles: name, purpose, engine role, needed capabilities, page section),
 # plus lead variants, the person's custom agents (harness.catalog.custom, section "My
-# agents"), and lead helpers declared here. A profile's saved
+# agents"), lead helpers and Designer declared here. A profile's saved
 # chain is a primary selection and up to five ordered backups. A profile has no selection
 # until one is saved: by the person (save), by applying the recommended setup
 # (profile_defaults.apply), or by profile_defaults.fill_new_connections filling a
@@ -53,9 +53,9 @@ KEPT_WHEN_SAVED = frozenset({"capability", "restricted", "retired", "runtime_ver
                              "not_in_plan", "unsupported", "context_limited"})
 
 
-# One agent profile as the catalogue (or this module, for helpers)
+# One agent profile as the catalogue (or this module, for helpers and Designer)
 # declares it. Immutable. needs are the model capabilities the role requires; mode is
-# "interactive" (runs in the conversation with Haskap) or "unattended" (runs in a run).
+# "interactive" (runs in the Task Planner conversation) or "unattended" (runs in a run).
 @dataclass(frozen=True)
 class ProfileDef:
     id: str
@@ -89,8 +89,8 @@ class ProfileDef:
     capabilities: tuple[str, ...] = ()
     template: str = ""
     # The one line agent lists and pickers show for it (a custom or capability agent's Short
-    # description); the purpose when it has none. The purpose is what Haskap
-    # reads.
+    # description); the purpose when it has none. The purpose is what the Task Planner and
+    # Designer read.
     description: str = ""
     # Interactive and helper profiles declare these here; catalogue profiles use their YAML.
     downloads: str = "open"
@@ -116,8 +116,9 @@ class ProfileDef:
 # after the base role it leads, and right before that lead's own helper, so
 # the three (or four, for review) read as one group: builder, lead-builder,
 # builder-helper; research, lead-researcher, research-helper; reviewer-security,
-# reviewer-architecture, lead-reviewer, reviewer-helper.
-ORDER = ("spec", "planner", "research", "lead-researcher", "research-helper",
+# reviewer-architecture, lead-reviewer, reviewer-helper. Designer sits with
+# spec and planner (Planning): Haskap's other interactive, chat-based agent.
+ORDER = ("spec", "planner", "designer", "research", "lead-researcher", "research-helper",
          "builder", "lead-builder", "builder-helper", "documentation", "author", "illustrator",
          "reviewer-security",
          "reviewer-architecture", "lead-reviewer", "reviewer-helper", "evaluator", "coordinator",
@@ -138,6 +139,12 @@ _HELPERS = (
      "Inspects one part of a candidate for a lead reviewer; its findings carry no veto.",
      "lead-reviewer", "Review"),
 )
+# Designs workflows with a person in a conversation (harness.workflow.designer) and drafts
+# an agent's text from their notes (harness.workflow.drafting), with no tools. Haskap checks
+# every proposal; the person approves it before it is saved.
+_DESIGNER = ProfileDef("designer", "Designer", "Designs a workflow with you in a conversation "
+                       "and drafts an agent's text. You approve what is saved.",
+                       "synthesizer", group="Planning", mode="interactive", interrupts="asks")
 # Haskap's own helpers, by profile id: (the profile of the agent each works for, its
 # definition, the model requests one of its calls may make). No person configures one and no
 # list shows one (neither PROFILES nor BY_ID has them; definition finds them): each runs on the
@@ -145,7 +152,7 @@ _HELPERS = (
 # (harness.agents.repository_reader).
 SYSTEM_HELPERS: dict[str, tuple[str, ProfileDef, int]] = {
     "repository-reader": ("spec", ProfileDef(
-        "repository-reader", "repository reader", "Reads the repository for Haskap "
+        "repository-reader", "repository reader", "Reads the repository for the Task Planner "
         "and returns findings with file and line references.", "helper", helper=True,
         group="Planning", mode="interactive"), 12),
 }
@@ -157,7 +164,7 @@ SYSTEM_HELPERS: dict[str, tuple[str, ProfileDef, int]] = {
 #   when it requires "delegation", its helper as child when one is declared for it), each
 #   custom agent in cat.custom (its home profile's engine role, its own needs, variant_of
 #   its home, group "My agents"), Haskap's own agents in that format (custom.builtin_agents:
-#   built-in, in Building or Review) and the helpers (role "helper"). Sorted by ORDER; ids not in ORDER follow, by GROUPS rank, in catalogue order
+#   built-in, in Building or Review), the helpers (role "helper") and Designer. Sorted by ORDER; ids not in ORDER follow, by GROUPS rank, in catalogue order
 #   (custom agents: creation order) within a group.
 # Errors: KeyError when a variant names a base profile the catalogue does not have.
 def _derive(cat) -> tuple[ProfileDef, ...]:
@@ -198,6 +205,7 @@ def _derive(cat) -> tuple[ProfileDef, ...]:
                               description=c.description))
     out += [ProfileDef(hid, name, purpose, "helper", helper=True, group=group, variant_of=lead)
             for hid, name, purpose, lead, group in _HELPERS]
+    out += [_DESIGNER]
     rank = {g: i for i, g in enumerate(GROUPS)}
     return tuple(sorted(out, key=lambda d: (ORDER.index(d.id) if d.id in ORDER else len(ORDER),
                                             rank.get(d.group, len(GROUPS)))))
@@ -308,7 +316,7 @@ def reviewer_profile(profile: str) -> bool:
     return profile in REVIEWER_PROFILES or base_of(profile) in REVIEWER_PROFILES
 
 
-# Tells whether an agent's turns answer a person at the conversation (Haskap,
+# Tells whether an agent's turns answer a person at the conversation (the Task Planner,
 # agent id "spec", or a profile whose mode is interactive) rather than run unattended. The
 # entry check (harness.agents.chain.evaluate) and the dispatch gate
 # (harness.runtime.dispatch_gate) both ask this. Moved from harness.agents.chain, which

@@ -22,7 +22,7 @@
 # of the run, though ``lineage_tokens`` reads only ``tokens`` lines);
 # ``token_release`` (a hold given back: the request carried nothing on record);
 # ``tokens_before`` (at a resume's start, what the runs it continues
-# carried); ``planning`` (what the originating conversation with Haskap used: a
+# carried); ``planning`` (what the originating Task Planner conversation used: a
 # reference, never counted here). Every change is made under an exclusive ``flock``
 # after reading the lines others wrote since, so the processes and threads sharing a
 # run (orchestrator, helper sessions, proxy) cannot pass the limit together. Each id

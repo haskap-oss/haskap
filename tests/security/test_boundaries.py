@@ -54,14 +54,14 @@ needs_sandbox = pytest.mark.skipif(not CAN_SANDBOX, reason=f"no sandbox here: {W
 # 1. Credentials
 # --------------------------------------------------------------------------
 
-# Every agent-running command is in cli.SANDBOXED_COMMANDS (the sandbox check; the Designer's
-# draft went with the Designer; a catalog workflow runs under `harness host`'s own boundary),
+# Every agent-running command is in cli.SANDBOXED_COMMANDS (since M13 S5, the Designer's
+# draft and the sandbox check; a catalog workflow runs under `harness host`'s own boundary),
 # and the token-holding commands (ui, host, entries) are not.
 def test_every_agent_running_command_is_sandboxed_and_the_token_holders_are_not():
     from harness import cli
 
     names = {f.__name__ for f in cli.SANDBOXED_COMMANDS}
-    assert "cmd_sandbox_check" in names and not hasattr(cli, "cmd_designer_draft")
+    assert {"cmd_designer_draft", "cmd_sandbox_check"} <= names
     assert not names & {"cmd_ui", "cmd_entries", "cmd_host"}
 
 
@@ -322,7 +322,7 @@ def _headless(run_dir: Path, *, schema=7):
     return run_dir
 
 
-# The page sends what the person says under `request`, the name Haskap's route reads
+# The page sends what the person says under `request`, the name the Task Planner's route reads
 # (a spec reply went to `/turn` as `text` until M13 S5).
 def test_the_page_sends_the_spec_answer_under_the_name_the_server_reads():
     page = (ROOT / "harness" / "ui" / "index.html").read_text()

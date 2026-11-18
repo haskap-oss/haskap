@@ -1,5 +1,5 @@
 # tests/planning/test_plan_options.py
-# Purpose: Checks typed Haskap choices, their validation, resolved-plan deduplication,
+# Purpose: Checks typed Task Planner choices, their validation, resolved-plan deduplication,
 #   request estimates and affordability, and compatibility with a single-plan answer.
 # Used by: pytest (scripts/run_tests.py collects it).
 # All planner output is scripted; no provider or real model is called.

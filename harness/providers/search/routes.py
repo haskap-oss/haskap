@@ -7,7 +7,7 @@
 #   system until it is deleted.
 
 # One record per connection (SearchRoute) says where a web search can run, what it is
-# billed to and whether it is usable now; pages, profiles, Haskap, team review,
+# billed to and whether it is usable now; pages, profiles, the Task Planner, team review,
 # Start and the run read it. Nothing here sends a request: it reads local records
 # (harness.providers.accounts.routes, harness.research.refusals, the Kimi Code sign-in
 # state) and the fixed facts of each runtime below.

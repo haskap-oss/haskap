@@ -260,7 +260,7 @@ def test_a_connection_that_is_not_connected_cannot_be_chosen(journey):
     assert status == 422 and out["problems"] == [{"slot": "primary", "message": mismatch["reason"]}]
 
 
-# Haskap may use a subscription: it is refused only while the connection is not signed
+# The Task Planner may use a subscription: it is refused only while the connection is not signed
 # in (its models still listed with that state), and an API choice is saved.
 def test_the_task_planner_takes_a_subscription_once_it_is_connected(journey):
     status, out = call(journey, "PUT", "/api/agent-profiles/spec",
@@ -535,13 +535,13 @@ def test_an_unreadable_file_is_kept_aside_before_a_save_replaces_it(journey):
 
 # ------------------------------------------------------------------ page order
 
-# A lead sits with its own helper, right after the role it leads (agent_profiles.ORDER); there
-# is no Designer profile: agents and workflows are made through Haskap.
-def test_a_lead_sits_with_its_helper_and_there_is_no_designer():
+# A lead sits with its own helper, right after the role it leads, and Designer sits with
+# Haskap's other interactive, chat-based agent (the Task Planner and the Objective splitter),
+# not at the end of the page (agent_profiles.ORDER).
+def test_a_lead_sits_with_its_helper_and_designer_sits_with_spec_and_planner():
     ids = [p.id for p in agent_profiles.PROFILES]
-    assert "designer" not in ids and "designer" not in agent_profiles.BY_ID
     pos = {pid: ids.index(pid) for pid in (
-        "spec", "planner", "research", "lead-researcher", "research-helper",
+        "spec", "planner", "designer", "research", "lead-researcher", "research-helper",
         "builder", "lead-builder", "builder-helper", "reviewer-security", "reviewer-architecture",
         "lead-reviewer", "reviewer-helper")}
     # Each lead group is three (or four, for review) consecutive positions, in this order.
@@ -552,7 +552,9 @@ def test_a_lead_sits_with_its_helper_and_there_is_no_designer():
     assert pos["reviewer-security"] + 1 == pos["reviewer-architecture"] and \
         pos["reviewer-architecture"] + 1 == pos["lead-reviewer"] and \
         pos["lead-reviewer"] + 1 == pos["reviewer-helper"], pos
-    assert pos["spec"] < pos["planner"] < pos["research"], pos
+    # Designer is within the Planning group, next to spec and planner, nowhere near the end.
+    assert pos["spec"] < pos["planner"] < pos["designer"] < pos["research"], pos
+    assert pos["designer"] < len(ids) - 5, "Designer is not left at the bottom of the page"
 
 
 # Architecture reviewer is reviewer-architecture's display name now ("Design reviewer" read as

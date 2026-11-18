@@ -42,7 +42,7 @@ SOURCES: dict[str, str] = {
                          "prompts, the model is more likely to skip a search, stop early, or skip a "
                          "check at low'",
     "live-evidence": "accepted live runs: the "
-                     "Haskap, reviewers, research and the Evaluator on GPT-6.1 Sol at Codex's "
+                     "Task Planner, reviewers, research and the Evaluator on GPT-6.1 Sol at Codex's "
                      "default (low) and builders on Sonnet 5.5 at Claude Code's default (medium) "
                      "produced accepted work; K3 256K research took Kimi Plus's 5-hour window "
                      "from 0 to 40.8% in 17 requests",
@@ -143,6 +143,9 @@ TIERS: dict[str, Tier] = {
                          "structured check.", ("claude-usage", "chatgpt-selection")),
     "escalation": Tier("light", "light", "Explains in a few lines why a run needs a decision.",
                        ("claude-usage", "chatgpt-selection")),
+    "designer": Tier("light", "light", "Designs workflows in a conversation and drafts agent text; "
+                     "Haskap's validator decides what is kept.",
+                             ("claude-usage", "chatgpt-selection")),
     "cad-builder": Tier("standard", "standard", "Builds a CAD model as parametric source and tests "
                         "it with the CAD tools: ordinary implementation.",
                         ("claude-usage", "chatgpt-selection")),

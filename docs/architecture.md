@@ -10,7 +10,7 @@ around it.
 | Concern | Home | Interface | Rule that holds it |
 |---|---|---|---|
 | Provider adapters | `harness/providers/` (`__init__` the registry, `wire.py` protocols and usage, `limits.py`, `accounts.py`, `availability.py`, `connections.py`) | `Adapter`: endpoint, credential, protocols, card, billing units | A provider is added as an adapter; code asks the adapter, never a provider name |
-| Subscription usage and plan tier | `harness/providers/quota.py` and `quota_claude.py`, `quota_codex.py`, `quota_kimi.py`, `quota_zai.py`; `harness usage` | `quota.refresh`, `accounts.plan_tier()` | Metadata reads only, never a model request; unknown is never shown as 0 % or full; one availability decision (`availability.of`) for cards, pickers, Haskap, setup and execution |
+| Subscription usage and plan tier | `harness/providers/quota.py` and `quota_claude.py`, `quota_codex.py`, `quota_kimi.py`, `quota_zai.py`; `harness usage` | `quota.refresh`, `accounts.plan_tier()` | Metadata reads only, never a model request; unknown is never shown as 0 % or full; one availability decision (`availability.of`) for cards, pickers, Task Planner, setup and execution |
 | Model requests | `harness/agents/roles.py` (`build_llm`, `build_agent`), `harness/runtime/proxy.py` | An agent's model client points at the run's egress proxy with a per-run grant | Agents never hold a provider key; the proxy routes by the grant, reserves each request's worst case, streams answers through and counts them |
 | Agent profiles | `harness/runtime/agent_profiles.py` (the store), `harness/catalog/models.yaml` (the model registry) | `get`, `save`, `validate`, `view`: `{route, model}` selections, a primary and up to five backups | Every profile is derived from a catalogue profile; the recommended setup comes from one engine (`harness/runtime/profile_defaults.py`); a choice you saved is replaced only by **Apply recommended setup** or a restore, each after a backup; an automatic fill can update only the profiles that it filled itself and that you did not change |
 | A run's agents and models | `harness/workflow/agents.py`, `harness/workflow/resolve.py` | `build`, `check`, `team_view`; `parameters.agents` | A run's models are the saved profiles plus the person's run-only edits, frozen at Start; an edit never writes a profile |
@@ -18,7 +18,7 @@ around it.
 | Tools and execution environments | `harness/agents/confined_tools.py`, `harness/runtime/sandbox.py`, `confine.py`, `confine_net.py`, `pathguard.py`, `harness/specialists/browser.py` | A tool name in a profile; the executor decides what it is | Enforcement is in code: bubblewrap, Landlock, seccomp, the path guard, network namespaces ([security.md](security.md#sandbox)) |
 | Agent library | `harness/catalog/` (data in `profiles/` and `blueprints/`, executors in `enforcement.py`) | `harness.catalog.catalog()`, `agent_profiles.PROFILES` | A profile cannot ask for more than its executor provides; restrictions are computed, not declared ([extending.md](extending.md)) |
 | Workflows and the task's workflow | `harness/workflow/stack.py`, `blueprints.py` (data in `harness/catalog/blueprints/`) | `stack.compile_stack()`, `v4.canonical()` | Every role of an included workflow is required; order, requirements and exclusions are checked; the approved stack and its plan digest are saved in `workflow.json` |
-| Task planning | `harness/agents/spec.py`, `harness/decide/spec_session.py`, `harness/decide/turn_stream.py` | A conversation's turns; its `planner` (Haskap's chain when the conversation opened, and its API spending limit) and `recommendation` (structure only, never a model) | The billing shown before the first turn is what the conversation runs on; a recommendation authorizes nothing and fills no profile |
+| Task planning | `harness/agents/spec.py`, `harness/decide/spec_session.py`, `harness/decide/turn_stream.py` | A conversation's turns; its `planner` (the Task Planner's chain when the conversation opened, and its API spending limit) and `recommendation` (structure only, never a model) | The billing shown before the first turn is what the conversation runs on; a recommendation authorizes nothing and fills no profile |
 | Workflow definitions | `harness/workflow/definition.py`, `v4.py` | `v4.resolve_parameters`, `validate`, `compile_config`, `team_of`; version 4 (the only version this build saves and runs) | What runs is a validated, saved definition; its digests bind the settings, team and prices; availability is checked again at Start |
 | Backups | `harness/agents/chain.py`, `_chained_call` in `harness/agents/sdk_stages.py` | `chains_of`, `evaluate`, `routing_summary`; `chain_transition` and `chain_exhausted` events | A call leaves an entry only when it is unavailable or at a limit, never for a task failure, and only for the next entry that passes capability, connection, independence and spending |
 | Billing and limits | `harness/subscription/policy.py`, `harness/record/budget.py`, `harness/record/prices.py`, `harness/runtime/dispatch_gate.py` | The run's one API spending limit, its ledger, the request ledger | Spending on API keys only inside the API spending limit, each request held at its worst case first; a subscription-only run spends nothing on API keys; an unknown price is unknown, never $0 ([billing-and-limits.md](billing-and-limits.md)) |
@@ -57,7 +57,7 @@ around it.
 
 ## How a run is assembled
 
-1. **Choose.** The setup page starts from `/api/setup` (Haskap's
+1. **Choose.** The setup page starts from `/api/setup` (the Task Planner's
    proposed structure, with each agent's saved chain) and sends version 4
    parameters to `/api/workflow/check`: the task's workflow, the agents with
    their chains and leads, the API spending limit (only with a paid
@@ -103,7 +103,7 @@ record `role_instructions: "agent-context"` in their first record
 
 ## Conversation stream
 
-A person's message is saved, then Haskap takes its turn in a
+A person's message is saved, then the Task Planner takes its turn in a
 sandboxed child, the removed harness spec-turn command. Its reply streams to the page while it is
 written. This section is the contract between the turn's process, the server
 and the page.
@@ -122,7 +122,7 @@ continues the same draft.
 ### Where the text comes from
 
 The text comes from the provider as the model produces it; nothing is replayed
-afterwards. Haskap's model client streams when its connection goes
+afterwards. The Task Planner's model client streams when its connection goes
 through the egress proxy on a protocol the proxy passes on as it arrives
 (Anthropic Messages, Chat Completions: `roles.streams_replies`). The proxy passes
 each server-sent event on as it arrives, holds and limits the request as it does

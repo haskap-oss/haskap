@@ -378,7 +378,7 @@ def _own_custom_agents(monkeypatch):
 
 
 # Autouse, per test: after the test's own fixtures are torn down, fails the test when a UI
-#   it started and closed still has turns of Haskap, runs, publishers or marked processes
+#   it started and closed still has Task Planner turns, runs, publishers or marked processes
 #   running (tests.support.ui_leaks.check stops what it finds).
 @pytest.fixture(autouse=True)
 def _ui_leak_guard():
@@ -547,8 +547,8 @@ def journey(tmp_path, monkeypatch):
     shutil.rmtree(switches, ignore_errors=True)
 
 
-# Per test: saves a dummy Anthropic key and a Haskap’s profile in the test's
-#   configuration, because a conversation does not open without a saved Haskap’s model
+# Per test: saves a dummy Anthropic key and a Task Planner profile in the test's
+#   configuration, because a conversation does not open without a saved Task Planner model
 #   (harness.runtime.agent_profiles).
 @pytest.fixture
 def planner_ready():

@@ -33,7 +33,7 @@ from pathlib import Path
 from harness.decide import conversations as conv
 
 KINDS = ("first", "attempt", "revision", "continued", "resumed")
-# The run part of the breadcrumb of a conversation turn's record (Haskap writing a task).
+# The run part of the breadcrumb of a conversation turn's record (the Task Planner writing a task).
 TURN_LABEL = "Task writing"
 # A run named in a recorded reason ("held by run run-1a2b3c4d5e6f").
 _RUN_IN_TEXT = re.compile(r"\brun (run-[A-Za-z0-9][\w.-]*[A-Za-z0-9])")

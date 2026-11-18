@@ -1,5 +1,5 @@
 # harness/runtime/request_settings.py
-# Purpose: Reads and saves the model request limits per run and per conversation with Haskap (Settings, Execution).
+# Purpose: Reads and saves the model request limits per run and per Task Planner conversation (Settings, Execution).
 # Used by: harness.cli, harness.runtime.token_settings, harness.subscription.request_budget,
 #   harness.subscription.planning_requests, harness.ui.server.
 # Settings > Execution, kept in <config dir>/run-requests.json:
@@ -16,7 +16,7 @@
 # - A limit above the allowance plus ask_above_pct (request_budget.approve_above, held to the
 #   ceiling) needs explicit approval (--approve-larger-budget), recorded with the run. Saving
 #   these settings approves nothing.
-# - planning: model requests per conversation with Haskap before Start
+# - planning: model requests per Task Planner conversation before Start
 #   (harness.subscription.planning_requests).
 # - revisions: the most revisions one task may have after Request changes
 #   (harness.record.revision.cap_refusal), so a task is never restarted without end.
@@ -42,7 +42,7 @@ CEILING_DEFAULT = 500
 CEILING_MIN, CEILING_MAX = 10, 10000
 MARGIN_DEFAULT, FALLBACK_DEFAULT, ASK_ABOVE_DEFAULT = 50, 100, 100
 PCT_MAX = 1000
-# Model requests per conversation with Haskap (before Start), every turn,
+# Model requests per Task Planner conversation (before Start), every turn,
 # retry, search and picture reading of it (harness.subscription.
 # planning_requests says why 100).
 PLANNING_DEFAULT, PLANNING_MIN, PLANNING_MAX = 100, 5, 1000
@@ -117,7 +117,7 @@ WORDS = {"ceiling": "Most a run can be given",
          "margin_pct": "Safety margin over the expected use (%)",
          "fallback": "Allowance when there is no reliable estimate",
          "ask_above_pct": "Ask before more than the allowance plus (%)",
-         "planning": "Model requests per conversation (Haskap)",
+         "planning": "Model requests per conversation (Task Planner)",
          "revisions": "Revisions per task (Request changes)"}
 
 

@@ -2,7 +2,7 @@
 # Purpose: Checks whether a page state fits a phone screen (390x844).
 # Used by: tests/ui/test_phone_layout.py, tests/ui/test_change_task_ui.py, tests/ui/test_composer_stop.py,
 #   tests/planning/test_task_planner_plans_ui.py, tests/ui/test_planner_activity.py and 3 other test
-#   modules (the phone sweep, and the journeys whose states only a live Haskap turn reaches).
+#   modules (the phone sweep, and the journeys whose states only a live Task Planner turn reaches).
 # A state fits when nothing makes the page scroll sideways or sits past the screen's edge where no
 # scroller can bring it back, no region as wide as the screen scrolls sideways (a code block, a
 # table or the graph may: they are meant to), and every control of the open dialog (or, with none

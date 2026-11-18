@@ -1,5 +1,5 @@
 # tests/planning/test_planner_turn_collection.py
-# Purpose: Checks that a turn of Haskap records how its answer was collected.
+# Purpose: Checks that a Task Planner turn records how its answer was collected.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The planner's calls keep no resumable record of their own (no resume_dir), so the audit's
 # plan_call event is the turn's record: its runtime field holds the last turn's collection and

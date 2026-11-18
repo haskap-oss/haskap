@@ -1,5 +1,5 @@
 # harness/workflow/builtin_workflows.py
-# Purpose: Haskap's own workflows made agent by agent (Design a CAD part): their records, whether this computer can run them, and their lines for Haskap.
+# Purpose: Haskap's own workflows made agent by agent (Design a CAD part): their records, whether this computer can run them, and their lines for the Task Planner.
 # Used by: harness.agents.spec (custom_set, recommendation_from), harness.ui.server (setup),
 #   harness.workflow.custom_workflows (to_parameters), harness.workflow.composed (name_of),
 #   harness.workflow.v4 (snapshot_problems), harness.ui.plan_view (workflow_words),
@@ -56,7 +56,7 @@ def get(wid: str) -> dict | None:
 
 # Returns: The built-in composed workflow a run's parameters were made from: the one
 #   parameters.custom_workflow names with "builtin": true, as this build has it; None for any
-#   other parameters (a person's own workflow, Haskap's own steps, a stack).
+#   other parameters (a person's own workflow, the Task Planner's own steps, a stack).
 def of(params) -> dict | None:
     cw = params.get("custom_workflow") if isinstance(params, dict) else None
     if not isinstance(cw, dict) or cw.get("builtin") is not True:
@@ -85,7 +85,7 @@ def availability(wid: str) -> dict:
     return {"ok": True, "why": ""}
 
 
-# Returns: One line per built-in composed workflow for Haskap's WORKFLOWS section:
+# Returns: One line per built-in composed workflow for the Task Planner's WORKFLOWS section:
 #   '<id> "<name>": <description> Steps: <agent> (<does>), ... [Not on this computer: <why>]'.
 #   available is availability() of each (the host's, handed to a turn that cannot check).
 def planner_lines(available: dict[str, dict] | None = None) -> list[str]:

@@ -1417,7 +1417,7 @@ def drafting_used(run_id: str) -> int:
     return total
 
 
-# Returns the connections as the entry checks judge them now (as for a turn of Haskap:
+# Returns the connections as the entry checks judge them now (as for a Task Planner turn:
 # every adapter, with the records' state for plans, switched-off connections and API keys
 # at a recorded limit).
 def _routes_now() -> dict:
@@ -1734,13 +1734,13 @@ def _maybe_running(d: Path) -> bool:
     return age < DRAFT_SECONDS + 60
 
 
-# Removes what interrupted drafting calls and turns of Haskap left in the runs folder,
+# Removes what interrupted drafting calls and Task Planner turns left in the runs folder,
 # when the process that made it is verified gone (_maybe_running false):
 #   * runs_root/git-draft-<id>: its record is kept with the run it drafted for (collect,
 #     so its requests still count), or the folder removed when its request names no run;
-#   * runs_root/claims/delegation/<id> of such a call, or of a finished Haskap turn
+#   * runs_root/claims/delegation/<id> of such a call, or of a finished Task Planner turn
 #     (a run folder whose log opens with spec_start), only while empty (os.rmdir).
-# A turn of Haskap's run id is never used again, nothing reads its delegation claims
+# A Task Planner turn's run id is never used again, nothing reads its delegation claims
 # after it ended, and a folder that is not empty is never removed.
 # Returns: the paths removed.
 def remove_leftovers(runs_root: Path) -> list[str]:

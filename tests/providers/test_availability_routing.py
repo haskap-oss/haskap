@@ -7,7 +7,7 @@
 # first eligible entry (in the person's own order) is the one used; it is
 # Unavailable only when none is. availability.agent_status decides that for the
 # Agent profiles overview and editor (agent_profiles.view), the pickers, the
-# Haskap (planner_options; its turns move with spec.next_entry), team
+# Task Planner (planner_options; its turns move with spec.next_entry), team
 # setup (workflow.agents.team_view and the Start problems) and the Model
 # providers cards (a connection's own Available / Unavailable); a run's own
 # moves are chain.evaluate, entry by entry. Each scenario is set up in real
@@ -284,7 +284,7 @@ def test_a_reviewer_backup_in_the_candidates_family_is_not_counted_at_setup_or_i
     assert run_pick("reviewer-security", chain, 5.0, candidate={"anthropic"}) is None
 
 
-# An API backup counts only with an allowance: with 0 a run, Haskap
+# An API backup counts only with an allowance: with 0 a run, the Task Planner
 # and next_entry skip it for spending; team setup counts it pending until the
 # allowance is approved, and reports allowance_not_approved until then.
 @pytest.mark.parametrize("allowance", [0.0, 5.0])
@@ -293,7 +293,7 @@ def test_an_api_backup_counts_only_with_the_allowance_a_run_or_conversation_has(
 
     accounts.set_permitted("claude-code", False)
     chain = [SUB, KIMI_API]
-    # A run with this allowance, and Haskap's conversation with it.
+    # A run with this allowance, and the Task Planner's conversation with it.
     want = 1 if allowance > 0 else None
     assert run_pick("builder", chain, allowance) == want
     for where in ("run", "planner"):
@@ -314,7 +314,7 @@ def test_an_api_backup_counts_only_with_the_allowance_a_run_or_conversation_has(
     assert not any(p.get("code") == "allowance_not_approved" for p in approved["problems"])
 
 
-# Haskap's composer choice (planner_options) and its turn's own move
+# The Task Planner's composer choice (planner_options) and its turn's own move
 # (spec.next_entry) agree, with the primary on and off.
 def test_the_task_planner_options_and_its_turns_agree(here, monkeypatch):
     from harness.agents import spec

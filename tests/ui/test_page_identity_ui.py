@@ -82,7 +82,7 @@ def test_the_tab_title_names_each_view_and_an_unknown_address_says_so(ui, tmp_pa
         page.close()
 
 
-# A conversation's row says what its thread shows: "Preparing the revision" while Haskap
+# A conversation's row says what its thread shows: "Preparing the revision" while the Task Planner
 # plans a revision (not "Agent is answering"), and, once the open conversation is read again, its
 # state now (a ready task) at once, not what an older sidebar read said.
 def test_a_conversation_row_says_what_its_thread_shows(ui, tmp_path):

@@ -1,15 +1,15 @@
 # tests/planning/test_task_planner_plans_ui.py
 # Purpose: Checks, through the real page, that a subscription-only installation connects a plan,
-#   saves Haskap on it in Agent profiles, and runs a first message on that plan.
+#   saves the Task Planner on it in Agent profiles, and runs a first message on that plan.
 # Used by: pytest (scripts/run_tests.py collects it); its page helpers are also imported by
 #   tests/providers/test_limit_retry_ui.py.
-# The real UI server, Haskap's session (harness.haskap_agents, opened through the plan
+# The real UI server, the Task Planner's session (harness.haskap_agents, opened through the plan
 # session broker) and the pinned Codex runtime are the product; the ChatGPT plan's provider is a
 # local stand-in (tests/support/planner_world.py) and no API key exists anywhere in the
-# installation. On a plan the conversation box plans with Haskap (ROADMAP M12), so a
+# installation. On a plan the conversation box plans with the new Task Planner (ROADMAP M12), so a
 # first message opens its conversation (#planner/<id>). The journeys run at desktop width, with
 # each state also checked to fit a phone screen. What they check, as a person meets it: before
-# Haskap is saved the first message cannot be sent and the composer says which
+# the Task Planner is saved the first message cannot be sent and the composer says which
 # connected plan can run it, with the link to its profile (with nothing connected, it says to
 # connect one first); the profile's picker offers the plan as available and saves it, and the
 # composer then names the model and says the plan is never billed per token; the first message
@@ -17,7 +17,7 @@
 # of catalog entries); a usage limit during a turn is a plain stop naming the plan, its reset time
 # in the browser's own time, the kept message, Retry this saved message and the profile link, a
 # retry while the limit stands sends nothing, and a retry after the reset is answered; Stop on a
-# running turn keeps the message and its retry is answered; a saved Haskap whose plan is at
+# running turn keeps the message and its retry is answered; a saved Task Planner whose plan is at
 # a recorded limit is said before the first message. `HASKAP_TEST_SHOTS` names a directory for
 # screenshots of each step.
 
@@ -103,7 +103,7 @@ def send_message(page, text):
             " document.getElementById('send').click(); return 1")
 
 
-# Waits until the page shows Haskap's conversation that the first message opened.
+# Waits until the page shows the Task Planner's conversation that the first message opened.
 # Returns: its id.
 def planner_opened(page) -> str:
     return page.js("await until(() => location.hash.startsWith('#planner/planner-')"
@@ -134,7 +134,7 @@ def stop_shown(page, kind: str) -> dict:
                 wide: document.documentElement.scrollWidth, win: innerWidth}""")
 
 
-# With only the ChatGPT plan connected and no Haskap saved, Send waits and the composer links
+# With only the ChatGPT plan connected and no Task Planner saved, Send waits and the composer links
 # to the profile; saving the plan there lets the first message run on it, with no API asked.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_first_message(
@@ -162,7 +162,7 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
             head: g.querySelector('[data-part=group-name]').innerText,
             live: [...g.querySelectorAll('[role=option]')].some(o => o.getAttribute('aria-disabled') !== 'true')}))""")
         shot(page, f"planner-plan-2-picker-{size}.png")
-        phone_layout.at_phone(page, "Haskap picker", (), restore=SIZES[size])
+        phone_layout.at_phone(page, "the Task Planner picker", (), restore=SIZES[size])
         assert {g["head"]: g["live"] for g in groups}["ChatGPT plan"] is True
         page.click(f"#pick-spec-0-list [role=option][data-key=\"{CHATGPT['route']}::{CHATGPT['model']}\"]")
         page.click("#aprof-save-spec")
@@ -177,7 +177,7 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         shot(page, f"planner-plan-4-composer-{size}.png")
         assert "Haskap runs on GPT-5.6 Terra" in after["line"] and "Uses your ChatGPT plan" in after["line"]
         assert "Nothing is billed per token" in after["line"] and after["send"] is False
-        # 4. The first message runs on the plan, in Haskap's conversation: working
+        # 4. The first message runs on the plan, in the Task Planner's conversation: working
         # (with Stop), then its multiple-choice question, the recommended option first.
         plan.hold()
         send_message(page, OPENING)
@@ -299,7 +299,7 @@ def test_stop_on_a_running_turn_keeps_the_message_and_the_retry_answers(plan_ui_
         stop = stop_shown(page, "stopped")
         shot(page, "planner-plan-12-stopped-desktop.png")
         plan.hold(False)
-        assert "You stopped Haskap" in stop["text"] and stop["retry"] and stop["kept"], stop
+        assert "You stopped the Task Planner" in stop["text"] and stop["retry"] and stop["kept"], stop
         assert page.js("return document.getElementById('send').dataset.mode") == "send"
         page.click("#retry-turn")
         q = question_shown(page)
@@ -312,7 +312,7 @@ def test_stop_on_a_running_turn_keeps_the_message_and_the_retry_answers(plan_ui_
     assert v["stop"] is None and [m["who"] for m in v["messages"]] == ["person", "haskap", "planner"], v["messages"]
 
 
-# A saved Haskap whose plan is at a recorded limit (from an earlier turn) is said before the
+# A saved Task Planner whose plan is at a recorded limit (from an earlier turn) is said before the
 # first message: Send is disabled and the composer mentions the usage limit.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_a_saved_task_planner_whose_plan_is_at_a_known_limit_is_said_before_the_first_message(

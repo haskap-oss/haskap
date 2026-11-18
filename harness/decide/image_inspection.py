@@ -1,8 +1,8 @@
 # harness/decide/image_inspection.py
-# Purpose: Finds the pictures attached to a conversation with Haskap, checks them before a run, and keeps them with the run.
+# Purpose: Finds the pictures attached to a Task Planner conversation, checks them before a run, and keeps them with the run.
 # Used by: harness.agents.spec, harness.cli, harness.context.planner_context,
 #   harness.ui.{server,troubleshooting}, harness.workflow.v4.
-# Haskap sees every picture of its conversation itself: its chain holds only models
+# The Task Planner sees every picture of its conversation itself: its chain holds only models
 # that read images (the spec profile needs vision), and each turn sends the normalised copy
 # of each picture as an image (harness.agents.spec). What the task needs of a picture is
 # written into the task by the planner; builders and reviewers read that text and are not
@@ -52,7 +52,7 @@ def images_of(tickets_root: Path, session) -> list[tuple[dict, object]]:
 
 
 # Returns: (attachment id, normalised copy) of each picture of the conversation that is
-#   ready, in the order sent: what Haskap is shown.
+#   ready, in the order sent: what the Task Planner is shown.
 def shown_to_planner(tickets_root: Path, session) -> list[tuple[str, Path]]:
     from harness.decide import attachments
 
@@ -64,7 +64,7 @@ def shown_to_planner(tickets_root: Path, session) -> list[tuple[str, Path]]:
     return out
 
 
-# Returns: True when the conversation has pictures or Haskap's recommendation says
+# Returns: True when the conversation has pictures or the Task Planner's recommendation says
 #   the work needs vision (shown on the setup page; it changes no model).
 def task_has_images(tickets_root: Path, session) -> bool:
     return bool(images_of(tickets_root, session)) or "vision" in (
@@ -115,13 +115,13 @@ def start_problems(tickets_root: Path, ticket_path: str | Path) -> list[str]:
         elif att["sha256"][:16] not in task:
             out.append(f"{name}: the task does not record this picture (its digest "
                        f"{att['sha256'][:16]} is not in the task's notes), so builders and "
-                       "reviewers would not be told what it shows. Ask Haskap to "
+                       "reviewers would not be told what it shows. Ask the Task Planner to "
                        "write the task again")
     return out
 
 
 # Keeps each picture of the ticket's conversation with the run: the original, the normalised
-#   copy Haskap was shown and its record, under <run>/attachments/<id>/ (files that
+#   copy the Task Planner was shown and its record, under <run>/attachments/<id>/ (files that
 #   cannot be copied are skipped).
 # Returns: One row per picture: attachment_id, filename, sha256, attached_to, original_kept.
 def link_into_run(*, tickets_root: Path, ticket_path: str | Path, run_dir: Path) -> list[dict]:

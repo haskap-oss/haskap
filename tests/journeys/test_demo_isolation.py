@@ -221,7 +221,7 @@ def test_a_real_endpoint_by_mistake_is_never_contacted(isolated, monkeypatch):
     assert sent == []
 
 
-# The Model providers page and HTML show no planted secret. (That an earlier planner
+# The Model providers page and HTML show no planted secret. (That an earlier Task Planner
 # turn's own process held none went with those turns, M13 S5; a credential's absence from
 # what a sandboxed command is handed is tests/security/test_credential_leak.py's.)
 @pytest.mark.browser

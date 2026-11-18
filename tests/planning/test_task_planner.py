@@ -1,5 +1,5 @@
 # tests/planning/test_task_planner.py
-# Purpose: Checks that a conversation with Haskap runs on the model recorded when it opened,
+# Purpose: Checks that a Task Planner conversation runs on the model recorded when it opened,
 #   falls through its saved chain only on limits and refusals, and recommends a setup held to
 #   the catalogue.
 # Used by: pytest (scripts/run_tests.py collects it); its SETUP and TICKET are also imported by
@@ -88,7 +88,7 @@ def _session(tmp_path: Path, route: str = "kimi-code",
     return s, tickets
 
 
-# Runs one Haskap turn for the session through `spec.metered_run` and `advance` as run
+# Runs one Task Planner turn for the session through `spec.metered_run` and `advance` as run
 # "run-planner".
 # Returns: The session after the turn.
 def _planner_turn(session, tickets, config):
@@ -121,7 +121,7 @@ def test_a_turn_runs_on_the_recorded_model_and_keeps_a_held_recommendation(kimi,
     system = json.dumps(sent[0]["body"]["messages"][:2])
     # The workflow menu reached the model: every workflow, by id, with where it runs and its
     # options.
-    assert "You are Haskap." in system and "- implement [change]:" in json.dumps(sent[0]["body"])
+    assert "Task Planner" in system and "- implement [change]:" in json.dumps(sent[0]["body"])
     rec = spec_session.load(tickets, session.session_id).recommendation
     # The stack, repaired: in the order it runs, each component once, the
     # unknown one left out. Never optional roles.
@@ -145,7 +145,7 @@ def test_a_turn_runs_on_the_recorded_model_and_keeps_a_held_recommendation(kimi,
 
 
 # A conversation recorded on a GLM model (here the GLM API) is refused at its next turn: the
-# Haskap needs a model that can see images, and the sentence says where to choose one; the
+# Task Planner needs a model that can see images, and the sentence says where to choose one; the
 # Z.ai stand-in sees no request, nothing is charged and no recommendation is stored.
 def test_a_conversation_recorded_on_the_glm_api_stops_with_the_reason_and_sends_nothing(
         glm_api, tmp_path, config):
@@ -305,7 +305,7 @@ def test_the_proposed_hierarchy_is_held_to_the_catalogue_and_names_no_model(conf
     assert not fields & {"model", "models", "provider", "route", "connection", "profile"}
 
 
-# Haskap's prompt lists the kinds of lead and helper, tells it never to name a model
+# The Task Planner's prompt lists the kinds of lead and helper, tells it never to name a model
 # (the one saved for the role in Agent profiles is used), and names `leads` and `delegation_limits`.
 def test_the_conversation_is_told_the_kinds_of_lead_and_never_asked_for_a_model():
     section = spec_mod.leads_section()
@@ -333,7 +333,7 @@ class _Rejected(Exception):
     status_code = 401
 
 
-# Runs one Haskap turn through `spec.advance` on the given saved chain (paid backups
+# Runs one Task Planner turn through `spec.advance` on the given saved chain (paid backups
 # allowed), with `sdk_stages.run_traced_role` answering from `script` (model -> an exception to
 # raise, or the answer).
 # Returns: (the session after the turn, the models asked in order, the audit events recorded).
@@ -441,7 +441,7 @@ def test_an_exhausted_chain_stops_the_turn_naming_each_model_and_tries_no_other(
     assert CHAIN[2]["model"] not in said
 
 
-# A backup the catalogue records without tool calls cannot be Haskap (it reads the
+# A backup the catalogue records without tool calls cannot be the Task Planner (it reads the
 # repository through a tool): it is skipped without a request, and the next entry answers.
 def test_a_backup_that_cannot_do_the_planners_work_is_skipped_and_said(tmp_path, config, monkeypatch):
     from tests.support.catalogue import without_caps
@@ -454,7 +454,7 @@ def test_a_backup_that_cannot_do_the_planners_work_is_skipped_and_said(tmp_path,
     assert done.turns[-1].text == "On the third."
 
 
-# Haskap's `search_required` is carried into the stored recommendation, from which the
+# The Task Planner's `search_required` is carried into the stored recommendation, from which the
 # setup page sets `parameters.search_required` (Start waits for a search route); absent otherwise.
 def test_the_planners_search_required_reaches_the_recommendation_the_run_starts_from(config):
     rec = spec_mod.recommendation_from(SetupOut(stack=["prepare", "implement"],

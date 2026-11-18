@@ -1,5 +1,5 @@
 # tests/planning/test_planner_fetch_sources.py
-# Purpose: Checks how Haskap shows the pages it reads and keeps the web sources its
+# Purpose: Checks how the Task Planner shows the pages it reads and keeps the web sources its
 #   answer relied on.
 # Used by: pytest (scripts/run_tests.py collects it).
 # A turn that reads pages (`fetch_url`) shows them in one conversation line; the pages its

@@ -244,7 +244,7 @@ def tree(src: Path) -> dict[str, str]:
             if p.is_file() and "__pycache__" not in p.parts}
 
 
-# Writes `ticket_text` as the session's ticket and saves a ready Haskap session for it.
+# Writes `ticket_text` as the session's ticket and saves a ready Task Planner session for it.
 # Returns: the session id.
 def task(w: JourneyWorld, ticket_text: str, objective: str) -> str:
     from harness.decide import spec_session

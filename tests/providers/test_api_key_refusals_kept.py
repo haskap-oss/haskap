@@ -283,7 +283,7 @@ def test_a_sandboxed_run_reports_through_its_broker_for_the_key_it_started_with(
         b.stop()
 
 
-# Haskap's next_entry skips a key its provider refused, recording the
+# The Task Planner's next_entry skips a key its provider refused, recording the
 # balance reason, and picks the next entry.
 def test_the_task_planner_does_not_ask_a_key_its_provider_refused(connected):
     from harness.agents import spec

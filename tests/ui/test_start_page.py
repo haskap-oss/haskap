@@ -11,7 +11,7 @@
 # draft and its files.
 # A cancelled or failed selection keeps the previous state, a failed send keeps
 # everything for another try, and a reload or coming back shows the same. A local
-# checkout needs no GitHub. The first message goes to Haskap (harness.haskap_agents;
+# checkout needs no GitHub. The first message goes to the Task Planner (harness.haskap_agents;
 # its client is the stand-in of tests/support/planner_standin.py), on the project chosen.
 # Needs Chrome, a sandbox and Landlock ABI 6. HASKAP_TEST_SHOTS=<dir> keeps screenshots
 # (stand-in GitHub, fake token and account).
@@ -177,7 +177,7 @@ def _close_sheet(page):
             " await until(() => !document.querySelector('.modal')); return 1")
 
 
-# Returns the ids of the saved conversations with Haskap, or [] when none have been saved.
+# Returns the ids of the saved Task Planner conversations, or [] when none have been saved.
 def _sessions(journey):
     from harness.haskap_agents import planner
 

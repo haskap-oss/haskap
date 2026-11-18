@@ -1,6 +1,6 @@
 # tests/research_vision/test_vision_attachments.py
 # Purpose: Checks a picture attached to a conversation: kept as uploaded, checked and
-#   normalised in the confined worker, and named to Haskap as an image of its
+#   normalised in the confined worker, and named to the Task Planner as an image of its
 #   request; Designer is refused one when none of its models reads images.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
@@ -108,7 +108,7 @@ def test_audio_and_video_are_refused_outright_and_say_so(tmp_path):
 
 # ------------------------------------------------------------- named to the agent
 
-# Haskap is told which image of its request the picture is (size, digest,
+# The Task Planner is told which image of its request the picture is (size, digest,
 # data-not-instructions note, write into the task what the work needs of it); its bytes are
 # never in the text.
 def test_the_task_planner_is_told_which_image_of_its_request_the_picture_is(tmp_path):
@@ -149,7 +149,7 @@ def test_designer_is_refused_what_it_cannot_read(tmp_path):
     send(tmp_path, s, "Here.", pdf, shot, reader="designer", sees_images=True)
 
 
-# The task's note carries the picture's digest, that Haskap saw it, the message it
+# The task's note carries the picture's digest, that the Task Planner saw it, the message it
 # came with and where the original is.
 def test_the_tasks_note_carries_the_digest_and_where_the_original_is(tmp_path):
     s = conversation(tmp_path)
@@ -157,7 +157,7 @@ def test_the_tasks_note_carries_the_digest_and_where_the_original_is(tmp_path):
     send(tmp_path, s, "Here is the screenshot of the broken header.", rec)
     note = att.references(tmp_path, [rec["id"]], s)
     assert note.startswith("Attachments recorded (")
-    assert f"layout.png (PICTURE, 640x360, sha256 {rec['sha256']}); seen by Haskap" in note
+    assert f"layout.png (PICTURE, 640x360, sha256 {rec['sha256']}); seen by the Task Planner" in note
     assert "attached by the person to their message of " in note
     assert "Here is the screenshot of the broken header." in note
     assert f"the original is kept with the conversation (attachment {rec['id']})" in note

@@ -306,7 +306,7 @@ def test_the_converter_puts_haskaps_ring_around_its_own_steps():
     assert nodes["own:figures"]["condition"]["tag"] == "If the plan asks for figures"
     # A report: checked, reviewed by another family, and its quotations looked up.
     checks = [n["label"] for n in g["nodes"] if n["row"] == "row:checks"]
-    assert checks == ["Deliverables checked", "Second review", "Quotes checked"]
+    assert checks == ["Results checked", "Second review", "Quotes checked"]
     assert nodes["haskap:check-review"]["line"] == "Another model family"
     assert nodes["haskap:approve"]["kind"] == "human"
     assert nodes["haskap:produces"]["label"] == "Sourced report"
@@ -330,7 +330,7 @@ def test_a_change_gets_the_change_checks():
     data["entry_points"][0]["outputs"] = [{"name": "work", "kind": "files"}]
     g = entry_graph.graph_object(manifest.EntryManifest.model_validate(data))
     assert [n["label"] for n in g["nodes"] if n["row"] == "row:checks"] == [
-        "Deliverables checked", "Change checked"]
+        "Results checked", "Change checked"]
 
 
 # Godogen's graph, drawn from its source: one agent following its runtime, a build check and a

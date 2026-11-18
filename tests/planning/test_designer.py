@@ -227,16 +227,23 @@ def test_approve_saves_exactly_the_shown_workflow_and_changes_make_a_new_version
     assert cw.get(wid).name == "Quick review" and cw.listing()["workflows"].keys() == {wid}
 
 
-# There is no Designer profile any more, so an earlier Designer conversation has no model to
-# take a turn on.
-def test_an_earlier_designer_conversation_has_no_model(monkeypatch):
+# Designer's chain holds only its subscription entries that may run now: an API entry is
+# passed over with why (Designer never spends), and with none left there is no model.
+def test_designers_chain_is_subscription_only(monkeypatch):
     rts = tw.routes(monkeypatch)
     assert designer.chain_for(routes=rts) == (None, [])
-    with pytest.raises(ap.SelectionRefused):
-        ap.save(designer.PROFILE, tw.sel(tw.CHATGPT, tw.GPT), [], rts=rts)
+    ap.save(designer.PROFILE, tw.sel(tw.OPENAI_API, tw.GPT), [], rts=rts)
+    chosen, tried = designer.chain_for(routes=rts)
+    assert chosen is None and tried[0]["reason"] == "Designer never uses a paid API connection"
+    assert "never uses a paid API" in designer.no_model_message(tried)
+    ap.save(designer.PROFILE, tw.sel(tw.OPENAI_API, tw.GPT), [tw.sel(tw.CHATGPT, tw.GPT)],
+            rts=rts)
+    chosen, _ = designer.chain_for(routes=rts)
+    assert chosen["chain"] == [tw.sel(tw.CHATGPT, tw.GPT)] and chosen["allowance_usd"] == 0.0
+    assert chosen["paid_backups"] == [] and chosen["profile"] == "designer"
 
 
-# A Designer turn counts the conversation's spend as a turn of Haskap does: everything its
+# A Designer turn counts the conversation's spend as a Task Planner turn does: everything its
 # ledger counted, and apart from it the part held for a request answered with no usage report,
 # kept on disk.
 def test_a_designer_turn_keeps_what_is_held_for_unreported_usage(monkeypatch, tmp_path):

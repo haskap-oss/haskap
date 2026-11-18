@@ -561,7 +561,7 @@ def _glm_profiles(glm, **replace):
 
 # ------------------------------------------------------------ pictures
 
-# Writes a ready task whose conversation has a picture attached (Haskap sees it
+# Writes a ready task whose conversation has a picture attached (the Task Planner sees it
 # itself: tests/research_vision/test_planner_sees_attachments.py); the task records the
 # picture's digest unless `recorded` is false.
 # Returns: the session id.
@@ -577,7 +577,7 @@ def _picture_task(glm, *, recorded: bool = True):
                                       "allowance_usd": 2.0})
     spec_session.save(s, tickets)
     rec = upload(tickets, "layout.png", picture("PNG", (640, 360), text="banner"))
-    # The task records the picture by digest, as Haskap writes it.
+    # The task records the picture by digest, as the Task Planner writes it.
     (tickets / "0001-T-1.md").write_text(TICKET.replace("(none)", (
         f"layout.png (sha256 {rec['sha256'][:16]}): a red banner." if recorded else "a red banner.")))
     send(tickets, s, "The banner overflows, see the picture.", rec)

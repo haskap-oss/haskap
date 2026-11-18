@@ -126,17 +126,7 @@ class Controls:
 #   that takes two (manifest models.max_connections), given to its adapter as ctx.more;
 #   workspace_skills are (name, folder) pairs of skills from the working copy that a host
 #   agent is offered, read-only, as a pack's skills are (harness.host.workspace_skills
-#   copied them into the run's folder, outside what the jail may write);
-#   steering is the step's harness.entries.steering.Mailbox: its notes go into the entry's
-#   requests through the proxy (or by its inside point that carries notes, on a connection
-#   whose requests do not pass the proxy: harness.entries.injection.running_delivery), each
-#   delivery emitted as adapter_steering; timeout_s, when given, is a shorter time limit than
-#   its entry point's (a step's time_limit modifier); cap {"max_usd", "max_requests"} is its
-#   step's spending cap (harness.host.modifiers): a request past it is refused unsent and the
-#   entry stopped; stops are steps of its own graph after which it is held (a checkpoint at an
-#   injection point between its own steps), by holding its step (steering.hold); with
-#   watch_files, each file it writes or changes in its outputs and its working copy is emitted
-#   as an adapter_signal (as are the log lines its manifest's signal rules name).
+#   copied them into the run's folder, outside what the jail may write).
 # Returns: The Outcome (a refused start is a "failed" Outcome with the reason).
 # Errors: EntryRefused when the entry is not listed, not supported on the connection, or
 #   its adapter cannot prepare the run, or a second connection is given to an entry that
@@ -149,9 +139,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               on_event: Callable[[dict], None] | None = None, machine: str = "",
               runner: Runner | None = None,
               second: tuple[str, str] | None = None,
-              workspace_skills: tuple[tuple[str, Path], ...] = (),
-              steering=None, timeout_s: int | None = None, cap: dict | None = None,
-              stops: tuple[str, ...] = (), watch_files: bool = True) -> Outcome:
+              workspace_skills: tuple[tuple[str, Path], ...] = ()) -> Outcome:
     controls = controls or Controls()
     emit = on_event or (lambda _e: None)
     entry = registry.get(entry_id, base)
@@ -269,11 +257,6 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 proxy_state.name_models(grant_id, plan.model_names, bare)
             except ValueError as exc:
                 raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
-        if cap and cap.get("max_requests") and plan.meter_bound:
-            # Its requests counted by Haskap's meter: held to its step's cap too.
-            from dataclasses import replace as _replace
-
-            plan = _replace(plan, meter_bound=min(int(plan.meter_bound), int(cap["max_requests"])))
         if plan.agent_jails and machine:
             raise EntryRefused(f"{m.name}'s agents each run in a jail of their own, which "
                                "Haskap gives only on this computer so far")
@@ -309,32 +292,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                        if getattr(checker, "run_dir", None) else "")
         browser = _browser_of(m, pack, checker, scratch, plan, proxy_state, emit,
                               (pack or entry).id)
-        # Its step's notes and spending cap on its grants, at the proxy; on a connection whose
-        # requests do not pass the proxy, its notes are given by its inside point's hook.
-        from harness.entries import injection
-
-        model_grants = [g for g in (grant_id, *second_grants) if g]
-        delivery = injection.running_delivery(m, connection)[0] if calls_model else ""
-        steers = hasattr(proxy_state, "steer") and hasattr(proxy_state, "cap")
-        if steering is not None and delivery == "proxy" and steers:
-            proxy_state.steer(model_grants, steering)
-        if cap and model_grants and steers:
-            proxy_state.cap(model_grants, max_usd=cap.get("max_usd"),
-                            max_requests=cap.get("max_requests"))
-        hook_notes = (steering, delivery.split(":", 1)[1]) \
-            if steering is not None and delivery.startswith("hook:") else None
-        live = _Live(m, point, steering, emit, grant_id, proxy_state, model_grants, checker,
-                     workspace if m.sandbox.workspace == "rw" else None, outputs_dir,
-                     stops if steering is not None else (), watch_files)
-        request_lines = list(live.patterns)
         with contextlib.ExitStack() as stack:
-            if steers:
-                stack.callback(proxy_state.steer, model_grants, None)
-                stack.callback(proxy_state.cap, model_grants)
             relay = stack.enter_context(way_out)
             risk = stack.enter_context(
-                risk_service.serve(checker, agent=entry.id, goal=goal, parent=tmp,
-                                   notes=hook_notes))
+                risk_service.serve(checker, agent=entry.id, goal=goal, parent=tmp))
             # The skills an orchestrator renders for its agents, checked and recorded by Haskap
             # before each call (harness.entries.rendered_skills); on a saved machine the jail's
             # client writes the checked bytes itself, into a folder of the calls' own.
@@ -395,8 +356,6 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # an entry whose browser runs in a jail of its own (the broker starts it).
                 **({"browser": browser.request} if browser is not None else {}),
                 **({"meter_socket": _as_tmp(meter.path, tmp)} if meter is not None else {}),
-                # The project's own log lines its signal rules name, sent as they come.
-                **({"lines": request_lines} if request_lines else {}),
                 **({"skills_socket": _as_tmp(skills_svc.path, tmp),
                     "skills_dir": str(Path(plan.offered_skills).parent / "calls")}
                    if skills_svc is not None else {}),
@@ -419,8 +378,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             exited = _launch_and_wait(request, broker_path,
                                       _KeepAlive(proxy_state, [*second_grants, *searching]),
                                       grant_id or next(iter(searching), ""),
-                                      controls, min(point.timeout_s, int(timeout_s))
-                                      if timeout_s else point.timeout_s, emit, also=agents,
+                                      controls, point.timeout_s, emit, also=agents,
                                       hold=_holder(proxy_state,
                                                    [grant_id, *second_grants, *searching],
                                                    gates),
@@ -430,9 +388,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                       stop_when=lambda: next(
                                           (g.stopped_why for g in gates
                                            if getattr(g, "stopped_why", "")), "")
-                                      or _meter_over(meter) or live.over(),
-                                      tick=live.tick)
-            live.tick(final=True)
+                                      or _meter_over(meter))
             if meter is not None:
                 counted = meter.total()
                 emit({"event": "adapter_control", "control": "requests_counted",
@@ -877,114 +833,10 @@ def _meter_over(meter) -> str:
             "allows (counted by Haskap)")
 
 
-# What a running entry's run sees of it as it works, for its live signals and its step's
-# modifiers (harness.entries.signals, harness.host.modifiers): each tick, the notes its step's
-# mailbox gave (adapter_steering), the files it wrote or changed (adapter_signal file, every
-# FILES_EVERY seconds), the log lines of its project its signal rules name (adapter_signal
-# log); with ``stops``, its own steps followed as the live graph follows them, and when it has
-# finished one of them its step is held (steering.hold, which the host's watch turns into a
-# pause) and an adapter_control step_boundary emitted; and whether its spending cap is reached
-# (``over``: why it must stop).
-class _Live:
-
-    FILES_EVERY = 2.0
-
-    def __init__(self, m, point, mailbox, emit, grant_id: str, proxy_state, grants: list,
-                 checker, workspace, outputs_dir: Path, stops: tuple[str, ...],
-                 watch_files: bool) -> None:
-        from harness.entries import signals
-
-        self.m, self.mailbox, self.emit, self.grant_id = m, mailbox, emit, grant_id
-        self.state, self.grants, self.checker = proxy_state, set(grants), checker
-        self.second = set(grants[1:])
-        sig = getattr(m, "signals", None)
-        rules = sig.for_point(point.id) if sig is not None else ()
-        self.patterns = [r.log for r in rules if r.log]
-        self._log = [__import__("re").compile(p) for p in self.patterns]
-        self.stops = set(stops)
-        self.map = (signals.StepMap(m.graph.flow(point.id), rules)
-                    if self.stops and m.graph is not None else None)
-        self.watch = None
-        if watch_files:
-            roots = {"outputs": outputs_dir, **({"workspace": workspace} if workspace else {})}
-            try:
-                self.watch = signals.FileWatch(roots)
-            except OSError:
-                self.watch = None
-        self._next_files = time.monotonic() + self.FILES_EVERY
-        self._calls = 0
-        self._risks = 0
-        self._capped = ""
-
-    def _signal(self, **e) -> None:
-        self.emit({"event": "adapter_signal", "grant_id": self.grant_id, **e})
-
-    def _step(self, ev: dict) -> None:
-        if self.map is None:
-            return
-        before = self.map.current
-        self.map.take(ev)
-        if before and before != self.map.current and before in self.stops:
-            from harness.entries import steering
-
-            self.stops.discard(before)
-            why = f"it finished its own step {before}; it waits for you to let it go on"
-            with contextlib.suppress(OSError, ValueError):
-                steering.hold(self.mailbox.run_dir, self.mailbox.step, True, by="haskap",
-                              why=why)
-            self.emit({"event": "adapter_control", "control": "step_boundary",
-                       "reason": f"{before}: {why}", "grant_id": self.grant_id})
-
-    def tick(self, lines=(), final: bool = False) -> None:
-        if self.mailbox is not None:
-            for d in self.mailbox.drain():
-                self.emit({"event": "adapter_steering", "note_id": d["id"], "text": d["text"],
-                           "by": d["by"], "posted": d.get("posted", ""), "via": d["via"],
-                           "request_id": d.get("request_id", ""),
-                           "grant": d.get("grant_id", ""), "point": d.get("point", ""),
-                           "grant_id": self.grant_id})
-        for a in lines:
-            text = str(a.get("text") or "")[:300]
-            if any(p.search(text) for p in self._log):
-                self._signal(signal="log", text=text)
-                self._step({"kind": "tool", "log": True, "text": text})
-        if self.map is not None:
-            calls = list(getattr(self.state, "calls", ()))
-            for c in calls[self._calls:]:
-                if c.grant_id in self.grants:
-                    self._step({"kind": "model", "second": c.grant_id in self.second})
-            self._calls = len(calls)
-            rows = list(getattr(self.checker, "records", ()) or ())
-            for r in rows[self._risks:]:
-                cmd = str((r.get("action") or {}).get("command") or "")
-                self._step({"kind": "command", "command": cmd,
-                            "tool": (cmd.split() or [""])[0].rsplit("/", 1)[-1]})
-            self._risks = len(rows)
-        now = time.monotonic()
-        if self.watch is not None and (final or now >= self._next_files):
-            self._next_files = now + self.FILES_EVERY
-            for ch in self.watch.scan():
-                self._signal(signal="file", **ch)
-                self._step({"kind": "file", **ch})
-
-    # Returns: Why it must stop now (its step's spending cap reached), or "".
-    def over(self) -> str:
-        if self._capped:
-            return self._capped
-        for g in self.grants:
-            why = self.state.cap_refusal(g) if hasattr(self.state, "cap_refusal") else ""
-            if why:
-                self._capped = "stopped: " + why.replace("; not sent", "")
-                self.emit({"event": "adapter_control", "control": "spending_cap",
-                           "reason": self._capped, "grant_id": self.grant_id})
-                return self._capped
-        return ""
-
-
 def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str,
                      controls: Controls, timeout_s: int, emit, also=None,
                      hold=None, browser: _BrowserRun | None = None,
-                     stop_when=None, tick=None) -> dict:
+                     stop_when=None) -> dict:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect(broker_path)
         f = s.makefile("rwb", buffering=0)
@@ -1026,16 +878,8 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
         paused_at = 0.0
         why = ""
         stop_sent = False
-        lines_seen = 0
         while not done.wait(0.2):
             now = time.monotonic()
-            if tick is not None:
-                # What it did meanwhile (its notes given, its files, its log lines), and a hold
-                # at one of its own steps' boundaries.
-                upto = len(answers)
-                got = [a for a in answers[lines_seen:upto] if a.get("event") == "line"]
-                lines_seen = upto
-                tick(lines=got)
             if grant_id and now - beat >= HEARTBEAT:
                 proxy_state.extend(grant_id, proxy_grant_ttl())
                 beat = now

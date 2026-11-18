@@ -1,5 +1,5 @@
 # tests/planning/test_repository_reader.py
-# Purpose: Checks Haskap's repository reading: code search and git history among its read-only tools, and the repository reader it sends through Haskap's delegation to read in a conversation of its own, counted in the conversation's requests and spending and bounded per call and per turn.
+# Purpose: Checks the Task Planner's repository reading: code search and git history among its read-only tools, and the repository reader it sends through Haskap's delegation to read in a conversation of its own, counted in the conversation's requests and spending and bounded per call and per turn.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Every turn goes through the real spec.metered_run, spec.advance, the SDK and the egress proxy
@@ -71,7 +71,7 @@ def _reader(body: dict) -> bool:
     return "REPOSITORY READER" in json.dumps((body.get("messages") or [])[:2])
 
 
-# Takes one Haskap turn through metered_run with the Kimi stand-in answering by script
+# Takes one Task Planner turn through metered_run with the Kimi stand-in answering by script
 # (script(body, sent) -> reply; sent: the requests so far).
 # Returns: (the session after the turn, every request sent, the stand-in's server).
 def _turn(w, monkeypatch, script):
@@ -110,7 +110,7 @@ def _turn(w, monkeypatch, script):
     return spec_session.load(w.tickets, w.s.session_id), sent
 
 
-# Returns: Haskap's question for the person, as its finish call.
+# Returns: The Task Planner's question for the person, as its finish call.
 def _ask() -> dict:
     return {"tool_call": ("finish", {"message": "asked", "ready": False,
                                      "reply": "Which default should the timeout keep?"})}
@@ -121,7 +121,7 @@ def _tools(body: dict) -> set[str]:
     return {t["function"]["name"] for t in body.get("tools") or []}
 
 
-# Haskap is built with code search and git history beside its file viewer, and with
+# The Task Planner is built with code search and git history beside its file viewer, and with
 # no terminal, no test runner and no file editor that writes (its document reader, for
 # attached files, reads only); Designer's agent has none of them.
 def test_the_planner_holds_code_search_and_git_history_read_only(monkeypatch):
@@ -146,7 +146,7 @@ def test_the_planner_holds_code_search_and_git_history_read_only(monkeypatch):
     assert not designer & {"HaskapCodeSearchTool", "HaskapGitHistoryTool"}
 
 
-# A direct question about the repository is answered in the conversation: Haskap's
+# A direct question about the repository is answered in the conversation: the Task Planner's
 # instructions say to answer it here with its reading tools rather than propose a run, and the
 # request offers those tools (code search, git history, the repository reader); its answer
 # (ready false, citing file:line and the commit) is the turn's reply, and the conversation has no

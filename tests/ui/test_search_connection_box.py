@@ -7,8 +7,8 @@
 # resolutions as the agent cards (search_view.connection): with its own connection
 # unable to search, Automatic routes Research to another subscription, and the box says
 # so; it never says "cannot search" with Eligible-instead buttons for an agent that has
-# a route. A task Haskap marked as needing search says so in the section, with
-# its reason, once. A turn of Haskap that only read pages shows them in one line.
+# a route. A task the Task Planner marked as needing search says so in the section, with
+# its reason, once. A Task Planner turn that only read pages shows them in one line.
 # The connections are SIMULATED (tests/ui/test_search_ui.py's world: Research on the
 # Kimi Platform API, whose own search is paid and never automatic). Nothing is sent to
 # any provider. HASKAP_TEST_SHOTS names a directory for screenshots (labelled -standin).
@@ -89,7 +89,7 @@ def test_the_connection_line_comes_from_the_cards_resolutions(monkeypatch):
                                                             "billing": ""}
 
 
-# A turn of Haskap whose research only read one page three times shows "Read: <url>
+# A Task Planner turn whose research only read one page three times shows "Read: <url>
 # (1 page, 3 reads)" in one line.
 def test_a_planner_turn_that_only_read_pages_shows_them_in_one_line(world, tmp_path):
     state = world["state"]

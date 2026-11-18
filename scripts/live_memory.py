@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # scripts/live_memory.py
-# Purpose: Checks project memory with Haskap for real, once, on a connected plan: in a
+# Purpose: Checks project memory with the Task Planner for real, once, on a connected plan: in a
 #   first conversation the person asks it to remember something about a scratch project (it
 #   must keep it with its remember tool, in the person's own words); in a second conversation on
 #   the same project it is given that fact and must name it in a step of its plan, whose task

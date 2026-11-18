@@ -1,7 +1,7 @@
 // harness/ui/page/projctx.js
 // Purpose: A project's shared context on the page: its "Share context between conversations" switch,
 //   the index's readiness and the project knowledge with Correct, Exclude, Mark outdated, Remove and
-//   Restore; a conversation's "Use project context" switch; and, under Haskap reply, "Used
+//   Restore; a conversation's "Use project context" switch; and, under a Task Planner reply, "Used
 //   context from N project conversations." with the sources it was given.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/projects.js (the project ⋯ menu,
 //   projCtxSheet) and index.html (conversationMenu: projCtxMenuItem; agentTurn: projCtxUsed).
@@ -207,7 +207,7 @@ function projCtxMenuItem(cid){
   const on = c.use_context !== false;
   const why = !p ? 'Not in a project' : p.share_context === false ? 'Sharing is off for this project' : '';
   return {id: 'menu-use-context', label: 'Use project context', checked: !why && on, disabled: !!why, note: why,
-    title: why || (on ? 'On: Haskap may use relevant information from other conversations in ' + p.name + '.'
+    title: why || (on ? 'On: the Task Planner may use relevant information from other conversations in ' + p.name + '.'
       : 'Off: this conversation does not use other conversations of ' + p.name + '.'),
     run: async () => {
       const r = await post('/api/conversation/' + cid + '/context', {use_context: !on, kind: c.kind || 'session'})
@@ -219,7 +219,7 @@ function projCtxMenuItem(cid){
 
 // ------------------------------------------------------------------ under a reply
 
-// The quiet line under Haskap reply that used other conversations of its project: "Used
+// The quiet line under a Task Planner reply that used other conversations of its project: "Used
 // context from N project conversations.", which opens the sources (projCtxSources). cv is the reply's
 // context_view. Returns the button, or null when nothing was used.
 function projCtxUsed(cv){
@@ -237,7 +237,7 @@ const PROJCTX_NOW = {outdated: 'Outdated', 'in Trash': 'In Trash', deleted: 'Del
 function projCtxSources(cv){
   const {body, foot, close} = sheet('Context used for this reply');
   body.dataset.part = 'context-sources';
-  body.append(el('p', 'dim', 'Haskap was given these items from other conversations in this project. They are reference data. Your messages in this conversation come first.'));
+  body.append(el('p', 'dim', 'The Task Planner was given these items from other conversations in this project. They are reference data. Your messages in this conversation come first.'));
   for (const s of cv.sources) {
     const sec = el('section', 'ctx-src'); sec.dataset.part = 'context-source'; sec.dataset.now = s.now || '';
     const hd = el('div', 'ctx-src-hd'); hd.append(projCtxLink(s.link, s.title, close));

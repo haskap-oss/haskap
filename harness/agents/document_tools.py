@@ -10,7 +10,7 @@
 # agent's own copy of the work, or by an absolute path inside it, and must resolve inside it. Reading and querying change
 # nothing: SQLite databases are opened read-only and immutable, and a query may only read. A
 # chart is drawn in the driver's scratch folder and only then copied into the working copy,
-# and only for an agent that may change files there. Haskap's read and query tools
+# and only for an agent that may change files there. The Task Planner's read and query tools
 # also read the conversation's attached files, named @attachments/<id>/<name>
 # (harness.runtime.tool_paths.attached_file), from the folder of their copies given as
 # `attached`; they read nothing else outside the repository.
@@ -449,7 +449,7 @@ for _name, _cls in ((READ_TOOL, HaskapDocumentReadTool), (QUERY_TOOL, HaskapData
 
 # Returns: The SDK tool specs of the Documents tools caps give, for one agent: its working copy,
 #   its scratch folder, whether it may write the copy (the chart tool needs it) and the folder
-#   of attached files the read and query tools may read too (Haskap call's).
+#   of attached files the read and query tools may read too (a Task Planner call's).
 def tool_specs(caps, *, workspace: Path | str, scratch: Path | str, can_write: bool,
                attached: str = "") -> list:
     from harness.agents.roles import sdk

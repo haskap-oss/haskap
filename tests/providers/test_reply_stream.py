@@ -1,5 +1,5 @@
 # tests/providers/test_reply_stream.py
-# Purpose: Checks Haskap's reply streamed as the model writes it,
+# Purpose: Checks the Task Planner's reply streamed as the model writes it,
 #   from the decoder to the page.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
@@ -206,7 +206,7 @@ def test_a_route_that_does_not_stream_says_so_before_its_first_request(tmp_path,
     monkeypatch.setitem(credentials._SECRETS, "ANTHROPIC_API_KEY", "sk-ant-standin")
     from harness.agents.schemas import SpecOut
 
-    # Runs one Haskap role on `model`, inside the egress proxy or not;
+    # Runs one Task Planner role on `model`, inside the egress proxy or not;
     # returns what the stream was told and the token callbacks the conversation got.
     def attempt(model: str, proxied: bool):
         told: list[tuple] = []
@@ -234,7 +234,7 @@ def test_a_route_that_does_not_stream_says_so_before_its_first_request(tmp_path,
 
 # ------------------------------------------------------------- the page's side
 
-# Provides the real UI server signed in as the owner's browser is, with Haskap
+# Provides the real UI server signed in as the owner's browser is, with the Task Planner
 # saved on Kimi Platform;
 # yields the base URL, session, state and the Kimi stand-in. Function scope.
 @pytest.fixture
@@ -242,7 +242,7 @@ def ui(tmp_path, kimi, monkeypatch):
     from harness.runtime import agent_profiles, provider_keys
     from harness.ui import server
 
-    # The conversation runs on the model the person saved for Haskap:
+    # The conversation runs on the model the person saved for the Task Planner:
     # an API connection (Kimi Platform here), never a plan.
     provider_keys.save("kimi", kimi_standin.PLATFORM_KEY)
     agent_profiles.save("spec", {"route": "kimi", "model": "kimi/kimi-k3"}, [])
@@ -293,7 +293,7 @@ def test_a_turn_that_ended_without_saying_so_reads_as_ended(ui):
     s = spec_session.Session(session_id="spec-killed00001", objective="o")
     spec_session.append(s, "human", "o", request_id="r")
     spec_session.begin_operation(s, op_id="turn-killed", request_id="r", kind="first")
-    spec_session.end_operation(s, "failed", error="Haskap took too long")
+    spec_session.end_operation(s, "failed", error="the Task Planner took too long")
     spec_session.save(s, tickets)
     w = turn_stream.Writer(tickets, s.session_id, "turn-killed", every=0)
     w.attempt(True)

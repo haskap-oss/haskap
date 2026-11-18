@@ -13,9 +13,9 @@
     if(!font||!/^[a-z][a-z0-9_-]*$/.test(font.id)||typeof font.family!=='string'||/[;{}]/.test(font.family))continue;
     FONTS[font.id]=font.family;FONT_LABELS[font.id]=String(font.label||font.id);FONT_STYLES[font.id]=font.style==='italic'?'italic':'normal';
   }
-  // Haskap's one logo, by its whole URL so the server versions it (harness.ui.asset_version):
-  // every theme shows it (the theme tiles' small previews too).
-  const LOGO='/assets/haskap.png';
+  // The theme logos by name, as whole URLs, so the server versions each (harness.ui.asset_version).
+  const LOGOS={default:'/assets/logo-default.png',christmas:'/assets/logo-christmas.png',halloween:'/assets/logo-halloween.png'};
+  const logoUrl=id=>LOGOS[id]||LOGOS.default;
   const LIMITS = {fontSize:[14,20], lineHeight:[1.4,1.9], displaySize:[40,80], opacity:[20,95], blur:[0,32], radius:[8,28], sidebarWidth:[220,340]};
   const HIDEABLE=['intro','setup','suggestions','status','tabs','sidebar','composer'];
   const ORDERS = {welcome:['intro','setup','suggestions'], run:['status','tabs']};
@@ -31,11 +31,13 @@
     rose:['#F8EFF1','#462C35','#93576B','#FFF8FA','#775D67','#E2CBD3'],
     amber:['#30271C','#F7EEDC','#E5C185','#403425','#D2BFA3','#6B563B'],
     mono:['#F4F4F4','#242424','#404040','#FFFFFF','#626262','#D5D5D5'],
-    contrast:['#080808','#FFFFFF','#FAE65B','#151515','#E0E0E0','#929292']
+    contrast:['#080808','#FFFFFF','#FAE65B','#151515','#E0E0E0','#929292'],
+    christmas:['#132C25','#F4F5EB','#E8CBA2','#203D32','#C0D0C5','#496658'],
+    halloween:['#211B2B','#F8EFFC','#F2B46C','#30253D','#D0BEDA','#64516F']
   };
-  const THEME_LABELS={pearl:'Pearl',smoke:'Smoke',midnight:'Midnight',ocean:'Ocean',plum:'Plum',sand:'Sand',forest:'Forest',slate:'Slate',rose:'Rose',amber:'Amber',mono:'Mono',contrast:'Contrast',original:'Original',custom:'Custom'};
+  const THEME_LABELS={pearl:'Pearl',smoke:'Smoke',midnight:'Midnight',ocean:'Ocean',plum:'Plum',sand:'Sand',forest:'Forest',slate:'Slate',rose:'Rose',amber:'Amber',mono:'Mono',contrast:'Contrast',christmas:'Christmas',halloween:'Halloween',original:'Original',custom:'Custom'};
   const clone = value => JSON.parse(JSON.stringify(value));
-  const defaults = () => ({version:1, palette:'universal', theme:'original', hidden:[], savedThemes:[], colors:{light:{},dark:{}}, text:{}, material:{}, layout:{sidebar:'left',composer:'bottom',welcome:[...ORDERS.welcome],run:[...ORDERS.run]}});
+  const defaults = () => ({version:1, palette:'universal', theme:'original', brandLogo:'default', hidden:[], savedThemes:[], colors:{light:{},dark:{}}, text:{}, material:{}, layout:{sidebar:'left',composer:'bottom',welcome:[...ORDERS.welcome],run:[...ORDERS.run]}});
   function validate(raw) {
     const out=defaults(); if(!raw || raw.version!==1) return out;
     for(const mode of ['light','dark']) for(const key of COLORS) {
@@ -54,7 +56,7 @@
     }
     out.hidden=Array.isArray(raw.hidden)?[...new Set(raw.hidden.filter(id=>HIDEABLE.includes(id)))]:[];
     // The person's saved theme templates: each holds what a theme may hold, checked as
-    // strictly as the live preferences (colors, typography, density, material)
+    // strictly as the live preferences (colors, typography, density, material, logo)
     // and always a name; a broken entry is dropped, never repaired into live values.
     // Built-in themes are never touched, and saved ones live after them.
     out.savedThemes=[];
@@ -62,7 +64,8 @@
       const id=typeof entry?.id==='string'&&/^st-[a-z0-9]{4,48}$/.test(entry.id)?entry.id:'';
       const name=String(entry?.name||'').trim().slice(0,40);
       if(!id||!name)continue;
-      const theme={id,name,colors:{light:{},dark:{}},text:{},material:{}};
+      const theme={id,name,colors:{light:{},dark:{}},text:{},material:{},
+        brandLogo:['default','christmas','halloween'].includes(entry.brandLogo)?entry.brandLogo:'default'};
       for(const scheme of ['light','dark'])for(const key of COLORS){
         const value=entry.colors?.[scheme]?.[key];
         if(typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value))theme.colors[scheme][key]=value.toUpperCase();
@@ -74,10 +77,8 @@
       }
       out.savedThemes.push(theme);
     }
-    // A theme by a name no longer offered (a built-in theme since removed) falls back to the
-    // original appearance: its colors went with it. No theme named keeps the colors as custom.
-    if(typeof raw.theme==='string'&&!Object.hasOwn(THEME_LABELS,raw.theme)&&!out.savedThemes.some(x=>x.id===raw.theme)){out.theme='original';out.colors={light:{},dark:{}};}
-    else out.theme=Object.hasOwn(THEME_LABELS,raw.theme)||out.savedThemes.some(x=>x.id===raw.theme)?raw.theme:'custom';
+    out.theme=Object.hasOwn(THEME_LABELS,raw.theme)?raw.theme:(out.savedThemes.some(x=>x.id===raw.theme)?raw.theme:'custom');
+    out.brandLogo=['default','christmas','halloween'].includes(raw.brandLogo)?raw.brandLogo:(['christmas','halloween'].includes(out.theme)?out.theme:'default');
     const chosen=clone(out.colors[mode()]);out.colors.light=clone(chosen);out.colors.dark=clone(chosen);
     return out;
   }
@@ -149,7 +150,12 @@
   }
   function apply(){
     const t=prefs.text,m=prefs.material;
-    let css=':root:not([data-theme=dark]){'+colorCSS(prefs.colors.light)+'}:root[data-theme=dark]{'+colorCSS(prefs.colors.dark)+'}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){'+colorCSS(prefs.colors.dark)+'}}';
+    document.body.dataset.brandLogo=prefs.brandLogo;
+    const brandSource=logoUrl(prefs.brandLogo);
+    for(const image of document.querySelectorAll('img[data-brand-logo]'))if(image.getAttribute('src')!==brandSource)image.setAttribute('src',brandSource);
+    // The same allowlisted artwork supplies CSS marks in sidebar, messages and sign-in.
+    let css=':root,:root[data-theme=dark],:root[data-theme=light]{--mark:url("'+brandSource+'");--mark-bg:transparent;--mark-pad:0px;}';
+    css+=':root:not([data-theme=dark]){'+colorCSS(prefs.colors.light)+'}:root[data-theme=dark]{'+colorCSS(prefs.colors.dark)+'}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){'+colorCSS(prefs.colors.dark)+'}}';
     if(t.bodyFont)css+='body{font-family:'+FONTS[t.bodyFont]+'!important;font-style:'+(FONT_STYLES[t.bodyFont]||'normal')+'!important}';
     if(t.fontSize)css+='body{font-size:'+t.fontSize+'px!important}.msg .txt,.composer textarea,.settings-body p,.settings-body label,.as-field{font-size:'+t.fontSize+'px!important}';
     if(t.lineHeight)css+='body,.msg .txt,.empty .welcome-copy,.settings-body p{line-height:'+t.lineHeight+'!important}';
@@ -325,20 +331,20 @@
     const overview=make('section','as-overview'),heading=make('div','as-theme-heading'),currentTheme=make('span','as-theme-current');heading.append(make('h3',null,'Theme'),currentTheme);overview.append(heading);
     const previews=make('div','as-theme-previews');previews.setAttribute('role','group');previews.setAttribute('aria-label','Themes');
     for(const id of Object.keys(PRESETS)){const button=make('button','as-theme-tile');button.type='button';button.setAttribute('aria-label','Apply '+THEME_LABELS[id]+' theme');const preview=make('span','as-theme-preview'),palette=PRESETS[id];preview.setAttribute('aria-hidden','true');preview.style.background=palette[0];
-      const nav=make('span','as-theme-mini-nav');nav.style.background=palette[3];const logo=make('img','as-theme-logo');logo.alt='';logo.src=LOGO;nav.append(logo);
+      const nav=make('span','as-theme-mini-nav');nav.style.background=palette[3];const logo=make('img','as-theme-logo');logo.alt='';logo.src=logoUrl(id);nav.append(logo);
       for(let i=0;i<3;i++){const row=make('span','as-theme-nav-line');row.style.background=palette[1];nav.append(row);}
       const content=make('span','as-theme-mini-content');for(const width of [52,80,65]){const row=make('span','as-theme-text-line');row.style.width=width+'%';row.style.background=palette[1];content.append(row);}
       const accent=make('span','as-theme-accent-line');accent.style.background=palette[2];const composer=make('span','as-theme-composer');composer.style.borderColor=palette[5];composer.style.background=palette[3];content.append(accent,composer);preview.append(nav,content);button.append(preview,make('span','as-theme-name',THEME_LABELS[id]));button.onclick=()=>chooseTheme(id);button.onkeydown=event=>{const index=tiles.findIndex(item=>item.id===id);const to=event.key==='ArrowRight'?Math.min(tiles.length-1,index+1):event.key==='ArrowLeft'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?tiles.length-1:null;if(to===null)return;event.preventDefault();tiles[to].button.focus();};tiles.push({id,button});previews.append(button);}
     // The person's saved themes, after every built-in one: the same tile, plus Rename and
     // Delete under it. Built-in themes stay immutable and keep their order; a saved theme
-    // restores exactly what was saved (colors, typography, density, material).
+    // restores exactly what was saved (colors, typography, density, material, logo).
     const savedOf=id=>prefs.savedThemes.find(x=>x.id===id)||null;
     const themeLabel=id=>(savedOf(id)||{}).name||THEME_LABELS[id]||'Custom';
     // Redraws the whole studio where it stands (the same as Reset does): new tiles, new fields.
     const rebuild=()=>{const prior=host;mount(container);container.insertBefore(host,prior);prior.remove();};
     function saveTheme(name){
       const theme={id:'st-'+(Date.now().toString(36)+Math.random().toString(36).slice(2,6)),name,
-        colors:clone(prefs.colors),text:clone(prefs.text),material:clone(prefs.material)};
+        colors:clone(prefs.colors),text:clone(prefs.text),material:clone(prefs.material),brandLogo:prefs.brandLogo};
       prefs.savedThemes=[...prefs.savedThemes,theme].slice(-24);
       persist(name+' theme saved.');rebuild();
     }
@@ -356,7 +362,7 @@
       const preview=make('span','as-theme-preview');
       preview.setAttribute('aria-hidden','true');preview.style.background=at(0);
       const nav=make('span','as-theme-mini-nav');nav.style.background=at(3);
-      const logo=make('img','as-theme-logo');logo.alt='';logo.src=LOGO;nav.append(logo);
+      const logo=make('img','as-theme-logo');logo.alt='';logo.src=logoUrl(t.brandLogo);nav.append(logo);
       for(let i=0;i<3;i++){const row=make('span','as-theme-nav-line');row.style.background=at(1);nav.append(row);}
       const content=make('span','as-theme-mini-content');for(const width of [52,80,65]){const row=make('span','as-theme-text-line');row.style.width=width+'%';row.style.background=at(1);content.append(row);}
       const accent=make('span','as-theme-accent-line');accent.style.background=at(2);const composer=make('span','as-theme-composer');composer.style.borderColor=at(5);composer.style.background=at(3);content.append(accent,composer);preview.append(nav,content);
@@ -389,8 +395,8 @@
     function refreshColors(){for(const control of editors){const value=colorsValue(control.key);control.picker.value=value;control.text.value=value;control.error.textContent='';control.text.removeAttribute('aria-invalid');}updateTheme();}
     function chooseTheme(id){if(id==='custom'){prefs.theme='custom';persist();updateTheme();return;}
       const mine=savedOf(id);
-      if(mine){prefs.colors=clone(mine.colors);prefs.text=clone(mine.text);prefs.material=clone(mine.material);prefs.theme=id;persist(mine.name+' theme applied.');refreshColors();return;}
-      const chosen=id==='original'?{}:Object.fromEntries(COLORS.map((key,i)=>[key,PRESETS[id][i]]));for(const scheme of ['light','dark'])prefs.colors[scheme]=clone(chosen);prefs.theme=id;persist(THEME_LABELS[id]+' theme applied.');refreshColors();}
+      if(mine){prefs.colors=clone(mine.colors);prefs.text=clone(mine.text);prefs.material=clone(mine.material);prefs.brandLogo=mine.brandLogo||'default';prefs.theme=id;persist(mine.name+' theme applied.');refreshColors();return;}
+      const chosen=id==='original'?{}:Object.fromEntries(COLORS.map((key,i)=>[key,PRESETS[id][i]]));for(const scheme of ['light','dark'])prefs.colors[scheme]=clone(chosen);prefs.theme=id;prefs.brandLogo=['christmas','halloween'].includes(id)?id:'default';persist(THEME_LABELS[id]+' theme applied.');refreshColors();}
     function colorField(key,title,compact=false){const wrap=field(title);if(compact)wrap.className='as-row';const pair=make('div','as-color'),picker=make('input'),text=make('input'),error=make('span','as-invalid');picker.type='color';text.type='text';text.maxLength=7;text.spellcheck=false;picker.setAttribute('aria-label',title+' color');text.setAttribute('aria-label',title+' hex color');error.setAttribute('aria-live','polite');const control={key,picker,text,error};editors.push(control);
       function set(value){for(const scheme of ['light','dark'])prefs.colors[scheme][key]=value;prefs.theme='custom';picker.value=value;text.value=value;error.textContent='';text.removeAttribute('aria-invalid');persist();updateTheme();}
       picker.oninput=()=>set(picker.value);text.oninput=()=>{if(/^#[0-9a-f]{6}$/i.test(text.value))set(text.value);else{text.setAttribute('aria-invalid','true');error.textContent='Use six hex digits, for example #315F74.';}};pair.append(picker,text);wrap.append(pair,error);return wrap;}
@@ -402,13 +408,13 @@
     const advanced=make('details','as-advanced as-create-theme'),summary=make('summary',null,'Create a theme');advanced.open=true;
     advanced.append(summary);const body=make('div','as-advanced-body');advanced.append(body);body.append(fontPicker);host.append(advanced);
     const colors=section('Custom colors','Adjust any color without changing your layout or font.');const cg=make('div','as-grid');cg.append(colorField('accent','Accent'),colorField('background','Background'),colorField('ink','Text'),colorField('panel','Panels'),colorField('dim','Secondary text'),colorField('border','Borders'));colors.append(cg);body.append(colors);
-    const type=section('Typography','Adjust the reading rhythm and welcome heading.');const tg=make('div','as-grid');tg.append(select('Heading font',fontOptions,prefs.text.displayFont||'serif',v=>{prefs.text.displayFont=v;persist();}),range('Text size','fontSize','text',prefs.text.fontSize||14,1,' px'),range('Line height','lineHeight','text',prefs.text.lineHeight||1.6,.05),range('Welcome heading size','displaySize','text',prefs.text.displaySize||68,1,' px'),select('Density',[['compact','Compact'],['comfortable','Comfortable'],['spacious','Spacious']],prefs.text.density||'comfortable',v=>{prefs.text.density=v;persist();}));type.append(tg);body.append(type);
+    const type=section('Typography','Adjust the reading rhythm and welcome heading.');const tg=make('div','as-grid');tg.append(select('Heading font',fontOptions,prefs.text.displayFont||'serif',v=>{prefs.text.displayFont=v;persist();}),range('Text size','fontSize','text',prefs.text.fontSize||14,1,' px'),range('Line height','lineHeight','text',prefs.text.lineHeight||1.6,.05),range('Welcome heading size','displaySize','text',prefs.text.displaySize||68,1,' px'),select('Density',[['compact','Compact'],['comfortable','Comfortable'],['spacious','Spacious']],prefs.text.density||'comfortable',v=>{prefs.text.density=v;persist();}));tg.append(select('Logo',[['default','Original'],['christmas','Christmas'],['halloween','Halloween']],prefs.brandLogo,value=>{prefs.brandLogo=value;persist('Logo updated.');}));type.append(tg);body.append(type);
     const material=section('Glass and shape','Adjust the floating surfaces. System accessibility settings take priority.');const mg=make('div','as-grid');mg.append(range('Glass opacity','opacity','material',prefs.material.opacity??50,1,'%'),range('Glass blur','blur','material',prefs.material.blur??24,1,' px'),range('Corner radius','radius','material',prefs.material.radius??19,1,' px'),range('Sidebar width','sidebarWidth','material',prefs.material.sidebarWidth??246,2,' px'));material.append(mg);body.append(material);
     // Save as theme: the appearance as it stands — colors, heading font, typography, density,
-    // and material — kept under a name, listed after the built-in themes.
+    // material and the chosen logo — kept under a name, listed after the built-in themes.
     // Built-in themes are never changed; a saved theme can be renamed or deleted, and
     // restoring it is one press of its tile.
-    const keep=section('Save as theme','Keep this appearance as a named theme beside the built-in ones. A saved theme restores its colors, fonts, typography and density; the built-in themes stay unchanged.');
+    const keep=section('Save as theme','Keep this appearance as a named theme beside the built-in ones. A saved theme restores its colors, fonts, typography, density and logo; the built-in themes stay unchanged.');
     const krow=make('div','as-inline as-save-theme');
     const kname=make('input');kname.type='text';kname.maxLength=40;kname.id='as-theme-name';kname.setAttribute('aria-label','Theme name');kname.placeholder='Name this theme';
     const kerr=make('span','as-invalid');kerr.id='as-theme-name-error';kerr.setAttribute('aria-live','polite');
@@ -420,6 +426,6 @@
     mountBackdrop(body);body.append(keep);refreshColors();
     const foot=make('div','as-inline'),reset=make('button',null,'Reset appearance');reset.type='button';reset.onclick=()=>{prefs=defaults();exit();try{localStorage.removeItem(KEY);}catch(_){}window.HaskapBackdrop?.reset?.();decorate();const priorHost=host;mount(container);container.insertBefore(host,priorHost);priorHost.remove();status.textContent='Original appearance restored.';};foot.append(reset);status=make('div','as-state');status.setAttribute('role','status');status.textContent='Changes apply immediately and save on this browser.';host.append(foot,status);return host;
   }
-  window.HaskapAppearance={mount,apply,decorate,enter,exit,validate,defaults,getPreferences:()=>clone(prefs),setPreferences:raw=>{prefs=validate(raw);persist();},move,storageKey:KEY};
+  window.HaskapAppearance={mount,apply,logoUrl,decorate,enter,exit,validate,defaults,getPreferences:()=>clone(prefs),setPreferences:raw=>{prefs=validate(raw);persist();},move,storageKey:KEY};
   apply();
 })();

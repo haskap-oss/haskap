@@ -5,7 +5,7 @@
 #
 # The order is one function (availability.pick_rank / pick_order), used by
 # availability.options, which feeds Agent profiles (primary and backups), a
-# run's team editor (/api/agent-profiles/<id>/options), Haskap's
+# run's team editor (/api/agent-profiles/<id>/options), the Task Planner's
 # profile and its connections line (planner_options) and the recommendations
 # (recommend.option_list). Within each kind the eligible choices come first,
 # then the unavailable ones with their short reason, and choices that can never
@@ -116,7 +116,7 @@ def test_a_role_that_needs_images_lists_the_text_only_plan_as_incompatible_with_
     assert sub[-len(glm):] == glm or all(not r["available"] for r in sub[sub.index(glm[0]):])
 
 
-# The recommendations and Haskap's choices both list subscriptions
+# The recommendations and the Task Planner's choices both list subscriptions
 # before APIs.
 def test_the_recommendations_and_the_task_planner_read_the_same_order(mixed):
     opts = recommend.option_list("builder", rts=mixed)

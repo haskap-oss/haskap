@@ -17,7 +17,6 @@ import re
 import shlex
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -546,9 +545,7 @@ class RiskChecker:
                    for row in rows)
 
     def _record(self, decision: Decision, action: ActionMetadata, agent: str = "") -> None:
-        # When, for the run's live signals (harness.entries.signals).
-        record = {**decision.record(action, self._requests), "agent": agent,
-                  "ts": datetime.now(UTC).isoformat()}
+        record = {**decision.record(action, self._requests), "agent": agent}
         self.records.append(record)
         if self.run_dir is not None:
             from harness.record import jsonl

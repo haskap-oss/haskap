@@ -4,7 +4,7 @@ order: 11
 name: Plan a change
 short: Plan a change
 purpose: "Plan a change with its Use helpers option on: a Lead Researcher splits the preparation of a change among research helpers on their own models: they analyse separate parts and verify the facts the approaches rest on, and the lead synthesises their evidence into the plan."
-useful_when: "Before a change whose preparation has several separable parts (a library to choose, its limits, the code the change will touch), or when the plan should be checked by a second model before anyone builds on it. Not for a question about the project: Haskap answers it in the conversation."
+useful_when: "Before a change whose preparation has several separable parts (a library to choose, its limits, the code the change will touch), or when the plan should be checked by a second model before anyone builds on it. Not for a question about the project: the Task Planner answers it in the conversation."
 workflows: [build, investigate]
 steps: [compare, research]
 inputs:

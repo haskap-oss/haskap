@@ -120,7 +120,7 @@ def _server_write_calls() -> set[str]:
 def test_every_write_server_py_causes_goes_through_a_named_module():
     sanctioned = {
         "spec_session.save": "persists the conversation after every turn",
-        "ticket_doc.write": "writes a task Haskap wrote in a run, after the task check "
+        "ticket_doc.write": "writes a task the Task Planner wrote in a run, after the task check "
                             "passes again",
         # Connecting GitHub and choosing a repository, each only on request.
         "auth.save_token": "stores the token, 0600, after GitHub accepted it",
@@ -173,12 +173,17 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "run_control.append_event": "appends one of the UI's own events to the run's audit log",
         "run_control.register_spawn": "writes a 0600 receipt binding a run the UI started to its "
                                       "token (macOS keeps no environment to read it from)",
-        "drafts.remove_leftovers": "removes what interrupted drafting calls and Haskap "
+        "drafts.remove_leftovers": "removes what interrupted drafting calls and Task Planner "
                                    "turns left in the runs folder, once their process is gone",
+        # The same tidy-up for Designer's drafting calls (harness.workflow.drafting): only
+        # runs folder entries named designer-draft-<id>, each record kept in Haskap's own
+        # designer-drafting folder.
+        "drafting.remove_leftovers": "removes what interrupted Designer drafting calls left in "
+                                     "the runs folder, once their process is gone",
         # Approve on a proposal of Designer's (harness.workflow.designer): the shown record,
         # checked again, saved by harness.workflow.custom_workflows. (A conversation's paid
         # backups, its larger budget, an edited message, a project chosen at its start and a
-        # refused key recorded during its turn went with the earlier planner's turns,
+        # refused key recorded during its turn went with the earlier Task Planner's turns,
         # M13 S5.)
     }
     # Names that match the verb and write nothing.

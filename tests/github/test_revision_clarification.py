@@ -1,14 +1,14 @@
 # tests/github/test_revision_clarification.py
 # Purpose: Checks Request changes as a conversation: feedback that names nothing to change opens a
 #   clarification conversation without any model call, clear feedback goes straight to the Task
-#   Planner, unclear-but-not-empty feedback goes to Haskap's one revision turn, which may
+#   Planner, unclear-but-not-empty feedback goes to the Task Planner's one revision turn, which may
 #   ask one question; the person's answer goes back to the original run's revision (the same
 #   request and revision number) and the revision starts from the reviewed candidate; at most two
 #   questions are asked; the person can return to the review without changes; approving while a
 #   question waits closes it; the clarification conversation's title, links and project.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The world is tests/support/github_world.py's (a finished run whose candidate awaits approval, the
-# real UIState and routes, GitHub stood in). Haskap is a scripted stand-in (_Planner): a
+# real UIState and routes, GitHub stood in). The Task Planner is a scripted stand-in (_Planner): a
 # turn the UI starts is recorded, never run, and the test answers it with a RevisionPlanOut through
 # the real harness.agents.spec.revision_answer and the UI's end-of-turn step. The revision run's
 # process is not started (its starter records what it was given).
@@ -37,10 +37,10 @@ PLAN = {"reply": "I will add the test.", "must_change": ["tests/test_app.py: tes
         "must_stay_unchanged": ["src/app.py"], "criteria_to_reassess": []}
 
 
-# Stands in for Haskap: each turn the UI starts is recorded (a call), and answer() ends
+# Stands in for the Task Planner: each turn the UI starts is recorded (a call), and answer() ends
 # the latest one with a scripted RevisionPlanOut as the real turn would.
 class _Planner:
-    # Replaces the state's turn starter and Haskap choice.
+    # Replaces the state's turn starter and Task Planner choice.
     def __init__(self, state, monkeypatch):
         self.state, self.calls = state, []
         monkeypatch.setattr(state, "_start_turn", self.calls.append)
@@ -70,7 +70,7 @@ def _spawns(state, monkeypatch) -> list:
     return got
 
 
-# Makes the world's run a task's run with its own conversation with Haskap in a project, as a
+# Makes the world's run a task's run with its own Task Planner conversation in a project, as a
 # conversation's run is: a task file, the conversation (spec_session_linked) and its project.
 # Returns: (the conversation id, the project id).
 def _conversation_run(ui) -> tuple[str, str]:

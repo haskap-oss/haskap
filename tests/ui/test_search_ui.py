@@ -160,7 +160,7 @@ TICKET = ("# T-1: Compare CSV libraries.\n\n<!-- haskap-ticket v2 -->\n"
           "## Definition of done\n\n1. The choice cites current sources.\n\n## Notes\n\n(none)\n")
 
 
-# Writes the CSV-library ticket and a ready Haskap session whose recommendation
+# Writes the CSV-library ticket and a ready Task Planner session whose recommendation
 # adds rec.
 # Returns: the session id.
 def _task(ui, **rec) -> str:

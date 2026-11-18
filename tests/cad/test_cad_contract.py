@@ -2,7 +2,7 @@
 # Purpose: Checks that a Design a CAD part task states the CAD contract first and consistently: its ticket names cad/model.py and no other model source, export or CAD library, and its builder's message opens with the contract, says what its terminal truly reaches and asks for no failing test of a fix.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Haskap's answer is a scripted SpecOut (no model is asked); the builder's message is
+# The Task Planner's answer is a scripted SpecOut (no model is asked); the builder's message is
 # built by the build stage's own helpers (sdk_stages._builder_head, _builder_tail) and the
 # loop brief's network line by the engine's own words (Engine._network_words).
 
@@ -25,7 +25,7 @@ TICKET = {"id": "T-1", "problem": "A desk lamp joint: two arms and a pin.",
                                    "and pin.")]}
 
 
-# Returns: The ticket Haskap's answer with setup becomes.
+# Returns: The ticket the Task Planner's answer with setup becomes.
 def _ticket(setup: dict):
     out = SpecOut.model_validate({"ready": True, "reply": "Ready.", "ticket": TICKET,
                                   "setup": setup, "notes": "", "refusal": ""})

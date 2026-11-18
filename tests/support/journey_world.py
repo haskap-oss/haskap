@@ -656,7 +656,7 @@ class JourneyWorld:
         for pid, (primary, backups) in plan.items():
             ap.save(pid, primary, list(backups), rts=rts)
 
-    # Writes the task a conversation would end with (the ticket Haskap would have written)
+    # Writes the task a conversation would end with (the ticket the Task Planner would have written)
     # and saves the ready conversation that holds it.
     # Returns: its session id.
     def task(self) -> str:

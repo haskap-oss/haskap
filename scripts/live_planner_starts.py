@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # scripts/live_planner_starts.py
-# Purpose: Checks live, once, what a conversation with Haskap can start from (harness.
+# Purpose: Checks live, once, what a Task Planner conversation can start from (harness.
 #   haskap_agents.planner.create): "files" sends a first message with an attached text file and
 #   a workflow of the person's as the plan's starting point; "earlier" continues a conversation
-#   of the earlier planner from its transcript. Each runs one planner turn on a connected
+#   of the earlier Task Planner from its transcript. Each runs one planner turn on a connected
 #   plan, asked to propose at once, and prints the turn's record (status, requests, usage), the
 #   tools it was offered and what it proposed.
 # Used by: maintainers checking the planner's starting points on their own plan.
@@ -90,7 +90,7 @@ if WHICH == "files":
 else:
     prior = {"session": "sess-live", "title": "Secrets in the repo",
              "transcript": "[The person's request] look for leaked secrets in my repo\n\n"
-                           "[Earlier planner] Should the scan cover the git history too?"}
+                           "[Earlier Task Planner] Should the scan cover the git history too?"}
     conv = planner.create("Yes, the history too." + ASK, REF or "chatgpt/gpt-6-luna",
                           continues=prior)
 try:

@@ -2,7 +2,7 @@
 # Purpose: Checks that a test's UI does not outlive it with work running
 #   (tests.support.ui_leaks): the guard stops what a closed UI left running.
 # Used by: pytest (scripts/run_tests.py collects it).
-# (That closing the UI started no further Haskap turn was checked here until that turn
+# (That closing the UI started no further Task Planner turn was checked here until that turn
 #   went with `harness spec-turn`, M13 S5; that a closed window starts no Designer drafting
 #   call is tests/ui/test_custom_routes.py's.)
 

@@ -95,7 +95,7 @@ ARCHIVE_TOOL_NAME = "inspect_archive"
 # opens no path a guard here could judge. Offered only to roles whose profile
 # lists it.
 RECORDS_TOOL_NAME = "run_records"
-# Haskap's project context tool (harness.context.project_context_tool): read-only
+# The Task Planner's project context tool (harness.context.project_context_tool): read-only
 # and local, answered from the project's index by the supervisor of the turn's sandbox
 # (harness.runtime.record_scope), so it opens no path either; its query is words, never a
 # path to judge.

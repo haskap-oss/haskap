@@ -1,5 +1,5 @@
 # harness/record/revision.py
-# Purpose: The records and rules of a revision a person asked for with Request changes: the revision journal, the facts Haskap is given, the plan's checks, the revision number and the requests a revision needs.
+# Purpose: The records and rules of a revision a person asked for with Request changes: the revision journal, the facts the Task Planner is given, the plan's checks, the revision number and the requests a revision needs.
 # Used by: harness.agents.spec, harness.agents.sdk_stages, harness.cli, harness.ui.server.
 # A revision revises one run's selected candidate after the person asked for changes
 # (harness.github.stages.request_changes records that in the run's publication journal).
@@ -12,7 +12,7 @@
 #   revision_requested {request_id, revision, feedback, candidate, session_id}
 #   revision_planned   {request_id, revision, plan, plan_sha256, ticket_path, ticket_sha256}
 #   revision_plan_failed {request_id, kind, error}
-#   revision_planning  {request_id} (its Haskap turn started, again on a retry)
+#   revision_planning  {request_id} (its Task Planner turn started, again on a retry)
 #   revision_session   {request_id, session_id} (the conversation that plans it)
 #   revision_facts     {request_id, facts} (the facts again, when a request refused before
 #                      its planning is tried again)
@@ -51,7 +51,7 @@ JOURNAL = "revision.jsonl"
 _LOCK_NAME = ".revision.lock"
 # The most revisions one lineage may have when Settings, Execution says nothing.
 MAX_REVISIONS_DEFAULT = 5
-# Each text Haskap is given about a record is cut to this many characters.
+# Each text the Task Planner is given about a record is cut to this many characters.
 _TEXT = 1200
 
 # The revision a run is making, set by harness.cli for a revision run: {"revision",
@@ -172,7 +172,7 @@ def requests(rows: list[dict]) -> list[dict]:
             # Until its planning is recorded as started: an answer whose planning never
             # started (a restart in between) is tried again from the run page.
             cur.update(phase="not_started", kind="failed", recovery="",
-                       error="your answer is recorded, but Haskap did not start",
+                       error="your answer is recorded, but the Task Planner did not start",
                        feedback=str(r.get("feedback") or cur["feedback"]))
             c = cur.get("clarification") or {}
             c["answers"] = [*(c.get("answers") or []), str(r.get("answer") or "")]
@@ -501,7 +501,7 @@ def facts(run_dir: Path | str, *, feedback: str, request_id: str, revision: int,
     }
 
 
-# Returns: The facts as Haskap reads them: a block Haskap wrote from its records,
+# Returns: The facts as the Task Planner reads them: a block Haskap wrote from its records,
 #   the person's feedback first.
 def facts_text(f: dict) -> str:
     t, c = f["task"], f["candidate"]
@@ -562,7 +562,7 @@ def facts_text(f: dict) -> str:
 # feedback names nothing to change (no model is asked).
 FIRST_QUESTION = ("I can revise this. What would you like changed: the functionality, design, "
                   "implementation, tests, or something else?")
-# The most questions one change request asks the person, Haskap's and Haskap's
+# The most questions one change request asks the person, Haskap's and the Task Planner's
 # together: the first, and one follow-up.
 MAX_QUESTIONS = 2
 
@@ -603,7 +603,7 @@ style css theme accessibility pr description commit title branch file folder dir
 config configuration setting cli command flag option endpoint route query database schema
 table column line lines edge-cases case cases import imports
 """)
-# Broad areas: named alone they say where, not what (Haskap judges them).
+# Broad areas: named alone they say where, not what (the Task Planner judges them).
 _AREAS = _wordset("functionality functional design implementation behaviour behavior feature "
                   "features requirement requirements result results approach")
 # Words that say what to do with a target: a change, a comparison or a constraint.
@@ -652,7 +652,7 @@ def _fact_names(f: dict | None) -> set[str]:
 # clarification conversation asks what to change); "actionable": it names a concrete target
 # (a file, symbol, criterion, test, behaviour, UI element, metric or the publication's text)
 # with what to do with it; "borderline": anything else, conflicting feedback included (the
-# Haskap's revision turn decides, and asks only when it must); "empty".
+# Task Planner's revision turn decides, and asks only when it must); "empty".
 # Inputs: f is the candidate's facts (facts()), for the names of its files and criteria.
 # Returns: {"kind", "why"}.
 def classify_feedback(text: str, f: dict | None = None) -> dict:
@@ -714,7 +714,7 @@ def unclear_words() -> str:
             "behaviour, a test, the user interface, or the pull request text).")
 
 
-# Returns: The feedback Haskap plans from after a clarification: the person's
+# Returns: The feedback the Task Planner plans from after a clarification: the person's
 #   first feedback, then each question asked and the answer given, quoted as said.
 def with_answers(feedback: str, exchanges: list[dict]) -> str:
     lines = [str(feedback or "").strip(), "",
@@ -872,7 +872,7 @@ def findings_text(f: dict) -> str:
 
 
 # Returns: What the revision's builder is told: the person's feedback (verbatim), every
-#   Preview annotation and Haskap's revision plan, as instructions for the first round.
+#   Preview annotation and the Task Planner's revision plan, as instructions for the first round.
 def instructions(plan: dict, feedback: str, revision: int, annotations=()) -> str:
     # Returns: a bulleted section, or "" when items is empty.
     def section(title: str, items) -> str:
@@ -885,7 +885,7 @@ def instructions(plan: dict, feedback: str, revision: int, annotations=()) -> st
             + ("PREVIEW ANNOTATIONS (every anchor is on the named artifact and version; marks "
                "include their geometry, crop and resolved elements):\n"
                + "\n".join(json.dumps(n, sort_keys=True) for n in notes) + "\n\n" if notes else "")
-            + "Haskap's revision plan:\n"
+            + "The Task Planner's revision plan:\n"
             + section("Must change", plan.get("must_change"))
             + section("Already correct (keep it)", plan.get("already_correct"))
             + section("Must stay unchanged", plan.get("must_stay_unchanged"))

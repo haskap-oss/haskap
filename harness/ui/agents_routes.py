@@ -18,7 +18,7 @@
 #
 # GET  /api/agents                          conversations, connections, guests
 # POST /api/agents/planner {request, connection, spoken, request_id, attachments,
-#                           acknowledge_partial, workflow, from_session, edit_of, intent}
+#                           acknowledge_partial, workflow, from_session, edit_of}
 #                                           start (202 {job, id}: the conversation is made at
 #                                           once, its first turn runs in the background); the
 #                                           files attached (checked as the earlier planner
@@ -27,8 +27,7 @@
 #                                           continues (a later message there goes to the same
 #                                           conversation with Haskap: 202 {job, id, said}); an
 #                                           edit of one of its messages (edit_of) continues it
-#                                           anew from before that message; intent "agent"
-#                                           (New agent): Haskap is to make an agent
+#                                           anew from before that message
 # GET  /api/agents/conversations            the sidebar's list: conversations with Haskap
 # GET  /api/agents/c/<id>/plan, POST /api/agents/c/<id>/start    a plan's start form, and its
 #                                           run on the LangGraph host (harness.ui.plan_runs)
@@ -45,8 +44,6 @@
 # POST /api/agents/c/<id>/approve-more                           the larger request budget,
 #                                           then the stopped turn retried (202)
 # POST /api/agents/c/<id>/stop              stop the running turn (202; 409 when none runs)
-# POST /api/agents/c/<id>/save-agent {version}                   save the agent Haskap proposed
-#                                           as one of the person's (200 view)
 # POST /api/agents/c/<id>/retry-guest {card}                     ask a guest again whose card
 #                                           says it could not answer (202); nothing is sent
 #                                           while its plan's recorded limit stands
@@ -430,7 +427,7 @@ def post(handler, path: str, body: dict) -> bool:
 
                 memory.sync(project["path"], host_runs.root_of(handler.state))
             conv = planner.create(req, conn, spoken=spoken, files=files, workflow=workflow,
-                                  continues=continues, project=project, intent=text("intent"))
+                                  continues=continues, project=project)
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
             return True
@@ -455,7 +452,7 @@ def post(handler, path: str, body: dict) -> bool:
         handler._json(status, out)
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
-                 r"retry-guest|save-agent)$", path)
+                 r"retry-guest)$", path)
     if not m:
         return False
     cid, action = m.groups()
@@ -533,16 +530,6 @@ def post(handler, path: str, body: dict) -> bool:
         note = text("note")
         _background(lambda: planner.answer(cid, choice, note), cid=cid)
         handler._json(202, {"accepted": True})
-        return True
-    if action == "save-agent":
-        version = body.get("version")
-        if not isinstance(version, int) or isinstance(version, bool):
-            handler._json(400, {"error": "Say which version of the agent you read."})
-            return True
-        try:
-            handler._json(200, planner.save_agent(cid, version))
-        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
-            handler._json(*_error(exc))
         return True
     try:
         if action == "invite":

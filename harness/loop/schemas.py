@@ -410,7 +410,7 @@ class StepArtifactOut(BaseModel):
                                               "text.")
 
 
-# A question for the person, asked through Haskap, with options when there are
+# A question for the person, asked through the Task Planner, with options when there are
 # any.
 class NeedsInputOut(BaseModel):
     question: str

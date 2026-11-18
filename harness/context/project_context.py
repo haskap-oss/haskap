@@ -2,7 +2,7 @@
 # Purpose: Chooses what a conversation may use from the other conversations of its project (eligibility read at each request), ranks the indexed items, fits them to the planner's context and renders them, and builds the project knowledge view.
 # Used by: harness.runtime.record_scope, harness.context.planner_context, harness.ui.project_context_view,
 #   harness.ui.server.
-# Retrieval runs on the host only: in the record service of a sandboxed Haskap turn
+# Retrieval runs on the host only: in the record service of a sandboxed Task Planner turn
 # (harness.runtime.record_scope, the session id from the command's own scope) or in the UI
 # server. Eligibility is read fresh at every call from conversations.json (membership, the
 # project's "share_context", the conversation's "use_context", Trash) and the deletion
@@ -168,7 +168,7 @@ def query_terms(text: str) -> list[str]:
     return out
 
 
-# Returns: The query text of a turn of Haskap: the person's latest message (a revision's
+# Returns: The query text of a Task Planner turn: the person's latest message (a revision's
 #   feedback is that message), then the conversation's opening request.
 def query_text(session) -> str:
     latest = ""
@@ -764,7 +764,7 @@ def _freshen(ix, tickets_root, roots, elig: dict) -> None:
     ix.scan(Path(tickets_root), list(roots or []), budget_s=SCAN_BUDGET_S, only=_scope_ids(elig))
 
 
-# Builds the project context for one Haskap turn of session.
+# Builds the project context for one Task Planner turn of session.
 # Inputs: roots [(label, run folder)]; chain the planner chain [{route, model}]; transcript_chars
 #   the size of the conversation as the planner gets it; exclude_runs runs whose facts the
 #   turn already has (a revision's lineage); repo the current repository or folder; query,
@@ -1099,7 +1099,7 @@ def _group_rows(ix, ids: set, name: str, overrides: dict, removed: bool) -> list
 # Placement before a turn
 # ---------------------------------------------------------------------------------------
 
-# Places session's conversation in its project before a turn of Haskap runs, by the same
+# Places session's conversation in its project before a Task Planner turn runs, by the same
 #   strong signals the sidebar uses (harness.decide.conversations.group: its repository, else
 #   its chosen folder, else the conversation a clarification is about). A conversation a
 #   person placed keeps its place. A conversation with Designer is a workflow draft, which

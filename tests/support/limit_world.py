@@ -29,7 +29,7 @@ from harness.workflow import agents as wa
 from tests.support.planner_world import api
 
 INSTALLED = {"version": "2.1.285", "home": Path("/nonexistent"), "binary": Path("/nonexistent/claude")}
-# The four subscription connections, each with a model that can take Haskap and a builder's work.
+# The four subscription connections, each with a model that can take the Task Planner and a builder's work.
 # `kimi-code:key` is Kimi Code reached with its membership key (no sign-in): the same connection, with
 # a limit record of its own (`kimi_key`).
 MODELS = {"chatgpt": "openai/gpt-5.6-terra", "claude-code": "anthropic/claude-sonnet-5",
@@ -96,7 +96,7 @@ def at(route: str) -> accounts.Route:
     return accounts.routes()[rid(route)]
 
 
-# Returns: Whether model can be Haskap's: it reads images (GLM models do not).
+# Returns: Whether model can be the Task Planner's: it reads images (GLM models do not).
 def planner_can(model: str) -> bool:
     from harness.catalog.enforcement import model_info
 
@@ -104,7 +104,7 @@ def planner_can(model: str) -> bool:
 
 
 # What each place that judges the connection says of its model, from the same records: the Model
-# providers card, the profile picker, Haskap (with a journey; for a model that reads
+# providers card, the profile picker, the Task Planner (with a journey; for a model that reads
 # images), run setup and execution
 # (live and from a run's snapshot).
 # Inputs: journey reads the card, picker and planner through that UI server instead.
@@ -125,8 +125,8 @@ def consumers(route: str, journey=None) -> dict:
     [m] = [x for x in card["models"] if x["ref"] == model]
     out["card"] = (m["available"], m["reason"])
     assert card["state"] == ("ready" if m["available"] else "limited"), card["state"]
-    # The profile picker: Haskap's, or the Builder's for a model that reads no images
-    # (Haskap takes only models that do).
+    # The profile picker: the Task Planner's, or the Builder's for a model that reads no images
+    # (the Task Planner takes only models that do).
     picker = "spec" if planner_can(model) else "builder"
     if journey is not None:
         _, listing = api(journey, "GET", f"/api/agent-profiles/{picker}/options")
@@ -135,7 +135,7 @@ def consumers(route: str, journey=None) -> dict:
         options = availability.options(picker)
     [o] = [x for x in options if (x["route"], x["model"]) == (route, model)]
     out["picker"] = (o["available"], o["reason"])
-    # Haskap.
+    # The Task Planner.
     if journey is not None and planner_can(model):
         _, planner = api(journey, "GET", "/api/planner")
         [p] = [c for c in planner["chain"] if (c["route"], c["model"]) == (route, model)]

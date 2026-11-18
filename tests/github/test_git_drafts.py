@@ -597,7 +597,7 @@ def _beat(d: Path, *, ended: bool) -> None:
 
 # What an interrupted UI left is removed at the next start, only where its process is gone:
 # an ended drafting call's folder (its record kept with the run, so its requests count), its
-# empty claims folder and a finished Haskap turn's empty claims folder; a drafting call
+# empty claims folder and a finished Task Planner turn's empty claims folder; a drafting call
 # still alive, and a claims folder that is not empty, stay.
 def test_leftovers_of_interrupted_drafting_are_removed_only_when_their_process_is_gone(tmp_path):
     from harness.github.record import record_dir

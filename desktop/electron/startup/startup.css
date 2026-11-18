@@ -26,7 +26,7 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 .welcome-card h1{font-size:clamp(36px,4.9vw,56px);max-width:19ch;margin:0 auto 18px}
 .startup-state{padding-top:22px;border-top:1px solid var(--line-soft)}
 #status{font-size:13px;line-height:1.6;color:var(--dim);margin:0 0 16px}
-/* The brand blue of the earlier logo, kept as the button colour; invariant across themes and states. */
+/* Most frequent visible RGB in assets/logo.png; invariant across themes and states. */
 .start-button,.start-button:hover:not(:disabled){display:block;width:100%;min-height:42px;background:#4D6797;color:#FFF;border-color:#4D6797}
 .start-button:disabled{opacity:1;cursor:wait}
 .start-button:focus-visible{outline-color:#4D6797}

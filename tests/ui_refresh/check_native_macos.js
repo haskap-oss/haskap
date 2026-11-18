@@ -52,7 +52,7 @@ function fixture(rows=accounts){
   native.mainComposer();await new Promise(resolve=>setImmediate(resolve));
   assert.equal(nodes['#input'].value,'Keep my main-page draft');assert(!nodes['#send'].disabled);
   assert(nodes['#planner-change'].hidden);assert.match(nodes['#planner-line'].textContent,/Claude conversation/);
-  assert(!nodes['#hint'].textContent.includes('Haskap has no model'));
+  assert(!nodes['#hint'].textContent.includes('Task Planner has no model'));
   let body;fx.context.post=async(_url,data)=>{body=data;return{status:'done',text:'Actual main-page response'};};
   await native.sendMain();assert.equal(body.text,'Keep my main-page draft');
   assert.equal(nodes['#input'].value,'');assert.equal(kept.get('new').text,'');

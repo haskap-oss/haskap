@@ -1,6 +1,6 @@
 // harness/ui/page/entry_run.js
 // Purpose: The page of a run on the LangGraph host (#entryrun/<id>), of a catalog entry started
-//   from its page or of a plan started from its conversation with Haskap: where it is (running,
+//   from its page or of a plan started from its Task Planner conversation: where it is (running,
 //   waiting for you, paused, ended), where its steps run (this computer or a saved machine), the
 //   decision it waits for (approve, ask for changes, reject), pause, resume and stop (a resume
 //   may move the steps still to run to this computer or a saved machine every one of them can

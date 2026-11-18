@@ -1,5 +1,5 @@
 # tests/research_vision/test_planner_sees_attachments.py
-# Purpose: Checks that Haskap sees attached pictures itself and reads attached documents with its tools, and that only models that read images can be it.
+# Purpose: Checks that the Task Planner sees attached pictures itself and reads attached documents with its tools, and that only models that read images can be it.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The model side is the loopback recorder (tests/support/model_recorder.py) behind the egress
@@ -83,7 +83,7 @@ def anthropic(monkeypatch):
         rec.close()
 
 
-# Runs one metered Haskap turn of conversation s.
+# Runs one metered Task Planner turn of conversation s.
 # Returns: The session the turn left.
 def _turn(tmp_path, config, repo, tickets, s):
     cfg = config.model_copy(update={"repo_path": repo, "runs_root": tmp_path / "runs"})
@@ -131,7 +131,7 @@ ASKED = mr.Reply("finish", {"message": "done", "ready": False,
 
 # ------------------------------------------------------------- vision lock
 
-# Agent profiles refuses a model that cannot read images for Haskap, with one
+# Agent profiles refuses a model that cannot read images for the Task Planner, with one
 # sentence, and the recommended setup never places one there (GLM is connected, Claude too).
 def test_the_task_planner_takes_only_models_that_read_images_in_the_editor_and_the_defaults():
     from harness.runtime import agent_profiles as ap
@@ -140,7 +140,7 @@ def test_the_task_planner_takes_only_models_that_read_images_in_the_editor_and_t
     rts = routes("glm-coding", "anthropic")
     with pytest.raises(ap.SelectionRefused) as refused:
         ap.save("spec", {"route": "glm-coding", "model": GLM}, [], rts=rts)
-    assert "Haskap needs image input; this model does not offer it." in str(
+    assert "Task Planner needs image input; this model does not offer it." in str(
         refused.value.problems)
     proposed = next(a for a in pd.for_profiles(rts, saved={}, evidence=False)["agents"]
                     if a["id"] == "spec")["proposed"]
@@ -167,7 +167,7 @@ def test_dispatch_skips_a_text_only_entry_and_a_chain_without_vision_does_not_ru
     send(tickets, s, "Make the toggle work.")
     with pytest.raises(spec.SpecError) as stopped:
         _turn(tmp_path, config, repo, tickets, s)
-    assert str(stopped.value) == ("Haskap needs a model that can see images. Choose "
+    assert str(stopped.value) == ("The Task Planner needs a model that can see images. Choose "
                                   "one in Agent profiles.")
     assert rec.requests == []
 
@@ -227,7 +227,7 @@ def _documents(tmp_path) -> dict[str, bytes]:
     return {p.name: p.read_bytes() for p in sorted(d.iterdir())}
 
 
-# Each document is attached and read in a turn of Haskap through read_document, query_data
+# Each document is attached and read in a Task Planner turn through read_document, query_data
 # and inspect_archive by its @attachments/ path, and the answers carry each file's content; the long log
 # is not pasted into the message (its last line arrives only through the tool).
 @needs_sandbox

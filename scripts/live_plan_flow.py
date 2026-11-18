@@ -2,7 +2,7 @@
 # scripts/live_plan_flow.py
 # Purpose: Runs the conversation box's plan flow once for real, through the UI server's own
 #   routes (harness.ui.agents_routes and harness.ui.plan_runs, called in process; no session is
-#   issued): a tiny request to Haskap on a connected plan, answered with the
+#   issued): a tiny request to the Task Planner on a connected plan, answered with the
 #   recommended option if it asks, its plan's start form, then Start run on the LangGraph host,
 #   followed until it waits for the decision, which is rejected so it ends. Prints each planner
 #   turn's record (where it ran, its usage), the plan's entries, the start form, the run's

@@ -312,11 +312,6 @@ class CallRecord:
     # The same for a connection disconnected (or signed out of) while the
     # request was on its way: sent before the disconnection was acknowledged.
     in_flight_when_disconnected: bool = False
-    # The steering notes it carried (harness.entries.steering): each {"note_id", "by",
-    # "again"} (again: a note an earlier request carried, put back where it was given); []
-    # for most. And how long it took from its arrival to its record, in milliseconds.
-    steering: list[dict] = field(default_factory=list)
-    elapsed_ms: int = 0
     ts: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
@@ -437,57 +432,6 @@ class ProxyState:
         # connection made again is used from the next run's proxy, or the
         # proxy of the run that resumes this one).
         self.dropped: dict[str, float] = {}
-        # A running step's steering mailbox (harness.entries.steering.Mailbox) by each of its
-        # grant ids: its notes go into that grant's requests. And a step's spending cap by
-        # its grant ids ({"max_usd", "max_requests", "grants"}): a request past it is refused
-        # unsent (harness.host.modifiers, spending_cap).
-        self.steering: dict[str, Any] = {}
-        self.caps: dict[str, dict] = {}
-
-    # Gives the grants ``grant_ids`` the steering mailbox ``mailbox`` (None takes it away).
-    def steer(self, grant_ids, mailbox) -> None:
-        with self._lock:
-            for g in grant_ids:
-                if not g:
-                    continue
-                if mailbox is None:
-                    self.steering.pop(g, None)
-                else:
-                    self.steering[g] = mailbox
-
-    # Holds the grants ``grant_ids`` together to a spending cap: at most ``max_usd`` dollars
-    # (at the run's pinned prices) and ``max_requests`` requests across them (None: no such
-    # bound); None for both takes it away.
-    def cap(self, grant_ids, *, max_usd: float | None = None,
-            max_requests: int | None = None) -> None:
-        ids = [g for g in grant_ids if g]
-        with self._lock:
-            for g in ids:
-                if max_usd is None and max_requests is None:
-                    self.caps.pop(g, None)
-                else:
-                    self.caps[g] = {"max_usd": max_usd, "max_requests": max_requests,
-                                    "grants": frozenset(ids)}
-
-    # Returns: Why a new request on ``grant`` would pass its step's spending cap ("" when it
-    #   would not, or it has none): what its grants carried so far (requests refused unsent
-    #   are not counted) against the cap.
-    def cap_refusal(self, grant) -> str:
-        gid = grant if isinstance(grant, str) else grant.grant_id
-        with self._lock:
-            cap = self.caps.get(gid)
-            if cap is None:
-                return ""
-            sent = [c for c in self.calls if c.grant_id in cap["grants"] and c.status
-                    and c.status < 400 and c.route != REHOST_TURN_END]
-        n = len(sent)
-        usd = sum(c.calculated_usd or c.reserved_usd or 0.0 for c in sent)
-        if cap["max_requests"] is not None and n >= cap["max_requests"]:
-            return (f"this step's spending cap of {cap['max_requests']} model requests is "
-                    "reached; not sent")
-        if cap["max_usd"] is not None and usd >= cap["max_usd"]:
-            return f"this step's spending cap of ${cap['max_usd']:g} is reached; not sent"
-        return ""
 
     # Drops the key held for a disconnected route; it is never used again by this proxy.
     # Side effects: Notes the first drop time in dropped; removes the key from this
@@ -760,9 +704,6 @@ class ProxyState:
     def record(self, call: CallRecord) -> None:
         if not call.family:
             call.family = _family_of(call)
-        t0 = getattr(call, "_t0", None)
-        if t0 is not None and not call.elapsed_ms:
-            call.elapsed_ms = max(0, int((time.monotonic() - t0) * 1000))
         with self._lock:
             self.calls.append(call)
             if self.log_path is None:
@@ -1025,8 +966,6 @@ class _Handler(BaseHTTPRequestHandler):
             doc["model"] = grant.model_names[doc["model"]]
             body = json.dumps(doc).encode()
         protocol = rehost.PATHS[self.path.split("?", 1)[0]]
-        if self._steer_into(grant, call, protocol, doc=doc):
-            body = json.dumps(doc).encode()
         call.hosted_tools = hosted_tools_in(protocol, body)
         barred = [t for t in call.hosted_tools if t not in (grant.hosted_tools or frozenset())]
         if not barred and "web_search" in call.hosted_tools:
@@ -1059,7 +998,6 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reject(exc.status, str(exc), call)
         except PlanSessionError as exc:
             return self._reject(502, f"the plan session did not start: {exc}", call)
-        self._steer_sent(grant, call)
         answer, out, kind = rehost.encode(req, turn)
         call.status = 200
         call.answered_model = str(answer.get("model") or "")
@@ -1087,47 +1025,7 @@ class _Handler(BaseHTTPRequestHandler):
             time.sleep(HOLD_POLL_S)
         return self.state.refusal_of(grant)
 
-    # Puts the notes of ``grant``'s steering mailbox (harness.entries.steering) into its
-    # request: ``doc`` (read already, changed in place) or the body ``self._body`` holds.
-    # Returns: Whether the request changed. The notes taken are held on this handler until it
-    #   is sent (_steer_sent) or refused (_reject gives them back).
-    def _steer_into(self, grant: Grant, call: CallRecord, protocol: str, doc: dict) -> bool:
-        box = self.state.steering.get(grant.grant_id)
-        if box is None:
-            return False
-        _doc, taken, again = box.apply_doc(protocol, doc)
-        self._steered(box, taken, again, call)
-        return bool(taken or again)
-
-    # _steer_into, on a body not read yet. Returns: the body, changed when notes went in.
-    def _steer_body(self, grant: Grant, call: CallRecord, protocol: str, body: bytes) -> bytes:
-        box = self.state.steering.get(grant.grant_id)
-        if box is None:
-            return body
-        body, taken, again = box.apply(protocol, body)
-        self._steered(box, taken, again, call)
-        return body
-
-    def _steered(self, box, taken: list, again: list, call: CallRecord) -> None:
-        self._steer = (box, taken)
-        call.steering = ([{"note_id": n["id"], "by": n["by"], "again": False} for n in taken]
-                         + [{"note_id": i, "by": "", "again": True} for i in again])
-
-    # Records the notes this handler's request took as given by it (it was sent).
-    def _steer_sent(self, grant: Grant, call: CallRecord) -> None:
-        got = getattr(self, "_steer", None)
-        self._steer = None
-        if got and got[1]:
-            got[0].delivered(got[1], via="proxy", request_id=call.request_id,
-                             grant_id=grant.grant_id)
-
     def _reject(self, status: int, reason: str, call: CallRecord) -> None:
-        got = getattr(self, "_steer", None)
-        if got and got[1]:
-            # Not sent: its notes wait for the next request.
-            got[0].give_back(got[1])
-            call.steering = [s for s in call.steering if s.get("again")]
-        self._steer = None
         call.status = status
         call.reason = reason
         if getattr(self, "_hosted_search", None):
@@ -1152,7 +1050,6 @@ class _Handler(BaseHTTPRequestHandler):
         # end it and wait for its record (``ProxyState.cut_upstream``).
         self.state.busy(True)
         self._held_tokens = ""
-        self._steer = None
         # The run's searches a provider-hosted web search took (search_service.admit_hosted).
         self._hosted_search = None
         try:
@@ -1166,11 +1063,6 @@ class _Handler(BaseHTTPRequestHandler):
 
                 with contextlib.suppress(Exception):   # the hold never ends the handler
                     request_limit.release_tokens(self._held_tokens)
-            got = self._steer
-            if got and got[1]:
-                # Ended before it was sent or refused: its notes wait for the next request.
-                with contextlib.suppress(Exception):
-                    got[0].give_back(got[1])
             self.state.busy(False)
 
     # Handles one model request end to end.
@@ -1219,7 +1111,6 @@ class _Handler(BaseHTTPRequestHandler):
             provider=provider or (grant.adapter if grant and grant.adapter else "<unknown>"),
             route=route, status=0,
         )
-        call._t0 = time.monotonic()  # type: ignore[attr-defined]  # its elapsed_ms
 
         if grant is None:
             if classify_route(self.path) is None:
@@ -1229,11 +1120,6 @@ class _Handler(BaseHTTPRequestHandler):
         if not refusal and grant.held:
             # Its entry is paused: the request waits here, unsent, until it goes on.
             refusal = self._wait_while_held(grant)
-        if not refusal:
-            # Its step's spending cap (a run's modifier), reached: refused unsent.
-            refusal = self.state.cap_refusal(grant)
-            if refusal:
-                return self._reject(400, refusal, call)
         if refusal:
             # A catalog entry's grant after the entry finished, or past its expiry:
             # refused unread and unsent.
@@ -1319,8 +1205,6 @@ class _Handler(BaseHTTPRequestHandler):
                     self.state, grant, protocol, provider, body)
                 if why:
                     return self._reject(400, why, call)
-        # Steering notes for its step (harness.entries.steering), in its client's protocol.
-        body = self._steer_body(grant, call, protocol, body)
         if grant.rehost:
             try:
                 doc = json.loads(body or b"{}")
@@ -1355,7 +1239,6 @@ class _Handler(BaseHTTPRequestHandler):
             status, out, headers = self._forward(provider, key, body, stream=stream,
                                                  auth=grant.auth)
             call.sent_mono = getattr(_dispatched, "at", None)
-            self._steer_sent(grant, call)
         except (switchgate.Refused, switchgate.Unknown) as exc:
             # Turned off after the check above, before a byte was written: not
             # sent, so what was reserved for it is released at nothing, and so is
@@ -1374,9 +1257,6 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._reject(503, f"{exc}; not sent", call)
             return self._refused(a, grant, call, exc.decision)
         except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
-            # It was on its way: its notes count as given (each is kept, so the client's
-            # retry carries it again where it was given).
-            self._steer_sent(grant, call)
             # No answer: whatever the provider billed for it is unknown, so
             # its reservation, its worst case, stays counted against the call.
             if self.state.ledger is not None and not subscription:

@@ -3,7 +3,7 @@
 # Used by: tests/conftest.py (the autouse check), tests/support/standin.py (register),
 #   tests/infra/test_ui_leaks.py.
 # standin.start_ui registers each UI it starts (register). Closing that UI (httpd.server_close)
-# stops the turns of Haskap it started and keeps it from starting more (stop_turns). A turn
+# stops the Task Planner turns it started and keeps it from starting more (stop_turns). A turn
 # thread that had not spawned its child yet would otherwise spawn it after the test, with the next
 # test's environment and stand-ins: in a real UI those threads die with the process, in a test
 # they live on in the worker.

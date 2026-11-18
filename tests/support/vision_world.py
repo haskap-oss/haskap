@@ -69,7 +69,7 @@ def routes(*ready: str, **unusable: tuple[str, str]) -> dict[str, accounts.Route
 
 # ------------------------------------------------------------- conversation
 
-# Saves a conversation where Haskap runs on `planner` with the given allowance.
+# Saves a conversation whose Task Planner runs on `planner` with the given allowance.
 # Returns: the session.
 def conversation(tickets: Path, *, planner: str = "anthropic/claude-sonnet-5",
                  objective: str = "Fix the broken layout shown in my screenshot",

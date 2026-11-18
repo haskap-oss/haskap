@@ -1,5 +1,5 @@
 # tests/planning/test_planner_search.py
-# Purpose: Checks Haskap's web search in its conversation, before any run.
+# Purpose: Checks the Task Planner's web search in its conversation, before any run.
 # Used by: pytest (scripts/run_tests.py collects it); its home and apis fixtures are also imported
 #   by tests/planning/test_planner_fetch_sources.py.
 # A turn is decided by the same policy as a run's agents: the Settings switch, then the profile's
@@ -168,7 +168,7 @@ def test_each_turn_is_decided_by_the_switch_then_the_profile_then_the_request(
     assert ps.allowed(rec) is searches
 
 
-# Haskap's profile defaults to Auto, and Auto reads only the person's messages, not the
+# The Task Planner's profile defaults to Auto, and Auto reads only the person's messages, not the
 # planner's own replies.
 @pytest.mark.usefixtures("web_search_on")
 def test_the_task_planner_is_auto_by_default_and_reads_only_the_persons_words(home):
@@ -379,9 +379,9 @@ def test_the_supervisor_hands_the_turn_the_settings_and_the_conversations_count(
 
 # ------------------------------------------------------------------ the page
 
-# Only Haskap (not the splitter) has the search control; saving its mode
+# Only the Task Planner (not the splitter or Designer) has the search control; saving its mode
 # starts no search.
-def test_haskap_has_the_control_and_the_splitter_does_not(
+def test_the_task_planner_has_the_control_and_the_splitter_and_designer_do_not(
         home, monkeypatch):
     from harness.research import helper_search, search
     from harness.ui import search_settings_view as view
@@ -394,7 +394,7 @@ def test_haskap_has_the_control_and_the_splitter_does_not(
                 monkeypatch.setattr(cls, "search", lambda *a, **k: started.append(a))
     capable = view.capable_profiles()
     assert "spec" in capable
-    assert "planner" not in capable and "designer" not in capable
+    assert not {"planner", "designer"} & capable
     tw.routes(monkeypatch, connected=("claude-code",))
     code, _out = view.save_profile({"profile": "spec", "mode": "on"})
     assert code == 200 and ss.current().mode_of("spec") == "on"

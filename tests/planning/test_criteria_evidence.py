@@ -371,7 +371,7 @@ def test_a_cad_fact_is_shown_by_the_cad_check_and_a_measure_of_it_does_not_block
     assert rep.criteria[0]["state"] == "verified_by_check"
 
 
-# The shapes three real Design a CAD part plans had: Haskap stated Haskap's CAD check for a
+# The shapes three real Design a CAD part plans had: the Task Planner stated Haskap's CAD check for a
 # criterion worded in a form the check cannot read ("exactly 2 through-holes, each of diameter
 # 4.5 mm", "one stepped hole"). It never keeps the plan from starting: the CAD Reviewer judges it
 # in 3D (records:cad_review, reviewer-judged), the plan card says so, and the CAD review's brief

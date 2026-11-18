@@ -935,7 +935,7 @@ async def run_role_on_plan(
         # A role that answers in one structured reply holds no tools, except
         # the `delegate` tool of a lead whose workflow delegates (a Lead
         # Researcher): served like every other role's tools, so it can ask.
-        # The same for the web tools, the run's records and Haskap
+        # The same for the web tools, the run's records and a Task Planner
         # turn's project context it was given
         # (``build_agent`` put them on its agent): never on the agent and
         # absent from the session.
@@ -1492,7 +1492,7 @@ def sends_images(model: str, provider: str = "openai") -> bool:
 
 
 # Whether a call of ``role`` that used its whole request bound pauses the run: every
-# role except a helper (its agent is told and carries on) and Haskap (its
+# role except a helper (its agent is told and carries on) and the Task Planner (its
 # turn has its own call limit).
 def stops_at_bound(role) -> bool:
     from harness.models import Role

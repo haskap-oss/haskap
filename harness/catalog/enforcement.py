@@ -54,10 +54,10 @@ TOOLS: dict[str, str] = {
                    "nothing.",
     "git_history": "Reads its copy's git history: log, blame and past commits. Changes nothing.",
     "documents": "Reads PDF, Word, OpenDocument, spreadsheet, CSV and plain text files in its "
-                 "copy (Haskap's also the conversation's attached files), each call a "
+                 "copy (the Task Planner's also the conversation's attached files), each call a "
                  "new confined process. Changes nothing.",
     "data_query": "Runs read-only SQL queries over CSV files and SQLite databases in its copy "
-                  "(Haskap's also the conversation's attached files), each call a new "
+                  "(the Task Planner's also the conversation's attached files), each call a new "
                   "confined process. Changes nothing.",
     "charts": "Draws line, bar, scatter and histogram charts from data it gives, as PNG or SVG "
               "files in its working copy.",

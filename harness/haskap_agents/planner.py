@@ -174,7 +174,6 @@ class Planner(Conversation):
 
     def specs(self) -> list[tools.Spec]:
         out = tools.planner_tools(self, self.connection_kind())
-        out.append(tools.agent_tool(self.propose_agent))
         if self.uses_memory():
             out.append(tools.remember_tool(self.remember))
         if self.doc.get("files"):
@@ -417,34 +416,6 @@ class Planner(Conversation):
             s["memory"] = list(dict.fromkeys(refs))
         return problems
 
-    # propose_agent: checks an agent of the person's own (harness.catalog.custom's checks of a
-    #   new agent, nothing written) and keeps it as the conversation's proposed agent (a new
-    #   version each time), for the person to save (save_agent).
-    # Returns: (what the agent is told, is_error).
-    def propose_agent(self, a: dict) -> tuple[str, bool]:
-        from harness.catalog import custom
-        from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
-
-        fields = {"name": str(a.get("name") or "").strip(),
-                  "description": str(a.get("description") or "").strip(),
-                  "purpose": str(a.get("purpose") or "").strip(),
-                  "instructions": str(a.get("instructions") or "").strip(),
-                  "capabilities": [str(c) for c in a.get("capabilities") or []]
-                  if isinstance(a.get("capabilities"), list) else []}
-        problems = custom.check_new(fields)
-        if problems:
-            return ("Not recorded: " + "; ".join(f"{p['field']}: {p['message']}"
-                                                  for p in problems)
-                    + ". Fix these and call again."), True
-        with self.mu:
-            version = int((self.doc.get("agent") or {}).get("version") or 0) + 1
-            self.doc["agent"] = {
-                "version": version, "fields": fields, "saved": None, "at": _now(),
-                "tools": [{"id": c, "label": caps[c].label} for c in fields["capabilities"]
-                          if c in caps]}
-        return (f"Recorded agent version {version}; the person sees it now and saves it "
-                "(nothing is saved until they do)."), False
-
     # suggest_guest: records a suggestion that the person invite a guest.
     # Returns: (what the agent is told, is_error).
     def suggest_guest(self, a: dict) -> tuple[str, bool]:
@@ -495,45 +466,6 @@ def workflow_words(wf: dict) -> str:
               "do, rather than leaving them out quietly.")
 
 
-# What a conversation can be started for besides a task (``create``'s ``intent``), and what
-#   Haskap is told of it first: "agent", from New agent on the Agent profiles page.
-INTENTS = {"agent": (
-    "The person opened this conversation from New agent: they want an agent of their own. "
-    "Their message describes it. Find out what it is for (ask only what matters), then call "
-    "propose_agent with its name, purpose, instructions and the fewest tools that let it do "
-    "its job. The person saves it; you propose no task unless they ask for one.")}
-
-
-# Saves the agent Haskap proposed in conversation ``cid`` (its version ``version``, the one
-#   the person read) as a custom agent of theirs (harness.catalog.custom.create, checked
-#   again), and says so in the conversation.
-# Returns: The view.  Errors: AgentError for no proposal, another version, one already saved,
-#   or one the store refuses (its problems).
-def save_agent(cid: str, version: int, *, root: Path | None = None) -> dict:
-    from harness.catalog import custom
-
-    conv = _load(Planner, cid, root)
-    with conv.mu:
-        prop = dict(conv.doc.get("agent") or {})
-    if not prop:
-        raise AgentError("Haskap has not proposed an agent here")
-    if prop.get("version") != version:
-        raise AgentError("the proposed agent changed since you read it: read it again")
-    if prop.get("saved"):
-        raise AgentError("this agent is already saved")
-    try:
-        agent = custom.create(dict(prop["fields"]))
-    except custom.AgentRefused as exc:
-        raise AgentError("it cannot be saved: " + "; ".join(
-            p["message"] for p in exc.problems)) from None
-    with conv.mu:
-        conv.doc["agent"]["saved"] = {"id": agent.id, "name": agent.name, "at": _now()}
-        conv.add("haskap", f"Saved {agent.name} as your agent. It is in Agent profiles, My "
-                           "agents.")
-    conv.save()
-    return conv.view()
-
-
 # Starts a conversation with Haskap on ``connection`` with the person's request and runs
 #   its first turn.
 # Inputs: ``connection`` a model reference ("claude-code/claude-haiku-5-5"); ``spoken``
@@ -562,14 +494,11 @@ def start(request: str, connection: str, *, spoken: bool = False, root: Path | N
 #   it is started on ({path, name}), which its plan then works on.
 def create(request: str, connection: str, *, spoken: bool = False,
            root: Path | None = None, files: dict | None = None, workflow: dict | None = None,
-           continues: dict | None = None, project: dict | None = None,
-           intent: str = "") -> Planner:
+           continues: dict | None = None, project: dict | None = None) -> Planner:
     text = str(request or "").strip()
     if not text:
         raise AgentError("say what you want done")
-    if intent and intent not in INTENTS:
-        raise AgentError("that is not something a conversation can start for")
-    extra: dict = {"intent": intent} if intent else {}
+    extra: dict = {}
     if isinstance(project, dict) and project.get("path"):
         # The project the conversation was started on: what its plan works on.
         extra["project"] = {"path": str(project["path"]), "name": str(project.get("name") or "")}
@@ -607,7 +536,7 @@ def create(request: str, connection: str, *, spoken: bool = False,
 def first_turn(conv: Planner, opener=None) -> dict:
     text = conv.doc.get("request", "")
     how = "spoken (transcribed)" if conv.doc.get("spoken") else "typed"
-    parts = [INTENTS[conv.doc["intent"]]] if conv.doc.get("intent") in INTENTS else []
+    parts = []
     prior = conv.doc.get("continues")
     if isinstance(prior, dict):
         parts.append("This conversation continues one the person had with Haskap's earlier "

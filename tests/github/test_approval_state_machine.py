@@ -552,7 +552,7 @@ class _Running:
 # The revision's progress as UIState.revision_view reports it, for the change request CR.
 def _lineage(phase, request_id="r1"):
     return {"revision": 2, "request_id": request_id, "phase": phase,
-            "words": f"Revision 1 {phase}: Haskap's turn failed.",
+            "words": f"Revision 1 {phase}: the Task Planner's turn failed.",
             "recovery": "The candidate you reviewed is kept as it was."}
 
 

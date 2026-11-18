@@ -40,7 +40,7 @@ run.") and the agent uses its next subscription entry or pauses. A team whose ch
 connection has no API spending section, no dollar figure and nothing to
 approve.
 
-The conversation with Haskap has its own API spending limit, separate from
+The Task Planner conversation has its own API spending limit, separate from
 any run. It is the `spec` stage figure in `config/pipeline.yaml`
 (`budget.stage_usd.spec`, $2.00 by default), shown before the first message:
 
@@ -285,7 +285,7 @@ does the same for a limit of 300.
    * **Allowance when there is no reliable estimate** (default 100; 10 to
      10000).
    * **Ask before more than the allowance plus (%)** (default 100; 0 to 1000).
-   * **Model requests per conversation (Haskap)** (default 100; 5 to
+   * **Model requests per conversation (Task Planner)** (default 100; 5 to
      1000).
    * **Revisions per task (Request changes)** (default 5; 1 to 50). Each
      revision run started after **Request changes** counts.
@@ -300,9 +300,9 @@ task. It needs at least one build and its reviews (and the documentation
 step when the team has one). If fewer requests are left, the revision does
 not start: the **Approve** tab shows the request limit line, and **Start the
 revision** with **Approve the larger budget** gives it more, for this
-revision only. That approval never approves a publication. Haskap's
+revision only. That approval never approves a publication. The Task Planner's
 revision turn counts against its conversation's allowance
-([Haskap requests](#haskap-requests)).
+([Task Planner requests](#task-planner-requests)).
 
 ### Requests per agent call
 
@@ -326,20 +326,20 @@ backup or a paid connection because of this.
 **Resume at 40 requests per call** is offered instead only when it would not
 stop at the same bound again.
 
-### Haskap requests
+### Task Planner requests
 
-A conversation with Haskap has its own request allowance (**Model requests
-per conversation (Haskap)**, 100 by default). Every turn, retry, helper
+A Task Planner conversation has its own request allowance (**Model requests
+per conversation (Task Planner)**, 100 by default). Every turn, retry, helper
 search and picture reading of the conversation counts. Planning requests do
 not count against the run's limit. At the allowance the turn pauses before
 sending; **Approve the larger budget** gives the conversation twice the limit
 and retries the saved message, and **Keep it stopped** sends nothing more.
 
-One message may take at most 4 Haskap calls. A second call happens only
+One message may take at most 4 Task Planner calls. A second call happens only
 when the task check sends a drafted task back.
 
 [Project context](workflows.md#project-context) is found on this computer and
-costs no request. Haskap gets the `project_context` tool only when
+costs no request. The Task Planner gets the `project_context` tool only when
 project context was found for the turn and the conversation has at least 3
 requests left; each model step after a call counts as a request. Haskap never uses a model or a paid service to index a
 project.
@@ -524,7 +524,7 @@ do what they say:
 * **End and keep the work** ends the run with its records kept.
 
 Try again is also on the connection's card in **Settings → Models & usage → Model providers**,
-on a saved choice in **Agent profiles** and in Haskap's failed turn.
+on a saved choice in **Agent profiles** and in the Task Planner's failed turn.
 It never changes the chain's order, the other entries' checks or the API
 spending limit.
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/haskap.png" alt="Haskap logo" width="112">
+  <img src="assets/logo.png" alt="Haskap logo" width="112">
 </p>
 
 <h1 align="center">Haskap</h1>
@@ -25,8 +25,8 @@ one API key on every desktop backend. Haskap recommends models by role and
 availability, keeps manual choices, and preserves spending approvals and
 independent reviews. See [provider setup](docs/providers.md#openrouter).
 
-- **Plan with Haskap.** Describe the change in a conversation. The
-  Haskap writes a task with acceptance criteria and shows a short proposed
+- **Plan with the Task Planner.** Describe the change in a conversation. The
+  Task Planner writes a task with acceptance criteria and shows a short proposed
   plan that you start or adjust.
 - **Build and research with agents, sandboxed by default.** Workflows for
   implementation, repair, optimization, browser validation, research and
@@ -34,8 +34,8 @@ independent reviews. See [provider setup](docs/providers.md#openrouter).
   written first. Agents work in confined copies of the repository
   ([Security](docs/security.md)).
 - **Your own agents and workflows.** Make agents with the tools you choose on
-  the Agent profiles page. Haskap makes the workflow that runs each plan, in the
-  same conversation, and checks it before you see it and approve it
+  the Agent profiles page, and design workflows in a conversation with
+  Designer. Haskap checks each proposal before you see it and approve it
   ([Custom agents](docs/agents.md#custom-agents),
   [Custom workflows](docs/workflows.md#custom-workflows),
   [Glossary](docs/glossary.md)).
@@ -54,7 +54,7 @@ independent reviews. See [provider setup](docs/providers.md#openrouter).
   connections you have and what Haskap learned from its own runs; your own
   choices are kept ([Recommended setup](docs/agents.md#recommended-setup)).
 - **Conversations that stay organized.** Conversations are kept between
-  sessions and grouped into projects. Haskap can use relevant work
+  sessions and grouped into projects. The Task Planner can use relevant work
   from other conversations in the same project, and shows which
   ([Project context](docs/workflows.md#project-context)).
 
@@ -165,10 +165,10 @@ repositories. Export a portable copy with
 `python3 scripts/ui_preview.py --export preview/Preview-Haskap.html`;
 keep its generated `assets/` directory beside the HTML file.
 
-In **Settings → Appearance**, choose from a grid of twelve themes; every theme shows
-the same Haskap logo. The font picker shows searchable
-samples of fourteen local fonts. **Advanced** contains custom colors,
-heading fonts, reading size, density, glass, corners, sidebar width,
+In **Settings → Appearance**, choose from a grid of fourteen themes, including
+Christmas and Halloween with matching logos. The font picker shows searchable
+samples of fourteen local fonts. **Advanced** contains custom colors, a separate
+logo choice, heading fonts, reading size, density, glass, corners, sidebar width,
 and optional Aurora/Silk effects. Your colors and layout stay local.
 
 The new-conversation screen uses the existing 350 greetings, selected for your

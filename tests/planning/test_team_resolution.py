@@ -7,7 +7,7 @@
 # agents. How a new run's team is built from saved agent profiles is in
 # tests/planning/test_team_agents.py; a definition without agents is refused
 # (tests/planning/test_chain_policy.py). Start refuses an agent recorded on the GLM API (Haskap
-# does not support that connection); Haskap's conversation can run on the GLM Coding
+# does not support that connection); the Task Planner's conversation can run on the GLM Coding
 # Plan but never on the GLM API; the Coding Plan is not usable without the pinned Claude Code and
 # says what to install. Z.ai and Anthropic are local stand-ins, and the Z.ai stand-in's request
 # log confirms that resolving a team or saving a key asks Z.ai nothing.
@@ -186,7 +186,7 @@ def test_the_coding_plan_is_not_usable_without_claude_code_and_says_what_to_inst
     assert not a["available"] and "install claude-code" in a["reason"]
 
 
-# Haskap never runs on GLM: it sees attached pictures itself, so the Coding Plan's
+# The Task Planner never runs on GLM: it sees attached pictures itself, so the Coding Plan's
 # models are refused for it as models that read no images, and the GLM API as unsupported; a
 # model that reads images is saved, with a backup, and each refusal changes nothing.
 def test_the_task_planner_conversation_never_runs_on_glm(stand_ins):
@@ -194,7 +194,7 @@ def test_the_task_planner_conversation_never_runs_on_glm(stand_ins):
     _connect("glm-coding")
     with pytest.raises(ap.SelectionRefused) as refused:
         ap.save("spec", plan, [])
-    assert "Haskap needs image input; this model does not offer it." in json.dumps(
+    assert "Task Planner needs image input; this model does not offer it." in json.dumps(
         refused.value.problems)
     assert ap.get("spec") is None, "a refusal changes nothing"
     _connect("anthropic")

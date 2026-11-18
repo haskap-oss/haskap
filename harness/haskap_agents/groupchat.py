@@ -181,8 +181,8 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
         pick = hosting.choose_guest(conv.doc["connection"], available, connection)
         guests.append({"id": g.id, "name": g.name, "placeholder": g.is_placeholder,
                        "invited_at": _now(), **pick})
-    where = pick["connection"] + (", another model family than Haskap's"
-                                  if pick["cross_family"] else ", Haskap's own family")
+    where = pick["connection"] + (", another model family than the planner's"
+                                  if pick["cross_family"] else ", the planner's own family")
     conv.add("haskap", f"The {g.name} joined ({where})."
              + (f" {pick['note']}" if pick["note"] else "")
              + (" Its skill is a placeholder, not from the catalog." if g.is_placeholder

@@ -1,10 +1,10 @@
 # tests/loops/test_loop_science_domains.py
 # Purpose: Checks that Computational research is general: five small studies (machine learning,
-#   defensive security, materials, numerical analysis, algorithms) each go from Haskap's
+#   defensive security, materials, numerical analysis, algorithms) each go from the Task Planner's
 #   task to their own stages, every answer rests on runs Haskap executed, a result no run recorded
 #   is refused and a failed experiment is reported.
 # Used by: pytest (scripts/run_tests.py collects it).
-# Each study goes the real way: a turn of Haskap (its answer scripted, spec._ask replaced) writes
+# Each study goes the real way: a Task Planner turn (its answer scripted, spec._ask replaced) writes
 # the report-only task, Start's checks accept it, the fixed team's definition compiles the
 # computational-research plan, and the loop engine runs that plan's phase. Stand-in agents write
 # the study's pure-Python code, answer the design, the critique and the interpretation; every
@@ -367,7 +367,7 @@ def interpreter(study: Study, *, fabricate: float | None = None, hide_failures: 
     return answer
 
 
-# Writes a ready Haskap answer for the study: a report-only computational-research task.
+# Writes a ready Task Planner answer for the study: a report-only computational-research task.
 def _planner_answer(study: Study, tid: str) -> SpecOut:
     return SpecOut.model_validate({
         "ready": True, "reply": "Ticket ready.",

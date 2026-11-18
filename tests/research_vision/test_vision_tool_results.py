@@ -311,7 +311,7 @@ def test_a_turns_pictures_go_only_to_a_model_its_runtime_records_as_reading_them
 
 
 # Every model the catalogue records as reading images on a plan connection that sends them
-# is recorded by that plan's runtime too, so Haskap and the visual roles on a
+# is recorded by that plan's runtime too, so the Task Planner and the visual roles on a
 # plan keep their pictures: by the pinned Codex's own list where it can be read, else (a
 # sandboxed process, where Codex's home is not) by the catalogue's record on the ChatGPT
 # connection; a model neither records is still sent none.

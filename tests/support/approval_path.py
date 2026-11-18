@@ -6,7 +6,7 @@
 # tests/support/journey_world.py's (the real UI server, the real sandboxed `harness spec-turn` and
 # `harness run` it starts, the egress proxy, the pinned Claude Code for the Claude subscription);
 # only the providers and the package index are stand-ins:
-# * Haskap (Kimi Platform) writes the counter task of tests/support/loop_compose_journeys.py
+# * The Task Planner (Kimi Platform) writes the counter task of tests/support/loop_compose_journeys.py
 #   and its setup: the person's preferred stack, `search_required` and Auto search for the researcher.
 # * Plan a change's researcher, on the Claude subscription (the pinned Claude Code),
 #   searches with Claude Code's own WebSearch (the Anthropic stand-in answers its web-search request
@@ -82,7 +82,7 @@ SETUP = {"stack": STACK, "builders": 1, "rounds": 2, "delegation": False,
 READY = {"ready": True, "reply": "The task is written.", "ticket": TICKET, "setup": SETUP}
 
 
-# Haskap's one turn: the task is ready, with its setup. None for any other role.
+# The Task Planner's one turn: the task is ready, with its setup. None for any other role.
 def planner(s: Seen):
     if s.role is None or s.role.value != "spec":
         return None
@@ -184,7 +184,7 @@ def _index(root: Path):
     return idx
 
 
-# Waits for Haskap's turn in session `sid` to end.
+# Waits for the Task Planner's turn in session `sid` to end.
 # Returns: the session.
 # Errors: AssertionError after `timeout` seconds.
 def _settle(w: JourneyWorld, sid: str, timeout: float = 300):
@@ -197,7 +197,7 @@ def _settle(w: JourneyWorld, sid: str, timeout: float = 300):
                 and not w.state.turn_running_here(sid):
             return s
         time.sleep(0.3)
-    raise AssertionError("Haskap's turn did not end")
+    raise AssertionError("the Task Planner's turn did not end")
 
 
 # For fault injection and mutation checks only: makes `code` run in each `harness` child this
@@ -221,7 +221,7 @@ _plan_role.replayed_answer = lambda *a, **k: None
 
 
 # Sets up the person's side up to Start: providers connected, the Claude subscription signed in,
-# the profiles saved, the repository seeded, Haskap's turn and the setup the page builds
+# the profiles saved, the repository seeded, the Task Planner's turn and the setup the page builds
 # from it, checked as a workflow with the request `limit`.
 # Returns: the world, the index, the session, the setup, the checked definition and the scripted
 #   builds, browser worker and researcher.

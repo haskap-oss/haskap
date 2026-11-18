@@ -395,7 +395,7 @@ def _here(text: str) -> str:
 # ------------------------------------------------------------------ an agent's status
 #
 # The one routing decision. Every place that says whether an agent can run and
-# on what (the Agent profiles overview and editor, Haskap's line and
+# on what (the Agent profiles overview and editor, the Task Planner's line and
 # its turns, the setup tree and its Start problems) asks ``agent_status``; a
 # run's own moves along a chain (``harness.agents.chain.evaluate``) apply the
 # same checks entry by entry, and tests/providers/test_availability_routing.py holds the

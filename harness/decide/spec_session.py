@@ -1,5 +1,5 @@
 # harness/decide/spec_session.py
-# Purpose: Stores Haskap (spec) conversation on disk and tracks its state, turns and ticket versions.
+# Purpose: Stores a Task Planner (spec) conversation on disk and tracks its state, turns and ticket versions.
 # Used by: harness.agents.spec, harness.cli, harness.decide.{attachments,image_inspection,turn_stream},
 #   harness.runtime.record_scope, harness.subscription.planning_requests,
 #   harness.ui.{reader,server,troubleshooting}, harness.workflow.v4, scripts.demo_walkthrough.
@@ -80,7 +80,7 @@ class Turn:
     # Absent from turns never edited, so older files read the same.
     mid: str = ""
     rev: int = 1
-    # The project context Haskap answer was given (harness.context.planner_context):
+    # The project context a Task Planner answer was given (harness.context.planner_context):
     # what was supplied in the request the model answered (in the message or through the
     # project_context tool), what it cited, and the tool calls. Set only on the turn appended
     # after a model answered, and only when something was supplied. Absent otherwise.
@@ -140,7 +140,7 @@ class Session:
     # Attachment pages the person referred to and then chose, themselves, to
     # leave out of the task: [{"file", "page", "ts"}].
     excluded_references: list = field(default_factory=list)
-    # Haskap's model and billing route, fixed when the conversation
+    # The Task Planner's model and billing route, fixed when the conversation
     # opened: {model, name, route, route_name, route_kind, allowance_usd,
     # authorized_at}. Every turn runs on it; a recommendation made later
     # never authorises the conversation's own spending.
@@ -155,13 +155,13 @@ class Session:
     # current one is ``ticket_path``; each revision names the one it replaces
     # (ticket_doc ``revises``). Optional in the file: absent reads as none.
     ticket_versions: list = field(default_factory=list)
-    # The web pages Haskap's answers relied on: search results they
+    # The web pages the Task Planner's answers relied on: search results they
     # cited and pages read that they name (harness.research.planner_search),
     # each {url, title, query, via: searched|fetched, read}: the task's notes
     # name them for the run. Optional in the file.
     web_sources: list = field(default_factory=list)
     # A revision the person asked for with Request changes on a run of this task
-    # (harness.record.revision), while Haskap plans it and after:
+    # (harness.record.revision), while the Task Planner plans it and after:
     # {"run_id", "request_id", "revision", "state" (planning, planned, refused),
     # "facts", "plan", "plan_sha256", "ticket_path", "ticket_sha256", "error"}.
     # Optional in the file: absent reads as none.
@@ -176,7 +176,7 @@ class Session:
     # {"message_id", "revision" (the new one), "request_id", "at", "previous" (the
     # replaced version), "superseded" (the turns after it, out of the transcript),
     # "operation" (the turn it ended or settled), "withdrawn_task", "objective"}. Kept for
-    # the record; Haskap reads only `turns`. Optional in the file.
+    # the record; the Task Planner reads only `turns`. Optional in the file.
     edits: list = field(default_factory=list)
     # The plan as the person had it when they last asked to adjust it (Adjust plan,
     # reopen_for_change; harness.ui.plan_view.clean_plan): {"stack", "builders",
@@ -190,7 +190,7 @@ class Session:
     # "request_limit", "at"}. Optional in the file.
     approval_carried: dict = field(default_factory=dict)
     # The person's own workflow chosen for this task before it was planned ("Use in a new
-    # task"; choose_workflow): its id ("cw-..."). Haskap plans with it and the
+    # task"; choose_workflow): its id ("cw-..."). The Task Planner plans with it and the
     # recommendation keeps it unless the person asks for another (harness.agents.spec
     # preferred_of). Optional in the file.
     preferred_workflow: str = ""
@@ -204,12 +204,12 @@ class Session:
     # "requests", "billing", "run_usd", "search"}, what the Proposed plan said when it was
     # started. Optional in the file.
     started_plans: list = field(default_factory=list)
-    # A conversation with Designer instead of Haskap (harness.workflow.designer):
+    # A conversation with Designer instead of the Task Planner (harness.workflow.designer):
     # {"started", "base" (the saved workflow it changes: {id, name, version, record}),
     # "catalogue", "pending" (a proposal waiting for Haskap's check, never shown),
     # "proposals" (each one that passed: {n, ts, record, sha256, state, notes, before_run,
     # route, model, workflow_id}), "workflow_id", "returned", "last_problems"}. Empty for a
-    # conversation with Haskap. Optional in the file.
+    # Task Planner conversation. Optional in the file.
     designer: dict = field(default_factory=dict)
 
     # Adds what ledger counted since mark (ledger_mark) to spend_usd, and the part of it held
@@ -694,7 +694,7 @@ def message_id(turn: Turn, index: int) -> str:
 
 # Tells whether the person set a ceiling of n model requests for the run: one of their own
 # messages names n beside the word "request" ("keep it under 40 requests"), or the plan they
-# adjusted holds it (plan_state). A number only Haskap gave is not the person's.
+# adjusted holds it (plan_state). A number only the Task Planner gave is not the person's.
 def person_set_requests(session: Session, n) -> bool:
     if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
         return False
@@ -789,7 +789,7 @@ def begin_operation(session: Session, *, op_id: str, request_id: str, kind: str)
 
 # What a turn stopped on a plan says beyond its failure kind, kept with the
 # turn for the page: which connection, when its limit resets, and each model of
-# Haskap's chain with why it could not take the turn.
+# the Task Planner's chain with why it could not take the turn.
 # (``approval``: the paid backups that could take over once the person allows
 # them for the conversation, ``spec.paid_approval``.)
 STOP_FIELDS = ("agent", "route", "route_name", "reset_at", "entries", "approval")
@@ -817,9 +817,9 @@ def end_operation(session: Session, state: str, *, error: str = "",
 
 
 # The harness's note, in the transcript, that the person asked to change the
-# task: the earlier version's text follows it, for Haskap to revise.
+# task: the earlier version's text follows it, for the Task Planner to revise.
 CHANGE_REQUESTED = "CHANGE REQUESTED."
-# The system turn that tells Haskap which of the person's own workflows to plan with.
+# The system turn that tells the Task Planner which of the person's own workflows to plan with.
 WORKFLOW_CHOSEN = "WORKFLOW CHOSEN."
 # The harness's note, in the transcript, that the person asked for changes to a run's
 # candidate (Request changes): Haskap's facts about the candidate follow it.
@@ -828,7 +828,7 @@ CHANGES_REQUESTED = "CHANGES REQUESTED TO A CANDIDATE."
 
 # Opens the conversation for a revision the person asked for with Request changes on run
 #   run_id's candidate (harness.record.revision): the session is open again with every
-#   message kept, a system turn gives Haskap its own facts about the candidate,
+#   message kept, a system turn gives the Task Planner Haskap's facts about the candidate,
 #   and the person's feedback is the next message, verbatim, under its request id. The
 #   task itself stays as it is unless the plan revises it.
 #   turn_id names the person's message when it is not the request's first (an answer to a
@@ -839,7 +839,7 @@ def reopen_for_revision(session: Session, *, run_id: str, request_id: str, revis
                         feedback: str, facts: dict, facts_text: str,
                         turn_id: str = "") -> dict:
     if (session.operation or {}).get("state") == "running":
-        raise SessionError("Haskap is still answering in this conversation")
+        raise SessionError("the Task Planner is still answering in this conversation")
     session.revision = {"run_id": run_id, "request_id": request_id, "revision": revision,
                         "state": "planning", "facts": facts, "plan": None, "plan_sha256": "",
                         "ticket_path": "", "ticket_sha256": "", "error": "",
@@ -869,7 +869,7 @@ def version_number(session: Session) -> int:
 
 # Reopens a ready task for a change the person asked for: the ticket becomes an earlier
 #   version (kept on disk and linked), the session is open again with every message and
-#   setting kept, and a system turn shows Haskap the accepted text to revise. The
+#   setting kept, and a system turn shows the Task Planner the accepted text to revise. The
 #   caller appends the person's correction and saves.
 # Inputs: plan is the plan as the person has it now (Adjust plan; already checked by
 #   harness.ui.plan_view.clean_plan): kept as plan_state and in the version record, and said
@@ -904,7 +904,7 @@ def reopen_for_change(session: Session, *, sha256: str, ticket_text: str,
 
 
 # Records the person's own workflow wid (named name) as the one this task is planned with
-#   ("Use in a new task"), and tells Haskap so in a system turn. The caller saves.
+#   ("Use in a new task"), and tells the Task Planner so in a system turn. The caller saves.
 def choose_workflow(session: Session, wid: str, name: str) -> None:
     session.preferred_workflow = wid
     append(session, "system",
@@ -919,7 +919,7 @@ _SEARCH_WORDS = {"enable": "on for this run", "disable": "off for this run",
 
 
 # Returns: The CURRENT PLAN block a change request carries: the plan as the person has it
-#   now (workflows by id, builders, web search, request limit), so Haskap revises
+#   now (workflows by id, builders, web search, request limit), so the Task Planner revises
 #   it rather than proposing again. Never models, keys, amounts or approvals.
 def current_plan_block(plan: dict) -> str:
     parts = []

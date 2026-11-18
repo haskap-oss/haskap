@@ -405,8 +405,8 @@ def test_pc2_uses_haskap_through_the_gateway_and_survives_disconnects(journey, g
         # Connect GitHub and pick the repository from PC 2, then send a message.
         from tests.ui.test_ui_conversation import _signed_in_here
         _signed_in_here(page)
-        # The earlier planner's conversation, reached on purpose through its own route (the
-        # conversation box now sends to Haskap of the catalog).
+        # The earlier Task Planner's conversation, reached on purpose through its own route (the
+        # conversation box now sends to the Task Planner of the catalog).
         from tests.support import earlier_planner
 
         page.js(TYPE.format(text="'Pagination drops the last partial page.'") + " return 1")

@@ -45,7 +45,7 @@ ROLE_WORDS = {"rnd_compare": "Research", "test_engineer": "Test engineer", "buil
               "architecture_reviewer": "Architecture reviewer", "synthesizer": "Coordinator",
               "browser_acceptance": "Browser acceptance", "visual_inspector": "Visual inspector",
               "dependency_check": "Dependency check", "escalation": "Escalation summary",
-              "documentation": "Documentation", "planner": "Planning", "helper": "Helper"}
+              "documentation": "Documentation", "planner": "Task planner", "helper": "Helper"}
 
 
 # Returns: The display name of a role.

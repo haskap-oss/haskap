@@ -6,7 +6,7 @@
 #   system's harness.subscription.continuation, harness.record.resume_needs and
 #   harness.workflow.{designer,drafting}.
 #
-# A conversation's summary is read from what it recorded: Haskap's model and route as
+# A conversation's summary is read from what it recorded: the Task Planner's model and route as
 # fixed when it opened, how its last turn ended, what it spent against the allowance it recorded,
 # how its pictures were read and which runs it led to. Nothing is taken from today's profiles,
 # connections or configuration to describe what ran; secrets are removed afterwards by the
@@ -204,7 +204,7 @@ REDACTION_CLAIM = (
 
 
 # Lists the pictures attached to a conversation (never the picture itself), each shown to the
-# Haskap as an image; [] when the attachments cannot be listed.
+# Task Planner as an image; [] when the attachments cannot be listed.
 def _attachment_reads(tickets_root: Path, session: Any) -> list[dict]:
     from harness.decide import image_inspection
 
@@ -216,12 +216,12 @@ def _attachment_reads(tickets_root: Path, session: Any) -> list[dict]:
     for att, _turn in pairs:
         att = _dict(att) if isinstance(att, dict) else {k: getattr(att, k, "") for k in ("id", "name", "sha256")}
         out.append({"file": _s(att.get("filename") or att.get("name")), "attachment": _s(att.get("id")),
-                    "state": "shown to Haskap", "sha256": _s(att.get("sha256"))})
+                    "state": "shown to the Task Planner", "sha256": _s(att.get("sha256"))})
     return out
 
 
 # Builds the troubleshooting summary of a conversation from its stored record (view):
-# Haskap's model and route as fixed when it opened, how its last turn ended,
+# the Task Planner's model and route as fixed when it opened, how its last turn ended,
 # what it spent against the allowance it recorded at opening (none shown when it
 # recorded none; today's configuration is not consulted), how its pictures were read
 # and which runs it led to.
@@ -243,7 +243,7 @@ def build_session(view: dict, *, session: Any = None, tickets_root: Path | None 
     status = _s(view.get("status"))
     allowance = planner.get("allowance_usd")
     if not planner:
-        gaps.append("This conversation recorded no model or route for Haskap when it opened; none is "
+        gaps.append("This conversation recorded no Task Planner model or route when it opened; none is "
                     "shown, and no allowance.")
     running = bool(view.get("in_flight"))
     headline = (f"The agent's last turn {failed['state'] or 'failed'}: {failed['message'] or failed['failure_plain']}"

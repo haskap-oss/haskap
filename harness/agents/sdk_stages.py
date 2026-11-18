@@ -398,7 +398,7 @@ def _delegation_parent(stage, kwargs, *, tracer, ledger, run_id, audit, ticket_i
               # The run's records the agent may read (``run_records``): its
               # helpers read the same run and lineage, nothing more.
               "records": kwargs.get("records"),
-              # Haskap call's project_context handle: its repository
+              # The Task Planner call's project_context handle: its repository
               # reader reads the same conversation's project, nothing more.
               "context": kwargs.get("context")},
         billing_role=str(kwargs.get("_billing_role") or role.value),

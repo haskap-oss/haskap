@@ -64,7 +64,7 @@ Next, in order:
      Anything specialist comes from the catalog. An entry point whose manifest declares
      `check: {findings: …}` (gitleaks, Opengrep, OSV-Scanner, lychee) runs as a check of a
      result or the working copy, and its SARIF findings decide by the workflow's threshold
-     (warning by default). Haskap's plans and its own workflows (`plan_to_workflow`) can use
+     (warning by default). The Task Planner, the Designer and `plan_to_workflow` can use
      it. The host's refusal of outputs whose kinds declared CAD, proof, LaTeX, diagram or
      figure checks is gone. Those kinds no longer declare them: the loop engine's own table
      keeps them until it goes.
@@ -119,13 +119,6 @@ Next, in order:
      system, under M13). The candidate checks, the step journal, the output kinds and the
      pause request no longer come from the loop engine (S1); `harness/host` still converts
      workflows saved in the earlier formats.
-
-   **One agent, Haskap: done 2026-11-18.** The Task Planner is called Haskap everywhere a
-   person reads it. The Designer is removed: every plan Haskap proposes comes with the
-   `haskap-host/1` workflow that runs it, shown with the plan and downloadable, and when the
-   steps in order are not enough Haskap proposes a workflow of its own for the plan
-   (`propose_workflow`, checked like the Designer's were), offered first at Start. Haskap also
-   gets `list_agents`. New logo (assets/haskap.png) everywhere; the seasonal themes are gone.
 
    **The barebones Task Planner and Designer: done offline, and run live on 2026-11-14.**
    * Each is the plan's own client (Claude Code, Codex or the Kimi Code CLI), given a short
@@ -329,7 +322,7 @@ Next, in order:
     * entry pages: credit, risk, support per connection, and a compute picker;
     * the run page's Results viewers, with a sandboxed frame for web and game builds;
     * voice in the chat boxes;
-    * Haskap, Designer and group chat at `#planner`, beside today's planner:
+    * the new Task Planner, Designer and group chat at `#planner`, beside today's planner:
       guests, @mentions, verdict cards and workflow download.
 
     Also done:
@@ -346,10 +339,10 @@ Next, in order:
     through the host, from the run page and the compute picker too.
 
     The switch-over to the new planner is done. Everything typed in the conversation box goes
-    to Haskap of the catalog, on any connection: a plan's own client, or Claude Code
+    to the Task Planner of the catalog, on any connection: a plan's own client, or Claude Code
     through Haskap's proxy on an API key or OpenRouter. Its Proposed plan names the catalog entries with their credit, the connection every step works on,
     what it works on, the spending limit and your approval mode. Start run runs the plan's
-    steps (or Haskap's own workflow for it) on the LangGraph host, then Haskap's
+    steps (or the Designer's workflow made from it) on the LangGraph host, then Haskap's
     checks, then your decision, on the same run page as an entry. Verified live on the Claude
     plan: the planner on claude-haiku-5-5 chose gitleaks, and the run started on the host.
 
@@ -360,14 +353,14 @@ Next, in order:
     Approve the larger budget doubles them. Stop ends a running turn and keeps its message to
     retry.
 
-    **The earlier planner no longer answers in the conversation box.** Built and tested
+    **The earlier Task Planner no longer answers in the conversation box.** Built and tested
     offline:
     * a first message with files: they are checked by the earlier planner's rules, given to the
       planner as reference material (data, not instructions), with pictures as images, and read
       with read-only `read_document` and `query_data` over copies of them;
     * a workflow of yours chosen for a new task: it is the plan's starting point;
     * a conversation started with the earlier planner stays readable. A new message there
-      starts a conversation with Haskap with that transcript, and later messages go to the
+      starts a Task Planner conversation with that transcript, and later messages go to the
       same one. Its old Retry, Change task and budget controls are gone;
     * planner conversations in the sidebar, with the runs of their plans. A turn cut off by a
       restart is kept to retry;
@@ -455,9 +448,9 @@ old runs and demo mode.
   and `UIState.start_run`), Start again from a newer commit, the task setup page (`#setup/<id>`,
   with its team, stack and plan graph), the Workflows page (`#workflows`, its custom workflows'
   routes; an earlier workflow file is no longer imported or exported), the earlier Designer's
-  conversation, and the earlier planner's Proposed plan card. A run the page starts is a host
-  run. Kept: Haskap and #planner (`harness/haskap_agents`), and the Agent
-  profiles page, because Haskap's model is still chosen there (its
+  conversation, and the earlier Task Planner's Proposed plan card. A run the page starts is a host
+  run. Kept: the Task Planner, the Designer and #planner (`harness/haskap_agents`), and the Agent
+  profiles page, because the Task Planner's (and Designer's) model is still chosen there (its
   `spec` profile); where that choice lives next is the owner's decision with the coming Designer,
   tool library and custom-agent redesign. A host run's goal that looks like a flag (`--no-search`)
   is now bound to its flag (`--goal=…`): before, it stopped the run from starting.
@@ -493,12 +486,12 @@ old runs and demo mode.
   profiles page), `ui`, `sandbox-check`, `entries`, `host`. The server no longer starts a Task
   Planner or Designer turn of an earlier conversation (`POST /api/session`, `/turn`,
   `/change-task`, `/retry`, `/edit`, `/planning-requests`, `/paid-backups`): such a conversation is
-  kept to read, and a message there continues it with Haskap. With no `run` or
+  kept to read, and a message there continues it with the Task Planner. With no `run` or
   `resume`, nothing can start the loop engine any more; S6 deletes it. Left open by it: the
-  pre-live index has no real-runtime Haskap turn on the ChatGPT, Claude and GLM Coding
+  pre-live index has no real-runtime Task Planner turn on the ChatGPT, Claude and GLM Coding
   plans, and no Kimi Code limit with no reset time, any more (pinned as KNOWN_GAPS in
   tests/journeys/test_prelive_index.py). That another conversation's records never reach the
-  Haskap of harness.haskap_agents (nor its sandboxes) is held on a connection through
+  Task Planner of harness.haskap_agents (nor its sandboxes) is held on a connection through
   Haskap's proxy by tests/haskap_agents/test_planner_isolation.py; on a plan's own runtime
   (the broker's sessions) it is not yet.
 * **Left, each on that list:**
@@ -893,7 +886,7 @@ claude-haiku-5-5, 4 requests each, recorded in each manifest's `usage`):
   never given. Left out: sales (its skills are built on a CRM's connector) and customer support
   (each skill on a support platform's and knowledge base's), and the other plugins.
 * **Plan Critique** (pm-claude-skills v84.0.0, MIT): red-team-review and assumption-audit, also
-  Haskap group chat's new Critics, Red team and Assumption auditor, beside Premortem.
+  the Task Planner group chat's new Critics, Red team and Assumption auditor, beside Premortem.
   gsd-core's plan checker and assumptions analyzer were not taken: they are sub-agents of its own
   phase pipeline (its `.planning/` files and `gsd-tools`), not skills that judge a plan alone.
 
@@ -1472,13 +1465,13 @@ each project between runs (`harness/memory/`, [docs/entries.md](docs/entries.md#
     and which of Haskap's checks passed or failed and why;
   * the person's decisions on a run (approve, reject, ask for changes), with the reason they
     typed;
-  * what the person asks Haskap, or Settings, to remember, in their own words.
+  * what the person asks the Task Planner, or Settings, to remember, in their own words.
 
   Never an agent's claim about itself or its work. The store has no source for an agent, so
   it refuses one. Every fact keeps its source (a run, or a conversation and message), the
   commit it was true for, and its files with their sha256. It is marked out of date when one
   of those files changes.
-* **Who reads it.** Haskap is the only reader. A step of its plan names the facts it
+* **Who reads it.** The Task Planner is the only reader. A step of its plan names the facts it
   needs, and Haskap adds their text to that step's task. Guests (the Critic, the Reviewer) get
   the verified facts only, unless Settings gives them decisions and notes too. An entry
   started from its catalog page gets a short notes file in the form it reads, outside the
@@ -1556,7 +1549,8 @@ words, weighted by how rare they are.
 Next for memory:
 
 * show on the run page which facts or notes a run was given;
-* let Haskap's own workflows carry the facts too (today only the plan's steps do).
+* let the Designer's own workflows carry the facts too (today only the plan's steps and the
+  Designer's draft do).
 
 Follow-ups from M1: an entry's writing step should report from the entry's own outcome
 rather than a describe-the-commit call; pausing inside a running entry is built in the

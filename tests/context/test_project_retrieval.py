@@ -38,7 +38,7 @@ def w(tmp_path):
 
 
 # Saves conversation sid: texts are the person's messages (the first is the opening request),
-#   replies Haskap's; every turn on day `day` of October 2026. Puts it in pid.
+#   replies the Task Planner's; every turn on day `day` of October 2026. Puts it in pid.
 # Returns: sid.
 def _conv(w, sid: str, *texts: str, pid: str = "", day: int = 1, replies=()) -> str:
     ts = f"2026-10-{day:02d}T10:00:00+00:00"
@@ -232,7 +232,7 @@ def test_the_persons_overrides_win_and_never_change_the_conversation(w):
     assert spec_session.path_for(w.root, "spec-p1").read_bytes() == before
 
 
-# G: Haskap reply that says "all tests pass" is an agent's account, never a result;
+# G: a Task Planner reply that says "all tests pass" is an agent's account, never a result;
 # the person's words are labelled as theirs.
 def test_labels_say_who_said_it_and_what_is_not_verified(w):
     p = conv.create_project(w.root, "Exports")["id"]
@@ -516,7 +516,7 @@ def test_every_block_line_names_its_conversation(w):
     assert pc._fallback_title({"kind": "plan", "text": "x"}, "spec-x") == "spec-x"
 
 
-# The knowledge view lists Haskap's open questions in their own group, after the known
+# The knowledge view lists the Task Planner's open questions in their own group, after the known
 # issues and not among them.
 def test_open_questions_have_their_own_knowledge_group(w):
     p = conv.create_project(w.root, "Exports")["id"]

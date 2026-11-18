@@ -140,15 +140,15 @@ def _page_code() -> str:
 
 
 # The page has no "new run from an objective" button: a browser run always starts from a
-# conversation with Haskap and runs the plan it proposed.
+# conversation with the Task Planner and runs the plan it proposed.
 def test_the_page_never_offers_a_run_that_skips_the_conversation():
     code = _page_code()
     assert "newrun" not in code
     assert "new run from an objective" not in code
-    # The conversation is still how a run starts here: with Haskap of the catalog
+    # The conversation is still how a run starts here: with the Task Planner of the catalog
     # (the earlier spec session's POST /api/session went with its turns, M13 S5).
     assert re.search(r"post\(\s*'/api/agents/planner'", code), (
-        "the page no longer starts a conversation with Haskap")
+        "the page no longer starts a conversation with the Task Planner")
     assert not re.search(r"post\(\s*'/api/session'", code)
     # A conversation's run is the plan it proposed, started on the LangGraph host (page/plan.js
     # hostPlanCard); the earlier ticket's loop run is no longer started from the page.

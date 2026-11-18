@@ -9,10 +9,10 @@
 # harness.record.redaction.Redactor.free_text), which also knows the asking session.
 # Counts, ids and the shape stay exactly what the reader produced; no key name decides
 # anything.
-# The explanation of a missing Haskap or visual inspector model that reads images is
+# The explanation of a missing Task Planner or visual inspector model that reads images is
 # derived from the same availability answer over the catalogue's image-capable models, so
 # it never disagrees with the profile pickers.
-# GLM never receives an image; Haskap counts a plan whose model reads images
+# GLM never receives an image; the Task Planner counts a plan whose model reads images
 # (Kimi Code), not only API connections.
 # No provider is contacted: run folders are written by the harness's own writers
 # (tests.support.trouble_world), and connections are stand-in routes.
@@ -203,7 +203,7 @@ def test_a_connection_that_is_off_or_at_a_limit_is_said_to_be_so_not_missing():
     assert fix["links"][0]["anchor"] == "#settings/models/kimi"
 
 
-# A Kimi Code plan alone gives Haskap and the visual inspector the same
+# A Kimi Code plan alone gives the Task Planner and the visual inspector the same
 # image-reading models; a GLM plan, which records no image input, gives none.
 def test_the_task_planner_counts_a_plan_whose_model_reads_images_and_never_glm():
     plan_only = _routes(("kimi-code",))

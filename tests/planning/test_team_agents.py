@@ -218,7 +218,7 @@ def test_a_variant_runs_on_its_own_profile_with_its_helpers_below_it(world):
     assert wf.validate(json.loads(json.dumps(d)), world["cfg"], CONFIG) == d
 
 
-# Children Haskap names for research get the research helper's saved chain, and research
+# Children the Task Planner names for research get the research helper's saved chain, and research
 # runs on Lead Researcher's.
 def test_the_task_planners_hierarchy_picks_the_kinds_and_the_saved_profiles_give_the_models(world):
     _save_leads(world)

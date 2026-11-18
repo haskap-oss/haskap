@@ -143,7 +143,7 @@ Agent tools and checks run in the sandbox ([security.md](security.md#sandbox)). 
 * **Submit changes stays disabled.** Describe what you want changed first; an empty request is not sent.
 * **"the run's state changed since this page read it" or "the candidate is ... not the ... this request names".** Another tab or window decided first, or the page shows an older candidate. Nothing was recorded and your text is kept. Click **Read the candidate again**, then decide again.
 * **"changes are already requested for this candidate".** A revision of it is already under way. Follow it on the Approve tab, and request further changes on the revised candidate.
-* **The revision did not start.** The Approve tab says why: too few model requests are left (approve a larger budget there, [billing-and-limits.md](billing-and-limits.md#revision-requests)), the task has had its most revisions (Settings → Models & usage → Usage limits, **Revisions per task (Request changes)**), no Haskap is set up (choose its model in **Agent profiles**), or the run is a loop workflow or was started without a task file, which cannot be revised. You can still approve the candidate as it is.
+* **The revision did not start.** The Approve tab says why: too few model requests are left (approve a larger budget there, [billing-and-limits.md](billing-and-limits.md#revision-requests)), the task has had its most revisions (Settings → Models & usage → Usage limits, **Revisions per task (Request changes)**), no Task Planner is set up (choose its model in **Agent profiles**), or the run is a loop workflow or was started without a task file, which cannot be revised. You can still approve the candidate as it is.
 * **The revision did not finish.** The Approve tab says why. **Try again** continues a stopped planning turn or a planned revision that did not start; a stopped revision run continues when you resume it. You can also approve the earlier candidate, or request changes again ([Revisions](workflows.md#review-and-approval)).
 * **Merge pull request stays disabled.** The **Merge** section lists each precondition that is not met: a draft (use **Mark ready for review**), checks pending or failed, reviews required, conflicts, or a head that is not the approved commit. Resolve it on GitHub, then reload.
 
@@ -172,7 +172,7 @@ For a run, the account shows:
 * **Integrity of the record**: whether the post-run validation passed, failed or is incomplete, not recorded, unknown or pending, with its reason;
 * **What this report cannot show**: missing, damaged or unreadable files and records that name another run.
 
-Identifiers (agent ids, connection ids, failure codes, raw provider messages) are under **Technical details**, and the events are under **Recorded events**. A conversation's entry shows Haskap as it was fixed when the conversation opened, how its last turn ended, what it spent, how pictures were read, and the runs it led to.
+Identifiers (agent ids, connection ids, failure codes, raw provider messages) are under **Technical details**, and the events are under **Recorded events**. A conversation's entry shows the Task Planner as it was fixed when the conversation opened, how its last turn ended, what it spent, how pictures were read, and the runs it led to.
 
 The report is bound to the run it was asked for: the page refuses a report whose `run_id` is not the one it asked for, and records in the run's folder that name another run are listed as such.
 

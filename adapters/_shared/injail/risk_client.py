@@ -40,33 +40,3 @@ def ask(command: str, cwd: str = "", *, path: str | None = None,
     if not isinstance(answer, dict) or not isinstance(answer.get("allowed"), bool):
         return False, "Haskap's safety check answered in a shape it does not know."
     return answer["allowed"], str(answer.get("reason") or "")
-
-
-# Returns: (allowed, reason, note) as ask, with the steering note Haskap's answer carries for
-#   the model ("" for none: harness.entries.risk_service gives one only with an allowed
-#   command, on a connection whose requests do not pass Haskap's proxy).
-def ask_with_note(command: str, cwd: str = "", **kw) -> tuple[bool, str, str]:
-    where = kw.pop("path", None) or os.environ.get(ENV, "")
-    timeout = kw.pop("timeout", 90.0)
-    if not where:
-        return False, "Haskap's safety check is not reachable from this sandbox.", ""
-    try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(timeout)
-            s.connect(where)
-            # It can give the model a note: Haskap's answer may carry one.
-            s.sendall(json.dumps({"command": command, "cwd": cwd, "notes": True}).encode()
-                      + b"\n")
-            data = b""
-            while b"\n" not in data and len(data) < MAX_ANSWER:
-                chunk = s.recv(4096)
-                if not chunk:
-                    break
-                data += chunk
-        answer = json.loads(data.split(b"\n", 1)[0] or b"{}")
-    except (OSError, ValueError) as exc:
-        return False, f"Haskap's safety check did not answer ({type(exc).__name__}).", ""
-    if not isinstance(answer, dict) or not isinstance(answer.get("allowed"), bool):
-        return False, "Haskap's safety check answered in a shape it does not know.", ""
-    note = answer.get("note") if answer["allowed"] else ""
-    return answer["allowed"], str(answer.get("reason") or ""), str(note or "")

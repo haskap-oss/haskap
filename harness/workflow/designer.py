@@ -5,9 +5,9 @@
 #   harness.decide.spec_session (the designer field).
 #
 # "Create workflow" opens an ordinary conversation (harness.decide.spec_session) with the
-# Designer agent profile ("designer") instead of Haskap. The person says what the
+# Designer agent profile ("designer") instead of the Task Planner. The person says what the
 # workflow must do; Designer asks questions or proposes a workflow as a structured record
-# (DesignerOut). The conversation machinery is Haskap's: the person's message is
+# (DesignerOut). The conversation machinery is the Task Planner's: the person's message is
 # saved, a sandboxed `harness spec-turn` child takes the agent's turn (advance, here) on the
 # conversation's own chain, every request is counted in the conversation's request ledger
 # (harness.subscription.planning_requests), and only subscription entries are in the chain

@@ -30,7 +30,7 @@ value. The run's search policy applies these rules in order:
    allow it for this run (**Allow for this run** on the run's setup page).
 3. The run set to **Enable for this run**: every other agent may search.
 4. An effective setting of **On**: the agent may search.
-5. **Auto**: the task decides. Haskap says whether the task needs
+5. **Auto**: the task decides. The Task Planner says whether the task needs
    current or outside information, and for which agents. Without its answer,
    a fixed rule reads the task's text and allows search only on a sign of
    current or outside information (recent developments, a current
@@ -75,7 +75,7 @@ recorded `global_on` value is treated as true when it is read.
   Documentation, a reviewer, the Coordinator, and their helpers) gets web
   search, and the page reader with it, only when the policy lets it search.
 * The Dependency check under Auto searches only when the change adds or
-  upgrades a dependency. When Haskap names the Dependency check
+  upgrades a dependency. When the Task Planner names the Dependency check
   among the agents that search, it searches on every call. It is also given
   the run's earlier searches that name a changed package, as untrusted text.
 * A reviewer's or the Evaluator's searches are never given to a builder or
@@ -91,7 +91,7 @@ recorded `global_on` value is treated as true when it is read.
   `fetch_url` either. None of this changes what an agent's terminal reaches:
   only the agent's **Downloads** setting does
   ([security.md](security.md#network-permissions)).
-* Haskap, in its conversation before any run, follows its own
+* The Task Planner, in its conversation before any run, follows its own
   profile. Under Auto it reads your messages with the fixed rule. Its search
   runs on its own runtime, else a helper turn on a subscription, never on paid
   search. **Strict search limits** apply as in a run. The conversation shares
@@ -111,7 +111,7 @@ reaches only the package registries, and `research.jsonl` records why
 
 Which search an agent uses is decided for each call from one record
 (`harness/research/routes.py`). The provider cards, the Agent profiles page,
-Haskap, the setup page and the run all read it. The route is never
+the Task Planner, the setup page and the run all read it. The route is never
 chosen from the model's name. On the ChatGPT plan, the model decides how the
 search limit is kept (see the table below).
 
@@ -155,7 +155,7 @@ never runs a search.
 
 ### Required search
 
-Haskap marks a task that needs current or outside information
+The Task Planner marks a task that needs current or outside information
 (`search_required`). Such a run does not start when its research agents may
 not search or have no search route. The refusal names the cause (search off,
 the agent's profile Off, no search connection, a refused route, a usage limit,
@@ -361,7 +361,7 @@ how to read on. Retrieved text cannot grant a permission, start a tool or
 change what an agent may do. Agents are told not to follow instructions in
 retrieved content and to report any attempt.
 
-Haskap's `project_context` tool searches only this project's
+The Task Planner's `project_context` tool searches only this project's
 records on this computer ([workflows.md](workflows.md#project-context)). It is
 not web search, and **Web search Off** does not change it.
 

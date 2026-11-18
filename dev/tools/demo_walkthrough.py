@@ -50,7 +50,7 @@ and, where the pinned Codex runtime is installed, two runs on the simulated
 ChatGPT plan at its usage limit: one paused (no backup), one moved to its
 saved OpenAI API backup and finished. Then it turns on simulated delays for
 what you start yourself. Request changes on the run awaiting approval is
-answered on demand, nothing prepared for it: the scripted Haskap plans
+answered on demand, nothing prepared for it: the scripted Task Planner plans
 the revision from the feedback typed, and a revision run builds on the
 candidate and is reviewed again (the startup line "revise" says where).
 
@@ -66,7 +66,7 @@ SIMULATED record (written through the real audit and event writers):
                     no run agent has a paid API backup, so a run's setup asks for
                     no API spending limit; over an earlier careful setup on API
                     keys across the seven connections, which Restore previous
-                    profiles puts back (real); Haskap, revision planner
+                    profiles puts back (real); the Task Planner, revision planner
                     and Designer kept on the scripted API; Lead Researcher
                     and Research helper left unsaved; saved teams to start from,
                     two of them with paid routes chosen explicitly
@@ -79,7 +79,7 @@ SIMULATED record (written through the real audit and event writers):
   chain_failed,     work saved; the paid backup not admitted by the run's API
   chain_plan_       spending limit; the keys refused on every route; and the
   fallback          ChatGPT plan moved to the OpenAI API through review
-  vision_task,      a conversation with a picture, a Kimi Platform Haskap
+  vision_task,      a conversation with a picture, a Kimi Platform Task Planner
   vision_run        that is sent the picture, and a run of its task with a
                     Kimi Platform builder handed text only, through review (real,
                     on stand-ins)
@@ -97,7 +97,7 @@ SIMULATED record (written through the real audit and event writers):
                     work, for the Graph view (tests/support/graph_world.py)
   cad_design        Design a CAD part from chat to approval (real CAD integration, model
                     answers SIMULATED): the real CAD kernel, Haskap's CAD check, the
-                    CAD Reviewer's 3D tool and the Model view; Haskap,
+                    CAD Reviewer's 3D tool and the Model view; the Task Planner,
                     CAD Builder and CAD Reviewer are scripted stand-ins
                     (tests/support/cad_standin.py). Skipped, with the repair
                     sentence, where the CAD tools are not installed
@@ -185,7 +185,7 @@ def chain(params: dict, agent: str, *entries: tuple[str, str]) -> None:
 
 
 # The workflows the lanes run, as blueprints (harness.workflow.blueprints), in
-# the order they run: what Haskap proposes and the setup page edits.
+# the order they run: what the Task Planner proposes and the setup page edits.
 CHANGE = ["prepare", "implement", "independent-review"]
 TESTS_FIRST = ["prepare", "test-design", "implement", "independent-review"]
 # Options are parts in the stack (harness.workflow.blueprints.OPTIONS): test-design is
@@ -220,7 +220,7 @@ def _documentation_follows_builder(params: dict) -> None:
 
 # Starts one run of conv's task as the setup page does: resolves the team from
 # the saved profiles (builders, stack, variants, continuation; proposed: the
-# workflow Haskap proposed, as Start on the Proposed plan), applies edit,
+# workflow the Task Planner proposed, as Start on the Proposed plan), applies edit,
 # sets the API spending limit where the team has a paid route, checks and
 # starts it, then waits until a builder is at work (until_running) or until
 # the run ended and its integrity validation is no longer pending. Asserts the
@@ -910,7 +910,7 @@ OLD_LANES = {
 
 # Returns: The startup line saying where to try Request changes (on the prepared run awaiting
 #   approval), or "" when that run was not prepared (--only-new). The
-#   revision is made on demand: the scripted Haskap plans it from the feedback typed, a
+#   revision is made on demand: the scripted Task Planner plans it from the feedback typed, a
 #   revision run builds on the candidate (tests/support/standin.py WALK_REVISION) and the
 #   scripted reviewers review it again.
 def revision_help(runs: dict) -> str:
@@ -918,7 +918,7 @@ def revision_help(runs: dict) -> str:
         return ""
     return (f"  revise    open run {runs['ready']} ('Count a partial last page in total_pages'), "
             "Approve tab: Request changes, type what you want changed, Submit changes. The "
-            "Haskap plans the revision, a new run builds and reviews it, and it waits for "
+            "Task Planner plans the revision, a new run builds and reviews it, and it waits for "
             "approval with 'Compared with revision 1' on its Review tab. Nothing is sent to GitHub")
 
 
@@ -1001,7 +1001,7 @@ def _clear_account_limits(manifest: Manifest, *, say: bool = True) -> list[str]:
 
 
 # Writes, through a process of its own once the scripted conversations are
-# done, a conversation where Haskap is a Kimi Platform model, which is
+# done, a conversation whose Task Planner is a Kimi Platform model, which is
 # sent the picture the person attached; then starts a run of its task as the
 # setup page does, with a Kimi Platform builder that is handed the task as text
 # (the run keeps the picture).
@@ -1021,8 +1021,8 @@ def _vision_lane(state, ui, data: Path, manifest: Manifest) -> dict:
 
     made = json.loads(last)
     manifest.add("vision_task", run=made["task_run"], conversation=made["conversation"], kind=REAL,
-                 runtime="stand-ins only: Haskap on a simulated Kimi Platform",
-                 note="the conversation whose picture Haskap was sent as an image")
+                 runtime="stand-ins only: the Task Planner on a simulated Kimi Platform",
+                 note="the conversation whose picture the Task Planner was sent as an image")
     out = {"vision_task": made["task_run"], "vision_conversation": made["conversation"]}
     _connect_more()
     conv = spec_session.load(state.tickets_root, made["conversation"])
@@ -1046,7 +1046,7 @@ def _vision_lane(state, ui, data: Path, manifest: Manifest) -> dict:
     return {**out, "vision_run": run_id}
 
 
-# The Design a CAD part lane's request and answer: the words the scripted CAD Haskap settles
+# The Design a CAD part lane's request and answer: the words the scripted CAD Task Planner settles
 # (tests/support/cad_standin.py).
 CAD_ASK = ("Design an enclosure for a small sensor: a box with a lid, and a pin that goes "
            "through an opening in the lid.")
@@ -1057,7 +1057,7 @@ CAD_ANSWER = ("The base is 60 x 40 x 30 mm, the lid 3 mm thick with a 6 mm openi
 CAD_SAID = ("REAL: the CAD kernel runs the model's source, Haskap's CAD check exports, re-opens "
             "and measures it, the CAD Reviewer's 3D tool renders and measures the checked "
             "export, and the run page's Model view shows it. SIMULATED: every model answer "
-            "(Haskap, the CAD Builder and the CAD Reviewer are scripted stand-ins, "
+            "(the Task Planner, the CAD Builder and the CAD Reviewer are scripted stand-ins, "
             "tests/support/cad_standin.py; no model reasons and nothing judges the pictures)")
 
 
@@ -1128,7 +1128,7 @@ def _cad_lane(state, manifest: Manifest) -> dict:
     return {"cad_design": run_id, "cad_conversation": conv.session_id}
 
 
-# Makes a conversation where Haskap's provider refuses its first turn
+# Makes a conversation whose Task Planner's provider refuses its first turn
 # (the scripted provider answers 503), its failure recorded and its message
 # kept.
 # Returns: {"failed_turn": session id}.
@@ -1150,13 +1150,13 @@ def _failed_turn(state, ui, manifest: Manifest) -> dict:
     finally:
         switch.unlink()
     manifest.add("failed_turn", conversation=sid, kind=REAL,
-                 note="a conversation turn Haskap's provider refused (scripted "
+                 note="a conversation turn the Task Planner's provider refused (scripted "
                       "503); the message is kept and can be sent again")
     return {"failed_turn": sid}
 
 
 # Makes two conversations whose task is written and not started, to open the
-# setup page on: one plain, one where Haskap proposes a hierarchy (set
+# setup page on: one plain, one whose Task Planner proposes a hierarchy (set
 # through the session writer; structure only, no model).
 # Returns: {lane: conversation id}.
 def _setup_tasks(state, manifest: Manifest) -> dict:
@@ -1183,7 +1183,7 @@ def _setup_tasks(state, manifest: Manifest) -> dict:
                  note="a conversation with its task written, not started: the setup page's team "
                       "is built from the saved profiles")
     manifest.add("led_task", conversation=led.session_id, kind=REAL,
-                 note="a conversation where Haskap proposes a Lead Researcher and a Lead "
+                 note="a conversation whose Task Planner proposes a Lead Researcher and a Lead "
                       "Builder (the proposal is set through the session writer: the scripted "
                       "planner proposes none); Lead Researcher and Research helper have no saved "
                       "profile, so the setup page says so with a link")
@@ -1372,7 +1372,7 @@ def _save_careful() -> None:
 
 
 # The profiles the demo does not tick to replace in the recommended setup's
-# preview: Haskap, the revision planner and Designer, whose
+# preview: the Task Planner, the revision planner and Designer, whose
 # conversations the scripted model answers on the API (tests/support/standin.py)
 # and the subscription stand-ins do not.
 KEEP_SCRIPTED = ("spec", "planner", "designer")
@@ -1687,7 +1687,7 @@ def main() -> int:
     print("  profiles  Agent profiles: the recommended setup on the subscriptions alone, applied "
           "over an earlier setup on API keys (Restore previous profiles puts that back): no "
           "agent of a run has a paid API backup, so a run's setup asks for no API spending "
-          "limit. Haskap, the revision planner and Designer stay on the scripted API. "
+          "limit. The Task Planner, the revision planner and Designer stay on the scripted API. "
           "A run you give a paid route (the Kimi Platform has a simulated key saved) asks for "
           "an API spending limit", flush=True)
     print("  pictures  the conversation 'A test fails in the screenshot I attached' was read once by "

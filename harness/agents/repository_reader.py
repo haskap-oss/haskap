@@ -1,11 +1,11 @@
 # harness/agents/repository_reader.py
-# Purpose: Haskap's repository reader: the turn's delegation tree through which the planner sends a read-only helper to read a large repository in a conversation of its own, and what the conversation shows of it.
+# Purpose: The Task Planner's repository reader: the turn's delegation tree through which the planner sends a read-only helper to read a large repository in a conversation of its own, and what the conversation shows of it.
 # Used by: harness.agents.spec (metered_run, _ask), harness.delegation.runner (INSTRUCTIONS),
 #   harness.ui.server (turn_activity), harness.ui.troubleshooting (run_brief).
 #
-# One mechanism: Haskap's delegation (harness.delegation). A turn of Haskap (not a Designer
+# One mechanism: Haskap's delegation (harness.delegation). A Task Planner turn (not a Designer
 # conversation's) with requests to spare gets a tree of its own in the turn's run directory.
-# It declares Haskap ("spec") with one helper under it, the repository reader
+# It declares the Task Planner ("spec") with one helper under it, the repository reader
 # (agent_profiles.SYSTEM_HELPERS), both on the chain entry the planner's call runs on now (aim,
 # before each call). So the reader uses the planner's connection and model, under the turn's
 # billing frame and the planner's active entry: the same subscription or API policy, and a
@@ -30,16 +30,16 @@ PROFILE = AGENT = "repository-reader"
 LEAD = "spec"
 # Readers one turn may send.
 PER_TURN = 2
-LIMIT_REFUSAL = (f"A turn of Haskap may send at most {PER_TURN} repository readers, and this "
+LIMIT_REFUSAL = (f"A Task Planner turn may send at most {PER_TURN} repository readers, and this "
                  "turn has sent them. Answer from what you have read, or read what is left "
                  "yourself.")
 # Added to the helper's instructions (config.variant_instructions["helper"]).
 INSTRUCTIONS = """\
 REPOSITORY READER
 
-You read the repository for Haskap, which is planning a task with a
+You read the repository for the Task Planner, which is planning a task with a
 person and asked you the question in your assignment. You read in your own
-conversation so that Haskap's stays small: read as much as the
+conversation so that the Task Planner's stays small: read as much as the
 question needs, and hand back only what answers it.
 
 Use code_search to find where things are, the file viewer to read them and
@@ -71,7 +71,7 @@ def tree_for(run_dir: Path, audit, *, requests_left: int | None):
     return tree
 
 
-# Declares Haskap and its reader on one chain entry (route, model), the one the
+# Declares the Task Planner and its reader on one chain entry (route, model), the one the
 # planner's next call runs on. A stop the previous call reached (a plan's limit, which the turn
 # moves past to its next entry) does not hold this call back: any stop the turn does not move
 # past ends the turn itself.

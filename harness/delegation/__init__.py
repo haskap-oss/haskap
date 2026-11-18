@@ -881,7 +881,7 @@ class DelegationTree:
             self._persist()
 
     # Lets dispatch start again after halt(), for a tree whose owner goes on past the stop with
-    # another model (a turn of Haskap moving to the next entry of its chain,
+    # another model (a Task Planner turn moving to the next entry of its chain,
     # harness.agents.repository_reader.aim). A run's own tree is never cleared.
     def clear_halt(self) -> None:
         with self._lock:

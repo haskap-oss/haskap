@@ -89,7 +89,7 @@ checkout folder while Haskap is stopped.
 3. Choose the model and connection of each agent on the **Agent profiles**
    page, with up to five backups ([Agents](agents.md#agent-profiles)).
 4. Connect GitHub or choose a local repository, then describe the change. The
-   Haskap writes the task and proposes the task's workflow from the
+   Task Planner writes the task and proposes the task's workflow from the
    **Workflows** page. Review the task and the team, then start the run
    ([Workflows](workflows.md)).
 5. When the run is ready, read the **Review** tab, then choose what to do on

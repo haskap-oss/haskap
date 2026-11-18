@@ -3,7 +3,7 @@
 # Used by: harness.ui.server, harness.ui.search_settings_view, harness.workflow.v4.
 #
 # Web search as the pages show it: one view of harness.research.routes, so a route says
-# the same thing on Model providers, Agent profiles, Haskap's team review, the
+# the same thing on Model providers, Agent profiles, the Task Planner's team review, the
 # Start page and a run's Activity: its name, whether it can be chosen now (and why not),
 # and one short line on what it is billed to. Nothing here sends a request, reads a
 # credential or starts a search: it reads the connections' local records through

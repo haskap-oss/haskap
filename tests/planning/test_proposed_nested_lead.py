@@ -1,5 +1,5 @@
 # tests/planning/test_proposed_nested_lead.py
-# Purpose: Checks that a Lead Builder Haskap proposes under the run's Lead Builder
+# Purpose: Checks that a Lead Builder the Task Planner proposes under the run's Lead Builder
 #   is built with a helper of its own, so the proposed team can start unchanged.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Builds the parameters of a delegated implementation from saved profiles (team_world stand-in

@@ -111,7 +111,7 @@ def clarification_open(session) -> bool:
     return str(c.get("state") or "") != "closed"
 
 
-# Returns: Whether a turn of Haskap of the session runs now (UIState.effective_turn).
+# Returns: Whether a Task Planner turn of the session runs now (UIState.effective_turn).
 def turn_running(state, session) -> bool:
     from harness.ui.server import _answered
 

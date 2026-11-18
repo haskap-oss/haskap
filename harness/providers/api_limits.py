@@ -4,7 +4,7 @@
 # A run that finds an API connection out of money, rate-limited or not given a model
 # keeps that for its own remaining calls (``harness.agents.chain.Block``). What the
 # provider answered is also kept here, so the next run, the cards, the pickers, the
-# Haskap and run setup do not offer or send to a connection the provider has
+# Task Planner and run setup do not offer or send to a connection the provider has
 # already refused, until what stopped it is over. Kinds (``problem_of``): balance used
 # up (for example OpenAI's ``insufficient_quota``, Anthropic's credit balance, Kimi
 # Platform's ``exceeded_current_quota_error``) for the whole key; a rate limit; an

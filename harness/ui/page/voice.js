@@ -1,7 +1,7 @@
 // harness/ui/page/voice.js
 // Purpose: Voice input for any conversation box: a Talk button with a level meter that puts what was said at the cursor, beside typing, never sending.
 // Used by: inlined into the page by harness.ui.server.page_bytes; a conversation box calls
-//   HaskapVoice.attach(textarea) and places the returned element beside it (Haskap's
+//   HaskapVoice.attach(textarea) and places the returned element beside it (the Task Planner's
 //   chat box and the others). Talks to POST /api/voice/transcribe and reads GET
 //   /api/voice/status (harness.voice.route).
 //

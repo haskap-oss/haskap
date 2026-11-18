@@ -9,7 +9,7 @@
 # check (search_gate_check); a search that still runs without asking stops the turn, and
 # the session's search is turned off for its later turns; a Codex model whose search is
 # OpenAI's hosted tool (GPT-5.5) gets none. Without strict limits each runtime's gate
-# works as above and can fail open. Haskap's conversation keeps Settings'
+# works as above and can fail open. The Task Planner's conversation keeps Settings'
 # strict limits as a run does: its session is opened from the planner's own research
 # (planner_search.research_for, plan_role._search_args). Nothing leaves 127.0.0.1.
 
@@ -424,9 +424,9 @@ def test_under_strict_limits_a_hook_codex_does_not_trust_means_codex_runs_withou
     assert "web" not in _offered(seen[0]) and codex["search"] == []
 
 
-# ------------------------------------------------------------------ Haskap
+# ------------------------------------------------------------------ the Task Planner
 
-# Returns the session arguments a turn of Haskap on connection and model is opened
+# Returns the session arguments a Task Planner turn on connection and model is opened
 # with for its search (plan_role._search_args on the grant of its own research,
 # planner_search.research_for), under scratch settings: Strict search limits as saved
 # (on by default) or turned off when strict is False.
@@ -461,7 +461,7 @@ def _planner_search_args(tmp, monkeypatch, connection: str, model: str, *,
         research_tools.uninstall(handle)
 
 
-# Checks that a turn of Haskap on Codex keeps Settings' strict limits: its session is
+# Checks that a Task Planner turn on Codex keeps Settings' strict limits: its session is
 # opened strict, so a hook that cannot start means no search is offered or sent; with
 # strict limits turned off in Settings its session is opened without them.
 @pytest.mark.usefixtures("web_search_on")
@@ -486,7 +486,7 @@ def test_a_task_planner_codex_session_runs_the_hook_start_check_under_strict_lim
     assert "search_strict" not in loose
 
 
-# Checks that a turn of Haskap on the Kimi Code CLI keeps Settings' strict limits: a
+# Checks that a Task Planner turn on the Kimi Code CLI keeps Settings' strict limits: a
 # hook that cannot start means no WebSearch is offered and nothing reaches Kimi.
 @pytest.mark.usefixtures("web_search_on")
 @needs_real_cli()

@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Haskap</title>
 <link rel="icon" href="/favicon.ico" sizes="32x32">
-<link rel="icon" href="/assets/favicon-48.png" type="image/png" sizes="48x48">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="manifest" href="/assets/site.webmanifest">
 <meta name="theme-color" content="#F3F4F3">
@@ -33,7 +33,7 @@
   --accent-soft:rgba(53,75,67,.07); --accent-ring:rgba(53,75,67,.16);
   --chrome:rgba(255,255,255,.40); --chrome-line:rgba(255,255,255,.85);
   --blush:#EBEFEB; --hero-accent:#354B43; --sage:#E1E9E2;
-  --mark:url("/assets/haskap.png"); --mark-bg:transparent; --mark-pad:0;
+  --mark:url("/assets/haskap-symbol.png"); --mark-bg:transparent; --mark-pad:0;
   /* Operational status, apart from the brand: each --st-* is text at 4.5:1
      or more on --bg, --panel, --raised and --side, and is always shown with
      its glyph and word (page/status.js). Running is teal and a retry or
@@ -190,9 +190,9 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
 .brand{display:flex;align-items:center;gap:10px;padding:2px 8px 25px;font-weight:750;
   font-size:23px;letter-spacing:-.055em;color:var(--ink)}
 /* The logo, from its one image, in its own proportions (contain). */
-.mark{display:inline-block;flex:none;width:26px;height:26px;padding:var(--mark-pad);border-radius:6px;
+.mark{display:inline-block;flex:none;width:24px;height:22px;padding:var(--mark-pad);border-radius:6px;
   background:var(--mark-bg) var(--mark) no-repeat center/contain;background-origin:content-box}
-.mark.lg{width:44px;height:44px;border-radius:10px}
+.mark.lg{width:44px;height:41px;border-radius:10px}
 .side .top button{width:100%;text-align:left;padding:10px 14px;border-radius:var(--r-box);
   font-size:14px;font-weight:500}
 /* What is waiting, what is running and the history scroll together, so a
@@ -466,7 +466,7 @@ summary:hover{color:var(--ink)}
 .box-note[data-part=attach-refused]{order:-1;flex-basis:100%;padding:2px 6px;color:var(--st-warning);line-height:1.4}
 .composer .send{border-radius:50%;width:40px;height:40px;min-width:40px;margin-left:auto;box-shadow:0 3px 8px var(--accent-ring)}
 .composer .send[aria-busy=true] .arrow{animation:pulse 1.2s ease-in-out infinite}
-/* While Haskap works the same frame is Stop: a light disc, breathing
+/* While the Task Planner works the same frame is Stop: a light disc, breathing
    inside the frame (scaled about its centre, never past r=10 of 12), with a
    steady berry square on it. Stopping: still, and not pressable again. */
 .composer .send .stop{display:none}
@@ -2739,11 +2739,11 @@ let known = null;                         // run_id -> status, for completion to
 
 // The model Haskap's conversation runs on, where it is billed and its
 // allowance, shown before the first turn: that showing is what authorises it.
-// Haskap's model is the person's saved profile (Agent profiles): the
+// The Task Planner's model is the person's saved profile (Agent profiles): the
 // conversation shows what it will run on and what that costs, before the first
 // message, and the page picks nothing.
 let plannerOpts = null, plannerAt = 0;
-// Reads GET /api/planner (Haskap's model and connection; null on failure) and redraws the
+// Reads GET /api/planner (the Task Planner's model and connection; null on failure) and redraws the
 // composer's line from it.
 async function loadPlanner(){
   plannerAt = Date.now(); const asked = plannerAt;
@@ -2757,9 +2757,9 @@ async function loadPlanner(){
 // Model providers (where either changes), and every few seconds while the new
 // conversation is open, never from what the page read at its start.
 const plannerStale = () => !plannerAt || Date.now() - plannerAt > 4000;
-// Haskap's selected model and connection from the last reading, or null.
+// The Task Planner's selected model and connection from the last reading, or null.
 function plannerPicked(){ return (plannerOpts || {}).selected || null; }
-// The composer's billing sentence for Haskap on connection c: simulated, subscription or
+// The composer's billing sentence for the Task Planner on connection c: simulated, subscription or
 // API, and which paid backups may continue within allowance only if the person allows them.
 // Returns: the sentence, or '' when there is no connection.
 function plannerBilling(c, allowance, paid){
@@ -2841,7 +2841,7 @@ function rowFor(it, nested, shortcut){
   // Its ⋯ menu, and Shift+F10 on a focused row (page/trash.js).
   // A run of a conversation has the conversation's ⋯ menu (it acts on the conversation); a
   // clarification listed under its conversation keeps its own.
-  // (A conversation with Haskap and the runs of its plan have no menu: they are kept by
+  // (A Task Planner conversation and the runs of its plan have no menu: they are kept by
   // harness.haskap_agents, not the conversation store the menu acts on.)
   if (['planner', 'entryrun'].includes(it.kind)) { /* no menu */ }
   else if (it.parent && it.kind === 'run') convMenuFor(row, it.parent, false); else convMenuFor(row, it);
@@ -2892,21 +2892,21 @@ function sessionItem(s){
     runs: []};
 }
 let sidebarData = {sessions: []};
-// Haskap's conversations as the sidebar last read them (GET /api/agents/conversations).
+// The Task Planner's conversations as the sidebar last read them (GET /api/agents/conversations).
 let plannerRows = [];
-// Returns the id of the conversation with Haskap that continues earlier conversation sid, or ''.
+// Returns the id of the Task Planner conversation that continues earlier conversation sid, or ''.
 function plannerContinuing(sid){ const r = plannerRows.find(x => x.continues === sid); return r ? r.id : ''; }
-// A conversation with Haskap (a /api/agents/conversations row) as a sidebar item, with the runs
+// A Task Planner conversation (a /api/agents/conversations row) as a sidebar item, with the runs
 // started from its plan nested under it: {kind: 'planner', id, label, ts, needs, running, dot, st,
 // meta, runs}.
 function plannerItem(r){
   const iso = t => t ? new Date(t * 1000).toISOString() : '';
   const asking = r.state === 'asking' && !r.speaking && !r.stop;
-  const word = r.speaking ? 'Haskap is answering' : r.stop ? 'Stopped: retry when ready'
+  const word = r.speaking ? 'Task Planner is answering' : r.stop ? 'Stopped: retry when ready'
     : asking ? 'Waiting for your answer' : r.state === 'proposed' ? 'Plan proposed' : 'Open';
   const runs = (r.runs || []).map(x => ({kind: 'entryrun', id: x.run_id, label: 'Run ' + x.run_id,
     ts: iso(x.at), meta: 'Started ' + whenText(iso(x.at)), dot: '', st: '', runs: []}));
-  return {kind: 'planner', id: r.id, label: r.title || 'Conversation with Haskap', ts: iso(r.updated || r.created),
+  return {kind: 'planner', id: r.id, label: r.title || 'Task Planner conversation', ts: iso(r.updated || r.created),
     needs: asking, running: !!r.speaking, dot: r.speaking ? 'run' : r.stop ? 'err' : asking ? 'warn' : r.state === 'proposed' ? 'ok' : '',
     st: r.speaking ? 'running' : asking ? 'waiting' : '', meta: [word, whenText(iso(r.created))].filter(Boolean).join(' · '),
     runs: runs.reverse()};
@@ -2934,7 +2934,7 @@ async function loadSidebar(quiet){
   // A background poll that completed after the window hid waits for its next visible refresh.
   if (quiet && document.hidden) return;
   // The poll's read (quiet) draws nothing when the answers and what is open are as last drawn.
-  // Haskap's conversations (harness.ui.agents_routes sidebar): kept from the last read
+  // The Task Planner's conversations (harness.ui.agents_routes sidebar): kept from the last read
   // when this one failed.
   if (agents && Array.isArray(agents.planner)) plannerRows = agents.planner;
   const k = JSON.stringify([sessions, convs, plannerRows, view.kind, view.id, new Date().toDateString()]);
@@ -3083,7 +3083,7 @@ function toast(it){
   const t = el('div', 'toast'); t.setAttribute('role', 'status');
   const body = el('div', 'tb');
   const word = it.kind === 'session' ? (it.designer ? 'Designer answered' : 'Haskap answered')
-    : 'Haskap answered';
+    : 'The Task Planner answered';
   // A run of a conversation is named with its conversation.
   const said = it.parent ? it.parent.label + ' · ' + it.label : it.label;
   const name = el('div', 'ts2', said); name.title = said || '';
@@ -3679,20 +3679,20 @@ async function render(){
 }
 
 // Shared loading transitions, defined with the main page so direct first navigation can use them.
-// The placeholder is Haskap's logo (brandLogoUrl) hopping above its shadow; reduced motion
-// stills it.
+// The placeholder is the theme's own logo hopping above its shadow: brandLogoUrl follows the
+// appearance choice (the default, Christmas and Halloween logos), and reduced motion stills it.
 const UI_LOADING_CSS = `
 .ui-logo-loader{display:grid;place-items:center;gap:12px;padding:56px 20px;width:100%}.ui-logo-hop{display:grid;place-items:center;justify-items:center}.ui-logo-mark{width:64px;height:64px;object-fit:contain;display:block;animation:ui-logo-hop 1.15s cubic-bezier(.3,.7,.4,1) infinite;transform-origin:50% 100%}.ui-logo-shadow{display:block;width:52px;height:9px;border-radius:50%;background:var(--line-soft);margin-top:4px;animation:ui-logo-shadow 1.15s cubic-bezier(.3,.7,.4,1) infinite}.ui-logo-cap{margin:0;color:var(--dim);font-size:13px;letter-spacing:.05em}.ui-loaded{display:contents}.ui-loaded>*{animation:ui-content-in .12s ease-out}.ui-crossfade-old{pointer-events:none;animation:ui-content-out .12s ease-in}@keyframes ui-logo-hop{0%,100%{transform:translateY(0) scale(1,1)}28%{transform:translateY(0) scale(1.12,.84)}50%{transform:translateY(-38px) scale(.95,1.07)}72%{transform:translateY(0) scale(1.08,.9)}82%{transform:translateY(-9px) scale(1,1)}92%{transform:translateY(0) scale(1.04,.96)}}@keyframes ui-logo-shadow{0%,28%,72%,92%,100%{transform:scaleX(1);opacity:.9}50%{transform:scaleX(.5);opacity:.35}}@keyframes ui-content-in{from{opacity:0}to{opacity:1}}@keyframes ui-content-out{to{opacity:0}}@media(prefers-reduced-motion:reduce){.ui-logo-mark,.ui-logo-shadow,.ui-loaded>*,.ui-crossfade-old{animation:none}}
 .ui-load-error{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0}.ui-load-error p{margin:0;color:var(--dim)}
 `;
 (() => { const s = document.createElement('style'); s.id = 'ui-loading-css'; s.textContent = UI_LOADING_CSS; document.head.append(s); })();
-// The loading placeholder every slow page shares: Haskap's logo (brandLogoUrl) hopping above its
-// shadow, with a caption.
+// The loading placeholder every slow page shares: the theme's logo (brandLogoUrl, retargeted with
+// the other brand-logo images through data-brand-logo) hopping above its shadow, with a caption.
 function uiLogoLoader(){
   const box = el('div', 'ui-logo-loader'); box.dataset.part = 'loading'; box.setAttribute('aria-label', 'Loading');
   const hop = el('div', 'ui-logo-hop');
   const mark = el('img', 'ui-logo-mark'); mark.alt = ''; mark.width = 64; mark.height = 64;
-  mark.src = brandLogoUrl();
+  mark.dataset.brandLogo = ''; mark.src = brandLogoUrl();
   hop.append(mark, el('span', 'ui-logo-shadow'));
   box.append(hop, el('p', 'ui-logo-cap', 'Loading…'));
   return box;
@@ -3792,7 +3792,7 @@ function settingsLoader(section){
   return box;
 }
 // Draws Settings: the section list and the chosen section (an unknown one shows Models & usage).
-// Marks Haskap's reading stale (a profile or connection may change).
+// Marks the Task Planner's reading stale (a profile or connection may change).
 async function renderSettings(section, tab){
   const mine = renderSeq;
   section = SETTINGS[section] ? section : 'models';
@@ -3965,7 +3965,7 @@ function routeWarnings(r){
 }
 // A usage limit that came with no reset time. The server's one rule (accounts.limit_state) says
 //   what a person can do about it, and every place that shows the limit asks it the same way: a
-//   card, a saved choice in an Agent profile, Haskap's line, a failed turn. Try again
+//   card, a saved choice in an Agent profile, the Task Planner's line, a failed turn. Try again
 //   sends nothing to the provider: POST /api/providers/<route>/try-again lets the connection take
 //   exactly one real attempt, the next call made on it. After three refused tries it pauses, and
 //   says when it returns (Haskap's own pause, never the provider's reset).
@@ -5356,7 +5356,7 @@ function drawProfilesOverview(page, d, mine){
   note.append(to, '.');
   page.append(note);
   // Apply recommended setup and Restore previous profiles (page/defaults.js):
-  // the page's only two setup actions; New agent and Import before them
+  // the page's only two setup actions; Create agent and Import before them
   // (page/myagents.js).
   const bar = el('div', 'row rec-bar'); bar.id = 'profiles-actions'; page.append(bar);
   const again = () => { profilesScroll = $('#chat').scrollTop; render(); };
@@ -5562,26 +5562,26 @@ const lower = s => String(s || '').replace(/^./, c => c.toLowerCase());
 // to where each setting is. #help opens the list; #help/<id> opens a section.
 const HELP = [
   {id: 'getting-started', q: 'Getting started', a: [
-    '1. **Sign in.** Each device asks for the owner’s email address, password and a 6-digit code emailed to you.\n2. **Connect a subscription.** In Settings → Models & usage → Model providers, sign in to a Claude, ChatGPT, Kimi Code or GLM Coding Plan subscription. Connecting sends no request to a model and uses no quota. API keys are optional and billed per token.\n3. **Start a task.** Say what you want in the conversation. Haskap proposes a task with a workflow and a team; check them, then choose Start.'],
+    '1. **Sign in.** Each device asks for the owner’s email address, password and a 6-digit code emailed to you.\n2. **Connect a subscription.** In Settings → Models & usage → Model providers, sign in to a Claude, ChatGPT, Kimi Code or GLM Coding Plan subscription. Connecting sends no request to a model and uses no quota. API keys are optional and billed per token.\n3. **Start a task.** Say what you want in the conversation. The Task Planner proposes a task with a workflow and a team; check them, then choose Start.'],
    links: [['Model providers', 'settings', 'models'], ['Agent profiles', 'profiles', '']]},
   {id: 'tasks', q: 'Conversations and tasks', a: [
-    '**Haskap** is the agent you talk to. It reads your project, asks what it needs and proposes a task. It changes nothing in your project. In a project, it can also use relevant information from the other conversations in the project (see Project context).',
-    '**Attached files.** Attach pictures (.png, .jpg, .webp, .gif), PDF, Word and OpenDocument text (.docx, .odt), spreadsheets (.xlsx, .ods, .csv, .tsv), SQLite databases, ZIP archives, and plain text, Markdown, JSON, YAML, XML, logs and source code, up to 20 MB a file and 5 files a message. Any other file is refused when you attach it, with what is supported. Haskap sees pictures itself, so each of its models must read images (choose them in Agent profiles). It reads the other files with its read-only tools; a long file is read part by part, not pasted whole. Word, OpenDocument and Excel files need the document readers, which ./setup.sh installs.',
-    'For a large project, Haskap can send a **repository reader**. It reads the project in a conversation of its own and returns findings with file and line references. It changes nothing and uses Haskap’s model and connection. Its model requests and spending count as the conversation’s. Activity shows what it was asked and its result.',
+    'The **Task Planner** is the agent you talk to. It reads your project, asks what it needs and proposes a task. It changes nothing in your project. In a project, it can also use relevant information from the other conversations in the project (see Project context).',
+    '**Attached files.** Attach pictures (.png, .jpg, .webp, .gif), PDF, Word and OpenDocument text (.docx, .odt), spreadsheets (.xlsx, .ods, .csv, .tsv), SQLite databases, ZIP archives, and plain text, Markdown, JSON, YAML, XML, logs and source code, up to 20 MB a file and 5 files a message. Any other file is refused when you attach it, with what is supported. The Task Planner sees pictures itself, so each of its models must read images (choose them in Agent profiles). It reads the other files with its read-only tools; a long file is read part by part, not pasted whole. Word, OpenDocument and Excel files need the document readers, which ./setup.sh installs.',
+    'For a large project, the Task Planner can send a **repository reader**. It reads the project in a conversation of its own and returns findings with file and line references. It changes nothing and uses the Task Planner’s model and connection. Its model requests and spending count as the conversation’s. Activity shows what it was asked and its result.',
     'A task holds what to do, its **acceptance criteria** (what the finished work must do; tests, reviews and the completeness check use them) and its **protected files** (files agents may not change; writes to them are blocked).',
     '**Adjust plan** changes a proposed task and its plan before Start.'],
    links: []},
   {id: 'plan', sub: true, q: 'The proposed plan', a: [
     'When the task is ready, the conversation shows the **Proposed plan**: the goal, the steps the workflow runs, the workflow, and the resources (how many model requests the run may send, and whether it uses only subscriptions). **Start run** starts it. Then one line in the conversation says what was started, with **Open the run**.',
-    'Haskap may propose your own agents, step by step, by what their tools allow; an agent whose tools fit no step is not offered. When a run’s result waits for your approval, a message in its conversation asks for changes to it, as **Request changes** does.',
+    'The Task Planner may propose your own agents, step by step, by what their tools allow; an agent whose tools fit no step is not offered. When a run’s result waits for your approval, a message in its conversation asks for changes to it, as **Request changes** does.',
     'Decisions about money and safety always stay on the card: the API spending limit, approval of a larger request limit, paid web search, protected files and each reason Start waits.',
-    '**Adjust plan** revises the plan in the same conversation. Say what to change, for example “Use two independent builders”, “No web research” or “Keep it under 40 requests”. Haskap keeps the rest of the plan and the task’s constraints, and your agent edits and settings stay. A spending approval carries over only when the revised plan adds no paid route and its limit is the same or lower. If not, the card asks again.',
-    '**Model requests.** Each run has a request limit: the expected use plus a margin. The run pauses before it sends past the limit. Up to a set amount needs no approval; more needs yours, for that run only. A limit you ask Haskap for can only make it lower.',
+    '**Adjust plan** revises the plan in the same conversation. Say what to change, for example “Use two independent builders”, “No web research” or “Keep it under 40 requests”. The Task Planner keeps the rest of the plan and the task’s constraints, and your agent edits and settings stay. A spending approval carries over only when the revised plan adds no paid route and its limit is the same or lower. If not, the card asks again.',
+    '**Model requests.** Each run has a request limit: the expected use plus a margin. The run pauses before it sends past the limit. Up to a set amount needs no approval; more needs yours, for that run only. A limit you ask the Task Planner for can only make it lower.',
     'With project context on, the card says how many project conversations the plan used. Select it to see them.'],
    links: []},
   {id: 'edit-message', sub: true, q: 'Edit your last message', a: [
     'Point to your last message and choose the pencil (on a phone, choose **⋯** and then **Edit message**). Change the text, then choose **Save and resend** or press Ctrl+Enter. Enter starts a new line, and Escape cancels.',
-    'The edited message replaces the earlier one, and Haskap answers it again with your earlier messages. A turn that is still answering stops first. Files sent with the message stay unless you remove them.',
+    'The edited message replaces the earlier one, and the Task Planner answers it again with your earlier messages. A turn that is still answering stops first. Files sent with the message stay unless you remove them.',
     '**Retry this saved message** sends the same message again. **Edit** sends a changed message in its place.',
     'You can edit only your last message. You cannot edit it after a run started from the task it led to, or after the conversation finished. The new answer counts against the conversation’s model requests, like any message.'],
    links: []},
@@ -5589,7 +5589,7 @@ const HELP = [
     'Use the **⋯** button of a conversation or run in the list (it appears when you point at the row; always shown on a phone) for Open, Rename, Pin, Move to project and **Delete conversation**. A run’s menu acts on its conversation. In a project, the menu says **Move to another project** and **Remove from** the project’s name; removing puts the conversation in **Ungrouped**. From the keyboard: Shift+F10 or the context menu key on a conversation.',
     '**Delete** moves the conversation to **Trash** at once; **Undo** brings it back. Haskap asks first unless you chose **Don’t ask me again**. Turn asking back on in Settings, Appearance.',
     'Trash keeps a conversation for 30 days; **Restore** puts it back in its project. Then Haskap deletes it permanently, or earlier when you choose **Delete permanently** (always confirmed). That removes its messages and attached files. Its runs, their evidence, Git records, approvals and revision history are kept; its runs no longer show in the list.',
-    'A conversation with unfinished work cannot be deleted: a running run or an answer from Haskap, a paused run, a publication, a revision or a clarification in progress. Haskap says what to finish first. Deleting never approves, publishes or stops anything. A change that waits for your approval does not stop a deletion: it stays unapproved in its run, and nothing of it is published.',
+    'A conversation with unfinished work cannot be deleted: a running run or Task Planner answer, a paused run, a publication, a revision or a clarification in progress. Haskap says what to finish first. Deleting never approves, publishes or stops anything. A change that waits for your approval does not stop a deletion: it stays unapproved in its run, and nothing of it is published.',
     '**Automatic deletion** (off by default, Settings, Appearance) moves conversations to Trash after the number of days you choose without activity: a message, a task, a run, a decision or another action of yours. Reading a conversation is not activity. Pinned conversations, conversations with unfinished work and conversations with a change that waits for your approval are never moved. Before you turn it on, Haskap shows how many conversations it would move.'],
    links: [['Appearance', 'settings', 'appearance']]},
   {id: 'projects', q: 'Projects and search', a: [
@@ -5599,13 +5599,13 @@ const HELP = [
     '**Runs.** Each run is listed under its conversation, also when it failed or did not start. Runs are numbered in the order they started: **Run 1**, **Run 2**. The name says how a run relates to the earlier runs: **Revision 1** (the first revision you asked for with Request changes), **Continued from Run 2** (a new run that continues earlier work) or **New attempt** (the task started again). A run taken over again after a restart is the same run and keeps its name. A run whose work continues in a later run shows **Continued in Run 4** and waits for nothing; a run you asked to change shows **Revised in Run 3**. A run started from a terminal shows its task and date. A clarification is listed under the conversation it is about. A damaged record stays under its conversation; records an unsupported version made, and damaged records from a terminal, are in their own group at the end. At the top of a run page, choose the conversation title to open the conversation, or the project name to show the project in the list.',
     '**Needs your attention** and **running.** Above the list are shortcuts to the conversations and runs that wait for a decision of yours (a change to approve, a question to answer, or a budget or request limit to allow) and to the runs that are running. A shortcut shows the conversation title, then the run and its state, for example **Run 3 · Revision 2 · Ready for review**. It opens the same record as its row in the list, and has the same menu. One that only waits to be tried again is not listed there. When you decide, it leaves this box.',
     'A revision says which run it revises (**Revision 1 of Run 1**). A clarification shows **Related to** with a link to the work it came from. That work links back.',
-    'Projects give no access to files, GitHub or models. When **Share context between conversations** is on, Haskap can use relevant information from the other conversations in the project (see Project context).'],
+    'Projects give no access to files, GitHub or models. When **Share context between conversations** is on, the Task Planner can use relevant information from the other conversations in the project (see Project context).'],
    links: [['Appearance', 'settings', 'appearance']]},
   {id: 'project-context', sub: true, q: 'Project context', a: [
-    'In a project, Haskap can use relevant information from the other conversations in the project: your instructions and decisions, accepted tasks and their acceptance criteria, test and measurement results, research findings, known issues and completed work. Haskap searches the project’s records on this computer and gives Haskap only a few short items that match the task, each with its source. This search sends no request to a model. The agents of a run get only the items that Haskap put in the task, each for the roles that need it.',
+    'In a project, the Task Planner can use relevant information from the other conversations in the project: your instructions and decisions, accepted tasks and their acceptance criteria, test and measurement results, research findings, known issues and completed work. Haskap searches the project’s records on this computer and gives the Task Planner only a few short items that match the task, each with its source. This search sends no request to a model. The agents of a run get only the items that the Task Planner put in the task, each for the roles that need it.',
     '**What is not shared.** Ungrouped conversations, other projects, conversations in Trash and conversations deleted permanently. The text of attached files, keys, tokens, passwords and sign-in records are never used. Project context gives no access to files, GitHub, providers, web search or spending: those settings stay as they are.',
-    '**How sure each item is.** Each item says what it is and who said it, for example **confirmed by you**, **checked by Haskap**, **an agent’s account, not checked** or **proposed by Haskap, not accepted**. An item that a later one replaced is marked **outdated**. Your messages in the current conversation always come first.',
-    '**See what was used.** Under a reply, or once in the header of a **Proposed plan**, **Used context from 3 project conversations.** shows the items Haskap was given with that reply, why each was chosen, and links to their conversations. Items that were found but not sent are not listed. For a conversation deleted permanently, the excerpt is not shown.',
+    '**How sure each item is.** Each item says what it is and who said it, for example **confirmed by you**, **checked by Haskap**, **an agent’s account, not checked** or **proposed by the Task Planner, not accepted**. An item that a later one replaced is marked **outdated**. Your messages in the current conversation always come first.',
+    '**See what was used.** Under a reply, or once in the header of a **Proposed plan**, **Used context from 3 project conversations.** shows the items the Task Planner was given with that reply, why each was chosen, and links to their conversations. Items that were found but not sent are not listed. For a conversation deleted permanently, the excerpt is not shown.',
     '**Control it.** In a project’s **⋯** menu, choose **Project context**. Clear **Share context between conversations** to stop it for the whole project. Nothing is deleted. In a conversation’s **⋯** menu, turn off **Use project context** for that conversation only. In Project context, **Correct**, **Exclude**, **Mark outdated** or **Remove** an item: agents get your change from then on, and the original conversation does not change. **Restore** undoes it.',
     '**Moving and deleting.** Moving a conversation to another project, to Ungrouped or to Trash changes what can use it at once. **Restore** from Trash makes it available again. Deleting a project moves its conversations to Ungrouped, and their context is no longer shared.'],
    links: []},
@@ -5644,8 +5644,8 @@ const HELP = [
    links: [['Agent profiles', 'profiles', '']]},
   {id: 'custom-agents', sub: true, q: 'Custom agents', a: [
     'A **custom agent** is an agent of yours: a name, a purpose, instructions, tools, models and limits. Its tools decide what it may do. Its name and instructions never do.',
-    'On **Agent profiles**, choose **New agent**: a new conversation opens, you describe the agent, and Haskap asks what it needs and proposes it with its tools; **Save agent** keeps it. Or open a built-in agent and choose **Duplicate**: the built-in agent does not change. **Import** reads an agent file. Each new agent is in **My agents**, and you can choose it in a workflow step.',
-    '**Purpose** tells Haskap when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. You write them yourself, or select **Draft with Designer** and type notes: Designer drafts the three fields in one subscription request (never a paid API). The draft is not saved until you select **Save**; **Undo draft** puts back your text.',
+    'On **Agent profiles**, choose **Create agent**: start blank or from a built-in agent, whose tools it gets. Or open a built-in agent and choose **Duplicate**: the built-in agent does not change. **Import** reads an agent file. Each new agent is in **My agents**, and you can choose it in a workflow step.',
+    '**Purpose** tells the Task Planner and Designer when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. You write them yourself, or select **Draft with Designer** and type notes: Designer drafts the three fields in one subscription request (never a paid API). The draft is not saved until you select **Save**; **Undo draft** puts back your text.',
     '**Tools** are in groups: Read, Change, Run, Web, Project, See, Documents and CAD. Each tool has one line that says what it does. A tool that needs another tool turns it on too, and the editor says so. **Web access** gives the web search and web page reader tools; it is off until you turn it on, and the agent, workflow and run settings must also allow it. **Downloads** is a separate agent setting: Offline, Registries only or Open. **Roles it can take** lists the roles the agent can have in a step, and why not the others. **What holds it** lists the limits that Haskap enforces, and any that it does not. **Agent settings** has Web search, Downloads, Communication and Interrupts with a live label preview. **More** has the expected inputs and outputs, the limits per call and Context management.',
     '**Runs.** A run keeps a copy of each custom agent as it was at Start. To edit, disable or delete an agent does not change a run that started. A step can only narrow what an agent may do. Web access works only when the agent, workflow and run settings allow it. Use **⋯** in its editor to duplicate, disable, export or delete it. You cannot delete an agent that one of your workflows uses.',
     'An agent that an earlier build of Haskap made is listed as **Made by an earlier build: recreate it.** Haskap does not use it. Delete it and create it again.'],
@@ -5676,8 +5676,8 @@ const HELP = [
     'The run header says **Changes requested**, then **Revising (Revision N)** while the revision works. The Approve tab then shows your words, the progress of the revision and the line **Haskap is revising the candidate.** Activity shows each step. While a publication runs, Request changes is not available: wait until it ends.'],
    links: []},
   {id: 'clarify-changes', sub: true, q: 'When Haskap asks what to change', a: [
-    'If your words do not say what to change (for example **This is bad.** or **Redo it.**), Haskap does not guess. It opens a new conversation, **Changes to …**, and asks what you want changed: the functionality, design, implementation, tests, or something else. Haskap finds this by rule, without a model, so it costs nothing. Clear words go straight to Haskap. If your words name a part but are not clear, Haskap can ask one short question in the same way.',
-    'The conversation links to the original conversation, the candidate’s **Review** and **Files** tabs and the revision history. It is in the same project. Choose a suggestion or write your own answer. Your answer and your earlier words go to Haskap of the original task, for the same revision: you do not copy anything back.',
+    'If your words do not say what to change (for example **This is bad.** or **Redo it.**), Haskap does not guess. It opens a new conversation, **Changes to …**, and asks what you want changed: the functionality, design, implementation, tests, or something else. Haskap finds this by rule, without a model, so it costs nothing. Clear words go straight to the Task Planner. If your words name a part but are not clear, the Task Planner can ask one short question in the same way.',
+    'The conversation links to the original conversation, the candidate’s **Review** and **Files** tabs and the revision history. It is in the same project. Choose a suggestion or write your own answer. Your answer and your earlier words go to the Task Planner of the original task, for the same revision: you do not copy anything back.',
     'While Haskap waits, the run says **Waiting for clarification**. Nothing is planned, built, approved or published, and the candidate stays as it is. You can still approve the candidate as it is: this closes the question.',
     'Haskap asks at most two questions. If your answers still do not say what to change, or if you choose **Return to the review without changes**, the change request closes and the candidate is offered again.'],
    links: []},
@@ -5690,7 +5690,7 @@ const HELP = [
    links: []},
   {id: 'revisions', sub: true, q: 'Revisions', a: [
     'A revision starts from the candidate that you reviewed, not from an empty repository. The earlier candidate stays as it is, with its own commit.',
-    '**Haskap** reads your words, the task, the changed files, the test results and the review findings. It writes a short revision plan: what must change, what must stay the same, and which tests to update or run again.',
+    'The **Task Planner** reads your words, the task, the changed files, the test results and the review findings. It writes a short revision plan: what must change, what must stay the same, and which tests to update or run again.',
     'The revision is a new run, linked to the run that it revises (**Revision 1 of Run 1**). The first revision you ask for is Revision 1, the next one Revision 2. Its builders change only what the plan names. Results that are still valid are used again. Changed code gets new checks and new independent reviews: an earlier review never approves changed code.',
     'The revised candidate needs your **fresh approval** on its own Approve tab. A revision never publishes by itself. Its Review tab compares it with the earlier candidate.',
     'A revision uses the request limit and spending limit of the task. If it needs more model requests, the Approve tab asks you, as for any run.'],
@@ -5705,7 +5705,7 @@ const HELP = [
     'Tick the items the revision should address, add your own words if you want, and press **Request changes from this feedback**. Haskap reads GitHub again, quotes each ticked item exactly as your change request, and starts a revision as **Request changes** does. Nothing is sent to GitHub, and the revised candidate needs your fresh approval before it updates the pushed branch.',
     'An item GitHub no longer shows (a check that passed again, a comment that was resolved) is refused with the kind feedback_changed; **Read GitHub again** shows what it reports now.',
     'Conflicts are shown but not offered: a revision keeps the base commit, so it cannot bring the change onto a base that moved. Start a new run on the current base for that.',
-    'What GitHub holds is written by other people and by tools. Haskap quotes it as data in the change request; Haskap and the builders treat it as the feedback to address, not as commands.'],
+    'What GitHub holds is written by other people and by tools. Haskap quotes it as data in the change request; the Task Planner and the builders treat it as the feedback to address, not as commands.'],
    links: []},
   {id: 'commit-author', sub: true, q: 'Commit author and pull request text', a: [
     '**Author.** The commit author and committer are your connected GitHub account: its name (or your username) and an email. Haskap uses your public GitHub email when your profile shows one. Otherwise it uses your GitHub noreply address (`ID+username@users.noreply.github.com`). Haskap never makes up an email and does not read or change your Git settings. The same rule applies to the first commit of an empty repository and to `harness publish`.',
@@ -5741,7 +5741,7 @@ const HELP = [
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-kimi-code', sub: true, q: 'Kimi Code', a: [
     '**How it runs.** Through Haskap’s own Kimi Code CLI with Haskap’s tools only. Continue with Kimi opens Kimi’s sign-in in your browser. If the installed CLI does not match the version Haskap expects, nothing is sent: run `./setup.sh install kimi-code`.',
-    '**Restrictions.** Membership keys are not used: Kimi does not say Haskap may use one, so a saved key is kept but unused. Every agent can use Kimi Code: Haskap and a run’s roles.',
+    '**Restrictions.** Membership keys are not used: Kimi does not say Haskap may use one, so a saved key is kept but unused. Every agent can use Kimi Code: the Task Planner, Designer and a run’s roles.',
     '**Haskap reads** the plan, the 5-hour, weekly and monthly windows with resets, and the Extra Usage wallet balance. **It cannot read** whether Extra Usage is on.',
     '**Extra charges.** With Extra Usage on, use past the membership limit is charged to the Extra Usage balance, up to any monthly cap. Turn it off on Kimi’s Subscription page (Settings, Subscription Management, Extra Usage) on kimi.ai, or kimi.com for China accounts.',
     '**Models and limits.** Plus and above. K3 is limited to 256K context on Plus (1M from Pro); HighSpeed needs Pro or above. Disconnect signs the CLI out; to end it on Kimi’s side too, remove the device under Device Management.'],
@@ -5855,7 +5855,7 @@ function copyBtn(text, label){ const b = el('button', 'ghost small', label || 'C
   return b; }
 // Model requests per run (harness.runtime.request_settings): the most any run can be given, how a
 //   run's initial allowance is reached (its expected use plus the margin, or the fallback), how far
-//   above it a person may go without approving, Haskap's requests per conversation and
+//   above it a person may go without approving, the Task Planner's requests per conversation and
 //   the revisions a task may have after Request changes.
 //   A larger limit for one run is approved on that run's own page; this approves nothing.
 // Side effects: reads GET /api/request-settings; each field saves itself (POST
@@ -5873,7 +5873,7 @@ async function requestCeilingCard(){
     margin_pct: v => 'Saved: a new run is allowed its expected use plus ' + v + '%.',
     fallback: v => 'Saved: a run with no reliable estimate is allowed ' + v + ' model requests.',
     ask_above_pct: v => 'Saved: more than ' + v + '% above a run’s allowance needs your approval.',
-    planning: v => 'Saved: a conversation with Haskap may make ' + v + ' model requests.',
+    planning: v => 'Saved: a Task Planner conversation may make ' + v + ' model requests.',
     revisions: v => 'Saved: a task may have ' + v + ' revision' + (v === 1 ? '' : 's') + ' after Request changes.'};
   // A value refused is named by its field, beside it and in the status line.
   // fmt: a number with thousands separators; shown: a tried value as typed, formatted when numeric.
@@ -5901,8 +5901,8 @@ async function requestCeilingCard(){
     num('fallback', 'request-fallback', 'Allowance when there is no reliable estimate', lim.min || 10, lim.max || 10000, '10'),
     num('ask_above_pct', 'request-ask-above', 'Ask before more than the allowance plus (%)', 0, lim.pct_max || 1000, '10'),
     el('p', 'hint', 'Every agent, helper, search and retry of a run counts. A new run is allowed its workflow’s expected use plus the margin (at least ' + (d.minimum || 30) + '), or the no-estimate allowance, never more than the most. A resume gets what is left of what its task was allowed. You see the number before Start or Resume; more than the allowance plus the last percentage needs your approval there. New runs only.'),
-    num('planning', 'request-planning', 'Model requests per conversation (Haskap)', ((lim.planning || {}).min) || 5, ((lim.planning || {}).max) || 1000, '5'),
-    el('p', 'hint', 'Every turn of Haskap, retry and search of one conversation counts. At the limit the conversation pauses before sending; you can approve more there.'),
+    num('planning', 'request-planning', 'Model requests per conversation (Task Planner)', ((lim.planning || {}).min) || 5, ((lim.planning || {}).max) || 1000, '5'),
+    el('p', 'hint', 'Every Task Planner turn, retry and search of one conversation counts. At the limit the conversation pauses before sending; you can approve more there.'),
     num('revisions', 'request-revisions', 'Revisions per task (Request changes)', 1, 50, '1'),
     el('p', 'hint', 'Each revision run started after Request changes counts. At the limit, approve the candidate as it is, or start a new task. A revision uses what is left of its task’s model requests.'), said);
   return box;
@@ -6300,7 +6300,7 @@ function renderWelcome(){
   if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.drawMain($('#thread'))) return;
   const e = el('div', 'empty'); e.dataset.part = 'welcome';
   const mark = el('img', 'welcome-logo'); mark.alt = ''; mark.width = 72; mark.height = 72;
-  mark.src = brandLogoUrl();
+  mark.dataset.brandLogo = ''; mark.src = brandLogoUrl();
   const h = el('h2', null, welcomeHeading()); h.dataset.part = 'greeting';
   const intro = el('div', 'welcome-intro'); intro.dataset.appearanceRegion = 'intro'; intro.append(mark, h);
   e.append(intro);
@@ -6427,20 +6427,27 @@ function paintNewPending(){
 // server says and asks again while a turn runs, so a reload, another tab or
 // coming back an hour later shows the same conversation.
 const WHO = {human: 'You', spec: 'Haskap', system: 'Haskap'};
-// Haskap's logo's URL: one image for every Haskap mark (avatars, the welcome, the loading
-// placeholder), by its whole URL so the server versions it (harness.ui.asset_version). Every
-// theme shows the same logo.
+// The themed brand logo's URL: the one the appearance preferences choose
+// (page/appearance_studio.js keeps body[data-brand-logo] and re-points every
+// img[data-brand-logo] when it changes). One source for every Haskap mark, so
+// a theme's logo reaches avatars, proposals and activity alike; a theme that
+// defines none falls back to the default logo.
 // Returns the URL.
 function brandLogoUrl(){
-  return '/assets/haskap.png';
+  const name = document.body.dataset.brandLogo || 'default', a = window.HaskapAppearance;
+  if (a && a.logoUrl) return a.logoUrl(name);
+  // Before the appearance module is there: the same files, by whole URL (versioned by the server).
+  return {christmas: '/assets/logo-christmas.png', halloween: '/assets/logo-halloween.png'}[name]
+    || '/assets/logo-default.png';
 }
-// Haskap's avatar (Haskap and every workflow agent): the logo on a paper disc (the disc is CSS;
-// the image is transparent). Its text names the product, since the agent's own name is written
-// beside it.
+// Haskap's avatar (the Task Planner, Designer and every workflow agent): the
+// themed logo on a paper disc (the disc is CSS; the image is transparent), so
+// switching themes changes it everywhere at once. Its text names the product,
+// since the agent's own name is written beside it.
 // Returns the element.
 function specAvatar(){
   const av = el('div', 'av logo'); const img = el('img'); av.dataset.part = 'avatar';
-  img.src = brandLogoUrl(); img.alt = 'Haskap'; img.width = 18; img.height = 18;
+  img.dataset.brandLogo = ''; img.src = brandLogoUrl(); img.alt = 'Haskap'; img.width = 18; img.height = 18;
   av.append(img); return av;
 }
 // One conversation message as a bubble: the person's (a compact right-aligned
@@ -6476,7 +6483,7 @@ function bubble(turn, extra){
   m.append(b); return m;
 }
 // Draws one of the person's messages: its bubble, with "Edited" on a message that was. (Editing
-// and resending went with the earlier planner's turns, M13 S5.) Returns the element.
+// and resending went with the earlier Task Planner's turns, M13 S5.) Returns the element.
 function personMessage(s, t){
   const m = bubble({...t, files: s.attachments || {}});
   const body = m.querySelector('.body');
@@ -6592,7 +6599,7 @@ function activityLabel(steps, checks, passed){
 }
 // The problems a validation-feedback turn lists, without its instructions to the agent.
 const feedbackProblems = t => String(t.text).split('\n').filter(l => l.startsWith('- ')).map(l => l.slice(2));
-// Haskap's web searches in a turn, one compact line each (what they found is untrusted;
+// The Task Planner's web searches in a turn, one compact line each (what they found is untrusted;
 // the turn's record has every result), the pages it read, and the repository readers it sent
 // (harness.agents.repository_reader.turn_lines). Returns the box, or null when none.
 function searchedLines(searches, reads, readers){
@@ -6606,7 +6613,7 @@ function searchedLines(searches, reads, readers){
   // The pages it read (fetch_url), in one line: "Read: <url> (1 page)".
   if (reads && reads.line) { const r = el('div', null, reads.line); r.dataset.part = 'turn-reads'; box.append(r); }
   for (const r of readers || []) {
-    const d = el('div', null, 'Haskap asked a repository reader: ' + r.question + ' ' + r.line); d.dataset.part = 'turn-reader'; box.append(d);
+    const d = el('div', null, 'Task Planner asked a repository reader: ' + r.question + ' ' + r.line); d.dataset.part = 'turn-reader'; box.append(d);
   }
   return box;
 }
@@ -6669,9 +6676,9 @@ function agentTurn(text, {working, steps, checks, started, doing, liveness, pass
   m.append(av, b); return m;
 }
 // A failed agent turn of a conversation kept to read, where the reply would have been: what
-//   happened, where a connection is fixed, and the details. The earlier planner and Designer
+//   happened, where a connection is fixed, and the details. The earlier Task Planner and Designer
 //   no longer answer (M13 S5): nothing is retried here, and a message continues the conversation
-//   with Haskap. The redacted exception and identifiers are behind Error details.
+//   with the Task Planner. The redacted exception and identifiers are behind Error details.
 //   Returns the message element.
 function failedTurn(s){
   const t = s.turn || {};
@@ -6682,8 +6689,8 @@ function failedTurn(s){
   const box = el('div', 'turn-error'); box.setAttribute('role', 'status'); box.dataset.part = 'turn-failure';
   box.append(el('b', null, t.state === 'interrupted' ? 'The turn was stopped before the agent answered.'
     : t.error || 'The agent’s turn failed.'));
-  const n = el('div', 'dim', (s.designer ? 'The earlier Designer' : 'The earlier planner')
-    + ' no longer answers here. Send a message to continue this conversation with Haskap.');
+  const n = el('div', 'dim', (s.designer ? 'The earlier Designer' : 'The earlier Task Planner')
+    + ' no longer answers here. Send a message to continue this conversation with the Task Planner.');
   n.dataset.part = 'earlier-planner-retired'; box.append(n);
   // A plan's limit: when it resets, in this browser's own time.
   if (t.failure === 'plan_limit' && t.reset_at) {
@@ -6697,10 +6704,10 @@ function failedTurn(s){
     go.id = 'manage-key'; go.type = 'button';
     go.onclick = () => open('settings', 'models', help.provider || ''); row.append(go);
   }
-  // Haskap's own models are where a backup is added or another chosen.
+  // The Task Planner's own models are where a backup is added or another chosen.
   if (['plan_limit', 'planner_unavailable'].includes(t.failure)) {
     const prof = el('button', 'ghost', 'Open Agent profiles'); prof.id = 'open-planner-profile'; prof.type = 'button';
-    prof.onclick = () => goHash('#agent-profiles/spec'); row.append(prof);
+    prof.onclick = () => goHash('#agent-profiles/' + (t.agent === 'designer' ? t.agent : 'spec')); row.append(prof);
   }
   const more = el('button', 'link small', 'Error details'); more.id = 'error-details';
   more.onclick = () => openDiagnostics('Error details', [['What failed', t.failure || t.state || ''],
@@ -6713,7 +6720,7 @@ function failedTurn(s){
   b.append(box);
   m.append(av, b); return m;
 }
-// How many model requests the conversation's Haskap (or, in a conversation with Designer,
+// How many model requests the conversation's Task Planner (or, in a conversation with Designer,
 // Designer) used of its allowance: one quiet line (text).
 function planningLine(pr, designer){
   return (designer ? 'Designer: ' : 'Planning: ') + pr.used + ' of ' + pr.limit + ' model requests used in this conversation'
@@ -6743,7 +6750,7 @@ function conversationMenu(s){
           {id: 'menu-troubleshooting', label: 'Troubleshooting', run: () => conversationTroubleshooting(s)},
           ...projMenuItems(s.session_id), ...(ctx ? [ctx] : []), ...convMenuExtra(s.session_id)];
 }
-// The conversation's Troubleshooting is read from its own stored record (Haskap it opened
+// The conversation's Troubleshooting is read from its own stored record (the Task Planner it opened
 // with, its turns, spending and pictures), not from the page's copy of it: what was recorded is
 // what is shown. Opens it (troubleshooting()).
 function conversationTroubleshooting(s){
@@ -6849,7 +6856,7 @@ function drawSession(s, fresh){
         li.append(' ', b); }
       ul.append(li); }
     c.append(ul);
-    c.append(el('div', 'dim', 'A message below continues this conversation with Haskap.'));
+    c.append(el('div', 'dim', 'A message below continues this conversation with the Task Planner.'));
     th.append(c);
   }
   if (s.in_flight) { const pr = s.progress || {};
@@ -6860,7 +6867,7 @@ function drawSession(s, fresh){
   else if (s.needs_agent && s.status === 'awaiting_human' && !pendingChecks.length)
     th.append(turn.state === 'failed' || turn.state === 'interrupted' ? failedTurn(s)
       : (() => { const c = el('div', 'card warn'); c.append(el('h3', null, 'The agent has not answered yet'),
-          el('div', 'dim', 'Its last turn ended before it replied. A message below continues this conversation with Haskap.'));
+          el('div', 'dim', 'Its last turn ended before it replied. A message below continues this conversation with the Task Planner.'));
         return c; })());
   if (pendingOut && pendingOut.where === s.session_id) { th.append(pendingBubble());
     if (pendingOut.state === 'sending') th.append(agentTurn('', {working: true, doing: 'Starting', started: new Date().toISOString()})); }
@@ -6953,7 +6960,7 @@ function criteriaList(f){
 }
 // What a loop holds fixed for the whole run, as the task records it: the person's constraints, the
 // evaluator that scores each candidate and the rubric the work is judged against. Read only here;
-// corrected with Change task, through Haskap. Returns the element, or null when none.
+// corrected with Change task, through the Task Planner. Returns the element, or null when none.
 function loopInputs(f){
   const cons = (f.constraints || []).filter(c => String(c || '').trim()), ev = f.evaluator, rub = f.rubric;
   if (!cons.length && !ev && !rub) return null;
@@ -7011,7 +7018,7 @@ function attachmentsView(files){
     if (a.kind === 'image') { w.append(pictureView(a)); continue; }
     const box = el('section', 'task-file'); box.append(el('b', null, a.name));
     if (!['pdf', 'text'].includes(a.kind)) { box.append(el('span', 'dim', ' · ' + fileKind(a)),
-      el('div', 'dim', 'Read by Haskap with its read-only tools. What the task relies on is written in the task.'));
+      el('div', 'dim', 'Read by the Task Planner with its read-only tools. What the task relies on is written in the task.'));
       w.append(box); continue; }
     box.append(el('span', 'dim', ' · ' + (a.kind === 'pdf' ? a.page_count + ' page' + (a.page_count === 1 ? '' : 's') : 'text')
       + (a.no_text.length ? ' · no text extracted from p. ' + a.no_text.join(', ') : '')));
@@ -7029,13 +7036,13 @@ function attachmentsView(files){
   return w;
 }
 
-// A picture the task was written from: Haskap saw it itself and wrote what the task
+// A picture the task was written from: the Task Planner saw it itself and wrote what the task
 // needs of it; builders and reviewers are given that text, not the picture. Returns the section.
 function pictureView(a){
   const box = el('section', 'task-file task-picture'); box.append(el('b', null, a.name));
   box.dataset.part = 'task-picture'; box.dataset.state = 'seen';
   box.append(el('span', 'dim', ' · picture' + ((a.image || {}).width ? ', ' + a.image.width + '×' + a.image.height : '')));
-  box.append(el('div', 'dim', 'Seen by Haskap, which wrote what the task needs of it. Builders and reviewers are given that text, not the picture.'));
+  box.append(el('div', 'dim', 'Seen by the Task Planner, which wrote what the task needs of it. Builders and reviewers are given that text, not the picture.'));
   return box;
 }
 
@@ -7212,11 +7219,11 @@ function dxSec(body, title, ...nodes){
   for (const n of nodes) if (n) s.append(typeof n === 'string' ? el('p', 'dim', n) : n);
   body.append(s); return s;
 }
-// The task's pictures (each shown to Haskap), and which models requests carried
+// The task's pictures (each shown to the Task Planner), and which models requests carried
 // picture bytes to.
 function dxPictures(sum){
   const v = sum.vision || {};
-  const p = (v.pictures || []).map(x => dxItem(x.file || x.attachment, x.state === 'shown to Haskap' ? 'Shown to Haskap' : (x.state || 'no record')));
+  const p = (v.pictures || []).map(x => dxItem(x.file || x.attachment, x.state === 'shown to the Task Planner' ? 'Shown to the Task Planner' : (x.state || 'no record')));
   const out = [p.length ? dxList(p) : el('p', 'dim', 'No picture is recorded.')];
   if (v.warning) out.push(el('p', 'warn-note', v.warning_plain || v.warning));
   return out;
@@ -7240,7 +7247,7 @@ function dxTree(nodes){
 function dxSession(body, data){
   const sum = data.summary || {}, tp = sum.task_planner || {}, f = sum.last_turn_failure, sp = sum.spending || {};
   body.append(el('p', 'dx-head ' + (f ? 'err' : sum.running ? 'run' : ''), sum.headline || '')); body.lastChild.dataset.part = 'report-headline';
-  dxSec(body, 'Haskap', factRows([['Model', tp.model ? (tp.name || modelName(tp.model)) : ''], ['Connection', tp.connection || tp.route_name || ''],
+  dxSec(body, 'Task Planner', factRows([['Model', tp.model ? (tp.name || modelName(tp.model)) : ''], ['Connection', tp.connection || tp.route_name || ''],
     ['Billing', {api: 'API keys', subscription: 'Subscription'}[tp.route_kind] || tp.route_kind || ''], ['API spending limit when it opened', tp.allowance_usd != null ? money(tp.allowance_usd) : ''],
     ['Authorised', tp.authorized_at ? whenText(tp.authorized_at) : '']]));
   if (f) dxSec(body, 'The last turn', factRows([['What failed', f.failure_plain || f.failure || f.state], ['Provider', f.provider_name || f.provider || ''],
@@ -7320,11 +7327,11 @@ const drafts = {
 };
 // The draft key of the composer now: the open conversation, else 'new'.
 const whereNow = () => view.kind === 'session' || plannerHere() ? view.id : 'new';
-// Whether a conversation with Haskap (#planner/planner-...) is open: the composer is its chat box
+// Whether a Task Planner conversation (#planner/planner-...) is open: the composer is its chat box
 // (page/new_planner.js draws the conversation; agentViews holds what it last read).
 const plannerHere = () => view.kind === 'planner' && /^planner-[0-9a-f]{16}$/.test(view.id || '');
 let sending = false, composerFor = null;
-// conversations with Haskap whose turn was asked to stop here (a second press sends nothing).
+// Task Planner conversations whose turn was asked to stop here (a second press sends nothing).
 const agentStopping = new Set();
 // The control had the focus when a first message was sent: it gets it back once the Task
 // Planner's conversation is open.
@@ -7333,7 +7340,7 @@ let refocusSend = false;
 // second press (or a redraw) sends nothing more until the turn has ended;
 // stopErrors: why a stop was refused, by conversation, shown in the composer hint.
 const stoppingTurns = new Map(), stopErrors = new Map();
-// The composer's corner control is Send, or, while Haskap's turn runs, Stop: the same
+// The composer's corner control is Send, or, while the Task Planner's turn runs, Stop: the same
 // button (focus stays on it), named for what it does: mode is send, stop or stopping.
 function sendMode(mode){
   const b = $('#send'); b.dataset.mode = mode;
@@ -7344,7 +7351,7 @@ function sendMode(mode){
 // ended (POST /api/session/<id>/stop); what it saved before is kept.
 async function stopTurn(){
   if (plannerHere()) {
-    // Haskap's turn: interrupted, its message kept to retry (harness.haskap_agents).
+    // The Task Planner's turn: interrupted, its message kept to retry (harness.haskap_agents).
     const cid = view.id;
     if (agentStopping.has(cid)) return;
     agentStopping.add(cid); stopErrors.delete(cid); updateComposer(); announce('Stopping.');
@@ -7372,12 +7379,10 @@ async function stopTurn(){
 // the composer opens again there, and what is sent revises the task and its plan.
 const changingTask = new Set();
 // Brings the composer up to the open page: hidden outside a conversation or the start page, else
-// its draft, placeholder, Send or Stop, Haskap's line (with Try again on a limit with no
+// its draft, placeholder, Send or Stop, the Task Planner's line (with Try again on a limit with no
 // reset time), attached files, the Change task note, a finished conversation's next step, and what
 // blocks sending. Reads GET /api/planner again when its reading is stale.
 function updateComposer(){
-  // New agent's intent (page/new_planner.js npNewIntent) lasts only while a new conversation is open.
-  if (view.kind !== 'none' && typeof npNewIntent !== 'undefined') npNewIntent = '';
   if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) return window.HaskapNativeMac.mainComposer();
   $('#attach').disabled = false;
   $('#file').disabled = false; $('#input').readOnly = false;
@@ -7398,14 +7403,14 @@ function updateComposer(){
     drawFiles();
   }
   if (plannerHere()) {
-    // A conversation with Haskap: a message goes to the planner (or @mentions a guest, or
+    // A Task Planner conversation: a message goes to the planner (or @mentions a guest, or
     // /invite), with the files attached to the draft; while a turn runs this control stops it
     // (POST /api/agents/c/<id>/stop), and the draft and its files are kept.
     $('#modeopts').hidden = true; $('#planner-line').textContent = ''; $('#planner-change').hidden = true;
     done.hidden = true; box.hidden = false; hint.textContent = ''; delete hint.dataset.part;
     const v = (typeof agentViews !== 'undefined' && agentViews.get(view.id)) || {};
     inp.placeholder = typeof npAdjusting !== 'undefined' && npAdjusting.has(view.id) ? 'What should change in the plan?'
-      : 'Message Haskap, @Critic, or /invite Critic';
+      : 'Message the planner, @Critic, or /invite Critic';
     if (v.speaking) {
       const stopping = agentStopping.has(view.id);
       send.disabled = false; sendMode(stopping ? 'stopping' : 'stop');
@@ -7428,7 +7433,7 @@ function updateComposer(){
   if (view.kind === 'session') { const line = $('#planner-line'); line.textContent = ''; $('#planner-change').hidden = true;
     if (pr) { const q = el('span', 'dim', planningLine(pr, !!s.designer)); q.id = 'planning-requests'; q.dataset.part = 'planning-requests';
       q.title = s.designer ? 'Every answer Designer gives here counts, also one that Haskap’s check sent back. At the limit the conversation pauses before sending.'
-        : 'Every turn of Haskap, retry and search here counts. At the limit the conversation pauses before sending. Not part of a run’s own request limit.';
+        : 'Every Task Planner turn, retry and search here counts. At the limit the conversation pauses before sending. Not part of a run’s own request limit.';
       line.append(q); }
     // What its API requests cost: confirmed spending apart from what is held for requests whose
     // usage was not reported (spentWords); nothing on subscriptions only.
@@ -7440,18 +7445,14 @@ function updateComposer(){
     // A new conversation with Designer (page/myworkflows.js): its own line, no repository needed.
     if (typeof designerComposer === 'function' && designerComposer(inp, send, hint)) return;
     if (plannerStale()) loadPlanner();
-    // From New agent (Agent profiles): the person describes the agent and Haskap makes it.
-    const agentIntent = typeof npNewIntent !== 'undefined' && npNewIntent === 'agent';
-    inp.placeholder = agentIntent ? 'Describe the agent you want. Haskap asks what it needs, then makes it.'
-      : 'A new idea, a small fix, a big what if…';
-    const agentHint = 'New agent: Haskap makes it from what you say, and you save it.';
+    inp.placeholder = 'A new idea, a small fix, a big what if…';
     const pl = plannerPicked(), line = $('#planner-line'); line.textContent = '';
     const po = plannerOpts || {}, where_ = po.anchor || '#agent-profiles/spec';
     // The model is changed where every agent's is: its profile.
-    const chg = $('#planner-change'); chg.hidden = !plannerOpts; chg.textContent = 'Haskap’s model';
-    chg.setAttribute('aria-label', 'Change Haskap’s model in Agent profiles');
-    // Haskap's connection at a limit with no reset time (or open for the one attempt a person allowed): Try again.
-    // Try again for Haskap's connection at a limit with no reset time, or null.
+    const chg = $('#planner-change'); chg.hidden = !plannerOpts; chg.textContent = 'Task Planner model';
+    chg.setAttribute('aria-label', 'Change the Task Planner’s model in Agent profiles');
+    // A Task Planner connection at a limit with no reset time (or open for the one attempt a person allowed): Try again.
+    // Try again for a Task Planner connection at a limit with no reset time, or null.
     const planLimit = () => { const c = pl && pl.limit ? pl : (po.chain || []).find(x => x.limit);
       return c ? tryAgain(c.route, c.route_name, c.limit, {id: 'planner-try-again', scope: {profile: 'spec'}, after: loadPlanner}) : null; };
     // On a backup (the server's routing decision): which one, and the primary that is unavailable.
@@ -7465,7 +7466,7 @@ function updateComposer(){
       const ta = planLimit(); if (ta) line.append(' ', ta); }
     else if (plannerOpts) {
       // The sentence says where to go; the words "Agent profiles" in it are the link.
-      const why = sentence(po.why || 'Haskap has no model yet.'), k = why.indexOf('Agent profiles');
+      const why = sentence(po.why || 'The Task Planner has no model yet.'), k = why.indexOf('Agent profiles');
       const a = el('a', null, k >= 0 ? 'Agent profiles' : 'Choose it in Agent profiles'); a.href = where_; a.id = 'planner-profile-link';
       a.onclick = e => { e.preventDefault(); goHash(where_); };
       if (k >= 0) line.append(why.slice(0, k), a, why.slice(k + 'Agent profiles'.length) + ' ');
@@ -7475,15 +7476,13 @@ function updateComposer(){
       if (!po.configured && !(po.connections || []).some(c => c.available)) {
         const m = el('a', null, 'Open Model providers'); m.href = '#settings/models'; m.id = 'planner-providers-link';
         m.onclick = e => { e.preventDefault(); goSection('models'); }; line.append(' · ', m); } }
-    // Making an agent works on no repository, so it needs none chosen.
-    if (!meta.repo_chosen && !agentIntent) {
+    if (!meta.repo_chosen) {
       send.disabled = true;
       hint.textContent = 'Choose a repository first (step 2 above). Nothing is worked on until you do.';
     } else {
       const blocked = filesBlockSend(where);
       send.disabled = sending || !!blocked || (plannerOpts && !pl);
-      hint.textContent = blocked || (agentIntent ? agentHint : '');
-      if (agentIntent && !blocked) hint.dataset.part = 'new-agent-hint';
+      hint.textContent = blocked || '';
     }
     send.setAttribute('aria-busy', String(sending));
     return;
@@ -7491,21 +7490,21 @@ function updateComposer(){
   if (!s || s.error) { send.disabled = true; if (s && s.error) box.hidden = true; return; }
   // A clarification of Request changes on a loop run (gone with the run page) is kept to read.
   if (s.clarification) { box.hidden = true; return; }
-  // A conversation started with the earlier planner or Designer is kept to read (they no
-  // longer answer, M13 S5). A message here continues it with Haskap, which is given what
+  // A conversation started with the earlier Task Planner or Designer is kept to read (they no
+  // longer answer, M13 S5). A message here continues it with the Task Planner, which is given what
   // was said here (the send handler).
   if (!s.in_flight) {
     changingTask.delete(s.session_id);
     if (plannerStale()) loadPlanner();
     const goes = plannerContinuing(s.session_id), cat = ((plannerOpts || {}).catalog) || {};
-    inp.placeholder = goes ? 'Message Haskap…' : 'Continue with Haskap…';
-    const blocked = filesBlockSend(where) || (plannerOpts && !cat.connection ? sentence(cat.why || 'Haskap has no model yet.') : '');
+    inp.placeholder = goes ? 'Message the Task Planner…' : 'Continue with the Task Planner…';
+    const blocked = filesBlockSend(where) || (plannerOpts && !cat.connection ? sentence(cat.why || 'The Task Planner has no model yet.') : '');
     hint.dataset.part = 'continue-hint';
     if (blocked) hint.textContent = blocked;
-    else if (goes) { hint.textContent = 'This conversation goes on with Haskap. A message here is sent there. ';
+    else if (goes) { hint.textContent = 'This conversation goes on with the Task Planner. A message here is sent there. ';
       const a = el('a', null, 'Open it'); a.href = '#planner/' + goes; a.id = 'continued-in';
       a.onclick = e => { e.preventDefault(); open('planner', goes); }; hint.append(a); }
-    else hint.textContent = 'This conversation was with the earlier planner and is kept to read. A message here continues it with Haskap, which reads what was said here.';
+    else hint.textContent = 'This conversation was with the earlier Task Planner and is kept to read. A message here continues it with the Task Planner, which reads what was said here.';
     send.disabled = sending || !!blocked;
     send.title = 'Send (Enter)';
     send.setAttribute('aria-busy', String(sending));
@@ -7589,8 +7588,8 @@ function fileState(r){
   if (r.state === 'processing') return ['', 'Reading…'];
   if (r.state === 'failed') return ['err', 'Could not be read: ' + r.error];
   if (r.kind === 'image') return ['', 'picture' + ((r.image || {}).width ? ', ' + r.image.width + '×' + r.image.height : '')
-    + '; Haskap sees it'];
-  if (!['pdf', 'text'].includes(r.kind)) return ['', fileKind(r) + '; Haskap reads it with its tools'];
+    + '; the Task Planner sees it'];
+  if (!['pdf', 'text'].includes(r.kind)) return ['', fileKind(r) + '; the Task Planner reads it with its tools'];
   const pages = r.kind === 'pdf' ? r.page_count + ' page' + (r.page_count === 1 ? '' : 's') : 'text';
   if (r.state === 'partial' && !r.read_pages) return ['warn', pages + '; no text extracted'];
   if (r.state === 'partial') return ['warn', pages + '; no text extracted from p. ' + r.unreadable.join(', ')];
@@ -7607,10 +7606,10 @@ function previewFile(id){
   openReader('Extracted text', async body => {
     const r = await api('/api/attachments/' + id);
     if (r.error) { body.append(errorBox(r)); return; }
-    if (r.kind === 'image') { body.append(el('p', null, r.name + ' · ' + fileState(r)[1]), el('p', 'dim', 'A picture has no extracted text. Haskap '
+    if (r.kind === 'image') { body.append(el('p', null, r.name + ' · ' + fileState(r)[1]), el('p', 'dim', 'A picture has no extracted text. The Task Planner '
       + 'is sent it as an image and writes what the task needs of it; builders and reviewers are given that text, not the picture. sha256 ' + r.sha256)); return; }
     if (!['pdf', 'text'].includes(r.kind)) { body.append(el('p', null, r.name + ' · ' + fileState(r)[1]), el('p', 'dim', 'Haskap does not open it here. '
-      + 'Haskap reads it with its read-only tools, each read in a confined process. sha256 ' + r.sha256)); return; }
+      + 'The Task Planner reads it with its read-only tools, each read in a confined process. sha256 ' + r.sha256)); return; }
     body.append(el('p', null, r.name + ' · ' + fileState(r)[1]), el('p', 'dim', 'This is the text Haskap reads, '
       + 'page by page. Diagrams, complex tables and image-heavy pages may be missing or out of order; text read by OCR '
       + 'may contain errors. sha256 ' + r.sha256));
@@ -7745,7 +7744,7 @@ $('#send').onclick = async () => {
   const rid = d.rid && d.sentText === sentKey ? d.rid : requestId();
   drafts.set(where, {...d, text: inp.value, rid, sentText: sentKey, files, ack});
   if (plannerHere()) {
-    // A message in a conversation with Haskap (POST /api/agents/c/<id>/say): the chat box's
+    // A message in a Task Planner conversation (POST /api/agents/c/<id>/say): the chat box's
     // own rules (/invite, @mentions, the planner). Accepted: the draft is cleared (text typed
     // meanwhile is kept) and the conversation followed; refused: the text stays, with why.
     sending = true; updateComposer();
@@ -7758,7 +7757,7 @@ $('#send').onclick = async () => {
       else { const cur = draftFiles(where); setDraftFiles(where, cur.files.filter(x => !files.includes(x)), cur.ack); }
       for (const id of files) fileRecs.delete(id);
       drawFiles();
-      announce('Sent. Haskap is reading it.');
+      announce('Sent. The Task Planner is reading it.');
       const v = agentViews.get(where); if (v) agentViews.set(where, {...v, speaking: true});
       if (typeof npRefresh === 'function') npRefresh();
     }
@@ -7768,10 +7767,10 @@ $('#send').onclick = async () => {
     if (focused && !$('#send').disabled && [document.body, null].includes(document.activeElement)) $('#send').focus();
     return;
   }
-  // What is typed here goes to Haskap (page/new_planner.js, harness.haskap_agents) on
+  // What is typed here goes to the Task Planner (page/new_planner.js, harness.haskap_agents) on
   // the connection GET /api/planner "catalog" names: a new conversation's first message with
   // its files and the workflow of yours chosen for it, and a message in a conversation started
-  // with the earlier planner or Designer, which Haskap continues with what was
+  // with the earlier Task Planner or Designer, which the Task Planner continues with what was
   // said there.
   if (!plannerOpts) await loadPlanner();
   const catalog = ((plannerOpts || {}).catalog) || {};
@@ -7784,13 +7783,12 @@ $('#send').onclick = async () => {
   let r;
   try {
     r = !catalogConn
-      // No connection Haskap can run on: said here, nothing is sent.
-      ? {error: sentence(catalog.why || 'Haskap has no model yet.'), kind: 'no_planner',
-         recovery: 'Your text is still in the box. Choose Haskap’s model in Agent profiles, then send it again.'}
+      // No connection the Task Planner can run on: said here, nothing is sent.
+      ? {error: sentence(catalog.why || 'The Task Planner has no model yet.'), kind: 'no_planner',
+         recovery: 'Your text is still in the box. Choose the Task Planner’s model in Agent profiles, then send it again.'}
       : await post('/api/agents/planner', {request: text, connection: catalogConn, request_id: rid,
           attachments: files, acknowledge_partial: ack,
           workflow: where === 'new' && typeof wfNewInId === 'function' ? wfNewInId() : '',
-          intent: where === 'new' && typeof npNewIntent !== 'undefined' ? npNewIntent : '',
           from_session: where === 'new' ? '' : where})
           .then(x => x.id ? {planner_id: x.id} : {error: x.error || 'Not sent.', kind: x.kind || '',
             recovery: x.recovery || 'Your text and files are still in the box. Send it again.'});
@@ -7800,9 +7798,8 @@ $('#send').onclick = async () => {
   }
   sending = false;
   if (r.planner_id) {
-    // Haskap has it: its conversation is opened, and follows its first turn.
+    // The Task Planner has it: its conversation is opened, and follows its first turn.
     pendingOut = null; projNewIn = '';
-    if (where === 'new' && typeof npNewIntent !== 'undefined') npNewIntent = '';
     if (where === 'new' && typeof wfNewInDone === 'function') wfNewInDone();
     if (whereNow() === where && inp.value.trim() === text) { drafts.clear(where); inp.value = ''; inp.style.height = 'auto'; }
     // The files went with it: the conversation holds them now.
@@ -7815,7 +7812,7 @@ $('#send').onclick = async () => {
     refocusSend = focused;
     updateComposer();
     if (JSON.stringify(view) === from) open('planner', r.planner_id);
-    announce('Sent. Haskap is reading it.');
+    announce('Sent. The Task Planner is reading it.');
     return;
   }
   if (r.session_id && !r.error) {
@@ -7900,7 +7897,7 @@ function paintDraft(text){
 // redrawn only when what it says has changed, or when its last draw did not finish.
 let offline = false, provPolled = 0, polling = false;
 // One poll (every two seconds): the sidebar, the provider cards (at most every 4 s, from local
-// records), Haskap's line on the start page, and the open conversation or run; a lost
+// records), the Task Planner's line on the start page, and the open conversation or run; a lost
 // server is said once, in a banner, and cleared when it answers again. A slow poll does not stack:
 // a new call returns while one is still running.
 async function poll(){

@@ -121,7 +121,7 @@ def claude_known() -> dict[str, dict]:
     return out
 
 
-ROLE_WORDS = {"builder": "Builder", "planner": "Objective splitter", "spec": "Haskap",
+ROLE_WORDS = {"builder": "Builder", "planner": "Objective splitter", "spec": "Task Planner",
               "rnd_compare": "Research",
               "synthesizer": "Coordinator", "dependency_check": "Dependency check",
               "escalation": "Escalation summary", "security_reviewer": "Security review",
@@ -185,7 +185,7 @@ class RunBilling:
     # What happens where a chain runs out: ``resume_automatically`` when the
     # run saves its work and resumes by itself at a reset, else ``ask_me``.
     on_limit: str = "ask_me"
-    # True for a conversation with Haskap's billing (spec.planner_billing): its paid
+    # True for a Task Planner conversation's billing (spec.planner_billing): its paid
     # primary is billed up to the conversation's own limit, not a run's approval
     # (dispatch_gate.for_call).
     conversation: bool = False

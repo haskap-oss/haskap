@@ -8,7 +8,7 @@
 # Agents and the code they write run as the user, and the SDK's in-process tools run in
 # the orchestrator, so the unit of isolation is the whole process that runs agents:
 # harness.cli re-executes each of its SANDBOXED_COMMANDS (run, resume, spec, spec-turn,
-# preflight, sandbox-check, check-target, git-draft, criterion-check) through
+# preflight, sandbox-check, check-target, git-draft, designer-draft, criterion-check) through
 # run_supervised, inside bubblewrap.
 # What bwrap_argv builds: the host's system places only (harness.runtime.host_view)
 # over an empty read-only root, or the whole root read-only when the fallback

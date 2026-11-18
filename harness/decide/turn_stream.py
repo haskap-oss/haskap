@@ -1,5 +1,5 @@
 # harness/decide/turn_stream.py
-# Purpose: Writes and reads the per-turn stream file that shows Haskap's reply while it is written.
+# Purpose: Writes and reads the per-turn stream file that shows the Task Planner's reply while it is written.
 # Used by: harness.agents.reply_stream (Writer, FieldText, HiddenSections), harness.ui.server (read).
 # The turn's process (`harness spec-turn`) writes the user-facing part of the streamed
 # answer here as it arrives, and the UI server reads it back (GET

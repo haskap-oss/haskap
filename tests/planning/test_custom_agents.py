@@ -337,7 +337,7 @@ def test_the_template_or_capabilities_choose_the_tables_it_is_ranked_by():
     assert (r.side, b.side) == ("reviewer", "writer")
     assert r.work_kind == "deep" and b.work_kind == "code"
     assert cs.kind_of(r.id) == cs.REVIEW and cs.kind_of(b.id) == cs.kind_of("builder")
-    assert cs.kind_of("spec") == cs.PLANNING
+    assert cs.kind_of("designer") == cs.PLANNING
     clicker = custom.create({"name": "Clicker", "capabilities": ["see_images", "browser"]})
     assert clicker.work_kind == "vision" and clicker.side == "other"
     assert clicker.needs == ("tool_calls", "vision")
@@ -444,8 +444,10 @@ def test_a_run_snapshot_is_not_changed_by_later_edits(monkeypatch):
     assert any("a Coordinator works only from what it is sent" in m for m in got), got
 
 
+# Designer is one interactive agent with its own chain, listed under Planning; no profile has
+# the earlier name.
 # Each field has its own job: the Short description is the one line agent lists, pickers and
-# Designer's agent labels show; the Purpose is what Haskap and Designer read to decide.
+# Designer's agent labels show; the Purpose is what the Task Planner and Designer read to decide.
 def test_the_short_description_labels_the_agent_and_the_purpose_decides():
     from harness.agents import spec
     from harness.workflow import designer
@@ -464,10 +466,11 @@ def test_the_short_description_labels_the_agent_and_the_purpose_decides():
     assert ap.BY_ID[b.id].view()["description"] == EXPERIMENTER["purpose"]
 
 
-# There is no Designer profile (nor its earlier name): Haskap is the one interactive agent.
-def test_there_is_no_designer_profile():
-    assert "designer" not in ap.BY_ID and "workflow-drafter" not in ap.BY_ID
-    assert [p.name for p in ap.PROFILES if p.mode == "interactive"] == ["Haskap"]
+def test_designer_is_an_interactive_profile():
+    d = ap.BY_ID["designer"]
+    assert (d.name, d.role, d.mode, d.group, d.custom) == (
+        "Designer", "synthesizer", "interactive", "Planning", False)
+    assert "designer" in [p.id for p in ap.PROFILES] and "workflow-drafter" not in ap.BY_ID
 
 
 # Web access is off until the person turns it on: a new agent and a copy of any built-in start

@@ -1,9 +1,10 @@
 # tests/ui/test_custom_routes.py
-# Purpose: Checks the custom agent and custom workflow routes on the real UI server: agents' create and edit, duplicate, disable, rename, delete, preview, export and import; no agent text draft.
+# Purpose: Checks the custom agent and custom workflow routes on the real UI server: agents' create and edit, duplicate, disable, rename, delete, preview, Designer's agent text draft, export and import.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The server is harness.ui.server on a loopback port with the owner's session
 # (tests/support/signin.py); the stores are the test's own XDG_CONFIG_HOME; connections come
-# from tests/support/team_world.py; nothing reaches a provider.
+# from tests/support/team_world.py. The drafting child is stood in at UIState.spawn (its
+# sandboxed run is tests/planning/test_designer_drafting.py's); nothing reaches a provider.
 # Workflows are made in a conversation with Designer (tests/planning/test_designer.py): the
 # workflow editor's routes (create, edit, validate, draft) no longer exist.
 
@@ -19,6 +20,7 @@ import pytest
 from harness.catalog import custom
 from harness.runtime import agent_profiles as ap
 from harness.workflow import custom_workflows as cw
+from harness.workflow import drafting
 from tests.support import signin
 from tests.support import team_world as tw
 
@@ -141,11 +143,57 @@ def test_export_and_import_routes(ui):
     assert status == 413 and got["problems"] == ["The file is larger than 256 KB."]
 
 
-# There is no Draft with Designer: its route answers nothing and starts no child (agents are
-# made through Haskap, in a conversation: tests/haskap_agents).
-def test_there_is_no_agent_draft_route(ui):
-    status, _got = call(ui, "POST", "/api/custom/agents/draft", {"notes": "Reviews migrations."})
-    assert status == 404 and ui["spawned"] == [] and custom.listing()["agents"] == {}
+# Draft with Designer with no eligible model answers "no model" at once and starts no child;
+# with one, the window's drafting child (stood in here) answers, the text comes back with the
+# requests it used, nothing is saved, and the child was one this window can stop.
+def test_agent_draft_route(ui, monkeypatch):
+    # The window may have filled Designer from a connected plan at its start; a person who
+    # cleared it has no drafting model.
+    ap.clear(drafting.PROFILE)
+    status, got = call(ui, "POST", "/api/custom/agents/draft", {"notes": "Reviews migrations."})
+    assert status == 200 and got == {"ok": False, "kind": "no_model",
+                                     "message": drafting.NO_MODEL, "requests": 0, "tried": []}
+    assert ui["spawned"] == []
+    status, got = call(ui, "POST", "/api/custom/agents/draft", {"notes": "  "})
+    assert status == 422 and got["kind"] == "input"
+
+    ap.save(drafting.PROFILE, tw.sel(tw.CHATGPT, tw.GPT), [], rts=ui["rts"])
+    monkeypatch.setattr(drafting, "_routes_now", lambda: ui["rts"])
+    state = ui["state"]
+    seen: dict = {}
+
+    # The designer-draft child: answers with the agent's text, as run_drafting would.
+    class Child:
+        returncode = 0
+        pid = 0
+
+        # Records the drafting id it was given and that the window holds it.
+        def __init__(self, argv, **_kw):
+            self.own = argv[argv.index("--drafting-id") + 1]
+            seen["argv"] = argv
+
+        # Writes the draft into the child's run directory.
+        def communicate(self, timeout=None):
+            seen["held"] = self.own in state._draft_procs
+            out = {"description": "Reviews migrations.", "purpose": "Checks each migration.",
+                   "instructions": "Read it first."}
+            drafting.write_answer(ui["config"].runs_root / self.own, {
+                "ok": True, "out": out, "model": tw.GPT, "route": tw.CHATGPT, "requests": 1})
+            return "", ""
+
+    state.spawn = Child
+    status, got = call(ui, "POST", "/api/custom/agents/draft",
+                       {"notes": "Reviews SQL migrations.", "capabilities": ["read_files"]})
+    assert status == 200 and got["ok"], got
+    assert got["draft"]["purpose"] == "Checks each migration." and got["requests"] == 1
+    assert got["model"]["route"] == tw.CHATGPT
+    assert "designer-draft" in seen["argv"] and seen["held"]
+    assert state._draft_procs == {} and custom.listing()["agents"] == {}
+    assert not [p for p in ui["config"].runs_root.iterdir() if p.name.startswith("designer-")]
+
+    state.stop_drafts()
+    status, got = call(ui, "POST", "/api/custom/agents/draft", {"notes": "Again."})
+    assert got["kind"] == "stopping"
 
 
 # Every custom route needs the owner's session.

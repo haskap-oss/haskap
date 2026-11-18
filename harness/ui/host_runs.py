@@ -37,11 +37,6 @@
 # GET  /api/entry-runs/<id>/publish       where publishing its approved change to GitHub
 #                                           stands, with the pull request as GitHub
 #                                           reports it now (?method= for a merge's checks)
-# GET  /api/entry-runs/<id>/live?after=  its live signals since the cursor given
-#                                           (harness.entries.signals.stream)
-# GET  /api/entry-runs/<id>/deliverables  its deliverables by entry (harness.host.deliverables)
-# POST /api/entry-runs/<id>/steer {text, step}   a note for a running step's next model request
-# POST /api/entry-runs/<id>/hold {step, on}      hold one running step, or let it go on
 # POST /api/entry-runs/<id>/publish {action, confirm, commit, ...}  one publishing step
 #                                           the person asked for (harness.host.publish):
 #                                           push, open_pr, mark_ready or merge
@@ -731,7 +726,7 @@ def event_words(r: dict, calls_model: bool = True) -> str:
         n = len(r.get("outputs") or [])
         probs = r.get("problems") or []
         return (f"{r.get('entry_id')} ended {r.get('status')}: {str(r.get('detail') or '')[:400]}"
-                + f" ({n} deliverable{'s' if n != 1 else ''}"
+                + f" ({n} result{'s' if n != 1 else ''}"
                 + (f"; {len(probs)} problem{'s' if len(probs) != 1 else ''}" if probs else "")
                 + ").")
     if ev == "adapter_grant_revoked":
@@ -979,10 +974,6 @@ def view(state, run_id: str) -> tuple[int, dict]:
     settings = _read(folder / "host" / "run.json")
     machine = str((settings or {}).get("machine") or "") if isinstance(settings, dict) else ""
     out["where"] = {"id": machine, "name": _machine_name(machine)} if machine else None
-    # How this run goes (its modifiers, harness.host.modifiers), each in words.
-    out["modifiers"] = [{k: str(x.get(k) or "") for k in ("kind", "step", "words")}
-                        for x in ((settings or {}).get("modifiers") or [])
-                        if isinstance(x, dict)] if isinstance(settings, dict) else []
     out["compute"] = resume_compute(out["steps"]) if can["resume"] and st != "running" else []
     from harness.ui import run_help
 
@@ -1316,70 +1307,7 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
 
 _START = re.compile(r"^/api/catalog/([a-z0-9][a-z0-9-]{1,62})/start$")
 _RUN = re.compile(r"^/api/entry-runs/([^/]+)(?:/(decide|pause|resume|stop|publish|"
-                  r"approve-action|live|deliverables|steer|hold))?$")
-
-
-# Returns: (status, GET /api/entry-runs/<id>/live): the run's live signals since cursor
-#   ``after`` (harness.entries.signals.stream), with its state.
-def live(state, run_id: str, after: str = "") -> tuple[int, dict]:
-    from harness.entries import signals
-
-    folder = run_dir(state, run_id)
-    if folder is None:
-        return 404, {"error": "There is no such run."}
-    out = signals.stream(folder, after)
-    out["state"] = (_describe(folder) or {}).get("state", "")
-    return 200, out
-
-
-# Returns: (status, GET /api/entry-runs/<id>/deliverables) (harness.host.deliverables.of_run).
-def deliverables(state, run_id: str) -> tuple[int, dict]:
-    from harness.host import deliverables as dv
-
-    folder = run_dir(state, run_id)
-    if folder is None:
-        return 404, {"error": "There is no such run."}
-    return 200, dv.of_run(folder)
-
-
-# Writes the person's note for a running step (POST /api/entry-runs/<id>/steer {text, step}):
-# it goes into that step's next model request (harness.entries.steering).
-# Returns: (202, {"ok", "note", "words"}) or (400 | 404 | 409, {"error"}).
-def steer(state, run_id: str, body: dict) -> tuple[int, dict]:
-    from harness.entries import steering
-
-    code, v = view(state, run_id)
-    if code != 200:
-        return code, v
-    if v["state"] in ("ended", "not_started"):
-        return 409, {"error": "This run is not running, so there is no next request."}
-    body = body if isinstance(body, dict) else {}
-    try:
-        note = steering.post(root_of(state) / run_id, str(body.get("text") or "")[:MAX_NOTE],
-                             by="person", step=str(body.get("step") or ""))
-    except ValueError as exc:
-        return 400, {"error": str(exc)}
-    return 202, {"ok": True, "note": note,
-                 "words": "Haskap adds your note to its next model request, and records it."}
-
-
-# Holds one step of a running run, or lets it go on (POST /api/entry-runs/<id>/hold {step,
-# on}). Returns: (200, {"ok", "held"}) or (400 | 404 | 409, {"error"}).
-def hold(state, run_id: str, body: dict) -> tuple[int, dict]:
-    from harness.entries import steering
-
-    code, v = view(state, run_id)
-    if code != 200:
-        return code, v
-    body = body if isinstance(body, dict) else {}
-    on = body.get("on") is not False
-    if on and v["state"] != "running":
-        return 409, {"error": "This run is not running now."}
-    try:
-        steering.hold(root_of(state) / run_id, str(body.get("step") or ""), on, by="person")
-    except ValueError as exc:
-        return 400, {"error": str(exc)}
-    return 200, {"ok": True, "held": on}
+                  r"approve-action))?$")
 
 
 # Answers the GETs this module owns. Returns: True when it answered.
@@ -1394,14 +1322,6 @@ def get(handler, path: str, query: dict) -> bool:
     m = _RUN.match(path)
     if m and not m.group(2):
         handler._json(*view(handler.state, m.group(1)))
-        return True
-    if m and m.group(2) == "live":
-        got = query.get("after") if isinstance(query, dict) else ""
-        after = (got[0] if isinstance(got, list) and got else got) or ""
-        handler._json(*live(handler.state, m.group(1), str(after)[:400]))
-        return True
-    if m and m.group(2) == "deliverables":
-        handler._json(*deliverables(handler.state, m.group(1)))
         return True
     if m and m.group(2) == "publish":
         got = query.get("method") if isinstance(query, dict) else ""
@@ -1431,12 +1351,6 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(*publish_step(handler.state, rid, body))
         elif act == "approve-action":
             handler._json(*approve_action(handler.state, rid, body))
-        elif act == "steer":
-            handler._json(*steer(handler.state, rid, body))
-        elif act == "hold":
-            handler._json(*hold(handler.state, rid, body))
-        elif act in ("live", "deliverables"):
-            handler._json(405, {"error": "Read it with GET."})
         else:
             handler._json(*stop(handler.state, rid))
         return True

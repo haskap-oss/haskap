@@ -1,5 +1,5 @@
 # tests/subscriptions/test_planner_reader_runtime.py
-# Purpose: Checks Haskap's repository reading on a subscription route: on the Claude subscription, through the pinned Claude Code, the planner is served code search, git history and its own delegate tool, sends the repository reader, and the reader runs on the same route and model with its own read-only tools.
+# Purpose: Checks the Task Planner's repository reading on a subscription route: on the Claude subscription, through the pinned Claude Code, the planner is served code search, git history and its own delegate tool, sends the repository reader, and the reader runs on the same route and model with its own read-only tools.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # A conversation turn through the production path (spec.metered_run and spec.advance) against

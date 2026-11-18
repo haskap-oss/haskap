@@ -74,7 +74,7 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, its account-free part) | Write a paper, a grant proposal or a literature review, with LaTeX posters and slides, citation lookups, document conversion and clinical writing (14 skills) | MIT (TinyTeX: TeX Live's free licences) | Yes (Linux x86-64) |
 | [Legal (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Review a contract or an NDA: playbook review, NDA triage, legal risk, compliance checks, legal responses and briefs, vendor checks (7 skills; not legal advice) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
 | [Finance (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Close the books: journal entries, reconciliations, variance analysis, financial statements, close management, audit support, SOX testing (8 skills) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
-| [Plan Critique](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack, part) | Red-team my plan: hostile expert personas and a ranked list of risks and fixes, and an audit of its assumptions; also Critics in Haskap's group chat | MIT | Yes |
+| [Plan Critique](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack, part) | Red-team my plan: hostile expert personas and a ranked list of risks and fixes, and an audit of its assumptions; also Critics in the Task Planner's group chat | MIT | Yes |
 | [Game Dev Skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (skill pack) | Design my game: genres, game docs, game jams, Phaser, three.js | Apache-2.0 | Yes |
 | [Premortem](https://github.com/PabloNAX/premortem-skill) (skill pack) | Is this a good plan? A pre-mortem critique | MIT | Yes |
 | [Frontend Slides](https://github.com/zarazhangrui/frontend-slides) (skill pack) | Make a slide deck | MIT | Yes |
@@ -331,7 +331,7 @@ frame: no network, nothing in the PDF runs, and its links cannot be followed. Do
 the file itself; a PDF the viewer cannot read (one with a password, say) says so beside its
 download. It has no text to select or search, and it shows the first 500 pages.
 
-In a custom workflow (the earlier workflow format), a step can name an entry and one of its entry points.
+In a workflow you make with Designer, a step can name an entry and one of its entry points.
 A step whose entry point makes a code change is a writing step: the entry makes the builder's
 turn in the same working copy, and everything around it (commit, tests, reviews, the gate,
 approval) is unchanged. Any other entry point runs in a folder of its own and its outputs are
@@ -1040,7 +1040,7 @@ diagram, a 3D model, a game build) gets Haskap's general checks:
 "fail_at": "warning"}}`. It checks the outputs of the steps in `of`, or the working copy when
 `of` is empty. Its SARIF findings decide: any finding at `fail_at` or above (error, warning
 or note; warning by default) fails it, and its outcome is `passed` or `failed`. Its findings
-are on the run page. Haskap can add such a step to a plan or to a workflow of its own.
+are on the run page. The Task Planner and the Designer can add such a step.
 
 The run page lists Haskap's checks of its results in a section of their own: each check,
 how it ended, and the first of what it found.
@@ -1114,24 +1114,22 @@ python3, is refused before anything starts.
 Other commands:
 
 * `harness host import` and `harness host export` read and write Open Agent Spec;
-* `harness host convert` turns an earlier custom workflow of agent steps into a host workflow.
+* `harness host convert` turns a Designer workflow of agent steps into a host workflow.
 
 ## Haskap's own agents
 
-Haskap owns one agent of its own, called Haskap. It is a catalog host agent with a short skill
-file (`harness/haskap_agents/skills/task_planner.md`) and Haskap's tools. The tools only read
-the catalog and propose; it runs nothing. It plans the task and makes the workflow that runs
-it. There is no separate Designer: making a workflow from a plan happens in the same
-conversation.
+Haskap owns two agents, the Task Planner and the Designer. Each is a catalog host agent
+with a short skill file (`harness/haskap_agents/skills/`) and Haskap's tools. The tools
+only read the catalog and propose; neither agent runs anything.
 
 **Planning in the conversation box.** What you type in the conversation box goes to the Task
-Planner, on Haskap's model (Agent profiles). On a plan it runs on the plan's own
+Planner, on the Task Planner's model (Agent profiles). On a plan it runs on the plan's own
 client. On an API key or OpenRouter it runs on Claude Code through Haskap's proxy: the proxy
 holds the key, and the conversation keeps to a spending limit of its own ($2 to start; Approve
 the larger budget doubles it). On Kimi Code reached by its membership key it does not run; it
 says to use Kimi's sign-in.
 
-The conversation box is the conversation's chat box: Send, or Stop while Haskap
+The conversation box is the conversation's chat box: Send, or Stop while the Task Planner
 answers (its message is kept to retry). A message can bring what it starts from:
 
 * **Files you attach** (with any message), checked as before (none still being read, a partly read one only once
@@ -1141,8 +1139,8 @@ answers (its message is kept to retry). A message can bring what it starts from:
 * **A workflow of yours** (Use in a new task, for a first message): the plan starts from it, keeps its order, and
   says which of its steps no catalog entry can do.
 
-A conversation started with the earlier planner stays readable. A message you send in it
-starts a conversation with Haskap that is given what was said there; later messages there go
+A conversation started with the earlier Task Planner stays readable. A message you send in it
+starts a Task Planner conversation that is given what was said there; later messages there go
 to that same conversation. Planner conversations are listed in the sidebar with the runs of
 their plans, and are kept across a restart; a turn a restart cut off is kept to retry.
 
@@ -1150,11 +1148,7 @@ Its Proposed plan shows:
 
 * the goal, and the full task (what done shows, when to stop, its assumptions);
 * each step's entry, with its repository, version and licence;
-* the workflow that runs it, in words, with Download workflow (the `haskap-host/1` file
-  `harness host run` takes): the steps in order, then Haskap's checks, then your decision. When
-  the steps in order are not enough (a loop, a host agent's turn, a look of yours part way, a
-  measured claim), Haskap makes a workflow of its own for that version of the plan, using
-  only the plan's entries, and it is offered first. A new version of the plan replaces it;
+* the workflow that runs it: the steps in order, or one the Designer made from this plan;
 * the connection every step works on, a second connection for a step whose entry takes two,
   where it runs (this computer, or a saved machine every step can run on), what it works on,
   and the spending limit;
@@ -1166,7 +1160,7 @@ decision. Asking for changes runs the steps again, at most three times. The run 
 page as an entry started from its page. A plan revised after you read it is never started
 unseen.
 
-When a turn of Haskap cannot finish, the conversation says why where the reply
+When a turn of the Task Planner cannot finish, the conversation says why where the reply
 would have been, and keeps your message. If your plan has reached its usage limit, it says
 when the limit resets. Retry this saved message answers once it has; until then a retry
 sends nothing. If the plan gave no reset time, Try again allows one attempt. A conversation
@@ -1199,7 +1193,7 @@ Settings, Memory.
   * the protected paths;
   * which of its checks passed or failed, and why.
 * Your decisions on a run (approve, reject, ask for changes), with the reason you typed.
-* What you ask Haskap to remember. It keeps only your own words, from a message of
+* What you ask the Task Planner to remember. It keeps only your own words, from a message of
   yours that asks it to remember. You can also add a note in Settings.
 
 It never keeps what an agent says about itself or its work.
@@ -1215,7 +1209,7 @@ edit or delete any fact, or say an out-of-date one is still true.
 
 **Who is given it:**
 
-* **Haskap** is the only reader. Each step of its plan names the facts it needs, and
+* **The Task Planner** is the only reader. Each step of its plan names the facts it needs, and
   Haskap adds their text to that step's task.
 * **Guests** (the Critic, the Reviewer) start fresh on purpose, so they get only the facts
   Haskap checked, never your decisions or notes. Settings, Memory can give them those too.
@@ -1246,121 +1240,9 @@ No model is asked to write or read it. Why no memory engine was adopted is in
 [ROADMAP.md](../ROADMAP.md). `scripts/live_memory.py <route/model>` checks it live with the Task
 Planner, once.
 
-## Stepping in, live signals, deliverables and modifiers
-
-Four parts of the adapter contract are the same for every entry: where Haskap (the one agent)
-or you can step in, what the run page sees while an entry works, what it ends with, and how
-one run can go differently without changing its workflow.
-
-**Injection points** (`harness/entries/injection.py`). Every entry has these:
-
-* **Before and after it.** Another agent or entry can be put into the workflow there
-  (`injection.insert`). Put after a step, it passes the work on, or sends it back to that step
-  with what it said, at most the times you say (a reviewing agent's `revise`, an entry run as
-  a check's `failed`). The step's failure still goes where it went.
-* **While it works.** A note you or Haskap write goes into that step's next model request
-  through Haskap's proxy, as a user message of its own marked as a note given through Haskap
-  (`harness/entries/steering.py`). The client keeps its own history, which never holds the
-  note, so each later request of the same conversation has it put back where it was given. A
-  request without tools after one with tools (a title, a summary) does not take it, and a
-  request refused unsent gives it back. The proxy's row of the request that carried it names
-  it (`steering`), and the run's records keep an `adapter_steering` event with its text, who
-  wrote it, when, and the request id. One step can also be held and let go on its own
-  (`harness host hold <run> --step S [--off]`, or the run page): its way out first, then its
-  whole jail, as a pause holds the run.
-* **Between its own steps and inside it**, where its manifest declares points:
-  `injection.between` (after one of its graph's steps: when its live signals show it has
-  finished that step, Haskap holds it, so you or Haskap can look, write a note and let it go
-  on) and `injection.inside` (a hook, a tool call or an MCP server's call of the project's
-  own). Claude Code's PreToolUse hook is one: on the Claude plan its requests go through its
-  own sign-in, not Haskap's proxy, so a note is given by that hook as `additionalContext`
-  before its next command (`HASKAP_HOOK_NOTES=1`, set by its adapter there). Claude Code
-  sees it as hook output and may decline what it asks: in the live check (2026-11-18, Claude
-  Haiku 5.5) it received the note and did not follow it, saying it was not part of the
-  request. Through the proxy (Codex and mini-swe-agent on the ChatGPT plan, the same day) the
-  note arrived in the next request, and Codex did what it asked.
-
-Where a note cannot reach an entry while it runs, its manifest says so under
-`injection.exceptions` with a plain reason. Today these are Bernstein, Gas Town and Ralph
-Orchestrator on the Claude plan, whose Claude Code agents use their own sign-in.
-`tests/entries/test_injection.py` holds every listed entry to this both ways, as connections
-are. An entry that calls no model takes no note; it can still be held. The graph marks each
-point on its step or move (`inject` on graph nodes and edges, and `injection`).
-
-**Live signals** (`harness/entries/signals.py`, `GET /api/entry-runs/<id>/live?after=`). The
-run has one stream, made from its own records (`audit.jsonl`, `proxy.jsonl`,
-`risk-checks.jsonl`, `execve-audit.jsonl`, `searches.jsonl`, `browser.jsonl`). It holds:
-
-* every model request: its connection, model, tokens in and out, and how long it took;
-* every tool call the adapter can see: a program its jail started, a search or a page, one of
-  the project's own log lines;
-* every command check, allowed or refused, and why;
-* every file written or changed in its outputs or working copy: its path, size, and lines
-  added and removed;
-* every one of Haskap's checks and its verdict;
-* every steering note.
-
-Files and log lines are what only a running entry's run sees, so they are recorded as
-`adapter_signal` events. Each event is mapped to a step of the entry's own graph by the rules
-its manifest declares (`signals:`), so each step goes Planned, Working, Done:
-
-```yaml
-signals:
-  rules:                                        # the first that matches decides
-    - {step: bash, command: "."}                # a command (or a program's line) by pattern
-    - {step: manim, tool: [manim]}              # a tool or program by name
-    - {step: still, output: "still.png"}        # a file it writes (outputs/, or workspace/...)
-    - {step: rules, log: "leaks found"}         # one of its own log lines (only these are sent)
-    - {step: safety, model: true, second: true} # its second connection's model requests
-    - {step: coordinator, model: true, after: safety}   # once that step has worked
-    - {step: agent, model: true}                # its model requests
-  entry_points: {review: [...]}                 # rules of its own for an entry point
-```
-
-What no rule names goes to the step working now (its first agent step to begin with). The
-cursor `after` gives only what is new. mini-swe-agent, Manim, gitleaks, MoneyPrinterTurbo, Ralph
-Orchestrator's review and Claude Code declare theirs. Log lines are sent only on this
-computer so far.
-
-**Deliverables** (`harness/host/deliverables.py`, `GET /api/entry-runs/<id>/deliverables`).
-What an entry ends with is a deliverable:
-
-* one per declared output of a step, grouped by the entry that made it, in the workflow's
-  order;
-* a set when it is many files of one output (24 sprites are one deliverable of 24 items),
-  with its progress while the step runs, from the files written so far;
-* its version (each time the step ran), with the earlier versions listed behind it;
-* whether Haskap can show it (a document, an image, a video, a sound, a build, a code change,
-  a findings table, a 3D model) or only offer it to download;
-* the verdict of Haskap's check of it.
-
-**Modifiers** (`harness/host/modifiers.py`). A modifier changes how one run goes, for the
-whole run or one step, without changing its workflow. Haskap attaches them from your answers
-(`harness host run --modifiers JSON|@FILE`). They are kept with the run (`host/run.json`, a
-`host_modifiers` event), never in a saved workflow. The registry is closed:
-
-| Modifier | Scope | What it does |
-|---|---|---|
-| `spread_reviewers` | run | Reviews by models of other families than the builders' |
-| `model` | step | The step's model |
-| `spending_cap` | step | At most $N or N model requests: past it a request is refused unsent and the entry stopped (on Claude Code's own sign-in, by Haskap's meter) |
-| `time_limit` | step | The step stops after N seconds |
-| `checkpoint` | step | Asks you before the step, or holds it after one of its entry's declared own steps (`after_own`) |
-| `approval_mode` | run | This run's approval mode; real-world actions (R3), a change no other family reviewed and a GitHub project's change still always ask |
-| `tests_must_pass` | run or step | The test command and the tests that must fail before and pass after |
-| `deliverables_to` | run | A branch (its name may be given), a pull request (a branch, ready for you to open it), a folder in your home folder, or only the run |
-| `machine` | step | A slot for the machines work; not available yet |
-
-Each entry honours each modifier, or it does not apply to it by what its manifest says (a
-model for an entry that calls none, tests for one that changes no files), or its manifest
-declares an exception with its reason (`modifiers.exceptions`). Today the declared ones are a
-spending cap for Bernstein and Ralph Orchestrator on the Claude plan, whose agents' requests
-Haskap does not count while they run. `tests/entries/test_modifiers.py` holds every listed
-entry to this both ways, so Haskap never offers a modifier an entry cannot honour.
-
 ## Extracting an entry's agents
 
-An entry's agents are offered to Haskap (`list_agents`) only once their extraction is complete. To
+An entry's agents are offered in Designer only once their extraction is complete. To
 extract them, run `.venv/bin/python scripts/extract_entry.py <id> all`. It needs the entry
 installed and bubblewrap, but no model or key.
 
@@ -1593,7 +1475,7 @@ and is never written by hand:
   result checked; a change to your files gets the change checks; anything else a second
   review by another model family, and a report's quotations checked against their sources);
 * **Your decision**: your approval, when the checks pass;
-* **Deliverables**: the entry point's outputs, to the run's Deliverables.
+* **Produces**: the entry point's outputs, to Results.
 
 Every entry listed in `adapters/index.yaml` has its graph: tests/entries/test_entry_graph.py
 fails for a listed entry without `graph:` unless it is one of the test's explicit exceptions

@@ -1,6 +1,6 @@
 # tests/ui/test_planner_everywhere.py
 # Purpose: Checks, on the real UI server signed in as the owner, that the conversation box's
-#   Haskap takes what the earlier planner took, offline: a first message with files
+#   Task Planner takes what the earlier planner took, offline: a first message with files
 #   (checked by the earlier planner's rules, given read-only, sent once), one of the person's
 #   workflows as the plan's starting point, a message in a conversation started with the
 #   earlier planner (continued with its transcript; a later message goes to the same
@@ -114,7 +114,7 @@ def test_an_earlier_conversation_is_continued_by_the_task_planner(ui, world):  #
     # The earlier conversation stays readable and unchanged.
     old = call(ui, "GET", f"/api/session/{s.session_id}")[1]
     assert [t["text"] for t in old["turns"]][-1] == "Which file holds it?"
-    # A later message there goes on in the same conversation with Haskap.
+    # A later message there goes on in the same Task Planner conversation.
     status, r2 = call(ui, "POST", "/api/agents/planner",
                       {"request": "and the tests", "connection": CLAUDE,
                        "from_session": s.session_id, "request_id": "rq-cont-2"})
@@ -259,7 +259,7 @@ def test_a_later_message_with_files_goes_to_the_task_planner(ui, world):  # noqa
 
 
 # An edit of a message of an earlier conversation continues it anew, from before that message:
-# the transcript stops there, a new conversation with Haskap is made even when one continues
+# the transcript stops there, a new Task Planner conversation is made even when one continues
 # the conversation already, and the earlier one is not changed.
 def test_an_edit_of_an_earlier_message_continues_it_from_before_that_message(ui, world):  # noqa: F811
     from harness.decide import spec_session

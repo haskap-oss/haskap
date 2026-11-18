@@ -7,7 +7,7 @@
 #   and test_terminal_network_record.py; tests/support/prelive.py names its tests.
 #
 # Pictures: only a model the catalogue records as reading images is ever sent
-# one, and Haskap is always one: a Kimi Haskap (Kimi Platform, or
+# one, and the Task Planner is always one: a Kimi Task Planner (Kimi Platform, or
 # the real Kimi Code CLI) is sent the picture itself. Review independently on a plan: a whole run whose
 # reviewer is on the GLM Coding Plan and builder on the OpenAI API; the verdict
 # counts, the reviewer is of another family and connection, and its runtime saw
@@ -16,7 +16,7 @@
 # saved backup only, every other stand-in receives nothing, and a paid backup
 # without the run's approval receives nothing and costs nothing; Kimi Code's
 # membership key through Haskap's own client (restricted by
-# harness.providers.route_policy) is never used. Haskap's turn to a
+# harness.providers.route_policy) is never used. The Task Planner's turn to a
 # ticket on the OpenAI API and the Kimi Platform API, through the SDK and the
 # egress proxy. The runtime tests need the pinned Claude Code, Codex and Kimi
 # Code CLI and are marked toolchain.
@@ -55,7 +55,7 @@ READY = {"message": "done", "ready": True, "reply": "The task is written.", "tic
          "setup": SETUP}
 
 
-# ================================================================== Haskap on an API
+# ================================================================== the Task Planner on an API
 
 # Function-scoped fixture: the OpenAI and Anthropic API stand-ins (chain_world.Apis);
 # closed afterwards.
@@ -86,7 +86,7 @@ def _kimi_posts(srv, prefix: str = "") -> list[dict]:
     return [s for s in srv.seen if s["method"] == "POST" and s["path"].startswith(prefix)]
 
 
-# Runs one Haskap turn of a new conversation whose saved chain is model on route
+# Runs one Task Planner turn of a new conversation whose saved chain is model on route
 # alone, through spec.metered_run and advance as the sandboxed turn runs it.
 # Returns: (the turn's result, the tickets root, the proxy.jsonl rows of the turn's
 #   run).
@@ -132,7 +132,7 @@ def _the_ticket_was_written(done, tickets) -> None:
     assert again.turns[-1].who == "spec" and again.turns[-1].text == READY["reply"]
 
 
-# Haskap on the OpenAI API sends one Responses request through the proxy with
+# A Task Planner on the OpenAI API sends one Responses request through the proxy with
 # its own instructions, writes the ticket, counts one paid call inside the allowance,
 # and asks no other provider.
 def test_the_task_planner_on_the_openai_api_writes_the_ticket_through_the_proxy(
@@ -143,14 +143,14 @@ def test_the_task_planner_on_the_openai_api_writes_the_ticket_through_the_proxy(
     _the_ticket_was_written(done, tickets)
     [post] = apis.posts("openai")
     assert post["path"] == "/v1/responses" and post["body"]["model"] == "gpt-5.6-terra"
-    assert "You are Haskap." in json.dumps(post["body"]), "Haskap's own instructions"
+    assert "Task Planner" in json.dumps(post["body"]), "the Task Planner's own instructions"
     assert "total() is off by one" in json.dumps(post["body"]["input"])
     assert apis.posts("anthropic") == [] and _kimi_posts(kimi_api) == []
     assert [(r["provider"], r["billing"], r["role"]) for r in rows] == [("openai", "api", "spec")]
     assert 0 < done.spend_usd <= 0.5, "the paid call is counted, inside the allowance"
 
 
-# Haskap on the Kimi Platform API sends one Chat Completions request with the
+# A Task Planner on the Kimi Platform API sends one Chat Completions request with the
 # Platform key, never to Kimi Code's endpoint, writes the ticket, counts one paid call,
 # and asks no other provider.
 def test_the_task_planner_on_the_kimi_platform_api_writes_the_ticket_through_the_proxy(
@@ -162,7 +162,7 @@ def test_the_task_planner_on_the_kimi_platform_api_writes_the_ticket_through_the
     [post] = _kimi_posts(kimi_api)
     assert post["path"] == "/v1/chat/completions" and post["body"]["model"] == "kimi-k3"
     assert post["headers"].get("Authorization") == "Bearer " + kimi_standin.PLATFORM_KEY
-    assert "You are Haskap." in json.dumps(post["body"]["messages"])
+    assert "Task Planner" in json.dumps(post["body"]["messages"])
     assert _kimi_posts(kimi_api, "/coding/") == [], "Kimi Code's endpoint was not used"
     assert apis.posts() == []
     assert [(r["provider"], r["billing"], r["role"]) for r in rows] == [("kimi", "api", "spec")]
@@ -171,7 +171,7 @@ def test_the_task_planner_on_the_kimi_platform_api_writes_the_ticket_through_the
 
 # ================================================================== pictures
 
-# Haskap's ticket for a task that came with a picture: it names the picture.
+# The Task Planner's ticket for a task that came with a picture: it names the picture.
 PIC_TICKET = {**TICKET, "problem": "The Dark mode toggle shown in settings.png does nothing: "
                                    "total() in app.py adds one to the sum of its arguments."}
 PIC_READY = {**READY, "ticket": PIC_TICKET}
@@ -318,7 +318,7 @@ def _images_in(body) -> list[bytes]:
     return found
 
 
-# Creates a conversation where Haskap is planner, with a screenshot attached to its
+# Creates a conversation whose Task Planner is planner, with a screenshot attached to its
 # first message (uploaded, read by the attachment worker, bound to the turn as the server
 # does it).
 # Returns: (session, tickets root, attachment record, repository path).
@@ -344,7 +344,7 @@ def _picture_conversation(tmp_path, planner: str):
     return spec_session.load(tickets, s.session_id), tickets, rec, repo
 
 
-# Runs one metered Haskap turn of the conversation.
+# Runs one metered Task Planner turn of the conversation.
 # Returns: (the turn's result, the audit rows of its run, or [] when none were written).
 def _turn(tmp_path, config, s, tickets, repo, run_id="spec-pic-1"):
     cfg = config.model_copy(update={"repo_path": repo, "runs_root": tmp_path / "runs"})
@@ -379,7 +379,7 @@ def _claude_marks():
 
 
 # Returns: A scripted Kimi account model for the Kimi Code CLI that records each body in
-#   seen and answers Haskap from the JSON schema the CLI puts in the message.
+#   seen and answers the Task Planner from the JSON schema the CLI puts in the message.
 def _kimi_cli_answers(seen: list):
     import re
 
@@ -407,7 +407,7 @@ def _kimi_cli_answers(seen: list):
     return answer
 
 
-# Scripted Kimi Platform model for Haskap.
+# Scripted Kimi Platform model for the Task Planner.
 # Returns: A finish tool call with the ticket.
 def _platform_answers(body):
     return {"tool_call": ("finish", PIC_READY)}
@@ -420,7 +420,7 @@ def _kimi_marks():
     return [*TOOLCHAIN, needs_real_cli()]
 
 
-# With a Kimi model as Haskap on either Kimi route (both record image input), the
+# With a Kimi model as the Task Planner on either Kimi route (both record image input), the
 # planner's own request carries the normalised picture, and no other route or API is asked.
 @pytest.mark.parametrize("planner", [
     pytest.param("kimi-code/kimi-for-coding", marks=_kimi_marks(), id="planner-kimi-code-cli"),

@@ -59,6 +59,8 @@ EFFECTS: dict[str, object] = {
                                     "sign-in")),
     "usage show": (SAFE, "shows the usage last read; sends nothing"),
     "usage endpoints": (SAFE, "lists what refresh would call; sends nothing"),
+    "designer-draft": (CREDENTIALS, ("drafts a custom agent's text from notes on a "
+                                     "subscription connection (internal)")),
     "ui": (LONG_RUNNING, "serves the browser UI until stopped"),
     "sandbox-check": (SAFE, "reports what an agent in the sandbox can reach; changes nothing"),
     # Any positional word counts as "<backup>", so list, check and install are not told apart:

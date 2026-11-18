@@ -1,5 +1,5 @@
 # tests/ui/test_planner_everywhere_ui.py
-# Purpose: Checks in a real Chrome what Haskap's conversation now offers: it is listed
+# Purpose: Checks in a real Chrome what the Task Planner's conversation now offers: it is listed
 #   in the sidebar with the run of its plan; its Proposed plan offers where it runs (this
 #   computer, or a saved machine every step can run on) and a second connection for a step whose
 #   entry takes two, and Start passes both to `harness host run`; a guest that could not answer

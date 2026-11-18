@@ -1,11 +1,11 @@
 # tests/planning/test_acceptance_criteria.py
-# Purpose: Checks acceptance criteria on Haskap's side: the task check's rule, the
+# Purpose: Checks acceptance criteria on the Task Planner's side: the task check's rule, the
 #   planner being sent back until its criteria pass, and the criteria `/api/ticket` shows.
 # Used by: pytest (scripts/run_tests.py collects it).
 # A task that changes the repository must come with acceptance criteria (AC1, AC2, ...), each
 # testable on its own: one statement, long enough to say what is checked, not a question, not a
 # repeat, and naming an observable result instead of "works correctly" or "as expected". A
-# report-only task may have none. The planner tests run Haskap's turn through the
+# report-only task may have none. The planner tests run the Task Planner's turn through the
 # production path (`spec.metered_run` and `advance`, the SDK, litellm, the egress proxy) to a
 # Kimi Code stand-in (tests.support.kimi_standin), on the dormant Kimi Code path lifted for
 # tests only. A task checked without criteria is not refused for lacking them, and
@@ -137,7 +137,7 @@ def _finish(ticket: dict, setup: dict = SETUP) -> dict:
                                      "ticket": ticket, "setup": setup})}
 
 
-# Runs n turns of Haskap on Kimi Code for a fresh "total() is off by one" conversation, each
+# Runs n Task Planner turns on Kimi Code for a fresh "total() is off by one" conversation, each
 # through `spec.metered_run` and `advance`, with the stand-in answering from `replies` in order.
 # Returns: (the session as saved after the last turn, the tickets folder).
 # Side effects: writes app.py in tmp_path and the session, ticket and run records under it.

@@ -446,7 +446,7 @@ def test_validation_judges_each_chain_entry_and_the_team_only_where_an_agent_has
     assert none["ok"] is False and "research" in none["problems"][0]["message"].lower()
 
 
-# ------------------------------------------------------------------ Haskap's chain
+# ------------------------------------------------------------------ the Task Planner's chain
 
 # Returns: A failed chain-attempt record for model, with the cause spec.leaves_model gives exc.
 def _failed(model: str, exc: BaseException) -> dict:

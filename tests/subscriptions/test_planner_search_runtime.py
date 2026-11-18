@@ -1,5 +1,5 @@
 # tests/subscriptions/test_planner_search_runtime.py
-# Purpose: Checks Haskap's web search on its own runtime: a conversation turn
+# Purpose: Checks the Task Planner's web search on its own runtime: a conversation turn
 #   on the Claude subscription through the production path (spec.metered_run and
 #   spec.advance) with the pinned Claude Code.
 # Used by: pytest (scripts/run_tests.py collects it).

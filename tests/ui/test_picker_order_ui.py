@@ -4,7 +4,7 @@
 #   page in Chrome.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Pickers: Agent profiles (a primary and a backup), Haskap's profile, and a
+# Pickers: Agent profiles (a primary and a backup), the Task Planner's profile, and a
 # run's team editor. Each groups its choices by connection, every subscription group
 # before every API group (pickGroupOrder in harness/ui/index.html, the same rule as
 # harness.providers.availability.pick_rank), with a "Subscription" or "Paid API" label,
@@ -70,7 +70,7 @@ def _routes(monkeypatch):
 
 
 # The journey UI with every agent profile saved on a subscription and no API route:
-# builders, Haskap, the test engineer and vision profiles on the Claude
+# builders, the Task Planner, the test engineer and vision profiles on the Claude
 # subscription, reviewers on the ChatGPT plan, the rest on the GLM Coding Plan.
 # Returns: the journey dict plus its monkeypatch.
 @pytest.fixture
@@ -112,7 +112,7 @@ def _shot(page, name, selector=None):
     page.shot(SHOTS / name)
 
 
-# Writes the ticket TICKET and a ready conversation with Haskap pointing at it.
+# Writes the ticket TICKET and a ready Task Planner conversation pointing at it.
 # Returns: the conversation's session id.
 def _task(ui) -> str:
     tickets = Path(ui["state"].tickets_root)
@@ -166,7 +166,7 @@ def _assert_subscriptions_first(groups):
     assert lines == ([first_api] if first_api and groups[0]["kind"] == "subscription" else []), lines
 
 
-# The builder's primary and backup pickers and Haskap's picker list
+# The builder's primary and backup pickers and the Task Planner's picker list
 # subscriptions first; HighSpeed is disabled with its reason, and a search for "opus"
 # keeps the grouping across both kinds.
 @pytest.mark.parametrize("size", ["desktop"])
@@ -243,7 +243,7 @@ CONVERSATION_SPEND = """const c = document.querySelector('[data-part=conversatio
           W: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth}"""
 
 
-# A conversation with Haskap one of whose API requests had no usage report, near its API
+# A Task Planner conversation one of whose API requests had no usage report, near its API
 # spending limit: the line under the composer and the note above the messages say the
 # confirmed spend apart from what is held, and the held part is never said as money charged.
 @pytest.mark.parametrize("size", ["desktop", "phone"])

@@ -143,7 +143,7 @@ def _search(log: ResearchLog, query: str, url: str) -> None:
 # ------------------------------------------------------------------ the catalogue
 
 # Every run role's profile can be given web search and says so (the planner never, the
-# Haskap never paid), no profile gains other tools, and the reviewer's says its
+# Task Planner never paid), no profile gains other tools, and the reviewer's says its
 # searches are never handed to builders.
 def test_every_run_role_can_be_given_web_search_and_says_so():
     cat = cat_mod.catalog()
@@ -153,7 +153,7 @@ def test_every_run_role_can_be_given_web_search_and_says_so():
             assert p.exec.web_when_allowed is False and web.startswith("None")
             continue
         if p.role == "spec":
-            # Haskap searches in its conversation when its setting
+            # The Task Planner searches in its conversation when its setting
             # lets a turn search, never paid (harness.research.planner_search).
             assert p.exec.web_when_allowed and "Never paid search" in web, web
             continue

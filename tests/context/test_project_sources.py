@@ -37,7 +37,7 @@ def roots(tmp_path):
 
 
 # A conversation gives its opening request, the person's messages (a decision by its cue,
-# feedback after a change request), Haskap's replies as its unchecked account (the
+# feedback after a change request), the Task Planner's replies as its unchecked account (the
 # last one an open question while the person is to answer), and no Haskap note.
 def test_session_messages_kinds_and_statuses(roots):
     t, _ = roots
@@ -73,9 +73,9 @@ def test_session_messages_kinds_and_statuses(roots):
     assert all(it.conversation_id == sid and it.source == f"session:{sid}" for it in items)
 
 
-# Haskap chatter is not project knowledge: an acknowledgement or a stated intention
+# Task Planner chatter is not project knowledge: an acknowledgement or a stated intention
 # ("I will use ...", "Measured.", "Noted.") gives no item, even as the last reply. An open
-# question is a real question still waiting for its answer: Haskap's last question
+# question is a real question still waiting for its answer: the Task Planner's last question
 # to the person, or the person's own question nobody answered yet.
 def test_planner_chatter_dropped_and_open_questions_are_questions(roots):
     t, _ = roots
@@ -181,7 +181,7 @@ def test_ticket_versions_confirmation_and_supersession(roots):
     assert ev.kind == "plan" and "lower is better" in ev.conditions
 
 
-# The setup Haskap proposed is a proposal, a cited web page an untrusted reference,
+# The setup the Task Planner proposed is a proposal, a cited web page an untrusted reference,
 # an attachment bound to the conversation is named (never its page text), and a clarification
 # answer is the person's feedback.
 def test_setup_web_attachment_and_clarification(roots):

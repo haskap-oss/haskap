@@ -31,7 +31,7 @@ SIZES = {"desktop": (1440, 900), "phone": (390, 844)}
 
 
 # Saves a synthetic conversation titled by its objective, the person's message last (nothing waits);
-# waiting=True leaves Haskap's question last.
+# waiting=True leaves the Task Planner's question last.
 # Returns: its session id.
 def _conversation(root, objective, *, waiting=False):
     s = spec_session.Session(session_id=spec_session.new_session_id(), objective=objective)

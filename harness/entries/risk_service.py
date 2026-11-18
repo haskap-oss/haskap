@@ -32,13 +32,8 @@ MAX_REQUEST = 64 * 1024
 class RiskService:
 
     def __init__(self, path: Path, checker: risk_checker.RiskChecker, *, agent: str,
-                 goal: str = "", notes=None) -> None:
+                 goal: str = "") -> None:
         self.path = Path(path)
-        # A running step's steering mailbox and the inside point that gives its notes
-        # ((Mailbox, point id), harness.entries.steering): on a connection whose requests do
-        # not pass Haskap's proxy, an allowed command's answer carries the notes waiting, which
-        # the entry's PreToolUse hook gives its model (adapters/_shared/injail/pretooluse_hook.py).
-        self.notes = notes
         self.checker = checker
         self.agent = agent
         self.goal = goal
@@ -88,19 +83,7 @@ class RiskService:
         except Exception as exc:  # noqa: BLE001 - fail closed on anything
             return {"allowed": False,
                     "reason": f"The safety check failed ({type(exc).__name__}); not run."}
-        answer = {"allowed": bool(decision.allowed), "reason": decision.reason}
-        if decision.allowed and self.notes is not None and req.get("notes") is True:
-            # Only with an allowed command (a refused one's answer is about the command), and only
-            # to a hook that says it gives the model a note (risk_client.ask_with_note).
-            with contextlib.suppress(Exception):
-                from harness.entries import steering
-
-                box, point = self.notes
-                taken = box.take()
-                if taken:
-                    answer["note"] = "\n\n".join(steering.marked(n) for n in taken)
-                    box.delivered(taken, via="hook", point=point)
-        return answer
+        return {"allowed": bool(decision.allowed), "reason": decision.reason}
 
     # Gives the checker, as known hosts, the hosts this run already fetched through Haskap's
     # own fetch (search_service.fetched_hosts: this run's record, public addresses, fetched
@@ -156,11 +139,10 @@ class RiskService:
 # Yields: The socket's path, to bind into the jail.
 @contextlib.contextmanager
 def serve(checker: risk_checker.RiskChecker, *, agent: str, goal: str = "",
-          parent: Path | None = None, notes=None) -> Iterator[Path]:
+          parent: Path | None = None) -> Iterator[Path]:
     with tempfile.TemporaryDirectory(prefix="hr-", dir=parent) as d:
         os.chmod(d, 0o700)
-        svc = RiskService(Path(d) / "risk.sock", checker, agent=agent, goal=goal,
-                          notes=notes).start()
+        svc = RiskService(Path(d) / "risk.sock", checker, agent=agent, goal=goal).start()
         try:
             yield svc.path
         finally:

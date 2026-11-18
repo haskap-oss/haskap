@@ -4,7 +4,7 @@
 #   verified something keeps nothing); a finished host run's records give the test command that
 #   passed, the protected paths, the checks and the person's decision with their reason, each
 #   with the run, the commit and the files; a fact is out of date once its files change, and the
-#   person can edit, confirm or delete it; Haskap keeps only the person's own words
+#   person can edit, confirm or delete it; the Task Planner keeps only the person's own words
 #   when asked to remember, gives each step the facts it names (added to the step's task), and
 #   is the only reader; guests get facts only, unless Settings says otherwise; "don't use
 #   memory" turns it off for a conversation and a run.
@@ -215,7 +215,7 @@ def test_you_can_edit_and_delete_any_fact_and_harvesting_never_writes_over_your_
                         source={"type": "run", "run_id": "host-9"})) is not None
 
 
-# ----------------------------------------------------------------- Haskap
+# ----------------------------------------------------------------- the Task Planner
 
 def _planner(tmp_path, proj: str, request: str = "Fix the login bug"):
     from harness.haskap_agents import planner
