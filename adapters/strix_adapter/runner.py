@@ -32,11 +32,13 @@ class _Runner:
         strix_runs = ctx.scratch / "strix_runs"
         strix_runs.mkdir(parents=True, exist_ok=True)
 
+        # Strix takes its model from STRIX_LLM (settings.py), not a CLI flag: its own
+        # `-m`/`--scan-mode` chooses quick/standard/deep (default deep), and
+        # `--max-budget`/`--max-budget-usd` must be > 0, so neither is passed here. The
+        # scan mode is left at its default; Haskap's own spending limits apply at the proxy.
         argv = (str(python), "-m", "strix.interface.main",
                 "-t", target_text, "-n",
-                "--fail-on", "medium",
-                "-m", strix_model,
-                "--max-budget-usd", "0")
+                "--fail-on", "medium")
         env = {
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch),
             "LANG": "C.UTF-8", "TERM": "dumb", "NO_COLOR": "1",
