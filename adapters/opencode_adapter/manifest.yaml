@@ -134,3 +134,66 @@ usage:
      measured: "the proxy's log: 2 live checks (scripts/live_entry.py's sandbox test (write a file, try a refused command)), 2026-11-14"}
   - {entry_point: change, model: chatgpt/gpt-6-luna, requests: [3, 3], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from opencode's session runner (packages/core/src/session/runner/step.ts,
+# llm.ts, publish-llm-event.ts; session/compaction.ts), its build agent and sub-agents
+# (core/src/plugin/agent.ts, tool/plugin/subagent.ts) and its run command
+# (cli/src/run/noninteractive.ts), as this adapter runs it (runner.py: opencode run, web
+# and question tools off). One agent: each step is one model request, its tool calls started
+# as they stream in; the build agent sets no step limit, so it ends when a step calls no tool
+# and its sub-agents are done (Haskap's timeout bounds it). It compacts its context first
+# when it is nearly full.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: opencode
+          note: One model request a step
+          does: >-
+            Its build agent reads the task and the session so far and decides its next tool
+            calls (it may keep a to-do list), or answers when the task is done.
+    - id: act
+      label: Act
+      steps:
+        - id: shell
+          kind: tool
+          label: Shell
+          note: Runs commands
+          does: Runs a command in the working copy (tests, builds, git).
+        - id: files
+          kind: tool
+          label: Files
+          note: Read, edit, search
+          does: >-
+            Reads files, finds them by name or content, edits part of one or writes a
+            whole one.
+        - id: subagent
+          kind: agent
+          label: Sub-agents
+          note: General or explore
+          when: When it hands part of the work to a sub-agent.
+          when_tag: If it delegates
+          does: >-
+            A sub-agent (one level deep) works on a part of the task, or explores the code, and
+            reports back.
+    - id: look
+      label: Look
+      steps:
+        - id: results
+          kind: agent
+          label: Reads the results
+          note: Its next request
+          does: >-
+            The tools' results go back to the model in its next step; a reply cut off at its
+            length limit is continued, at most twice.
+  loops:
+    - {id: steps, rows: [think, act, look], label: Steps until it calls no tool}
+  edges:
+    - {from: agent, to: [shell, files, subagent]}
+    - {from: shell, to: results}
+    - {from: files, to: results}
+    - {from: subagent, to: results}
+    - {from: results, to: agent, back: true, label: "More to do: its next step"}
+    - {from: results, to: end, label: When it answers with no tool call}

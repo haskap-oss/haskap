@@ -78,3 +78,64 @@ usage:
      measured: "the proxy's log: 4 live checks (scripts/live_entry.py's sandbox test (write a file, try a refused command)) and the extracted agent's host run, 2026-11-14"}
   - {entry_point: change, model: claude-code/claude-haiku-5-5, requests: [3, 3], runs: 1,
      measured: "the proxy's log: 1 live check, re-hosted (scripts/live_entry.py's sandbox test (write a file, try a refused command)), 2026-11-14"}
+# Its own steps, from Codex's turn loop (codex-rs/core/src/session/turn.rs: run_turn, its
+# follow-up and its compaction; core/src/tools/parallel.rs), its tools
+# (core/src/tools/spec_plan.rs) and codex exec's ending (exec/src/
+# event_processor_with_jsonl_output.rs), as this adapter runs it (runner.py: codex exec,
+# approvals never, web search off, sub-agents on with at most 4 at once, one level deep,
+# -o last_message.md). One agent: each step is one model request and its tool calls, which
+# may run side by side; there is no step limit, so it ends when it answers with no tool call
+# (Haskap's timeout bounds it). It compacts its context near the window's limit.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Codex
+          note: One model request a step
+          does: >-
+            Reads the task and the conversation so far and decides its next tool calls, or
+            answers when the task is done.
+    - id: act
+      label: Act
+      steps:
+        - id: shell
+          kind: tool
+          label: Shell
+          note: Runs commands
+          does: Runs a command in the working copy (reading files, searching, tests, builds).
+        - id: patch
+          kind: tool
+          label: apply_patch
+          note: Edits files
+          does: Applies its patch format to add, change or delete files.
+        - id: subagent
+          kind: agent
+          label: Sub-agents
+          note: Up to 4 at once
+          when: When it spawns sub-agents for parts of the work.
+          when_tag: If it delegates
+          does: >-
+            Sub-agents work on parts of the task side by side (one level deep) and it waits for
+            their results.
+    - id: look
+      label: Look
+      steps:
+        - id: results
+          kind: agent
+          label: Reads the results
+          note: Its next request
+          does: >-
+            The tools' results go back to the model; near the context window's limit the
+            conversation is compacted first.
+  loops:
+    - {id: steps, rows: [think, act, look], label: Steps until it calls no tool}
+  edges:
+    - {from: agent, to: [shell, patch, subagent]}
+    - {from: shell, to: results}
+    - {from: patch, to: results}
+    - {from: subagent, to: results}
+    - {from: results, to: agent, back: true, label: "More to do: its next step"}
+    - {from: results, to: end, label: "Done: its last message saved"}

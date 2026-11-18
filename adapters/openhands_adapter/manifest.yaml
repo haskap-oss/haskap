@@ -90,3 +90,60 @@ usage:
      measured: "the proxy's log: scripts/live_entry.py's sandbox test (write a file, try a refused command), 2026-11-15"}
   - {entry_point: solve, model: chatgpt/gpt-6-luna, requests: [3, 3], runs: 1,
      measured: "the proxy's log: scripts/live_entry.py's sandbox test (write a file, try a refused command), 2026-11-15"}
+# Its own steps, from the OpenHands SDK's conversation loop and agent
+# (openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py: run, stuck detection;
+# agent/agent.py: step; agent/response_dispatch.py: finish) and its default tools
+# (openhands-tools/openhands/tools/preset/default.py), as this adapter runs it
+# (shim/haskap_openhands.py: get_default_agent(cli_mode=True), browser off,
+# max_iteration_per_run 60). One agent: each iteration is one model request and its tool
+# calls, run one at a time; it ends with its finish tool (or a reply with no tool call), when
+# its stuck detector stops it, or at 60 iterations.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: OpenHands agent
+          note: One model request a step
+          does: >-
+            Reads the task and the events so far and chooses its next tool calls; when the
+            history grows past 80 events its condenser summarises the older ones.
+    - id: act
+      label: Act
+      steps:
+        - id: terminal
+          kind: tool
+          label: Terminal
+          note: Runs commands
+          does: Runs a command in its persistent shell in the working copy.
+        - id: editor
+          kind: tool
+          label: File editor
+          note: View, create, replace
+          does: Views a file or folder, creates a file, replaces or inserts text, undoes an edit.
+        - id: tracker
+          kind: tool
+          label: Task tracker
+          note: Its plan
+          does: Keeps its own list of tasks and their status.
+    - id: look
+      label: Look
+      steps:
+        - id: results
+          kind: agent
+          label: Reads the results
+          note: Its next request
+          does: >-
+            The tools' results go back to the model; its stuck detector watches for the same
+            action or error repeated, nudges it once, then stops the run.
+  loops:
+    - {id: steps, rows: [think, act, look], label: "Up to 60 steps"}
+  edges:
+    - {from: agent, to: [terminal, editor, tracker]}
+    - {from: terminal, to: results}
+    - {from: editor, to: results}
+    - {from: tracker, to: results}
+    - {from: results, to: agent, back: true, label: "More to do: its next step"}
+    - {from: results, to: end, label: When it calls finish}

@@ -75,3 +75,37 @@ usage:
      measured: "the proxy's log: 5 live checks (scripts/live_entry.py's sandbox test (write a file, try a refused command)) and 1 host run, 2026-11-14"}
   - {entry_point: solve, model: chatgpt/gpt-6-luna, requests: [3, 18], runs: 5,
      measured: "the proxy's log: 4 live checks (scripts/live_entry.py's sandbox test (write a file, try a refused command)) and 1 host run, 2026-11-14"}
+# Its own steps, from mini-swe-agent's loop (src/minisweagent/agents/default.py: run, step,
+# query), its prompt (config/mini.yaml) and its environment (environments/local.py), as this
+# adapter runs it (runner.py: no cost limit, -l 0; mini.yaml has no step limit). One agent
+# with one tool, bash: each step is one model request and its commands; it ends when it runs
+# the submit command (or after 3 malformed replies in a row); Haskap's timeout bounds it.
+graph:
+  rows:
+    - id: think
+      label: Think
+      steps:
+        - id: agent
+          kind: agent
+          label: mini-swe-agent
+          note: One model request a step
+          does: >-
+            Reads the task and everything so far, explains its reasoning and writes its next
+            bash command, following its recommended workflow: find the code, reproduce the
+            problem, edit, check the fix, try edge cases.
+    - id: act
+      label: Run it
+      steps:
+        - id: bash
+          kind: tool
+          label: Bash command
+          note: Its only tool
+          does: >-
+            Runs the command in a fresh shell in the working copy (reading files, editing them
+            with sed or heredocs, running scripts and tests); its output goes back to the model.
+  loops:
+    - {id: steps, rows: [think, act], label: Steps until it submits}
+  edges:
+    - {from: agent, to: bash}
+    - {from: bash, to: agent, back: true, label: "Its output: the next step"}
+    - {from: bash, to: end, label: When it runs the submit command}

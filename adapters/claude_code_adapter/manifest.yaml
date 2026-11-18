@@ -87,3 +87,61 @@ exceptions:
       Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
       rules let only that program on this computer hold it, so it never goes to a saved
       machine. Use the Claude plan here, or another connection on a saved machine.
+# Its own steps. Claude Code's source is not published, so this is drawn from how this adapter
+# runs it (runner.py: claude -p, the tools it allows, its built-in sub-agents on and pinned to
+# the run's model, --max-turns 60 and Haskap's bound of 60 model requests in all, sub-agents'
+# included) and Claude Code's own documented agent loop: each turn is one model request and
+# the tool calls it makes; it ends when it answers with no tool call, or at 60 turns.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Claude Code
+          note: One model request a turn
+          does: >-
+            Reads the task and the conversation so far and decides its next tool calls (it
+            may keep a to-do list of its steps), or answers when the task is done.
+    - id: act
+      label: Act
+      steps:
+        - id: shell
+          kind: tool
+          label: Bash
+          note: Runs commands
+          does: Runs a shell command in the working copy (tests, builds, git).
+        - id: files
+          kind: tool
+          label: Files
+          note: Read, edit, search
+          does: >-
+            Reads files, finds them by name or content, edits part of one or writes a
+            whole one.
+        - id: subagent
+          kind: agent
+          label: Sub-agents
+          note: Its built-in ones
+          when: When it hands part of the work to a sub-agent.
+          when_tag: If it delegates
+          does: >-
+            A sub-agent on the same model works on a part of the task with its own context and
+            reports back; its requests count toward the run's 60.
+    - id: look
+      label: Look
+      steps:
+        - id: results
+          kind: agent
+          label: Reads the results
+          note: Its next request
+          does: The tools' and sub-agents' results go back to the model in its next request.
+  loops:
+    - {id: turns, rows: [think, act, look], label: "Up to 60 turns"}
+  edges:
+    - {from: agent, to: [shell, files, subagent]}
+    - {from: shell, to: results}
+    - {from: files, to: results}
+    - {from: subagent, to: results}
+    - {from: results, to: agent, back: true, label: "More to do: its next turn"}
+    - {from: results, to: end, label: When it answers with no tool call}

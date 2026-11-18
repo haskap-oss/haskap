@@ -67,7 +67,8 @@ def test_catalog_home_shelves_and_an_entry_page(journey, tmp_path):
         page.click("[data-part=catalog-jump] button[data-jump=quality]")
         assert page.js("return document.activeElement.closest('[data-part=catalog-shelf]').dataset.shelf") == "quality"
         page.click("[data-part=catalog-card][data-entry=\"mini-swe-agent\"] [data-view=workflow]")
-        page.js("await until(() => document.querySelector('[data-part=compute-picker] input'), 15000); return 1")
+        page.js("await until(() => document.querySelector('[data-part=compute-picker] input')"
+                " && document.querySelector('[data-part=catalog-inside] [data-node=\"own:agent\"]'), 15000); return 1")
         entry = page.js("""const e = document.querySelector('[data-part=catalog-entry]');
             return {hash: location.hash,
               repo: e.querySelector('[data-part=catalog-credit] a').href,
@@ -81,7 +82,9 @@ def test_catalog_home_shelves_and_an_entry_page(journey, tmp_path):
         assert "v2.4.6" in entry["text"] and "MIT" in entry["text"] and "R0" in entry["text"]
         assert entry["rows"][0] == "api_key" and len(entry["rows"]) == 7
         assert entry["steps"][0] == "task" and entry["steps"][-1] == "credit"
-        assert "Inside mini-swe-agent" in entry["inside"] and "Its graph is not drawn yet." in entry["inside"]
+        # Inside it, its own graph (drawn in its manifest): its agent and its one tool, bash.
+        assert "Inside mini-swe-agent" in entry["inside"] and "Its graph is not drawn yet." not in entry["inside"]
+        assert "Bash command" in entry["inside"]
         assert entry["compute"][0] == ["local", False, True]
         assert all(disabled for _v, disabled, _c in entry["compute"][1:])
         assert "not built yet" in entry["text"]  # the GPU host

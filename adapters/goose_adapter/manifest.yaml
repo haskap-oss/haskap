@@ -98,3 +98,60 @@ usage:
      measured: "the proxy's log: scripts/live_entry.py's sandbox test (write a file, try a refused command), its title request included, 2026-11-15"}
   - {entry_point: solve, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
      measured: "the proxy's log: scripts/live_entry.py's sandbox test (write a file, try a refused command), its title request included, 2026-11-15"}
+# Its own steps, from goose's agent loop (crates/goose-agent/src/machine.rs, inference.rs;
+# crates/goose/src/agents/state_machine_builder.rs, state_machine/ops_maxturns.rs) and its
+# developer extension (crates/goose/src/agents/platform_extensions/developer/mod.rs), as this
+# adapter runs it (runner.py: goose run --with-builtin developer --no-profile --max-turns 60,
+# GOOSE_MODE=auto). One agent: each turn is one model request and the tool calls it makes;
+# it ends when it answers with no tool call, or at 60 turns. It compacts its conversation at
+# 80% of the context window.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: goose
+          note: One model request a turn
+          does: >-
+            Reads the task and the conversation so far and decides its next tool calls, or
+            answers when the task is done.
+    - id: act
+      label: Act
+      steps:
+        - id: shell
+          kind: tool
+          label: Shell
+          note: Runs commands
+          does: Runs a shell command in the working copy (tests, builds, git, searches).
+        - id: edit
+          kind: tool
+          label: Write and edit
+          note: Files
+          does: Writes a new file or edits part of one.
+        - id: read
+          kind: tool
+          label: Read
+          note: Tree and images
+          does: Lists the project as a tree, and reads an image.
+    - id: look
+      label: Look
+      steps:
+        - id: results
+          kind: agent
+          label: Reads the results
+          note: Its next request
+          does: >-
+            The tools' results go back to the model in its next request; past half its turns it
+            is told how many are left, and at 80% of its context window the conversation is
+            compacted.
+  loops:
+    - {id: turns, rows: [think, act, look], label: "Up to 60 turns"}
+  edges:
+    - {from: agent, to: [shell, edit, read]}
+    - {from: shell, to: results}
+    - {from: edit, to: results}
+    - {from: read, to: results}
+    - {from: results, to: agent, back: true, label: "More to do: its next turn"}
+    - {from: results, to: end, label: When it answers with no tool call}
