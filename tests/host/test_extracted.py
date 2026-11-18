@@ -1,7 +1,7 @@
 # tests/host/test_extracted.py
 # Purpose: Offline checks of extracted agents as host workflow steps (harness.host.extracted,
 #   the `extracted` node of harness.host.workflow): the node's shape and the settings Haskap
-#   keeps; Designer's checks (list_agents, check_plan, workflow_problems, a plan made into a
+#   keeps; Haskap's checks (list_agents, check_plan, workflow_problems, a plan made into a
 #   workflow) accepting mini-swe-agent's extracted agent and refusing what the host cannot
 #   run; Agent Spec export and import; the Runner's launch (the entry's own plan, its own
 #   Python, the reference executor's files staged unchanged, the model client the spec
@@ -26,7 +26,7 @@ import pytest
 from harness.entries import registry
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
-from harness.haskap_agents import catalog_view, designer
+from harness.haskap_agents import catalog_view, planner
 from harness.host import agentspec as host_spec
 from harness.host import extracted as hx
 from harness.host import extracted_injail as inj
@@ -60,7 +60,7 @@ def test_an_extracted_node_parses_and_haskaps_settings_are_refused():
             hw.parse(_wf([{**NODE, "settings": bad}], [{"from": "fix", "to": "end"}]))
 
 
-def test_designer_lists_and_accepts_the_extracted_agent_and_refuses_what_cannot_run():
+def test_haskap_lists_and_accepts_the_extracted_agent_and_refuses_what_cannot_run():
     rows = {r["id"]: r for r in catalog_view.extracted_agents()}
     assert rows[AGENT]["entry"] == "mini-swe-agent" and rows[AGENT]["runs_on_host"] == "yes"
     assert rows["codex.change"]["runs_on_host"] == "yes"
@@ -88,7 +88,7 @@ def test_a_plan_step_naming_an_extracted_agent_becomes_an_extracted_node():
     codex, bad = catalog_view.check_plan([{"entry": "codex", "agent": "codex.change",
                                            "does": "x"}])
     assert bad == [] and codex[0]["agent"] == "codex.change"
-    wf = designer.plan_to_workflow({"title": "Fix", "goal": "Fix greet.",
+    wf = planner.plan_to_workflow({"title": "Fix", "goal": "Fix greet.",
                                     "kill_criteria": ["tests fail"]}, steps)
     node = wf["nodes"][0]
     assert node["type"] == "extracted" and node["agent"] == AGENT and "entry_point" not in node

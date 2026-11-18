@@ -1,5 +1,5 @@
 # harness/haskap_agents/catalog_view.py
-# Purpose: What Haskap's own agents (Task Planner, Designer, guests) may know about the
+# Purpose: What Haskap's own agents (Haskap's planner, guests) may know about the
 #   catalog, in plain data: the listed entries with where each works, one entry's page
 #   (credit, pinned version, entry points, skills), the extracted agents, and the checks a
 #   proposed plan or workflow must pass (every step names a listed entry and one of its

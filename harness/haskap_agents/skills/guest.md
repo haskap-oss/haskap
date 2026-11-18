@@ -10,4 +10,4 @@ conversation.
 Answer the person's question with the skill below, in one pass by yourself (you have no
 sub-agents and no tools except Haskap's). Then call `give_verdict` once:
 `agree`, `concerns` or `disagree`, a short summary, and at most five points. Only that card
-reaches the Task Planner. Keep your reply short.
+reaches Haskap. Keep your reply short.

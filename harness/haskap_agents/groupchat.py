@@ -1,5 +1,5 @@
 # harness/haskap_agents/groupchat.py
-# Purpose: The group chat around a Task Planner conversation. The person invites guests
+# Purpose: The group chat around a conversation with Haskap. The person invites guests
 #   (/invite Critic), @mentions them for an opinion, and dismisses them (/dismiss Critic);
 #   the planner may suggest one (its suggest_guest tool), but only the person invites. A
 #   guest is a host agent given a skill from the catalog (the Critic: the Premortem pack's
@@ -159,7 +159,7 @@ def roster(cid: str, *, root: Path | None = None) -> list[dict]:
             for g in GUESTS.values()]
 
 
-# Invites guest ``name`` into Task Planner conversation ``cid``.
+# Invites guest ``name`` into conversation ``cid``.
 # Inputs: ``connection`` a model reference the person chose ("" picks one of another model
 #   family where one is usable); ``available`` the usable references (None: the connected
 #   plans).
@@ -269,7 +269,7 @@ def _speak(conv, row: dict, text: str, opener) -> dict:
         if card:
             return "You already gave your verdict.", True
         card.update(verdict=verdict, summary=summary, points=points)
-        return "Recorded; it is shown to the person and given to the Task Planner.", False
+        return "Recorded; it is shown to the person and given to Haskap.", False
 
     from harness.entries import support
 
@@ -430,7 +430,7 @@ def post(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
     text = str(text or "").strip()
     m = _CMD.match(text)
     if files and files.get("files") and (m or mentioned(_load_conv(Planner, cid, root).doc, text)):
-        raise AgentError("files go to the Task Planner: send them without a command or an "
+        raise AgentError("files go to Haskap: send them without a command or an "
                          "@mention")
     if m:
         verb, name = m.group(1).lower(), m.group(2).strip()

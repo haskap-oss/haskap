@@ -1,14 +1,14 @@
 # harness/haskap_agents/tools.py
 # Purpose: Haskap's MCP tools for its own agents, served to the host agent's session (the
 #   plan's own client) as its only tools: reading the catalog (list_entries, read_entry,
-#   list_agents) and the few actions each role may take: the Task Planner asks one
-#   clarifying question, proposes a task with its plan, suggests a guest, or keeps what the
-#   person asked it to remember (remember_tool, when it uses project memory); the Designer
-#   proposes a host workflow; a guest gives its verdict card. Each action is checked here
-#   and recorded on the conversation (harness.haskap_agents.conversation, groupchat); a
-#   refused call is answered with why, so the model can fix it in the same turn. A Task Planner
-#   conversation started with files also gets two read-only readers over copies of them
-#   (file_tools: read_document, query_data), each call a confined process.
+#   list_agents) and the few actions each role may take: Haskap's planner asks one
+#   clarifying question, proposes a task with its plan, proposes a host workflow of its own
+#   for that plan, suggests a guest, or keeps what the person asked it to remember
+#   (remember_tool, when it uses project memory); a guest gives its verdict card. Each action
+#   is checked here and recorded on the conversation (harness.haskap_agents.conversation,
+#   groupchat); a refused call is answered with why, so the model can fix it in the same
+#   turn. A conversation started with files also gets two read-only readers over copies of
+#   them (file_tools: read_document, query_data), each call a confined process.
 # Used by: harness.haskap_agents.conversation, harness.haskap_agents.groupchat,
 #   tests/haskap_agents.
 #
@@ -150,7 +150,8 @@ GUEST_SCHEMA = _obj({"guest": _STR, "why": _STR}, ["guest", "why"])
 
 WORKFLOW_SCHEMA = _obj({
     "workflow": {"type": "object", "description": "The workflow in the haskap-host/1 format"},
-    "notes": _STR}, ["workflow"])
+    "notes": {**_STR, "description": "One or two sentences for the person: why the plan's "
+              "steps in order were not enough"}}, ["workflow"])
 
 VERDICT_SCHEMA = _obj({
     "verdict": {"type": "string", "enum": ["agree", "concerns", "disagree"]},
@@ -158,16 +159,24 @@ VERDICT_SCHEMA = _obj({
     "points": {**_STRS, "maxItems": 5}}, ["verdict", "summary"])
 
 
-# Returns: The Task Planner's tools, each action handled by ``conv`` (its ``ask``,
-#   ``propose_task`` and ``suggest_guest``, each returning (text, is_error)).
+# Returns: Haskap's planner's tools, each action handled by ``conv`` (its ``ask``,
+#   ``propose_task``, ``propose_workflow`` and ``suggest_guest``, each returning (text,
+#   is_error)).
 def planner_tools(conv, connection: str | None) -> list[Spec]:
     return catalog_tools(connection) + [
+        agents_tool(),
         Spec("ask_question", "Ask the person one multiple-choice question, your recommended "
              "option first. One per turn, at most five in the conversation. End your turn "
              "after asking.", QUESTION_SCHEMA, conv.ask),
         Spec("propose_task", "Propose the task (goal, kill criteria, numbered assumptions) and "
-             "its plan of catalog entries, with alternatives. Call again to revise it.",
+             "its plan of catalog entries, with alternatives. Haskap builds the workflow that "
+             "runs its steps in order and shows it with the plan. Call again to revise it.",
              TASK_SCHEMA, conv.propose_task),
+        Spec("propose_workflow", "Only when the plan's steps in order are not enough (a loop, "
+             "a host agent's turn, a person's look part way, a measured claim): propose your "
+             "own workflow for the current plan, in the haskap-host/1 format, using only "
+             "entries the plan names. It is checked (shape, bounds, catalog names); fix what "
+             "it says and call again.", WORKFLOW_SCHEMA, conv.propose_workflow),
         Spec("suggest_guest", "Suggest the person invite a guest (such as the Critic) for a "
              "second opinion. The person decides.", GUEST_SCHEMA, conv.suggest_guest),
     ]
@@ -180,21 +189,13 @@ REMEMBER_SCHEMA = _obj({
               "is marked out of date when they change)"}}, ["text"])
 
 
-# Returns: The Task Planner's remember tool (offered when the conversation uses project
-#   memory), handled by ``handler`` (the planner's ``remember``).
+# Returns: The planner's remember tool (offered when the conversation uses project memory),
+#   handled by ``handler`` (the planner's ``remember``).
 def remember_tool(handler) -> Spec:
     return Spec("remember", "Keep something the person asked you to remember about this "
                 "project, in their own words. Haskap checks the words are the person's, from a "
                 "message of theirs that asks to remember. Never keep your own conclusions.",
                 REMEMBER_SCHEMA, handler)
-
-
-# Returns: The Designer's tools, its proposal handled by ``conv.propose_workflow``.
-def designer_tools(conv, connection: str | None) -> list[Spec]:
-    return catalog_tools(connection) + [agents_tool(), Spec(
-        "propose_workflow", "Propose the workflow, in the haskap-host/1 format. It is checked "
-        "(shape, bounds, catalog names); fix what it says and call again.",
-        WORKFLOW_SCHEMA, conv.propose_workflow)]
 
 
 # Returns: A guest's tools: reading the catalog and giving its verdict (``give``).
@@ -225,7 +226,7 @@ QUERY_SCHEMA = _obj({
 
 # Returns: The read-only tools over the files the person attached, copied into ``folder``
 #   (``<folder>/<id>/<name>``, named @attachments/<id>/<name>): read_document and query_data,
-#   the earlier Task Planner's readers (their wording, harness.documents.answers), each call one
+#   the earlier planner's readers (their wording, harness.documents.answers), each call one
 #   confined process that reads only that folder and writes nothing
 #   (harness.documents.confined).
 def file_tools(folder) -> list[Spec]:

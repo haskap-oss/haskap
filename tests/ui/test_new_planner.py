@@ -1,10 +1,10 @@
 # tests/ui/test_new_planner.py
-# Purpose: Checks the new Task Planner, Designer and group chat API on the real UI server
-#   (harness.ui.agents_routes over harness.haskap_agents), offline: a conversation started in
-#   the background and followed by its job, a multiple-choice answer, a proposed task and plan,
-#   a guest invited and @mentioned giving its verdict card, the Designer's workflow made from
-#   the plan and downloaded, a stopped turn retried and Stop's rules, and the owner-only,
-#   same-site and error rules (400, 404, 409).
+# Purpose: Checks the API of conversations with Haskap and their group chat on the real UI
+#   server (harness.ui.agents_routes over harness.haskap_agents), offline: a conversation
+#   started in the background and followed by its job, a multiple-choice answer, a proposed
+#   task and plan with the workflow that runs it (downloaded as haskap-host/1), a guest invited
+#   and @mentioned giving its verdict card, no Designer left to ask, a stopped turn retried and
+#   Stop's rules, and the owner-only, same-site and error rules (400, 404, 409).
 # Used by: pytest (scripts/run_tests.py collects it).
 # The plan's client is stood in by the fake host sessions of tests/haskap_agents (they call
 # Haskap's MCP tools over the real socket), put in place of the session broker; nothing
@@ -55,13 +55,13 @@ def scripted(monkeypatch):
 
 
 # Checks the whole path: start (202, a job until the id is known), a question answered by
-# its option, a task and plan proposed, the Critic invited and mentioned with its verdict card,
-# and a Designer conversation from the plan whose workflow downloads as haskap-host/1.
-def test_plan_answer_invite_mention_and_design(ui, scripted):
+# its option, a task and plan proposed with the workflow that runs it (it downloads as
+# haskap-host/1), the Critic invited and mentioned with its verdict card, and no Designer: its
+# address and its conversations are gone.
+def test_plan_answer_invite_mention_and_its_workflow(ui, scripted):
     scripted([[("call", "ask_question", QUESTION), ("text", "One question.")],
               [("call", "propose_task", TASK), ("text", "Proposed.")]],
-             [[("call", "give_verdict", VERDICT), ("text", "My view.")]],
-             [[("text", "Here is the workflow.")]])
+             [[("call", "give_verdict", VERDICT), ("text", "My view.")]])
     status, o = call(ui, "GET", "/api/agents")
     assert status == 200 and o["connections"] == [CLAUDE]
     assert {g["id"] for g in o["guests"]} >= {"critic"}
@@ -77,6 +77,10 @@ def test_plan_answer_invite_mention_and_design(ui, scripted):
     assert call(ui, "POST", f"/api/agents/c/{cid}/answer", {"choice": 0, "note": "small"})[0] == 202
     v = _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
     assert v["task"]["title"] == "Fix the login bug" and v["plan"][0]["entry"] == "superpowers"
+    assert v["workflow_from"] == "plan" and v["workflow"]["format"] == "haskap-host/1"
+    status, headers, body = raw(ui, "GET", f"/api/agents/c/{cid}/workflow")
+    assert status == 200 and "attachment" in headers["Content-Disposition"]
+    assert json.loads(body) == v["workflow"]
     status, v = call(ui, "POST", f"/api/agents/c/{cid}/invite", {"guest": "critic"})
     assert status == 200 and [g["id"] for g in v["guests"]] == ["critic"]
     assert call(ui, "POST", f"/api/agents/c/{cid}/invite", {"guest": "critic"})[0] == 400
@@ -86,18 +90,11 @@ def test_plan_answer_invite_mention_and_design(ui, scripted):
     [card] = v["cards"]
     assert (card["verdict"], card["summary"]) == ("concerns", VERDICT["summary"])
     assert v["error"] == ""
-    status, r = call(ui, "POST", "/api/agents/designer", {"planner": cid})
-    assert status == 202
-    job = _until(ui, "/api/agents/job/" + r["job"], lambda j: j["state"] != "running")
-    assert job["state"] == "done" and job["id"].startswith("designer-"), job
-    d = _until(ui, "/api/agents/c/" + job["id"], lambda v: not v["speaking"])
-    assert d["source"] == cid and d["workflow"]
-    status, headers, body = raw(ui, "GET", "/api/agents/c/" + job["id"] + "/workflow")
-    assert status == 200 and "attachment" in headers["Content-Disposition"]
-    assert json.loads(body) == d["workflow"]
+    # The Designer is gone: nothing answers its address, and a designer conversation is no one.
+    assert call(ui, "POST", "/api/agents/designer", {"planner": cid})[0] == 404
+    assert call(ui, "GET", "/api/agents/c/designer-0000000000000000")[0] == 404
     listed = call(ui, "GET", "/api/agents")[1]
-    assert [x["id"] for x in listed["planner"]] == [cid]
-    assert [x["id"] for x in listed["designer"]] == [job["id"]]
+    assert [x["id"] for x in listed["planner"]] == [cid] and "designer" not in listed
 
 
 # Checks the rules: no session is 401, a cross-site write 403, a missing request 400, an

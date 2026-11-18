@@ -1,17 +1,18 @@
 // harness/ui/page/new_planner.js
-// Purpose: The Task Planner, Designer and group chat (harness.haskap_agents), the conversation
-//   box's plan flow: #planner lists their conversations and starts one; #planner/<id> is one
-//   conversation: its messages, the planner's multiple-choice question (recommended option
+// Purpose: Conversations with Haskap and their group chat (harness.haskap_agents), the
+//   conversation box's plan flow: #planner lists the conversations and starts one; #planner/<id>
+//   is one conversation: its messages, Haskap's multiple-choice question (recommended option
 //   first), the Proposed plan card (page/plan.js hostPlanCard: the plan's catalog entries with
-//   their credit, Start run on the LangGraph host, Adjust plan, the runs started), guests
+//   their credit, the workflow that runs it, Start run on the LangGraph host, Adjust plan, the
+//   runs started), guests
 //   (invite, dismiss, @mention) and their verdict cards, a chat box that takes voice (with Stop
 //   while a turn runs), a turn that did not finish said plainly with its retry (a plan's usage
 //   limit and when it resets, the conversation's model requests or spending limit, your Stop), a
 //   guest that could not answer with its own retry (at a plan's limit: when it resets, in your
-//   time), what the conversation started from (attached files, a workflow of yours, an earlier
-//   conversation it continues), and for a Designer conversation its workflow to download.
+//   time), and what the conversation started from (attached files, a workflow of yours, an
+//   earlier conversation it continues).
 // Used by: index.html (render: renderNewPlanner; the conversation box opens a conversation here
-//   after its first message, when the Task Planner's model is on a plan); reads and writes
+//   after its first message, when Haskap's model is on a plan); reads and writes
 //   /api/agents (harness.ui.agents_routes, harness.ui.plan_runs). A turn runs on the server in
 //   the background; this page follows it by reading the conversation again every POLL_MS while
 //   "speaking" is true.
@@ -23,12 +24,11 @@ const NEWPLAN_CSS = `
 .np-msgs{display:grid;gap:10px}.np-msg{border-radius:var(--r-box);padding:8px 12px;background:var(--raised);border:1px solid var(--line-soft)}
 .np-msg[data-who=person]{background:var(--panel)}.np-msg[data-who=haskap]{background:transparent;border-style:dashed;color:var(--dim);font-size:13px}
 .np-who{font-size:12px;color:var(--dim);margin-bottom:3px}
-.np-q,.np-task,.np-guests,.np-wf{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
-.np-q h3,.np-task h3,.np-guests h3,.np-wf h3{margin:0;font-size:15px}
+.np-q,.np-task,.np-guests{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
+.np-q h3,.np-task h3,.np-guests h3{margin:0;font-size:15px}
 .np-opt{display:grid;text-align:left;gap:2px;padding:8px 10px}.np-opt small{color:var(--dim)}
 .np-card{border:1px solid var(--line-soft);border-radius:var(--r-box);padding:8px 10px;display:grid;gap:4px}
 .np-card[data-verdict=agree]{border-color:var(--st-completed)}.np-card[data-verdict=disagree]{border-color:var(--st-failed)}
-.np-wf pre{max-height:420px;overflow:auto;margin:0;padding:10px;background:var(--panel);border-radius:var(--r-box);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .np-box{display:grid;gap:6px}.np-box textarea{width:100%;min-height:60px}
 .np-problem{color:var(--st-failed)}
 `;
@@ -36,7 +36,7 @@ const NEWPLAN_CSS = `
 
 // How often a running turn is followed, in milliseconds.
 const NP_POLL_MS = 2000;
-// What each open Task Planner conversation last read (GET /api/agents/c/<id>), by id: the composer
+// What each open conversation with Haskap last read (GET /api/agents/c/<id>), by id: the composer
 // is its chat box (index.html updateComposer: Send, or Stop while it speaks).
 const agentViews = new Map();
 // Reads the open conversation again now (set by renderAgentConversation; the composer calls it
@@ -67,18 +67,18 @@ async function npFollowJob(job, out){
   }
 }
 
-// #planner: what the new planner is, a form to start one (request, connection, voice), and the
-// planner and Designer conversations so far.
+// #planner: what Haskap does, a form to start a conversation (request, connection, voice), and
+// the conversations so far.
 async function renderNewPlanner(id){
   if (id) return renderAgentConversation(id);
   const mine = renderSeq;
-  $('#title').textContent = 'Task Planner';
+  $('#title').textContent = 'Haskap';
   const page = el('div', 'np-page'); page.dataset.part = 'new-planner';
-  page.append(el('h2', null, 'Plan with the Task Planner'),
-    el('p', 'np-lead', 'Haskap’s planner, run on your plan’s own client. It asks at most five questions, '
-      + 'proposes a task and a plan made only of catalog entries, and you can invite guests such as the Critic. '
+  page.append(el('h2', null, 'Plan with Haskap'),
+    el('p', 'np-lead', 'Haskap runs on your plan’s own client. It asks at most five questions, '
+      + 'proposes a task and a plan made only of catalog entries, with the workflow that runs it, and you can invite guests such as the Critic. '
       + 'Start the plan and it runs on the LangGraph host under Haskap’s controls. The conversation box plans here too '
-      + 'when the Task Planner’s model is on a plan.'));
+      + 'when Haskap’s model is on a plan.'));
   $('#thread').append(page);
   let o;
   try { o = await api('/api/agents'); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', 'Could not load: ' + e.message)); return; }
@@ -93,7 +93,7 @@ async function renderNewPlanner(id){
   b.bar.append(sel, go);
   go.onclick = async () => {
     if (!b.input.value.trim()) { b.input.focus(); return; }
-    go.disabled = true; out.textContent = ''; out.append(el('p', 'dim', 'The planner is reading your request…'));
+    go.disabled = true; out.textContent = ''; out.append(el('p', 'dim', 'Haskap is reading your request…'));
     const r = await post('/api/agents/planner', {request: b.input.value, connection: sel.value, spoken: b.spoken()}).catch(e => reachError(e));
     if (!r.job) { go.disabled = false; out.textContent = ''; out.append(el('p', 'np-problem', r.error || 'It could not start.')); return; }
     // The conversation is made at once (its first turn runs on): opened now, it follows the turn.
@@ -101,18 +101,18 @@ async function renderNewPlanner(id){
   };
   form.append(el('h3', null, 'Start'), b.box, out);
   page.append(form);
-  for (const [kind, title] of [['planner', 'Task Planner conversations'], ['designer', 'Designer conversations']]) {
-    const rows = o[kind] || []; if (!rows.length) continue;
-    const ul = el('ul', 'np-list'); ul.dataset.part = 'np-' + kind + '-list';
+  const rows = o.planner || [];
+  if (rows.length) {
+    const ul = el('ul', 'np-list'); ul.dataset.part = 'np-planner-list';
     for (const r of rows) { const a = el('a', null, r.title || r.id); a.href = '#planner/' + r.id; a.onclick = e => { e.preventDefault(); open('planner', r.id); }; const li = el('li'); li.append(a); ul.append(li); }
-    page.append(el('h3', null, title), ul);
+    page.append(el('h3', null, 'Conversations with Haskap'), ul);
   }
 }
 
 // One message of the conversation: who said it, and its text (Markdown drawn safely by md()).
 function npMessage(m){
   const d = el('div', 'np-msg'); d.dataset.who = m.who;
-  const who = {person: 'You', planner: 'Task Planner', designer: 'Designer', guest: m.name || 'Guest', card: (m.name || 'Guest') + '’s verdict', haskap: 'Haskap'}[m.who] || m.who;
+  const who = {person: 'You', planner: 'Haskap', guest: m.name || 'Guest', card: (m.name || 'Guest') + '’s verdict', haskap: 'Haskap'}[m.who] || m.who;
   d.append(el('div', 'np-who', who + (m.spoken ? ' · spoken' : '')), md(m.text || ''));
   if ((m.files || []).length) { const f = el('div', 'dim', 'Attached: ' + m.files.join(', ')); f.dataset.part = 'np-files'; d.append(f); }
   return d;
@@ -158,17 +158,17 @@ function npTask(v){
   return sec;
 }
 
-// Guests: the roster (invite with a chosen connection, or dismiss), the planner's suggestions,
+// Guests: the roster (invite with a chosen connection, or dismiss), Haskap's suggestions,
 // and every verdict card (verdict, summary, points, where it ran, whether of another family).
 function npGuests(cid, v, conns, refresh){
   const sec = el('section', 'np-guests'); sec.dataset.part = 'np-guests';
-  sec.append(el('h3', null, 'Guests'), el('p', 'dim', 'Invite a guest, then mention it with @ and its name (or type /invite Critic). A guest reads the task cold, on another model family where one is connected, and only its verdict reaches the planner.'));
-  for (const s of v.suggestions || []) sec.append(el('p', null, 'The planner suggests the ' + s.name + ': ' + s.why));
+  sec.append(el('h3', null, 'Guests'), el('p', 'dim', 'Invite a guest, then mention it with @ and its name (or type /invite Critic). A guest reads the task cold, on another model family where one is connected, and only its verdict reaches Haskap.'));
+  for (const s of v.suggestions || []) sec.append(el('p', null, 'Haskap suggests the ' + s.name + ': ' + s.why));
   for (const g of v.roster || []) {
     const row = el('div', 'np-row'); row.dataset.guest = g.id;
     row.append(el('b', null, g.name), el('span', 'dim', g.does + (g.placeholder ? ' (a placeholder skill, not from the catalog)' : '')));
     if (g.invited) {
-      const where = g.guest || {}; row.append(el('span', 'dim', 'on ' + (where.connection || '') + (where.cross_family ? ', another family' : ', the planner’s family')));
+      const where = g.guest || {}; row.append(el('span', 'dim', 'on ' + (where.connection || '') + (where.cross_family ? ', another family' : ', Haskap’s family')));
       const d = el('button', 'ghost small', 'Dismiss'); d.type = 'button'; d.dataset.part = 'np-dismiss';
       d.onclick = async () => { d.disabled = true; const r = await post('/api/agents/c/' + cid + '/dismiss', {guest: g.id}).catch(e => reachError(e)); if (r.error) row.append(el('span', 'np-problem', r.error)); refresh(); };
       row.append(d);
@@ -186,7 +186,7 @@ function npGuests(cid, v, conns, refresh){
     const d = el('div', 'np-card'); d.dataset.part = 'np-verdict'; d.dataset.verdict = c.verdict;
     d.append(el('b', null, c.name + ': ' + (c.failed ? 'could not answer' : c.verdict)), el('span', null, c.summary || ''));
     if ((c.points || []).length) { const ul = el('ul'); for (const p of c.points) ul.append(el('li', null, p)); d.append(ul); }
-    d.append(el('span', 'dim', 'On ' + (c.connection || '') + (c.cross_family ? ' (another model family)' : ' (the planner’s own family)') + (c.placeholder ? '; placeholder skill' : '')));
+    d.append(el('span', 'dim', 'On ' + (c.connection || '') + (c.cross_family ? ' (another model family)' : ' (Haskap’s own family)') + (c.placeholder ? '; placeholder skill' : '')));
     if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
     else if (c.retried) d.append(el('span', 'dim', 'Asked again below.'));
     sec.append(d);
@@ -195,7 +195,7 @@ function npGuests(cid, v, conns, refresh){
 }
 
 // A guest's card that says it could not answer (c, a card of v.cards): at a plan's usage limit, when
-// the limit resets (in this browser's own time) and what to do, as the planner's own stop says it;
+// the limit resets (in this browser's own time) and what to do, as Haskap's own stop says it;
 // Retry (POST /api/agents/c/<id>/retry-guest {card}; nothing is sent while the limit still stands)
 // and, for a limit with no reset time, Try again (one attempt allowed, then the retry). Returns the
 // element.
@@ -220,20 +220,6 @@ function npGuestRetry(cid, c, refresh){
   return box;
 }
 
-// A Designer conversation's workflow: its version and notes, the haskap-host/1 document, a
-// download, and how to run it.
-function npWorkflow(cid, v){
-  const sec = el('section', 'np-wf'); sec.dataset.part = 'np-workflow';
-  sec.append(el('h3', null, 'Workflow' + (v.workflow_version ? ' (version ' + v.workflow_version + ')' : '')));
-  for (const n of v.workflow_notes || []) sec.append(el('p', 'dim', n));
-  sec.append(el('pre', null, JSON.stringify(v.workflow, null, 1)));
-  const dl = el('button', 'ghost small', 'Download workflow'); dl.type = 'button';
-  dl.onclick = async () => { const r = await apiRaw('/api/agents/c/' + cid + '/workflow'); if (!r.ok) return;
-    const url = URL.createObjectURL(await r.blob()), a = el('a'); a.href = url; a.download = cid + '-workflow.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); };
-  sec.append(dl, el('p', 'dim', 'Run it on this computer with harness host run <the file>.'));
-  return sec;
-}
-
 // A turn that did not finish, v.stop (harness.haskap_agents.conversation._stop): what happened, when
 // a plan's limit resets (in this browser's own time), what to do, and the one action that fits:
 // Retry this saved message (POST /api/agents/c/<id>/retry; nothing is sent while the limit still
@@ -241,7 +227,8 @@ function npWorkflow(cid, v){
 // the larger budget at the request allowance (POST .../approve-more), Reconnect, or Agent profiles.
 // Returns the element (#failed-turn).
 function npStop(cid, v, refresh){
-  const t = v.stop, who = cid.startsWith('designer-') ? 'designer' : 'spec';
+  // Haskap's model is its Agent profile, "spec".
+  const t = v.stop, who = 'spec';
   const m = el('div', 'np-stop'); m.id = 'failed-turn'; m.dataset.state = t.kind;
   const box = el('div', 'turn-error'); box.setAttribute('role', 'status'); box.dataset.part = 'turn-failure';
   box.append(el('b', null, t.error));
@@ -290,14 +277,12 @@ function npStop(cid, v, refresh){
 // #planner/<id>: one conversation, drawn from GET /api/agents/c/<id>, read again while a turn runs.
 async function renderAgentConversation(cid){
   const mine = renderSeq;
-  $('#title').textContent = cid.startsWith('designer-') ? 'Designer' : 'Task Planner';
+  $('#title').textContent = 'Haskap';
   const page = el('div', 'np-page'); page.dataset.part = 'agent-conversation'; page.dataset.id = cid;
   $('#thread').append(page);
   const conns = (await api('/api/agents').catch(() => ({}))).connections || [];
-  // A Task Planner conversation's chat box is the composer (index.html); a Designer
-  // conversation keeps a box of its own.
-  const own = !cid.startsWith('planner-');
-  const b = own ? npBox('Message the Designer') : {box: el('div'), bar: el('div'), input: $('#input'), spoken: () => false, clear: () => {}};
+  // The conversation's chat box is the composer (index.html).
+  const b = {box: el('div'), bar: el('div'), input: $('#input'), spoken: () => false, clear: () => {}};
   let last = '', following = false;
   // Reads the conversation and draws it when it changed; reads again while a turn runs.
   const refresh = async () => {
@@ -306,13 +291,12 @@ async function renderAgentConversation(cid){
     if (mine !== renderSeq) return;
     const key = JSON.stringify(v);
     if (key !== last) { last = key; draw(v); }
-    if (!own) { agentViews.set(cid, v); if (typeof updateComposer === 'function') updateComposer(); }
+    agentViews.set(cid, v); if (typeof updateComposer === 'function') updateComposer();
     if (v.speaking && !following) { following = true; setTimeout(() => { following = false; refresh(); }, NP_POLL_MS); }
   };
   npRefresh = () => { if (mine === renderSeq) setTimeout(refresh, 200); };
   const body = el('div', 'np-page');
   page.append(body);
-  if (own) page.append(b.box);
   const send = el('button', 'primary', 'Send'); send.type = 'button'; send.id = 'np-send';
   // Stop, while a turn runs: the runtime is interrupted and the message kept to retry.
   const stop = el('button', 'ghost', 'Stop'); stop.type = 'button'; stop.id = 'np-stop'; stop.hidden = true;
@@ -337,12 +321,12 @@ async function renderAgentConversation(cid){
       + (h.entry && h.entry.repo ? ', ' + h.entry.repo + ' ' + (h.entry.version || '') : '') + '.'
       + (v.spending ? ' Billed to the connection’s key: ' + money(v.spending.usd) + ' of its ' + money(v.spending.limit) + ' spending limit used.' : '')));
     if (v.project && v.project.name) { const pr = el('p', 'dim', 'On your project ' + v.project.name + '.'); pr.dataset.part = 'np-project'; pr.title = v.project.path || ''; body.append(pr); }
-    // What it started from: a workflow of yours, or a conversation with the earlier Task Planner.
+    // What it started from: a workflow of yours, or a conversation with the earlier planner.
     if (v.starting_workflow) { const w = el('p', 'dim', 'Starts from your workflow ' + (v.starting_workflow.name || v.starting_workflow.id) + '.'); w.dataset.part = 'np-starting-workflow'; body.append(w); }
     if (v.continues && v.continues.session) { const p = el('p', 'dim'); p.dataset.part = 'np-continues';
       const a = el('a', null, v.continues.title || 'the earlier conversation'); a.href = '#session/' + v.continues.session;
       a.onclick = e => { e.preventDefault(); open('session', v.continues.session); };
-      p.append('Continues ', a, ', which the Task Planner read.'); body.append(p); }
+      p.append('Continues ', a, ', which Haskap read.'); body.append(p); }
     const msgs = el('div', 'np-msgs'); msgs.dataset.part = 'np-messages';
     for (const m of v.messages || []) msgs.append(npMessage(m));
     body.append(msgs);
@@ -353,25 +337,19 @@ async function renderAgentConversation(cid){
     else if (v.error && !v.speaking) body.append(el('p', 'np-problem', 'The last turn failed: ' + v.error));
     const q = (v.questions || []).slice(-1)[0];
     if (q && q.answer == null && !v.speaking) body.append(npQuestion(cid, q, refresh));
-    // A planner's task and plan: the Proposed plan card (page/plan.js), to start on the host.
-    if (v.task && v.kind === 'planner' && typeof hostPlanCard === 'function') {
-      const out = el('div');
+    // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
+    // it, to start on the host.
+    if (v.task && typeof hostPlanCard === 'function') {
       body.append(hostPlanCard(v, {
-        adjust: () => { if (!own) { npAdjusting.add(cid); if (typeof updateComposer === 'function') updateComposer(); }
+        adjust: () => { npAdjusting.add(cid); if (typeof updateComposer === 'function') updateComposer();
           b.input.placeholder = 'What should change in the plan?'; b.input.focus(); },
-        design: d => { if (v.speaking) return; d.disabled = true; out.append(el('p', 'dim', 'The Designer is composing…'));
-          post('/api/agents/designer', {planner: cid}).catch(e => reachError(e)).then(r => {
-            if (r.job) npFollowJob(r.job, out); else { d.disabled = false; out.append(el('p', 'np-problem', r.error || 'It could not start.')); } }); },
         say: async text => { const r = await post('/api/agents/c/' + cid + '/say', {text}).catch(e => reachError(e));
-          if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }}), out);
+          if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }}));
     } else if (v.task) body.append(npTask(v));
-    if (v.kind === 'planner') {
-      // Project memory in this conversation (page/memory.js).
-      const sw = typeof memoryConversationSwitch === 'function' ? memoryConversationSwitch(cid, v.memory_state) : null;
-      if (sw) body.append(sw);
-      body.append(npGuests(cid, v, conns, refresh));
-    }
-    if (v.workflow) body.append(npWorkflow(cid, v));
+    // Project memory in this conversation (page/memory.js).
+    const sw = typeof memoryConversationSwitch === 'function' ? memoryConversationSwitch(cid, v.memory_state) : null;
+    if (sw) body.append(sw);
+    body.append(npGuests(cid, v, conns, refresh));
     send.disabled = !!v.speaking;
     stop.hidden = !v.speaking; stop.disabled = false; stop.textContent = 'Stop';
   };

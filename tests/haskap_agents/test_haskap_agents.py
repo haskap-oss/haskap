@@ -1,13 +1,14 @@
 # tests/haskap_agents/test_haskap_agents.py
-# Purpose: Checks Haskap's two own agents (harness.haskap_agents) offline, with fake host
-#   sessions that call Haskap's MCP tools over the real socket as the plan runtimes do: the
-#   Task Planner asks at most five multiple-choice questions, one per turn, recommended
+# Purpose: Checks Haskap's own agent (harness.haskap_agents) offline, with fake host
+#   sessions that call Haskap's MCP tools over the real socket as the plan runtimes do:
+#   Haskap asks at most five multiple-choice questions, one per turn, recommended
 #   option first; its task carries kill criteria and numbered assumptions and its plan names
 #   only catalog entries (with credit); a new session gets the conversation as a transcript;
 #   one speaker at a time; the group chat's guests (from the catalog, or a marked
 #   placeholder) run cold on another model family where one is available, cannot change the
-#   task, and only their verdict card reaches the planner; the Designer's workflows are
-#   haskap-host/1 and are checked against the catalog.
+#   task, and only their verdict card reaches Haskap; every plan comes with the haskap-host/1
+#   workflow that runs it, and a workflow Haskap makes itself is checked against the catalog
+#   and its plan.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_haskap_agents.py.
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import socket
 
 import pytest
 
-from harness.haskap_agents import conversation, designer, groupchat, hosting, planner
+from harness.haskap_agents import conversation, groupchat, hosting, planner
 
 CLAUDE = "claude-code/claude-haiku-5-5"
 CHATGPT = "chatgpt/gpt-6-luna"
@@ -107,16 +108,17 @@ def _error(result: dict) -> tuple[bool, str]:
     return result["isError"], result["content"][0]["text"]
 
 
-# ----------------------------------------------------------------- the Task Planner
+# ----------------------------------------------------------------- Haskap
 
 def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_path):
     op, made = opener([[("text", "Hello")]])
     view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
     s = made[0]
     assert s.kw["provider"] == "claude-code" and s.kw["model"] == "claude-haiku-5-5"
-    assert "# Task Planner" in s.kw["instructions"] and "<!--" not in s.kw["instructions"]
-    assert set(s.names()) == {"list_entries", "read_entry", "ask_question", "propose_task",
-                              "suggest_guest"}
+    assert "# Haskap" in s.kw["instructions"] and "<!--" not in s.kw["instructions"]
+    assert "Task Planner" not in s.kw["instructions"] and "Designer" not in s.kw["instructions"]
+    assert set(s.names()) == {"list_entries", "read_entry", "list_agents", "ask_question",
+                              "propose_task", "propose_workflow", "suggest_guest"}
     assert "Fix my login bug" in s.texts[0] and "typed" in s.texts[0]
     assert view["host"]["entry"]["entry"] == "claude-code"
     assert view["host"]["family"] == "anthropic"
@@ -245,7 +247,7 @@ def test_a_plan_limit_is_a_stop_and_its_retry_answers_after_the_reset(tmp_path, 
     v = planner.get(cid, root=tmp_path)
     stop = v["stop"]
     assert stop["kind"] == "plan_limit" and stop["reset_at"] == reset and stop["sent"]
-    assert stop["error"] == ("The Task Planner could not answer: the ChatGPT plan has reached "
+    assert stop["error"] == ("Haskap could not answer: the ChatGPT plan has reached "
                              "its usage limit.")
     assert "Retry this saved message after the limit resets" in stop["recovery"]
     assert v["messages"][-1] == {**v["messages"][-1], "who": "haskap", "stop": "plan_limit"}
@@ -313,7 +315,7 @@ def test_stop_interrupts_the_turn_and_keeps_its_message(tmp_path):
     t.join(10)
     assert isinstance(errors[0], conversation.TurnStopped)
     v = planner.get(conv.id, root=tmp_path)
-    assert v["stop"]["kind"] == "stopped" and "You stopped the Task Planner" in v["stop"]["error"]
+    assert v["stop"]["kind"] == "stopped" and "You stopped Haskap’s turn" in v["stop"]["error"]
     assert planner.retry(conv.id, root=tmp_path, opener=op)["messages"][-1]["text"] == "Answered."
     # Asked for before the turn takes the conversation: it stops before sending.
     assert conversation.request_stop(conv.id, starting=True) is True
@@ -469,7 +471,7 @@ def test_a_guest_that_gives_no_verdict_or_fails_is_said(tmp_path):
     assert v["cards"][1]["failed"] and "rate limited" in v["cards"][1]["summary"]
 
 
-# ----------------------------------------------------------------- the Designer
+# ----------------------------------------------------------------- Haskap's workflows
 
 def test_a_plan_becomes_a_checked_host_workflow():
     from harness.host import workflow as hw
@@ -478,49 +480,82 @@ def test_a_plan_becomes_a_checked_host_workflow():
     plan = [{"n": 1, "entry": "superpowers", "entry_point": "plan-and-build", "does": "build",
              "uses": []},
             {"n": 2, "entry": "gitleaks", "entry_point": "scan", "does": "scan", "uses": [1]}]
-    data = designer.plan_to_workflow(cid_task, plan)
+    data = planner.plan_to_workflow(cid_task, plan)
     wf = hw.parse(data)
     assert data["format"] == "haskap-host/1" and wf.start == "s1-superpowers"
-    assert wf.node("s2-gitleaks").inputs == ["s1-superpowers"]
-    assert {e.to for e in wf.edges_from("approve")} == {"end", "s1-superpowers", "not-done"}
+    assert wf.node("s2-gitleaks").inputs == ["s1-superpowers", "approve"]
+    assert {e.to for e in wf.edges_from("approve")} == {"end", "s1-superpowers", "rejected"}
+    revise = next(e for e in wf.edges_from("approve") if e.when == ["revise"])
+    assert revise.max == planner.REVISIONS
+    kept, sha, problems = planner.checked(data)
+    assert problems == [] and kept["start"] == "s1-superpowers" and len(sha) == 64
+    with pytest.raises(conversation.AgentError):
+        planner.plan_to_workflow(cid_task, [])
 
 
-def test_the_designer_proposes_a_workflow_checked_against_the_catalog(tmp_path):
-    good = {"format": "haskap-host/1", "name": "Scan", "start": "scan",
-            "nodes": [{"type": "entry", "id": "scan", "entry": "gitleaks",
-                       "entry_point": "scan"},
-                      {"type": "agent", "id": "review", "agent": "codex", "task": "review"}],
-            "edges": [{"from": "scan", "to": "review"}, {"from": "review", "to": "end"}]}
+def test_every_proposed_plan_comes_with_the_workflow_that_runs_it(tmp_path):
+    cid, _op, made = _proposed(tmp_path)
+    said = made[0].results[0]["content"][0]["text"]
+    assert "with the workflow that runs its steps in order" in said
+    v = planner.get(cid, root=tmp_path)
+    assert v["workflow_from"] == "plan" and v["workflow_task_version"] == 1
+    assert v["workflow"]["format"] == "haskap-host/1" and len(v["workflow_sha256"]) == 64
+    entries = [n.get("entry") for n in v["workflow"]["nodes"] if n["type"] == "entry"]
+    assert entries == ["superpowers", "gitleaks"]
+    assert any(n["type"] == "check" for n in v["workflow"]["nodes"])
+    assert any(n["type"] == "person" for n in v["workflow"]["nodes"])
+
+
+def test_haskap_makes_its_own_workflow_checked_against_the_catalog_and_its_plan(tmp_path):
+    good = {"format": "haskap-host/1", "name": "Build and scan until clean",
+            "start": "build",
+            "nodes": [{"type": "entry", "id": "build", "entry": "superpowers",
+                       "entry_point": "plan-and-build", "task": "build it"},
+                      {"type": "entry", "id": "scan", "entry": "gitleaks", "entry_point": "scan",
+                       "inputs": ["build"], "check": {"of": ["build"], "fail_at": "error"}},
+                      {"type": "check", "id": "check", "of": ["build"]},
+                      {"type": "person", "id": "approve", "question": "Ship it?",
+                       "of": ["build"]}],
+            "edges": [{"from": "build", "to": "scan", "when": ["completed"]},
+                      {"from": "scan", "to": "check", "when": ["passed"]},
+                      {"from": "scan", "to": "build", "when": ["failed"], "max": 2},
+                      {"from": "check", "to": "approve", "when": ["passed"]},
+                      {"from": "approve", "to": "end", "when": ["accept"]}]}
     bad = json.loads(json.dumps(good))
     bad["nodes"][0]["entry"] = "made-up"
-    bad["nodes"][1]["agent"] = "gitleaks"
-    loop = json.loads(json.dumps(good))
-    loop["edges"].append({"from": "review", "to": "scan", "when": ["failed"]})
-    op, made = opener([[("call", "propose_workflow", {"workflow": bad}),
-                        ("call", "propose_workflow", {"workflow": loop}),
+    unbounded = json.loads(json.dumps(good))
+    unbounded["edges"][2].pop("max")
+    outside = json.loads(json.dumps(good))
+    outside["nodes"].append({"type": "agent", "id": "review", "agent": "codex",
+                             "task": "review"})
+    outside["edges"][3] = {"from": "check", "to": "review", "when": ["passed"]}
+    outside["edges"].append({"from": "review", "to": "approve"})
+    op, made = opener([[("call", "propose_workflow", {"workflow": good}),
+                        ("call", "propose_task", TASK),
+                        ("call", "propose_workflow", {"workflow": bad}),
+                        ("call", "propose_workflow", {"workflow": unbounded}),
+                        ("call", "propose_workflow", {"workflow": outside}),
                         ("call", "propose_workflow", {"workflow": json.dumps(good),
-                                                      "notes": "simple"}),
-                        ("text", "Done.")]])
-    view = designer.start("Scan my repo for secrets, then review", CLAUDE, root=tmp_path,
-                          opener=op)
-    s = made[0]
-    assert "list_agents" in s.names() and "propose_task" not in s.names()
-    assert "# Designer" in s.kw["instructions"]
-    bad_r, why = _error(s.results[0])
-    assert bad_r and "made-up" in why and "not a host agent" in why
-    assert _error(s.results[1])[0]                         # an unbounded loop
-    assert view["workflow"]["nodes"][0]["entry"] == "gitleaks"
-    assert view["workflow_version"] == 1 and len(view["workflow_sha256"]) == 64
-    assert view["workflow_notes"] == "simple"
-
-
-def test_the_designer_starts_from_a_planners_plan(tmp_path):
-    cid, _op, _ = _proposed(tmp_path)
-    op, made = opener([[("text", "Looks fine.")]])
-    view = designer.start("", CLAUDE, planner=cid, root=tmp_path, opener=op)
-    assert view["source"] == cid and view["workflow"]["format"] == "haskap-host/1"
-    assert "A first workflow made from that plan" in made[0].texts[0]
-    assert designer.listing(root=tmp_path)[0]["id"] == view["id"]
+                                                      "notes": "Scan until clean."}),
+                        ("text", "Proposed.")],
+                       [("call", "propose_task", TASK), ("text", "Revised.")]])
+    view = planner.start("Fix my login bug, no secrets", CLAUDE, root=tmp_path, opener=op)
+    r = made[0].results
+    assert _error(r[0])[0] and "propose the task and its plan first" in _error(r[0])[1]   # no plan yet
+    assert _error(r[2])[0] and "made-up" in _error(r[2])[1]
+    assert _error(r[3])[0]                                              # an unbounded loop
+    refused, why = _error(r[4])
+    assert refused and "codex" in why and "no step of the plan" in why
+    assert not _error(r[5])[0]
+    assert view["workflow_from"] == "haskap" and view["workflow_notes"] == "Scan until clean."
+    assert view["workflow"]["start"] == "build" and view["workflow_task_version"] == 1
+    assert len(view["workflow_sha256"]) == 64
+    # A new version of the plan replaces it with the plan's own workflow, and says so.
+    conv = planner.Planner(view, tmp_path)
+    assert "your_workflow" in conv.holding()
+    view = planner.say(view["id"], "Change the plan", root=tmp_path, opener=op)
+    assert "replaced" in made[-1].results[-1]["content"][0]["text"]
+    assert view["workflow_from"] == "plan" and view["workflow_task_version"] == 2
 
 
 def test_connected_plans_are_hosted_on_their_own_route(monkeypatch):

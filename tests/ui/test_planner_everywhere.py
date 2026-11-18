@@ -109,7 +109,7 @@ def test_an_earlier_conversation_is_continued_by_the_task_planner(ui, world):  #
     assert status == 202, r
     v = _until(ui, f"/api/agents/c/{r['id']}", lambda v: not v["speaking"])
     first = made[0].texts[0]
-    assert "[Earlier Task Planner] Which file holds it?" in first and first.endswith("auth.py")
+    assert "[Earlier planner] Which file holds it?" in first and first.endswith("auth.py")
     assert v["continues"]["session"] == s.session_id
     # The earlier conversation stays readable and unchanged.
     old = call(ui, "GET", f"/api/session/{s.session_id}")[1]
@@ -282,7 +282,7 @@ def test_an_edit_of_an_earlier_message_continues_it_from_before_that_message(ui,
     assert status == 202 and r2["id"] != r1["id"], r2
     v = _until(ui, f"/api/agents/c/{r2['id']}", lambda v: not v["speaking"])
     first = made[1].texts[0]
-    assert "[Earlier Task Planner] Which file holds it?" in first and first.endswith("session.py")
+    assert "[Earlier planner] Which file holds it?" in first and first.endswith("session.py")
     assert "auth.py" not in first and "Ticket ready." not in first
     assert v["continues"]["session"] == s.session_id
     status, side = call(ui, "GET", "/api/agents/conversations")

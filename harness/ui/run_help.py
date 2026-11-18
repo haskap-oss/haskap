@@ -12,7 +12,7 @@
 # GET  /api/run-help                         Settings: the estimates and Explain this
 # POST /api/run-help {estimates?, explain?}  saves them
 # POST /api/estimate {entry, entry_point, model, second_model}
-#                  | {planner, workflow ("plan" | a Designer id), model, second_model}
+#                  | {planner, workflow ("plan" | "haskap"), model, second_model}
 #                                            the estimate a start form shows
 # POST /api/entry-runs/<id>/explain {level}  starts `harness host explain` for a stopped run
 
@@ -64,14 +64,13 @@ def _plan_workflow(state, cid: str, which: str) -> dict | None:
     from harness.haskap_agents import conversation, planner
     from harness.ui import plan_runs
 
-    if which and which != "plan":
-        for d in plan_runs.designs_of(cid):
-            if d["id"] == which:
-                return d["workflow"]
     try:
         p = planner.get(cid)
     except (conversation.AgentError, ValueError, OSError):
         return None
+    if which and which != "plan":
+        # Haskap's own workflow for the plan, when it made one.
+        return plan_runs.own_workflow(p) if which == "haskap" else None
     task, plan = p.get("task") or {}, p.get("plan") or []
     if not task or not plan:
         return None

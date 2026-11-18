@@ -266,8 +266,8 @@ def test_the_format_checks_entry_checks_and_measures():
         assert says in text, says
 
 
-def test_plans_and_the_designer_can_run_an_entry_as_a_check():
-    from harness.haskap_agents import catalog_view, designer
+def test_plans_and_haskaps_workflows_can_run_an_entry_as_a_check():
+    from harness.haskap_agents import catalog_view, planner
 
     steps, problems = catalog_view.check_plan([
         {"entry": "superpowers", "entry_point": "plan-and-build", "does": "build"},
@@ -278,7 +278,7 @@ def test_plans_and_the_designer_can_run_an_entry_as_a_check():
                                         "entry_point": "plan-and-build", "does": "x",
                                         "check": {}}])
     assert bad and "cannot act as a check" in bad[0] and "gitleaks scan" in bad[0]
-    data = designer.plan_to_workflow({"title": "T", "goal": "G", "kill_criteria": ["k"]},
+    data = planner.plan_to_workflow({"title": "T", "goal": "G", "kill_criteria": ["k"]},
                                      steps)
     wf = hw.parse(data)
     scan = wf.node("s2-gitleaks")

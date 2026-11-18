@@ -1,11 +1,11 @@
 # harness/haskap_agents/conversation.py
-# Purpose: One conversation with one of Haskap's two own agents (the Task Planner or the
-#   Designer): a host agent's session on the chosen connection, given the agent's short
+# Purpose: One conversation with Haskap's own agent (the planner, named "Haskap" to the
+#   person): a host agent's session on the chosen connection, given the agent's short
 #   skill file as its instructions and Haskap's MCP tools as its only tools. Keeps the
-#   conversation on disk (messages, questions, task and plan or workflow, guests and their
+#   conversation on disk (messages, questions, task, plan and workflow, guests and their
 #   verdict cards), runs one turn at a time, and checks every action the agent takes
 #   through its tools (harness.haskap_agents.tools) before it is recorded.
-# Used by: harness.haskap_agents.planner, harness.haskap_agents.designer,
+# Used by: harness.haskap_agents.planner,
 #   harness.haskap_agents.groupchat, tests/haskap_agents.
 #
 # A conversation's session stays open in this process between turns (``_LIVE``), so the
@@ -70,8 +70,8 @@ class TurnStopped(AgentError):
     pass
 
 
-# How each agent is named to the person.
-AGENT_NAMES = {"planner": "Task Planner", "designer": "Designer"}
+# How each agent is named to the person: the planner is Haskap itself.
+AGENT_NAMES = {"planner": "Haskap"}
 # The failure kinds (harness.subscription.classify) that are a plan's usage limit.
 LIMIT_KINDS = frozenset({"allowance_exhausted", "rate_limited", "rate_limit_unknown"})
 # The most "Approve the larger budget" raises a conversation's request allowance to, and its
@@ -135,9 +135,9 @@ def drop_stop(cid: str) -> None:
 
 # One conversation: its record (``doc``) and, while open, its session and tool server.
 class Conversation:
-    KIND = ""          # "planner" or "designer"
+    KIND = ""          # "planner"
     SKILL = ""         # its skill file
-    AGENT = ""         # how its messages are marked ("planner", "designer")
+    AGENT = ""         # how its messages are marked ("planner")
 
     def __init__(self, doc: dict, root: Path | None = None):
         self.doc = doc
@@ -248,7 +248,7 @@ class Conversation:
 
         return support.connection_of(hosting.split(self.doc["connection"])[0])
 
-    # Returns: What the agent holds now (its task and plan, or workflow), for a transcript.
+    # Returns: What the agent holds now (its task, plan and workflow), for a transcript.
     def holding(self) -> str:
         return ""
 
@@ -308,7 +308,7 @@ class Conversation:
                 s.close()
 
     # Returns: How many model requests this conversation may make in all: Settings, Execution's
-    #   "Model requests per conversation" (the Task Planner's allowance, default 100), or the
+    #   "Model requests per conversation" (Haskap's allowance, default 100), or the
     #   larger budget the person approved for it.
     def request_allowance(self) -> int:
         got = self.doc.get("request_limit")
@@ -389,9 +389,9 @@ class Conversation:
         name = fields.get("route_name") or "plan"
         the = "" if fields.get("route") == "kimi-code" else "the "
         if kind == "plan_limit":
-            error = f"The {who} could not answer: {the}{name} has reached its usage limit."
+            error = f"{who} could not answer: {the}{name} has reached its usage limit."
             recovery = ("Retry this saved message after the limit resets, or choose another "
-                        f"model for the {who} in Agent profiles."
+                        f"model for {who} in Agent profiles."
                         if not fields.get("unknown_reset") else
                         f"{(the + name)[:1].upper()}{(the + name)[1:]} did not say when it "
                         "resets. Choose Try again when you are ready: it allows one attempt, "
@@ -399,7 +399,7 @@ class Conversation:
         elif kind == "planning_requests":
             used, limit = self.requests_used(), self.request_allowance()
             fields.update(used=used, limit=limit, new_limit=min(limit * 2, MOST_REQUESTS))
-            error = (f"The {who} paused before sending: this conversation used {used} of its "
+            error = (f"{who} paused before sending: this conversation used {used} of its "
                      f"{limit} model requests.")
             recovery = (f"Approve the larger budget ({fields['new_limit']} requests in all, for "
                         "this conversation only) to retry this saved message, or leave it "
@@ -411,19 +411,19 @@ class Conversation:
             used = gateway.spending(self.place())["usd"]
             fields.update(used_usd=round(used, 4), limit_usd=limit,
                           new_limit_usd=min(limit * 2, MOST_USD))
-            error = (f"The {who} paused before sending: this conversation spent ${used:.2f} of "
+            error = (f"{who} paused before sending: this conversation spent ${used:.2f} of "
                      f"its ${limit:.2f} spending limit on the connection's key.")
             recovery = (f"Approve the larger budget (${fields['new_limit_usd']:.2f} in all, for "
                         "this conversation only) to retry this saved message, or leave it "
                         "stopped.")
         elif kind == "stopped":
-            error = f"You stopped the {who}’s turn before it answered."
+            error = f"You stopped {who}’s turn before it answered."
             recovery = "Your message is kept. Retry this saved message when you are ready."
         elif kind == "plan_auth":
-            error = f"The {who} could not answer: {the}{name} needs to be signed in again."
+            error = f"{who} could not answer: {the}{name} needs to be signed in again."
             recovery = f"Reconnect {the}{name} in Model providers, then retry this saved message."
         else:
-            error = f"The {who}’s turn did not finish: {why or 'no detail'}"
+            error = f"{who}’s turn did not finish: {why or 'no detail'}"
             recovery = "Retry this saved message."
         if not sent and kind != "stopped":
             recovery += " Nothing was sent."

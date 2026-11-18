@@ -1,16 +1,16 @@
 # tests/ui/test_plan_on_host.py
-# Purpose: Checks the conversation box's plan flow on the new Task Planner, on the real UI server
+# Purpose: Checks the conversation box's plan flow with Haskap, on the real UI server
 #   signed in as the owner (harness.ui.plan_runs over harness.haskap_agents and
 #   harness.ui.host_runs), offline: a new conversation is made at once and follows its first
 #   turn; the plan's start form names its catalog steps with credit, the connections every step
 #   works on, what it works on, the spending limit and the approval mode; Start writes a host
 #   workflow (the steps in order, Haskap's checks, the person's decision; asking for changes runs
-#   them again, bounded) and starts `harness host run` with the chosen model, limit and project,
-#   once per request; a plan revised meanwhile, a connection a step cannot use, a bad limit and a
-#   stale Designer workflow are refused with nothing started; a Designer workflow made from the
-#   plan runs as designed; the run has the entry runs' page, which names the plan's steps and the
-#   conversation; GET /api/planner says which connection the new planner runs on (none on an API
-#   key, where today's planner still answers).
+#   them again, bounded), shown with the plan, and starts `harness host run` with the chosen
+#   model, limit and project, once per request; a plan revised meanwhile, a connection a step
+#   cannot use, a bad limit and a workflow that is not offered are refused with nothing started;
+#   a workflow Haskap made itself for the plan is offered first and runs as made, until the plan
+#   is revised; the run has the entry runs' page, which names the plan's steps and the
+#   conversation; GET /api/planner says which connection Haskap runs on.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The plan's client is stood in by the fake host sessions of tests/haskap_agents (they call
 # Haskap's MCP tools over the real socket) in place of the session broker; `harness host` is
@@ -91,8 +91,8 @@ def world(ui, monkeypatch, tmp_path):  # noqa: F811 - the fixture
     return {"state": state, "started": started, "script": script, "project": project}
 
 
-# Starts a planner conversation that proposes TASK in its first turn; its session's later turns
-# follow the scripts of turns given, then each further session's (the Designer's). Returns: its id.
+# Starts a conversation with Haskap that proposes TASK in its first turn; its session's later
+# turns follow the scripts of turns given, then each further session's. Returns: its id.
 def _planned(u, world, *later, more=()) -> str:
     world["script"]([[("call", "propose_task", TASK), ("text", "Proposed.")], *later], *more)
     status, r = call(u, "POST", "/api/agents/planner",
@@ -142,7 +142,13 @@ def test_the_start_form_names_the_plans_entries_and_controls(ui, world):  # noqa
     assert f["needs_model"] and f["model"] == CLAUDE
     assert [(c["ref"], c["works"]) for c in f["connections"]] == [(CLAUDE, True), ("chatgpt/gpt-5.6", False)]
     assert [o["id"] for o in f["works_on"]] == ["project"] and f["works_on"][0]["available"]
-    assert [w["id"] for w in f["workflows"]] == ["plan"]
+    # The workflow that runs the plan is shown with it: its steps in order, Haskap's checks,
+    # the person's decision.
+    [shown] = f["workflows"]
+    assert shown["id"] == "plan" and shown["current"]
+    wf = hw.parse(shown["workflow"])
+    assert wf.start == "s1-superpowers" and wf.node("s2-gitleaks").inputs[0] == "s1-superpowers"
+    assert wf.node("check").type == "check" and wf.node("approve").type == "person"
     assert f["max_usd"] == host_runs.DEFAULT_USD and f["approval"] and f["blockers"] == []
     assert f["task_version"] == 1 and f["runs"] == []
     from harness.entries import install
@@ -216,7 +222,8 @@ def test_refusals_start_nothing(ui, world):  # noqa: F811
                                 ({"works_on": "nothing"}, 400, "Choose what it works on"),
                                 ({"works_on": "project", "documents": ["att-1"]}, 400,
                                  "only given when it works on documents"),
-                                ({"workflow": "designer-0000000000000000"}, 400, "Choose the plan")]:
+                                ({"workflow": "designer-0000000000000000"}, 400, "Choose the plan"),
+                                ({"workflow": "haskap"}, 400, "Choose the plan")]:
         status, out = call(ui, "POST", f"/api/agents/c/{cid}/start", {**good, **change})
         assert status == code and words in out["error"], (change, out)
     assert world["started"] == []
@@ -228,36 +235,56 @@ def test_refusals_start_nothing(ui, world):  # noqa: F811
     assert world["started"] == []
 
 
-# A Designer workflow made from this version of the plan can be chosen and runs as designed; once
-# the plan is revised, it is offered as made from an earlier version and refused.
-def test_a_designer_workflow_from_the_plan_runs_as_designed(ui, world):  # noqa: F811
-    cid = _planned(ui, world, [("call", "propose_task", REVISED), ("text", "Smaller.")], more=([[("text", "The draft is fine.")]],))
-    status, r = call(ui, "POST", "/api/agents/designer", {"planner": cid})
-    assert status == 202
-    job = _until(ui, "/api/agents/job/" + r["job"], lambda j: j["state"] != "running")
-    did = job["id"]
-    assert did.startswith("designer-"), job
+# A workflow of Haskap's own: the plan's steps with a bounded loop (build, then scan until it
+# passes, at most twice), Haskap's checks and the person's decision.
+OWN = {"format": "haskap-host/1", "name": "Build and scan until clean", "start": "build",
+       "nodes": [{"type": "entry", "id": "build", "entry": "superpowers",
+                  "entry_point": "plan-and-build", "task": "build it"},
+                 {"type": "entry", "id": "scan", "entry": "gitleaks", "entry_point": "scan",
+                  "inputs": ["build"], "check": {"of": ["build"], "fail_at": "error"}},
+                 {"type": "check", "id": "check", "of": ["build"]},
+                 {"type": "person", "id": "approve", "question": "Ship it?", "of": ["build"]}],
+       "edges": [{"from": "build", "to": "scan", "when": ["completed"]},
+                 {"from": "scan", "to": "check", "when": ["passed"]},
+                 {"from": "scan", "to": "build", "when": ["failed"], "max": 2},
+                 {"from": "check", "to": "approve", "when": ["passed"]},
+                 {"from": "approve", "to": "end", "when": ["accept"]}]}
+
+
+# A workflow Haskap made itself for this version of the plan is offered first, beside the plan's
+# steps in order, and runs as made; once the plan is revised it is no longer offered, and asking
+# for it is refused.
+def test_haskaps_own_workflow_for_the_plan_runs_as_made(ui, world):  # noqa: F811
+    cid = _planned(ui, world,
+                   [("call", "propose_workflow", {"workflow": OWN, "notes": "Scan until clean."}),
+                    ("text", "Made a workflow.")],
+                   [("call", "propose_task", REVISED), ("text", "Smaller.")])
+    assert call(ui, "POST", f"/api/agents/c/{cid}/say", {"text": "loop until the scan is clean"})[0] == 202
+    v = _until(ui, f"/api/agents/c/{cid}",
+               lambda v: v.get("workflow_from") == "haskap" and not v["speaking"])
     f = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
-    design = next(w for w in f["workflows"] if w["id"] == did)
-    assert design["current"] and design["name"].startswith("Designer: ")
-    body = {"task_version": 1, "workflow": did, "model": CLAUDE, "works_on": "project",
+    assert [w["id"] for w in f["workflows"]] == ["haskap", "plan"]
+    own = f["workflows"][0]
+    assert own["current"] and own["name"] == "Haskap's workflow: Build and scan until clean"
+    assert own["text"] == "Scan until clean." and own["workflow"] == v["workflow"]
+    body = {"task_version": 1, "workflow": "haskap", "model": CLAUDE, "works_on": "project",
             "max_usd": "3", "request_id": "start-d"}
     status, out = call(ui, "POST", f"/api/agents/c/{cid}/start", body)
     assert status == 202, out
     argv = world["started"][-1]
     ran = json.loads(Path(argv[argv.index("run") + 1]).read_text())
-    assert ran == call(ui, "GET", f"/api/agents/c/{did}")[1]["workflow"]
+    assert ran == v["workflow"]
     assert call(ui, "POST", f"/api/agents/c/{cid}/say", {"text": "make it smaller"})[0] == 202
     _until(ui, f"/api/agents/c/{cid}", lambda v: v["task"]["version"] == 2 and not v["speaking"])
     f = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
-    assert not next(w for w in f["workflows"] if w["id"] == did)["current"]
+    assert [w["id"] for w in f["workflows"]] == ["plan"]
     status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
                        {**body, "task_version": 2, "request_id": "start-d2"})
-    assert status == 409 and "earlier version" in out["error"]
+    assert status == 400 and "Haskap's own workflow" in out["error"]
     assert len(world["started"]) == 1
 
 
-# Which connection a new conversation's planner runs on: the Task Planner's model, on a plan or
+# Which connection a new conversation with Haskap runs on: Haskap's model, on a plan or
 # (through Haskap's proxy) on an API key; none, with why, when it cannot host there or there is
 # no model, and then nothing is sent.
 def test_the_planner_runs_on_the_task_planners_model(ui, monkeypatch):  # noqa: F811

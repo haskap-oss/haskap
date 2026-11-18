@@ -1,5 +1,5 @@
 # harness/haskap_agents/gateway.py
-# Purpose: Haskap's own agents (the Task Planner, the Designer, a group chat's guests) on a
+# Purpose: Haskap's own agents (Haskap's planner, a group chat's guests) on a
 #   connection that is not a plan: an API key, OpenRouter, or Kimi Code reached by its
 #   membership key. The agent's host is the pinned, unmodified Claude Code (the catalog's
 #   claude-code entry) as an LLM-gateway client of Haskap's model proxy, the setup Claude Code
@@ -202,7 +202,7 @@ class GatewaySession:
     #   the agent's; ``place`` the conversation's folder (the ledger, the proxy's record, and
     #   Claude Code's directory for this agent, ``<place>/<agent>``); ``limit`` the spending
     #   limit (USD); ``proxy`` a started proxy to use instead of Haskap's own (tests);
-    #   ``agent`` its name in the records ("planner", "designer", "guest-critic").
+    #   ``agent`` its name in the records ("planner", "guest-critic").
     def __init__(self, *, route: str, model: str, instructions: str, tools_socket,
                  place: Path, limit: float, proxy=None, agent: str = "agent"):
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", agent):

@@ -1,6 +1,6 @@
 # harness/ui/plan_runs.py
-# Purpose: The conversation box's plan flow on the new Task Planner (harness.haskap_agents):
-#   which connection a new conversation's planner runs on, the Proposed plan's start form (its
+# Purpose: The conversation box's plan flow with Haskap (harness.haskap_agents): which
+#   connection a new conversation with Haskap runs on, the Proposed plan's start form (its
 #   catalog steps with their credit and whether each is installed, the workflow that runs it,
 #   the connections every step works on, what it works on, the spending limit, the approval
 #   mode) and Start, which runs the plan on the LangGraph host exactly as an entry started from
@@ -13,7 +13,8 @@
 # The workflow a plan runs is the plan's own (workflow_of_plan: its steps in order, then
 # Haskap's checks of what they made, then the person's decision as the approval mode decides;
 # asking for changes runs the steps again with the note, at most host_runs.REVISIONS times),
-# or, when the person had the Designer make one from this version of the plan, the Designer's.
+# or the one Haskap made itself for this version of the plan, when the person chooses it.
+# Both are shown with the plan (the start form's "workflows").
 # Nothing here runs the old loop engine or a built-in workflow. Each step's task carries the
 # text of the project memory facts the planner named for it (harness.memory), as they are when
 # the run starts (a fact out of date by then is left out); "don't use memory for this run"
@@ -25,7 +26,7 @@
 # another connection than the first that every such step works on (`--second-model`).
 #
 # GET  /api/agents/c/<planner id>/plan    the start form of its plan
-# POST /api/agents/c/<planner id>/start {task_version, workflow ("plan" | designer id), model,
+# POST /api/agents/c/<planner id>/start {task_version, workflow ("plan" | "haskap"), model,
 #                                        second_model, works_on, documents, compute, max_usd,
 #                                        memory (false: don't use memory for this run),
 #                                        request_id}
@@ -41,9 +42,9 @@ from harness.ui import host_runs
 _PLAN = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/(plan|start)$")
 
 
-# Returns: Which connection a new conversation's Task Planner runs on: {"connection" (a
+# Returns: Which connection a new conversation with Haskap runs on: {"connection" (a
 #   "route/model" reference of a plan Haskap's agents run on, or ""), "why" (why not, or "")}.
-#   selected is the Task Planner profile's chosen model (GET /api/planner "selected": {route,
+#   selected is Haskap's profile's chosen model (GET /api/planner "selected": {route,
 #   model}): on a plan its own client hosts the planner, on an API key, OpenRouter or Kimi
 #   Code's membership key Claude Code through Haskap's proxy (harness.haskap_agents.gateway);
 #   "why" says when neither can (harness.haskap_agents.hosting.refusal), and then nothing is
@@ -53,7 +54,7 @@ def catalog_connection(selected) -> dict:
     from harness.haskap_agents import hosting
 
     if not isinstance(selected, dict) or not selected.get("route") or not selected.get("model"):
-        return {"connection": "", "why": "The Task Planner has no model yet."}
+        return {"connection": "", "why": "Haskap has no model yet."}
     route = str(selected["route"])
     model = providers.split(str(selected["model"]))[1] or str(selected["model"])
     ref = f"{route}/{model}"
@@ -61,107 +62,27 @@ def catalog_connection(selected) -> dict:
     return {"connection": "" if why else ref, "why": why}
 
 
-# Returns: A node id for plan step s (lower-case letters, digits, - and _; at most 48).
-def _nid(s: dict) -> str:
-    text = re.sub(r"[^a-z0-9_-]+", "-", f"s{s['n']}-{s['entry']}".lower()).strip("-_")
-    return (text or f"s{s['n']}")[:48]
-
-
-# Returns: The host workflow (haskap-host/1) that runs a Task Planner's plan: each step in
-#   order (an entry's entry point, or the agent extracted from it the step names), each given
-#   the goal, what it does, what a finished result shows, the earlier steps it uses and the
-#   person's note; then Haskap's checks of what they made; then the person's decision (as the
-#   approval mode decides). A failed or stopped step, or checks that do not pass, end the run;
-#   asking for changes runs the steps again, at most host_runs.REVISIONS times.
-#   shared: the steps work in the run's copy of the project or documents (else each in a
-#   folder of its own); code: a step makes a code change there (the check then needs one);
-#   memory: {step number: the text of the project memory facts it names (harness.memory.
-#   step_text)}, added to that step's task.
+# Returns: The host workflow (haskap-host/1) that runs a plan (harness.haskap_agents.planner.
+#   plan_to_workflow: each step in order, then Haskap's checks of what they made, then the
+#   person's decision as the approval mode decides; asking for changes runs the steps again, at
+#   most host_runs.REVISIONS times). shared: the steps work in the run's copy of the project or
+#   documents (else each in a folder of its own); code: a step makes a code change there (the
+#   check then needs one); memory: {step number: the text of the project memory facts it names
+#   (harness.memory.step_text)}, added to that step's task.
 def workflow_of_plan(task: dict, plan: list[dict], *, shared: bool, code: bool,
                      memory: dict | None = None) -> dict:
-    ids = {s["n"]: _nid(s) for s in plan}
-    done = "; ".join(task.get("done_when") or [])
-    nodes, edges = [], []
-    for k, s in enumerate(plan):
-        nid = ids[s["n"]]
-        text = (f"{task.get('goal') or ''}\n\nThis step: {s.get('does') or ''}"
-                + (f"\n\nA finished result shows: {done}" if done else "")
-                + (f"\n\n{(memory or {})[s['n']]}" if (memory or {}).get(s["n"]) else "")
-                ).strip()
-        node = {"id": nid, "type": "entry", "label": s.get("does") or s["entry"],
-                "entry": s["entry"], "entry_point": s["entry_point"], "task": text,
-                "inputs": [ids[u] for u in s.get("uses") or [] if u in ids] + ["approve"],
-                "workspace": "shared" if shared else "own"}
-        if s.get("agent"):
-            node.update(type="extracted", agent=s["agent"])
-            node.pop("entry_point")
-        elif s.get("check") is not None:
-            # A catalog entry run as a check: of the steps it uses, else the working copy
-            # (which it reads in place).
-            uses = [ids[u] for u in s.get("uses") or [] if u in ids]
-            node["check"] = {"of": uses,
-                             "fail_at": str((s["check"] or {}).get("fail_at") or "warning")}
-            node["inputs"] = uses
-            node["workspace"] = "auto" if uses else "shared"
-        nodes.append(node)
-        nxt = ids[plan[k + 1]["n"]] if k + 1 < len(plan) else "check"
-        edges += [{"from": nid, "to": nxt,
-                   "when": ["passed"] if node.get("check") else ["completed"]},
-                  {"from": nid, "to": "not-passed" if node.get("check") else "blocked",
-                   "when": ["failed"]} if node.get("check") else
-                  {"from": nid, "to": "blocked"}]
-        if node.get("check"):
-            edges.append({"from": nid, "to": "blocked"})
-    every = [ids[s["n"]] for s in plan]
-    made = [ids[s["n"]] for s in plan if s.get("check") is None] or every
-    kill = "; ".join(task.get("kill_criteria") or [])
-    nodes += [{"id": "check", "type": "check", "label": "Haskap's checks", "of": made,
-               "kinds": ["files"] if code else [],
-               "kill_criteria": [str(k) for k in task.get("kill_criteria") or []]},
-              {"id": "approve", "type": "person", "label": "Your decision", "of": every,
-               "question": ("Is this what you asked for?"
-                            + (f" Stop if: {kill}." if kill else ""))},
-              {"id": "blocked", "type": "end", "outcome": "external_blocker",
-               "detail": "A step of the plan could not finish: it failed or was stopped."},
-              {"id": "not-passed", "type": "end", "outcome": "external_blocker",
-               "detail": "Haskap's checks of what the plan made did not pass."},
-              {"id": "rejected", "type": "end", "outcome": "target_unmet",
-               "detail": "You rejected it, or still asked for changes when the rounds were "
-                         "used up."}]
-    edges += [{"from": "check", "to": "approve", "when": ["passed"]},
-              {"from": "check", "to": "not-passed"},
-              {"from": "approve", "to": "end", "when": ["accept"]},
-              {"from": "approve", "to": every[0], "when": ["revise"],
-               "max": host_runs.REVISIONS},
-              {"from": "approve", "to": "rejected"}]
-    from harness.host import workflow as hw
+    from harness.haskap_agents import planner
 
-    steps = (len(plan) + 2) * (host_runs.REVISIONS + 1) + 2
-    return {"format": hw.FORMAT, "name": task.get("title") or "Planned task",
-            "description": task.get("goal") or "", "start": every[0],
-            "max_steps": min(steps, hw.HARD_MAX_STEPS), "nodes": nodes, "edges": edges}
+    return planner.plan_to_workflow(task, plan, shared=shared, code=code, memory=memory,
+                                    revisions=host_runs.REVISIONS)
 
 
-# Returns: The Designer conversations made from planner conversation cid that hold a workflow,
-#   newest first: [{"id", "version" (the workflow's), "task_version" (the plan's it was made
-#   from), "name", "sha256", "workflow"}].
-def designs_of(cid: str) -> list[dict]:
-    from harness.haskap_agents import conversation, designer
-
-    out = []
-    for row in designer.listing():
-        try:
-            v = designer.get(str(row.get("id") or ""))
-        except conversation.AgentError:
-            continue
-        if v.get("source") != cid or not isinstance(v.get("workflow"), dict):
-            continue
-        out.append({"id": v["id"], "version": int(v.get("workflow_version") or 0),
-                    "task_version": v.get("source_version"),
-                    "name": str(v["workflow"].get("name") or v["id"]),
-                    "sha256": str(v.get("workflow_sha256") or ""), "workflow": v["workflow"],
-                    "speaking": bool(v.get("speaking"))})
-    return out
+# Returns: The workflow Haskap made itself for planner conversation view ``v`` (its
+#   propose_workflow, kept for the plan's version it was made for), or None when its plan runs
+#   on the workflow built from its steps.
+def own_workflow(v: dict) -> dict | None:
+    wf = v.get("workflow")
+    return wf if v.get("workflow_from") == "haskap" and isinstance(wf, dict) else None
 
 
 # Returns: (status, GET /api/agents/c/<id>/plan): {"conversation", "task_version", "title",
@@ -173,8 +94,10 @@ def designs_of(cid: str) -> list[dict]:
 #   second), "second_steps" (those entries' names), "compute" (compute_of_plan), "model" (the
 #   one offered
 #   first: the planner's own when the plan works on it), "works_on": [{"id", "name", "text",
-#   "available", "why"}], "workflows": [{"id" ("plan" or a Designer conversation), "name",
-#   "text", "version", "current"}], "project", "max_usd", "max_usd_limit", "approval" (the mode
+#   "available", "why"}], "workflows": [{"id" ("haskap": the one Haskap made itself, listed
+#   first when there is one; "plan": its steps in order), "name", "text", "version", "current",
+#   "workflow" (the haskap-host/1 document, as it would run)}], "project", "max_usd",
+#   "max_usd_limit", "approval" (the mode
 #   in words), "blockers" (why it cannot start now), "runs" (started from it, newest last)};
 #   (404 | 409, {"error"}) for no such conversation or no plan yet.
 def plan_form(state, cid: str) -> tuple[int, dict]:
@@ -184,10 +107,10 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     try:
         v = planner.get(cid)
     except conversation.AgentError:
-        return 404, {"error": "There is no such Task Planner conversation."}
+        return 404, {"error": "There is no such conversation with Haskap."}
     task, plan = v.get("task"), v.get("plan") or []
     if not task or not plan:
-        return 409, {"error": "The Task Planner has not proposed a plan yet."}
+        return 409, {"error": "Haskap has not proposed a plan yet."}
     good, bad = entries_routes._entries()
     steps, blockers, models, manifests = [], [], [], []
     for s in plan:
@@ -237,10 +160,10 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     compute = compute_of_plan(manifests)
     if needs_model and not working:
         blockers.append("None of your connections can run every step of this plan: connect one "
-                        "they work on in Settings, Model providers, or ask the Task Planner for "
-                        "another plan.")
+                        "they work on in Settings, Model providers, or ask Haskap for another "
+                        "plan.")
     if v.get("speaking"):
-        blockers.append("The Task Planner is still answering: wait for it to finish.")
+        blockers.append("Haskap is still answering: wait for it to finish.")
     if manifests and not any(c["startable"] for c in compute):
         blockers.append("It cannot run on this computer or on a saved machine: "
                         + (compute[0]["why"] if compute else "no step can run here") + ".")
@@ -272,18 +195,30 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
         works_on.append({"id": "nothing", "name": "Nothing else", "available": True, "why": "",
                          "text": "Only the task: each step works in a folder of its own."})
     version = int(task.get("version") or 0)
-    workflows = [{"id": "plan", "name": "The plan's steps in order", "version": version,
-                  "current": True,
-                  "text": "Each step in order, then Haskap's checks, then your decision."}]
-    for d in designs_of(cid):
-        if d["speaking"]:
-            continue
-        workflows.append({"id": d["id"], "name": f"Designer: {d['name']}",
-                          "version": d["version"], "current": d["task_version"] == version,
-                          "text": (f"The Designer's workflow, version {d['version']}."
-                                   if d["task_version"] == version else
-                                   "Made from an earlier version of the plan: ask the "
-                                   "Designer again to use it.")})
+    workflows = []
+    own = own_workflow(v)
+    if own is not None:
+        from harness.haskap_agents import planner as planner_mod
+
+        missing = sorted(planner_mod.entries_of(own) - {s["entry"] for s in steps})
+        turns = any(n.get("type") == "agent" for n in own.get("nodes") or [])
+        why = ("Made for an earlier version of the plan: ask Haskap to make it again."
+               if v.get("workflow_task_version") != version else
+               "It uses " + ", ".join(missing) + ", which the plan's steps do not: ask Haskap "
+               "to change it." if missing else
+               "It has a host agent's turn, but no step of the plan calls a model, so there is "
+               "no connection to run it on: ask Haskap to change it."
+               if turns and not needs_model else "")
+        workflows.append({"id": "haskap", "name": f"Haskap's workflow: {own.get('name') or ''}"
+                          .rstrip(": "), "version": version, "current": not why,
+                          "text": why or str(v.get("workflow_notes") or "")
+                          or "The workflow Haskap made for this plan.", "workflow": own})
+    workflows.append({"id": "plan", "name": "The plan's steps in order", "version": version,
+                      "current": True,
+                      "text": "Each step in order, then Haskap's checks, then your decision.",
+                      "workflow": workflow_of_plan(
+                          task, plan, shared=any(s["workspace"] != "none" for s in steps),
+                          code=code, memory=memory_texts(v))})
     try:
         from harness.runtime import approval_settings
 
@@ -358,8 +293,8 @@ def compute_of_plan(manifests) -> list[dict]:
 
 # Starts the plan of planner conversation cid on the LangGraph host (POST .../start).
 # Inputs: body {"task_version" (the plan version the person read: another is refused, so a
-#   plan revised meanwhile never starts unseen), "workflow" ("plan", or a Designer
-#   conversation made from this version), "model" ("route/model"; none when no step calls a
+#   plan revised meanwhile never starts unseen), "workflow" ("plan", or "haskap": the one
+#   Haskap made itself for this version), "model" ("route/model"; none when no step calls a
 #   model), "works_on", "documents" (attachment ids), "max_usd", "request_id" (the same
 #   request again starts nothing new)}.
 # Returns: (202, {"run_id"}), or (400 | 404 | 409 | 422 | 500, {"error"}): nothing started then.
@@ -424,7 +359,7 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
     which = str(body.get("workflow") or "plan")
     chosen = next((w for w in form["workflows"] if w["id"] == which), None)
     if chosen is None:
-        return 400, {"error": "Choose the plan's steps, or a workflow the Designer made from it."}
+        return 400, {"error": "Choose the plan's steps, or Haskap's own workflow for it."}
     if not chosen["current"]:
         return 409, {"error": chosen["text"], "kind": "stale"}
     from harness.haskap_agents import catalog_view
@@ -454,7 +389,7 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
             wf = workflow_of_plan(v["task"], v["plan"], shared=bool(repo), memory=mem,
                                   code=bool(repo) and any(s["code"] for s in form["steps"]))
         else:
-            wf = next(d["workflow"] for d in designs_of(cid) if d["id"] == which)
+            wf = own_workflow(v)
         parsed = hw.parse(wf)
         problems = catalog_view.workflow_problems(parsed)
         if problems:

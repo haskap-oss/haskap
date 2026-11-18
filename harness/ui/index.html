@@ -3504,8 +3504,8 @@ function fromHash(){
   if (lib) return {kind: 'library', id: lib[1] || '', tab: ''};
   const cat = /^#catalog(?:\/([a-z0-9][a-z0-9-]{1,62})(\/graph)?)?$/.exec(location.hash || '');
   if (cat) return {kind: 'catalog', id: cat[1] || '', tab: cat[2] ? 'graph' : ''};
-  // The new Task Planner and Designer (page/new_planner.js), beside today's planner.
-  const np = /^#planner(?:\/((?:planner|designer)-[0-9a-f]{16}))?$/.exec(location.hash || '');
+  // Conversations with Haskap (page/new_planner.js).
+  const np = /^#planner(?:\/(planner-[0-9a-f]{16}))?$/.exec(location.hash || '');
   if (np) return {kind: 'planner', id: np[1] || '', tab: ''};
   // A run of a catalog entry started from its page (page/entry_run.js).
   const er = /^#entryrun\/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/.exec(location.hash || '');

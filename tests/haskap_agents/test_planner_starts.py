@@ -1,9 +1,9 @@
 # tests/haskap_agents/test_planner_starts.py
-# Purpose: Checks what a Task Planner conversation can start from and how it keeps going,
+# Purpose: Checks what a conversation with Haskap can start from and how it keeps going,
 #   offline, with the fake host sessions of tests/haskap_agents/test_haskap_agents.py (they
 #   call Haskap's MCP tools over the real socket): files the person attached (their text in
 #   the first message, pictures as images, read-only readers over copies of them), a workflow
-#   of the person's as the plan's starting point, an earlier Task Planner conversation it
+#   of the person's as the plan's starting point, a conversation with the earlier planner it
 #   continues with that transcript; the spending limit on a connection that is not a plan
 #   (paused before sending, Approve the larger budget); a turn a restart cut off, kept to
 #   retry; and a guest that could not answer at its plan's limit (when the limit resets; no
@@ -71,13 +71,13 @@ def test_a_workflow_of_yours_is_the_plans_starting_point(tmp_path):
 
 def test_an_earlier_conversation_is_continued_with_its_transcript(tmp_path):
     prior = {"session": "sess-1", "title": "Login bug",
-             "transcript": "[The person's request] fix login\n\n[Earlier Task Planner] Which file?"}
+             "transcript": "[The person's request] fix login\n\n[Earlier planner] Which file?"}
     op, made = opener([[("text", "Carrying on.")]], [[("text", "Again.")]])
     conv = planner.create("It is auth.py", CLAUDE, root=tmp_path, continues=prior)
     v = planner.first_turn(conv, op)
     first = made[0].texts[0]
-    assert "continues one the person had with Haskap's earlier Task Planner" in first
-    assert "[Earlier Task Planner] Which file?" in first and first.endswith("It is auth.py")
+    assert "continues one the person had with Haskap's earlier planner" in first
+    assert "[Earlier planner] Which file?" in first and first.endswith("It is auth.py")
     assert planner.continuation_of("sess-1", root=tmp_path) == v["id"]
     row = planner.listing(root=tmp_path)[0]
     assert row["continues"] == "sess-1" and row["speaking"] is False and row["stop"] == ""

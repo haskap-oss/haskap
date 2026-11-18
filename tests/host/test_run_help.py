@@ -325,7 +325,7 @@ def test_a_plans_estimate_adds_up_its_steps(tmp_path, monkeypatch):
              "uses": [1]}]
     monkeypatch.setattr(planner, "get", lambda cid: {"task": {"goal": "g", "title": "t"},
                                                      "plan": plan})
-    monkeypatch.setattr(plan_runs, "designs_of", lambda cid: [])
+    assert plan_runs.own_workflow(planner.get("x")) is None
     status, out = run_help.estimate_for(state, {"planner": "planner-0123456789abcdef",
                                                 "workflow": "plan", "model": MODEL})
     assert status == 200 and len(out["steps"]) == 2

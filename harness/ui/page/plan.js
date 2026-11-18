@@ -1,15 +1,16 @@
 // harness/ui/page/plan.js
-// Purpose: The Proposed plan card. In a Task Planner conversation (#planner/<id>, the plan flow:
-//   harness.haskap_agents, harness.ui.plan_runs), the plan the planner proposed, made of catalog
-//   entries: Goal, Steps (each entry with its credit), Workflow (the plan's own, or the
-//   Designer's), Resources (the connection every step works on, what it works on, the spending
+// Purpose: The Proposed plan card. In a conversation with Haskap (#planner/<id>, the plan flow:
+//   harness.haskap_agents, harness.ui.plan_runs), the plan Haskap proposed, made of catalog
+//   entries: Goal, Steps (each entry with its credit), Workflow (the one that runs it, in words,
+//   to download: the plan's steps in order, or the one Haskap made itself for it), Resources
+//   (the connection every step works on, what it works on, the spending
 //   limit), how approval goes, Start run (on the LangGraph host, opening the run's page) and
 //   Adjust plan; then the runs started from it. Nothing here starts or answers a loop run any
 //   more (the removal of the old system: S3, and the run page with S4).
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/new_planner.js
 //   (renderAgentConversation: hostPlanCard).
 //
-// The Task Planner conversation's card: everything it says comes from GET
+// The conversation's card: everything it says comes from GET
 // /api/agents/c/<id>/plan (harness.ui.plan_runs.plan_form); Start posts
 // /api/agents/c/<id>/start with the plan version read (a plan revised meanwhile is refused, never
 // started unseen) and one request id per card (a second press starts nothing new). The person's
@@ -61,22 +62,24 @@ const PLAN_CSS = `
 .plan-card .plan-choice{display:grid;gap:6px;margin-top:6px}.plan-card .plan-choice label{display:flex;gap:8px;align-items:baseline}
 .plan-card .plan-choice small{display:block;color:var(--dim)}
 .plan-card .plan-field{display:grid;gap:3px;margin-top:6px}.plan-card .plan-field input[type=number]{max-width:10em}
-.plan-card .plan-runs{display:grid;gap:6px}`;
+.plan-card .plan-runs{display:grid;gap:6px}
+.plan-card ol.plan-wf{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:3px;font-size:13.5px}
+.plan-card ol.plan-wf .dim{font-size:12.5px}
+.plan-card .plan-wf-ends{color:var(--dim);font-size:12.5px;margin-top:4px}`;
 (() => { const s = document.createElement('style'); s.id = 'plan-css'; s.textContent = PLAN_CSS; document.head.append(s); })();
 
-// ---- The Proposed plan of a Task Planner conversation: the plan flow on the LangGraph host ----
+// ---- The Proposed plan of a conversation with Haskap: the plan flow on the LangGraph host ----
 
 // The person's choices on each conversation's card, kept across its redraws: cid -> {model,
 // second, compute, works, usd, workflow, docs: [attachment records], rid (the start's request
 // id), version}.
 const hostPlanChoices = new Map();
 
-// Returns the Proposed plan card of Task Planner conversation v (a view of GET /api/agents/c/<id>,
-// with a task), filled from its start form when that is read. adjust() opens the conversation's
-// box for what to change; design() asks the Designer for a workflow from the plan; say(text)
-// sends text to the planner (an alternative chosen). The card is a section#plan-card
-// (data-flow=host).
-function hostPlanCard(v, {adjust, design, say}){
+// Returns the Proposed plan card of conversation v (a view of GET /api/agents/c/<id>, with a
+// task), filled from its start form when that is read. adjust() opens the conversation's box for
+// what to change; say(text) sends text to Haskap (an alternative chosen). The card is a
+// section#plan-card (data-flow=host).
+function hostPlanCard(v, {adjust, say}){
   const cid = v.id, t = v.task || {};
   const node = el('section', 'plan-card'); node.id = 'plan-card'; node.dataset.part = 'plan-card'; node.dataset.flow = 'host';
   node.dataset.version = String(t.version || 0); node.setAttribute('aria-labelledby', 'plan-heading');
@@ -84,21 +87,58 @@ function hostPlanCard(v, {adjust, design, say}){
   head.append(h, el('span', 'dim', 'Version ' + (t.version || 1)));
   const loading = el('div', 'plan-loading', 'Reading the plan…'); loading.setAttribute('role', 'status');
   node.append(head, loading);
-  hostPlanFill(v, node, loading, {adjust, design, say}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
+  hostPlanFill(v, node, loading, {adjust, say}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
   return node;
 }
 
 // The choices of conversation cid for plan version version (a new version keeps the connection,
-// what it works on and the limit, and gets a new request id).
+// what it works on and the limit, and gets a new request id; its workflow is chosen anew: the
+// first one offered).
 function hostChoices(cid, version){
   let c = hostPlanChoices.get(cid);
   if (!c) { c = {docs: []}; hostPlanChoices.set(cid, c); }
-  if (c.version !== version) { c.version = version; c.rid = requestId(); c.workflow = 'plan'; }
+  if (c.version !== version) { c.version = version; c.rid = requestId(); c.workflow = ''; }
   return c;
 }
 
+// A host workflow (haskap-host/1) in words, as it would run: its steps in the order they are first
+// reached from its start, each with what it is (a catalog entry's step, an extracted agent, a host
+// agent's turn, Haskap's checks, your decision), where it goes other than on to the next step (a
+// loop back, a branch, with how many times at most), then how it can end. Returns the element.
+const HOST_OUTCOME_WORDS = {completed: 'it finishes', failed: 'it fails', stopped: 'it is stopped', passed: 'it passes',
+  cannot_verify: 'it cannot be checked', accept: 'you accept', revise: 'you ask for changes', reject: 'you reject'};
+function hostWorkflowWords(wf){
+  const box = el('div'); box.dataset.part = 'plan-workflow-steps';
+  const nodes = new Map((wf.nodes || []).map(n => [n.id, n])), edges = wf.edges || [];
+  const order = [], seen = new Set(), queue = [wf.start];
+  while (queue.length) { const id = queue.shift(); if (seen.has(id) || !nodes.has(id)) continue; seen.add(id);
+    if (nodes.get(id).type !== 'end') order.push(id); for (const e of edges) if (e.from === id) queue.push(e.to); }
+  for (const [id, n] of nodes) if (!seen.has(id) && n.type !== 'end') order.push(id);
+  const num = new Map(order.map((id, i) => [id, i + 1]));
+  const kind = n => n.type === 'entry' ? (n.check ? 'checks with ' : '') + n.entry + (n.entry_point ? ' · ' + n.entry_point : '')
+    : n.type === 'extracted' ? n.entry + '’s agent ' + n.agent : n.type === 'agent' ? 'a turn of ' + n.agent
+    : n.type === 'check' ? 'Haskap’s checks' : n.type === 'person' ? 'you decide' : n.type;
+  const ol = el('ol', 'plan-wf');
+  order.forEach((id, i) => {
+    const n = nodes.get(id), li = el('li'); li.dataset.node = id;
+    li.append(el('b', null, n.label || kind(n)));
+    if (n.label && n.label !== kind(n)) li.append(' ', el('span', 'dim', '(' + kind(n) + ')'));
+    for (const e of edges) {
+      if (e.from !== id || !num.has(e.to) || e.to === order[i + 1]) continue;
+      const when = (e.when || []).length ? 'If ' + e.when.map(w => HOST_OUTCOME_WORDS[w] || w).join(' or ') + ': ' : 'Otherwise: ';
+      li.append(el('div', 'dim', when + (num.get(e.to) <= i + 1 ? 'back to ' : 'on to ') + num.get(e.to)
+        + (e.max ? ', at most ' + e.max + (e.max === 1 ? ' time' : ' times') : '') + '.'));
+    }
+    ol.append(li);
+  });
+  box.append(ol);
+  const ends = [...nodes.values()].filter(n => n.type === 'end' && n.detail).map(n => n.detail);
+  if (ends.length) box.append(el('div', 'plan-wf-ends', 'It ends early when one of these happens: ' + ends.map(x => sentence(x).replace(/\.$/, '')).join('; ') + '.'));
+  return box;
+}
+
 // Fills card node of conversation v from its start form (GET /api/agents/c/<id>/plan).
-async function hostPlanFill(v, node, loading, {adjust, design, say}){
+async function hostPlanFill(v, node, loading, {adjust, say}){
   const cid = v.id, t = v.task || {};
   const f = await api('/api/agents/c/' + encodeURIComponent(cid) + '/plan');
   loading.remove();
@@ -124,18 +164,28 @@ async function hostPlanFill(v, node, loading, {adjust, design, say}){
     ol.append(li);
   }
   stepsDd.append(ol, el('div', 'plan-checks', 'Then Haskap checks what they made, and your decision.'));
+  // The workflow that runs the plan, made by Haskap with the plan: its steps in order, or one of
+  // Haskap's own when the steps in order were not enough (offered first, the person chooses).
   const flowDd = fact(facts, 'Workflow'); flowDd.dataset.part = 'plan-workflow';
   const flows = f.workflows || [];
+  if (!flows.some(w => w.id === ch.workflow && w.current)) ch.workflow = ((flows.find(w => w.current) || {}).id) || 'plan';
+  const shownFlow = el('div');
+  const drawFlow = () => { shownFlow.textContent = ''; const w = flows.find(x => x.id === ch.workflow);
+    if (!w || !w.workflow) return;
+    shownFlow.append(hostWorkflowWords(w.workflow));
+    const dl = el('button', 'link small', 'Download workflow'); dl.type = 'button'; dl.dataset.part = 'plan-workflow-download';
+    dl.title = 'The workflow as it would run (haskap-host/1). Run it on this computer with harness host run <the file>.';
+    dl.onclick = () => { const url = URL.createObjectURL(new Blob([JSON.stringify(w.workflow, null, 1)], {type: 'application/json'})), a = el('a');
+      a.href = url; a.download = cid + '-workflow.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); };
+    shownFlow.append(dl); };
   if (flows.length > 1) {
     const box = el('div', 'plan-choice'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Workflow');
     for (const w of flows) { const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'plan-wf-' + cid; r.value = w.id;
-      r.disabled = !w.current; r.checked = w.id === ch.workflow && w.current; r.onchange = () => { ch.workflow = w.id; };
+      r.disabled = !w.current; r.checked = w.id === ch.workflow && w.current; r.onchange = () => { ch.workflow = w.id; drawFlow(); };
       const words = el('span'); words.append(el('b', null, w.name), el('small', null, w.text)); lab.append(r, words); box.append(lab); }
-    if (!box.querySelector('input:checked')) { box.querySelector('input').checked = true; ch.workflow = 'plan'; }
     flowDd.append(box);
   } else flowDd.append((flows[0] || {}).text || '');
-  if (design) { const d = el('button', 'link small', 'Design a workflow from this plan'); d.type = 'button'; d.id = 'np-design';
-    d.title = 'The Designer composes a workflow from the plan; you then choose it here.'; d.onclick = () => design(d); flowDd.append(' ', d); }
+  flowDd.append(shownFlow); drawFlow();
   const resDd = fact(facts, 'Resources'); resDd.dataset.part = 'plan-resources'; resDd.classList.add('plan-res');
   let conn = null, conn2 = null;
   if (f.needs_model) {
@@ -228,7 +278,7 @@ async function hostPlanFill(v, node, loading, {adjust, design, say}){
   const go = el('button', 'primary', 'Start run'); go.type = 'button'; go.id = 'plan-start'; go.dataset.part = 'plan-start';
   go.disabled = !!(f.blockers || []).length || (f.needs_model && !conn.value);
   const adj = el('button', null, 'Adjust plan'); adj.type = 'button'; adj.id = 'plan-adjust';
-  adj.title = 'Say what to change; the Task Planner revises this plan in the conversation'; adj.onclick = () => adjust();
+  adj.title = 'Say what to change; Haskap revises this plan and its workflow in the conversation'; adj.onclick = () => adjust();
   const out = el('div', 'dim'); out.dataset.part = 'plan-start-said'; out.setAttribute('role', 'status');
   go.onclick = async () => {
     go.disabled = true; out.textContent = 'Starting…';
