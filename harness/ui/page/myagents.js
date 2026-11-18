@@ -673,7 +673,8 @@ function customChips(id, label, artifacts, chosen, onPick){
 //   page/graph.js); one split button at the top right: New agent ▾ (New workflow ▾ on the
 //   Workflows tab), whose ▾ holds Import an agent, Export all agents, Apply recommended setup and
 //   Restore previous models (on the Workflows tab: Import a workflow and Export all workflows,
-//   not available yet). Reads GET /api/agents/library (harness.ui.agents_page).
+//   POST /api/agents/import-workflows and export-workflows). Reads GET /api/agents/library
+//   (harness.ui.agents_page).
 const AW_CSS = `
 .aw-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .aw-head .tabs{margin:0}
@@ -817,10 +818,8 @@ function awSplit(page, rerender){
       item('apply', 'Apply recommended setup', () => apply && apply.click(), !apply || apply.disabled);
       item('restore', 'Restore previous models', () => restore && restore.click(), !restore || restore.disabled);
     } else {
-      // A plan's workflow is kept with its conversation: no file of one is read or written yet,
-      // so both are offered as the page will have them, and say so.
-      item('import-workflow', 'Import a workflow', () => {}, true).title = 'Not available yet: a workflow is made with Haskap, in a conversation.';
-      item('export-workflows', 'Export all workflows', () => {}, true).title = 'Not available yet: a workflow stays with the conversation that planned it.';
+      item('import-workflow', 'Import a workflow', () => awImportWorkflows(rerender));
+      item('export-workflows', 'Export all workflows', awExportWorkflows);
     }
     wrap.append(menu); more.setAttribute('aria-expanded', 'true');
     const first = menu.querySelector('button:not(:disabled)'); if (first) first.focus();
@@ -848,6 +847,68 @@ async function awExportAll(){
     s.body.append(ul);
   }
   const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+}
+
+// Export all workflows: the workflows the Workflows tab lists in one file
+//   (POST /api/agents/export-workflows), without what a run sets, which it says it left out.
+async function awExportWorkflows(){
+  const r = await customSend('/api/agents/export-workflows', 'POST', {});
+  const s = sheet('Export all workflows', 'aw-doc');
+  const n = (((r || {}).file || {}).workflows || []).length;
+  if (!r || r.ok === false || !r.file) s.body.append(el('p', 'problem', 'Not exported: ' + (customWhy(r) || 'try again.')));
+  else if (!n) s.body.append(el('p', null, 'You have no workflows to export yet.'));
+  else {
+    s.body.append(el('p', null, (n === 1 ? 'One workflow' : n + ' workflows') + ' in one file: each one’s steps and checks. A run’s own settings (the models, machines and tests of its steps) and your project notes are not in it.'));
+    for (const x of r.left_out || []) { const p = el('p', 'dim', 'Left out: ' + x + '.'); p.dataset.part = 'workflow-export-left-out'; s.body.append(p); }
+    const a = el('a', null, r.name); a.download = r.name; a.id = 'workflows-export-download';
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(r.file, null, 2) + '\n'], {type: 'application/json'}));
+    s.body.append(a);
+  }
+  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+}
+
+// Import a workflow: reads a workflows file the person picks (JSON, at most 256 KB), shows what
+//   it holds and what is left out (POST /api/agents/import-workflows; nothing written), then
+//   keeps them on Import and draws the page again with rerender.
+function awImportWorkflows(rerender){
+  const input = el('input'); input.type = 'file'; input.accept = 'application/json,.json'; input.hidden = true;
+  input.id = 'workflows-import-file'; document.body.append(input);
+  input.onchange = async () => {
+    const f = input.files && input.files[0]; input.remove();
+    if (!f) return;
+    if (f.size > 256 * 1024) { customNote('Not imported: the file is larger than 256 KB.'); return; }
+    let file;
+    try { file = JSON.parse(await f.text()); } catch (e) { customNote('Not imported: the file is not JSON.'); return; }
+    await awImportWorkflowsFile(file, rerender);
+  };
+  input.click();
+}
+// The preview and Import of a parsed workflows file (awImportWorkflows).
+async function awImportWorkflowsFile(file, rerender){
+  const r = await customSend('/api/agents/import-workflows', 'POST', {file, confirm: false});
+  const s = sheet('Import a workflow', 'aw-doc');
+  const why = el('p', 'problem'); why.id = 'workflows-import-why'; why.setAttribute('role', 'alert');
+  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = s.close;
+  if (!r || !r.ok || !r.preview) {
+    s.body.append(el('p', null, 'This file cannot be imported. Nothing was written.'), why);
+    why.textContent = customWhyAll(r) || 'It is not a workflows file.';
+    s.foot.append(cancel); return;
+  }
+  const ul = el('ul'); ul.id = 'workflows-import-names';
+  for (const n of r.preview.names || []) ul.append(el('li', null, n));
+  s.body.append(ul);
+  for (const x of r.preview.lines || []) s.body.append(el('p', 'dim', sentence(x)));
+  s.body.append(why);
+  const go = el('button', 'primary', 'Import'); go.type = 'button'; go.id = 'workflows-import-confirm';
+  go.onclick = async () => {
+    go.disabled = true;
+    const done = await customSend('/api/agents/import-workflows', 'POST', {file, confirm: true});
+    if (!done || !done.ok) { go.disabled = false; why.textContent = customWhyAll(done) || 'Not imported.'; return; }
+    s.close(); const n = (done.workflows || []).length;
+    customNote((n === 1 ? done.workflows[0].name : n + ' workflows') + ' imported.');
+    awState.tab = 'workflows'; if (typeof rerender === 'function') rerender(); else render();
+  };
+  s.foot.append(cancel, go);
 }
 
 // Draws Agents and workflows into page.

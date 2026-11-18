@@ -6,12 +6,13 @@
 #   order, Haskap's checks, what it delivers) and View graph (a wide pop-up with its graph); the
 #   split button (New agent ▾, New workflow ▾ on the Workflows tab) with Import an agent, Export
 #   all agents, Apply recommended setup and Restore previous models under ▾ (Import a workflow and
-#   Export all workflows on the Workflows tab, not available yet); no Spread reviewers switch; no
-#   sideways scroll.
+#   Export all workflows on the Workflows tab: a file of the listed workflows is previewed, then
+#   imported, and exported again); no Spread reviewers switch; no sideways scroll.
 # Used by: pytest browser runs; no model or provider is contacted.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -111,10 +112,58 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
             const wf = await items();
             document.getElementById('aw-tab-agents').click();
             return {wf, agents: await items(), label: document.getElementById('agents-new-more').getAttribute('aria-label')}""")
-        assert menus["wf"] == [["Import a workflow", True], ["Export all workflows", True]], menus
+        assert menus["wf"] == [["Import a workflow", False], ["Export all workflows", False]], menus
         assert [x[0] for x in menus["agents"]] == ["Import an agent", "Export all agents",
                                                    "Apply recommended setup", "Restore previous models"], menus
         assert menus["label"] == "More agent actions", menus
         assert not page.errors, page.errors
     finally:
         page.close()
+
+
+# Import a workflow from the Workflows tab's ▾: the file's workflows are previewed with what a
+# run sets left out, Import lists them on the tab, and Export all workflows offers them in one
+# file without it.
+def test_a_workflows_file_is_imported_from_the_workflows_tab_and_exported_again(world, tmp_path,  # noqa: F811
+                                                                                monkeypatch):
+    import copy
+
+    from harness.haskap_agents import planner
+
+    monkeypatch.setattr(planner, "listing", lambda *a, **k: [])
+    doc = copy.deepcopy(OWN)
+    doc["nodes"][0]["model"] = "anthropic/claude-opus-5"
+    file = {"format": agents_page.WORKFLOWS_FORMAT, "version": 1, "workflows": [doc]}
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        signin.open_signed_in(page, world, "/#agent-profiles")
+        page.js("await until(() => document.getElementById('aw-tab-workflows'), 30000); return 1")
+        page.click("#aw-tab-workflows")
+        page.click("#agents-new-more")
+        menu = page.js("return [...document.querySelectorAll('[data-part=agents-menu] [role=menuitem]')].map(b => b.dataset.action)")
+        page.press("Escape")
+        # The file the person picked, as the file picker hands it to the page.
+        page.js(f"awImportWorkflowsFile({json.dumps(file)}); return 1")
+        preview = page.js("return (await until(() => document.getElementById('workflows-import-confirm')"
+                          " && document.querySelector('.modal.aw-doc'), 15000)).innerText")
+        assert agents_page.imported() == [], "a preview writes nothing"
+        page.click("#workflows-import-confirm")
+        listed = page.js("""await until(() => document.querySelector('#aw-workflows [data-part=workflow-card]'), 15000);
+            return {tab: document.getElementById('aw-tab-workflows').getAttribute('aria-selected'),
+                    names: [...document.querySelectorAll('#aw-workflows [data-part=workflow-card] h3')].map(h => h.innerText)}""")
+        page.click("#agents-new-more")
+        page.click("[data-part=agents-menu] [data-action=export-workflows]")
+        exported = page.js("""const a = await until(() => document.getElementById('workflows-export-download'), 15000);
+            // (The link's blob is not fetched here: the file is read from the same answer.)
+            const f = (await post('/api/agents/export-workflows', {})).file;
+            return {name: a.download, said: document.querySelector('.modal.aw-doc').innerText.includes('One workflow'),
+                    n: f.workflows.length, model: 'model' in f.workflows[0].nodes[0]}""")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert menu == ["import-workflow", "export-workflows"], menu
+    assert "Build and scan until clean" in preview and "Left out, as a run sets them" in preview, preview
+    assert listed == {"tab": "true", "names": ["Build and scan until clean"]}, listed
+    [rec] = agents_page.imported()
+    assert "model" not in rec["workflow"]["nodes"][0], "a saved workflow holds no step's model"
+    assert exported == {"name": "workflows.haskap-workflows.json", "said": True, "n": 1, "model": False}, exported

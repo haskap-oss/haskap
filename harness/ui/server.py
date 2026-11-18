@@ -4209,6 +4209,13 @@ class Handler(BaseHTTPRequestHandler):
             custom_routes.read_body(self.headers, self.rfile)
             pid = path[len("/api/agent-profiles/"):-len("/duplicate")]
             return self._json(*self.state.agent_profile_duplicate(pid))
+        if path == "/api/agents/import-workflows":
+            # Import a workflow (Agents and workflows): read before the small JSON body parser,
+            # as an import file may be larger (harness.ui.agents_page.import_workflows).
+            from harness.ui import agents_page, custom_routes
+
+            return self._json(*agents_page.import_workflows(
+                custom_routes.read_body(self.headers, self.rfile)))
         if path.startswith("/api/custom/"):
             # Custom agents and workflows (harness.ui.custom_routes); read here, before the
             # small JSON body parser, as an import file may be larger.
@@ -4382,6 +4389,12 @@ class Handler(BaseHTTPRequestHandler):
             from harness.ui import agents_page
 
             return self._json(200, agents_page.export_all())
+
+        if path == "/api/agents/export-workflows":
+            # Export all workflows: the workflows the Workflows tab lists, in one file.
+            from harness.ui import agents_page
+
+            return self._json(200, agents_page.export_workflows(self.state))
 
         if path.startswith("/api/machines/"):
             # /api/machines/<action> (adding one) or /api/machines/<id>/<action>.
