@@ -193,7 +193,9 @@ def test_failing_tests_and_disagreeing_reviewers_are_named(tmp_path):
               "findings": [{"check": "reviewer_consensus", "passed": False,
                             "detail": "architecture_reviewer blocked: greet lost its doc"},
                            {"check": "secrets_scan", "passed": False,
-                            "detail": "a key in app.py"}]}
+                            "detail": "a key in app.py"},
+                           {"check": "required_check:efficacy", "passed": False,
+                            "detail": "efficacy: failed \u2014 the efficacy check could not run"}]}
     d = _run(tmp_path, {"status": "ended", "outcome": "external_blocker",
                         "detail": "the workflow ended at no"}, checks=checks)
     c = needs_you.card(d)
@@ -203,6 +205,8 @@ def test_failing_tests_and_disagreeing_reviewers_are_named(tmp_path):
     assert any(w.startswith("the reviewers disagree: architecture reviewer blocked it, "
                             "security reviewer passed it") for w in c["why"])
     assert any(w.startswith("secrets scan: a key in app.py") for w in c["why"])
+    # A required check's detail names it once: never "efficacy: efficacy: failed".
+    assert "efficacy: failed \u2014 the efficacy check could not run" in c["why"], c["why"]
 
 
 def test_a_limit_a_failed_step_and_a_finished_run(tmp_path):

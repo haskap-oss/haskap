@@ -127,8 +127,11 @@ def reasons(folder: Path) -> list[str]:
     for f in record.get("findings") or ():
         if isinstance(f, dict) and not f.get("passed") and f.get("check") not in (
                 "human_approval", "required_check:tests", "reviewer_consensus"):
-            out.append(f"{str(f.get('check')).replace('required_check:', '').replace('_', ' ')}"
-                       f": {_first(f.get('detail'))}")
+            name = str(f.get("check")).replace("required_check:", "").replace("_", " ")
+            detail = _first(f.get("detail"))
+            # A required check's detail already starts with its name ("efficacy: failed — ...").
+            out.append(detail if detail.lower().startswith(name.lower() + ":")
+                       else f"{name}: {detail}")
     dis = _disagree(record)
     if dis:
         out.append(dis)
