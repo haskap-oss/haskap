@@ -163,6 +163,9 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
         blockers.append("None of your connections can run every step of this plan: connect one "
                         "they work on in Settings, Model providers, or ask Haskap for another "
                         "plan.")
+    # An entry whose licence limits its use (free for non-commercial use only) starts only
+    # once the person said the work is within it (harness.haskap_agents.planner).
+    blockers += planner.licence_blockers(v)
     if v.get("speaking"):
         blockers.append("Haskap is still answering: wait for it to finish.")
     if manifests and not any(c["startable"] for c in compute):

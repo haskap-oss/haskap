@@ -9,7 +9,10 @@
 #   the LangGraph host runs, harness.host.workflow), checked and shown with the plan; when the
 #   steps in order are not enough (a loop, a host agent's turn, a person's look part way, a
 #   measured claim), it proposes a workflow of its own for that plan (propose_workflow), checked
-#   the same way. This module is its Python API and the checks on what it proposes.
+#   the same way. A plan that uses an entry whose licence limits its use (free for
+#   non-commercial use only: harness.entries.areas) is recorded only once the person said, in
+#   the questions panel, that the work is within it (licence_question, licence_problems).
+#   This module is its Python API and the checks on what it proposes.
 # Used by: the UI (harness.ui.agents_routes, harness.ui.plan_runs: the conversation box's plan
 #   flow), harness.haskap_agents.groupchat, tests/haskap_agents, tests/host,
 #   scripts/live_haskap_agents.py.
@@ -293,6 +296,15 @@ class Planner(Conversation):
                     for o in q.get("options") or [] if isinstance(o, dict)]
             text = str(q.get("question") or "").strip()
             sets = str(q.get("sets") or "other")
+            if sets == "licence":
+                # Haskap writes a licence question itself, so it always names the entry and
+                # what its licence allows, with the free alternative when there is one.
+                got, why = licence_question(str(q.get("entry") or ""),
+                                            str(q.get("alternative") or ""))
+                if why:
+                    return f"Question {k}: {why}", True
+                qs.append({"n": k, **got})
+                continue
             if not text or not 2 <= len(opts) <= 6 or not all(o["label"] for o in opts):
                 return (f"Question {k} needs its text and two to six options, each with a label, "
                         "your recommended one first."), True
@@ -314,7 +326,10 @@ class Planner(Conversation):
             surveys = self.doc.setdefault("surveys", [])
             if self._this_turn.get("asked"):
                 return "One set of questions per turn: end your turn now.", True
-            if sum(len(s["questions"]) for s in surveys) + len(qs) > MAX_SURVEY_QUESTIONS:
+            # A licence question is a fact Haskap must check, not a clarifying one: it does not
+            # count toward the most questions.
+            if sum(1 for s in surveys for q in s["questions"] if q.get("sets") != "licence") \
+                    + sum(1 for q in qs if q.get("sets") != "licence") > MAX_SURVEY_QUESTIONS:
                 return (f"You may ask at most {MAX_SURVEY_QUESTIONS} questions in a "
                         "conversation. Decide the rest yourself, say so as assumptions, and "
                         "call propose_task."), True
@@ -374,6 +389,8 @@ class Planner(Conversation):
         steps, why = catalog_view.check_plan(a.get("plan"), kind)
         problems += why
         problems += self._step_memory(a.get("plan"), steps)
+        with self.mu:
+            problems += licence_problems(self.doc, steps)
         alternatives = []
         for k, alt in enumerate(a.get("alternatives") or [], 1):
             if not isinstance(alt, dict) or not str(alt.get("summary") or "").strip():
@@ -804,6 +821,139 @@ def models_text() -> str:
             "`second_model`) option may have: " + ", ".join(offered) + ".") if offered else ""
 
 
+# ---- entries whose licence limits their use (harness.entries.areas)
+#
+# Haskap carries entries under licences that are not free (Debian's non-free area). One whose
+# licence limits its use (free for non-commercial use only) is used in a plan only after the
+# person said the work is within that limit, in the questions panel: Haskap asks it with a
+# licence question (sets "licence", the entry's id), worded here, never by the agent. If the
+# person says the work is commercial (or chooses the free alternative), the plan may not use
+# it. Claude Code is non-free too, but it is used on the person's own plan or key, under that
+# subscription's terms, so it is never asked about.
+
+# What answers a licence question allows the entry ("non-commercial" for a non-commercial
+# licence, "allowed" for one Haskap does not know).
+_ALLOWED = ("non-commercial", "allowed")
+
+
+# Returns: The listed entry ``entry_id``'s manifest, or None.
+def _manifest(entry_id: str):
+    from harness.entries import registry
+
+    try:
+        e = registry.get(entry_id)
+    except ValueError:
+        return None
+    return e.manifest if e is not None else None
+
+
+# Returns: The free entry offered instead of non-free ``m``: ``asked`` when it is a listed main
+#   entry, else the first listed main entry on m's shelf and group (whose use nothing limits),
+#   or None when the catalog has none.
+def free_alternative(m, asked: str = ""):
+    from harness.entries import areas, registry
+
+    try:
+        listed = registry.entries()
+    except ValueError:
+        return None
+    if asked:
+        e = listed.get(asked)
+        return e.manifest if e is not None and areas.area(e.manifest) == areas.MAIN else None
+    for e in listed.values():
+        x = e.manifest
+        if x.id != m.id and x.shelf == m.shelf and (x.group or "") == (m.group or "") \
+                and areas.area(x) == areas.MAIN:
+            return x
+    return None
+
+
+# Returns: (the licence question about listed entry ``entry_id`` ({"question", "sets":
+#   "licence", "entry", "options"}, the free alternative ``alternative``, or the one the catalog
+#   has, as its last option), ""), or (None, why it cannot be asked).
+def licence_question(entry_id: str, alternative: str = "") -> tuple[dict | None, str]:
+    from harness.entries import areas
+
+    m = _manifest(entry_id)
+    if m is None:
+        return None, f"a licence question names a listed entry ('entry'), not {entry_id!r}"
+    text = areas.question(m)
+    if not text:
+        return None, (f"{m.id}'s licence ({areas.shown(m.upstream.licence)}) does not limit "
+                      "its use: there is nothing to ask")
+    alt = free_alternative(m, alternative)
+    if alternative and alt is None:
+        return None, f"{alternative!r} is not a listed entry whose licence is free"
+    allows, limit = areas.terms(m.upstream.licence)
+    if limit == "non-commercial":
+        opts = [{"label": "Yes, it is non-commercial", "detail": allows + ".",
+                 "value": "non-commercial"},
+                {"label": "No, it is commercial", "detail": f"The plan will not use {m.id}.",
+                 "value": "commercial"}]
+    else:
+        opts = [{"label": "Yes, its licence allows this work", "detail": "",
+                 "value": "allowed"},
+                {"label": "No, or I do not know", "detail": f"The plan will not use {m.id}.",
+                 "value": "not allowed"}]
+    if alt is not None:
+        opts.append({"label": f"Use {alt.name} instead",
+                     "detail": f"{alt.name} is free for any use ({areas.shown(alt.upstream.licence)}).",
+                     "value": f"use:{alt.id}"})
+    return {"question": text, "sets": "licence", "entry": m.id, "options": opts}, ""
+
+
+# Returns: Why the plan ``steps`` of conversation ``doc`` may not be used as it is: for each
+#   entry it names whose licence limits its use, that the person has not been asked (with the
+#   question to ask), or that they said the work is outside that limit. [] when none.
+def licence_problems(doc: dict, steps: list[dict]) -> list[str]:
+    from harness.entries import areas
+
+    answers = (doc.get("setup") or {}).get("licence_use") or {}
+    out = []
+    for eid in dict.fromkeys(str(s.get("entry") or "") for s in steps):
+        m = _manifest(eid)
+        if m is None or not areas.question(m):
+            continue
+        alt = free_alternative(m)
+        instead = f" Use {alt.id} instead, or another entry." if alt is not None else ""
+        allows = areas.terms(m.upstream.licence)[0]
+        got = answers.get(eid)
+        if got is None:
+            offer = f" and offers {alt.id}, the free alternative" if alt is not None else ""
+            out.append(f"{eid} is {allows[:1].lower()}{allows[1:]}: ask the person first, with "
+                       f'ask_questions and a question {{"sets": "licence", "entry": "{eid}"}} '
+                       f"(Haskap words it{offer})")
+        elif got.get("answer") not in _ALLOWED:
+            said = (f'the person answered "{got.get("label")}" about {eid}, which does not say '
+                    "its licence allows this work" if got.get("other")
+                    else f'the person said "{got.get("label")}" about {eid}')
+            out.append(f"{said}, so the plan may not use {eid}.{instead}".rstrip("."))
+    return out
+
+
+# Returns: Why the person cannot start the plan of conversation view ``v`` for its entries'
+#   licences, in the person's words (the plan's Start form's blockers): an entry whose licence
+#   limits its use that they were not asked about, or said the work is outside of. [] when none.
+def licence_blockers(v: dict) -> list[str]:
+    from harness.entries import areas
+
+    answers = (v.get("setup") or {}).get("licence_use") or {}
+    out = []
+    for eid in dict.fromkeys(str(s.get("entry") or "") for s in v.get("plan") or []):
+        m = _manifest(eid)
+        if m is None or not areas.question(m):
+            continue
+        allows = areas.terms(m.upstream.licence)[0]
+        got = answers.get(eid)
+        if got is None:
+            out.append(f"{m.name}'s licence: {allows.lower()}. Haskap has not asked whether "
+                       "this work is within it: ask Haskap to check.")
+        elif got.get("answer") not in _ALLOWED:
+            out.append(f"{m.name}'s licence: {allows.lower()}, and you said "
+                       f'"{got.get("label")}". Ask Haskap for a plan without it.')
+    return out
+
+
 # Answers the open survey of ``cid``: one answer per question, each {"choice": i} (an option)
 #   or {"other": text} (the person's own words). Each answer sets what its question says of
 #   the run's setup (setup_of); the answers are posted as the person's message (each
@@ -833,6 +983,12 @@ def answer_survey(cid: str, answers, *, root: Path | None = None, opener=None) -
         s["answers"] = got
         setup = conv.doc.setdefault("setup", {})
         for q, a in zip(s["questions"], got, strict=True):
+            if q.get("sets") == "licence":
+                # The person's answer about an entry whose licence limits its use: kept by the
+                # entry (the latest answer counts), read by propose_task and the plan's Start.
+                setup.setdefault("licence_use", {})[q["entry"]] = {
+                    "answer": a["value"], "label": a["label"], "other": bool(a.get("other"))}
+                continue
             _set(setup, q.get("sets") or "other", a["value"], q["question"], a["label"])
     said = " · ".join(a["label"] for a in got)
     conv.person_says(said)

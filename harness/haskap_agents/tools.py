@@ -151,7 +151,7 @@ GUEST_SCHEMA = _obj({"guest": _STR, "why": _STR}, ["guest", "why"])
 # What one survey question sets of the run's setup (harness.haskap_agents.planner.SETS): its
 # answer's option value (or the person's own words, under Other) becomes that setting.
 SETS = ("model", "second_model", "machine", "works_on", "memory", "guests",
-        "spread_reviewers", "max_usd", "other")
+        "spread_reviewers", "max_usd", "licence", "other")
 SURVEY_SCHEMA = _obj({
     "questions": {"type": "array", "minItems": 1, "maxItems": 8, "items": _obj({
         "question": _STR,
@@ -162,12 +162,20 @@ SURVEY_SCHEMA = _obj({
                                  "machine's id), works_on (project, documents, empty), memory "
                                  "(\"on\" or \"off\"), guests (guest ids, comma-separated, or "
                                  "\"none\"), spread_reviewers (\"on\" or \"off\"), max_usd (a "
-                                 "number of US dollars), other (nothing: you read the answer)")},
+                                 "number of US dollars), licence (whether the person's work "
+                                 "is within the licence of `entry`, an entry whose licence "
+                                 "limits its use: Haskap words the question and its options), "
+                                 "other (nothing: you read the answer)")},
+        "entry": {**_STR, "description": ("For sets licence: the id of the entry whose licence "
+                                          "limits its use")},
+        "alternative": {**_STR, "description": ("For sets licence, optional: the id of a free "
+                                                "entry to offer instead")},
         "options": {"type": "array", "minItems": 2, "maxItems": 6, "items": _obj(
             {"label": _STR, "detail": _STR, "value": _STR}, ["label"]),
             "description": "The choices, your recommended one first; the person can always "
-                           "type an answer of their own instead (Other)."}},
-        ["question", "options"])}}, ["questions"])
+                           "type an answer of their own instead (Other). Not for sets "
+                           "licence: Haskap gives its options."}},
+        ["question"])}}, ["questions"])
 
 WORKFLOW_SCHEMA = _obj({
     "workflow": {"type": "object", "description": "The workflow in the haskap-host/1 format"},
