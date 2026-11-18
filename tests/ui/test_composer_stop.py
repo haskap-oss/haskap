@@ -258,7 +258,9 @@ def test_stop_is_the_composer_s_control_while_the_planner_works_and_is_sent_once
             mine: [...document.querySelectorAll('[data-part=np-messages] .np-msg[data-who=person]')]
               .map(x => x.querySelector('.np-who').nextSibling.textContent.trim()),
             turn: document.getElementById('failed-turn').dataset.state,
-            said: document.getElementById('failed-turn').innerText}""")}
+            said: document.getElementById('failed-turn').innerText,
+            twice: [...document.querySelectorAll('[data-part=np-messages] .np-msg')]
+              .filter(x => /before it answered/.test(x.innerText)).length}""")}
         _shot(page, f"stop-4-stopped-composer-{size}-standin.png", "#composer .box")
         phone_layout.at_phone(page, "a stopped turn", ("#send", "#retry-turn"), restore=SIZES[size])
         turn = _view(journey, sid)["stop"]
@@ -307,6 +309,7 @@ def test_stop_is_the_composer_s_control_while_the_planner_works_and_is_sent_once
     assert stopped["box"] == "Also check an empty list." and stopped["files"] == ["notes.txt"], stopped
     assert stopped["mine"] == ["Pagination drops the last partial page."], stopped
     assert stopped["turn"] == "stopped" and "stopped Haskap’s turn before it answered" in stopped["said"], stopped
+    assert stopped["twice"] == 0, "the stopped turn is said once, by its card, not again as a message"
     assert (turn["kind"], turn["sent"]) == ("stopped", True), turn
     assert turn["prompt"].endswith("Pagination drops the last partial page.")
     assert len(calls) == 1 and planner.texts[-1] == planner.texts[0]

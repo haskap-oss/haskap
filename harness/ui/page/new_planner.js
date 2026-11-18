@@ -514,6 +514,9 @@ async function renderAgentConversation(cid){
     const msgs = el('div', 'np-msgs'); msgs.dataset.part = 'np-messages';
     const all = v.messages || [];
     all.forEach((m, i) => {
+      // A turn that did not finish is said once: by its card below, with its retry, not also as
+      // Haskap's last message.
+      if (v.stop && !v.speaking && m.who === 'haskap' && m.stop && i === all.length - 1) return;
       if (m.who === 'card') {
         // A guest's verdict reaches Haskap; in the chat its reply says it. Only a guest that could
         // not answer (or gave no reply) is shown here, with its retry.
