@@ -117,3 +117,71 @@ usage:
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), re-hosted (one page, 4 agent turns and its judge), 2026-11-15"}
   - {entry_point: browse, model: chatgpt/gpt-6-luna, requests: [3, 3], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), re-hosted (one page's title, 2 agent turns and its judge), 2026-11-15"}
+# Its own steps, from browser-use's agent loop (browser_use/agent/loop.py: one model request
+# a step, its python tool over a persistent REPL with the browser's helpers, the delivery
+# tools finish and finish_from_repl, the "deliver now" turn and the one delivery repair) and
+# its judge (agent/judge.py, agent/service.py: one more request, only when the run took
+# steps), as this adapter runs it (runner.py: max_steps 25 unless the task's first line sets
+# 1 to 100; shim/haskap_browser_use_run.py).
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Browser agent
+          note: One model request a step
+          does: >-
+            Reads the task and what it has seen so far and writes its next cell of Python, or
+            delivers its answer; it has 25 steps unless the task's first line sets 1 to 100.
+    - id: act
+      label: Act
+      steps:
+        - id: cell
+          kind: tool
+          label: Python cell
+          note: In its browser REPL
+          does: >-
+            Runs the cell in a persistent Python session with the browser's helpers and its
+            DevTools protocol: open pages, click, type, read them, take screenshots.
+    - id: look
+      label: Look
+      steps:
+        - id: results
+          kind: agent
+          label: Reads the output
+          note: Its next request
+          does: >-
+            The cell's output and screenshots go back to the model; at its last step, or at 90%
+            of its time, it is told to deliver now.
+    - id: deliver
+      label: Deliver
+      steps:
+        - id: deliver
+          kind: tool
+          label: Delivers
+          note: finish
+          does: >-
+            Delivers its answer with finish (or a result kept in the REPL with
+            finish_from_repl); a delivery that is not valid gets one repair turn.
+    - id: judge
+      label: Judge
+      steps:
+        - id: judge
+          kind: check
+          label: Judge
+          note: The same model, once
+          when: When the run took steps.
+          when_tag: If it took steps
+          does: >-
+            One more request judges the run against the task from its last screenshots; it
+            never fails the run.
+  loops:
+    - {id: steps, rows: [think, act, look], label: "Up to 25 steps"}
+  edges:
+    - {from: agent, to: cell}
+    - {from: cell, to: results}
+    - {from: results, to: agent, back: true, label: "Not done: its next step"}
+    - {from: results, to: deliver, label: When it delivers}
+    - {from: deliver, to: judge}

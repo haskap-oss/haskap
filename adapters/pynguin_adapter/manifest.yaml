@@ -121,3 +121,113 @@ usage:
      measured: "the proxy's log: 1 live check, one small module, 30 seconds (scripts/live_entry.py), 2026-11-15"}
   - {entry_point: generate-with-model, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
      measured: "the proxy's log: 1 live check, one small module, 30 seconds (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from Pynguin's generator (src/pynguin/generator.py: analysis, search,
+# assertions first, then minimisation, export as pytest), its DYNAMOSA search
+# (ga/algorithms/dynamosaalgorithm.py: evolve while time is left and goals are uncovered)
+# and, with a model, LLDYNAMOSA (ga/algorithms/lldynamosaalgorithm.py), as this adapter runs
+# it (runner.py: at most 10 modules, 60 s a module unless the task sets 5 to 600;
+# shim/haskap_pynguin.py: one module after another, at most 3 stall requests a module).
+graph:
+  rows:
+    - &analyse
+      id: analyse
+      label: Analyse
+      steps:
+        - id: analyse
+          kind: tool
+          label: Module analysis
+          note: Its code and types
+          does: >-
+            Imports the module and analyses it: its functions and classes, their types, the
+            branches to cover and the constants in its code.
+    - &search
+      id: search
+      label: Search
+      steps:
+        - id: search
+          kind: tool
+          label: DYNAMOSA search
+          note: 60 s, or all covered
+          does: >-
+            Evolves test cases toward the branches not yet covered, until its time for the
+            module runs out or every goal is covered.
+    - &asserts
+      id: asserts
+      label: Assertions
+      steps:
+        - id: asserts
+          kind: tool
+          label: Assertions
+          note: By mutation analysis
+          does: Adds the assertions that tell the module apart from mutants of it.
+    - &minimise
+      id: minimise
+      label: Minimise
+      steps:
+        - id: minimise
+          kind: tool
+          label: Minimise
+          note: Keeps what covers
+          does: Removes the statements and tests that cover nothing more.
+    - &write
+      id: write
+      label: Write
+      steps:
+        - id: write
+          kind: tool
+          label: Writes the tests
+          note: tests/pynguin/
+          does: >-
+            Writes the module's tests as a pytest file, put in tests/pynguin/ with its
+            coverage in pynguin.json.
+  loops:
+    - &modules {id: modules, rows: [analyse, search, asserts, minimise, write], label: "One module at a time, up to 10"}
+  edges:
+    - {from: analyse, to: search}
+    - {from: search, to: asserts}
+    - {from: asserts, to: minimise}
+    - {from: minimise, to: write}
+    - &next {from: write, to: analyse, back: true, label: The next module}
+    - &done {from: write, to: end, label: When every module is done}
+  entry_points:
+    generate-with-model:
+      rows:
+        - *analyse
+        - id: model
+          label: Ask the model
+          steps:
+            - id: model
+              kind: agent
+              label: The run's model
+              note: Asked for tests
+              when: >-
+                When targets are still uncovered after the search's first tests, and again when
+                the search stalls 10 s (at most 3 times a module, never in its last 5 s).
+              when_tag: If targets are uncovered
+              does: >-
+                Asked for tests of the targets the search has not covered, from the module's
+                source; the tests it writes join the search's population.
+        - id: search
+          label: Search
+          steps:
+            - id: search
+              kind: tool
+              label: LLDYNAMOSA
+              note: 60 s, or all covered
+              does: >-
+                Pynguin's search with a model: evolves test cases toward the branches not yet
+                covered, until its time runs out or every goal is covered.
+        - *asserts
+        - *minimise
+        - *write
+      loops:
+        - {id: modules, rows: [analyse, model, search, asserts, minimise, write], label: "One module at a time, up to 10"}
+      edges:
+        - {from: analyse, to: [model, search]}
+        - {from: model, to: search, label: Its tests join in}
+        - {from: search, to: model, back: true, label: "Stalled 10 s: ask again"}
+        - {from: search, to: asserts}
+        - {from: asserts, to: minimise}
+        - {from: minimise, to: write}
+        - *next
+        - *done

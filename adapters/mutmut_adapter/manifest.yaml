@@ -82,3 +82,73 @@ risk:
     - Runs the project's own tests (its code) many times, in a copy of the working copy, with no network; every program they start is checked at the kernel first. Calls no model.
 tests:
   offline: [tests/entries/test_code_quality_entries.py]
+# Its own steps, from mutmut's run (src/mutmut/__main__.py: _run: generate the mutants, the
+# type checker's filter when one is set, the tests' stats, the clean test run, the forced
+# failure, then each mutant, fastest tests first, with a time limit from the clean run) and
+# this adapter's shim (shim/haskap_mutmut.py: mutmut run --max-children 2, then its results,
+# the score and up to 50 surviving mutants shown). No model.
+graph:
+  rows:
+    - id: mutate
+      label: Make mutants
+      steps:
+        - id: mutate
+          kind: tool
+          label: Makes mutants
+          note: Small deliberate bugs
+          does: >-
+            Copies the project's code and writes mutants of it: each a small change (an
+            operator, a number, a condition, a return value) that a good test should catch.
+        - id: typecheck
+          kind: check
+          label: Type checker
+          note: Drops what it catches
+          when: When the project's mutmut settings name a type-check command.
+          when_tag: If a type checker is set
+          does: Runs the type checker over the mutants and sets aside those it already catches.
+    - id: baseline
+      label: Baseline
+      steps:
+        - id: stats
+          kind: tool
+          label: Maps the tests
+          note: Which test covers what
+          does: Runs the project's tests once to learn which tests reach each function, and how long they take.
+        - id: clean
+          kind: check
+          label: Clean test run
+          note: Must pass first
+          does: Runs the tests on the unchanged code; if they fail, mutmut stops here.
+        - id: forced
+          kind: check
+          label: Forced failure
+          note: Tests can fail
+          does: Checks that a forced failure makes the tests fail, so a surviving mutant means something.
+    - id: run
+      label: Test each mutant
+      steps:
+        - id: mutants
+          kind: tool
+          label: Runs each mutant
+          note: Two at a time
+          does: >-
+            Runs the tests that reach each mutant, fastest first, two mutants at a time, each
+            with a time limit from the clean run; a mutant no test reaches is skipped.
+    - id: score
+      label: Score
+      steps:
+        - id: score
+          kind: tool
+          label: Mutation score
+          note: And the survivors
+          does: >-
+            The mutants killed (or timed out) out of those tested, and the surviving mutants'
+            diffs: the places the tests do not check.
+  edges:
+    - {from: mutate, to: typecheck}
+    - {from: mutate, to: stats}
+    - {from: typecheck, to: stats}
+    - {from: stats, to: clean}
+    - {from: clean, to: forced, label: When they pass}
+    - {from: forced, to: mutants}
+    - {from: mutants, to: score}
