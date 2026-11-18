@@ -395,17 +395,18 @@ def graph_object(m, point_id: str = "") -> dict:
     for sid in flow.step_ids():
         if sid not in reached:
             edges.append(_edge("haskap:uses", f"own:{sid}"))
-    # Moves back to one step for one reason (each of an agent's tools, back to it) say it once.
+    # Moves back to one step for one reason (each of an agent's tools, back to it) say it
+    # once, as does one move to several steps.
     said: set[tuple[str, str]] = set()
     for e in flow.edges:
-        for t in e.to:
+        for i, t in enumerate(e.to):
             if e.back:
                 words = "" if (t, e.label) in said else e.label
                 said.add((t, e.label))
                 edges.append(_edge(f"own:{e.from_}", f"own:{t}", "revision", words))
             else:
                 edges.append(_edge(f"own:{e.from_}", first_check if t == END else f"own:{t}",
-                                   label=e.label))
+                                   label="" if i else e.label))
     for sid in flow.step_ids():
         if sid not in onward:
             edges.append(_edge(f"own:{sid}", first_check))

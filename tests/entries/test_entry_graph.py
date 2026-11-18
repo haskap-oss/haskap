@@ -147,6 +147,13 @@ def test_a_step_whose_only_move_is_back_leads_nowhere_else():
     assert ("own:shell", "haskap:check-each") not in edges
     assert ("own:files", "haskap:check-each") not in edges
     assert [b for a, b in edges if a == "haskap:uses"] == ["own:agent"]
+    # One move to several steps says its condition once.
+    g2 = copy.deepcopy(LOOP)
+    g2["edges"][0]["label"] = "When it acts"
+    out = {(e["from"], e["to"]): e["label"] for e in entry_graph.graph_object(
+        manifest.EntryManifest.model_validate(_with(g2)))["edges"]}
+    assert out[("own:agent", "own:shell")] == "When it acts"
+    assert out[("own:agent", "own:files")] == ""
 
 
 # The single-loop coding agents: the agent decides, its tools run and go back to it, and only
