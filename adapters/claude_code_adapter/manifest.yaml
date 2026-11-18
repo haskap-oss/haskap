@@ -102,8 +102,9 @@ graph:
           label: Claude Code
           note: One model request a turn
           does: >-
-            Reads the task and the conversation so far and decides its next tool calls (it
-            may keep a to-do list of its steps), or answers when the task is done.
+            Reads the task and the conversation so far, with the last tools' and sub-agents'
+            results, and decides its next tool calls (it may keep a to-do list of its steps),
+            or answers when the task is done.
     - id: act
       label: Act
       steps:
@@ -128,20 +129,11 @@ graph:
           does: >-
             A sub-agent on the same model works on a part of the task with its own context and
             reports back; its requests count toward the run's 60.
-    - id: look
-      label: Look
-      steps:
-        - id: results
-          kind: agent
-          label: Reads the results
-          note: Its next request
-          does: The tools' and sub-agents' results go back to the model in its next request.
   loops:
-    - {id: turns, rows: [think, act, look], label: "Up to 60 turns"}
+    - {id: turns, rows: [think, act], label: "Up to 60 turns"}
   edges:
     - {from: agent, to: [shell, files, subagent]}
-    - {from: shell, to: results}
-    - {from: files, to: results}
-    - {from: subagent, to: results}
-    - {from: results, to: agent, back: true, label: "More to do: its next turn"}
-    - {from: results, to: end, label: When it answers with no tool call}
+    - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+    - {from: files, to: agent, back: true, label: "The results: its next turn"}
+    - {from: subagent, to: agent, back: true, label: "The results: its next turn"}
+    - {from: agent, to: end, label: When it answers with no tool call}

@@ -3,9 +3,11 @@
 #   accepted, and every way of drawing it wrong is a manifest error (a move to a step it does
 #   not have, a loop over rows it does not have or that are not consecutive, a move back that
 #   is not within one loop or says no reason, rounds with no move back, forward moves that come
-#   round, another entry point's graph for one it does not have); then the converter: the same
-#   ring around every entry (what it uses, Haskap's checks by output kind, your decision, what
-#   it produces), the entry's own steps inside it, and godogen's real graph.
+#   round, a round with no way out, another entry point's graph for one it does not have);
+#   then the converter: the same ring around every entry (what it uses, Haskap's checks by
+#   output kind, your decision, what it produces), the entry's own steps inside it, a step
+#   whose only move is back into its round (an agent's tool) led nowhere else, the coding
+#   agents' real loops, and godogen's real graph.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -97,6 +99,69 @@ def test_forward_moves_never_come_round():
     g["edges"].append({"from": "figures", "to": "writer"})
     g["edges"].append({"from": "writer", "to": "figures"})
     _refused(g, "come back round")
+
+
+# A coding agent's real loop: the agent decides, a tool runs, back to the agent, until it
+# answers. Its tools move only back, so they lead nowhere else.
+LOOP = {
+    "rows": [
+        {"id": "think", "label": "Decide", "steps": [
+            {"id": "agent", "kind": "agent", "label": "Agent"}]},
+        {"id": "act", "label": "Act", "steps": [
+            {"id": "shell", "kind": "tool", "label": "Shell"},
+            {"id": "files", "kind": "tool", "label": "Files"}]},
+    ],
+    "loops": [{"id": "turns", "rows": ["think", "act"], "rounds": 60}],
+    "edges": [
+        {"from": "agent", "to": ["shell", "files"]},
+        {"from": "shell", "to": "agent", "back": True, "label": "Its output"},
+        {"from": "files", "to": "agent", "back": True, "label": "Its output"},
+        {"from": "agent", "to": "end", "label": "When it answers with no tool call"},
+    ],
+}
+
+
+def test_a_round_needs_a_way_out():
+    manifest.EntryManifest.model_validate(_with(LOOP))
+    g = copy.deepcopy(LOOP)
+    del g["edges"][3]
+    _refused(g, r"no move ever leads on from \['agent', 'shell', 'files'\] to the end")
+    # A step with no move at all is a way out, as before.
+    g = copy.deepcopy(LOOP)
+    del g["edges"][3]
+    del g["edges"][2]
+    out = entry_graph.graph_object(manifest.EntryManifest.model_validate(_with(g)))
+    assert any(e["from"] == "own:files" and e["to"] == "haskap:check-each"
+               for e in out["edges"])
+
+
+def test_a_step_whose_only_move_is_back_leads_nowhere_else():
+    g = entry_graph.graph_object(manifest.EntryManifest.model_validate(_with(LOOP)))
+    edges = {(e["from"], e["to"]): e for e in g["edges"]}
+    assert edges[("own:shell", "own:agent")]["kind"] == "revision"
+    # The same reason back to the same step is said once.
+    assert edges[("own:shell", "own:agent")]["label"] == "Its output"
+    assert edges[("own:files", "own:agent")]["label"] == ""
+    assert edges[("own:agent", "haskap:check-each")]["label"] == (
+        "When it answers with no tool call")
+    assert ("own:shell", "haskap:check-each") not in edges
+    assert ("own:files", "haskap:check-each") not in edges
+    assert [b for a, b in edges if a == "haskap:uses"] == ["own:agent"]
+
+
+# The single-loop coding agents: the agent decides, its tools run and go back to it, and only
+# the agent (or mini-swe-agent's submit command) leads on to Haskap's checks.
+@pytest.mark.parametrize("eid,out", [
+    ("claude-code", "agent"), ("codex", "agent"), ("opencode", "agent"), ("goose", "agent"),
+    ("openhands", "agent"), ("mini-swe-agent", "bash")])
+def test_the_coding_agents_real_loops(eid, out):
+    g = entry_graph.graph_object(registry.get(eid).manifest)
+    own = [n["id"] for n in g["nodes"] if n["id"].startswith("own:")]
+    assert len(g["loops"]) == 1 and len(g["rows"]) == 2 + 3 + 1
+    to_checks = [e["from"] for e in g["edges"] if e["to"] == "haskap:check-each"]
+    assert to_checks == [f"own:{out}"]
+    backs = {e["from"] for e in g["edges"] if e["kind"] == "revision"}
+    assert backs == set(own) - {"own:agent"}
 
 
 def test_ids_labels_and_fields_are_checked():

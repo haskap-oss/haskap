@@ -1462,6 +1462,25 @@ What each part means:
   checks**, as does a move `to: end` (give it a label when it says when).
 * `back: true` is a move back to an earlier step in a round: both steps in one loop's rows,
   never forward, and it must say why (`label`). Every loop has at least one.
+* A step whose only moves are back into its round leads nowhere else. That is how an agent's
+  own loop is drawn as it is: the agent decides, a tool runs, back to the agent, until it
+  answers (its tools move only `back:` to it, and it moves `to: end` with when it stops):
+
+  ```yaml
+  rows:
+    - {id: think, label: Decide, steps: [{id: agent, kind: agent, label: Its agent}]}
+    - id: act
+      label: Act
+      steps: [{id: shell, kind: tool, label: Shell}, {id: files, kind: tool, label: Files}]
+  loops: [{id: turns, rows: [think, act], rounds: 60}]
+  edges:
+    - {from: agent, to: [shell, files]}
+    - {from: shell, to: agent, back: true, label: Its output}
+    - {from: files, to: agent, back: true, label: Its output}
+    - {from: agent, to: end, label: When it answers with no tool call}
+  ```
+
+  So that every round has a way out, from every step some move must lead on to the end.
 * `rounds: N` when the project bounds its rounds; else `label:` in the project's own terms
   for when they end.
 * `when:` is the step's rule in a sentence beginning "When"; the card shows "If ..." (or
@@ -1473,8 +1492,9 @@ What each part means:
 Everything is checked when the manifest loads, and a mistake is a manifest error: an unknown
 field, a duplicate id, a move to or from a step it does not have, a loop over rows it does
 not have or that are not consecutive, a row in two loops, a move back outside one loop or
-with no reason, a loop with no move back, forward moves that come back round, or an
-`entry_points` key that is not one of its entry points. Check it drew as you meant with
+with no reason, a loop with no move back, forward moves that come back round, a step from
+which no move ever leads on to the end, or an `entry_points` key that is not one of its
+entry points. Check it drew as you meant with
 `GET /api/catalog/<id>/graph` (`?entry_point=<id>`) or on its page. Godogen's
 (`adapters/godogen_adapter/manifest.yaml`) is the worked example: one agent following
 godogen's runtime, its build check and a look at the running game in rounds until it plays

@@ -108,8 +108,10 @@ graph:
           label: OpenHands agent
           note: One model request a step
           does: >-
-            Reads the task and the events so far and chooses its next tool calls; when the
-            history grows past 80 events its condenser summarises the older ones.
+            Reads the task and the events so far, with the last tools' results, and chooses its
+            next tool calls; when the history grows past 80 events its condenser summarises the
+            older ones, and its stuck detector nudges it once, then stops the run, when the same
+            action or error repeats.
     - id: act
       label: Act
       steps:
@@ -128,22 +130,11 @@ graph:
           label: Task tracker
           note: Its plan
           does: Keeps its own list of tasks and their status.
-    - id: look
-      label: Look
-      steps:
-        - id: results
-          kind: agent
-          label: Reads the results
-          note: Its next request
-          does: >-
-            The tools' results go back to the model; its stuck detector watches for the same
-            action or error repeated, nudges it once, then stops the run.
   loops:
-    - {id: steps, rows: [think, act, look], label: "Up to 60 steps"}
+    - {id: steps, rows: [think, act], label: "Up to 60 steps"}
   edges:
     - {from: agent, to: [terminal, editor, tracker]}
-    - {from: terminal, to: results}
-    - {from: editor, to: results}
-    - {from: tracker, to: results}
-    - {from: results, to: agent, back: true, label: "More to do: its next step"}
-    - {from: results, to: end, label: When it calls finish}
+    - {from: terminal, to: agent, back: true, label: "The results: its next step"}
+    - {from: editor, to: agent, back: true, label: "The results: its next step"}
+    - {from: tracker, to: agent, back: true, label: "The results: its next step"}
+    - {from: agent, to: end, label: When it calls finish}

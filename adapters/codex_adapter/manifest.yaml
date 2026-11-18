@@ -96,8 +96,9 @@ graph:
           label: Codex
           note: One model request a step
           does: >-
-            Reads the task and the conversation so far and decides its next tool calls, or
-            answers when the task is done.
+            Reads the task and the conversation so far, with the last tools' results, and
+            decides its next tool calls, or answers when the task is done; near the context
+            window's limit the conversation is compacted first.
     - id: act
       label: Act
       steps:
@@ -120,22 +121,11 @@ graph:
           does: >-
             Sub-agents work on parts of the task side by side (one level deep) and it waits for
             their results.
-    - id: look
-      label: Look
-      steps:
-        - id: results
-          kind: agent
-          label: Reads the results
-          note: Its next request
-          does: >-
-            The tools' results go back to the model; near the context window's limit the
-            conversation is compacted first.
   loops:
-    - {id: steps, rows: [think, act, look], label: Steps until it calls no tool}
+    - {id: steps, rows: [think, act], label: Steps until it calls no tool}
   edges:
     - {from: agent, to: [shell, patch, subagent]}
-    - {from: shell, to: results}
-    - {from: patch, to: results}
-    - {from: subagent, to: results}
-    - {from: results, to: agent, back: true, label: "More to do: its next step"}
-    - {from: results, to: end, label: "Done: its last message saved"}
+    - {from: shell, to: agent, back: true, label: "The results: its next step"}
+    - {from: patch, to: agent, back: true, label: "The results: its next step"}
+    - {from: subagent, to: agent, back: true, label: "The results: its next step"}
+    - {from: agent, to: end, label: "Done: its last message saved"}

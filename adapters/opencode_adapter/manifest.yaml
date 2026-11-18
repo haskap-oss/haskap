@@ -152,8 +152,10 @@ graph:
           label: opencode
           note: One model request a step
           does: >-
-            Its build agent reads the task and the session so far and decides its next tool
-            calls (it may keep a to-do list), or answers when the task is done.
+            Its build agent reads the task and the session so far, with the last tools'
+            results, and decides its next tool calls (it may keep a to-do list), or answers
+            when the task is done; a reply cut off at its length limit is continued, at most
+            twice.
     - id: act
       label: Act
       steps:
@@ -178,22 +180,11 @@ graph:
           does: >-
             A sub-agent (one level deep) works on a part of the task, or explores the code, and
             reports back.
-    - id: look
-      label: Look
-      steps:
-        - id: results
-          kind: agent
-          label: Reads the results
-          note: Its next request
-          does: >-
-            The tools' results go back to the model in its next step; a reply cut off at its
-            length limit is continued, at most twice.
   loops:
-    - {id: steps, rows: [think, act, look], label: Steps until it calls no tool}
+    - {id: steps, rows: [think, act], label: Steps until it calls no tool}
   edges:
     - {from: agent, to: [shell, files, subagent]}
-    - {from: shell, to: results}
-    - {from: files, to: results}
-    - {from: subagent, to: results}
-    - {from: results, to: agent, back: true, label: "More to do: its next step"}
-    - {from: results, to: end, label: When it answers with no tool call}
+    - {from: shell, to: agent, back: true, label: "The results: its next step"}
+    - {from: files, to: agent, back: true, label: "The results: its next step"}
+    - {from: subagent, to: agent, back: true, label: "The results: its next step"}
+    - {from: agent, to: end, label: When it answers with no tool call}

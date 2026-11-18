@@ -141,7 +141,9 @@ class Edge(_Strict):
 
 # The entry's own steps: rows in order, rounds over some of them, and the moves between steps.
 # A step no move reaches is where the entry starts (after what it uses); a step with no move
-# on leads to Haskap's checks, as does a move to "end".
+# on leads to Haskap's checks, as does a move to "end". A step whose only moves are back into
+# its round leads nowhere else (an agent's tool, back to the agent each time), so from every
+# step some way must lead on to the end.
 class Flow(_Strict):
     rows: tuple[Row, ...]
     loops: tuple[Loop, ...] = ()
@@ -177,6 +179,7 @@ class Flow(_Strict):
         seen: set[tuple[str, str]] = set()
         looped: set[str] = set()
         forward: dict[str, list[str]] = {s: [] for s in row_of}
+        moves: dict[str, list[str]] = {s: [] for s in row_of}
         for e in self.edges:
             if e.from_ not in row_of:
                 raise ValueError(f"an edge starts at {e.from_!r}, which is not a step")
@@ -189,6 +192,7 @@ class Flow(_Strict):
                 if (e.from_, t) in seen:
                     raise ValueError(f"the edge {e.from_!r} -> {t!r} is given twice")
                 seen.add((e.from_, t))
+                moves[e.from_].append(t)
                 if t == e.from_:
                     raise ValueError(f"the edge from {e.from_!r} goes to itself")
                 if e.back:
@@ -229,6 +233,20 @@ class Flow(_Strict):
         for n in forward:
             if n not in state:
                 visit(n)
+        # From every step, its moves (forward or back) lead on to the end: a round always has
+        # a way out. A step with no move at all leads there itself.
+        ends = {n for n, to in moves.items() if not to or END in to}
+        changed = True
+        while changed:
+            changed = False
+            for n, to in moves.items():
+                if n not in ends and any(t in ends for t in to):
+                    ends.add(n)
+                    changed = True
+        stuck = [n for n in moves if n not in ends]
+        if stuck:
+            raise ValueError(f"no move ever leads on from {stuck} to the end (a round needs a "
+                             f"way out: a move to {END!r}, or a step with no move on)")
         return self
 
     # Returns: The ids of its steps in row order.
@@ -371,15 +389,20 @@ def graph_object(m, point_id: str = "") -> dict:
                        assignment="What it made, checked, in the run's Results."))
     edges = []
     reached = {t for e in flow.edges if not e.back for t in e.to}
-    onward = {e.from_ for e in flow.edges if not e.back}
+    # A step with any move of its own (on, or back into its round) is not led to the end.
+    onward = {e.from_ for e in flow.edges}
     first_check = f"haskap:check-{checks[0][0]}"
     for sid in flow.step_ids():
         if sid not in reached:
             edges.append(_edge("haskap:uses", f"own:{sid}"))
+    # Moves back to one step for one reason (each of an agent's tools, back to it) say it once.
+    said: set[tuple[str, str]] = set()
     for e in flow.edges:
         for t in e.to:
             if e.back:
-                edges.append(_edge(f"own:{e.from_}", f"own:{t}", "revision", e.label))
+                words = "" if (t, e.label) in said else e.label
+                said.add((t, e.label))
+                edges.append(_edge(f"own:{e.from_}", f"own:{t}", "revision", words))
             else:
                 edges.append(_edge(f"own:{e.from_}", first_check if t == END else f"own:{t}",
                                    label=e.label))

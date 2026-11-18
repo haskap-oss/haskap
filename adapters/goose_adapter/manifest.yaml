@@ -115,8 +115,10 @@ graph:
           label: goose
           note: One model request a turn
           does: >-
-            Reads the task and the conversation so far and decides its next tool calls, or
-            answers when the task is done.
+            Reads the task and the conversation so far, with the last tools' results, and
+            decides its next tool calls, or answers when the task is done; past half its turns
+            it is told how many are left, and at 80% of its context window the conversation is
+            compacted.
     - id: act
       label: Act
       steps:
@@ -135,23 +137,11 @@ graph:
           label: Read
           note: Tree and images
           does: Lists the project as a tree, and reads an image.
-    - id: look
-      label: Look
-      steps:
-        - id: results
-          kind: agent
-          label: Reads the results
-          note: Its next request
-          does: >-
-            The tools' results go back to the model in its next request; past half its turns it
-            is told how many are left, and at 80% of its context window the conversation is
-            compacted.
   loops:
-    - {id: turns, rows: [think, act, look], label: "Up to 60 turns"}
+    - {id: turns, rows: [think, act], label: "Up to 60 turns"}
   edges:
     - {from: agent, to: [shell, edit, read]}
-    - {from: shell, to: results}
-    - {from: edit, to: results}
-    - {from: read, to: results}
-    - {from: results, to: agent, back: true, label: "More to do: its next turn"}
-    - {from: results, to: end, label: When it answers with no tool call}
+    - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+    - {from: edit, to: agent, back: true, label: "The results: its next turn"}
+    - {from: read, to: agent, back: true, label: "The results: its next turn"}
+    - {from: agent, to: end, label: When it answers with no tool call}
