@@ -4,7 +4,9 @@
 #   workflows of entries (harness.ui.plan_graph: folded, every entry open, and open one at a
 #   time), and for a run page's live graph (harness.ui.host_runs.run_graph), on a wide canvas and
 #   on a phone: no card over a card, no line through a card that is
-#   not its own end, no line through words (a row's or a box's name, another line's words), no
+#   not its own end, no line through words (a row's or a box's name, another line's words, or its
+#   own words when it runs up or down across them: a revision's "If you ask for changes" on the
+#   short stub out of Your decision, as a live run's graph had it), no
 #   line through an open entry's box that neither of its ends is in, no words
 #   over words or a card, and no words across a rounds' or a box's border
 #   (tests/support/graph_overlaps.js).

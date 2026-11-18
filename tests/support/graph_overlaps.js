@@ -1,7 +1,8 @@
 // tests/support/graph_overlaps.js
 // Purpose: Finds what overlaps in a drawn graph (page/graph.js), in the drawing's own units: a card
 //   over a card, a line through a card that is not its own end, a line through an open entry's box
-//   when neither of its ends is in that box, and a line's, a stage's, a rounds' or a box's words over
+//   when neither of its ends is in that box, a line through words (its own words only when it runs
+//   up or down across them), and a line's, a stage's, a rounds' or a box's words over
 //   other words or a card, or across a rounds' or a box's border.
 // Used by: tests/ui/test_graph_overlaps_ui.py (evaluated in the page; window.graphOverlaps(host)).
 
@@ -42,9 +43,16 @@ window.graphOverlaps = function graphOverlaps(host) {
       if (c.id === from || c.id === to) continue;
       if (pts.some(q => inside(q, shrink(c.r, 3)))) out.push(`line ${from} -> ${to} passes through card ${c.id}`);
     }
-    // Through words: a row's or a box's name, or another line's words (its own words sit on it).
+    // Through words: a row's or a box's name, or another line's words. Its own words sit on it, but
+    // never across it: the line running up or down through them (a short stub's words that reach
+    // past its turn) is through them too.
     for (const l of labels) {
-      if (l.el.dataset.labelOf && l.el.dataset.labelOf === p.dataset.edge) continue;
+      if (l.el.dataset.labelOf && l.el.dataset.labelOf === p.dataset.edge) {
+        const inn = pts.filter(q => inside(q, shrink(l.r, 1))), ys = inn.map(q => q[1]);
+        if (inn.length && Math.max(...ys) - Math.min(...ys) > (l.r[3] - l.r[1]) / 2)
+          out.push(`line ${from} -> ${to} runs across its own words ${l.what}`);
+        continue;
+      }
       if (pts.some(q => inside(q, shrink(l.r, 1)))) out.push(`line ${from} -> ${to} passes through ${l.what}`);
     }
     for (const gr of groups) {

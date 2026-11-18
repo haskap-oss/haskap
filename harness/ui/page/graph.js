@@ -2366,7 +2366,9 @@ body.g-full-open{overflow:hidden}
     const hard = y => st._lbl.some(q => over(q, y))
       || (st._cards || []).some(q => over([q.x, q.y, q.x + q.w, q.y + q.h], y))
       || (st._borders || []).some(q => across(q, y));
-    const others = segs.filter(x => x.e !== e).map(x => x.s);
+    // Other lines' straight stretches, and this line's own stretches up or down: its words sit on
+    // it, never across it (a short stub's words that reach past its turn would be crossed by it).
+    const others = segs.filter(x => x.e !== e || (Math.abs(x.s[0] - x.s[2]) <= 1 && Math.abs(x.s[1] - x.s[3]) > 1)).map(x => x.s);
     // Whether the words at y would cover other words, a card, or another line's straight stretch.
     const hits = y => hard(y) || others.some(([x1, y1, x2, y2]) => over([Math.min(x1, x2) - 1, Math.min(y1, y2) - 1, Math.max(x1, x2) + 1, Math.max(y1, y2) + 1], y));
     // Never over other words or a card; off other lines when a free place is
