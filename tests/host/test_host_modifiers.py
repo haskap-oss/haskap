@@ -1,4 +1,4 @@
-# tests/host/test_modifiers.py
+# tests/host/test_host_modifiers.py
 # Purpose: Each run modifier's effect on a host run (harness.host.modifiers), offline with the
 #   host's stand-in entries (tests/host/host_world.py) and everything else real: a step's model,
 #   time limit, spending cap and hold after its own step reach its entry's run; a checkpoint

@@ -19,7 +19,7 @@
 #   support allows.
 # Used by: harness.host.cli (`harness host run --modifiers`), harness.host.graph (each one's
 #   effect), harness.host.apply (approval mode, where deliverables go), harness.entries.manifest
-#   (ModifierException names a kind), harness.ui.host_runs, tests/host/test_modifiers.py,
+#   (ModifierException names a kind), harness.ui.host_runs, tests/host/test_host_modifiers.py,
 #   tests/entries/test_modifiers.py.
 
 from __future__ import annotations
