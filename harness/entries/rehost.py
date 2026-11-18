@@ -78,6 +78,24 @@ class Tool:
     # A freeform tool (the Responses API's custom tools): its argument is raw text.
     freeform: bool = False
     grammar: str = ""
+    # A Responses API tool given in a namespace (Codex gives an MCP server's tools so: the
+    # namespace "mcp__<server>", each tool by its own name): ``name`` is then the two joined
+    # (_joined), as Codex names the tool to its hooks, and the call goes back to the client in
+    # its namespace (``namespace``, ``inner``).
+    namespace: str = ""
+    inner: str = ""
+
+
+# Codex's namespace for tools given without one (codex-rs/protocol/src/tool_name.rs).
+DEFAULT_NAMESPACE = "functions"
+
+
+# Returns: The one name of tool ``name`` in ``namespace`` ("mcp__haskap" and "note" give
+#   "mcp__haskap__note"); ``name`` itself when it has none or Codex's default one.
+def _joined(namespace: str, name: str) -> str:
+    if not namespace or namespace == DEFAULT_NAMESPACE:
+        return name
+    return namespace + ("" if namespace.endswith("_") else "__") + name
 
 
 @dataclass
@@ -232,6 +250,7 @@ def _from_responses(doc: dict) -> tuple[str, list[Msg], list[Tool]]:
     system = [_text(doc.get("instructions"))] if doc.get("instructions") else []
     items = doc.get("input")
     msgs: list[Msg] = []
+    extra: list[dict] = []
     for it in ([{"type": "message", "role": "user", "content": items}]
                if isinstance(items, str) else items or []):
         if not isinstance(it, dict):
@@ -247,24 +266,40 @@ def _from_responses(doc: dict) -> tuple[str, list[Msg], list[Tool]]:
                 pics: list = []
                 msgs.append(Msg("user", _text(it.get("content"), pics), images=pics))
         elif kind == "function_call":
-            _add_call(msgs, (str(it.get("call_id") or ""), str(it.get("name")),
+            _add_call(msgs, (str(it.get("call_id") or ""),
+                             _joined(str(it.get("namespace") or ""), str(it.get("name"))),
                              str(it.get("arguments") or "{}")))
         elif kind == "custom_tool_call":
-            _add_call(msgs, (str(it.get("call_id") or ""), str(it.get("name")),
+            _add_call(msgs, (str(it.get("call_id") or ""),
+                             _joined(str(it.get("namespace") or ""), str(it.get("name"))),
                              str(it.get("input") or "")))
         elif kind in ("function_call_output", "custom_tool_call_output"):
             msgs.append(Msg("tool", _text(it.get("output")), call_id=str(it.get("call_id") or "")))
-    tools = []
-    for t in doc.get("tools") or []:
-        if not isinstance(t, dict):
-            continue
+        elif kind == "additional_tools":
+            # Codex's lighter requests give their tools here, in namespaces.
+            extra += [t for t in it.get("tools") or [] if isinstance(t, dict)]
+    tools: list[Tool] = []
+
+    # Adds tool ``t`` (in ``namespace``) to the tools.
+    def add(t: dict, namespace: str = "") -> None:
+        name = str(t.get("name"))
+        where = ({"namespace": namespace, "inner": name}
+                 if namespace and namespace != DEFAULT_NAMESPACE else {})
         if t.get("type") == "function":
-            tools.append(Tool(str(t.get("name")), str(t.get("description") or ""),
-                              t.get("parameters")))
+            tools.append(Tool(_joined(namespace, name), str(t.get("description") or ""),
+                              t.get("parameters"), **where))
         elif t.get("type") == "custom":
             fmt = t.get("format") or {}
-            tools.append(Tool(str(t.get("name")), str(t.get("description") or ""), None,
-                              freeform=True, grammar=str(fmt.get("definition") or "")))
+            tools.append(Tool(_joined(namespace, name), str(t.get("description") or ""), None,
+                              freeform=True, grammar=str(fmt.get("definition") or ""),
+                              **where))
+        elif t.get("type") == "namespace" and not namespace:
+            for inner in t.get("tools") or []:
+                if isinstance(inner, dict):
+                    add(inner, str(t.get("name") or ""))
+
+    for t in [*(x for x in doc.get("tools") or [] if isinstance(x, dict)), *extra]:
+        add(t)
     return "\n\n".join(system), msgs, tools
 
 
@@ -554,6 +589,9 @@ def _messages(req: Request, t: Turn) -> dict:
 
 def _responses(req: Request, t: Turn) -> dict:
     freeform = {x.name for x in req.tools if x.freeform}
+    # A tool given in a namespace is called back in it, by its own name.
+    spaced = {x.name: {"namespace": x.namespace, "name": x.inner}
+              for x in req.tools if x.namespace}
     output: list[dict] = []
     if t.content:
         output.append({"type": "message", "id": "msg_" + secrets.token_hex(12),
@@ -563,11 +601,12 @@ def _responses(req: Request, t: Turn) -> dict:
     for i, n, a in t.calls:
         if n in freeform:
             output.append({"type": "custom_tool_call", "id": "ctc_" + secrets.token_hex(12),
-                           "call_id": i, "name": n, "input": a, "status": "completed"})
+                           "call_id": i, "name": n, "input": a, "status": "completed",
+                           **spaced.get(n, {})})
         else:
             output.append({"type": "function_call", "id": "fc_" + secrets.token_hex(12),
                            "call_id": i, "name": n, "arguments": a or "{}",
-                           "status": "completed"})
+                           "status": "completed", **spaced.get(n, {})})
     return {"id": "resp_" + secrets.token_hex(12), "object": "response",
             "created_at": int(time.time()), "status": "completed", "model": req.model,
             "output": output,

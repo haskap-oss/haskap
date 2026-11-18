@@ -5,7 +5,8 @@
 #   the entry's next request answers the waiting call so the same turn goes on; the
 #   conversation is continued, never re-sent; a rewritten history starts again with a
 #   transcript; a plan limit is a 429; requests are read and answered in Chat Completions,
-#   Messages and the Responses API (freeform tools kept freeform), whole or streamed; and
+#   Messages and the Responses API (freeform tools kept freeform, a namespace's tools named
+#   whole and called back in their namespace), whole or streamed; and
 #   end to end through a real Proxy, a re-hosted grant is answered by its conversation,
 #   counted as plan usage, and its session ends when the grant is revoked.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py.
@@ -211,6 +212,35 @@ def test_responses_requests_keep_freeform_tools_freeform():
     item = answer["output"][0]
     assert item["type"] == "custom_tool_call" and item["input"] == "*** Begin Patch"
     assert b"response.output_item.done" in out and b"response.completed" in out
+
+
+def test_responses_tools_in_a_namespace_are_named_whole_and_called_back_in_it():
+    # Codex gives an MCP server's tools in a namespace ("mcp__<server>"), in ``tools`` or, for
+    # its lighter requests, in an ``additional_tools`` item with its own functions in the
+    # default namespace; an earlier call names its namespace.
+    ns = {"type": "namespace", "name": "mcp__haskap", "description": "",
+          "tools": [{"type": "function", "name": "note", "parameters": {"type": "object"}}]}
+    doc = {"model": "m", "input": [
+        {"type": "additional_tools", "role": "developer", "tools": [
+            {"type": "namespace", "name": "functions", "tools": [
+                {"type": "function", "name": "read_mcp_resource", "parameters": {}}]}]},
+        {"type": "message", "role": "user", "content": "Plan it"},
+        {"type": "function_call", "call_id": "c1", "namespace": "mcp__haskap", "name": "note",
+         "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "c1", "output": "Noted."}],
+        "tools": [ns]}
+    req = rehost.parse(rehost.RESPONSES, doc)
+    assert sorted(t.name for t in req.tools) == ["mcp__haskap__note", "read_mcp_resource"]
+    assert req.messages[1].calls == [("c1", "mcp__haskap__note", "{}")]
+    chat = rehost.to_chat(req, doc)
+    assert {t["function"]["name"] for t in chat["tools"]} == {"mcp__haskap__note",
+                                                              "read_mcp_resource"}
+    answer, _out, _kind = rehost.encode(req, rehost.Turn(
+        "", [("c2", "mcp__haskap__note", '{"text": "x"}'), ("c3", "read_mcp_resource", "{}")],
+        1, 1))
+    first, second = answer["output"]
+    assert (first["namespace"], first["name"]) == ("mcp__haskap", "note")
+    assert "namespace" not in second and second["name"] == "read_mcp_resource"
 
 
 def test_side_requests_with_their_own_instructions_keep_their_own_conversation():
