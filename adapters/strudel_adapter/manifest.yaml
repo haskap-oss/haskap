@@ -129,3 +129,55 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's music test (8 cycles: a TR-909 beat, a soundfont bass and piano chords, rendered to WAV; try a refused command), 2026-11-18"}
   - {entry_point: compose, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's music test (8 cycles: a TR-909 beat, a soundfont bass and piano chords, rendered to WAV; try a refused command)), 2026-11-18"}
+# Its own steps, from this adapter's brief (brief.md: write the pattern in pattern.js, render
+# it with haskap-render.mjs, "a sound it cannot find or an error in the pattern is named
+# there. Fix the pattern and render again") and its renderer (render.mjs: as the REPL's own
+# Export to WAV, website/src/repl/useReplContext.jsx handleExport: the REPL's default sounds
+# (@strudel/repl's prebake), the pattern evaluated, then renderPatternAudio in an
+# OfflineAudioContext in the pinned Chrome). One agent, on your host agent; no fixed number of
+# rounds.
+graph:
+  rows:
+    - id: write
+      label: Write the music
+      steps:
+        - id: composer
+          kind: agent
+          label: Composer
+          note: Your coding agent
+          does: >-
+            Writes the music as a Strudel pattern in pattern.js, as it would be typed in the
+            Strudel REPL: its tempo, then a stack of drum, bass and chord patterns in mini
+            notation with their sounds and effects.
+    - id: render
+      label: Render
+      steps:
+        - id: sounds
+          kind: tool
+          label: Load its sounds
+          note: The REPL's defaults
+          does: >-
+            Loads the Strudel REPL's default sounds: its synths, the drum machines, sample
+            banks and General MIDI soundfonts (fetched from where Strudel names them), the
+            piano and Csound.
+        - id: evaluate
+          kind: tool
+          label: Evaluate
+          note: Strudel itself
+          does: Strudel evaluates the pattern; an error in it, or a sound it cannot find, is named.
+        - id: wav
+          kind: tool
+          label: Render to WAV
+          note: Faster than real time
+          does: >-
+            Renders the cycles asked (16 unless said otherwise) at the pattern's tempo in an
+            OfflineAudioContext in the pinned Chrome, to music.wav.
+  loops:
+    - {id: renders, rows: [write, render], label: Renders until nothing is wrong}
+  edges:
+    - {from: composer, to: sounds}
+    - {from: sounds, to: evaluate}
+    - {from: evaluate, to: composer, back: true, label: "An error in the pattern: fix it"}
+    - {from: evaluate, to: wav}
+    - {from: wav, to: composer, back: true, label: "A sound it cannot find: fix and render again"}
+    - {from: wav, to: end, label: When it renders cleanly}

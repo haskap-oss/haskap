@@ -149,3 +149,97 @@ usage:
      measured: "the proxy's log: scripts/live_entry.py's episode (notes and one page through Haskap's fetch, a short two-host podcast), 2026-11-17"}
   - {entry_point: make-podcast, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
      measured: "the proxy's log: scripts/live_entry.py's episode (notes and one page through Haskap's fetch, a short two-host podcast), 2026-11-17"}
+# Its own steps, from Podcastfy's own flow (upstream/podcastfy/podcastfy/client.py:
+# process_content: the material joined, generate_qa_content, then convert_to_speech unless
+# only the transcript is asked; content_generator.py: one request, or with longform the
+# material in parts (conversation_config.yaml: at most 8, each at least 600 characters), each
+# given the conversation so far, then its markup cleaned; text_to_speech.py: the transcript
+# split into Person1 and Person2 turns, each read and the pieces joined into one MP3) and this
+# adapter's program (shim/haskap_podcastfy_run.py: pages read through Haskap's fetch and given
+# as text, PDFs to its own reader, Kokoro at OpenAI's speech address on loopback).
+graph:
+  rows:
+    - id: read
+      label: Read the sources
+      steps:
+        - id: notes
+          kind: tool
+          label: Notes and text
+          note: From the task
+          does: Takes the task's notes and the text and Markdown documents given.
+        - id: pages
+          kind: tool
+          label: Pages
+          note: Through Haskap's fetch
+          when: "When the task names pages (url: lines)."
+          when_tag: If pages are named
+          does: Reads each page named and keeps its text.
+        - id: pdfs
+          kind: tool
+          label: PDFs
+          note: Its own PDF reader
+          when: When PDFs are given.
+          when_tag: If PDFs are given
+          does: Reads the text out of each PDF.
+    - id: write
+      label: Write the conversation
+      steps:
+        - id: short
+          kind: agent
+          label: Conversation
+          note: The run's model, one go
+          when: When the task does not ask for a long one.
+          when_tag: If short
+          does: >-
+            The run's model writes the whole conversation in one request: two hosts (a main
+            summariser and a questioner) take turns through an introduction, the material
+            and a conclusion, in the style and language asked.
+        - id: long
+          kind: agent
+          label: Long conversation
+          note: Up to 8 parts, in turn
+          when: "When the task says length: long."
+          when_tag: If long
+          does: >-
+            Splits the material into up to 8 parts and has the model write one round of
+            the conversation for each in turn, each part given the conversation so far, then
+            joins them.
+    - id: clean
+      label: Transcript
+      steps:
+        - id: clean
+          kind: tool
+          label: Clean it up
+          note: transcript.txt
+          does: >-
+            Removes the model's markup and notes to itself and keeps the hosts' turns as the
+            transcript.
+    - id: voices
+      label: Two voices
+      steps:
+        - id: voices
+          kind: tool
+          label: Two voices
+          note: Kokoro, on this PC
+          when: "When the task does not say transcript-only: yes."
+          when_tag: Unless transcript only
+          does: >-
+            Splits the transcript into the two hosts' turns and Kokoro reads each turn on this
+            computer in its host's voice.
+    - id: mp3
+      label: MP3
+      steps:
+        - id: mp3
+          kind: tool
+          label: Join into MP3
+          note: podcast.mp3
+          does: Joins the turns, in order, into one MP3 with FFmpeg.
+  edges:
+    - {from: notes, to: [short, long]}
+    - {from: pages, to: [short, long]}
+    - {from: pdfs, to: [short, long]}
+    - {from: short, to: clean}
+    - {from: long, to: clean}
+    - {from: clean, to: voices}
+    - {from: clean, to: end, label: "transcript-only: yes"}
+    - {from: voices, to: mp3}

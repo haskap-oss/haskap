@@ -106,3 +106,60 @@ risk:
     - Reads one video read-only and writes only the edited copy; calls no model, reaches no network and runs no command of its own.
 tests:
   offline: [tests/entries/test_auto_editor_adapter.py]
+# Its own steps, from auto-editor's own edit (upstream/auto-editor/src/conductor.nim: the edit
+# method's labels per frame, then mutMargin and smoothing, then the actions for the active and
+# the silent parts; src/cli.nim: --edit, --margin, --smooth, --when-inactive and their
+# defaults; src/log.nim) as this adapter runs it (runner.py: the one video, and only the
+# margin, edit and silent-speed settings the task names). One program; no model.
+graph:
+  rows:
+    - id: measure
+      label: Measure
+      steps:
+        - id: loudness
+          kind: tool
+          label: Loudness
+          note: The default
+          does: >-
+            Measures the audio's loudness in every frame; a frame louder than the threshold
+            (4% unless the task's edit: says otherwise) is kept.
+        - id: motion
+          kind: tool
+          label: Motion
+          note: "edit: motion"
+          when: "When the task's edit: setting asks for motion."
+          when_tag: If edit is motion
+          does: Measures how much the picture changes in every frame instead.
+    - id: tidy
+      label: Margin and smoothing
+      steps:
+        - id: tidy
+          kind: tool
+          label: Margin, smoothing
+          note: 0.2 s kept around
+          does: >-
+            Keeps 0.2 s before and after each part that stays (or what the task's margin:
+            says), fills cuts shorter than 0.2 s and drops kept bits shorter than 0.1 s.
+    - id: cut
+      label: Cut
+      steps:
+        - id: cut
+          kind: tool
+          label: Cut the quiet parts
+          note: Or speed them up
+          does: >-
+            Cuts the quiet parts out, or, with silent-speed:, plays them faster instead, and
+            lays out what stays as the new timeline.
+    - id: render
+      label: Render
+      steps:
+        - id: render
+          kind: tool
+          label: Render
+          note: edited.mp4
+          does: Encodes the new timeline as edited.mp4 with its built-in media libraries.
+  edges:
+    - {from: loudness, to: tidy}
+    - {from: motion, to: tidy}
+    - {from: tidy, to: cut}
+    - {from: cut, to: render}

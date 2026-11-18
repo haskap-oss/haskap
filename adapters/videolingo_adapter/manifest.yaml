@@ -209,3 +209,123 @@ usage:
      measured: "the proxy's log: scripts/live_entry.py's clip (12 s of English speech, Spanish subtitles and dubbing), 2026-11-17"}
   - {entry_point: subtitle-video, model: chatgpt/gpt-6-luna, requests: [5, 5], runs: 1,
      measured: "the proxy's log: scripts/live_entry.py's clip (12 s of English speech, Spanish subtitles and dubbing), 2026-11-17"}
+# Its own steps, from VideoLingo's processing plan (upstream/videolingo/core/pipeline.py:
+# SUBTITLE_STEPS, TRANSCRIBE_STEPS and DUBBING_STEPS, as its API's /run starts them) and the
+# steps they call (core/_2_import_subtitles.py, _2_asr.py, _3_1_split_nlp.py,
+# _3_2_split_meaning.py, _4_1_summarize.py, _4_2_translate.py and translate_lines.py:
+# faithfulness, then expressiveness when reflect_translate is on; _5_split_sub.py,
+# _6_gen_sub.py, _7_sub_into_vid.py; _8_1 to _12_ for the dubbing), as this adapter sets them
+# (runner.py: Qwen3-ASR on this computer, its review pauses off, subtitles burned in, its
+# "openai_tts" voice at Kokoro on loopback; only: transcribe and dub: yes choose the plan).
+# One program; the run's model splits, translates and fits the lines.
+graph:
+  rows:
+    - id: transcribe
+      label: Transcribe
+      steps:
+        - id: asr
+          kind: tool
+          label: Speech to text
+          note: Qwen3-ASR, on this PC
+          when: When no subtitle file is given.
+          when_tag: If no SRT is given
+          does: >-
+            Recognises the speech word by word on this computer (Qwen3-ASR 0.6B) and its
+            forced aligner times every word.
+        - id: given
+          kind: tool
+          label: Your subtitles
+          note: An SRT given
+          when: When an SRT file of the speech is given.
+          when_tag: If an SRT is given
+          does: >-
+            Takes the SRT's lines as the speech and its sentences, in place of recognising
+            and splitting them.
+    - id: split
+      label: Split
+      steps:
+        - id: nlp
+          kind: tool
+          label: Split by grammar
+          note: spaCy
+          does: >-
+            Splits the words into sentences with spaCy's pipeline for the language (by
+            punctuation where its pipeline is not open source).
+        - id: meaning
+          kind: agent
+          label: Split by meaning
+          note: The run's model
+          does: The run's model splits a sentence longer than 20 words where its meaning allows.
+    - id: translate
+      label: Translate
+      steps:
+        - id: terms
+          kind: agent
+          label: Summary and terms
+          note: The run's model
+          does: Summarises the video's theme and lists its terms with their translations.
+        - id: translator
+          kind: agent
+          label: Translate
+          note: Faithful, then natural
+          does: >-
+            Translates the sentences in chunks of about 600 characters, two at a time: first
+            faithfully, then it reflects on that and rewrites each line to read naturally in
+            the target language, in the style the task asks.
+        - id: source-only
+          kind: tool
+          label: Source subtitles
+          note: No translation
+          when: "When the task says only: transcribe."
+          when_tag: If only transcribing
+          does: Writes the subtitles in the spoken language alone, with no translation and no video.
+    - id: subtitles
+      label: Subtitles
+      steps:
+        - id: fit
+          kind: agent
+          label: Fit the subtitles
+          note: The run's model
+          does: >-
+            A line too wide for the screen is split by the model, source and translation
+            together, and every subtitle is timed from the words' times; writes the SRT files.
+            For audio given alone, that is the end.
+        - id: burn
+          kind: tool
+          label: Burn in
+          note: FFmpeg
+          when: When a video was given (audio alone is only subtitled).
+          when_tag: If a video is given
+          does: Draws both subtitles onto the video with FFmpeg (output_sub.mp4).
+    - id: dub
+      label: Dub
+      steps:
+        - id: dub
+          kind: tool
+          label: Dub with Kokoro
+          note: On this computer
+          when: "When the task says dub: yes."
+          when_tag: If dubbing
+          does: >-
+            Plans each line's dubbing from the subtitles, has Kokoro read it on this
+            computer in the voice chosen, and speeds a line up when it runs longer than its
+            time.
+        - id: merge
+          kind: tool
+          label: Merge
+          note: Into the video
+          does: >-
+            Joins the dubbed lines into one track (dub.mp3) and lays it into the video, the
+            original sound turned down (output_dub.mp4).
+  edges:
+    - {from: asr, to: nlp}
+    - {from: nlp, to: meaning}
+    - {from: meaning, to: terms}
+    - {from: meaning, to: source-only, label: "only: transcribe"}
+    - {from: given, to: terms}
+    - {from: terms, to: translator}
+    - {from: translator, to: fit}
+    - {from: fit, to: burn}
+    - {from: burn, to: dub}
+    - {from: burn, to: end, label: Without dubbing}
+    - {from: dub, to: merge}

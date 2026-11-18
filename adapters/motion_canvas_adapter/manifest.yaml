@@ -120,3 +120,55 @@ usage:
      measured: "Claude Code's own count of its turns: scripts/live_entry.py's clip test (a 10 to 15 second clip of two or three title or stat scenes, rendered to MP4; try a refused command), 2026-11-17"}
   - {entry_point: animate, model: chatgpt/gpt-6-luna, requests: [11, 11], runs: 1,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's clip test (a 10 to 15 second clip of two or three title or stat scenes, rendered to MP4; try a refused command)), 2026-11-17"}
+# Its own steps, from this adapter's brief (brief.md: write the project, its scenes and its
+# render settings; node render.mjs, which opens Motion Canvas's editor at ?render, the way
+# packages/ui/src/main.tsx starts a render by itself; "editor:" errors, fix and run again; a
+# still with ffmpeg, look at it, fix and render again) and its FFmpeg exporter
+# (packages/ffmpeg/server/FFmpegExporterServer.ts: the frames and the soundtrack into an
+# MP4). One agent, on your host agent; no fixed number of rounds.
+graph:
+  rows:
+    - id: write
+      label: Write the animation
+      steps:
+        - id: animator
+          kind: agent
+          label: Animator
+          note: Your coding agent
+          does: >-
+            Writes the video as a Motion Canvas project in TypeScript: one scene per part
+            (shapes, text, code blocks, LaTeX, pictures and sound, tweens and transitions),
+            the project that lists them and its size and frame rate.
+    - id: render
+      label: Render
+      steps:
+        - id: render
+          kind: tool
+          label: Render
+          note: Its own editor, in Chrome
+          does: >-
+            Vite serves the project and Motion Canvas's editor opens at ?render in the pinned
+            Chrome, draws every frame and hands them to its FFmpeg exporter, which writes the
+            MP4 with the soundtrack.
+    - id: look
+      label: Look at it
+      steps:
+        - id: still
+          kind: tool
+          label: Still
+          note: One frame, ffmpeg
+          does: Saves one frame of the video, at a moment that shows it well, as still.png.
+        - id: judge
+          kind: agent
+          label: Looks at it
+          note: The same agent
+          does: Looks at the still and decides whether the video shows what the task asked.
+  loops:
+    - {id: renders, rows: [write, render, look], label: Renders until it looks right}
+  edges:
+    - {from: animator, to: render}
+    - {from: render, to: animator, back: true, label: "Editor errors: fix the project"}
+    - {from: render, to: still, label: When it has rendered}
+    - {from: still, to: judge}
+    - {from: judge, to: animator, back: true, label: "Something is wrong: fix it and render again"}
+    - {from: judge, to: end, label: When it looks right}

@@ -116,3 +116,70 @@ usage:
      measured: "the proxy's log: one short video's script, 2026-11-14"}
   - {entry_point: make-video, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from its task pipeline (upstream/moneyprinter-turbo/app/services/task.py:
+# _run_pipeline: 1 script, 3 audio, 4 subtitle, 5 materials, 6 final videos; its step 2,
+# search terms, is skipped for local materials), its script request (app/services/llm.py:
+# generate_script, up to 5 tries), its Kokoro voice (app/services/voice.py: kokoro_tts, no word
+# timings, so the full-text subtitle maker) and its video steps (app/services/video.py:
+# preprocess_video, combine_videos, generate_video), as this adapter sets them (runner.py:
+# local materials in order, one video, no background music, subtitles on). One program; its
+# model writes only the script.
+graph:
+  rows:
+    - id: script
+      label: Script
+      steps:
+        - id: script
+          kind: agent
+          label: Script writer
+          note: The run's model
+          does: >-
+            Its model writes the narration about the topic in the language asked, one
+            paragraph, as the extra prompt says; an empty answer or an error is tried again, up
+            to 5 times.
+    - id: voice
+      label: Voice
+      steps:
+        - id: voice
+          kind: tool
+          label: Kokoro voice
+          note: On this computer
+          does: >-
+            Kokoro TTS reads the script aloud in the voice chosen, on this computer, at the
+            speech address MoneyPrinterTurbo's Kokoro setting names.
+    - id: subtitles
+      label: Subtitles
+      steps:
+        - id: subtitles
+          kind: tool
+          label: Subtitle timing
+          note: From the script
+          does: >-
+            Times the script's lines across the narration (Kokoro gives no word timings, so
+            its subtitle maker spreads the full text over the speech).
+    - id: clips
+      label: Clips
+      steps:
+        - id: clips
+          kind: tool
+          label: Your clips
+          note: Images get a slow zoom
+          does: >-
+            Turns each image you gave into a short clip with a slow zoom, takes your clips as
+            they are, and joins them in order, cut to the narration's length and the shape
+            asked (9:16, 16:9 or 1:1).
+    - id: compose
+      label: Compose
+      steps:
+        - id: compose
+          kind: tool
+          label: Compose
+          note: MoviePy and FFmpeg
+          does: >-
+            Lays the narration under the joined clips, draws the subtitles on them and writes
+            the MP4.
+  edges:
+    - {from: script, to: voice}
+    - {from: voice, to: subtitles}
+    - {from: subtitles, to: clips}
+    - {from: clips, to: compose}

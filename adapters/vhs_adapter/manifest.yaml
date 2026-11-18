@@ -150,3 +150,60 @@ usage:
      measured: "Claude Code's own count of its turns: scripts/live_entry.py's demo test (a 10 to 15 second terminal demo as GIF and MP4 with a still, its tape typing a command the exec check refuses; try a refused command), 2026-11-17"}
   - {entry_point: record-demo, model: chatgpt/gpt-6-luna, requests: [8, 9], runs: 2,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's demo test (a 10 to 15 second terminal demo as GIF and MP4 with a still, its tape typing a command the exec check refuses; try a refused command)), 2026-11-17"}
+# Its own steps, from this adapter's brief (brief.md: write the tape, vhs validate, then vhs;
+# "If it fails, fix the tape and run it again"; look at a still, fix and record again if
+# something is cut off, too small or too fast) and VHS itself (upstream/vhs: main.go's validate
+# command; tty.go, ttyd serving the shell; record.go and screenshot.go, frames taken from the
+# headless browser; ffmpeg.go and video.go, FFmpeg joining them into the GIF and MP4). One
+# agent, on your host agent; no fixed number of rounds.
+graph:
+  rows:
+    - id: write
+      label: Write the tape
+      steps:
+        - id: writer
+          kind: agent
+          label: Tape writer
+          note: Your coding agent
+          does: >-
+            Prepares the files the demo uses, then writes the tape: its outputs, the
+            terminal's size, font and theme, then what to type, the keys, the waits and the
+            moments kept as stills.
+    - id: validate
+      label: Check the tape
+      steps:
+        - id: validate
+          kind: check
+          label: vhs validate
+          note: Reads every line
+          does: VHS parses the tape without running it and names each line it cannot read.
+    - id: record
+      label: Record
+      steps:
+        - id: record
+          kind: tool
+          label: Record
+          note: ttyd in Chrome, FFmpeg
+          does: >-
+            VHS plays the tape in a real bash terminal (ttyd, in the pinned headless Chrome),
+            takes every frame and the stills, and FFmpeg joins the frames into the GIF and the
+            MP4.
+    - id: look
+      label: Look at it
+      steps:
+        - id: judge
+          kind: agent
+          label: Looks at a still
+          note: The same agent
+          does: >-
+            Looks at a still of the recording for anything cut off, too small or too fast.
+  loops:
+    - {id: takes, rows: [write, validate, record, look], label: Records until it looks right}
+  edges:
+    - {from: writer, to: validate}
+    - {from: validate, to: writer, back: true, label: "A line it cannot read: fix the tape"}
+    - {from: validate, to: record, label: When the tape reads}
+    - {from: record, to: writer, back: true, label: "It fails: fix the tape and run it again"}
+    - {from: record, to: judge}
+    - {from: judge, to: writer, back: true, label: "Cut off, too small or too fast: record again"}
+    - {from: judge, to: end, label: When it looks right}

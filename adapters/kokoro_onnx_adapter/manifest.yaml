@@ -101,3 +101,64 @@ risk:
     - Reads only the task's text and its pinned weights; calls no model, reaches no network and runs no command.
 tests:
   offline: [tests/entries/test_kokoro_onnx_adapter.py]
+# Its own steps, from this adapter's program (shim/haskap_kokoro_speak.py: the settings, a
+# script or a plain text, each line's voice, the silence between a script's lines, the WAV
+# and its summary) and kokoro-onnx's own create (upstream/kokoro-onnx/src/kokoro_onnx/
+# __init__.py: phonemes by espeak-ng, split into batches at punctuation, the model run with
+# ONNX Runtime). One program; no model is called and nothing leaves this computer.
+graph:
+  rows:
+    - id: read
+      label: Read the text
+      steps:
+        - id: script
+          kind: tool
+          label: A voice each
+          note: "A script: Name: line"
+          when: "When the text is a script (most lines start Name:)."
+          when_tag: If it is a script
+          does: >-
+            Gives each character a voice: the one the settings name, else the language's
+            voices in turn, the narrator's first.
+        - id: plain
+          kind: tool
+          label: One voice
+          note: A plain text
+          when: When the text is not a script.
+          when_tag: If plain text
+          does: >-
+            Reads the whole text in one voice: the language's first, unless the settings
+            name one.
+    - id: phonemes
+      label: Phonemes
+      steps:
+        - id: phonemes
+          kind: tool
+          label: Phonemes
+          note: espeak-ng
+          does: >-
+            Turns each line into phonemes in the language chosen and splits long ones into
+            batches at punctuation.
+    - id: speak
+      label: Speak
+      steps:
+        - id: speak
+          kind: tool
+          label: Kokoro-82M
+          note: On the CPU
+          does: Runs Kokoro-82M with ONNX Runtime on this computer, in each line's voice and speed.
+    - id: write
+      label: Write
+      steps:
+        - id: wav
+          kind: tool
+          label: speech.wav
+          note: With who said what
+          does: >-
+            Joins the lines, with a short silence between a script's lines, into one WAV, and
+            writes who said what and when.
+  edges:
+    - {from: script, to: phonemes}
+    - {from: plain, to: phonemes}
+    - {from: phonemes, to: speak}
+    - {from: speak, to: wav}
