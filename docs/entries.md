@@ -1246,6 +1246,118 @@ No model is asked to write or read it. Why no memory engine was adopted is in
 [ROADMAP.md](../ROADMAP.md). `scripts/live_memory.py <route/model>` checks it live with the Task
 Planner, once.
 
+## Stepping in, live signals, deliverables and modifiers
+
+Four parts of the adapter contract are the same for every entry: where Haskap (the one agent)
+or you can step in, what the run page sees while an entry works, what it ends with, and how
+one run can go differently without changing its workflow.
+
+**Injection points** (`harness/entries/injection.py`). Every entry has these:
+
+* **Before and after it.** Another agent or entry can be put into the workflow there
+  (`injection.insert`). Put after a step, it passes the work on, or sends it back to that step
+  with what it said, at most the times you say (a reviewing agent's `revise`, an entry run as
+  a check's `failed`). The step's failure still goes where it went.
+* **While it works.** A note you or Haskap write goes into that step's next model request
+  through Haskap's proxy, as a user message of its own marked as a note given through Haskap
+  (`harness/entries/steering.py`). The client keeps its own history, which never holds the
+  note, so each later request of the same conversation has it put back where it was given. A
+  request without tools after one with tools (a title, a summary) does not take it, and a
+  request refused unsent gives it back. The proxy's row of the request that carried it names
+  it (`steering`), and the run's records keep an `adapter_steering` event with its text, who
+  wrote it, when, and the request id. One step can also be held and let go on its own
+  (`harness host hold <run> --step S [--off]`, or the run page): its way out first, then its
+  whole jail, as a pause holds the run.
+* **Between its own steps and inside it**, where its manifest declares points:
+  `injection.between` (after one of its graph's steps: when its live signals show it has
+  finished that step, Haskap holds it, so you or Haskap can look, write a note and let it go
+  on) and `injection.inside` (a hook, a tool call or an MCP server's call of the project's
+  own). Claude Code's PreToolUse hook is one: on the Claude plan its requests go through its
+  own sign-in, not Haskap's proxy, so a note is given by that hook as `additionalContext`
+  before its next command (`HASKAP_HOOK_NOTES=1`, set by its adapter there). Claude Code
+  sees it as hook output and may decline what it asks: in the live check (2026-11-18, Claude
+  Haiku 5.5) it received the note and did not follow it, saying it was not part of the
+  request. Through the proxy (Codex and mini-swe-agent on the ChatGPT plan, the same day) the
+  note arrived in the next request, and Codex did what it asked.
+
+Where a note cannot reach an entry while it runs, its manifest says so under
+`injection.exceptions` with a plain reason. Today these are Bernstein, Gas Town and Ralph
+Orchestrator on the Claude plan, whose Claude Code agents use their own sign-in.
+`tests/entries/test_injection.py` holds every listed entry to this both ways, as connections
+are. An entry that calls no model takes no note; it can still be held. The graph marks each
+point on its step or move (`inject` on graph nodes and edges, and `injection`).
+
+**Live signals** (`harness/entries/signals.py`, `GET /api/entry-runs/<id>/live?after=`). The
+run has one stream, made from its own records (`audit.jsonl`, `proxy.jsonl`,
+`risk-checks.jsonl`, `execve-audit.jsonl`, `searches.jsonl`, `browser.jsonl`). It holds:
+
+* every model request: its connection, model, tokens in and out, and how long it took;
+* every tool call the adapter can see: a program its jail started, a search or a page, one of
+  the project's own log lines;
+* every command check, allowed or refused, and why;
+* every file written or changed in its outputs or working copy: its path, size, and lines
+  added and removed;
+* every one of Haskap's checks and its verdict;
+* every steering note.
+
+Files and log lines are what only a running entry's run sees, so they are recorded as
+`adapter_signal` events. Each event is mapped to a step of the entry's own graph by the rules
+its manifest declares (`signals:`), so each step goes Planned, Working, Done:
+
+```yaml
+signals:
+  rules:                                        # the first that matches decides
+    - {step: bash, command: "."}                # a command (or a program's line) by pattern
+    - {step: manim, tool: [manim]}              # a tool or program by name
+    - {step: still, output: "still.png"}        # a file it writes (outputs/, or workspace/...)
+    - {step: rules, log: "leaks found"}         # one of its own log lines (only these are sent)
+    - {step: safety, model: true, second: true} # its second connection's model requests
+    - {step: coordinator, model: true, after: safety}   # once that step has worked
+    - {step: agent, model: true}                # its model requests
+  entry_points: {review: [...]}                 # rules of its own for an entry point
+```
+
+What no rule names goes to the step working now (its first agent step to begin with). The
+cursor `after` gives only what is new. mini-swe-agent, Manim, gitleaks, MoneyPrinterTurbo, Ralph
+Orchestrator's review and Claude Code declare theirs. Log lines are sent only on this
+computer so far.
+
+**Deliverables** (`harness/host/deliverables.py`, `GET /api/entry-runs/<id>/deliverables`).
+What an entry ends with is a deliverable:
+
+* one per declared output of a step, grouped by the entry that made it, in the workflow's
+  order;
+* a set when it is many files of one output (24 sprites are one deliverable of 24 items),
+  with its progress while the step runs, from the files written so far;
+* its version (each time the step ran), with the earlier versions listed behind it;
+* whether Haskap can show it (a document, an image, a video, a sound, a build, a code change,
+  a findings table, a 3D model) or only offer it to download;
+* the verdict of Haskap's check of it.
+
+**Modifiers** (`harness/host/modifiers.py`). A modifier changes how one run goes, for the
+whole run or one step, without changing its workflow. Haskap attaches them from your answers
+(`harness host run --modifiers JSON|@FILE`). They are kept with the run (`host/run.json`, a
+`host_modifiers` event), never in a saved workflow. The registry is closed:
+
+| Modifier | Scope | What it does |
+|---|---|---|
+| `spread_reviewers` | run | Reviews by models of other families than the builders' |
+| `model` | step | The step's model |
+| `spending_cap` | step | At most $N or N model requests: past it a request is refused unsent and the entry stopped (on Claude Code's own sign-in, by Haskap's meter) |
+| `time_limit` | step | The step stops after N seconds |
+| `checkpoint` | step | Asks you before the step, or holds it after one of its entry's declared own steps (`after_own`) |
+| `approval_mode` | run | This run's approval mode; real-world actions (R3), a change no other family reviewed and a GitHub project's change still always ask |
+| `tests_must_pass` | run or step | The test command and the tests that must fail before and pass after |
+| `deliverables_to` | run | A branch (its name may be given), a pull request (a branch, ready for you to open it), a folder in your home folder, or only the run |
+| `machine` | step | A slot for the machines work; not available yet |
+
+Each entry honours each modifier, or it does not apply to it by what its manifest says (a
+model for an entry that calls none, tests for one that changes no files), or its manifest
+declares an exception with its reason (`modifiers.exceptions`). Today the declared ones are a
+spending cap for Bernstein and Ralph Orchestrator on the Claude plan, whose agents' requests
+Haskap does not count while they run. `tests/entries/test_modifiers.py` holds every listed
+entry to this both ways, so Haskap never offers a modifier an entry cannot honour.
+
 ## Extracting an entry's agents
 
 An entry's agents are offered to Haskap (`list_agents`) only once their extraction is complete. To
@@ -1481,7 +1593,7 @@ and is never written by hand:
   result checked; a change to your files gets the change checks; anything else a second
   review by another model family, and a report's quotations checked against their sources);
 * **Your decision**: your approval, when the checks pass;
-* **Produces**: the entry point's outputs, to Results.
+* **Deliverables**: the entry point's outputs, to the run's Deliverables.
 
 Every entry listed in `adapters/index.yaml` has its graph: tests/entries/test_entry_graph.py
 fails for a listed entry without `graph:` unless it is one of the test's explicit exceptions
