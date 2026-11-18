@@ -1,5 +1,5 @@
 # tests/support/project_world.py
-# Purpose: Synthetic project records for the project context tests: projects, earlier conversations (with an accepted task and the run started from it), runs with measurements, and a Task Planner stand-in on the Claude subscription that reads the PROJECT CONTEXT it is given and cites it.
+# Purpose: Synthetic project records for the project context tests: projects, earlier conversations (with an accepted task and the run started from it), runs with measurements, and Haskap stand-in on the Claude subscription that reads the PROJECT CONTEXT it is given and cites it.
 # Used by: tests/journeys/test_project_context_journeys.py, tests/ui/test_project_context_ui.py.
 # Every record is written into the test's own tickets and runs folders by the product's own
 # writers (harness.decide.spec_session, harness.decide.ticket_doc, harness.decide.conversations,
@@ -28,7 +28,7 @@ def project(root: Path, name: str) -> str:
     return conv.create_project(root, name)["id"]
 
 
-# Saves an earlier conversation sid of the person's objective and the Task Planner's replies
+# Saves an earlier conversation sid of the person's objective and Haskap's replies
 # (each a string), in project pid when given; with ticket (a Ticket), the accepted task written
 # beside it as the conversation's task.
 # Returns: the task file's path, or None without a ticket.
@@ -87,7 +87,7 @@ def refs_in(text: str) -> dict[str, str]:
     return {m.group(1): m.group(2) for m in REF_LINE.finditer(block)}
 
 
-# Scripts the Claude stand-in as a Task Planner that reads its PROJECT CONTEXT: decide(text,
+# Scripts the Claude stand-in as Haskap that reads its PROJECT CONTEXT: decide(text,
 # refs) returns its answer fields (harness.agents.schemas.SpecOut), or a tool call
 # {"tool", "input"} the stand-in makes instead, where text is the whole request and refs its
 # PROJECT CONTEXT lines. Every request text is appended to seen, and the names of the tools each

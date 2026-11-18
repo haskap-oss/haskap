@@ -178,7 +178,7 @@ async function drawWebSearchSettings(page){
   // puts the saved value back.
   n.onchange = async () => { const v = Number(n.value); if (!Number.isInteger(v) || v < +n.min || v > +n.max) { said.textContent = 'Not saved: searches per run must be a whole number from ' + n.min + ' to ' + n.max + '.'; n.value = String(d.limit_per_run); return; }
     if (!await saveOne({limit_per_run: v}, 'searches per run')) n.value = String(d.limit_per_run); };
-  l.append(nl, el('p', 'hint', 'Also the limit of each Task Planner conversation. New runs only; a run keeps the limit it started with.'));
+  l.append(nl, el('p', 'hint', 'Also the limit of each conversation with Haskap. New runs only; a run keeps the limit it started with.'));
   // Strict search limits (harness.research.routes.strict_of): no best-effort search.
   l.append(check('ws-strict', 'Strict search limits', d.strict !== false, v => ({strict: v}),
     v => v ? 'strict search limits on' : 'strict search limits off: best-effort search allowed'));

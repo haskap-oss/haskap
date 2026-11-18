@@ -1,5 +1,5 @@
 # harness/workflow/plan_options.py
-# Purpose: Builds the validated plan choices a Task Planner recommendation carries.
+# Purpose: Builds the validated plan choices Haskap recommendation carries.
 # Used by: harness.agents.spec (accepted plans).
 #
 # The planner proposes structure only. This module resolves no stacks itself: the caller passes
@@ -15,7 +15,7 @@ MAX_PLAN_OPTIONS = 3
 
 DEFAULT_TITLE = "Recommended plan"
 DEFAULT_WHEN = "Choose this unless another option's trade-offs fit the task better."
-RECOMMENDED_REASON = "Recommended by the Task Planner; it remains the fallback choice."
+RECOMMENDED_REASON = "Recommended by Haskap; it remains the fallback choice."
 
 # Resolved fields that change what runs or the limits it runs with. Explanations, verification
 # prose and repair notes are deliberately not identities: different wording is not another plan.

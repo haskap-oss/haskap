@@ -27,7 +27,7 @@
 # * `glm`: the GLM Coding Plan delegation scenario of tests/support/glm_delegation_scenario.py (a
 #   Lead Builder on the Coding Plan with a helper on the plan and one on the Kimi Platform), with the
 #   reviewers' connections saved as well.
-# * `vision`: a conversation whose Task Planner is a Kimi Platform model (it reads images) and whose
+# * `vision`: a conversation where Haskap is a Kimi Platform model (it reads images) and whose
 #   person attached a picture. The planner is sent the picture as an image and writes what the task
 #   needs of it; a run of the task keeps the picture. The stand-in records what each request
 #   carried, so the run shows that the planner saw the picture and the builder received text only.
@@ -397,7 +397,7 @@ def vision(root: Path, *, tickets: Path, runs: Path, repo: Path, build: bool = T
         spec_session.save(session, tickets)
         shot = upload(tickets, "failing-test.png", _terminal_picture())
         send(tickets, session, VISION_OBJECTIVE, shot)
-        # The Task Planner (on the Kimi Platform) is sent the picture itself.
+        # Haskap (on the Kimi Platform) is sent the picture itself.
         kimi_api.script = lambda body: {"tool_call": ("finish", {
             "message": "done", "ready": True,
             "reply": "**The task is ready.** A partial last page counts, as the failing test in "
@@ -414,7 +414,7 @@ def vision(root: Path, *, tickets: Path, runs: Path, repo: Path, build: bool = T
                                                "The suite passes."]}})}
         spec_run = "run-demo-vision-task"
 
-        # Advances the conversation one Task Planner turn.
+        # Advances the conversation one Haskap turn.
         async def drive(tracer, ledger):
             return await spec.advance(
                 session=spec_session.load(tickets, session.session_id), config=cfg,

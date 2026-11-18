@@ -25,7 +25,7 @@ from pydantic.json_schema import SkipJsonSchema
 RESERVED_FIELDS = frozenset({"kind", "security_risk", "structured_output", "summary"})
 
 
-# Task Planner output: the fixed evaluator command a measured task is scored with.
+# Haskap output: the fixed evaluator command a measured task is scored with.
 class EvaluatorOut(BaseModel):
     """The fixed evaluator that scores each candidate: an existing command in
     the repository, never one made up."""
@@ -64,7 +64,7 @@ class EvaluatorOut(BaseModel):
                     "Each must exist; Haskap protects them.")
 
 
-# Task Planner output: how one acceptance criterion is shown met.
+# Haskap output: how one acceptance criterion is shown met.
 class CriterionEvidenceOut(BaseModel):
     """How one acceptance criterion is shown met (harness.models.CriterionCheck)."""
 
@@ -109,7 +109,7 @@ class CriterionEvidenceOut(BaseModel):
     metric: str = Field(default="", description="measure: the evaluator's metric it is about.")
 
 
-# The task (ticket) the Task Planner writes: requirements, criteria, files and evidence.
+# The task (ticket) Haskap writes: requirements, criteria, files and evidence.
 class TicketOut(BaseModel):
     id: str = Field(description="Short stable identifier, e.g. 'T-1'.")
     problem: str = Field(description=(
@@ -180,9 +180,9 @@ class TicketOut(BaseModel):
                     "can actually produce: Haskap refuses to start a plan that cannot.")
 
 
-# Task Planner output: one proposed lead and its helper kinds (structure only, no model).
+# Haskap output: one proposed lead and its helper kinds (structure only, no model).
 class LeadOut(BaseModel):
-    """One lead the Task Planner proposes: which member of the team leads, as
+    """One lead Haskap proposes: which member of the team leads, as
     which kind of lead, and the kinds of helper under it. Structure only: no
     model is named, and none is chosen here (each agent runs on the model its
     saved agent profile names)."""
@@ -200,7 +200,7 @@ class LeadOut(BaseModel):
     why: str = Field(default="", description="One sentence: why this agent should lead.")
 
 
-# Task Planner output: the proposed delegation limits.
+# Haskap output: the proposed delegation limits.
 class DelegationLimitsOut(BaseModel):
     """How far delegation may go in this run: a proposal the person edits."""
 
@@ -209,7 +209,7 @@ class DelegationLimitsOut(BaseModel):
     concurrency: int = Field(default=3, description="Helpers working at the same time, 1 to 6.")
 
 
-# Task Planner output: whether the task gains from web search (permission only).
+# Haskap output: whether the task gains from web search (permission only).
 class SearchPlanOut(BaseModel):
     """Whether this task gains from web search: the decision an agent whose
     Web search is Auto follows. Permission only: an agent allowed to search
@@ -230,7 +230,7 @@ class SearchPlanOut(BaseModel):
                     "'documentation'); empty for the research agents alone.")
 
 
-# Task Planner output: what the task asks of models, in a closed vocabulary. Haskap maps it to
+# Haskap output: what the task asks of models, in a closed vocabulary. Haskap maps it to
 # its own suitability tiers and ranks only verified, eligible catalogue entries; nothing here
 # names or chooses a model.
 class RequirementsOut(BaseModel):
@@ -249,7 +249,7 @@ class RequirementsOut(BaseModel):
     vision: bool = Field(default=False, description="True when screenshots or images matter.")
 
 
-# Task Planner output: one step of a workflow proposed agent by agent (harness.workflow.custom_workflows
+# Haskap output: one step of a workflow proposed agent by agent (harness.workflow.custom_workflows
 # agent step, checked by its validator before anything runs).
 class StepPlanOut(BaseModel):
     """One step of a workflow you propose agent by agent: which agent does what. The
@@ -267,7 +267,7 @@ class StepPlanOut(BaseModel):
                                                   "the work back, 0 to 3.")
 
 
-# Task Planner output: a setup nested inside one plan option. This is deliberately not a
+# Haskap output: a setup nested inside one plan option. This is deliberately not a
 # recursive SetupOut reference: recursion would replace SetupOut's root JSON schema with a $ref,
 # which existing schema consumers do not expect. The two models have the same setup fields.
 class PlanSetupOut(BaseModel):
@@ -335,7 +335,7 @@ class PlanSetupOut(BaseModel):
                     "section (leave stack empty then): its steps in order. Empty otherwise.")
 
 
-# Task Planner output: one titled way to run the task. Its option-only setup type makes nesting
+# Haskap output: one titled way to run the task. Its option-only setup type makes nesting
 # more options impossible while keeping SetupOut's established JSON schema flat.
 class PlanOptionOut(BaseModel):
     """One plan choice, with a short label and when it is the better fit."""
@@ -356,9 +356,9 @@ class PlanOptionOut(BaseModel):
         return v
 
 
-# Task Planner output: the recommended setup a person edits on the setup page.
+# Haskap output: the recommended setup a person edits on the setup page.
 class SetupOut(BaseModel):
-    """The Task Planner's recommended setup for an accepted task: a proposal
+    """Haskap's recommended setup for an accepted task: a proposal
     the setup page starts from and a person edits, never a setting by itself.
     It proposes the team and how it is led (``leads``, ``delegation_limits``):
     structure only. Models are not chosen here, by this agent or by anything
@@ -435,7 +435,7 @@ class SetupOut(BaseModel):
                     "older-style single-plan answers. Do not nest options inside an option.")
 
 
-# Task Planner output: one item of PROJECT CONTEXT (or of the project_context tool's answer)
+# Haskap output: one item of PROJECT CONTEXT (or of the project_context tool's answer)
 # the answer relies on, by its id, and which of the run's agents need it. Haskap checks the id
 # was supplied this turn and carries Haskap's own copy of the item into the task, never the
 # model's words about it (harness.context.planner_context).
@@ -450,9 +450,9 @@ class ContextUseOut(BaseModel):
     why: str = Field(default="", description="In a few words, what you used it for.")
 
 
-# One Task Planner turn: its reply, and the ticket and setup when ready.
+# One Haskap turn: its reply, and the ticket and setup when ready.
 class SpecOut(BaseModel):
-    """One turn of the Task Planner's conversation.
+    """One turn of Haskap's conversation.
 
     The shape is the containment: there is no field here for a round cap, a
     denylist, a required check, a budget ceiling or a reviewer pool. The Task
@@ -533,7 +533,7 @@ def _no_value(v) -> bool:
     return v is None or (isinstance(v, str) and v.strip().lower() in ("", "null", "none"))
 
 
-# Task Planner output for a revision: one constraint the person's feedback drops, with
+# Haskap output for a revision: one constraint the person's feedback drops, with
 # their words that drop it (harness.record.revision.plan_problems checks the quote).
 class DroppedConstraintOut(BaseModel):
     constraint: str = Field(description="The constraint or protected input, as the task has it.")
@@ -541,7 +541,7 @@ class DroppedConstraintOut(BaseModel):
                                             "quoted exactly.")
 
 
-# Task Planner output for a revision: the one question it asks the person instead of a plan
+# Haskap output for a revision: the one question it asks the person instead of a plan
 # when their feedback is unclear in a way that changes what is built
 # (harness.record.revision.clarify_of reads it).
 class RevisionClarifyOut(BaseModel):
@@ -551,7 +551,7 @@ class RevisionClarifyOut(BaseModel):
         description="At most 4 short directions the person may choose, a few words each.")
 
 
-# Task Planner output: a focused revision plan for a candidate the person asked to change.
+# Haskap output: a focused revision plan for a candidate the person asked to change.
 class RevisionPlanOut(BaseModel):
     """A focused plan for revising the candidate the person reviewed.
 

@@ -2,7 +2,7 @@
 // Purpose: Settings > Memory: project memory on or off (for this project and for new ones), what
 //   guests in a planning chat are given, which kinds of fact are kept, and the project's memory:
 //   every fact with where it came from, the code version it was true for and whether it is out
-//   of date, each one editable and deletable, with Add a note. Also the switch on a Task Planner
+//   of date, each one editable and deletable, with Add a note. Also the switch on Haskap
 //   conversation ("Use project memory here") and the start forms' "Don't use memory for this
 //   run" box (memoryRunBox).
 // Used by: index.html renderSettings (drawMemorySettings), page/catalog.js and page/plan.js
@@ -43,7 +43,7 @@ async function drawMemorySettings(page, mine, _tab, project){
   const about = el('section', 'pcard'); about.dataset.part = 'memory-about';
   about.append(el('h3', null, 'What Haskap remembers'),
     el('p', 'pnote', 'Only what Haskap checked itself in your runs (the test command that passed, how the project builds, protected paths, which checks passed or failed), your decisions on runs, and what you ask it to remember. Never what an agent says about itself.'),
-    el('p', 'pnote', 'Only the Task Planner reads it, and it adds the facts each step needs to that step. Memory stays on this computer.'));
+    el('p', 'pnote', 'Only Haskap reads it, and it adds the facts each step needs to that step. Memory stays on this computer.'));
   page.append(about);
 
   // This project.
@@ -178,14 +178,14 @@ function memoryRunBox(info, part){
   return {box: lab, off: () => c.checked};
 }
 
-// A Task Planner conversation's switch: use project memory here (on by default when the project
+// A conversation with Haskap's switch: use project memory here (on by default when the project
 // has memory on). state is the view's memory_state.
 function memoryConversationSwitch(cid, state){
   if (!state || !state.available) return null;
   const lab = el('label', 'mem-run'); lab.dataset.part = 'planner-memory';
   const c = el('input'); c.type = 'checkbox'; c.checked = !!state.on; c.dataset.part = 'planner-memory-on';
   const w = el('span');
-  const words = () => state.on ? (state.given ? 'The Task Planner was given ' + state.given + (state.given === 1 ? ' fact' : ' facts') + ' from memory.' : 'Nothing remembered fits yet.') : 'Off here: nothing is given or kept.';
+  const words = () => state.on ? (state.given ? 'Haskap was given ' + state.given + (state.given === 1 ? ' fact' : ' facts') + ' from memory.' : 'Nothing remembered fits yet.') : 'Off here: nothing is given or kept.';
   const note = el('small', null, words());
   w.append(el('b', null, 'Use project memory here' + (state.project ? ' (' + state.project + ')' : '')), note);
   c.onchange = async () => {

@@ -260,7 +260,7 @@ def test_a_connection_that_is_not_connected_cannot_be_chosen(journey):
     assert status == 422 and out["problems"] == [{"slot": "primary", "message": mismatch["reason"]}]
 
 
-# The Task Planner may use a subscription: it is refused only while the connection is not signed
+# Haskap may use a subscription: it is refused only while the connection is not signed
 # in (its models still listed with that state), and an API choice is saved.
 def test_the_task_planner_takes_a_subscription_once_it_is_connected(journey):
     status, out = call(journey, "PUT", "/api/agent-profiles/spec",
@@ -536,7 +536,7 @@ def test_an_unreadable_file_is_kept_aside_before_a_save_replaces_it(journey):
 # ------------------------------------------------------------------ page order
 
 # A lead sits with its own helper, right after the role it leads, and Designer sits with
-# Haskap's other interactive, chat-based agent (the Task Planner and the Objective splitter),
+# Haskap's other interactive, chat-based agent (Haskap and the Objective splitter),
 # not at the end of the page (agent_profiles.ORDER).
 def test_a_lead_sits_with_its_helper_and_designer_sits_with_spec_and_planner():
     ids = [p.id for p in agent_profiles.PROFILES]

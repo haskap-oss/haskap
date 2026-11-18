@@ -119,7 +119,7 @@ MAX_REQUEST_LIMIT = 10000
 
 
 # For a new run from a conversation's ticket, puts what that conversation's
-# Task Planner used on the run's ledger as a reference
+# Haskap used on the run's ledger as a reference
 # (planning_requests.associate()), never counted as the run's. Errors are
 # ignored.
 def _record_planning(args, audit, run_id: str, resumed_from: str, config) -> None:
@@ -2172,7 +2172,7 @@ def _accepted_task(args: argparse.Namespace) -> dict:
 #   version 4 team (or a resumed run's saved definition) names, plus paid web
 #   search's key when paid search is allowed for it now; for a drafting call
 #   (git-draft), the staged request's models; for a conversation
-#   turn, its Task Planner chain's routes (or only its API
+#   turn, its Haskap chain's routes (or only its API
 #   entries' when a plan is among them). A subscription route served by the
 #   plan path keeps its key with the broker and is left out.
 def _definition_key_names(args: argparse.Namespace, config) -> list[str]:
@@ -2198,7 +2198,7 @@ def _definition_key_names(args: argparse.Namespace, config) -> list[str]:
 
 
 # Returns: The agents a conversation turn may call, with the chains they may
-#   move along, as parameters.agents has them: the Task Planner (spec), or
+#   move along, as parameters.agents has them: Haskap (spec), or
 #   Designer for a Designer conversation; {} for a conversation that recorded
 #   none (it runs on the configuration's model).
 def _planner_agents(args: argparse.Namespace) -> dict:
@@ -2216,20 +2216,20 @@ def _planner_agents(args: argparse.Namespace) -> dict:
     return out
 
 
-# Returns: A definition holding only _planner_agents() (and the Task Planner's
+# Returns: A definition holding only _planner_agents() (and Haskap's
 #   search parameters when it may search), for the plan broker's supervisor.
 def _planner_definition(args: argparse.Namespace) -> dict:
     agents = _planner_agents(args)
     return {"version": workflow_def.CURRENT,
             "parameters": {"agents": agents,
-                           # The Task Planner's web search this turn, when it may
+                           # Haskap's web search this turn, when it may
                            # search: what the broker may grant for it.
                            **(_planner_search(args)[0] if "spec" in agents else {})}}
 
 
 # Decides a conversation turn's web search out here, where the settings and
 # earlier turns' records can be read (harness.research.planner_search).
-# Returns: (the parameters its definition carries when the Task Planner may
+# Returns: (the parameters its definition carries when Haskap may
 #   search, else {}; the environment the sandboxed turn is handed: the
 #   settings and the searches already used).
 def _planner_search(args: argparse.Namespace) -> tuple[dict, dict]:

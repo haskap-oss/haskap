@@ -85,7 +85,7 @@ def test_the_careful_setup_covers_the_seven_connections_and_keeps_what_is_not_si
     for profile in ("browser-acceptance", "visual-inspector"):
         assert not any(e["route"] in ("glm", "glm-coding", "kimi", "kimi-code")
                        for e in saved[profile].chain()), profile
-    # The Task Planner sees pictures itself: no GLM model is in its chain.
+    # Haskap sees pictures itself: no GLM model is in its chain.
     assert not any(e["route"] in ("glm", "glm-coding") for e in saved["spec"].chain())
 
 

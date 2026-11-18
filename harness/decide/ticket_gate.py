@@ -1143,7 +1143,7 @@ _VAGUE = re.compile(
     re.IGNORECASE)
 
 
-# Checks the acceptance criteria as the Task Planner must give them: at least one for a task
+# Checks the acceptance criteria as Haskap must give them: at least one for a task
 #   that changes the repository, each a single statement long enough to say what is checked,
 #   not a question, not a repeat, and naming an observable result (not "works correctly",
 #   "as expected", "etc.").

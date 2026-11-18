@@ -1,5 +1,5 @@
 # tests/planning/test_task_planner_plans.py
-# Purpose: Checks where a Task Planner turn on a subscription plan runs, how it moves along its
+# Purpose: Checks where a turn of Haskap on a subscription plan runs, how it moves along its
 #   saved chain, and what a person is told when it cannot run.
 # Used by: pytest (scripts/run_tests.py collects it); its fixtures and helpers are also imported
 #   by tests/planning/test_planner_turn_collection.py and tests/providers/test_disconnect_planner.py, and tests/support/prelive.py names some of its tests by node id.
@@ -9,7 +9,7 @@
 # unavailable or at a limit, never for the task's own failure; a chain that ran out says which
 # connection stopped it, when its limit resets and what fixes it. These call the chain logic
 # with stand-in role calls. (The real UI server's sandboxed `harness spec-turn` half went with
-# that command, M13 S5: the UI no longer starts such a turn; the Task Planner that replaced it
+# that command, M13 S5: the UI no longer starts such a turn; Haskap that replaced it
 # is tests/haskap_agents/ and tests/ui/test_plan_on_host.py's.)
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ ANTHROPIC_API = tw.sel("anthropic", "anthropic/claude-opus-5")
 # ------------------------------------------------------------------ the profile and its availability
 
 # Each subscription plan whose model reads images, once connected, is available for and can be
-# saved as the Task Planner, and the saved chain judges it by the connection's own state (the
+# saved as Haskap, and the saved chain judges it by the connection's own state (the
 # GLM Coding Plan, whose models read no images, never can:
 # tests/research_vision/test_planner_sees_attachments.py).
 @pytest.mark.parametrize("choice", [CHATGPT, CLAUDE_SUB, KIMI_PLAN],
@@ -443,7 +443,7 @@ def kimi_cli(request, kimi):
     return kimi
 
 
-# The Kimi Code CLI runs the Task Planner signed in, with no Kimi key: Haskap's read-only
+# The Kimi Code CLI runs Haskap signed in, with no Kimi key: Haskap's read-only
 # tools are its only tools, the answer schema is in the message, and it is a plan call.
 def test_kimi_code_runs_the_task_planner_through_its_cli_signed_in_not_with_a_key(
         kimi_cli, tmp_path, config, monkeypatch):

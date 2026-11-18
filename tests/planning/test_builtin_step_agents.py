@@ -37,7 +37,7 @@ def team(monkeypatch):
     return rts
 
 
-# Nothing of the removed agents and workflows is shipped, offered to the Task Planner, listed
+# Nothing of the removed agents and workflows is shipped, offered to Haskap, listed
 # or ranked; their names are left in the source only in custom.REMOVED (the refusal), and the
 # Research & Science category lists its two research workflows only.
 def test_the_investigator_and_data_analyst_are_gone(team):
@@ -80,7 +80,7 @@ def test_the_investigator_and_data_analyst_are_gone(team):
     assert all("REMOVED = " in x for x in found), found
 
 
-# A workflow of the person's (or of the Task Planner's steps) that names the removed
+# A workflow of the person's (or of Haskap's steps) that names the removed
 # Investigator is refused with one sentence that says what to do; so is a saved team whose
 # agents name it, when it is checked again before use.
 def test_a_saved_workflow_or_team_naming_a_removed_agent_fails_safely(team):
@@ -139,7 +139,7 @@ DOCS = {"HaskapDocumentReadTool", "HaskapDataQueryTool", "HaskapChartTool"}
 
 # The built-in team profiles get the developer tools where they help, from their own tool
 # lists: the Builder (and a Lead Builder) all three; the Test engineer the test runner (it runs
-# the tests it writes anyway); the reviewers, the Evaluator, Documentation and the Task Planner
+# the tests it writes anyway); the reviewers, the Evaluator, Documentation and Haskap
 # search and history only; the Coordinator (no files at all), Research and a helper none.
 def test_built_in_profiles_get_the_developer_tools_where_intended(tmp_path):
     want = {Role.BUILDER: DEV_READ | {RUNNER}, Role.SECURITY_REVIEWER: DEV_READ,

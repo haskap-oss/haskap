@@ -243,7 +243,7 @@ def test_designers_chain_is_subscription_only(monkeypatch):
     assert chosen["paid_backups"] == [] and chosen["profile"] == "designer"
 
 
-# A Designer turn counts the conversation's spend as a Task Planner turn does: everything its
+# A Designer turn counts the conversation's spend as a turn of Haskap does: everything its
 # ledger counted, and apart from it the part held for a request answered with no usage report,
 # kept on disk.
 def test_a_designer_turn_keeps_what_is_held_for_unreported_usage(monkeypatch, tmp_path):

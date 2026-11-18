@@ -1,9 +1,9 @@
 # tests/planning/test_workflow_options.py
-# Purpose: Checks the workflow lineup: the workflows a person or the Task Planner chooses, each
+# Purpose: Checks the workflow lineup: the workflows a person or Haskap chooses, each
 #   workflow's options and the parts they add, and the plain refusal of a removed workflow.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The Workflows page, the Task Planner and Designer offer the kept workflows only
+# The Workflows page, Haskap and Designer offer the kept workflows only
 # (harness.workflow.blueprints.selectable). An option is a parameter the stack already has
 # (blueprints.OPTIONS): Use helpers is the lead in parameters.variants, which makes the stack
 # hold the delegated part; Write the tests first and the appearance check add their part to

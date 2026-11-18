@@ -333,7 +333,7 @@ def review_helpers(root: Path, run_id: str = "run-review-helpers") -> Path:
 
 
 # A picture of the conversation kept with the run (as image_inspection.link_into_run copies it)
-# and shown to an OpenAI Task Planner, the work then done by GLM roles; one request line shows
+# and shown to an OpenAI Haskap, the work then done by GLM roles; one request line shows
 # what carried image bytes.
 # Returns: the run directory.
 def vision_run(root: Path, run_id: str = "run-vision") -> Path:

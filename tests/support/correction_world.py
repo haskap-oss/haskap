@@ -1,5 +1,5 @@
 # tests/support/correction_world.py
-# Purpose: A scripted Task Planner on the stand-in Anthropic for the task-correction journeys.
+# Purpose: A scripted Haskap on the stand-in Anthropic for the task-correction journeys.
 # Used by: tests/planning/test_planner_repository_and_change_task.py, tests/ui/test_change_task_ui.py,
 #   tests/ui/test_planner_activity.py.
 # It behaves like a real planner session that was observed: a repository with two input archives,

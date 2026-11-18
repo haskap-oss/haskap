@@ -5,7 +5,7 @@
 #
 # Checked from both ends: structurally, no path to a model call exists that
 # does not pass through roles.egress, and spec turns are taken only inside a
-# metered run. (The UI no longer takes a spec turn, M13 S5; the Task Planner's turn holding
+# metered run. (The UI no longer takes a spec turn, M13 S5; Haskap's turn holding
 # only a proxy grant is tests/haskap_agents/test_gateway.py's.)
 
 from __future__ import annotations

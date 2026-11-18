@@ -63,7 +63,7 @@ FINISH = {"message": "m", "approaches": APPROACHES}
 class RoleRun:
     # Runs the call. Inputs: model picks the key (ZAI_CODING_API_KEY for glm-coding/, else
     # ZAI_API_KEY); ceiling bounds the ledger; spec overrides ModelSpec fields; billing sets the
-    # billing context; stream streams the reply into a Task Planner turn file.
+    # billing context; stream streams the reply into a turn of Haskap file.
     # Side effects: writes the run's records under tmp_path/runs; exceptions are kept in `error`.
     def __init__(self, tmp_path, config, *, model: str = "glm/glm-5.3", ceiling: float = 3.0,
                  run_id: str = "run-glm", spec: dict | None = None, billing=None,
@@ -96,7 +96,7 @@ class RoleRun:
         self.draft = None
         extra: dict = {}
         if stream:
-            # The reply streamed as the model writes it (the Task Planner's
+            # The reply streamed as the model writes it (Haskap's
             # draft): the SDK's token callback writes into this turn's file.
             from harness.agents.reply_stream import ReplyStream
             from harness.decide import turn_stream

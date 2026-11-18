@@ -1,5 +1,5 @@
 # tests/planning/test_planning_requests.py
-# Purpose: Checks that the Task Planner's model requests are counted, durably, against a bounded
+# Purpose: Checks that Haskap's model requests are counted, durably, against a bounded
 #   allowance per conversation, and that a run started from the conversation records that count.
 # Used by: pytest (scripts/run_tests.py collects it).
 # A planner turn is taken before any run exists, so a run's limit cannot hold it: each conversation
@@ -100,7 +100,7 @@ def world(tmp_path, monkeypatch):
 
     connected(monkeypatch, "chatgpt", "claude-code")
     w = World(tmp_path, monkeypatch)
-    # The Task Planner asks a question each turn.
+    # Haskap asks a question each turn.
     w.answers = {"reply": {**minimal(schema.strict(SpecOut)), "refusal": "", "ready": False,
                            "reply": "Which file?"}}
     return w
@@ -220,7 +220,7 @@ def test_a_turn_that_raises_counts_what_it_was_given(world, tmp_path, monkeypatc
     assert u["used"] == granted and u["unreported"] == granted
 
 
-# A Task Planner on an API model (the Kimi Platform stand-in): the egress proxy takes one count in
+# Haskap on an API model (the Kimi Platform stand-in): the egress proxy takes one count in
 # the conversation's ledger for each request it forwards, litellm's own included.
 def test_an_api_planner_s_requests_are_counted_as_its_proxy_forwards_them(
         tmp_path, config, monkeypatch):

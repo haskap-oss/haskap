@@ -6,7 +6,7 @@
 # the agent's tools to the runtime over MCP) are called with the same arguments, as
 # sdk_stages hands both the same keyword arguments. Each case is a role as a run calls it: a
 # built-in agent of a workflow step (its calling profile on the chain entry), the CAD
-# Builder and the CAD Reviewer with its 3D viewer, the Task Planner with its project context
+# Builder and the CAD Reviewer with its 3D viewer, Haskap with its project context
 # and delegate tool, and its repository reader. The agent each path builds is captured where
 # it is built (API) or where the tool server would serve it (plan, the real ToolServer's
 # listing), so no runtime starts and nothing is sent. The one documented difference: on a

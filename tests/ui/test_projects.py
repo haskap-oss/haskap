@@ -49,7 +49,7 @@ def _checkout(path: Path, url: str = "") -> Path:
     return path
 
 
-# Saves a Task Planner conversation sid about objective in repo (a ready one with a ticket
+# Saves a conversation with Haskap sid about objective in repo (a ready one with a ticket
 # whose headline is ticket, when given).
 # Returns: sid.
 def _session(state, sid: str, objective: str, repo: Path | str, ticket: str = "",

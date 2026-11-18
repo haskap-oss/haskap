@@ -1,7 +1,7 @@
 # harness/decide/project_knowledge.py
 # Purpose: Keeps a person's corrections and choices about a project's knowledge items (correct, exclude, mark outdated, remove), apart from every conversation and run record.
 # Used by: harness.context.project_context, harness.ui.conversation_care, harness.ui.project_context_view.
-# The project knowledge view and the Task Planner's project context are computed from the
+# The project knowledge view and Haskap's project context are computed from the
 # derived index (harness.context.project_index); what a person decides about one of its items
 # is kept here, keyed by the item's stable key ("s:<session id>:..." or "r:<run id>:..."),
 # so a rebuilt index keeps it. One JSON document, <tickets>/project_knowledge.json:

@@ -48,7 +48,7 @@ MOVED = ("harness.loop.journal", "harness.agents.output_allowance", "harness.cad
          *(f"harness.research.{m}" for m in ("routes", "search_policy", "native", "refusals",
                                              "fetch", "helper_search", "search",
                                              "search_usage")))
-# The new pages of the UI (the catalog, a host run, the new Task Planner and Designer).
+# The new pages of the UI (the catalog, a host run, Haskap and Designer).
 UI_NEW = ("harness/ui/entries_routes.py", "harness/ui/host_runs.py",
           "harness/ui/result_view.py", "harness/ui/agents_routes.py",
           "harness/ui/plan_runs.py", "harness/ui/memory_routes.py", "harness/ui/run_help.py")
@@ -415,7 +415,7 @@ def test_the_moved_run_folder_and_connection_code_loads_none_of_the_run_page():
 
 
 # The old system's commands are gone (M13, S5): the CLI offers none of them, the Makefile has
-# none of their targets, and the server starts no Task Planner turn of an earlier conversation.
+# none of their targets, and the server starts no Haskap turn of an earlier conversation.
 def test_the_old_system_s_commands_are_gone():
     import re
 

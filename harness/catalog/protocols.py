@@ -11,7 +11,7 @@
 # from what it was copied from: a custom agent may lead, help, review or coordinate when
 # its capabilities fit. A lead protocol adds the delegate interface and keeps the
 # workflow's delegation requirement (harness.workflow.blueprints.problems). Haskap's own
-# functions (the Task Planner, the dependency check, the escalation summary, Designer) are
+# functions (Haskap, the dependency check, the escalation summary, Designer) are
 # system-owned: no agent can fill them, and approval,
 # the final checks and publishing are not steps at all. No model, network or SDK imports.
 
@@ -126,7 +126,7 @@ PROTOCOLS: dict[str, Protocol] = {p.id: p for p in (
        does="a review step reads the work it reviews"),
     *(Protocol(pid, label, "Haskap's own function.", "", frozenset(), frozenset(),
                system_owned=True) for pid, label in (
-        ("spec", "the Task Planner"), ("planner", "planning"),
+        ("spec", "Haskap"), ("planner", "planning"),
         ("dependency_check", "the dependency check"),
         ("escalation", "the escalation summary"), ("designer", "Designer"))),
 )}

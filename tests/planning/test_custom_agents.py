@@ -447,7 +447,7 @@ def test_a_run_snapshot_is_not_changed_by_later_edits(monkeypatch):
 # Designer is one interactive agent with its own chain, listed under Planning; no profile has
 # the earlier name.
 # Each field has its own job: the Short description is the one line agent lists, pickers and
-# Designer's agent labels show; the Purpose is what the Task Planner and Designer read to decide.
+# Designer's agent labels show; the Purpose is what Haskap and Designer read to decide.
 def test_the_short_description_labels_the_agent_and_the_purpose_decides():
     from harness.agents import spec
     from harness.workflow import designer

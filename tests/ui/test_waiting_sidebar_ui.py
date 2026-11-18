@@ -12,7 +12,7 @@
 # The real UI server runs over tests/support/github_world.py's world (signed in, GitHub stood in, run-1
 # awaiting approval). Conversations are synthetic session files; other runs are a few synthetic audit
 # records. Every change goes through the real routes, and the store (harness.decide.conversations) is
-# read to check what was kept. No model is asked anything (a Task Planner turn's process is stood
+# read to check what was kept. No model is asked anything (a turn of Haskap's process is stood
 # in). HASKAP_TEST_SHOTS names a directory for screenshots (desktop 1440x900, phone 390x844; the
 # toasts' at 1440, 768 and 390 px wide, 600 to 640 px high).
 
@@ -41,7 +41,7 @@ HOME = "#list a.conv[data-id='{}']"
 WAIT = "#jobs [data-part=waiting] a.conv[data-id='{}']"
 
 
-# Saves a synthetic conversation titled by its objective. answered=False leaves the Task Planner's
+# Saves a synthetic conversation titled by its objective. answered=False leaves Haskap's
 # question last (it waits for the person's answer); True puts the person's message last (nothing waits).
 # failure ends the agent's turn on the person's message as failed with that failure ("timeout": the
 # page offers Try again; "planning_requests": paused at the planning requests).
@@ -274,7 +274,7 @@ def test_menu_labels_follow_the_project_of_the_conversation(ui, tmp_path, size):
 TOASTS = "return [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText)"
 
 
-# A Task Planner answer drawn in its open conversation has been seen: when the person has moved to
+# Haskap answer drawn in its open conversation has been seen: when the person has moved to
 # another page before the sidebar's next read, no "Haskap answered" toast says it again over that
 # page. An answer that came while another page was open is toasted. (The turns' processes are stood
 # in: the server's turn_running_here.)
@@ -289,7 +289,7 @@ def test_an_answer_seen_in_its_conversation_is_not_toasted_later(ui, tmp_path, m
         spec_session.save(s, root)
     monkeypatch.setattr(ui["state"], "turn_running_here", lambda sid: sid in busy)
 
-    # Ends sid's turn as the Task Planner does: its question saved, the turn completed.
+    # Ends sid's turn as Haskap does: its question saved, the turn completed.
     def answer(sid):
         s = spec_session.load(root, sid)
         spec_session.append(s, "spec", "Which test should cover it?")

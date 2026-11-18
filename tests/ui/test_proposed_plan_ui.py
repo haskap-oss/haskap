@@ -1,7 +1,7 @@
 # tests/ui/test_proposed_plan_ui.py
 # Purpose: Checks the Proposed plan card (harness/ui/page/plan.js), in a real Chrome at desktop and
-#   phone sizes: the plan flow on the Task Planner of the catalog (a new conversation's request
-#   goes to it when the Task Planner's model is on a plan; its card names the catalog entries with
+#   phone sizes: the plan flow on Haskap of the catalog (a new conversation's request
+#   goes to it when Haskap's model is on a plan; its card names the catalog entries with
 #   their credit, the connection, what it works on, the spending limit and how approval goes;
 #   Adjust plan opens the box for the change; Start run opens the run's page on the LangGraph
 #   host, which goes back to the plan), and the card of a conversation started with today's Task
@@ -22,7 +22,7 @@
 # start still says its request limit. Start leaves a compact record of the plan started, linked to
 # its run. Adjust plan opens the composer for the change,
 # the suggestions only fill the box, and Send sends the plan as the card has it.
-# Connections are simulated (tests/support/team_world.routes); the Task Planner's turn is not run;
+# Connections are simulated (tests/support/team_world.routes); Haskap's turn is not run;
 # the one run started is the scripted stand-in's (tests/support/standin.py). HASKAP_TEST_SHOTS names a directory for screenshots.
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ GPT = {"route": "chatgpt", "model": "openai/gpt-6.1-sol"}
 CLAUDE = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 SONNET = {"route": "claude-code", "model": "anthropic/claude-sonnet-5"}
 # Every agent profile saved (tests/planning/test_adjust_plan.py's, which went with the earlier
-# Task Planner's turns, M13 S5).
+# Haskap's turns, M13 S5).
 PROFILES = {"research": SONNET, "lead-researcher": SONNET, "research-helper": SONNET,
             "builder": GPT, "lead-builder": GPT, "builder-helper": GPT, "test-engineer": GPT,
             "documentation": GPT, "reviewer-security": CLAUDE, "reviewer-architecture": SONNET,
@@ -95,9 +95,9 @@ def _shot(page, name: str) -> None:
         page.screenshot(SHOTS / name)
 
 
-# ---- The plan flow on the Task Planner of the catalog
+# ---- The plan flow on Haskap of the catalog
 
-# The conversation box's first message goes to the Task Planner of the catalog (its model is on
+# The conversation box's first message goes to Haskap of the catalog (its model is on
 # the Claude plan here); its conversation opens with the Proposed plan card: Goal, each step's
 # entry with its credit, the workflow, the connection, what it works on, the spending limit and
 # how approval goes, Start run ready. Adjust plan opens the box for the change. Start run opens the

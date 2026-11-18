@@ -1,5 +1,5 @@
 # tests/support/cad_standin.py
-# Purpose: The scripted stand-ins of the CAD journeys: a Task Planner that settles a CAD request and proposes Design a CAD part, a CAD Builder that writes real parametric source and calls the real CAD tools, and a CAD Reviewer that calls the real 3D tool.
+# Purpose: The scripted stand-ins of the CAD journeys: Haskap that settles a CAD request and proposes Design a CAD part, a CAD Builder that writes real parametric source and calls the real CAD tools, and a CAD Reviewer that calls the real 3D tool.
 # Used by: tests/support/standin.py (the "cad" scenario of the scripted harness CLI), tests/journeys/test_cad_journeys.py.
 #
 # Scripted, and labelled so wherever it is used: none of it is a model's reasoning, and the
@@ -17,7 +17,7 @@
 #                       opening's position and the clearance change, nothing else;
 #   "ask me which end"  the builder's step asks the person which end the opening goes nearest
 #                       (needs_input) until the task's notes hold the answer;
-#   "with my agents"    (not CAD) the Task Planner proposes steps from the AGENTS FOR STEPS
+#   "with my agents"    (not CAD) Haskap proposes steps from the AGENTS FOR STEPS
 #                       section it was handed: the first of the person's agents offered for
 #                       work that changes files, reviewed by the first offered for review.
 
@@ -68,7 +68,7 @@ def _text(kw) -> str:
     return json.dumps(kw.get("messages") or [], default=str)
 
 
-# Returns: The person's own words in a Task Planner request (its opening request and HUMAN
+# Returns: The person's own words in Haskap request (its opening request and HUMAN
 #   turns), lower case.
 def _human(kw) -> str:
     return " ".join(re.findall(r"HUMAN(?: \(opening request\))?: (.*?)(?:\\n|$)",
@@ -98,7 +98,7 @@ def _write(path: str, text: str) -> str:
             + shlex.quote(text.replace("\\", "\\\\").replace("\n", "\\n")) + " > " + path)
 
 
-# Returns: The Task Planner's reply (SpecOut) for a CAD request, or None for another request:
+# Returns: Haskap's reply (SpecOut) for a CAD request, or None for another request:
 #   first a question about what the request leaves open, then the task with its CAD criteria
 #   and the Design a CAD part workflow when the WORKFLOWS section offers it.
 def planner(kw, props, finish):
@@ -132,7 +132,7 @@ def planner(kw, props, finish):
                               "check, the CAD Reviewer, your approval."})
 
 
-# Returns: The Task Planner's reply proposing a workflow made agent by agent from the agents its
+# Returns: Haskap's reply proposing a workflow made agent by agent from the agents its
 #   AGENTS FOR STEPS section offers (the person's own: "(theirs)"), or None for another request.
 def steps_planner(kw, props, finish):
     if "with my agents" not in _human(kw) or not ({"ready", "reply"} <= props):
@@ -161,7 +161,7 @@ def steps_planner(kw, props, finish):
 
 # Returns: The revision plan (RevisionPlanOut) for a CAD follow-up, or None: move the opening
 #   and increase the clearance, keeping every other requirement; the revised task names the new
-#   clearance. Only the person's own words select it: the Task Planner's instructions name an
+#   clearance. Only the person's own words select it: Haskap's instructions name an
 #   enclosure too, and every transcript holds "opening request".
 def revision_plan(kw, props, finish):
     said = _human(kw)

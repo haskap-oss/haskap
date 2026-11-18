@@ -1,5 +1,5 @@
 # tests/providers/test_turn_stop_reading.py
-# Purpose: Checks how classify_turn_failure reads a Task Planner turn's end from
+# Purpose: Checks how classify_turn_failure reads a turn of Haskap's end from
 #   its process output.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
@@ -17,7 +17,7 @@ from harness.ui.server import classify_turn_failure
 # A Kimi Code turn refused at its usage limit, as its process wrote it (recorded on the
 # stand-ins, 2026-10-11).
 REFUSED = (
-    "None of the Task Planner's models could answer (kimi-code/kimi-for-coding: Plan usage "
+    "None of Haskap's models could answer (kimi-code/kimi-for-coding: Plan usage "
     "limit reached). Change its models in Agent profiles, or try again later.\n"
     'HASKAP_TURN_STOP {"agent": "spec", "entries": [{"auth": false, "kind": "limit", "model": '
     '"kimi-code/kimi-for-coding", "outcome": "failed", "reason": "Plan usage limit reached", '

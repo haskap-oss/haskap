@@ -4,7 +4,7 @@
 #   out of the sandbox's sight, and the heartbeat tells quiet from lost.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# (How the earlier Task Planner's turns were saved, run once and recorded went with those
+# (How the earlier planner's turns were saved, run once and recorded went with those
 # turns, M13 S5: the UI no longer takes one.)
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def settle(state, sid, timeout=10.0):
 # --------------------------------------------------------- mode, allowance, repo
 
 # A format-2 conversation (an unsupported development version's) is not converted: it is not
-# listed, it cannot be opened (nor answered: no Task Planner turn of an earlier conversation is
+# listed, it cannot be opened (nor answered: no Haskap turn of an earlier conversation is
 # taken any more, M13 S5), and its file stays byte for byte.
 def test_a_format_2_conversation_is_not_listed_opened_or_answered(state):
     import pytest

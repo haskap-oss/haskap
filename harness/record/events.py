@@ -1023,7 +1023,7 @@ class SpecPaused(AuditEvent):
     detail: str
 
 
-# Project context from other conversations of the same project that a Task Planner turn was
+# Project context from other conversations of the same project that a turn of Haskap was
 # given, written only after a model answered a request that held it
 # (harness.context.planner_context.record): once for the items in the message ("prompt") and
 # once for those the project_context tool returned ("tool"). refs are the ids the model saw,
@@ -2257,7 +2257,7 @@ class RevisionStarted(AuditEvent):
 
 
 class RevisionPlanned(AuditEvent):
-    """The Task Planner's revision plan this revision follows (RevisionPlanOut,
+    """Haskap's revision plan this revision follows (RevisionPlanOut,
     checked by harness.record.revision.plan_problems), and the task it runs on
     (a revised version when the feedback changed what the task requires)."""
 

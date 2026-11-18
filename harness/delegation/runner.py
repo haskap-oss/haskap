@@ -28,10 +28,10 @@
 #     the call path records which chain entry it runs on;
 #   * when it is itself a lead, its profile's instructions
 #     (lead_instructions());
-#   * in a turn whose billing frame holds no chains (a Task Planner conversation), the
+#   * in a turn whose billing frame holds no chains (a conversation with Haskap), the
 #     template's entry itself, so it runs on that connection, not on the one its model's
 #     name suggests;
-#   * for Haskap's own helper (agent_profiles.SYSTEM_HELPERS: the Task Planner's
+#   * for Haskap's own helper (agent_profiles.SYSTEM_HELPERS: Haskap's
 #     repository reader), its instructions (harness.agents.repository_reader), its own
 #     requests per call (request_bounds.CALL_BOUND) and no web tools; its parent's
 #     project_context scope, as any helper's.

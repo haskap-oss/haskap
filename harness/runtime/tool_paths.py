@@ -8,7 +8,7 @@
 # tell it the copy's absolute path (the file editor's description does). Both forms are
 # accepted when the path is inside the copy with every link resolved. A path outside the
 # copy is refused, also when it leaves through ".." or through a link, and the refusal says
-# what is accepted. The tools then work on the relative form only. A Task Planner's tools also
+# what is accepted. The tools then work on the relative form only. Haskap's tools also
 # take ATTACHED_PREFIX + <id>/<name> for an attached file (attached_file), held to the same
 # rules inside the folder of attached files.
 
@@ -18,7 +18,7 @@ import os
 from contextvars import ContextVar
 from pathlib import Path
 
-# The prefix by which a Task Planner call's read-only tools name the conversation's attached
+# The prefix by which Haskap call's read-only tools name the conversation's attached
 # files, and the folder of their copies for the call in progress (harness.agents.spec sets it
 # around the call; harness.decide.attachments.view_folder makes it); "" outside one.
 ATTACHED_PREFIX = "@attachments/"

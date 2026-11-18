@@ -611,7 +611,7 @@ def refresh_models(route_id: str, *, cwd: Path | None = None) -> dict:
 # broker writes it: ``record_limit``; a completed call ends it). Everything
 # that asks whether such a connection can be used reads that record through
 # ``limit_state`` and nothing else: ``routes`` (and so every card, picker, the
-# Task Planner, run setup and execution, which all read ``availability.of``
+# Haskap, run setup and execution, which all read ``availability.of``
 # over it), ``availability.limit_reset``, the paused-run panel and the broker.
 # No consumer derives it again.
 #

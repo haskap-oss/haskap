@@ -1,5 +1,5 @@
 # tests/support/planner_world.py
-# Purpose: What the Task Planner's tests share: connections for in-process turns and subscription-only worlds.
+# Purpose: What Haskap's tests share: connections for in-process turns and subscription-only worlds.
 # Used by: tests/planning/test_task_planner_plans.py, tests/planning/test_planner_search.py,
 #   tests/journeys/test_prelive_routes.py, tests/support/correction_world.py,
 #   tests/support/limit_world.py and 27 other test modules.
@@ -8,7 +8,7 @@
 # harness.providers.chain.routes_now). And the worlds a subscription-only installation is met in: a
 # stand-in for each plan's provider (OpenAI's Responses API for the ChatGPT plan, Anthropic for the
 # Claude subscription, Z.ai's coding endpoint for the GLM Coding Plan, the Kimi account for Kimi
-# Code), each answering the Task Planner's turn the way a model that has read src/paginate.py would:
+# Code), each answering Haskap's turn the way a model that has read src/paginate.py would:
 # one question, then the task. The pinned runtimes (Codex, Claude Code) are the real ones; only the
 # providers are stand-ins.
 # `plan_ui(connection)` is the real UI server on those, with every key withheld and every child it
@@ -28,7 +28,7 @@ from tests.support.claude_fixture import toolchains_root
 from tests.support.plan_standin import fill
 from tests.support.vision_world import routes
 
-# What the Task Planner says: it asks what the request leaves open, and once
+# What Haskap says: it asks what the request leaves open, and once
 # answered writes the task. The answer is recognised by its words, as the
 # scripted model of the other journeys does.
 QUESTION = ("I read `src/paginate.py`. The request settles partial pages. **Two cases it leaves "
@@ -58,26 +58,26 @@ def connected(monkeypatch, *ready: str, **unusable: tuple[str, str]) -> dict:
     return rts
 
 
-# A question the Task Planner answers in its reply alone, writing its empty
+# A question Haskap answers in its reply alone, writing its empty
 # refusal as the string "null" (a GLM-5.3 answer was seen to do so).
 LOOKUP = "What is MAX_WORDS in src/paginate.py?"
 LOOKUP_REPLY = "`MAX_WORDS` is 50,000: inputs longer than that are refused."
 
 
-# The Task Planner's PROJECT CONTEXT block (harness.context.project_context.render_block), its
+# Haskap's PROJECT CONTEXT block (harness.context.project_context.render_block), its
 # lines ending at a blank line (escaped in a JSON text) or at the end.
 PROJECT_CONTEXT = re.compile(r"PROJECT CONTEXT from other conversations.*?(?:\n\n|\\n\\n|\Z)",
                              re.DOTALL)
 
 
 # Returns: text without its PROJECT CONTEXT blocks: what other conversations of the project said
-#   is reference data, so a scripted Task Planner never chooses its answer by it (a planner does
+#   is reference data, so a scripted Haskap never chooses its answer by it (a planner does
 #   not take another conversation's goal for this one's). What the stand-ins record is unchanged.
 def own_words(text: str) -> str:
     return PROJECT_CONTEXT.sub("", text)
 
 
-# The Task Planner's turn for this conversation so far, as the fields of its answer schema
+# Haskap's turn for this conversation so far, as the fields of its answer schema
 # (harness.agents.schemas.SpecOut): the lookup's answer, the question, or the ready task. It
 # chooses by the conversation's own words (own_words).
 def spec_fields(transcript: str) -> dict:
@@ -112,7 +112,7 @@ def count_images(value) -> int:
     return 0
 
 
-# What the new Task Planner (harness.haskap_agents.planner, on the plan's own client) does on the
+# What Haskap (harness.haskap_agents.planner, on the plan's own client) does on the
 # same request: it asks the question with its options, the recommended one first; answered with
 # the first option, it proposes the task with a plan of catalog entries. Its turns call Haskap's
 # MCP tools (ask_question, propose_task), never a file tool.
@@ -152,7 +152,7 @@ def user_text(body: dict) -> str:
                      if isinstance(it, dict) and it.get("role") == "user")
 
 
-# The new Task Planner's next Responses reply, from `call` and `text` (standin_responses): after
+# Haskap's next Responses reply, from `call` and `text` (standin_responses): after
 # a tool's answer, a short reply ending the turn; else, once the person answered "no pages", the
 # task; else the question.
 def planner_reply(body: dict, call, text, **kw) -> dict:
@@ -225,7 +225,7 @@ class Plan:
         pass
 
 
-# The ChatGPT plan: the sign-in stand-in and a Responses API stand-in that answers the Task Planner;
+# The ChatGPT plan: the sign-in stand-in and a Responses API stand-in that answers Haskap;
 # switch files in `switches` make it limited.
 class ChatGPT(Plan):
     route, model, name = "chatgpt", "openai/gpt-5.6-terra", "ChatGPT plan"
@@ -330,7 +330,7 @@ class ChatGPT(Plan):
         if reset_at:
             (self.switches / "plan-reset").write_text(str(int(reset_at)))
 
-    # Holds the new Task Planner's requests (``on``), or lets them go.
+    # Holds Haskap's requests (``on``), or lets them go.
     def hold(self, on: bool = True) -> None:
         f = self.switches / "planner-hold"
         f.write_text("1") if on else f.unlink(missing_ok=True)
@@ -359,7 +359,7 @@ class ChatGPT(Plan):
         self.auth.close()
 
 
-# The Claude subscription: the stand-in Anthropic answering the Task Planner, or a five-hour usage
+# The Claude subscription: the stand-in Anthropic answering Haskap, or a five-hour usage
 # limit while `limited` is not False (a float or None, the reset time).
 class Claude(Plan):
     route, model, name = "claude-code", "anthropic/claude-sonnet-5", "Claude subscription"
@@ -433,7 +433,7 @@ class Claude(Plan):
         self.world.close()
 
 
-# The GLM Coding Plan: the stand-in Z.ai coding endpoint answering the Task Planner, or Z.ai's 1308
+# The GLM Coding Plan: the stand-in Z.ai coding endpoint answering Haskap, or Z.ai's 1308
 # usage limit while limited.
 class Glm(Plan):
     route, model, name = "glm-coding", "glm-coding/glm-5.3", "GLM Coding Plan"
@@ -501,7 +501,7 @@ class Glm(Plan):
         self.world.close()
 
 
-# Returns what a model on Kimi Code answers the Task Planner (the Kimi Code CLI puts the answer
+# Returns what a model on Kimi Code answers Haskap (the Kimi Code CLI puts the answer
 # schema in the message, which is where it is read from), recording each request in `seen`.
 def kimi_script(seen: list):
     import re
@@ -607,7 +607,7 @@ ISOLATED = ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "ANTHROPIC_API
 
 # Starts the real UI server on the stand-ins with a subscription-only installation: no API key
 # anywhere (withheld from the environment and the saved keys), `route`'s plan connected and the
-# Task Planner profile saved on it, and a working copy of the stand-in repository chosen as the
+# Haskap’s profile saved on it, and a working copy of the stand-in repository chosen as the
 # target.
 # Inputs: connect and save_planner can leave those steps out; keys keeps the API connections the
 #   stand-in installation otherwise has (Anthropic and OpenAI), for a test of what a plan must never

@@ -333,7 +333,7 @@ def test_the_agent_editor_says_what_each_field_affects_and_drafting_needs_a_mode
 
     assert first["help"] == {
         "description": "One line shown in agent lists and pickers.",
-        "purpose": "How the Task Planner and Designer decide when to use this agent, and the job it is given.",
+        "purpose": "How Haskap decides when to use this agent, and the job it is given.",
         "instructions": "Added to this agent’s prompt for how it works. They never change its tools or permissions."}, first
     assert first["described"] and first["helpLines"] == 3, first
     assert first["panel"]["hidden"] and first["panel"]["state"] == "idle" and not first["save"], first

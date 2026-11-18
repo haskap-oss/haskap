@@ -55,7 +55,7 @@ KEPT_WHEN_SAVED = frozenset({"capability", "restricted", "retired", "runtime_ver
 
 # One agent profile as the catalogue (or this module, for helpers and Designer)
 # declares it. Immutable. needs are the model capabilities the role requires; mode is
-# "interactive" (runs in the Task Planner conversation) or "unattended" (runs in a run).
+# "interactive" (runs in the conversation with Haskap) or "unattended" (runs in a run).
 @dataclass(frozen=True)
 class ProfileDef:
     id: str
@@ -89,7 +89,7 @@ class ProfileDef:
     capabilities: tuple[str, ...] = ()
     template: str = ""
     # The one line agent lists and pickers show for it (a custom or capability agent's Short
-    # description); the purpose when it has none. The purpose is what the Task Planner and
+    # description); the purpose when it has none. The purpose is what Haskap and
     # Designer read.
     description: str = ""
     # Interactive and helper profiles declare these here; catalogue profiles use their YAML.
@@ -152,7 +152,7 @@ _DESIGNER = ProfileDef("designer", "Designer", "Designs a workflow with you in a
 # (harness.agents.repository_reader).
 SYSTEM_HELPERS: dict[str, tuple[str, ProfileDef, int]] = {
     "repository-reader": ("spec", ProfileDef(
-        "repository-reader", "repository reader", "Reads the repository for the Task Planner "
+        "repository-reader", "repository reader", "Reads the repository for Haskap "
         "and returns findings with file and line references.", "helper", helper=True,
         group="Planning", mode="interactive"), 12),
 }
@@ -316,7 +316,7 @@ def reviewer_profile(profile: str) -> bool:
     return profile in REVIEWER_PROFILES or base_of(profile) in REVIEWER_PROFILES
 
 
-# Tells whether an agent's turns answer a person at the conversation (the Task Planner,
+# Tells whether an agent's turns answer a person at the conversation (Haskap,
 # agent id "spec", or a profile whose mode is interactive) rather than run unattended. The
 # entry check (harness.agents.chain.evaluate) and the dispatch gate
 # (harness.runtime.dispatch_gate) both ask this. Moved from harness.agents.chain, which

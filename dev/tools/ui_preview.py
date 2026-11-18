@@ -167,7 +167,7 @@ def fixture_api(path: str, method: str = "GET", body: dict | None = None,
     if path == "/api/github":
         return 200, {"connected": scenario != "empty", "login": "andrew", "source": "preview"}
     if path == "/api/planner":
-        return 200, {"configured": True, "selected": {"name": "Task Planner", "route_kind": "subscription",
+        return 200, {"configured": True, "selected": {"name": "Haskap", "route_kind": "subscription",
                      "route_name": "your connected plan"}, "allowance_usd": 2, "chain": [], "connections": [], "status": {"available": True}}
     if path == "/api/runs":
         return 200, {"runs": []}

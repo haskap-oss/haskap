@@ -1,5 +1,5 @@
 # tests/planning/test_planner_search.py
-# Purpose: Checks the Task Planner's web search in its conversation, before any run.
+# Purpose: Checks Haskap's web search in its conversation, before any run.
 # Used by: pytest (scripts/run_tests.py collects it); its home and apis fixtures are also imported
 #   by tests/planning/test_planner_fetch_sources.py.
 # A turn is decided by the same policy as a run's agents: the Settings switch, then the profile's
@@ -168,7 +168,7 @@ def test_each_turn_is_decided_by_the_switch_then_the_profile_then_the_request(
     assert ps.allowed(rec) is searches
 
 
-# The Task Planner's profile defaults to Auto, and Auto reads only the person's messages, not the
+# Haskap's profile defaults to Auto, and Auto reads only the person's messages, not the
 # planner's own replies.
 @pytest.mark.usefixtures("web_search_on")
 def test_the_task_planner_is_auto_by_default_and_reads_only_the_persons_words(home):
@@ -379,7 +379,7 @@ def test_the_supervisor_hands_the_turn_the_settings_and_the_conversations_count(
 
 # ------------------------------------------------------------------ the page
 
-# Only the Task Planner (not the splitter or Designer) has the search control; saving its mode
+# Only Haskap (not the splitter or Designer) has the search control; saving its mode
 # starts no search.
 def test_the_task_planner_has_the_control_and_the_splitter_and_designer_do_not(
         home, monkeypatch):

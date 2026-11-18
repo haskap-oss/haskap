@@ -2,7 +2,7 @@
 # Purpose: What an agent reads of a documents driver's answer: a document read (PDF, Word,
 #   OpenDocument, text, spreadsheet, CSV), a read-only query's tables and rows, a failure; and
 #   which data source a file is.
-# Used by: harness.haskap_agents.tools (the Task Planner's read_document and query_data),
+# Used by: harness.haskap_agents.tools (Haskap's read_document and query_data),
 #   harness.agents.document_tools (which re-exports these for the earlier agents' tools).
 #
 # Moved from harness.agents.document_tools unchanged, so the host's agents read documents

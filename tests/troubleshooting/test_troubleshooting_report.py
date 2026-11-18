@@ -329,7 +329,7 @@ def test_the_counts_say_what_was_removed_and_never_the_values():
 # ------------------------------------------------------------------- binding
 
 
-# Saves a Task Planner conversation with a recorded planner on the OpenAI API and spend,
+# Saves a conversation with Haskap with a recorded planner on the OpenAI API and spend,
 #   with kw overriding fields.
 # Returns: the saved session.
 def _session(ui, sid="spec-aaaaaaaaaaaa", **kw):
@@ -376,7 +376,7 @@ def test_a_conversation_file_copied_under_another_name_says_whose_it_is(ui):
     assert rep["binding"] == {"requested": "spec-cccccccccccc", "record": s.session_id, "ok": False}
 
 
-# Checks that a Task Planner turn's failure detail is classified and cleaned by the same
+# Checks that a turn of Haskap's failure detail is classified and cleaned by the same
 #   redaction (a Z.ai key and an authorization header removed).
 def test_a_turns_error_detail_is_cleaned_of_the_shapes_the_report_cleans():
     from harness.ui import server

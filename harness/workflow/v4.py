@@ -834,7 +834,7 @@ SEARCH_PARAMS = ("search_connection", "search_default", "search_required", "sear
                  "search_mode", "search_overrides", "search_task", "search_policy",
                  # The run's model-request limit (harness.subscription.request_limit).
                  "request_limit",
-                 # What the task asks of models, from the Task Planner (SetupOut.requirements):
+                 # What the task asks of models, from Haskap (SetupOut.requirements):
                  # kept with the run so its results are classed (providers.model_evidence).
                  "requirements")
 # Per-agent workflow parameters, and the effective values and warnings frozen by canonical().

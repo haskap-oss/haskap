@@ -12,7 +12,7 @@
 # and provider stand-ins whose answers alone are scripted; its run is started through the
 # server's own routes (the custom workflow's parameters, the workflow check, Start). C goes
 # the whole way through the page on the journey fixture of tests/conftest.py: Use in a new
-# task, the conversation with the Task Planner stand-in, its Proposed plan, Plan details and
+# task, the conversation with Haskap stand-in, its Proposed plan, Plan details and
 # Start. G runs on the journey fixture. Workflows are made in a conversation with Designer
 # (tests/journeys/test_designer_journey.py); here they are saved as its Approve saves them
 # (make_workflow). No real provider, GitHub

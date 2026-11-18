@@ -231,7 +231,7 @@ def test_results_tab_shows_each_viewer(journey, tmp_path):
         page.close()
 
 
-# The Task Planner of the catalog: opened from the home, started with a request (its box
+# Haskap of the catalog: opened from the home, started with a request (its box
 # takes voice), a question answered by its recommended option, the Proposed plan card with each
 # entry's credit, the Critic invited and @mentioned giving its verdict card, and a Designer conversation
 # from the plan with its workflow to download. The plan's client is the fake host sessions of

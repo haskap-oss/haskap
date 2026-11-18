@@ -576,7 +576,7 @@ function customAgentDetails(p, onChange, settingChoices){
     form.append(note);
     if (a.usable === false && (a.problems || []).length) { const r = el('p', 'myag-reason', 'Cannot be used now: ' + a.problems.map(sentence).join(' ')); r.id = pre + '-unusable'; form.append(r); }
     // Its job, by hand or drafted with Designer. What reads each field: agent lists show the Short
-    // description (harness.runtime.agent_profiles ProfileDef.description); the Task Planner and
+    // description (harness.runtime.agent_profiles ProfileDef.description); Haskap and
     // Designer read Purpose (Short description only when Purpose is empty:
     // harness.agents.spec.step_agents); the agent's prompt gets Purpose and Instructions
     // (harness.workflow.v4.custom_addition).
@@ -584,7 +584,7 @@ function customAgentDetails(p, onChange, settingChoices){
     row.append(text('name', 'Name', 60), text('description', 'Short description', 160, false, 0,
       'One line shown in agent lists and pickers.'));
     form.append(drafting, row,
-      text('purpose', 'Purpose', 600, true, 2, 'How the Task Planner and Designer decide when to use this agent, and the job it is given.'),
+      text('purpose', 'Purpose', 600, true, 2, 'How Haskap decides when to use this agent, and the job it is given.'),
       text('instructions', 'Instructions', 8000, true, 5, 'Added to this agent’s prompt for how it works. They never change its tools or permissions.'));
     const settingProfile = {...p, effective_settings: a.effective_settings || p.effective_settings,
       setting_defaults: a.setting_defaults || p.setting_defaults};

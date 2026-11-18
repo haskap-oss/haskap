@@ -3,7 +3,7 @@
 #   Planner's turn runs.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The message goes to the Task Planner (harness.haskap_agents), whose conversation the composer
+# The message goes to Haskap (harness.haskap_agents), whose conversation the composer
 # is the chat box of; its client is the stand-in of tests/support/planner_standin.py, which
 # holds a turn while the test says and ends it as interrupted when Stop cancels it.
 # Through the real page on the stand-ins (tests/support/standin.py) at desktop size
@@ -146,7 +146,7 @@ def _shot(page, name: str, selector: str | None = None, pad: int = 10) -> None:
         page.call("Page.captureScreenshot", clip=clip)["result"]["data"]))
 
 
-# Wraps the Task Planner's Stop (harness.haskap_agents.conversation.request_stop) so each stop
+# Wraps Haskap's Stop (harness.haskap_agents.conversation.request_stop) so each stop
 # request is recorded and held at `gate` before the real stop runs, so the stopping state can be
 # inspected.
 # Returns: (calls, gate): the list of conversation ids received and the threading.Event that
@@ -167,14 +167,14 @@ def _counted_stop(journey, monkeypatch):
     return calls, gate
 
 
-# Returns the Task Planner conversation `cid` as the server has it.
+# Returns the conversation with Haskap `cid` as the server has it.
 def _view(journey, cid):
     from harness.haskap_agents import planner
 
     return planner.get(cid)
 
 
-# Waits until the Task Planner's conversation is open with its turn running and the control is in
+# Waits until Haskap's conversation is open with its turn running and the control is in
 # stop mode.
 # Returns: the CONTROL reading of the control at that moment.
 def _working(page):
@@ -306,7 +306,7 @@ def test_stop_is_the_composer_s_control_while_the_planner_works_and_is_sent_once
                        "focused": True, "arrow": True, "stop": False, "others": 0}, stopped
     assert stopped["box"] == "Also check an empty list." and stopped["files"] == ["notes.txt"], stopped
     assert stopped["mine"] == ["Pagination drops the last partial page."], stopped
-    assert stopped["turn"] == "stopped" and "stopped the Task Planner’s turn before it answered" in stopped["said"], stopped
+    assert stopped["turn"] == "stopped" and "stopped Haskap’s turn before it answered" in stopped["said"], stopped
     assert (turn["kind"], turn["sent"]) == ("stopped", True), turn
     assert turn["prompt"].endswith("Pagination drops the last partial page.")
     assert len(calls) == 1 and planner.texts[-1] == planner.texts[0]

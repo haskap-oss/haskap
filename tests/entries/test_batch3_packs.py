@@ -2,7 +2,7 @@
 # Purpose: Checks the Legal and Finance packs (Anthropic's knowledge-work-plugins, in part) and
 #   the Plan Critique pack (pm-claude-skills' red-team-review and assumption-audit): each one's
 #   pin, the skills it offers and leaves out, that no connector of the plugins is ever given,
-#   that the Plan Critique skills are Critics the Task Planner's group chat can invite, and a
+#   that the Plan Critique skills are Critics Haskap's group chat can invite, and a
 #   run of the real, pinned Codex jailed by the broker as any pack run is, against the
 #   Responses stand-in: it reads a pack's skill, writes its answer in the working copy, and
 #   cannot change the skills.

@@ -5,7 +5,7 @@
 #   stale candidate, and the request limit `harness resume --revision` takes.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The UI tests run the real UIState over the published-run world (tests/support/github_world.py:
-#   a finished run whose candidate awaits approval); the Task Planner's turn and the revision
+#   a finished run whose candidate awaits approval); Haskap's turn and the revision
 #   run's process are not started (their starters are replaced and what they were given is
 #   checked).
 

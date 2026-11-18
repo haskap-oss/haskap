@@ -2,7 +2,7 @@
 # Purpose: Checks that the words about a spending or request limit say what happened.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# A Task Planner (spec) call refused before anything was sent says its allowance is too
+# Haskap (spec) call refused before anything was sent says its allowance is too
 # small for it, not that it was used up; a spent limit says it was used.
 # The setup page's per-call request bound (harness.workflow.definition.bounds) is the
 # one plan calls stop at.

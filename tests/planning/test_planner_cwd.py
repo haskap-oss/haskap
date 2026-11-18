@@ -9,7 +9,7 @@
 # repository is in Claude Code's sandbox. Each stand-in model below picks its path by reading
 # what the real request said (the environment's working directory, the tool's description or
 # its `path` parameter, a refusal), the way a model would; the pinned runtimes, Haskap's tools
-# and the path guard are the real ones. (The earlier Task Planner's turns, which read the
+# and the path guard are the real ones. (The earlier planner's turns, which read the
 # repository through these, went with `harness spec-turn`, M13 S5; what is left is the session
 # and a run agent's.)
 

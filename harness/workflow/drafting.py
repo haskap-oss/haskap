@@ -88,7 +88,7 @@ edits it before saving. The text never gives the agent a tool or a permission: t
 the person chooses decide what it may do.
 
 - description: one short sentence (at most 160 characters) that says what the agent does.
-- purpose: the agent's job in two to four sentences. The Task Planner reads it to decide
+- purpose: the agent's job in two to four sentences. Haskap reads it to decide
   when to use the agent, and the agent reads it as its job statement.
 - instructions: how the agent works, as short imperative lines. They are added to its
   prompt. Do not promise tools, access or permissions it was not given.
@@ -132,7 +132,7 @@ def clean(notes) -> str:
     return text if 0 < len(text) <= NOTES_MAX else ""
 
 
-# Returns: The connections as the entry checks judge them now (as for a Task Planner turn).
+# Returns: The connections as the entry checks judge them now (as for a turn of Haskap).
 def _routes_now() -> dict:
     from harness.github import drafts
 

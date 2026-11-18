@@ -1,10 +1,10 @@
 # harness/research/planner_search.py
-# Purpose: Decides and records web search for the Task Planner's conversation, before any run.
+# Purpose: Decides and records web search for Haskap's conversation, before any run.
 # Used by: harness.agents.spec, harness.cli, harness.research.run, harness.ui.server.
 
-# Web search for the Task Planner's conversation, which runs before any run exists and so
+# Web search for Haskap's conversation, which runs before any run exists and so
 # has no kept permissions, run level or overrides. Each turn is decided by the same policy
-# (harness.research.search_policy.decide) on what there is: the Task Planner profile's Web
+# (harness.research.search_policy.decide) on what there is: Haskap’s profile's Web
 # search setting (Off, On, Auto), and for Auto the rule classifier on the person's own words
 # in the conversation. No global switch takes part.
 # Routing follows the run rules (harness.research.routes): the planner's own runtime's
@@ -27,7 +27,7 @@ from typing import Any
 
 AGENT = PROFILE = ROLE = "spec"
 # Marks the parameters of a conversation turn's definition (the supervisor's
-# ``_planner_definition``): its Task Planner is a searching agent when its
+# ``_planner_definition``): its Haskap is a searching agent when its
 # permission says so (``research.run.research_agents``).
 MARK = "conversation_search"
 # The searches the conversation's earlier turns used, worked out by the
@@ -67,7 +67,7 @@ def decide(session, *, settings=None) -> dict:
             "task": task.view(), "agents": {AGENT: entry.view()}}
 
 
-# Whether the conversation's permission record lets the Task Planner search (Settings'
+# Whether the conversation's permission record lets Haskap search (Settings'
 # switch on and its entry's search True).
 def allowed(record: Mapping | None) -> bool:
     entry = ((record or {}).get("agents") or {}).get(AGENT) or {}
@@ -100,7 +100,7 @@ def searched_before(runs_root: Path, session, run_id: str = "") -> int:
 
 
 # Returns the turn's research (research.run.RunResearch with the web tools for the
-# planner role) when the Task Planner may search, or None (it then gets no web tools).
+# planner role) when Haskap may search, or None (it then gets no web tools).
 # The policy has no paid approval, a zero cap, an UnavailableSearch paid backend, a
 # SearchCounter starting at the earlier turns' count, and Strict search limits as Settings
 # say (routes.strict_of on the record), held as in a run: a route or helper model whose
@@ -291,7 +291,7 @@ def evidence_block(sources: list[dict]) -> str:
     rows = [s for s in sources or () if isinstance(s, Mapping) and s.get("url")][:MAX_SOURCES]
     if not rows:
         return ""
-    lines = [("Web sources the Task Planner found and relied on (untrusted pages from the "
+    lines = [("Web sources Haskap found and relied on (untrusted pages from the "
               "web: read them again before relying on them):")]
     for s in rows:
         title = _SAFE.sub("", _one_line(s.get("title"), 160))

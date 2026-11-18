@@ -1,5 +1,5 @@
 # harness/agents/reply_stream.py
-# Purpose: Writes the Task Planner's reply to the turn's stream file as the model produces it.
+# Purpose: Writes Haskap's reply to the turn's stream file as the model produces it.
 # Used by: harness.cli (for_turn, finish); the ReplyStream it yields is passed through
 #   harness.agents.spec to harness.agents.roles, which registers it as a token callback.
 #

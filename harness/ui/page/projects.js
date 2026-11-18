@@ -9,7 +9,7 @@
 // Everything is read from GET /api/conversations (harness.ui.conversation_list): titles, Projects,
 // membership and relations, never a conversation's messages. Each change is one POST, and the list is
 // read again from the server: the page keeps no copy of its own. A project grants nothing; when its
-// "Share context between conversations" is on (page/projctx.js), the Task Planner of one of its
+// "Share context between conversations" is on (page/projctx.js), Haskap of one of its
 // conversations may be given relevant items of its other conversations. Which list the sidebar shows
 // (Projects or Recent) is kept in this browser; a project's collapsed state is kept on the server.
 

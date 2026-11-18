@@ -182,7 +182,7 @@ def web(tmp_path, monkeypatch):
 
 
 # Opens a conversation on `text` through the server state and waits (up to about 5 minutes)
-# for the Task Planner's answer.
+# for Haskap's answer.
 # Returns: the ready ticket's file name.
 def _ready_task(st, text: str) -> str:
     from harness.decide import spec_session

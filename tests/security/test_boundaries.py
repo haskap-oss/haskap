@@ -322,7 +322,7 @@ def _headless(run_dir: Path, *, schema=7):
     return run_dir
 
 
-# The page sends what the person says under `request`, the name the Task Planner's route reads
+# The page sends what the person says under `request`, the name Haskap's route reads
 # (a spec reply went to `/turn` as `text` until M13 S5).
 def test_the_page_sends_the_spec_answer_under_the_name_the_server_reads():
     page = (ROOT / "harness" / "ui" / "index.html").read_text()

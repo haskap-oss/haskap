@@ -194,7 +194,7 @@ MODELS = {"anthropic": tw.CLAUDE, "openai": tw.GPT, "kimi": tw.KIMI, "claude-cod
 
 # Proves the entry choice (chain.evaluate and availability.spending_refusal) refuses
 # exactly what dispatch refuses: in a run, a paid API without an approved allowance at any
-# position, the primary included; in the Task Planner conversation, one behind the primary;
+# position, the primary included; in the conversation with Haskap, one behind the primary;
 # never a subscription; and the retired GLM API connection never dispatches.
 def test_the_choice_of_an_entry_is_the_dispatch_decision_for_every_backup(monkeypatch):
     from harness.agents import chain as chain_mod

@@ -144,7 +144,7 @@ def _saved():
     return {pid: (c.primary, c.backups) for pid, c in ap.saved().items()}
 
 
-# The structure the Task Planner proposes: a Lead Builder over the builder,
+# The structure Haskap proposes: a Lead Builder over the builder,
 # with a builder helper and a research helper under it. No model is in it.
 LEADS = {"stack": ["prepare", "implement-delegated", "independent-review"], "builders": 1,
          "delegation": True,
@@ -157,7 +157,7 @@ LEADS = {"stack": ["prepare", "implement-delegated", "independent-review"], "bui
          "explanation": "A lead builder with two helpers.", "notes": []}
 
 
-# Writes TICKET into the tickets folder and saves a ready Task Planner session for it, with
+# Writes TICKET into the tickets folder and saves a ready Haskap session for it, with
 # recommendation as its proposed workflow.
 # Returns: the session id.
 def _task(w, recommendation=None):

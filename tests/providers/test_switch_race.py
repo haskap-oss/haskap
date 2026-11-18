@@ -323,7 +323,7 @@ def test_an_off_message_for_a_connection_that_is_on_holds_up_no_request():
 # A sandboxed command that may make a model request gets its supervisor's switch lease
 # service socket and key in its sandbox, and that key is a registered credential name, so no
 # agent process inherits it. (Since M13 S5 the sandboxed commands that call a model are the
-# Designer's drafting call alone; a Task Planner `spec-turn` was checked here before.)
+# Designer's drafting call alone; Haskap `spec-turn` was checked here before.)
 def test_every_sandboxed_command_reads_the_switch_from_its_supervisor(monkeypatch, tmp_path):
     import shutil
     import tempfile

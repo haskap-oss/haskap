@@ -69,8 +69,8 @@ def test_the_index_names_only_routes_haskap_has_and_covers_each_of_them():
 
 # Real-runtime coverage the index is known to lack, kept exact so that a route lost elsewhere
 # fails, and closing a gap means removing it here. Both went with the old system's commands
-# (M13 S5): the earlier Task Planner's real-runtime turns on these plans with its
-# `harness spec-turn` (the Task Planner that replaced it, harness.haskap_agents, has a
+# (M13 S5): the earlier planner's real-runtime turns on these plans with its
+# `harness spec-turn` (Haskap that replaced it, harness.haskap_agents, has a
 # real-runtime check on an API key only, tests/haskap_agents/test_gateway.py), and a Kimi Code
 # limit with no reset time in a whole `harness run`.
 KNOWN_GAPS = {"planning": {"chatgpt", "claude-code", "glm-coding"},

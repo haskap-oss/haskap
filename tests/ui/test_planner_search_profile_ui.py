@@ -1,9 +1,9 @@
 # tests/ui/test_planner_search_profile_ui.py
-# Purpose: Checks in Chrome the Task Planner's Web search choice on its Agent profile,
+# Purpose: Checks in Chrome Haskap's Web search choice on its Agent profile,
 #   and that choosing it starts no search and no runtime.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The Task Planner offers Auto (the default), On and Off beside its models; the Picture
+# Haskap offers Auto (the default), On and Off beside its models; the Picture
 # reader keeps its "None" line because it does not search.
 # HASKAP_TEST_SHOTS names a directory for screenshots (labelled -standin).
 
@@ -29,7 +29,7 @@ SHOTS = shots_folder("planner-search-profile-ui")
 OPUS = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 
 
-# The Task Planner profile offers auto, on and off with auto checked and Off can be
+# The Haskap’s profile offers auto, on and off with auto checked and Off can be
 # chosen; Designer shows "None" with no choice; no search class or claude,
 # codex or kimi process is started.
 # Search classes in harness.research.search and helper_search, and subprocess.Popen, are

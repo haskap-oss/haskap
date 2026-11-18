@@ -10,7 +10,7 @@
 # Inputs: each agent's effective Web search (workflow parameters over its Agent profile),
 # the run level (parameters.search_mode: profile, enable or disable), per-run overrides the
 # person approved for agents whose profile is Off (parameters.search_overrides), and the
-# task's decision (parameters.search_task: the Task Planner's answer, else the rules in
+# task's decision (parameters.search_task: Haskap's answer, else the rules in
 # classify). The retired global Settings switch is ignored, including in legacy records.
 # Precedence for each agent (decide): run Disable (run_off); profile Off (profile_off)
 # unless overridden for the run (override); run Enable (run_enabled); profile On
@@ -154,7 +154,7 @@ _LOCAL_ONLY = _rx(r"offline\b", r"without (?:the )?(?:internet|web|network)\b",
 OFFLINE_WHY = "The task says to work without the web."
 
 
-# Makes the rule-based Auto decision for a task's text (used when the Task Planner gave
+# Makes the rule-based Auto decision for a task's text (used when Haskap gave
 # none). Conservative: it decides to search only on a sign of current or outside
 # information (newest releases, current documentation or developments, compatibility of
 # versions, which libraries or tools exist, documentation checked against outside
@@ -203,7 +203,7 @@ def task_of(params: Mapping | None) -> TaskDecision | None:
                         members=tuple(str(m) for m in members if isinstance(m, str))[:12])
 
 
-# Returns the Task Planner's decision from its recommendation (its "search" mapping, set
+# Returns Haskap's decision from its recommendation (its "search" mapping, set
 # by harness.agents.spec.recommendation_from), or None when it gave none. A
 # recommendation with search_required always decides to search.
 def from_planner(rec: Mapping | None) -> TaskDecision | None:
@@ -214,7 +214,7 @@ def from_planner(rec: Mapping | None) -> TaskDecision | None:
         use = bool(raw["use"]) or bool(rec.get("search_required"))
         return TaskDecision(use, str(raw.get("why") or "")[:300], by="planner", members=members)
     if rec.get("search_required"):
-        return TaskDecision(True, "The Task Planner found the task needs web search.",
+        return TaskDecision(True, "Haskap found the task needs web search.",
                             by="planner")
     return None
 
@@ -671,7 +671,7 @@ def dependency_auto(kept: Persisted | None, params: Mapping | None, agent: str |
 # Decides whether a Dependency check's Auto permission to search (kept reason auto_task)
 # is held to calls that judge an added or upgraded dependency, as Auto's rule for the role
 # says. A task decision whose members name the agent (its id, profile or base profile:
-# only the Task Planner's answer or a person's edit names it; the rules never do) is a
+# only Haskap's answer or a person's edit names it; the rules never do) is a
 # deliberate grant and is not held.
 # Returns: True for the dependency_check role whose kept entry is Auto with reason
 #   auto_task and is not named in the kept task's members; False otherwise. The caller

@@ -1,10 +1,10 @@
 # harness/context/project_context_tool.py
-# Purpose: The project_context tool: the Task Planner searches, or reads one item of, its
+# Purpose: The project_context tool: Haskap searches, or reads one item of, its
 #   project's other conversations, bounded and read only.
 # Used by: harness.agents.roles, harness.context.planner_context.
 
 # project_context: what other conversations of the same project said and found, from
-# Haskap's local index (harness.context.project_index), for a Task Planner turn that wants
+# Haskap's local index (harness.context.project_index), for a turn of Haskap that wants
 # more than the PROJECT CONTEXT block it was given. Commands: search (a few words; at most
 # five items) and read (one item by its id, with its full indexed text and up to three
 # related items). It is local: no provider request, no web search, no file path.
@@ -95,7 +95,7 @@ def new_call(handle: str | None) -> None:
             found.calls = 0
 
 
-# The labels the Task Planner's message starts its own sections and turns with: inside an
+# The labels Haskap's message starts its own sections and turns with: inside an
 # item they are lowered, so a quoted excerpt never reads as a turn or a section.
 _PREFIX = re.compile(r"\b(HUMAN|SPEC|SYSTEM|TICKET|ENVIRONMENT|PROJECT CONTEXT)(\s*[:(])")
 

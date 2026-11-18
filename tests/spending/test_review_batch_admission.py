@@ -240,7 +240,7 @@ def test_unreported_usage_is_counted_in_full_and_said_apart_from_confirmed_spend
     assert view["spent_usd"] == pytest.approx(total) and view["unreported_usd"] == pytest.approx(reserved)
 
 
-# A conversation's spend (Task Planner, Designer) is kept like a run's: each turn's ledger
+# A conversation's spend (Haskap, Designer) is kept like a run's: each turn's ledger
 # adds what it charged, the worst case of a request with no usage report included, and the
 # part held for it is kept apart across turns and on disk, and said apart in Troubleshooting.
 def test_a_conversation_keeps_what_is_held_for_unreported_usage_apart_from_its_spend(tmp_path):

@@ -42,7 +42,7 @@ SOURCES: dict[str, str] = {
                          "prompts, the model is more likely to skip a search, stop early, or skip a "
                          "check at low'",
     "live-evidence": "accepted live runs: the "
-                     "Task Planner, reviewers, research and the Evaluator on GPT-6.1 Sol at Codex's "
+                     "Haskap, reviewers, research and the Evaluator on GPT-6.1 Sol at Codex's "
                      "default (low) and builders on Sonnet 5.5 at Claude Code's default (medium) "
                      "produced accepted work; K3 256K research took Kimi Plus's 5-hour window "
                      "from 0 to 40.8% in 17 requests",

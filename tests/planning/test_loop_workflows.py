@@ -301,7 +301,7 @@ def test_a_compatible_composition_compiles_with_each_handoff_recorded(world, ids
 
 
 # An incompatible combination is refused by compile_stack, the setup view and definition
-# building, with the reason beside the later workflow; the Task Planner's repair drops one side
+# building, with the reason beside the later workflow; Haskap's repair drops one side
 # and says so.
 @pytest.mark.parametrize("ids,later,words", INCOMPATIBLE, ids=[",".join(t[0]) for t in INCOMPATIBLE])
 def test_an_incompatible_combination_is_refused_before_start_with_the_reason(world, ids, later,  # noqa: F811
@@ -314,7 +314,7 @@ def test_an_incompatible_combination_is_refused_before_start_with_the_reason(wor
     assert not v["ok"] and [r["id"] for r in v["components"] if r["problem"]] == [later], v
     with pytest.raises(stack.StackError, match=words.split(":")[0]):
         _definition(world, ids)
-    # A Task Planner proposal keeps what composes, leaves the rest out and says why.
+    # A proposal by Haskap keeps what composes, leaves the rest out and says why.
     fixed, notes = blueprints.repair(list(ids))
     assert stack.compile_stack(fixed).ok, fixed
     assert later not in fixed or ids[0] not in fixed, fixed
@@ -450,7 +450,7 @@ def test_a_new_report_only_research_setup_becomes_evidence_research_with_a_note(
     assert out == ["prepare", "implement", "independent-review"]
 
 
-# The Task Planner's workflow menu offers every loop, never reproduce-result, and sends a research
+# Haskap's workflow menu offers every loop, never reproduce-result, and sends a research
 # question to evidence-research; is_change is false for that stack and true for a long-horizon one.
 def test_the_planner_menu_offers_the_loop_workflows_and_a_research_question_is_not_a_change():
     from harness.agents import spec as spec_mod

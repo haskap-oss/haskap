@@ -1,5 +1,5 @@
 # harness/documents/attachments.py
-# Purpose: Stores files attached to a Task Planner conversation, reads them in a confined worker, and renders them for agents.
+# Purpose: Stores files attached to a conversation with Haskap, reads them in a confined worker, and renders them for agents.
 # Used by: harness.agents.{roles,spec}, harness.config, harness.decide.image_inspection,
 #   harness.runtime.record_scope, harness.record.library, harness.ui.server, harness.workflow.designer.
 #   Also harness.ui.host_runs, harness.ui.agents_routes, harness.haskap_agents (through those).
@@ -15,8 +15,8 @@
 # with time and memory limits); its record says how every page was read or why it could not
 # be. For a picture the worker checks that it decodes and writes one normalized PNG
 # (flattened, upright, long edge at most attach_worker.IMAGE_EDGE pixels, no metadata): the
-# only bytes a model is ever sent, as an image, to the Task Planner (whose models all read
-# images). Documents, databases and archives are not opened here: the Task Planner reads them
+# only bytes a model is ever sent, as an image, to Haskap (whose models all read
+# images). Documents, databases and archives are not opened here: Haskap reads them
 # with its read-only tools (read_document, query_data, inspect_archive), confined, from a
 # folder of copies of the conversation's files (view_folder) it names as @attachments/...;
 # a long PDF or text file is read the same way instead of being pasted whole (PASTE_CHARS).
@@ -408,7 +408,7 @@ def discard(tickets_root: Path, att_id: str) -> None:
 
 # Checks the attachments of a message before it is sent; reads only.
 # Inputs: acknowledged lists partly read files the person confirmed; reader is who will read
-#   them: "planner" (the Task Planner, which sees pictures and has the document tools) or
+#   them: "planner" (Haskap, which sees pictures and has the document tools) or
 #   "designer" (Designer: no tools; pictures only when its models read images, sees_images).
 # Returns: The records to send.
 # Errors: AttachmentError for more than max_files_per_message files, a file already sent, still
@@ -440,7 +440,7 @@ def check_sendable(tickets_root: Path, ids: list[str], acknowledged: list[str],
             if r.get("kind") not in ("pdf", "text", "image"):
                 raise AttachmentError(f"{r['name']} cannot be sent to Designer, which has no "
                                       "tools to read it: Designer reads pictures, PDF and plain "
-                                      "text files. Attach it in a Task Planner conversation.")
+                                      "text files. Attach it in a conversation with Haskap.")
             if r.get("kind") == "image" and not sees_images:
                 err = AttachmentError(f"{r['name']} cannot be sent: none of Designer's models "
                                       "can see images. Choose one in Agent profiles, or "
@@ -555,7 +555,7 @@ def _tool_words(r: dict) -> str:
 # Returns: One message's attachments as the agent reads them: each labelled as the person's
 #   reference material (data, not instructions), every page cited by file and number.
 #   pictures maps a picture's id to its number among the request's images (one not in it is
-#   not shown). With tools (the Task Planner), a document, database or archive, and (with
+#   not shown). With tools (Haskap), a document, database or archive, and (with
 #   the document readers installed: readers) a PDF or text file over PASTE_CHARS, is named
 #   with the tool and path that read it instead of being pasted; without tools (Designer)
 #   the PDF and text files are pasted whole.
@@ -643,7 +643,7 @@ def _picture_reference(r: dict, session) -> str:
     img = r.get("image") or {}
     rel = image_inspection.relationship(session, r) if session is not None else ""
     return (f"- {r['name']} (PICTURE{', ' + str(img['width']) + 'x' + str(img['height']) if img.get('width') else ''}, "
-            f"sha256 {r['sha256']}); seen by the Task Planner"
+            f"sha256 {r['sha256']}); seen by Haskap"
             + (f"; {rel}" if rel else "")
             + f"; the original is kept with the conversation (attachment {r['id']})")
 
@@ -783,7 +783,7 @@ def task_view(tickets_root: Path, session, ticket_text: str) -> list[dict]:
             out.append({"name": "(missing)", "missing": True})
             continue
         if r.get("kind") == "image":
-            # The picture as the Task Planner was shown it; what the task needs of it is
+            # The picture as Haskap was shown it; what the task needs of it is
             # in the task's own words.
             out.append({"name": r["name"], "kind": "image", "page_count": 1, "read_pages": 0,
                         "no_text": [], "references": [], "sha256": r["sha256"], "left_out": [],

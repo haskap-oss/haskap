@@ -16,7 +16,7 @@
 #   covered in tests/security/test_platform_process.py.
 # - Workers must not be left running: a terminal's background job ends with a
 #   shell that ends with `exit` (as the SDK closes it), a stopped run that hangs
-#   is killed, a Task Planner turn ends with a UI killed outright, and a run is
+#   is killed, a turn of Haskap ends with a UI killed outright, and a run is
 #   not resumed while its own process is still stopping.
 
 from __future__ import annotations
@@ -233,7 +233,7 @@ state.run_designer_draft({})
 
 
 # Boundary: the sandboxed agent child a UI starts (a Designer drafting call; until M13 S5 also
-# a Task Planner `spec-turn`). One started by a UI process that is then killed outright ends
+# Haskap `spec-turn`). One started by a UI process that is then killed outright ends
 # with it.
 def test_a_planner_turn_ends_with_a_ui_killed_outright(tmp_path):
     root = Path(__file__).resolve().parents[2]
