@@ -417,6 +417,38 @@ def test_axe_core_checks_a_public_page_the_task_names(tmp_path, site):
                for r in way_out.rows(tmp_path) if r["allowed"])
 
 
+@pytest.mark.skipif(not _axe_ready(), reason="axe-core is not installed here, or no sandbox")
+def test_axe_core_reads_nothing_off_this_computer_for_the_working_copys_pages(tmp_path, site):
+    from harness.checks import findings
+    from harness.entries import broker
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    # The working copy's own page asks for a picture from the web; no task names a page.
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "index.html").write_text(
+        f"<!doctype html><html><head><title>Shop</title></head><body>"
+        f"<img src='http://{NAME}/a.png'></body></html>")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxw-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "axe-core", "check", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=0, provider="", workspace=ws, outputs_dir=tmp_path / "out",
+            scratch=tmp_path / "scratch", inputs={}, connection="api_key",
+            model="", checker=_Checker(tmp_path), broker_path=str(ptmp / broker.SOCKET_NAME),
+            tmp=ptmp)
+    finally:
+        b.stop()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    found, _total = findings.read(tmp_path / "out" / "findings.sarif.json")
+    assert any(f["rule"] == "image-alt" and f["where"] == "index.html" for f in found), found
+    # The browser refused the request itself: nothing reached the gate or the site.
+    assert _Pages.paths == [] and not any(r["allowed"] for r in way_out.rows(tmp_path))
+
+
 
 def _mermaid_ready() -> bool:
     from harness.entries import install

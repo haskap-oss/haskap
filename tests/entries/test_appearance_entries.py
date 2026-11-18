@@ -62,6 +62,36 @@ def _site(tmp_path):
     return ws
 
 
+@pytest.mark.parametrize("task,web", [(None, False), ("Check them.\n", False),
+                                       ("url: https://example.org/\n", True)])
+def test_axe_core_reaches_the_web_only_for_the_public_pages_the_task_names(tmp_path, task,
+                                                                           web):
+    from adapters.axe_core_adapter import runner
+    from harness.entries.contract import RunContext
+
+    e = _entry("axe-core")
+    if e is None:
+        pytest.skip("axe-core is not listed")
+    inst = tmp_path / "inst"
+    for rel in (runner.NODE, runner.BROWSER, runner.AXE):
+        (inst / rel).parent.mkdir(parents=True, exist_ok=True)
+        (inst / rel).write_text("")
+    ws, out, scratch = _site(tmp_path), tmp_path / "out", tmp_path / "scratch"
+    out.mkdir()
+    scratch.mkdir()
+    inputs = {}
+    if task is not None:
+        (tmp_path / "task.md").write_text(task)
+        inputs["task"] = tmp_path / "task.md"
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=inst,
+                     workspace=ws, outputs_dir=out, scratch=scratch, inputs=inputs,
+                     connection="api_key", model="", proxy_port=0, proxy_token="")
+    argv = list(runner.RUNNER.prepare(ctx).argv)
+    # The working copy's own pages are opened as files, every request off this computer
+    # refused; only the public pages the task names (and what they load) come from the web.
+    assert ("--web" in argv) is web, argv
+
+
 @pytest.mark.skipif(not _ready("axe-core"), reason="axe-core is not installed, or no sandbox")
 def test_axe_core_finds_the_accessibility_violations_offline(tmp_path):
     ws = _site(tmp_path)

@@ -42,9 +42,6 @@ def pages_in(folder: Path) -> list[str]:
 
 # Where the pinned Node is in the installation (its manifest's install.data).
 NODE = "node/bin/node"
-# Its pages may load from the public web (manifest network.web: public): every connection
-# goes through the run's gate.
-WEB = True
 
 
 # Returns: The public web pages the task names ("url: https://…", one a line, at most
@@ -73,7 +70,10 @@ class _Runner:
         if not root.is_dir():
             raise ValueError(f"its pages must be a folder: {root}")
         # The public pages the task names ("url: https://…", one a line), read through the
-        # entry's public-web way out; else the HTML files of its pages folder.
+        # entry's public-web way out (the program's --web: they and what they load may come
+        # from the public web, every connection through the run's gate); else the HTML files
+        # of its pages folder, opened as files with every request off this computer refused
+        # (no --web).
         urls = web_pages(ctx)
         pages = urls or pages_in(root)
         if not pages:
@@ -88,7 +88,7 @@ class _Runner:
         argv = [str(program), str(SHIM), "--pages", str(listed), "--root", str(root),
                 "--axe", str(ctx.install_dir / AXE), "--browser",
                 str(ctx.install_dir / BROWSER), "--modules", str(ctx.install_dir),
-                "--out", str(ctx.outputs_dir), *(("--web", "1") if WEB else ())]
+                "--out", str(ctx.outputs_dir), *(("--web", "1") if urls else ())]
         ro = [SHIM.parent, *((root,) if root != ctx.workspace else ())]
         return scanner.plan(ctx, argv, scanner.env(ctx), ro=ro, chdir=ctx.scratch)
 
