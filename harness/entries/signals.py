@@ -288,6 +288,26 @@ def _program(argv) -> tuple[str, str]:
     return name, " ".join(words)[:300]
 
 
+# Haskap's own helpers in a jail (its pre-tool hook, its meter, its bridges): programs it starts
+# there for its controls, not the agent's tool calls. The folder is mounted read-only.
+_OWN_HELPERS = str(Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail") + os.sep
+
+
+# Returns: Whether argv started one of Haskap's own helpers (_OWN_HELPERS), directly, through
+#   Python (python3 -I <helper> ...) or as a shell's whole command (sh -c "python3 -I <helper> ..."
+#   with no other command in it).
+def _own_helper(argv) -> bool:
+    words = [str(a) for a in argv or []] if isinstance(argv, list) else str(argv or "").split()
+    if len(words) == 3 and os.path.basename(words[0]) in ("sh", "bash", "dash") \
+            and words[1] == "-c":
+        if any(c in words[2] for c in ";&|`$<>()\n"):
+            return False
+        words = words[2].split()
+    if words and os.path.basename(words[0]).startswith("python"):
+        words = [w for w in words[1:] if not w.startswith("-")][:1]
+    return bool(words) and words[0].startswith(_OWN_HELPERS) and "/../" not in words[0]
+
+
 # Returns: Every live event of run folder ``run_dir``, oldest first, each mapped to its
 #   workflow step (``node``), entry and own graph step, and the steps' states: {"events",
 #   "steps" ({node: {"entry", "entry_point", "state", "own": {step: state}, "current"}}),
@@ -421,7 +441,8 @@ def collect(run_dir: Path) -> dict:
             text=f"{'Allowed' if allowed else 'Refused'}: {_one_line(cmd)} "
                  f"({str(r.get('reason') or '')[:200]})")
     for i, r in enumerate(rows["exec"]):
-        if not r or r.get("via") == "launch":
+        if not r or r.get("via") == "launch" or (
+                r.get("decision") == "allow" and _own_helper(r.get("argv") or r.get("program"))):
             continue
         at = _iso(r.get("ts"))
         run = running_at(at, str(r.get("agent") or ""))

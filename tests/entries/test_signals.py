@@ -108,6 +108,28 @@ def test_a_coding_agent_its_turns_and_commands(tmp_path):
     assert done["steps"]["solve"]["rounds"] == {"agent": 1, "bash": 1}
 
 
+# A program Haskap's own controls start in the jail (its pre-tool hook, its meter), directly or
+# through a shell, is not one of the agent's tool calls; the agent's own programs are, and so is a
+# shell line that only begins with a helper, or a refused one.
+def test_haskaps_own_helpers_in_the_jail_are_not_tool_calls(tmp_path):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    helper = signals._OWN_HELPERS + "meter_hook.py"
+    for argv, decision in (
+            (["/usr/bin/python3", "-I", helper, "/run/haskap-meter.sock"], "allow"),
+            (["/bin/sh", "-c", f"/usr/bin/python3 -I {helper} /run/haskap-meter.sock"], "allow"),
+            (["cat", "README.md"], "allow"),
+            (["/bin/sh", "-c", f"/usr/bin/python3 -I {helper} x; rm -rf work"], "allow"),
+            (["/usr/bin/python3", "-I", helper], "deny")):
+        r._add("execve-audit.jsonl", {"ts": r.ts(), "agent": "mini-swe-agent", "argv": argv,
+                                      "decision": decision, "reason": "not allowed"})
+    got = [e["text"] for e in signals.collect(tmp_path)["events"]
+           if e["kind"] in ("tool", "command")]
+    assert got == ["Started cat README.md",
+                   f"Started /bin/sh -c /usr/bin/python3 -I {helper} x; rm -rf work",
+                   f"Refused at the kernel: /usr/bin/python3 -I {helper} (not allowed)"], got
+
+
 def test_a_skill_pack_on_its_host(tmp_path):
     r = _Run(tmp_path)
     r.start("animate", "manim", "animate", host="claude-code")
