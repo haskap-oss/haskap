@@ -1,7 +1,7 @@
 # tests/ui/test_catalog_pages_ui.py
-# Purpose: Checks in a real Chrome the pages built around catalog entries: the home's "What do
-#   you want to do?", the Catalog page by hand-picked shelf, View graph's sheet over it, an
-#   entry's page (credit, its graph, where it works, the compute picker), Settings > Approval
+# Purpose: Checks in a real Chrome the pages built around catalog entries: the home's shelf
+#   buttons, the Catalog page with its shelves as tabs, its View workflow and View graph pop-ups
+#   over it (light and dark, wide and on a phone), Settings > Approval
 #   saving the mode on the server, the run page's Results tab with each viewer (report, image,
 #   findings table, a web build in a sandboxed frame, a changed file refused), and the
 #   conversation box taking voice. Nothing scrolls sideways on a phone.
@@ -9,10 +9,13 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
+from tests.support.shots import shots_folder
 from tests.ui.test_catalog_and_results import results_run, without_graph
 from tests.ui.test_workflow_pages import _page
 
@@ -27,150 +30,346 @@ def _overflows(page) -> bool:
     return page.js("return document.documentElement.scrollWidth > innerWidth + 1")
 
 
-# The home has one button per shelf, opening the Catalog at that shelf; the Catalog page has a
-# button per shelf, each shelf with its count, blurb and (on a shelf with groups) its groups'
-# names, and plain cards with View workflow and View graph (disabled, said why, for an entry
-# whose graph is not drawn yet); an entry's page has its credit, how a run goes, its graph,
-# where it works per connection and a compute picker where only This PC can be chosen.
-def test_catalog_home_shelves_and_an_entry_page(journey, tmp_path, monkeypatch):
+SHOTS = shots_folder("catalog-pages")
+POP = "document.querySelector('.modal.cat-pop')"
+# Waits for the graph pop-up's graph (godogen's builder card drawn).
+DRAWN = ("await until(() => document.querySelector('[data-part=entry-graph-sheet] .g-host.g-fill"
+         " [data-node=\"own:builder\"]'), 15000);")
+# Waits for the workflow pop-up's details (its connections table).
+DETAILS = ("await until(() => document.querySelector('[data-part=entry-workflow-sheet]"
+           " [data-part=catalog-support] tr[data-connection], [data-part=entry-workflow-sheet]"
+           " [data-part=catalog-support] p'), 15000);")
+
+
+# Returns: the Catalog's tab bar as drawn: each tab's id, words, title (its hover text) and
+#   whether chosen; the shelves shown; and whether each row of tabs fills the bar to its end
+#   (its last tab's right edge at the bar's inner right edge) inside the page's width.
+def _tabs(page) -> dict:
+    return page.js("""const bar = document.querySelector('[data-part=catalog-tabs]');
+        const tabs = [...bar.querySelectorAll('[role=tab]')], r = bar.getBoundingClientRect();
+        const pad = parseFloat(getComputedStyle(bar).paddingRight) + parseFloat(getComputedStyle(bar).borderRightWidth);
+        const rows = {};
+        for (const t of tabs) { const b = t.getBoundingClientRect(); const k = Math.round(b.top);
+          rows[k] = Math.max(rows[k] || 0, b.right); }
+        const page = document.querySelector('[data-part=catalog]').getBoundingClientRect();
+        return {role: bar.getAttribute('role'), cls: bar.className,
+          tabs: tabs.map(t => [t.dataset.tab, t.textContent, t.title, t.getAttribute('aria-selected')]),
+          shown: [...document.querySelectorAll('[data-part=catalog-shelf]')].filter(s => !s.hidden).map(s => s.dataset.shelf),
+          rows: Object.keys(rows).length,
+          filled: Object.values(rows).every(right => Math.abs(r.right - pad - right) <= 6),
+          wide: Math.abs(r.width - page.width) <= 1 && r.right <= innerWidth}""")
+
+
+# Returns: where the open pop-up's dialog sits: its size against the window's, centred, and
+#   whether it is the dialog (role, label), with what has focus.
+def _box(page) -> dict:
+    return page.js(f"""const s = {POP}.querySelector('.sheet'), r = s.getBoundingClientRect();
+        return {{width: r.width, height: r.height, left: r.left, right: r.right, top: r.top,
+          bottom: r.bottom, iw: innerWidth, ih: innerHeight, role: s.getAttribute('role'),
+          label: document.getElementById(s.getAttribute('aria-labelledby')).textContent,
+          centred: Math.abs(r.left - (innerWidth - r.right)) <= 2,
+          dimmed: getComputedStyle({POP}).backgroundColor !== 'rgba(0, 0, 0, 0)',
+          scrolls: ['auto', 'scroll'].includes(getComputedStyle(s.querySelector('.body')).overflowY),
+          focus: document.activeElement.dataset.part || ''}}""")
+
+
+# Checks the pop-up is centred over the page, not the whole window (a margin all round), no
+# wider than `most` px, its Close focused.
+def _centred(box: dict, most: int) -> None:
+    assert box["role"] == "dialog" and box["centred"] and box["dimmed"] and box["scrolls"], box
+    assert box["width"] <= most + 1 and box["left"] >= 8 and box["right"] <= box["iw"] - 8, box
+    assert box["top"] >= 8 and box["bottom"] <= box["ih"] - 8, box
+    assert box["focus"] == "catalog-pop-close", box
+
+
+# A real mouse click at x, y (a person's click on the dimmed page beside a pop-up).
+def _click_at(page, x: int, y: int) -> None:
+    for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+        page.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left",
+                  clickCount=0 if kind == "mouseMoved" else 1)
+
+
+# The home has one button per shelf, opening the Catalog on that shelf's tab. The Catalog page
+# is headed "Catalog" (no "What do you want to do?", no row of jump buttons); its shelves are
+# tabs (the Agents page's .tabs.wf-tabs tab list: a short name with its count, the title on
+# hover) that fill the bar to its end and move by the arrow keys, Home and End, one shelf shown
+# at a time with its blurb and (on a shelf with groups) its groups' names; plain cards with View
+# workflow and View graph (disabled, said why, for an entry whose graph is not drawn yet). View
+# workflow opens a pop-up over the Catalog at the entry's address: its credit, what it does and
+# where it works per connection, and none of how a run goes, where it runs, the start form, its
+# runs, Haskap's controls or a graph. Escape and a click outside close it, focus back on the
+# button; its address opens it on a fresh page. On a phone the tabs wrap and nothing scrolls
+# sideways.
+def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatch):
     # An entry whose graph is not drawn: graphviz's, taken away for this test.
     without_graph(monkeypatch, "graphviz")
     page = _page(journey, tmp_path)
     try:
+        page.size(1440, 900)
         home = page.js("""await until(() => document.querySelector('[data-part=catalog-home]:not([hidden]) button'), 15000);
             return [...document.querySelectorAll('[data-part=catalog-home] button')].map(b => b.textContent)""")
         assert home[:7] == ["Build software", "Create content", "Games and 3D", "Research and science",
-                            "Documents and data", "Secure it", "Check quality"]
+                            "Documents and data", "Secure it", "Review docs, pages and changes"]
         assert "See the catalog" in home
         page.click("[data-part=catalog-home] button[data-shelf=games]")
-        at = page.js("""await until(() => document.activeElement && document.activeElement.closest('[data-part=catalog-shelf]'), 15000);
-            return {hash: location.hash, shelf: document.activeElement.closest('[data-part=catalog-shelf]').dataset.shelf}""")
-        assert at == {"hash": "#catalog", "shelf": "games"}
-        cat = page.js("""return {current: document.getElementById('nav-catalog').getAttribute('aria-current'),
-            jump: [...document.querySelectorAll('[data-part=catalog-jump] button')].map(b => b.textContent),
-            shelves: [...document.querySelectorAll('[data-part=catalog-shelf]')].map(s => s.dataset.shelf),
-            heads: [...document.querySelectorAll('[data-part=catalog-shelf] h3')].map(h => h.textContent),
-            groups: [...document.querySelectorAll('[data-shelf=software] h4.cat-group')].map(h => h.textContent),
-            secureGroups: document.querySelectorAll('[data-shelf=secure] h4.cat-group').length,
-            cardTags: [...new Set([...document.querySelectorAll('[data-part=catalog-card]')].map(c => c.tagName))],
-            zap: document.querySelector('[data-part=catalog-card][data-entry=zaproxy]').closest('[data-part=catalog-shelf]').dataset.shelf,
-            godogen: [...document.querySelectorAll('[data-entry=godogen] .cat-card-acts button')].map(b => [b.textContent, b.disabled]),
-            graphviz: [...document.querySelectorAll('[data-entry=graphviz] .cat-card-acts button')].map(b => [b.textContent, b.disabled]),
-            why: (document.querySelector('[data-entry=graphviz] [data-part=catalog-no-graph]') || {}).textContent}""")
-        assert cat["current"] == "page"
-        assert cat["jump"][0] == "Build software" and cat["shelves"][0] == "software"
-        assert cat["shelves"] == ["software", "content", "games", "research", "docs", "secure", "quality"]
-        assert cat["heads"][0].startswith("Build software ") and cat["heads"][0].split()[-1].isdigit()
+        at = page.js("""await until(() => document.activeElement && document.activeElement.closest('[data-part=catalog-tabs]'), 15000);
+            return {hash: location.hash, tab: document.activeElement.dataset.tab}""")
+        assert at == {"hash": "#catalog", "tab": "games"}
+        tabs = _tabs(page)
+        assert tabs["role"] == "tablist" and "wf-tabs" in tabs["cls"].split()
+        assert [t[0] for t in tabs["tabs"]] == ["software", "content", "games", "research", "docs",
+                                                 "secure", "quality"]
+        shorts = ["Software", "Content", "Games and 3D", "Research", "Documents", "Security", "Review"]
+        for (_id, words, _title, _on), short in zip(tabs["tabs"], shorts):
+            assert re.fullmatch(re.escape(short) + r" \(\d+\)", words), words
+        assert [t[2] for t in tabs["tabs"]] == ["Build software", "Create content", "Games and 3D",
+                                                 "Research and science", "Documents and data",
+                                                 "Secure it", "Review docs, pages and changes"]
+        assert [t[3] for t in tabs["tabs"]].count("true") == 1 and tabs["tabs"][2][3] == "true"
+        assert tabs["shown"] == ["games"] and tabs["rows"] == 1 and tabs["filled"] and tabs["wide"], tabs
+        cat = page.js("""const p = document.querySelector('[data-part=catalog]');
+            return {current: document.getElementById('nav-catalog').getAttribute('aria-current'),
+              h2: p.querySelector('h2').textContent, text: p.innerText,
+              jump: !!document.querySelector('[data-part=catalog-jump]'),
+              panel: [...p.querySelectorAll('[data-part=catalog-shelf]')].map(s => [s.getAttribute('role'),
+                s.getAttribute('aria-labelledby')]),
+              blurb: p.querySelector('[data-shelf=games] .cat-blurb').textContent,
+              groups: [...p.querySelectorAll('[data-shelf=software] h4.cat-group')].map(h => h.textContent),
+              secureGroups: p.querySelectorAll('[data-shelf=secure] h4.cat-group').length,
+              cardTags: [...new Set([...p.querySelectorAll('[data-part=catalog-card]')].map(c => c.tagName))],
+              zap: p.querySelector('[data-part=catalog-card][data-entry=zaproxy]').closest('[data-part=catalog-shelf]').dataset.shelf,
+              godogen: [...p.querySelectorAll('[data-entry=godogen] .cat-card-acts button')].map(b => [b.textContent, b.disabled]),
+              graphviz: [...p.querySelectorAll('[data-entry=graphviz] .cat-card-acts button')].map(b => [b.textContent, b.disabled]),
+              why: (p.querySelector('[data-entry=graphviz] [data-part=catalog-no-graph]') || {}).textContent}""")
+        assert cat["current"] == "page" and cat["h2"] == "Catalog" and not cat["jump"]
+        assert "What do you want to do?" not in cat["text"]
+        assert cat["panel"][0] == ["tabpanel", "cat-tab-software"]
+        assert cat["blurb"].startswith("Design and build games")
         assert cat["groups"] == ["Coding agents", "Skills for your coding agent", "Teams of agents", "Testing"]
         assert cat["secureGroups"] == 0 and cat["cardTags"] == ["DIV"] and cat["zap"] == "secure"
         assert cat["godogen"] == [["View workflow", False], ["View graph", False]]
         assert cat["graphviz"] == [["View workflow", False], ["View graph", True]]
         assert cat["why"] == "Its graph is not drawn yet"
-        page.click("[data-part=catalog-jump] button[data-jump=quality]")
-        assert page.js("return document.activeElement.closest('[data-part=catalog-shelf]').dataset.shelf") == "quality"
+        # The arrow keys, Home and End move between the tabs, each showing its shelf.
+        for key, want in (("ArrowRight", "research"), ("ArrowLeft", "games"), ("End", "quality"),
+                          ("ArrowRight", "software"), ("ArrowLeft", "quality"), ("Home", "software")):
+            page.press(key)
+            now = page.js("return [document.activeElement.dataset.tab, document.activeElement.getAttribute('aria-selected')]")
+            assert now == [want, "true"], (key, now)
+            assert _tabs(page)["shown"] == [want]
+        page.click("[data-part=catalog-tabs] [data-tab=docs]")
+        assert _tabs(page)["shown"] == ["docs"]
+        page.click("[data-part=catalog-tabs] [data-tab=software]")
+        # View workflow: the entry's own details in a pop-up over the Catalog.
         page.click("[data-part=catalog-card][data-entry=\"mini-swe-agent\"] [data-view=workflow]")
-        page.js("await until(() => document.querySelector('[data-part=compute-picker] input')"
-                " && document.querySelector('[data-part=catalog-inside] [data-node=\"own:agent\"]'), 15000); return 1")
-        entry = page.js("""const e = document.querySelector('[data-part=catalog-entry]');
-            return {hash: location.hash,
-              repo: e.querySelector('[data-part=catalog-credit] a').href,
-              text: e.innerText,
-              rows: [...e.querySelectorAll('[data-part=catalog-support] tr[data-connection]')].map(r => r.dataset.connection),
-              steps: [...e.querySelectorAll('[data-part=catalog-graph] li')].map(l => l.dataset.step),
-              inside: e.querySelector('[data-part=catalog-inside]').innerText,
-              compute: [...e.querySelectorAll('[data-part=compute-picker] input')].map(i => [i.value, i.disabled, i.checked])}""")
-        assert entry["hash"] == "#catalog/mini-swe-agent"
+        page.js(DETAILS + " await new Promise(r => setTimeout(r, 100)); return 1")
+        _centred(_box(page), 820)
+        entry = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
+            return {hash: location.hash, behind: !!document.querySelector('#thread [data-part=catalog]'),
+              title: s.querySelector('h3').textContent,
+              credit: s.querySelector('[data-part=entry-credit-line]').innerText,
+              repo: s.querySelector('[data-part=catalog-credit] a').href,
+              facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
+              heads: [...s.querySelectorAll('h4')].map(h => h.textContent),
+              text: s.innerText,
+              rows: [...s.querySelectorAll('[data-part=catalog-support] tr[data-connection]')].map(r => r.dataset.connection),
+              graph: !!s.querySelector('.g-host'),
+              gone: ['catalog-graph', 'catalog-inside', 'compute-picker', 'entry-start', 'entry-runs', 'catalog-exceptions']
+                .filter(p => s.querySelector('[data-part=' + p + ']')),
+              back: !!s.querySelector('button.back')}""")
+        assert entry["hash"] == "#catalog/mini-swe-agent" and entry["behind"]
+        assert entry["title"] == "mini-swe-agent"
+        assert "v2.4.6 · MIT · run unmodified · https://github.com/SWE-agent/mini-swe-agent" in entry["credit"]
         assert entry["repo"] == "https://github.com/SWE-agent/mini-swe-agent"
-        assert "v2.4.6" in entry["text"] and "MIT" in entry["text"] and "R0" in entry["text"]
+        assert entry["facts"] == ["What it is for", "Project", "Pinned version", "Licence", "Made by",
+                                  "Risk tier", "On this computer"]
+        assert entry["heads"] == ["What it does", "Where it works"]
+        assert "R0" in entry["text"]
         assert entry["rows"][0] == "api_key" and len(entry["rows"]) == 7
-        assert entry["steps"][0] == "task" and entry["steps"][-1] == "credit"
-        # Inside it, its own graph (drawn in its manifest): its agent and its one tool, bash.
-        assert "Inside mini-swe-agent" in entry["inside"] and "Its graph is not drawn yet." not in entry["inside"]
-        assert "Bash command" in entry["inside"]
-        assert entry["compute"][0] == ["local", False, True]
-        assert all(disabled for _v, disabled, _c in entry["compute"][1:])
-        assert "not built yet" in entry["text"]  # the GPU host
-        # The conversation box takes voice: Talk beside Attach, once (page/composer_voice.js).
-        assert page.js("return !!document.querySelector('#box [data-part=composer-voice] .vc-btn')"
-                       " && document.querySelectorAll('[data-part=composer-voice]').length === 1")
+        for gone in ("How a run of it goes", "Where it runs", "Where it does not work, on purpose",
+                     "Run for real on", "Haskap’s controls", "Haskap's controls", "Start it",
+                     "Its runs", "Inside mini-swe-agent", "Back to the catalog"):
+            assert gone not in entry["text"], gone
+        assert not entry["graph"] and not entry["gone"] and not entry["back"], entry
+        # Escape closes it: the Catalog's address, focus back on its button.
+        page.press("Escape")
+        after = page.js(f"""await until(() => !{POP} && location.hash === '#catalog', 15000);
+            const a = document.activeElement;
+            return [a.dataset.view, a.closest('[data-part=catalog-card]').dataset.entry]""")
+        assert after == ["workflow", "mini-swe-agent"]
+        # A click on the dimmed page beside it closes it too.
+        page.click("[data-part=catalog-card][data-entry=\"mini-swe-agent\"] [data-view=workflow]")
+        page.js(DETAILS + " return 1")
+        _click_at(page, 30, 450)
+        after = page.js(f"""await until(() => !{POP} && location.hash === '#catalog', 15000);
+            const a = document.activeElement;
+            return [a.dataset.view, a.closest('[data-part=catalog-card]').dataset.entry]""")
+        assert after == ["workflow", "mini-swe-agent"]
+        # Its address opens it over the Catalog on a fresh page, on the entry's shelf; Close
+        # leaves the Catalog's address with focus on the card's button.
+        page.js("location.hash = '#nowhere-first'; await until(() => document.querySelector('[data-part=not-found]'), 15000);"
+                " location.hash = '#catalog/godogen'; return 1")
+        page.js(DETAILS + " return 1")
+        assert page.js("return document.querySelector('[data-part=entry-workflow-sheet]').dataset.entry") == "godogen"
+        assert _tabs(page)["shown"] == ["games"]
+        assert not page.js("return !!document.querySelector('[data-part=entry-workflow-sheet] .g-host')")
+        page.click("[data-part=catalog-pop-close]")
+        after = page.js(f"""await until(() => !{POP} && location.hash === '#catalog', 15000);
+            const a = document.activeElement;
+            return [a.dataset.view, a.closest('[data-part=catalog-card]').dataset.entry]""")
+        assert after == ["workflow", "godogen"]
+        # A graph not drawn has no pop-up: its address is the Catalog's.
+        page.js("location.hash = '#catalog/graphviz/graph';"
+                " await until(() => location.hash === '#catalog' && document.querySelector('[data-part=catalog-card]'), 15000);"
+                " await new Promise(r => setTimeout(r, 300)); return 1")
+        assert page.js(f"return !{POP}")
+        # A phone: the tabs wrap inside the page, each row filled; the pop-up has room around it.
         page.size(390, 844)
+        page.js("await new Promise(r => setTimeout(r, 300)); return 1")
+        tabs = _tabs(page)
+        assert tabs["rows"] > 1 and tabs["filled"] and tabs["wide"], tabs
         assert not _overflows(page)
-        page.js("location.hash = '#catalog'; await until(() => document.querySelector('[data-part=catalog-card]'), 15000); return 1")
+        page.js("location.hash = '#catalog/mini-swe-agent'; return 1")
+        page.js(DETAILS + " await new Promise(r => setTimeout(r, 300)); return 1")
+        _centred(_box(page), 820)
+        assert not _overflows(page)
+        page.press("Escape")
+        page.js(f"await until(() => !{POP} && location.hash === '#catalog', 15000); return 1")
         assert not _overflows(page)
         assert not page.errors, page.errors
     finally:
         page.close()
 
 
-# View graph opens a sheet over the Catalog at its own address: the entry's name, its credit,
-# what it does and Haskap around it, and its graph drawn by graph.js filling the sheet, fitted.
-# Escape closes it and focus goes back to the button; Back closes it too; its address opens it
-# on a fresh page; on a phone nothing scrolls sideways. The entry's page draws the same graph.
+# The conversation box takes voice: Talk beside Attach, once (page/composer_voice.js).
+def test_the_conversation_box_takes_voice(journey, tmp_path):
+    page = _page(journey, tmp_path)
+    try:
+        assert page.js("return !!document.querySelector('#box [data-part=composer-voice] .vc-btn')"
+                       " && document.querySelectorAll('[data-part=composer-voice]').length === 1")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# View graph opens a pop-up over the Catalog at its own address: the entry's name, its credit
+# line, a choice of its entry points, and its graph drawn by graph.js filling the pop-up (about
+# min(68vh, 720px) tall), fitted, with its side panel. Escape closes it and focus goes back to the
+# button; Back closes it too; its address opens it on a fresh page; on a phone it keeps a margin
+# and nothing scrolls sideways.
 def test_view_graph_opens_the_entrys_graph_over_the_catalog(journey, tmp_path):
     page = _page(journey, tmp_path)
     sheet = "document.querySelector('[data-part=entry-graph-sheet]')"
-    drawn = ("await until(() => document.querySelector('[data-part=entry-graph-sheet] .g-host.g-fill"
-             " [data-node=\"own:builder\"]'), 15000);")
     try:
+        page.size(1440, 900)
         page.js("document.getElementById('nav-catalog').click();"
-                " await until(() => document.querySelector('[data-entry=godogen] [data-view=graph]'), 15000); return 1")
+                " await until(() => document.querySelector('[data-part=catalog-tabs] [data-tab=games]'), 15000); return 1")
+        page.click("[data-part=catalog-tabs] [data-tab=games]")
         page.click("[data-entry=godogen] [data-view=graph]")
-        page.js(drawn + " await new Promise(r => setTimeout(r, 400)); return 1")
+        page.js(DRAWN + " await new Promise(r => setTimeout(r, 400)); return 1")
+        _centred(_box(page), 1240)
         got = page.js(f"""const s = {sheet};
             const host = s.querySelector('.g-host'), svg = host.querySelector('svg').getBoundingClientRect();
             const nodes = [...host.querySelectorAll('[data-node]')];
-            const inView = nodes.filter(n => {{ const r = n.getBoundingClientRect();
-              return r.left >= svg.left - 1 && r.right <= svg.right + 1 && r.top >= svg.top - 1 && r.bottom <= svg.bottom + 1; }}).length;
-            return {{hash: location.hash, title: s.querySelector('h3').textContent, role: s.getAttribute('role'),
-              credit: s.querySelector('[data-part=entry-graph-credit]').innerText,
-              repo: s.querySelector('[data-part=entry-graph-credit] a').href,
-              about: s.querySelector('[data-part=entry-graph-about] summary').textContent,
+            const seen = n => {{ const r = n.getBoundingClientRect();
+              return r.left >= svg.left - 1 && r.right <= svg.right + 1 && r.top >= svg.top - 1 && r.bottom <= svg.bottom + 1; }};
+            const inView = nodes.filter(seen).length;
+            const side = host.querySelector('.g-side');
+            return {{hash: location.hash, title: s.querySelector('h3').textContent,
+              credit: s.querySelector('[data-part=entry-credit-line]').innerText,
+              repo: s.querySelector('[data-part=entry-credit-line] a').href,
+              about: s.innerText.includes('Haskap around it'),
+              box: s.querySelector('[data-part=entry-graph-box]').getBoundingClientRect().height,
+              want: Math.min(innerHeight * 0.68, 720),
+              side: !!side && !side.hidden && side.getClientRects().length > 0,
               preview: host.classList.contains('g-preview'), nodes: nodes.map(n => n.dataset.node), inView,
-              tall: svg.height > 300, focus: document.activeElement.dataset.part}}""")
-        assert got["hash"] == "#catalog/godogen/graph" and got["title"] == "Godogen" and got["role"] == "dialog"
+              fit: host.dataset.fit, own: nodes.filter(n => n.dataset.node.startsWith('own:')).every(seen),
+              more: [...host.querySelectorAll('.g-more')].some(m => !m.hidden),
+              tall: svg.height > 300}}""")
+        assert got["hash"] == "#catalog/godogen/graph" and got["title"] == "Godogen"
         assert "MIT · run unmodified · https://github.com/htdt/godogen" in got["credit"]
         assert got["repo"] == "https://github.com/htdt/godogen"
-        assert got["about"] == "What it does · Haskap around it" and got["preview"] and got["tall"]
+        assert not got["about"] and got["preview"] and got["tall"] and got["side"], got
+        assert abs(got["box"] - got["want"]) <= 2, got
         for n in ("haskap:uses", "own:publish", "own:builder", "own:judge", "haskap:check-each",
                   "haskap:approve", "haskap:produces"):
             assert n in got["nodes"], n
-        # Fitted: every card is in view.
-        assert got["inView"] == len(got["nodes"]), got
-        assert got["focus"] == "entry-graph-close"
+        # Fitted: every card in view, or (graph.js keeping its cards readable in the pop-up's
+        # room) every one of the entry's own steps, with "More" pointing to the rest.
+        assert got["fit"] in ("whole", "readable"), got
+        assert got["inView"] == len(got["nodes"]) or (got["own"] and got["more"]), got
         # Another of its entry points: its own graph.
         page.js("const s = document.querySelector('[data-part=catalog-graph-point]'); s.value = 'make-game-bevy';"
                 " s.dispatchEvent(new Event('change'));"
                 " await until(() => [...document.querySelectorAll('[data-part=entry-graph-sheet] .g-node')]"
                 "   .some(n => /Cargo build check/.test(n.textContent)), 15000); return 1")
+        page.js("document.querySelector('[data-part=catalog-pop-close]').focus(); return 1")
         page.press("Escape")
         after = page.js(f"""await until(() => !{sheet} && location.hash === '#catalog', 15000);
             const a = document.activeElement;
-            return [a.dataset.view, a.closest('[data-part=catalog-card]').dataset.entry]""")
-        assert after == ["graph", "godogen"]
+            return [a.dataset.view, a.closest('[data-part=catalog-card]').dataset.entry,
+              document.querySelectorAll('.g-host').length]""")
+        assert after == ["graph", "godogen", 0]
         # Back closes it, as it was opened from its card.
         page.click("[data-entry=godogen] [data-view=graph]")
-        page.js(drawn + " history.back(); await until(() => !" + sheet + " && location.hash === '#catalog', 15000); return 1")
+        page.js(DRAWN + " history.back(); await until(() => !" + sheet + " && location.hash === '#catalog', 15000); return 1")
+        assert page.js("return document.activeElement.dataset.view") == "graph"
+        # A click beside it closes it.
+        page.click("[data-entry=godogen] [data-view=graph]")
+        page.js(DRAWN + " return 1")
+        _click_at(page, 40, 880)
+        page.js(f"await until(() => !{sheet} && location.hash === '#catalog', 15000); return 1")
         assert page.js("return document.activeElement.dataset.view") == "graph"
         # Its address opens it over the Catalog on a fresh page; Close leaves the Catalog's.
         page.js("location.hash = '#nowhere-first'; await until(() => document.querySelector('[data-part=not-found]'), 15000);"
                 " location.hash = '#catalog/godogen/graph'; return 1")
-        page.js(drawn + " return 1")
+        page.js(DRAWN + " return 1")
         assert page.js("return !!document.querySelector('#thread [data-part=catalog]')")
         page.size(390, 844)
         page.js("await new Promise(r => setTimeout(r, 300)); return 1")
         assert not _overflows(page)
-        assert page.js(f"const r = {sheet}.getBoundingClientRect(); return r.right <= innerWidth + 1 && r.left >= -1")
-        page.click("[data-part=entry-graph-close]")
+        box = _box(page)
+        assert box["left"] >= 8 and box["right"] <= box["iw"] - 8 and box["top"] >= 8, box
+        page.click("[data-part=catalog-pop-close]")
         page.js(f"await until(() => !{sheet} && location.hash === '#catalog', 15000); return 1")
+        assert page.js("return document.activeElement.dataset.view") == "graph"
         assert not _overflows(page)
-        page.size(1280, 900)
-        # The entry's page: how a run goes, and Inside Godogen with the same graph.
-        page.click("[data-entry=godogen] [data-view=workflow]")
-        inside = page.js("""await until(() => document.querySelector('[data-part=catalog-inside] [data-node="own:builder"]'), 15000);
-            const s = document.querySelector('[data-part=catalog-inside]');
-            return {hash: location.hash, head: s.querySelector('h3').textContent,
-              flow: document.querySelectorAll('[data-part=catalog-graph] li').length}""")
-        assert inside == {"hash": "#catalog/godogen", "head": "Inside Godogen", "flow": 7}
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# The Catalog, a View graph pop-up and a View workflow pop-up at 1440 px and 390 px, in light
+# and dark: nothing scrolls sideways and each pop-up stays inside the window. With
+# HASKAP_TEST_SHOTS set, each is saved as a screenshot (tests/support/shots.py).
+def test_catalog_and_its_pop_ups_in_light_and_dark(journey, tmp_path):
+    page = _page(journey, tmp_path)
+    try:
+        for scheme in ("light", "dark"):
+            page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+            for width, height in ((1440, 900), (390, 844)):
+                page.size(width, height)
+                page.js("location.hash = '#catalog';"
+                        " await until(() => location.hash === '#catalog' && !document.querySelector('.modal.cat-pop')"
+                        "   && document.querySelector('[data-part=catalog-card]'), 15000);"
+                        " await new Promise(r => setTimeout(r, 300)); return 1")
+                assert not _overflows(page), (scheme, width)
+                if SHOTS.name:
+                    page.shot(SHOTS / f"catalog-{width}-{scheme}.png")
+                page.js("location.hash = '#catalog/godogen/graph'; return 1")
+                page.js(DRAWN + " await new Promise(r => setTimeout(r, 900)); return 1")
+                assert not _overflows(page), (scheme, width)
+                box = _box(page)
+                assert box["left"] >= 8 and box["right"] <= box["iw"] - 8, box
+                if SHOTS.name:
+                    page.shot(SHOTS / f"graph-{width}-{scheme}.png")
+                page.js("location.hash = '#catalog/godogen'; return 1")
+                page.js(DETAILS + " await new Promise(r => setTimeout(r, 300)); return 1")
+                assert not _overflows(page), (scheme, width)
+                box = _box(page)
+                assert box["left"] >= 8 and box["right"] <= box["iw"] - 8 and box["bottom"] <= box["ih"] - 8, box
+                if SHOTS.name:
+                    page.shot(SHOTS / f"workflow-{width}-{scheme}.png")
         assert not page.errors, page.errors
     finally:
         page.close()

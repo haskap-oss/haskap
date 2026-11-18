@@ -4,7 +4,7 @@
 #   its outputs or its risk tier.
 # Used by: harness.entries.manifest (the closed sets a manifest's shelf and group are checked
 #   against), harness.ui.entries_routes (GET /api/catalog: the shelves in order, with their
-#   titles, blurbs and groups).
+#   titles, short names, blurbs and groups).
 
 from __future__ import annotations
 
@@ -21,36 +21,39 @@ class Group:
 class Shelf:
     id: str
     title: str
+    # The Catalog's tab for it: a word or two (the title shows on hover).
+    short: str
     blurb: str
     # () for a shelf whose entries are not grouped.
     groups: tuple[Group, ...] = ()
 
 
 SHELVES: tuple[Shelf, ...] = (
-    Shelf("software", "Build software",
+    Shelf("software", "Build software", "Software",
           "Agents that change your code, test it and make it look good. You read every change "
           "before it is kept.",
           (Group("coding-agents", "Coding agents"),
            Group("skills", "Skills for your coding agent"),
            Group("teams", "Teams of agents"),
            Group("testing", "Testing"))),
-    Shelf("content", "Create content", "Videos, voice, music, slides, diagrams, designs and copy.",
+    Shelf("content", "Create content", "Content",
+          "Videos, voice, music, slides, diagrams, designs and copy.",
           (Group("video", "Video"),
            Group("audio", "Voice, podcasts and music"),
            Group("slides", "Slides"),
            Group("diagrams", "Diagrams"),
            Group("design-copy", "Design and copy"))),
-    Shelf("games", "Games and 3D",
+    Shelf("games", "Games and 3D", "Games and 3D",
           "Design and build games you can play, and models and parts in 3D."),
-    Shelf("research", "Research and science",
+    Shelf("research", "Research and science", "Research",
           "Answer a question from sources, write science, run experiments, or stress-test a "
           "plan."),
-    Shelf("docs", "Documents and data",
+    Shelf("docs", "Documents and data", "Documents",
           "Read, convert and translate documents; ask questions of your data."),
-    Shelf("secure", "Secure it",
+    Shelf("secure", "Secure it", "Security",
           "Find secrets, vulnerable code and dependencies; test a running app; examine a "
           "binary."),
-    Shelf("quality", "Check quality",
+    Shelf("quality", "Review docs, pages and changes", "Review",
           "Check docs, web pages and a change, and report what to fix."),
 )
 

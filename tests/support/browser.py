@@ -259,12 +259,13 @@ class Page:
     def type(self, text: str) -> None:
         self.call("Input.insertText", text=text)
 
-    # A real key press (Enter, Tab, Escape, ArrowDown or ArrowUp) on whatever has focus, as the
-    # browser delivers one.
+    # A real key press (Enter, Tab, Escape, an arrow key, Home or End) on whatever has focus, as
+    # the browser delivers one.
     # Errors: KeyError for another key.
     def press(self, key: str = "Enter") -> None:
         codes = {"Enter": (13, "\r"), "Tab": (9, ""), "Escape": (27, ""), "ArrowDown": (40, ""),
-                 "ArrowUp": (38, "")}
+                 "ArrowUp": (38, ""), "ArrowLeft": (37, ""), "ArrowRight": (39, ""),
+                 "Home": (36, ""), "End": (35, "")}
         vk, text = codes[key]
         self.call("Input.dispatchKeyEvent", type="keyDown", key=key, code=key,
                   windowsVirtualKeyCode=vk, **({"text": text} if text else {}))

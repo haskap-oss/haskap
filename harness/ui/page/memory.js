@@ -5,9 +5,9 @@
 //   of date, each one editable and deletable, with Add a note. Also the switch on Haskap
 //   conversation ("Use project memory here") and the start forms' "Don't use memory for this
 //   run" box (memoryRunBox).
-// Used by: index.html renderSettings (drawMemorySettings), page/catalog.js and page/plan.js
-//   (memoryRunBox), page/new_planner.js (memoryConversationSwitch); reads GET /api/memory and
-//   saves with POST /api/memory/... (harness.ui.memory_routes, harness.memory).
+// Used by: index.html renderSettings (drawMemorySettings), page/plan.js (memoryRunBox),
+//   page/new_planner.js (memoryConversationSwitch); reads GET /api/memory and saves with POST
+//   /api/memory/... (harness.ui.memory_routes, harness.memory).
 
 const MEMORY_CSS = `
 .mem-facts{list-style:none;margin:0;padding:0;display:grid;gap:8px}

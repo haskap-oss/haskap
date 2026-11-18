@@ -201,7 +201,7 @@ def card(e) -> dict:
             "has_graph": m.graph is not None}
 
 
-# Returns: GET /api/catalog: {"shelves": [{"id", "title", "blurb", "count", "groups": [{"id",
+# Returns: GET /api/catalog: {"shelves": [{"id", "title", "short", "blurb", "count", "groups": [{"id",
 #   "title", "entries": [card ids]}] (one group with id "" on a shelf without groups),
 #   "entries": [card ids]}], "entries": [card], "unreadable": [{"id", "why"}]}: the shelves in
 #   their order (harness.entries.shelves), each entry on the shelf and group its manifest names,
@@ -218,7 +218,8 @@ def catalog() -> dict:
                    "entries": [c["id"] for c in on if c["group"] == g.id]}
                   for g in s.groups] or [{"id": "", "title": "",
                                           "entries": [c["id"] for c in on]}]
-        shelves.append({"id": s.id, "title": s.title, "blurb": s.blurb, "count": len(on),
+        shelves.append({"id": s.id, "title": s.title, "short": s.short, "blurb": s.blurb,
+                        "count": len(on),
                         "groups": groups,
                         "entries": [i for g in groups for i in g["entries"]]})
     return {"shelves": shelves, "entries": cards,

@@ -1582,7 +1582,7 @@ shelf.
 | `research` | Research and science | none |
 | `docs` | Documents and data | none |
 | `secure` | Secure it | none |
-| `quality` | Check quality | none |
+| `quality` | Review docs, pages and changes | none |
 
 ### Its graph
 

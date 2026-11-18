@@ -1,9 +1,9 @@
 # tests/ui/test_catalog_and_results.py
-# Purpose: Checks the catalog pages' API (the hand-picked shelves, each entry's page with its
-#   credit, support per connection and compute picker, its graph), the run page's Results (each
-#   recorded result with its viewer, its file served only from inside the run folder with its
-#   recorded digest and a policy that runs nothing, and a web build in a sandboxed frame on a
-#   short-lived address), all on the real UI server signed in as the owner.
+# Purpose: Checks the catalog pages' API (the hand-picked shelves with their tab names, each
+#   entry's page with its credit, support per connection and compute picker, its graph), the
+#   run page's Results (each recorded result with its viewer, its file served only from inside
+#   the run folder with its recorded digest and a policy that runs nothing, and a web build in a
+#   sandboxed frame on a short-lived address), all on the real UI server signed in as the owner.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -99,6 +99,12 @@ def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
     assert [s["id"] for s in cat["shelves"]] == [s.id for s in shelves.SHELVES]
     sw = cat["shelves"][0]
     assert (sw["id"], sw["title"]) == ("software", "Build software")
+    # Each shelf's tab on the Catalog page: a short name (its title on hover).
+    assert [(s["short"], s["title"]) for s in cat["shelves"]] == [
+        ("Software", "Build software"), ("Content", "Create content"),
+        ("Games and 3D", "Games and 3D"), ("Research", "Research and science"),
+        ("Documents", "Documents and data"), ("Security", "Secure it"),
+        ("Review", "Review docs, pages and changes")]
     assert [g["title"] for g in sw["groups"]] == ["Coding agents", "Skills for your coding agent",
                                                  "Teams of agents", "Testing"]
     assert sw["groups"][0]["entries"][:2] == ["claude-code", "codex"]

@@ -1,11 +1,11 @@
 // harness/ui/page/run_help.js
-// Purpose: Two helps around a host run. Before Start: the estimate line on the entry start form
-//   and a plan's Start run ("Usually 15–25 requests on this model…", from your past runs, else
-//   Haskap's tests). On the run's page: the "needs you" card of a run that stopped and needs you
-//   (what happened, why, the options; written by Haskap from the run's records), "Explain this"
-//   at a level you choose, and the estimate against what the run used. And their Settings card
+// Purpose: Two helps around a host run. Before Start: the estimate line on a plan's Start run
+//   ("Usually 15–25 requests on this model…", from your past runs, else Haskap's tests). On the
+//   run's page: the "needs you" card of a run that stopped and needs you (what happened, why,
+//   the options; written by Haskap from the run's records), "Explain this" at a level you
+//   choose, and the estimate against what the run used. And their Settings card
 //   (Settings > Approval: "Before and after a run").
-// Used by: page/catalog.js (catalogStartForm), page/plan.js (the plan's Start run form),
+// Used by: page/plan.js (the plan's Start run form),
 //   page/entry_run.js (renderEntryRun), index.html renderSettings (Approval); reads POST
 //   /api/estimate, GET/POST /api/run-help and POST /api/entry-runs/<id>/explain
 //   (harness.ui.run_help), and the run's view (harness.ui.host_runs).
