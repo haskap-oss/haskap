@@ -1,0 +1,120 @@
+# tests/entries/test_marp_pack.py
+# Purpose: Checks the Marp entry ("Make slides from Markdown"): a pack giving its host Marp CLI
+#   (MIT) at its npm release 4.5.1, installed by npm ci from its lockfile (every package open
+#   source, by its integrity hash), with the pinned Chrome and Node, Marp Core's emoji and
+#   theme-font hosts as its only hosts, and no setting of Haskap's; and, where it is installed
+#   with Codex, the real jail against a stand-in model: Codex writes a Marp deck and converts
+#   it to a PDF, a PowerPoint deck, slide pictures and an HTML deck in the pinned Chrome.
+# Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py marp
+#   claude-code/<model> marp-slides.
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from harness.entries import broker, install, packs, registry
+from tests.entries.test_pr_agent_adapter import OPEN
+
+
+def _entry() -> registry.Entry:
+    e = registry.get("marp")
+    assert e is not None, "marp is not listed in adapters/index.yaml"
+    return e
+
+
+def test_it_is_a_sound_pack_of_the_pinned_cli():
+    e = _entry()
+    m = e.manifest
+    assert m.upstream.commit == "7c07e0584ba8a92bf55c869cef4dabfbac00197c"
+    assert m.upstream.tag == "v4.5.1"
+    assert m.upstream.licence == "MIT" and e.source_refusal() == ""
+    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
+    assert m.install.method == "npm-ci" and m.compute.remote is True
+    assert set(m.pack.tools) == {"marp", "node", "chromium"}
+    # Only Marp's own switch for Chrome without its own sandbox (the jail confines it).
+    assert m.pack.env == {"CHROME_NO_SANDBOX": "1"}
+    assert set(m.network.hosts) == {"cdn.jsdelivr.net", "fonts.bunny.net"}
+    point = m.entry_points[0]
+    assert {(o.kind, o.glob, o.required) for o in point.outputs} >= {
+        ("deck", "*.pptx", True), ("pdf", "*.pdf", True), ("image", "*.png", False)}
+    text = packs.brief(e, Path("/out"))
+    assert "-o /out/slides.pdf" in text and "--pptx -o /out/slides.pptx" in text
+    assert "--pptx-editable" in text and "API key" in text and "{source}" not in text
+
+
+def test_its_lockfile_pins_only_open_source_packages():
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    pkgs = {k: v for k, v in lock["packages"].items() if k}
+    assert pkgs["node_modules/@marp-team/marp-cli"]["version"] == "4.5.1"
+    assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values())
+    # argparse (the JavaScript port of Python's) is under the Python-2.0 licence (the PSF's,
+    # OSI-approved), which its package names by that SPDX id.
+    assert [k for k, v in pkgs.items() if not OPEN.search(v.get("license", ""))
+            and not (k.endswith("/argparse") and v.get("license") == "Python-2.0")] == []
+
+
+def _ready() -> bool:
+    from harness.runtime import toolchains
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return (install.installed(registry.get("marp")) is not None
+            and toolchains.codex() is not None and _bwrap_works())
+
+
+DECK = ("---\\nmarp: true\\ntheme: default\\npaginate: true\\nmath: mathjax\\n---\\n\\n"
+        "# Haskap Berries\\n\\nA blue honeysuckle\\n\\n---\\n\\n## Hardy\\n\\n"
+        "Survives winters down to about -46 C\\n\\n$$ E = mc^2 $$\\n\\n"
+        "<!-- Speaker note: mention the cold. -->\\n")
+
+
+@pytest.mark.skipif(not _ready(), reason="Marp, Codex or bubblewrap is missing")
+def test_codex_converts_a_deck_in_the_jail(tmp_path):
+    from harness.documents import decks
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from harness.workflow import artifacts
+    from tests.entries.test_codex_pack_mcp import Checker
+    from tests.support.standin_responses import Responses, call, text
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    out = tmp_path / "out"
+    cmd = (f"printf -- '{DECK}' > slides.md && "
+           f"marp slides.md --allow-local-files -o {out}/slides.pdf && "
+           f"marp slides.md --allow-local-files --pptx -o {out}/slides.pptx && "
+           f"marp slides.md --allow-local-files --images png -o {out}/slides.png && "
+           "marp slides.md -o slides.html && echo ok")
+    steps = [call("exec_command", {"cmd": cmd}), text("Done: a two-slide deck.")]
+    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    task = tmp_path / "task.md"
+    task.write_text("Make two slides about the haskap berry.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "marp", "marp-slides", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=ws, outputs_dir=out,
+            scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
+            model="openai/gpt-5.4", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert artifacts.check_file("pdf", out / "slides.pdf") == ""
+    assert artifacts.check_file("deck", out / "slides.pptx") == ""
+    drawn = decks.preview(out / "slides.pptx", tmp_path / "previews")
+    assert drawn.get("count") == 2, drawn
+    pictures = sorted(out.glob("slides.*.png"))
+    assert len(pictures) == 2 and all(artifacts.check_file("image", p) == "" for p in pictures)
+    html = (ws / "slides.html").read_text()
+    assert "Haskap Berries" in html and "<svg" in html
+    assert any("marp slides.md" in c for c in Checker.asked)
+    assert _entry().source_refusal() == ""

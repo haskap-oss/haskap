@@ -1,0 +1,18 @@
+{
+  "name": "haskap-motion-canvas",
+  "private": true,
+  "description": "Motion Canvas 3.17.2 (its editor, 2D library, Vite plugin and FFmpeg exporter) with the Vite and TypeScript its starter project names, installed by npm ci from package-lock.json; esbuild's, FFmpeg's and FFprobe's Linux x86-64 builds named so they are installed; playwright-core drives the pinned Chrome that renders.",
+  "dependencies": {
+    "@motion-canvas/core": "3.17.2",
+    "@motion-canvas/2d": "3.17.2",
+    "@motion-canvas/ui": "3.17.2",
+    "@motion-canvas/vite-plugin": "3.17.2",
+    "@motion-canvas/ffmpeg": "3.17.2",
+    "vite": "4.5.14",
+    "typescript": "5.9.3",
+    "@esbuild/linux-x64": "0.18.20",
+    "@ffmpeg-installer/linux-x64": "4.1.0",
+    "@ffprobe-installer/linux-x64": "5.2.0",
+    "playwright-core": "1.63.0"
+  }
+}

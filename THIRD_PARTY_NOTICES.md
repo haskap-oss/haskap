@@ -685,6 +685,18 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
     libx264).
   * edge-tts 7.3.1: LGPL-3.0, installed but not used.
   * khatt 0.4.0, with uharfbuzz and freetype-py, as pinned in its own lockfile.
+* **Motion Canvas** v3.17.2 (the Motion Canvas contributors): MIT,
+  https://github.com/motion-canvas/motion-canvas; its source is in `upstream/motion-canvas` at
+  commit e735a995aa738ca682feb4204a39ee7db7b5d279 (the v3.17.2 tag).
+  * Run unmodified from the npm registry (`adapters/motion_canvas_adapter/package-lock.json`):
+    @motion-canvas/core, 2d, ui, vite-plugin and ffmpeg 3.17.2 (MIT), Vite 4.5.14 and esbuild
+    0.18.20 (MIT), TypeScript 5.9.3 (Apache-2.0), MathJax 3 (mathjax-full, Apache-2.0),
+    playwright-core 1.63.0 (Apache-2.0), fluent-ffmpeg (MIT), and the other packages its
+    lockfile names (MIT, ISC, BSD-3-Clause, Apache-2.0).
+  * @ffmpeg-installer/ffmpeg and @ffprobe-installer/ffprobe (LGPL-2.1), with their Linux
+    x86-64 builds of FFmpeg 4.1 and FFprobe (GPL-3.0), which its video exporter runs.
+  * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same
+    pinned builds as Playwright Test (see there).
 
 ## Catalog entries: host agents and browser testing
 

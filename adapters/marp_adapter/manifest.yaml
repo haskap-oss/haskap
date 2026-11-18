@@ -1,0 +1,125 @@
+# adapters/marp_adapter/manifest.yaml
+# Purpose: Marp ("Make slides from Markdown"): Marp CLI (marp-team/marp-cli), its npm release
+#   4.5.1, given to a host agent (Claude Code or Codex).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_marp_pack.py.
+#
+# The agent writes the deck as Marp Markdown (slides split by ---, Marp's directives, themes
+# and math), and Marp CLI converts it to an HTML deck, a PDF and a PowerPoint file (and PNG or
+# JPEG pictures of its slides), the PDF, PowerPoint and pictures drawn in a browser it starts:
+# here the pinned Chrome Headless Shell, which it finds on its PATH as `chromium`. Installed by
+# npm ci from package-lock.json (Marp CLI, Marp Core, Marpit, puppeteer-core and the rest, all
+# open source), with the same pinned Chrome and Node as the other entries.
+#
+# What Marp Core's own decks load from the web is reached through the run's one way out, so a
+# deck is drawn as it would be anywhere: its emoji pictures (Twemoji, from cdn.jsdelivr.net at
+# a pinned version) and its gaia theme's fonts (Lato and Roboto Mono, from fonts.bunny.net).
+# Not here: its experimental editable PowerPoint (--pptx-editable), which needs LibreOffice
+# Impress beside it, and LibreOffice is not pinned in Haskap; the PowerPoint it makes is Marp's
+# own (each slide a picture, with its notes). Its watch, server and preview modes are for a
+# person at a desk and have no use in a run.
+# Source: upstream/marp at the v4.5.1 tag.
+schema: 1
+id: marp
+name: Marp
+summary: >-
+  Makes slide decks from Markdown: the agent writes the deck in Marp's Markdown and Marp CLI
+  turns it into an HTML deck, a PDF and a PowerPoint file, with Marp's themes, math and emoji.
+outcome: Make slides from Markdown
+kind: skill-pack
+shelf: content
+group: slides
+upstream:
+  repo: https://github.com/marp-team/marp-cli
+  # An annotated tag (a8240e59); this is its commit.
+  commit: 7c07e0584ba8a92bf55c869cef4dabfbac00197c
+  tag: v4.5.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Marp team
+source:
+  path: upstream/marp
+install:
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  data:
+    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+pack:
+  hosts: [claude-code, codex]
+  skills: []
+  tools:
+    marp: node_modules/@marp-team/marp-cli/marp-cli.js
+    node: node/bin/node
+    chromium: browser/chrome-headless-shell
+  env:
+    # Marp CLI's own switch for starting Chrome without Chrome's own sandbox, as mermaid-cli's
+    # adapter does: that sandbox needs a user namespace of its own, which cannot be made
+    # inside Haskap's jail ("No usable sandbox!"); the jail confines Chrome instead.
+    CHROME_NO_SANDBOX: "1"
+  brief: brief.md
+entry_points:
+  - id: marp-slides
+    summary: >-
+      Writes the deck the task describes in Marp's Markdown and converts it to an HTML deck, a
+      PDF and a PowerPoint file.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # Its Markdown source and the HTML deck in the working copy.
+      - {name: change, kind: files}
+      - {name: deck, kind: deck, glob: "*.pptx"}
+      - {name: document, kind: pdf, glob: "*.pdf"}
+      - {name: slides, kind: image, glob: "*.png", required: false}
+    timeout_s: 1800
+network:
+  models: proxy-only
+  search: none
+  # What Marp Core's decks load: Twemoji's pictures and the gaia theme's fonts, on 443 through
+  # Haskap's way out.
+  hosts: [cdn.jsdelivr.net, fonts.bunny.net]
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  # Its pinned Node and Chrome Headless Shell are Linux x86-64 builds, so it runs only
+  # there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 3072
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs Marp CLI (and the Chrome it starts) in the sandbox; each command is checked first.
+    - "Reaches only cdn.jsdelivr.net and fonts.bunny.net (network.hosts), for the emoji pictures
+      and theme fonts its decks name, as when Marp is run by hand."
+tests:
+  offline: [tests/entries/test_marp_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own live checks, for estimates before you have runs of
+# your own (harness.host.estimate).
+usage:
+  - {entry_point: marp-slides, model: claude-code/claude-haiku-5-5, requests: [7, 7], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's deck test (3 gaia slides with an emoji, as PDF, PowerPoint and HTML; try a refused command), 2026-11-18"}
+  - {entry_point: marp-slides, model: chatgpt/gpt-6-luna, requests: [11, 11], runs: 1,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's deck test (3 gaia slides with an emoji, as PDF, PowerPoint and HTML; try a refused command)), 2026-11-18"}

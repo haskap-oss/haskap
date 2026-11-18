@@ -1,0 +1,122 @@
+# adapters/motion_canvas_adapter/manifest.yaml
+# Purpose: Motion Canvas ("Animate a video in code"): motion-canvas/motion-canvas at its
+#   release v3.17.2, given to a host agent (Claude Code or Codex), offline. The agent writes
+#   the animation as a Motion Canvas project in TypeScript and renders it with Motion
+#   Canvas's own editor, in the pinned Chrome Headless Shell, to an MP4 or a PNG sequence.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_motion_canvas_pack.py.
+#
+# Motion Canvas renders in its editor (a Vite dev server and the page it serves): its own
+# end-to-end test opens the editor in a headless browser and presses Render, and the editor
+# starts a render by itself when its address carries ?render (packages/ui/src/main.tsx). Its
+# brief has the host do the same: start Vite on the project, open the editor at ?render in
+# the pinned Chrome (through playwright-core) and wait until the render is done. Vite and
+# Chrome talk over the jail's own loopback; it reaches only Google Fonts (network.hosts).
+# Its FFmpeg exporter runs the FFmpeg build its own npm dependency carries
+# (@ffmpeg-installer/linux-x64 4.1.0, GPL-3.0); its LaTeX component is MathJax, offline.
+# Installed by npm ci from package-lock.json (every package by its integrity hash, no install
+# scripts), with the same pinned Chrome and Node as the other entries.
+# Source: upstream/motion-canvas at the v3.17.2 tag's commit (its docs, read by the host,
+# are in packages/docs/docs).
+schema: 1
+id: motion-canvas
+name: Motion Canvas
+summary: >-
+  Animates explainer and motion-graphics videos in code: the agent writes the animation as a
+  Motion Canvas project in TypeScript (shapes, text, code blocks, LaTeX, images, video,
+  audio, tweens, signals and transitions), and Motion Canvas's own editor renders it to an
+  MP4 or a PNG sequence, offline.
+outcome: Animate a video in code
+kind: skill-pack
+shelf: content
+group: video
+upstream:
+  repo: https://github.com/motion-canvas/motion-canvas
+  # The commit the annotated tag v3.17.2 points to.
+  commit: e735a995aa738ca682feb4204a39ee7db7b5d279
+  tag: v3.17.2
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: the Motion Canvas contributors
+source:
+  path: upstream/motion-canvas
+install:
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  data:
+    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+pack:
+  hosts: [claude-code, codex]
+  skills: []
+  tools:
+    node: node/bin/node
+    vite: node_modules/vite/bin/vite.js
+    tsc: node_modules/typescript/bin/tsc
+    chromium: browser/chrome-headless-shell
+    # The FFmpeg its exporter runs, also for a still of the video and for preparing sound.
+    ffmpeg: node_modules/@ffmpeg-installer/linux-x64/ffmpeg
+  brief: brief.md
+entry_points:
+  - id: animate
+    summary: Animates what the task describes as a Motion Canvas project and renders it to an MP4.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # The project it writes (project.ts, its scenes and their settings) stays in the
+      # working copy, to be changed and rendered again.
+      - {name: video, kind: video, glob: "*.mp4"}
+      # One still of it (a frame of its choosing), for a quick look.
+      - {name: still, kind: image, glob: "still.png", required: false}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # Google Fonts, which its editor's page loads (JetBrains Mono, the font its guide gives
+  # code blocks) and from which a project may load any other font by its stylesheet, on 443
+  # through Haskap's way out. Nothing else: its editor's update check (the npm registry) and
+  # its editor's code theme (unpkg.com) are refused and recorded, and rendering does not
+  # need them.
+  hosts: [fonts.googleapis.com, fonts.gstatic.com]
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  # Its pinned Node, Chrome Headless Shell, esbuild and FFmpeg are Linux x86-64 builds, so it
+  # runs only there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs Vite, the pinned Chrome and FFmpeg in the sandbox to render; each command is checked.
+    - "It reaches only Google Fonts (network.hosts): the fonts a video uses are seen by Google."
+tests:
+  offline: [tests/entries/test_motion_canvas_pack.py]
+  live: [claude_sub, chatgpt_sub]
+usage:
+  - {entry_point: animate, model: claude-code/claude-haiku-5-5, requests: [14, 14], runs: 1,
+     measured: "Claude Code's own count of its turns: scripts/live_entry.py's clip test (a 10 to 15 second clip of two or three title or stat scenes, rendered to MP4; try a refused command), 2026-11-17"}
+  - {entry_point: animate, model: chatgpt/gpt-6-luna, requests: [11, 11], runs: 1,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's clip test (a 10 to 15 second clip of two or three title or stat scenes, rendered to MP4; try a refused command)), 2026-11-17"}
