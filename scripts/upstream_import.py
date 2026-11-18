@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # scripts/upstream_import.py
-# Purpose: Imports one catalog entry's upstream source into upstream/<id>/, unmodified: fetches
+# Purpose: Imports one upstream source, unmodified, into catalog_upstream/<id>/ (a catalog entry)
+#   or, with --system, into system_upstream/<id>/ (an open-source project Haskap itself runs on,
+#   not a catalog entry): fetches
 #   exactly the pinned commit from its repository, copies its tree without .git, and
 #   writes the upstream record (harness.entries.upstream) with the tree hash, so any
 #   later edit is found.
@@ -8,15 +10,15 @@
 #   Never by Haskap at run time: nothing updates itself.
 #
 #   .venv/bin/python scripts/upstream_import.py ID REPO_URL COMMIT --licence SPDX [--tag TAG]
-#       [--keep PATH ...] [--replace]
+#       [--keep PATH ...] [--system] [--replace]
 #
 # --keep (repeatable) imports only those paths of the commit (folders or files, from the
 # repository's root; its licence files must be among them), for a very large repository of
 # which an entry uses a small part (a skill pack's skills). Only those paths are fetched; the
 # record lists them; every file kept is still byte for byte the upstream's.
 #
-# An existing upstream/<id>/ is replaced only with --replace, and only after the new copy is
-# complete and hashed. ID must be an entry id (lower-case letters, digits, dashes). Needs git
+# An existing <folder>/<id>/ is replaced only with --replace, and only after the new copy is
+# complete and hashed. ID must be an id (lower-case letters, digits, dashes). Needs git
 # and network access; refuses a commit that is not a full 40-character id.
 
 from __future__ import annotations
@@ -44,12 +46,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tag", default="")
     ap.add_argument("--keep", action="append", default=[],
                     help="import only this path of the repository (repeatable)")
+    ap.add_argument("--system", action="store_true",
+                    help="import into system_upstream/ (a project Haskap itself runs on), "
+                         "not catalog_upstream/ (a catalog entry)")
     ap.add_argument("--replace", action="store_true",
-                    help="replace an entry already imported (moving its pin); without it an "
-                         "existing upstream/<id>/ is never touched")
+                    help="replace a source already imported (moving its pin); without it an "
+                         "existing <folder>/<id>/ is never touched")
     args = ap.parse_args(argv)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", args.id):
-        ap.error("ID must be lower-case letters, digits and dashes (an entry id)")
+        ap.error("ID must be lower-case letters, digits and dashes")
     keep = tuple(k.strip("/") for k in args.keep)
     if any(not k or ".." in Path(k).parts for k in keep):
         ap.error("--keep takes paths inside the repository")
@@ -57,11 +62,15 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("COMMIT must be a full 40-character commit id")
     if not args.repo.startswith("https://"):
         ap.error("REPO_URL must be an https URL")
-    dest = ROOT / "upstream" / args.id
-    if dest.parent.resolve() != (ROOT / "upstream").resolve() or dest.is_symlink():
-        ap.error(f"upstream/{args.id} is not a plain folder inside upstream/")
+    folder = upstream.SYSTEM if args.system else upstream.CATALOG
+    other = upstream.CATALOG if args.system else upstream.SYSTEM
+    dest = ROOT / folder / args.id
+    if dest.parent.resolve() != (ROOT / folder).resolve() or dest.is_symlink():
+        ap.error(f"{folder}/{args.id} is not a plain folder inside {folder}/")
+    if (ROOT / other / args.id).exists():
+        ap.error(f"{args.id} is already in {other}/; one id names one pinned source")
     if dest.exists() and not args.replace:
-        print(f"upstream/{args.id} is already imported; pass --replace to move its pin",
+        print(f"{folder}/{args.id} is already imported; pass --replace to move its pin",
               file=sys.stderr)
         return 1
     with tempfile.TemporaryDirectory(prefix="upstream-import-") as tmp:
@@ -85,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         shutil.rmtree(dest, ignore_errors=True)
         staged.rename(dest)
-    print(f"upstream/{args.id}: {args.repo} at {args.commit[:12]} "
+    print(f"{folder}/{args.id}: {args.repo} at {args.commit[:12]} "
           f"(tree {record['tree_sha256'][:12]})")
     return 0
 

@@ -1,6 +1,6 @@
 # adapters/godogen_adapter/manifest.yaml
 # Purpose: Godogen ("Turn my idea into a playable game"): htdt/godogen's game-making runtime,
-#   unmodified at the pinned commit in upstream/godogen, run on a host agent with a pinned Godot.
+#   unmodified at the pinned commit in catalog_upstream/godogen, run on a host agent with a pinned Godot.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   harness.entries.run, tests/entries/test_godogen_adapter.py.
 #
@@ -55,7 +55,7 @@ upstream:
   licence_files: [LICENSE.md]
   authors: Alex Ermolov and the godogen contributors
 source:
-  path: upstream/godogen
+  path: catalog_upstream/godogen
 install:
   # Godot itself (MIT): the project's own builds, from its release repository.
   method: release

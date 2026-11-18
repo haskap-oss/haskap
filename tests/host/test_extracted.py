@@ -151,7 +151,7 @@ def test_the_runner_launches_the_entrys_own_plan_with_the_staged_reference_execu
 def test_the_in_jail_client_marks_the_cache_as_mini_swe_agents_client_does(monkeypatch):
     # (No bytecode is written into the upstream copy, whose tree hash would then differ.)
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    path = (harness_root() / "upstream" / "mini-swe-agent" / "src" / "minisweagent" / "models"
+    path = (harness_root() / "catalog_upstream" / "mini-swe-agent" / "src" / "minisweagent" / "models"
             / "utils" / "cache_control.py")
     spec = importlib.util.spec_from_file_location("mswea_cache_control", path)
     mod = importlib.util.module_from_spec(spec)

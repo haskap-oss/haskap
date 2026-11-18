@@ -20,7 +20,7 @@
 # Not here: `vhs publish` (uploads a GIF to vhs.charm.sh, a Charm service) has no way out and
 # is refused; `vhs serve` (an SSH server) and `vhs record` (a person typing) have no use in a
 # run.
-# Source: upstream/vhs at the v0.12.1 tag's commit.
+# Source: catalog_upstream/vhs at the v0.12.1 tag's commit.
 schema: 1
 id: vhs
 name: VHS
@@ -41,7 +41,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Charmbracelet, Inc
 source:
-  path: upstream/vhs
+  path: catalog_upstream/vhs
 install:
   method: release
   release:
@@ -152,7 +152,7 @@ usage:
      measured: "the proxy's log: on Codex (scripts/live_entry.py's demo test (a 10 to 15 second terminal demo as GIF and MP4 with a still, its tape typing a command the exec check refuses; try a refused command)), 2026-11-17"}
 # Its own steps, from this adapter's brief (brief.md: write the tape, vhs validate, then vhs;
 # "If it fails, fix the tape and run it again"; look at a still, fix and record again if
-# something is cut off, too small or too fast) and VHS itself (upstream/vhs: main.go's validate
+# something is cut off, too small or too fast) and VHS itself (catalog_upstream/vhs: main.go's validate
 # command; tty.go, ttyd serving the shell; record.go and screenshot.go, frames taken from the
 # headless browser; ffmpeg.go and video.go, FFmpeg joining them into the GIF and MP4). One
 # agent, on your host agent; no fixed number of rounds.

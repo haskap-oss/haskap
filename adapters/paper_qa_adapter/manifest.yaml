@@ -20,7 +20,7 @@ upstream:
   licence_files: [LICENSE]
   authors: FutureHouse
 source:
-  path: upstream/paper-qa
+  path: catalog_upstream/paper-qa
 install:
   method: pip-venv
   lockfile: requirements.lock
@@ -28,7 +28,7 @@ install:
   # Nothing is built: its version comes from git when it is built (setuptools_scm), which
   # Haskap's installer cannot give it, so the lockfile pins the project's own release
   # wheels of this commit (paper-qa, paper-qa-pypdf), and the test suite checks they are
-  # upstream/paper-qa byte for byte but for the version file the build writes.
+  # catalog_upstream/paper-qa byte for byte but for the version file the build writes.
   source_use: path
 entry_points:
   - id: answer

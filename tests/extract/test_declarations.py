@@ -15,7 +15,7 @@ from harness.extract import declarations as d
 from harness.paths import harness_root
 
 PROJECT = Path(__file__).parent / "fixtures" / "project"
-MINI = harness_root() / "upstream" / "mini-swe-agent" / "src" / "minisweagent" / "config"
+MINI = harness_root() / "catalog_upstream" / "mini-swe-agent" / "src" / "minisweagent" / "config"
 
 
 def test_mini_swe_agent_config_from_its_pinned_source():

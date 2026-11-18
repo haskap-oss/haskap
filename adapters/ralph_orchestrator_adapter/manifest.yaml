@@ -24,7 +24,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Mikey O'Brien and the Ralph Orchestrator contributors
 source:
-  path: upstream/ralph-orchestrator
+  path: catalog_upstream/ralph-orchestrator
 install:
   method: release
   # The project's own builds of v2.12.0 (static for Linux), each sha256 checked against

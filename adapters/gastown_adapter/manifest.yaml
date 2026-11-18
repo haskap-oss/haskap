@@ -44,7 +44,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Steve Yegge and the Gas Town contributors
 source:
-  path: upstream/gastown
+  path: catalog_upstream/gastown
 install:
   method: release
   release:

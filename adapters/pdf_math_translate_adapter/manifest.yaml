@@ -16,12 +16,12 @@ upstream:
   repo: https://github.com/PDFMathTranslate/PDFMathTranslate
   commit: 0f0618d3303d064d97e7adb77557b21236c6cee0
   tag: v1.9.11
-  # Strong copyleft: run unmodified, its source (upstream/pdf-math-translate) shipped beside it.
+  # Strong copyleft: run unmodified, its source (catalog_upstream/pdf-math-translate) shipped beside it.
   licence: AGPL-3.0-only
   licence_files: [LICENSE]
   authors: Byaidu and the PDFMathTranslate contributors
 source:
-  path: upstream/pdf-math-translate
+  path: catalog_upstream/pdf-math-translate
 install:
   method: pip-venv
   lockfile: requirements.lock

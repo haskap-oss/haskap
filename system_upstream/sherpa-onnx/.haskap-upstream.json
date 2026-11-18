@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/k2-fsa/sherpa-onnx",
+  "commit": "af2d8d81dbfa61c4cea4c568da78f3982edca005",
+  "tag": "v2.0.1",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-18",
+  "tree_sha256": "267edcb7424472ac687703fa10fc29554dedfab7741e86b5f48d496d8b6a056d"
+}

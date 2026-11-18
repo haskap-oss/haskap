@@ -14,7 +14,7 @@
 #   icon collections its documentation names (Carbon, Phosphor and spinners come with Slidev;
 #   Material Design Icons, SVG Logos, Twemoji and Unicons beside them), and playwright-chromium
 #   1.63.0, the Playwright its exports drive, matching the pinned Chrome (all open source);
-# * Slidev's own agent skill (upstream/slidev/skills/slidev), read-only, with its references;
+# * Slidev's own agent skill (catalog_upstream/slidev/skills/slidev), read-only, with its references;
 # * a brief (brief.md): everything is installed; how to export; where the results go.
 # Slidev runs from its read-only installation, so the brief has the deck's own vite.config.mts
 # (Slidev's documented way to configure Vite) keep Vite's dependency cache in the working copy
@@ -28,7 +28,7 @@
 # (installing one needs npm's registry); and its remote-control tunnel (--remote with a public
 # tunnel), its presenter recording and its dev server's live editing, which are for a person
 # at a desk.
-# Source: upstream/slidev at the v53.1.0 tag.
+# Source: catalog_upstream/slidev at the v53.1.0 tag.
 schema: 1
 id: slidev
 name: Slidev
@@ -48,7 +48,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Anthony Fu and the Slidev contributors
 source:
-  path: upstream/slidev
+  path: catalog_upstream/slidev
 install:
   method: npm-ci
   lockfile: package-lock.json
@@ -134,7 +134,7 @@ usage:
 # Its own steps, from this adapter's brief (brief.md: write slides.md and its vite.config.mts;
 # export to PDF, PowerPoint and PNG pictures and build the web app, each its own command, "Fix
 # every problem it reports and run it again"; look at the pictures and fix what looks wrong)
-# and Slidev's exporting guide (upstream/slidev/docs/guide/exporting.md: each export rendered
+# and Slidev's exporting guide (catalog_upstream/slidev/docs/guide/exporting.md: each export rendered
 # by Playwright in Chrome; a PPTX's slides are pictures, with the presenter notes). One agent,
 # on your host agent; no fixed number of rounds.
 graph:

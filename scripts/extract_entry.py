@@ -22,7 +22,7 @@
 #
 # Needs the entry installed as pinned (`harness entries install <id>`) and bubblewrap for the
 # jailed runs. No model, network or key is used: the model is a scripted stand-in. Exits 0
-# only when every step asked for passed. upstream/<id> is only read; the clone is a temporary copy.
+# only when every step asked for passed. catalog_upstream/<id> is only read; the clone is a temporary copy.
 
 from __future__ import annotations
 

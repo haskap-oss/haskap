@@ -1,6 +1,6 @@
 # adapters/claude_code_adapter/manifest.yaml
 # Claude Code: Anthropic's coding agent, run as itself through its official pinned binary.
-# Proprietary: it may not be copied, so there is no upstream/claude-code; the pin is the binary's
+# Proprietary: it may not be copied, so there is no catalog_upstream/claude-code; the pin is the binary's
 # sha256 in config/toolchains.yaml (checked against Anthropic's signed manifest), and its
 # version below must be that pin's.
 schema: 1

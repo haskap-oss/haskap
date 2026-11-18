@@ -18,7 +18,7 @@ upstream:
   licence_files: [LICENSE, COPYRIGHT]
   authors: Semgrep Inc. and the opengrep contributors
 source:
-  path: upstream/opengrep
+  path: catalog_upstream/opengrep
 install:
   method: release
   # The project's own builds. It publishes no checksum file: each is signed with Sigstore

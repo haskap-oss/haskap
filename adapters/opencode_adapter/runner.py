@@ -2,7 +2,7 @@
 # Purpose: How Haskap starts OpenCode as a catalog entry (its project's own pinned release
 #   build, unmodified, with the pinned ripgrep its search tools run) and reads how it ended.
 #   Everything is set through its documented configuration and variables
-#   (services/site/src/docs/content in upstream/opencode): `opencode run` headless with JSON
+#   (services/site/src/docs/content in catalog_upstream/opencode): `opencode run` headless with JSON
 #   events and a private server (--standalone), nothing of the person's own OpenCode (its
 #   configuration folder, data, cache and state in the run's scratch, a project's own
 #   configuration, plugins and skills off, Claude Code's folders not read), its one provider

@@ -1,7 +1,7 @@
 # adapters/knowledge_work_finance_adapter/manifest.yaml
 # Finance (Knowledge Work): the finance plugin of Anthropic's knowledge-work-plugins, as a skill
 # pack run on a host agent. Its skills, unmodified at the pinned commit in
-# upstream/knowledge-work-finance (imported in part: the finance folder and the licence), are
+# catalog_upstream/knowledge-work-finance (imported in part: the finance folder and the licence), are
 # offered read-only. Offered: all 8. Its connectors (.mcp.json: Snowflake, Databricks, BigQuery,
 # Slack, Google Calendar, Gmail) are never given: the skills work from the files given (exports
 # of a ledger or a trial balance), as they say they do with no data warehouse connected.
@@ -20,7 +20,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Anthropic, PBC
 source:
-  path: upstream/knowledge-work-finance
+  path: catalog_upstream/knowledge-work-finance
 install:
   method: none
 pack:

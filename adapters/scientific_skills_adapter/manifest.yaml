@@ -2,7 +2,7 @@
 # Scientific Skills: K-Dense's scientific agent skills (a part of the repository: every skill
 # that needs no third-party account), run on a host agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
-# upstream/scientific-skills, are offered read-only to a host agent entry, which does the work
+# catalog_upstream/scientific-skills, are offered read-only to a host agent entry, which does the work
 # under the host's adapter and Haskap's controls.
 #
 # Imported in part (scripts/upstream_import.py --keep; re-imported at the same pin with the
@@ -94,7 +94,7 @@ upstream:
   licence_files: [LICENSE.md]
   authors: K-Dense Inc.
 source:
-  path: upstream/scientific-skills
+  path: catalog_upstream/scientific-skills
 install:
   # TinyTeX v2026.11 (rstudio/tinytex-releases, its own published sha256), unpacked rootless.
   method: release
@@ -369,7 +369,7 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check, RDKit on its Python and one PubChem lookup through the public web, 2026-11-15"}
   - {entry_point: research, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
      measured: "the proxy's log: RDKit on its Python and one PubChem lookup through the public web (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from the skills this pack offers (upstream/scientific-skills/skills/: each
+# Its own steps, from the skills this pack offers (catalog_upstream/scientific-skills/skills/: each
 # SKILL.md, its scripts/ and its validators; for example exploratory-data-analysis
 # (capability_manifest.py, eda_analyzer.py, report_scaffold.py) and peer-review
 # (validate_review_intake.py, then its audits, then lint_review.py)), on your coding agent as

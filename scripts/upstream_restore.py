@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 # scripts/upstream_restore.py
-# Purpose: Restores catalog entries' upstream sources (upstream/<id>/) from their pin records.
+# Purpose: Restores pinned upstream sources from their pin records: the catalog entries'
+#   (catalog_upstream/<id>/), or with --system those of the projects Haskap itself runs on
+#   (system_upstream/<id>/).
 #   The repository keeps only each entry's record (.haskap-upstream.json); this fetches the
 #   recorded commit (and only its recorded paths, for a partial import) and puts it in place
 #   only when its tree hash equals the record's. A source already unchanged is left alone.
 # Used by: maintainers and CI after a checkout; `harness entries install` restores an
 #   entry's source by the same code (harness.entries.upstream.restore).
 #
-#   .venv/bin/python scripts/upstream_restore.py [ID ...]     # every entry when none is named
+#   .venv/bin/python scripts/upstream_restore.py [--system] [ID ...]   # every one when none is named
 
 from __future__ import annotations
 
@@ -22,7 +24,12 @@ from harness.entries import upstream
 
 
 def main(argv: list[str]) -> int:
-    sources = ROOT / "upstream"
+    folder = upstream.CATALOG
+    if argv[:1] == ["--system"]:
+        folder, argv = upstream.SYSTEM, argv[1:]
+    sources = ROOT / folder
+    if not sources.is_dir():
+        return 0
     ids = argv or sorted(p.name for p in sources.iterdir() if (p / upstream.RECORD).is_file())
     failed = 0
     for i in ids:

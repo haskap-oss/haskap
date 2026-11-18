@@ -1,6 +1,6 @@
 # adapters/plan_critique_adapter/manifest.yaml
 # Plan Critique: two skills of pm-claude-skills (red-team-review and assumption-audit), as a skill
-# pack run on a host agent, unmodified at the pinned release in upstream/plan-critique (imported
+# pack run on a host agent, unmodified at the pinned release in catalog_upstream/plan-critique (imported
 # in part: the two skills and the licence). Each is a Critic the Task Planner's group chat can
 # invite, beside Premortem (harness.haskap_agents.groupchat). gsd-core's plan checker and
 # assumptions analyzer were considered and not taken: they are sub-agent definitions of gsd's own
@@ -22,7 +22,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Mohit Aggarwal
 source:
-  path: upstream/plan-critique
+  path: catalog_upstream/plan-critique
 install:
   method: none
 pack:
@@ -75,7 +75,7 @@ usage:
      measured: "Claude Code's own count of its turns: 1 host run (load the skill, red-team a one-line launch plan), 2026-11-15"}
   - {entry_point: critique, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from its two skills (upstream/plan-critique/skills/red-team-review/SKILL.md:
+# Its own steps, from its two skills (catalog_upstream/plan-critique/skills/red-team-review/SKILL.md:
 # restate, personas, blind spots, a pre-mortem, make it bulletproof, its quality checks;
 # skills/assumption-audit/SKILL.md: find, rank, flip, the riskiest and a cheap test, its
 # quality checks), on your coding agent as this pack's host, which picks a skill by its

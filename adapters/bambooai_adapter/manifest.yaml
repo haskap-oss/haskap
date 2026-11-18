@@ -20,7 +20,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Palo Galko
 source:
-  path: upstream/bambooai
+  path: catalog_upstream/bambooai
 install:
   method: pip-venv
   lockfile: requirements.lock

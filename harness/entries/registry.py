@@ -26,12 +26,12 @@ INDEX = "index.yaml"
 
 
 # One listed entry: its manifest, its adapter folder (adapters/<id>_adapter) and its
-# upstream folder (upstream/<id>).
+# upstream folder (catalog_upstream/<id>).
 @dataclass(frozen=True)
 class Entry:
     manifest: manifest_mod.EntryManifest
     adapter_dir: Path
-    # upstream/<id>; None for a binary-pinned proprietary program (manifest.source None).
+    # catalog_upstream/<id>; None for a binary-pinned proprietary program (manifest.source None).
     source_dir: Path | None
 
     @property
@@ -53,7 +53,8 @@ class Entry:
         return upstream.refusal(self.source_dir, self.manifest.upstream.commit)
 
 
-# Returns: The folder holding adapters/ and upstream/ (the checkout, or ``root`` when given).
+# Returns: The folder holding adapters/ and catalog_upstream/ (the checkout, or ``root``
+#   when given).
 def root(override: Path | None = None) -> Path:
     return Path(override) if override is not None else harness_root()
 

@@ -19,7 +19,7 @@ upstream:
   licence_files: [LICENSE]
   authors: the OpenCode contributors (formerly sst/opencode)
 source:
-  path: upstream/opencode
+  path: catalog_upstream/opencode
 install:
   method: release
   # The project's own builds, each sha256 checked against the release's published SHA256SUMS

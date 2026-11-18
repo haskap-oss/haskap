@@ -44,7 +44,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release_and_image():
     tools = packs.container_tools(e)
     assert set(tools) == {"melt", "ffmpeg", "ffprobe"}
     assert all(t["image"] == img.ref for t in tools.values())
-    # melt as the image's own entrypoint runs it (upstream/mlt/Dockerfile).
+    # melt as the image's own entrypoint runs it (catalog_upstream/mlt/Dockerfile).
     assert tools["melt"]["argv"] == ["/usr/bin/dumb-init", "--", "/usr/bin/xvfb-run", "-a",
                                      "/usr/local/bin/melt"]
     assert 'ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/bin/xvfb-run", "-a", ' \

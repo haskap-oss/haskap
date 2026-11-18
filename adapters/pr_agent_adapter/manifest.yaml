@@ -1,6 +1,6 @@
 # adapters/pr_agent_adapter/manifest.yaml
 # Purpose: pr-agent ("Review this change"; "Describe this change"): The-PR-Agent/pr-agent,
-#   unmodified at its v0.50.0 release in upstream/pr-agent, run in its documented plain-diff
+#   unmodified at its v0.50.0 release in catalog_upstream/pr-agent, run in its documented plain-diff
 #   mode on the run's change, offline from any code host.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
 #   adapters/pr_agent_adapter/runner.py, tests/entries/test_pr_agent_adapter.py.
@@ -28,7 +28,7 @@ upstream:
   licence_files: [LICENSE]
   authors: The PR Agent contributors (originally Qodo)
 source:
-  path: upstream/pr-agent
+  path: catalog_upstream/pr-agent
 install:
   # Its own uv.lock, exported unchanged (requirements.lock says how): 97 wheels on Haskap's
   # Python 3.12. pr-agent itself runs from its pinned source.

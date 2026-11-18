@@ -24,7 +24,7 @@ upstream:
   authors: PyCQA and the Bandit contributors
 source:
   # What runs (bandit/), its build files and licence; its tests and docs are left out.
-  path: upstream/bandit
+  path: catalog_upstream/bandit
 install:
   method: pip-venv
   # Its dependencies with its sarif extra (requirements.in says how): 12 wheels.

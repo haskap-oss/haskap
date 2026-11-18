@@ -22,7 +22,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Tauric Research and contributors
 source:
-  path: upstream/tradingagents
+  path: catalog_upstream/tradingagents
 install:
   method: pip-venv
   lockfile: requirements.lock

@@ -44,7 +44,7 @@ def _pinned(tmp_path: Path, repo: str, commit: str, keep=()) -> Path:
     upstream.fetch(repo, commit, work, tuple(keep))
     upstream.write_record(work, repo=repo, commit=commit, tag="", licence="MIT",
                           imported="2026-11-14", paths=tuple(keep))
-    entry = tmp_path / "upstream" / "demo"
+    entry = tmp_path / "catalog_upstream" / "demo"
     entry.mkdir(parents=True)
     shutil.copy2(work / upstream.RECORD, entry / upstream.RECORD)   # the record alone
     return entry
@@ -78,3 +78,32 @@ def test_a_source_that_is_not_the_pinned_tree_is_refused(tmp_path, origin):
     with pytest.raises(ValueError, match="not the pinned tree"):
         upstream.restore(entry)
     assert upstream.missing_source(entry)        # nothing was put in place
+
+
+def test_a_system_source_is_checked_but_need_not_be_fetched(tmp_path, origin):
+    repo, commit = origin
+    entry = _pinned(tmp_path, repo, commit)
+    co = tmp_path / "co"
+    sys_src = co / upstream.SYSTEM / "demo"
+    sys_src.parent.mkdir(parents=True)
+    shutil.copytree(entry, sys_src)
+    [(line, ok)] = upstream.system_check(co)
+    assert ok and "not fetched" in line and "--system demo" in line
+    upstream.restore(sys_src)
+    [(line, ok)] = upstream.system_check(co)
+    assert ok and "unchanged" in line
+    (sys_src / "pkg" / "a.py").write_text("print('edited')\n")
+    [(line, ok)] = upstream.system_check(co)
+    assert not ok and "changed since it was imported" in line
+
+
+def test_the_checkout_s_system_sources_are_well_formed_and_not_entries():
+    root = Path(__file__).resolve().parents[2]
+    system = {p.name for p in (root / upstream.SYSTEM).iterdir() if p.is_dir()}
+    catalog = {p.name for p in (root / upstream.CATALOG).iterdir() if p.is_dir()}
+    assert {"sherpa-onnx", "langgraph", "ffmpeg", "incus", "ansible-core"} <= system
+    assert not system & catalog
+    for name in system:
+        rec = upstream.read_record(root / upstream.SYSTEM / name)
+        assert rec["repo"].startswith("https://") and len(rec["commit"]) == 40
+    assert all(ok for _line, ok in upstream.system_check(root))

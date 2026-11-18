@@ -1,6 +1,6 @@
 # adapters/codex_security_adapter/manifest.yaml
 # Purpose: Codex Security ("Scan my code for vulnerabilities"): OpenAI's Codex Security CLI
-#   (openai/codex-security), unmodified at npm-v0.8.3 in upstream/codex-security, run headless
+#   (openai/codex-security), unmodified at npm-v0.8.3 in catalog_upstream/codex-security, run headless
 #   on the run's model. It scans the working copy for security vulnerabilities using an
 #   AI-driven find-validate-patch pipeline, and reports its findings as SARIF 2.1.0.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
@@ -29,7 +29,7 @@ upstream:
   licence_files: [LICENSE]
   authors: OpenAI
 source:
-  path: upstream/codex-security
+  path: catalog_upstream/codex-security
 install:
   method: npm-ci
   lockfile: package-lock.json

@@ -22,7 +22,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Robert Tjarko Lange, Luca Grillotti, Yutaro Yamada, Rujikorn Charakorn (Sakana AI)
 source:
-  path: upstream/ai-scientist-v3
+  path: catalog_upstream/ai-scientist-v3
 install:
   method: pip-venv
   lockfile: requirements.lock

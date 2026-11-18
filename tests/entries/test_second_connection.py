@@ -223,7 +223,7 @@ def _world(tmp_path: Path, monkeypatch):
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
     (ad / "manifest.yaml").write_text(yaml.safe_dump(_two()))
     (ad / "runner.py").write_text(RUNNER)
-    src = co / "upstream" / "echo-agent"
+    src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
     (src / "agent.py").write_text(AGENT)
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",

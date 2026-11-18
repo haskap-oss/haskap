@@ -1,6 +1,6 @@
 # adapters/strix_adapter/manifest.yaml
 # Purpose: Strix ("Test my app for security vulnerabilities"): usestrix/strix, an AI
-#   penetration testing agent, unmodified at v1.7.1 in upstream/strix, run headless on the
+#   penetration testing agent, unmodified at v1.7.1 in catalog_upstream/strix, run headless on the
 #   run's model. It starts its own containers through Haskap's container engine (its Docker
 #   socket), which pins their image, risk-checks every command, and tears them down after.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
@@ -36,7 +36,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Strix and the Strix contributors
 source:
-  path: upstream/strix
+  path: catalog_upstream/strix
 install:
   method: pip-venv
   lockfile: requirements.lock

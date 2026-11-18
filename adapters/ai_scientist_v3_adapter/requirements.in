@@ -7,7 +7,7 @@
 #   Everything as it was on PyPI the day after its pinned commit (2026-10-18). Every package's
 #   licence is open source (THIRD_PARTY_NOTICES.md lists them).
 # Used by: maintainers, when the pin moves. The project itself is run from
-#   upstream/ai-scientist-v3 (source_use: path).
+#   catalog_upstream/ai-scientist-v3 (source_use: path).
 pandas
 matplotlib
 numpy

@@ -2,7 +2,7 @@
 # Superpowers: Jesse Vincent's superpowers skills for planning and disciplined building,
 # run on a host agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
-# upstream/superpowers, are offered read-only to a host agent entry, which does the work under the
+# catalog_upstream/superpowers, are offered read-only to a host agent entry, which does the work under the
 # host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
 #
 # Its sub-agent skills are offered: each host's sub-agents run under exactly the host's
@@ -29,7 +29,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Jesse Vincent
 source:
-  path: upstream/superpowers
+  path: catalog_upstream/superpowers
 install:
   method: none
 pack:
@@ -92,7 +92,7 @@ tests:
 usage:
   - {entry_point: plan-and-build, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from the skills this pack offers (upstream/superpowers/skills/):
+# Its own steps, from the skills this pack offers (catalog_upstream/superpowers/skills/):
 # writing-plans; subagent-driven-development (SKILL.md, references/fix-loop.md: "Five rounds
 # maximum per task", references/final-review.md: one fix wave, one re-review);
 # test-driven-development and systematic-debugging inside each task; and

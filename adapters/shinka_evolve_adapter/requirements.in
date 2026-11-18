@@ -9,7 +9,7 @@
 #   (Bedrock, imported nowhere), adjustText and dill (imported nowhere), and its optional
 #   wandb (its W&B logging stays off). Hydra is overridden to a release published as wheels
 #   (overrides.txt says why).
-# Used by: maintainers, when the pin moves. The source itself is run from upstream/shinka-evolve
+# Used by: maintainers, when the pin moves. The source itself is run from catalog_upstream/shinka-evolve
 #   (source_use: path).
 openai
 numpy

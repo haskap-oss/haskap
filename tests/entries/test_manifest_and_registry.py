@@ -6,7 +6,7 @@
 #   hidden).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Each test builds its own adapters/ and upstream/ folders in a temporary directory.
+# Each test builds its own adapters/ and catalog_upstream/ folders in a temporary directory.
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ BASE = {
     "shelf": "research",
     "upstream": {"repo": "https://github.com/example/echo", "commit": COMMIT,
                  "tag": "v1.0.0", "licence": "MIT"},
-    "source": {"path": "upstream/echo-agent"},
+    "source": {"path": "catalog_upstream/echo-agent"},
     "install": {"method": "pip-venv", "lockfile": "requirements.lock", "python": "3.12"},
     "entry_points": [{"id": "run", "argv": ["echo-agent"],
                       "inputs": [{"name": "task", "kind": "task"}],
@@ -108,8 +108,8 @@ def test_search_setting_and_its_control_must_agree():
 
 
 def test_source_must_be_its_own_oss_folder():
-    with pytest.raises(ValueError, match="upstream/echo-agent"):
-        manifest.EntryManifest.model_validate(_m(source={"path": "upstream/other"}))
+    with pytest.raises(ValueError, match="catalog_upstream/echo-agent"):
+        manifest.EntryManifest.model_validate(_m(source={"path": "catalog_upstream/other"}))
     with pytest.raises(ValueError):
         manifest.EntryManifest.model_validate(_m(source={"path": "../outside"}))
 
@@ -137,7 +137,7 @@ def _checkout(tmp_path, data=None, listed=("echo-agent",)):
     (adapters / "echo_agent_adapter").mkdir(parents=True)
     (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": list(listed)}))
     (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data))
-    src = tmp_path / "upstream" / "echo-agent"
+    src = tmp_path / "catalog_upstream" / "echo-agent"
     (src / "pkg").mkdir(parents=True)
     (src / "pkg" / "main.py").write_text("print('echo')\n")
     (src / "LICENSE").write_text("MIT\n")
@@ -256,6 +256,6 @@ def test_support_reports_a_sandbox_need_this_computer_cannot_give(monkeypatch):
 
 def test_the_checkout_index_loads():
     # The real adapters/index.yaml: every listed entry loads and its upstream copy is
-    # unchanged (the tree hash of each upstream/<id>).
+    # unchanged (the tree hash of each catalog_upstream/<id>).
     for e in registry.entries(registry.root()).values():
         assert e.source_refusal() == "", e.id

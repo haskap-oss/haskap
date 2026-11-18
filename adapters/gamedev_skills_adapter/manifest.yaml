@@ -2,7 +2,7 @@
 # Game Dev Skills: The awesome-gamedev-agent-skills pack's design, genre and web-engine
 # skills, run on a host agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
-# upstream/gamedev-skills, are offered read-only to a host agent entry, which does the work under the
+# catalog_upstream/gamedev-skills, are offered read-only to a host agent entry, which does the work under the
 # host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
 #
 # Not offered: the engine skills that need an engine installed (Godot, Unity, Unreal,
@@ -26,7 +26,7 @@ upstream:
   licence_files: [LICENSE, NOTICE]
   authors: Abhishek Barali and the awesome-gamedev-agent-skills contributors
 source:
-  path: upstream/gamedev-skills
+  path: catalog_upstream/gamedev-skills
 install:
   method: none
 pack:
@@ -101,7 +101,7 @@ tests:
 usage:
   - {entry_point: design, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from the skills this pack offers (upstream/gamedev-skills/skills/): no
+# Its own steps, from the skills this pack offers (catalog_upstream/gamedev-skills/skills/): no
 # router here, so your agent picks skills by their descriptions; game-docs (look, pick a
 # mode, write, check_docs.py: "fix each ERROR"), prototype-fast and game-jam (their Workflow
 # and Verify sections), and the discipline, genre and web-engine skills used while building.

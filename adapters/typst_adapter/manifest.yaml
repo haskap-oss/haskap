@@ -17,7 +17,7 @@
 # by its exact version in the document, so a document always gets the same package. They are
 # kept in the run's own cache only. `typst update` (its self-update) cannot replace the pinned
 # build: its installation is read-only and GitHub is not on the way out.
-# Source: upstream/typst at the v0.15.1 tag (a lightweight tag: the commit itself).
+# Source: catalog_upstream/typst at the v0.15.1 tag (a lightweight tag: the commit itself).
 schema: 1
 id: typst
 name: Typst
@@ -37,7 +37,7 @@ upstream:
   licence_files: [LICENSE, NOTICE]
   authors: Typst GmbH and the Typst contributors
 source:
-  path: upstream/typst
+  path: catalog_upstream/typst
 install:
   method: release
   # The project's own builds (statically linked Rust), each sha256 equal to the digest
@@ -130,7 +130,7 @@ usage:
 # Its own steps, from this adapter's brief (brief.md: write the .typ file, a Typst Universe
 # template or package by its exact version when it helps; typst compile to PDF and to PNG
 # pages, "Fix every error and warning it reports and compile again"; look at each page's PNG
-# and fix what looks wrong) and the Typst compiler (upstream/typst: its packages downloaded
+# and fix what looks wrong) and the Typst compiler (catalog_upstream/typst: its packages downloaded
 # from packages.typst.org the first time they are used). One agent, on your host agent; no
 # fixed number of rounds.
 graph:

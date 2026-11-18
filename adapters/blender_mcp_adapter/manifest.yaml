@@ -1,6 +1,6 @@
 # adapters/blender_mcp_adapter/manifest.yaml
 # Purpose: Blender MCP ("Make 3D models and scenes"): MCP for Blender (formerly blender-mcp,
-#   ahujasid/mcp-for-blender), unmodified at the pinned commit in upstream/blender-mcp, driving a
+#   ahujasid/mcp-for-blender), unmodified at the pinned commit in catalog_upstream/blender-mcp, driving a
 #   pinned Blender on the run's virtual display for a host agent.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   harness.entries.run, adapters/claude_code_adapter/runner.py and
@@ -45,7 +45,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Siddharth Ahuja and the MCP for Blender contributors
 source:
-  path: upstream/blender-mcp
+  path: catalog_upstream/blender-mcp
 install:
   method: release
   release:

@@ -2,7 +2,7 @@
 # Purpose: pr-agent's dependencies exactly as its own uv.lock pins them at the pinned release
 #   (every wheel by its sha256), exported from that lock, unchanged:
 #   uv export --frozen --no-dev --no-emit-project --no-header --format requirements-txt
-#   (uv 0.13.8, the version its lock asks for; run in a copy of upstream/pr-agent). pr-agent
+#   (uv 0.13.8, the version its lock asks for; run in a copy of catalog_upstream/pr-agent). pr-agent
 #   itself runs from the read-only upstream folder (install.source_use: path).
 # Used by: harness.entries.install (pip-venv, wheels only, --require-hashes, --no-deps).
 aiohappyeyeballs==2.7.1 \

@@ -1,5 +1,7 @@
 # harness/entries/upstream.py
-# Purpose: The pinned upstream source of a catalog entry (upstream/<id>/): its record
+# Purpose: A pinned upstream source: a catalog entry's (catalog_upstream/<id>/) or that of an
+#   open-source project Haskap itself runs on (system_upstream/<id>/: the voice engine, the
+#   workflow host, FFmpeg, the machines layer). Its record
 #   (.haskap-upstream.json: repository, commit, tag, licence, when it was imported, and
 #   the hash of the whole tree) and the tree hash itself, so a copy that was edited by
 #   anyone, in any file, is found and refused.
@@ -29,6 +31,10 @@ import tempfile
 from pathlib import Path
 
 RECORD = ".haskap-upstream.json"
+# The two folders of pinned sources, in the checkout: the catalog entries' and Haskap's own.
+CATALOG = "catalog_upstream"
+SYSTEM = "system_upstream"
+FOLDERS = (CATALOG, SYSTEM)
 FIELDS = ("repo", "commit", "tag", "licence", "imported", "tree_sha256")
 
 
@@ -103,8 +109,9 @@ def refusal(root: Path, commit: str) -> str:
         return (f"{root}: holds upstream commit {record['commit'][:12]}, the manifest pins "
                 f"{commit[:12]}")
     if missing_source(root):
+        flag = "--system " if Path(root).parent.name == SYSTEM else ""
         return (f"{root}: its source is not fetched yet (scripts/upstream_restore.py "
-                f"{Path(root).name}, or `harness entries install`, fetches it)")
+                f"{flag}{Path(root).name}, or `harness entries install`, fetches it)")
     try:
         now = tree_sha256(root)
     except (OSError, ValueError) as exc:
@@ -237,3 +244,27 @@ def restore_from(root: Path) -> tuple[str, str]:
     if source == "mirror":
         line += f", from Haskap's mirror: {record['repo']} could not serve it"
     return line, source
+
+
+# Checks each pinned source in ``checkout``/system_upstream/ (the projects Haskap itself runs
+# on). Haskap runs their pinned builds (config/toolchains.yaml), not these copies, so a source
+# not fetched yet is only noted; one fetched and changed, or a record that cannot be read, fails.
+# Returns: (a line for the person, whether it passed) for each, in id order.
+def system_check(checkout: Path) -> list[tuple[str, bool]]:
+    folder = Path(checkout) / SYSTEM
+    out: list[tuple[str, bool]] = []
+    for root in sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else ():
+        try:
+            record = read_record(root)
+        except ValueError as exc:
+            out.append((f"{SYSTEM}/{root.name}: {exc}", False))
+            continue
+        pin = f"{record['commit'][:12]}"
+        if missing_source(root):
+            note = (f"{SYSTEM}/{root.name}: pinned at {pin} (source not fetched; "
+                    f"scripts/upstream_restore.py --system {root.name})")
+            out.append((note, True))
+            continue
+        why = refusal(root, record["commit"])
+        out.append((f"{SYSTEM}/{root.name}: {why or 'unchanged at ' + pin}", not why))
+    return out

@@ -24,7 +24,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Gregor Zunic, Magnus Müller and the Browser Use contributors
 source:
-  path: upstream/browser-use
+  path: catalog_upstream/browser-use
 install:
   method: pip-venv
   lockfile: requirements.lock

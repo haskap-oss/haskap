@@ -35,7 +35,7 @@ upstream:
 source:
   # What runs (guarddog/, with its YARA rules) and its licence, notice and third-party list;
   # its tests, docs and notebooks are left out.
-  path: upstream/guarddog
+  path: catalog_upstream/guarddog
 install:
   method: pip-venv
   # Its dependencies (requirements.in says how): 33 wheels.

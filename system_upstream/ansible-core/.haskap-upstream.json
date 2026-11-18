@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/ansible/ansible",
+  "commit": "9fe1b576a1087230f3748d0fdb2ee0284ca6b5f8",
+  "tag": "v2.22.0",
+  "licence": "GPL-3.0-or-later",
+  "imported": "2026-11-18",
+  "tree_sha256": "6f9a969a8b4d80cb89182bbc67addcfc165cdc7693000ae0ccd13ea6cd768bfe"
+}

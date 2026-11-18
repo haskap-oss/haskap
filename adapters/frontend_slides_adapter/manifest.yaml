@@ -2,7 +2,7 @@
 # Frontend Slides: Zara Zhang's frontend-slides skill (its plugin copy), run on a host
 # agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
-# upstream/frontend-slides, are offered read-only to a host agent entry, which does the work under the
+# catalog_upstream/frontend-slides, are offered read-only to a host agent entry, which does the work under the
 # host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
 schema: 1
 id: frontend-slides
@@ -22,7 +22,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Zara Zhang
 source:
-  path: upstream/frontend-slides
+  path: catalog_upstream/frontend-slides
 install:
   method: none
 pack:
@@ -77,7 +77,7 @@ tests:
 usage:
   - {entry_point: slides, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from its skill (upstream/frontend-slides/plugins/frontend-slides/skills/
+# Its own steps, from its skill (catalog_upstream/frontend-slides/plugins/frontend-slides/skills/
 # frontend-slides/SKILL.md: Phase 0 the mode; Phase 1 the content, from the task here; Phase 2
 # three single-slide style previews (a preset, a bold template, a wildcard) and a pick; Phase 3
 # the deck on its fixed 1920x1080 stage, verified for overflow and overlap; Mode C's rules for

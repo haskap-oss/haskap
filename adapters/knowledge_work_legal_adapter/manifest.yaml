@@ -1,6 +1,6 @@
 # adapters/knowledge_work_legal_adapter/manifest.yaml
 # Legal (Knowledge Work): the legal plugin of Anthropic's knowledge-work-plugins, as a skill pack
-# run on a host agent. Its skills, unmodified at the pinned commit in upstream/knowledge-work-legal
+# run on a host agent. Its skills, unmodified at the pinned commit in catalog_upstream/knowledge-work-legal
 # (imported in part: the legal folder and the licence), are offered read-only.
 # Offered: 7 of its 9 skills. Not offered: signature-request (it sends for signature through an
 # e-signature or contract-management connector) and meeting-briefing (it reads the calendar and
@@ -21,7 +21,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Anthropic, PBC
 source:
-  path: upstream/knowledge-work-legal
+  path: catalog_upstream/knowledge-work-legal
 install:
   method: none
 pack:

@@ -4,7 +4,7 @@
 #   entry point reads: SEC EDGAR's company ticker map and XBRL company facts (US government
 #   works, public domain) for a few companies, fetched once from SEC's public API, kept only
 #   for the snapshot's companies and only the us-gaap line items TradingAgents' own SEC
-#   EDGAR vendor reads (upstream/tradingagents/tradingagents/dataflows/vendors/sec_edgar.py,
+#   EDGAR vendor reads (catalog_upstream/tradingagents/tradingagents/dataflows/vendors/sec_edgar.py,
 #   _STATEMENTS), each fact exactly as SEC published it. Writes sec_edgar/*.json.gz and
 #   SNAPSHOT.json (source URLs, retrieval date, the sha256 of every download and file).
 # Used by: maintainers, when the snapshot is renewed (never at run time; the snapshot is
@@ -26,7 +26,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
-VENDOR = ROOT / "upstream" / "tradingagents" / "tradingagents" / "dataflows" / "vendors" / "sec_edgar.py"
+VENDOR = ROOT / "catalog_upstream" / "tradingagents" / "tradingagents" / "dataflows" / "vendors" / "sec_edgar.py"
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 

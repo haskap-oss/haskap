@@ -128,7 +128,7 @@ def world(tmp_path, monkeypatch):
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
     (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()))
     (ad / "runner.py").write_text(RUNNER)
-    src = co / "upstream" / "echo-agent"
+    src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
     (src / "echo_agent.py").write_text(ECHO)
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
@@ -241,7 +241,7 @@ def test_a_pause_holds_the_whole_jail_and_is_recorded(world):
         time.sleep(1.5)
         controls.paused.set()
         time.sleep(1.5)
-        states.append(_jail_states(str(world["co"] / "upstream" / "echo-agent")))
+        states.append(_jail_states(str(world["co"] / "catalog_upstream" / "echo-agent")))
         time.sleep(1.0)
         controls.paused.clear()
 

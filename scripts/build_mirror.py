@@ -348,7 +348,25 @@ def collect(base: Path | None = None, only: tuple[str, ...] = ()) -> tuple[
     if not only or "toolchains" in only:
         for name, url, sha256, size in _toolchain_pins(root):
             _add(items, own, url, sha256, size, "toolchains", f"toolchains: {name}")
+        pins += _system_pins(root)
     return pins, list(items.values()), registries
+
+
+# Returns: The pins of system_upstream/ under ``root``: the sources of the open-source
+#   projects Haskap itself runs on (not catalog entries), mirrored like an entry's.
+def _system_pins(root: Path) -> list[Pin]:
+    folder = root / upstream.SYSTEM
+    pins: list[Pin] = []
+    for src in sorted(folder.iterdir()) if folder.is_dir() else ():
+        if not (src / upstream.RECORD).is_file():
+            continue
+        record = upstream.read_record(src)
+        pins.append(Pin(entry=src.name, repo=record["repo"], commit=record["commit"],
+                        upstream_tag=record.get("tag") or "", licence=record["licence"],
+                        licence_files=[], authors=f"the {src.name} authors",
+                        paths=list(record.get("paths") or ()),
+                        tag=f"{src.name}/{record['commit'][:12]}"))
+    return pins
 
 
 def _add(items: dict[str, Item], own, url: str, sha256: str, size: int, entry: str,

@@ -21,7 +21,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Assaf Elovic and contributors
 source:
-  path: upstream/gpt-researcher
+  path: catalog_upstream/gpt-researcher
 install:
   method: pip-venv
   lockfile: requirements.lock

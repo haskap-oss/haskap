@@ -29,7 +29,7 @@ upstream:
 source:
   # Its program's source (cmd, internal, go.mod, go.sum) and licence; its tests' data,
   # grammars' sources and CI files are left out.
-  path: upstream/vale
+  path: catalog_upstream/vale
 install:
   method: release
   # The project's own builds, each checked by the sha256 GitHub records for it (and its

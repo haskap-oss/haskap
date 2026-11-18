@@ -1,6 +1,6 @@
 # adapters/ppt_master_adapter/manifest.yaml
 # Purpose: ppt-master ("Make a slide deck"): hugohe3/ppt-master, unmodified at its v6.9.0
-#   release in upstream/ppt-master (its skill), run for a host agent (Claude Code or Codex).
+#   release in catalog_upstream/ppt-master (its skill), run for a host agent (Claude Code or Codex).
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   harness.entries.run, tests/entries/test_ppt_master_pack.py.
 #
@@ -38,7 +38,7 @@ upstream:
   licence_files: [LICENSE, skills/ppt-master/LICENSE]
   authors: Hugo He
 source:
-  path: upstream/ppt-master
+  path: catalog_upstream/ppt-master
 install:
   # Its scripts' packages as a hash-locked Python environment (requirements.in says which
   # and why): 17 wheels on Haskap's pinned Python 3.12.
@@ -101,7 +101,7 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: a 3-slide deck, 2026-11-15"}
   - {entry_point: make-deck, model: chatgpt/gpt-6-luna, requests: [20, 20], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from its skill's Quick route (upstream/ppt-master/skills/ppt-master/
+# Its own steps, from its skill's Quick route (catalog_upstream/ppt-master/skills/ppt-master/
 # workflows/profiles/quick-generate.md: §2 sources and resources, project_manager.py init and
 # import-sources, one whole solution decided with no confirmation stops; §3 each page authored
 # as SVG, the early check after page 5 on a roster of seven or more pages; §4 verify-charts

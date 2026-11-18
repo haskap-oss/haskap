@@ -23,7 +23,7 @@ upstream:
 source:
   # What its package is built from (its .mjs files, parsers, its default and SARIF
   # formatters, schema and docs) and its licence; its tests and other formatters are left out.
-  path: upstream/markdownlint-cli2
+  path: catalog_upstream/markdownlint-cli2
 install:
   # markdownlint-cli2 0.24.1 and markdownlint-cli2-formatter-sarif 0.0.5 from the npm
   # registry with their whole dependency tree, exactly as package-lock.json pins it (made by

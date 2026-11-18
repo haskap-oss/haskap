@@ -91,7 +91,7 @@ smallest version of it; Strix and REA need the full version.
 
 ## Rules that still apply
 
-- Nothing committed. No `--replace` without the owner. Never modify `upstream/`.
+- Nothing committed. No `--replace` without the owner. Never modify `catalog_upstream/`.
 - Never weaken a control. Keep `harness/runtime/risk_checker.py` as is (downloads piped to a
   shell are refused by rule).
 - Memory safety: the `capped` wrapper, one heavy job at a time, `free -g` first.

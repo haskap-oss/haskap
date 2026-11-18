@@ -3,7 +3,7 @@
 # proposals and literature reviews (a part of the repository: the skills that work offline),
 # run on a host agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned release in
-# upstream/scientific-writer, are offered read-only to a host agent entry, which does the work
+# catalog_upstream/scientific-writer, are offered read-only to a host agent entry, which does the work
 # under the host's adapter and Haskap's controls. It installs nothing; its connections are its
 # hosts'.
 #
@@ -46,7 +46,7 @@ upstream:
   licence_files: [LICENSE]
   authors: K-Dense Inc.
 source:
-  path: upstream/scientific-writer
+  path: catalog_upstream/scientific-writer
 install:
   # TinyTeX v2026.11 (rstudio/tinytex-releases, its own published sha256), unpacked rootless.
   method: release
@@ -238,7 +238,7 @@ usage:
      measured: "Claude Code's own count of its turns: 2 host runs (load the writing skill, write an 80-word abstract), 2026-11-15; and 1 live check, a citation from doi.org in a beamer deck compiled with its TeX (scripts/live_entry.py), 2026-11-15"}
   - {entry_point: write, model: chatgpt/gpt-6-luna, requests: [4, 7], runs: 2,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check, a citation from doi.org in a beamer deck compiled with its TeX, 2026-11-15"}
-# Its own steps, from the skills this pack offers (upstream/scientific-writer/skills/:
+# Its own steps, from the skills this pack offers (catalog_upstream/scientific-writer/skills/:
 # scientific-writing (plan, then each section outlined and written, then revision),
 # literature-review (scripts/search_databases.py; "re-run verification until all citations
 # pass"), citation-management (scripts/doi_to_bibtex.py, format_bibtex.py,

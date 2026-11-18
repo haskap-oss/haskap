@@ -29,7 +29,7 @@ from tests.support.standin_responses import Responses, call, text
 
 ROOT = Path(__file__).resolve().parents[2]
 ADAPTER = ROOT / "adapters" / "bernstein_adapter"
-SOURCE = ROOT / "upstream" / "bernstein"
+SOURCE = ROOT / "catalog_upstream" / "bernstein"
 
 
 class Checker:

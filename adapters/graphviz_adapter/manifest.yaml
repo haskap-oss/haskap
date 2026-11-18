@@ -27,7 +27,7 @@ source:
   # Its licence, README, authors and the source of what runs (cmd/dot, lib, plugin, the
   # build file); its tests, docs, examples and packaging (the rest of its repository)
   # are left out.
-  path: upstream/graphviz
+  path: catalog_upstream/graphviz
 install:
   method: release
   release:
@@ -121,7 +121,7 @@ tests:
 # Its own steps, from this adapter's program (shim/haskap_graphviz_render.py: the folder's
 # .dot and .gv files, or else the task's ```dot blocks; dot run once per format, each held to
 # a time and memory limit; a source it cannot draw named with dot's own words) and Graphviz's
-# dot (upstream/graphviz: cmd/dot, its layout engines in lib/ and its renderers in plugin/).
+# dot (catalog_upstream/graphviz: cmd/dot, its layout engines in lib/ and its renderers in plugin/).
 # One program; no model.
 graph:
   rows:

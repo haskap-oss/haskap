@@ -1,6 +1,6 @@
 # adapters/index.yaml
 # The catalog's entries: the only adapters Haskap loads (harness.entries.registry). Each
-# id has adapters/<id with dashes as underscores>_adapter/manifest.yaml and upstream/<id>/.
+# id has adapters/<id with dashes as underscores>_adapter/manifest.yaml and catalog_upstream/<id>/.
 # The order here is each shelf's order in the catalog; an entry's shelf and group are in its
 # manifest (harness.entries.shelves). Adapters kept but not listed: knowledge-work-finance,
 # knowledge-work-legal, tradingagents and zipline-reloaded (finance is not Haskap's).

@@ -404,7 +404,7 @@ def _npm_build_into(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path,
         _refuse(f"refused: {entry.manifest.name}'s pinned source is not as imported "
                 "(scripts/upstream_restore.py fetches it)")
     # The upstream record is not copied, so the build's output in the copy is never mistaken
-    # for a change to the pinned tree (the record pins upstream/, not this copy).
+    # for a change to the pinned tree (the record pins catalog_upstream/, not this copy).
     shutil.copytree(entry.source_dir, work, symlinks=True,
                     ignore=shutil.ignore_patterns(".haskap-upstream.json"))
     # The adapter's hash-locked lockfile is the pin; the source's own copy is overwritten

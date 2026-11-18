@@ -21,7 +21,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Ian Webster and the promptfoo contributors
 source:
-  path: upstream/promptfoo
+  path: catalog_upstream/promptfoo
 install:
   # promptfoo 0.125.1 from the npm registry with its whole dependency tree, exactly as
   # package-lock.json pins it (made by the pinned npm with `npm install --package-lock-only

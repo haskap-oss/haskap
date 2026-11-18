@@ -2,7 +2,7 @@
 # Marketing Skills: Corey Haines's marketing skills (Agent Skills format), run on a host
 # agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
-# upstream/marketing-skills, are offered read-only to a host agent entry, which does the work under the
+# catalog_upstream/marketing-skills, are offered read-only to a host agent entry, which does the work under the
 # host's adapter and Haskap's controls. Its connections are its hosts'.
 #
 # Its skills that research the web do it through their host's web search and page reading,
@@ -34,7 +34,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Corey Haines
 source:
-  path: upstream/marketing-skills
+  path: catalog_upstream/marketing-skills
 install:
   # Node.js 24.21.0 (MIT, Haskap's own pin in config/toolchains.yaml), for its collectors,
   # checked against nodejs.org's SHASUMS256.txt.
@@ -172,7 +172,7 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 teardown of a site's sitemap with its collector, 2026-11-15"}
   - {entry_point: write, model: chatgpt/gpt-6-luna, requests: [6, 6], runs: 1,
      measured: "the proxy's log: 1 teardown of a site's sitemap with its collector (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from the skills this pack offers (upstream/marketing-skills/skills/): each
+# Its own steps, from the skills this pack offers (catalog_upstream/marketing-skills/skills/): each
 # skill's "check for product marketing context first" (.agents/product-marketing.md);
 # copywriting's diagnosis (blank, a real voice, a point edit), its drafting protocol (named
 # units, two or three candidates each, the three-question gate on every line, the

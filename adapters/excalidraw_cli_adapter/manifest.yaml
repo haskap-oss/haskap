@@ -12,7 +12,7 @@
 # network, and its brief has it pass --fonts-url with the pinned copy of Excalidraw's fonts
 # (CJK included) that its font mirrors would serve, so nothing is fetched. Installed by npm ci from package-lock.json (the CLI
 # and playwright-core, Apache-2.0), with the same pinned Chrome and Node as the other entries.
-# Source: upstream/excalidraw-cli at the master commit current when 0.3.0 was published (the
+# Source: catalog_upstream/excalidraw-cli at the master commit current when 0.3.0 was published (the
 # release's own version-bump commit is not on GitHub).
 schema: 1
 id: excalidraw-cli
@@ -32,7 +32,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Excalidraw
 source:
-  path: upstream/excalidraw-cli
+  path: catalog_upstream/excalidraw-cli
 install:
   method: npm-ci
   lockfile: package-lock.json
@@ -118,7 +118,7 @@ usage:
      measured: "the proxy's log: on Codex (scripts/live_entry.py's diagram test (a three-box flowchart as a scene, SVG and PNG; try a refused command)), 2026-11-15"}
 # Its own steps, from this adapter's brief (brief.md: write Mermaid in a .mmd file, excalidraw
 # mermaid to an editable scene, excalidraw render to SVG and PNG with the installed fonts) and
-# the CLI's own guide (upstream/excalidraw-cli/docs/mermaid.md: as the editor's Mermaid import,
+# the CLI's own guide (catalog_upstream/excalidraw-cli/docs/mermaid.md: as the editor's Mermaid import,
 # laid out by Pele, its text measured in the browser; other diagram types become one picture;
 # "A syntax error fails the command with the line and column to fix"; docs/rendering.md). One
 # agent, on your host agent.

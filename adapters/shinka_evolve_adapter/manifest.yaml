@@ -21,7 +21,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Sakana AI
 source:
-  path: upstream/shinka-evolve
+  path: catalog_upstream/shinka-evolve
 install:
   method: pip-venv
   lockfile: requirements.lock

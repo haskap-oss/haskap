@@ -7,7 +7,7 @@
 #     requirements.in -o requirements.lock
 #   Everything as it was on PyPI on 2026-11-01, a week after 3.2.1's release (2026-10-25).
 # Used by: maintainers, when the pin moves. zipline itself is the project's own wheel of the
-#   pinned tag (built by its release workflow from commit f131a72e); upstream/zipline-reloaded
+#   pinned tag (built by its release workflow from commit f131a72e); catalog_upstream/zipline-reloaded
 #   keeps that commit's source and licence (source_use: path; nothing is built here).
 #
 # The engine, at the pinned tag; its dependencies (pyproject.toml's) resolve beside it.

@@ -189,7 +189,7 @@ def test_its_upstream_copy_is_the_pinned_commit_unchanged():
     assert e.manifest.upstream.commit == "6568c8bc27af51fe90ac83cdc87eb59512e4f527"
     assert e.manifest.upstream.tag == "v0.2.2" and e.manifest.upstream.licence == "MIT"
     if not (e.source_dir / "aide" / "run.py").is_file():
-        pytest.skip("upstream/aide is not restored here (scripts/upstream_restore.py)")
+        pytest.skip("catalog_upstream/aide is not restored here (scripts/upstream_restore.py)")
     assert e.source_refusal() == ""
 
 

@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/lxc/incus",
+  "commit": "01f81e5e607bbb5818410318e4b3496ad1820824",
+  "tag": "v7.0.2",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-18",
+  "tree_sha256": "ac25817c4d8b76a81530d8d912329a1748d69fdc8f12df66fb3e043a8be0d8be"
+}

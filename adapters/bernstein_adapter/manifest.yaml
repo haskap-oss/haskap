@@ -23,12 +23,12 @@ upstream:
   licence_files: [LICENSE, NOTICE]
   authors: Alex Chernysh and the Bernstein contributors
 source:
-  path: upstream/bernstein
+  path: catalog_upstream/bernstein
 install:
   method: pip-venv
   lockfile: requirements.lock
   python: "3.12"
-  # Its release wheel of this commit (hash-locked; the test suite checks it is upstream/bernstein
+  # Its release wheel of this commit (hash-locked; the test suite checks it is catalog_upstream/bernstein
   # byte for byte): nothing is built.
   source_use: path
 entry_points:

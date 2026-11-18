@@ -23,7 +23,7 @@
 # Shabda sample and speech service (shabda.ndre.gr, a third party's service); samples from any
 # other address; and what reaches beyond sound: MIDI and OSC output to other devices, Hydra
 # visuals, the pianoroll and other drawings (they draw on a screen), and live playing.
-# Source: upstream/strudel at the commit npm's 1.3.0 packages were published from (tagged
+# Source: catalog_upstream/strudel at the commit npm's 1.3.0 packages were published from (tagged
 # @strudel/repl@1.3.0, @strudel/web@1.3.0 and the other packages' tags): its packages and its
 # documentation's pages.
 schema: 1
@@ -44,7 +44,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Felix Roos, Alex McLean and the Strudel contributors
 source:
-  path: upstream/strudel
+  path: catalog_upstream/strudel
 install:
   method: npm-ci
   lockfile: package-lock.json

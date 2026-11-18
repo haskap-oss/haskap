@@ -25,7 +25,7 @@ source:
   # config.example.toml, LICENSE, README-en.md) and its two Be Vietnam Pro fonts (OFL-1.1);
   # its WebUI, tests, songs (no stated licence) and other fonts (Microsoft YaHei and STHeiti
   # are not free fonts) are left out.
-  path: upstream/moneyprinter-turbo
+  path: catalog_upstream/moneyprinter-turbo
 install:
   method: pip-venv
   lockfile: requirements.lock
@@ -116,7 +116,7 @@ usage:
      measured: "the proxy's log: one short video's script, 2026-11-14"}
   - {entry_point: make-video, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from its task pipeline (upstream/moneyprinter-turbo/app/services/task.py:
+# Its own steps, from its task pipeline (catalog_upstream/moneyprinter-turbo/app/services/task.py:
 # _run_pipeline: 1 script, 3 audio, 4 subtitle, 5 materials, 6 final videos; its step 2,
 # search terms, is skipped for local materials), its script request (app/services/llm.py:
 # generate_script, up to 5 tries), its Kokoro voice (app/services/voice.py: kokoro_tts, no word

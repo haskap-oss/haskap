@@ -1,7 +1,7 @@
 # adapters/premortem_adapter/manifest.yaml
 # Premortem: A Klein-style premortem skill, run on a host agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
-# upstream/premortem, are offered read-only to a host agent entry, which does the work under the
+# catalog_upstream/premortem, are offered read-only to a host agent entry, which does the work under the
 # host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
 schema: 1
 id: premortem
@@ -20,7 +20,7 @@ upstream:
   licence_files: [LICENSE]
   authors: premortem-skill contributors
 source:
-  path: upstream/premortem
+  path: catalog_upstream/premortem
 install:
   method: none
 pack:
@@ -72,7 +72,7 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's sandbox test (write a file, try a refused command), 2026-11-14"}
   - {entry_point: critique, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 2,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's sandbox test (write a file, try a refused command)), 2026-11-14; and the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from the premortem skill (upstream/premortem/skills/premortem/SKILL.md:
+# Its own steps, from the premortem skill (catalog_upstream/premortem/skills/premortem/SKILL.md:
 # gather context, frame the failure six months on, list the reasons, one investigator a reason
 # ("always spawn all failure agents in parallel", inline one by one where the host cannot),
 # then the synthesis), on your coding agent as this pack's host. Its questions to you cannot

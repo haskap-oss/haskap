@@ -189,7 +189,7 @@ def test_builtin_author_receives_exact_rendered_snapshots_and_compiles_ieee(tmp_
     from harness.writing import latex
 
     author = _builtin_phases()["author-paper"]
-    upstream = tmp_path / "upstream"
+    upstream = tmp_path / "catalog_upstream"
     live = upstream / "live"
     live.mkdir(parents=True)
     original = {}

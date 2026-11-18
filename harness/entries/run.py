@@ -175,7 +175,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # broker binds them), and its brief before the task.
             packs.tools(pack)
             # A pack whose host works in a writable copy of its source: made anew in the
-            # scratch (never written back to upstream/).
+            # scratch (never written back to catalog_upstream/).
             workdir = packs.prepare_workdir(pack, scratch)
             brief = packs.brief(pack, outputs_dir, workdir, point)
         except ValueError as exc:

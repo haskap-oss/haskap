@@ -6,7 +6,7 @@
 #
 # The build is one program (Nim, with its media libraries built in), checked against the
 # sha256 GitHub records for the release asset; its source at the same commit, with its own
-# skills, is kept in upstream/auto-editor. It reads one video given to it, read-only, and
+# skills, is kept in catalog_upstream/auto-editor. It reads one video given to it, read-only, and
 # writes the edited video to its outputs folder. Its jail has no network: a URL given as
 # its input (which it would download) cannot be reached.
 schema: 1
@@ -28,7 +28,7 @@ upstream:
   licence_files: [LICENSE]
   authors: WyattBlue and the auto-editor contributors
 source:
-  path: upstream/auto-editor
+  path: catalog_upstream/auto-editor
 install:
   method: release
   # The project's own builds, each sha256 equal to the digest GitHub records for the release
@@ -106,7 +106,7 @@ risk:
     - Reads one video read-only and writes only the edited copy; calls no model, reaches no network and runs no command of its own.
 tests:
   offline: [tests/entries/test_auto_editor_adapter.py]
-# Its own steps, from auto-editor's own edit (upstream/auto-editor/src/conductor.nim: the edit
+# Its own steps, from auto-editor's own edit (catalog_upstream/auto-editor/src/conductor.nim: the edit
 # method's labels per frame, then mutMargin and smoothing, then the actions for the active and
 # the silent parts; src/cli.nim: --edit, --margin, --smooth, --when-inactive and their
 # defaults; src/log.nim) as this adapter runs it (runner.py: the one video, and only the

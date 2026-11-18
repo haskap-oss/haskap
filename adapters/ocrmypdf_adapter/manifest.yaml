@@ -1,6 +1,6 @@
 # adapters/ocrmypdf_adapter/manifest.yaml
 # Purpose: OCRmyPDF ("Make a scanned PDF searchable"): ocrmypdf/OCRmyPDF, unmodified at its
-#   v17.14.1 release in upstream/ocrmypdf, with the Tesseract OCR engine pinned, offline. It
+#   v17.14.1 release in catalog_upstream/ocrmypdf, with the Tesseract OCR engine pinned, offline. It
 #   calls no model: Tesseract is a classic OCR program run on this computer.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
 #   adapters/ocrmypdf_adapter/runner.py, tests/entries/test_ocrmypdf_adapter.py.
@@ -33,7 +33,7 @@ upstream:
   licence_files: [LICENSE]
   authors: James R. Barlow and the OCRmyPDF contributors
 source:
-  path: upstream/ocrmypdf
+  path: catalog_upstream/ocrmypdf
 install:
   method: release
   release:

@@ -22,7 +22,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Google LLC and the Lighthouse CI contributors
 source:
-  path: upstream/lighthouse-ci
+  path: catalog_upstream/lighthouse-ci
 install:
   # @lhci/cli 0.16.1 (with Lighthouse 13.6.0) from the npm registry with its whole dependency
   # tree, exactly as package-lock.json pins it (made by the pinned npm with

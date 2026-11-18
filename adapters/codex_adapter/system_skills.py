@@ -70,7 +70,7 @@ def siphash13(data: bytes) -> int:
     return v0 ^ v1 ^ v2 ^ v3
 
 
-# Returns: The samples folder of the pinned source ``source`` (upstream/codex).
+# Returns: The samples folder of the pinned source ``source`` (catalog_upstream/codex).
 def samples(source: Path) -> Path:
     return Path(source).joinpath(*SAMPLES)
 
@@ -117,7 +117,7 @@ def fingerprint(root: Path) -> str:
 def install(source: Path | None, skills: Path) -> Path:
     src = samples(source) if source is not None else None
     if src is None or not src.is_dir():
-        raise ValueError("the pinned Codex source (upstream/codex) is not there to give Codex "
+        raise ValueError("the pinned Codex source (catalog_upstream/codex) is not there to give Codex "
                          "its own bundled skills")
     dest = Path(skills) / FOLDER
     if dest.is_symlink():

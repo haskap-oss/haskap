@@ -23,7 +23,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Google LLC and the OSV-Scanner contributors
 source:
-  path: upstream/osv-scanner
+  path: catalog_upstream/osv-scanner
 install:
   method: release
   # The project's own builds, each sha256 checked against its published

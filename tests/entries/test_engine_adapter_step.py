@@ -106,7 +106,7 @@ def test_the_step_runs_an_entry_for_real_and_records_strict_events(tmp_path, mon
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
     (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()))
     (ad / "runner.py").write_text(RUNNER)
-    src = co / "upstream" / "echo-agent"
+    src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
     (src / "echo_agent.py").write_text(ECHO)
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",

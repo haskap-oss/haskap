@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/langchain-ai/langgraph",
+  "commit": "3521f08e21a7d89c28331191374bc85c11ecb6e2",
+  "tag": "1.2.18",
+  "licence": "MIT",
+  "imported": "2026-11-18",
+  "tree_sha256": "80b6ec23af6f9e2d41d00f9981f7c7f0e3f23cc124ae3461971fcf682e3e0cc6"
+}

@@ -96,7 +96,7 @@ def world(tmp_path, monkeypatch):
                 "data": [{"url": CFT, "sha256": "c" * 64, "unpack": "zip", "to": "browser"}]})):
         adapter = co / "adapters" / f"{eid.replace('-', '_')}_adapter"
         adapter.mkdir()
-        data = _m(id=eid, name=eid, source__path=f"upstream/{eid}", install=inst,
+        data = _m(id=eid, name=eid, source__path=f"catalog_upstream/{eid}", install=inst,
                   upstream__repo=f"https://github.com/example/{eid}",
                   upstream__commit=commit, upstream__licence=licence)
         (adapter / "manifest.yaml").write_text(yaml.safe_dump(data))
@@ -106,8 +106,8 @@ def world(tmp_path, monkeypatch):
         upstream.fetch(repo, commit, fetched)
         upstream.write_record(fetched, repo=repo, commit=commit, tag="v1", licence=licence,
                               imported="2026-11-15")
-        (co / "upstream" / eid).mkdir(parents=True)
-        shutil.copy2(fetched / upstream.RECORD, co / "upstream" / eid / upstream.RECORD)
+        (co / "catalog_upstream" / eid).mkdir(parents=True)
+        shutil.copy2(fetched / upstream.RECORD, co / "catalog_upstream" / eid / upstream.RECORD)
 
     with Releases(tmp_path / "served") as rel:
         rel.put("/example/echo-a/releases/download/v1/tool-linux.tar.gz", archive)
@@ -136,7 +136,7 @@ def _serve_mirror(world, srv: Releases) -> None:
 
 
 def _reset_source(world, eid: str) -> None:
-    src = world["co"] / "upstream" / eid
+    src = world["co"] / "catalog_upstream" / eid
     for p in src.iterdir():
         if p.name != upstream.RECORD:
             shutil.rmtree(p) if p.is_dir() else p.unlink()
@@ -248,7 +248,7 @@ def test_a_mirror_without_the_commit_is_refused(world, tmp_path):
     world["monkeypatch"].setenv("HASKAP_MIRROR_GIT", f"file://{empty}")
     with pytest.raises(InstallError, match="neither could the mirror"):
         install.install(_entry(world, "echo-a"), index_url=world["rel"].url)
-    assert upstream.missing_source(world["co"] / "upstream" / "echo-a")
+    assert upstream.missing_source(world["co"] / "catalog_upstream" / "echo-a")
 
 
 def test_a_toolchain_download_falls_back_to_the_mirror(world, monkeypatch, tmp_path):

@@ -29,7 +29,7 @@ upstream:
 source:
   # The package's source (src/), its build files, licence, authors and readme; its tests
   # and docs are left out.
-  path: upstream/zipline-reloaded
+  path: catalog_upstream/zipline-reloaded
 install:
   method: pip-venv
   lockfile: requirements.lock

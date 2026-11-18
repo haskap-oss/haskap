@@ -27,7 +27,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Tyler Long, Mindaugas Laganeckas, Alois Klink and the Mermaid CLI contributors
 source:
-  path: upstream/mermaid-cli
+  path: catalog_upstream/mermaid-cli
 install:
   method: release
   release:
@@ -1255,7 +1255,7 @@ tests:
 # Its own steps, from this adapter's program (shim/haskap_mermaid_render.py: the folder's
 # .mmd and .mermaid files, or else the task's ```mermaid blocks; mmdc run once per format; a
 # source it cannot draw named with mmdc's own words) and Mermaid CLI's own renderer
-# (upstream/mermaid-cli/src/index.js: renderMermaid, mermaid.render in the browser, then the
+# (catalog_upstream/mermaid-cli/src/index.js: renderMermaid, mermaid.render in the browser, then the
 # SVG as drawn, a screenshot for PNG or the page printed for PDF). One program; no model.
 graph:
   rows:

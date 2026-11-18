@@ -1379,7 +1379,7 @@ These are the only features that stay out, because restoring them would break a 
 Each entry has two folders:
 
 ```
-upstream/<id>/                  the upstream source, unmodified, at the pinned commit
+catalog_upstream/<id>/                  the upstream source, unmodified, at the pinned commit
   .haskap-upstream.json    repository, commit, tag, licence, and a hash of the whole tree
 adapters/<id>_adapter/
   manifest.yaml            what it is, how it is installed, its entry points, routes, controls
@@ -1418,8 +1418,19 @@ Responses requests may ask the provider to search. Either needs `controls.search
 run-limit`; an entry with neither delivers it as `blocked`. The entry page's support matrix
 says, for each connection, whether it can search there and how.
 
+Pinned sources live in two folders. `catalog_upstream/<id>/` holds the catalog entries' sources
+(every entry with an adapter, listed or not). `system_upstream/<id>/` holds the sources of the
+open-source projects Haskap itself runs on, which are not catalog entries: the voice engine
+(sherpa-onnx), the workflow host (LangGraph), FFmpeg (the commit of the build Haskap's pinned
+wheel carries), and the machines layer (Incus, and ansible-core, which sets a machine up).
+Haskap runs their pinned builds from `config/toolchains.yaml`; the source is kept so it is
+always at hand, unmodified, under its own licence. The same tree hash checks both folders.
+One id names one pinned source: a project that is both (Kokoro is a catalog entry, and the
+voice does not use it) is kept only where it is used.
+
 1. Import the upstream source at an exact commit:
-   `scripts/upstream_import.py <id> <repo> <commit> --licence <SPDX> --tag <tag>`.
+   `scripts/upstream_import.py <id> <repo> <commit> --licence <SPDX> --tag <tag>`
+   (`--system` imports into `system_upstream/` instead).
    The tree hash makes any later edit visible; `harness entries check` and the test suite
    check it.
 2. Write a hash-locked lockfile (wheels only; no install scripts run) and the manifest. Every
@@ -1472,7 +1483,7 @@ fails for a listed entry without `graph:` unless it is one of the test's explici
 disabled with "Its graph is not drawn yet".
 
 **Read the project first.** Draw what the pinned upstream code and its own prompts actually
-do (`upstream/<id>/`: its README, its agent definitions, its loop, its CLI), plus what this
+do (`catalog_upstream/<id>/`: its README, its agent definitions, its loop, its CLI), plus what this
 adapter's brief or shim tells it. Do not invent agents: a project that is one agent working
 through stages is one agent card and its tool steps, not a team. Five to ten steps is
 usually right; leave out what Haskap does around it (the sandbox, the proxy, the command
@@ -1589,8 +1600,8 @@ would break for good. Haskap's mirror covers that. It is built locally and is no
   `--build --out DIR` writes the mirror to a folder outside the repository
   (`/var/tmp/haskap-mirror` by default), and `--only ID ...` limits a run to some entries.
   It never pushes anything. The folder holds:
-  * `upstream-mirror.git`: one bare repository with each entry's exact pinned commit and
-    its original history, fetched from upstream unchanged. Each pin has an annotated tag
+  * `upstream-mirror.git`: one bare repository with each entry's (and each
+    `system_upstream/` project's) exact pinned commit and its original history, fetched from upstream unchanged. Each pin has an annotated tag
     `<id>/<commit12>` whose message names the original repository, authors, licence and
     pinned tag, says the copy is unmodified and kept only so the pin stays installable,
     and claims no authorship.
@@ -1631,7 +1642,8 @@ would break for good. Haskap's mirror covers that. It is built locally and is no
   allow-list (api.osv.dev, api.deps.dev, repo.maven.apache.org). The scanner binary stays
   pinned.
 * **Large upstream sources: decided.** The repository keeps only each entry's pin record
-  (`upstream/<id>/.haskap-upstream.json`), never the source. `scripts/upstream_restore.py`, or
+  (`catalog_upstream/<id>/.haskap-upstream.json`, and `system_upstream/<id>/` for Haskap's
+  own), never the source. `scripts/upstream_restore.py` (`--system` for Haskap's own), or
   `harness entries install` for a single entry, fetches the source at the pinned commit
   (only the recorded paths, for a partial import). The source is accepted only when its
   tree hash equals the record's, so every copy anywhere is the one that was imported. If

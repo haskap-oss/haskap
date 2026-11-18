@@ -20,7 +20,7 @@
 # display of their own inside the container.
 # Not given: Movit's GPU filters (movit.*), which need a GPU (they crash on Xvfb's software
 # OpenGL); every CPU filter and transition is there. Nothing installs: the image is all of it.
-# Source: upstream/mlt at the v7.42.0 tag's commit (its service descriptions, read by the
+# Source: catalog_upstream/mlt at the v7.42.0 tag's commit (its service descriptions, read by the
 # host, are the YAML files in src/modules, and its XML format in docs/).
 schema: 1
 id: mlt
@@ -42,7 +42,7 @@ upstream:
   licence_files: [COPYING, GPL, GPLv3]
   authors: Meltytech, LLC and the MLT contributors
 source:
-  path: upstream/mlt
+  path: catalog_upstream/mlt
 install:
   method: none
 pack:

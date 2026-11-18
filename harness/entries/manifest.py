@@ -100,8 +100,8 @@ class Source(_Strict):
     @classmethod
     def _path(cls, v: str) -> str:
         p = Path(v)
-        if p.is_absolute() or ".." in p.parts or not v.startswith("upstream/"):
-            raise ValueError("source.path must be upstream/<name> inside the checkout")
+        if p.is_absolute() or ".." in p.parts or not v.startswith("catalog_upstream/"):
+            raise ValueError("source.path must be catalog_upstream/<name> inside the checkout")
         return v
 
 
@@ -899,7 +899,7 @@ _PACK_ENV_REFUSED_SUFFIXES = ("_PROXY", "_KEY", "_TOKEN", "_SECRET", "_BASE_URL"
 # programs (``tools``), its MCP servers (``mcp``) and a brief.
 # A writable copy of a pack's pinned source its host works in (a project that writes its own
 # state and output into its own tree): made by Haskap in the run's scratch before the host
-# starts (harness.entries.packs.prepare_workdir), never written back to upstream/.
+# starts (harness.entries.packs.prepare_workdir), never written back to catalog_upstream/.
 class PackWorkdir(_Strict):
     # The copy's folder name in the run's scratch.
     name: str
@@ -1061,7 +1061,7 @@ class EntryManifest(_Strict):
     shelf: str | None = None
     group: str | None = None
     upstream: Upstream
-    # The unmodified upstream copy, upstream/<id>; None only for a proprietary program that may
+    # The unmodified upstream copy, catalog_upstream/<id>; None only for a proprietary program that may
     # not be copied (Claude Code), which is pinned by its binary's hash instead
     # (``install.method: binary``, its version in ``upstream.tag``).
     source: Source | None = None
@@ -1205,13 +1205,13 @@ class EntryManifest(_Strict):
         if self.source is None:
             if self.upstream.licence not in PROPRIETARY or self.install.method != "binary":
                 raise ValueError("only a proprietary program pinned by its binary may have no "
-                                 f"source; others keep it in upstream/{self.id}")
+                                 f"source; others keep it in catalog_upstream/{self.id}")
             if self.upstream.commit or not self.upstream.tag:
                 raise ValueError("a binary-pinned entry names its pinned version in "
                                  "upstream.tag and no commit")
         else:
-            if self.source.path != f"upstream/{self.id}":
-                raise ValueError(f"source.path must be upstream/{self.id}")
+            if self.source.path != f"catalog_upstream/{self.id}":
+                raise ValueError(f"source.path must be catalog_upstream/{self.id}")
             if not self.upstream.commit:
                 raise ValueError("upstream.commit is required with a source copy")
         ids = [e.id for e in self.entry_points]
@@ -1259,7 +1259,7 @@ class EntryManifest(_Strict):
             return
         if self.pack is None or self.models is not None or self.source is None:
             raise ValueError("a skill pack names its hosts and skills (pack), keeps its "
-                             f"source in upstream/{self.id}, and has no models of its own")
+                             f"source in catalog_upstream/{self.id}, and has no models of its own")
         if self.pack.python and not (self.install.method == "pip-venv" or (
                 self.install.method == "release" and self.install.lockfile)):
             raise ValueError("a skill pack's pack.python is its own Python environment "

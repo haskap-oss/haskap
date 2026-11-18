@@ -18,7 +18,7 @@ upstream:
   licence_files: [LICENSE, NOTICE]
   authors: OpenAI
 source:
-  path: upstream/codex
+  path: catalog_upstream/codex
 install:
   method: binary
   toolchain: codex

@@ -16,7 +16,7 @@
 # (@ffmpeg-installer/linux-x64 4.1.0, GPL-3.0); its LaTeX component is MathJax, offline.
 # Installed by npm ci from package-lock.json (every package by its integrity hash, no install
 # scripts), with the same pinned Chrome and Node as the other entries.
-# Source: upstream/motion-canvas at the v3.17.2 tag's commit (its docs, read by the host,
+# Source: catalog_upstream/motion-canvas at the v3.17.2 tag's commit (its docs, read by the host,
 # are in packages/docs/docs).
 schema: 1
 id: motion-canvas
@@ -39,7 +39,7 @@ upstream:
   licence_files: [LICENSE]
   authors: the Motion Canvas contributors
 source:
-  path: upstream/motion-canvas
+  path: catalog_upstream/motion-canvas
 install:
   method: npm-ci
   lockfile: package-lock.json

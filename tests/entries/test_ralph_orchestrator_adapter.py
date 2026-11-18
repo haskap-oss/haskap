@@ -35,7 +35,7 @@ from harness.runtime import proxy, risk_checker
 
 ROOT = Path(__file__).resolve().parents[2]
 ADAPTER = ROOT / "adapters" / "ralph_orchestrator_adapter"
-SOURCE = ROOT / "upstream" / "ralph-orchestrator"
+SOURCE = ROOT / "catalog_upstream" / "ralph-orchestrator"
 TASK = "Make div() return a whole number.\n"
 CALC = "def div(a, b):\n    return a / b\n"
 CHANGED = "def div(a, b):\n    return a // b\n"

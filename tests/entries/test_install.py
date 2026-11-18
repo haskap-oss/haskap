@@ -58,7 +58,7 @@ def entry_with_index(tmp_path, monkeypatch):
         (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data))
         (adapters / "echo_agent_adapter" / "requirements.lock").write_text(
             f"echodep==1.0 --hash=sha256:{digest}\n")
-        src = tmp_path / "co" / "upstream" / "echo-agent"
+        src = tmp_path / "co" / "catalog_upstream" / "echo-agent"
         src.mkdir(parents=True)
         (src / "echo_agent.py").write_text("print('echo')\n")
         upstream.write_record(src, repo="https://github.com/example/echo", commit=COMMIT,

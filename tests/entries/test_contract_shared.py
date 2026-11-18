@@ -27,7 +27,7 @@ def _entry(tmp_path: Path, **changes):
     ad.mkdir(parents=True)
     (ad.parent / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
     (ad / "manifest.yaml").write_text(yaml.safe_dump(data))
-    src = tmp_path / "co" / "upstream" / "echo-agent"
+    src = tmp_path / "co" / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
     (src / "x.py").write_text("x = 1\n")
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",

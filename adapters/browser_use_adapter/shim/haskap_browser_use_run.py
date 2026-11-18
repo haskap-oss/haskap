@@ -1,5 +1,5 @@
 # adapters/browser_use_adapter/shim/haskap_browser_use_run.py
-# Purpose: Runs browser-use (upstream/browser-use, unmodified) once, headless, through its
+# Purpose: Runs browser-use (catalog_upstream/browser-use, unmodified) once, headless, through its
 #   documented Python API inside the entry's jail: Agent(task, llm=..., browser=Browser(
 #   cdp_url=...), workspace=...).run(max_steps=..., timeout=...). Its browser is the one
 #   Haskap started for the run in a jail of its own, reached only through Haskap's browser

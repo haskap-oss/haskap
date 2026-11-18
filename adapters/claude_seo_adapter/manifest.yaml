@@ -1,6 +1,6 @@
 # adapters/claude_seo_adapter/manifest.yaml
 # Purpose: claude-seo ("Review a page's SEO"): AgriciDaniel/claude-seo, unmodified at its
-#   v2.6.1 release in upstream/claude-seo (its scripts and its seo-page skill), run for a
+#   v2.6.1 release in catalog_upstream/claude-seo (its scripts and its seo-page skill), run for a
 #   host agent (Claude Code or Codex).
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   harness.entries.run, tests/entries/test_claude_seo_pack.py.
@@ -37,7 +37,7 @@ upstream:
   licence_files: [LICENSE]
   authors: agricidaniel
 source:
-  path: upstream/claude-seo
+  path: catalog_upstream/claude-seo
 install:
   # Its single-page scripts' packages as a hash-locked Python environment (requirements.in
   # says which and why): 22 wheels on Haskap's pinned Python 3.12.
@@ -136,7 +136,7 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: a 3-page audit of www.iana.org, its scripts through the public-web way out (6 connections), 2026-11-15"}
   - {entry_point: audit-site, model: chatgpt/gpt-6-luna, requests: [13, 13], runs: 1,
      measured: "the proxy's log: on Codex, a 3-page audit of www.iana.org, its scripts through the public-web way out (3 connections), 2026-11-15"}
-# Its own steps, per entry point. A page: its seo-page skill (upstream/claude-seo/skills/
+# Its own steps, per entry point. A page: its seo-page skill (catalog_upstream/claude-seo/skills/
 # seo-page/SKILL.md: "Run the Deterministic Checks" first, page_checks.py on saved HTML with
 # --file, its 47 checks and what was not checked; then what to analyse; its score card, issues
 # by priority, recommendations and schema suggestions), on the page read through Haskap's fetch

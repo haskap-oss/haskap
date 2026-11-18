@@ -8,7 +8,7 @@
 #   (never stock footage); where Haskap's local Whisper is installed, the video's sound is
 #   transcribed back and must be the script. Also checks its manifest, its partial upstream
 #   copy (no non-free fonts), its lockfile (only what its command line uses; Kokoro's wheel
-#   is upstream/kokoro-onnx byte for byte), the task's settings, its config.toml and refusals.
+#   is catalog_upstream/kokoro-onnx byte for byte), the task's settings, its config.toml and refusals.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed run is skipped where the
 #   entry is not installed (`harness entries install moneyprinter-turbo`, which fetches its
 #   pinned Kokoro files too) or bubblewrap cannot start a sandbox.
@@ -173,7 +173,7 @@ def test_its_lockfile_is_only_what_its_command_line_uses_and_every_package_is_ha
     assert all("==" in ln and ln.rstrip().endswith("\\") for ln in pins)
 
 
-# The kokoro-onnx it runs is the project's release wheel of the commit upstream/kokoro-onnx
+# The kokoro-onnx it runs is the project's release wheel of the commit catalog_upstream/kokoro-onnx
 # holds: every module in the installed wheel is that source, byte for byte.
 def test_its_kokoro_wheel_is_the_pinned_kokoro_source():
     e = _entry()

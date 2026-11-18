@@ -1,6 +1,6 @@
 # adapters/text_to_cad_adapter/manifest.yaml
 # Purpose: text-to-cad ("Design a part"): earthtojake/text-to-cad, unmodified at its v0.11.10
-#   release in upstream/text-to-cad (its packages and skills), run for a host agent (Claude
+#   release in catalog_upstream/text-to-cad (its packages and skills), run for a host agent (Claude
 #   Code or Codex).
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   harness.entries.run, adapters/claude_code_adapter/runner.py and
@@ -45,7 +45,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Thompson Labs LLC
 source:
-  path: upstream/text-to-cad
+  path: catalog_upstream/text-to-cad
 install:
   # Its engine as a hash-locked Python environment (requirements.in says what and why): 69
   # wheels, OCP's the largest (about 67 MB). Python 3.13 (its floor) is Ubuntu 26.04's.
@@ -131,7 +131,7 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: a simple L bracket, 2026-11-14"}
   - {entry_point: design, model: chatgpt/gpt-6-luna, requests: [7, 7], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from its cad skill (upstream/text-to-cad/skills/cad/SKILL.md: "Check each
+# Its own steps, from its cad skill (catalog_upstream/text-to-cad/skills/cad/SKILL.md: "Check each
 # change" after every run; "Can it be made?": a manufacturing check only when the request
 # names or implies a process, "Repeat until no error remains") and this adapter's brief
 # (brief.md: cad doctor first, cad run, the process check when the task names one, then the

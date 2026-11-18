@@ -1,6 +1,6 @@
 # adapters/ui_ux_pro_max_adapter/manifest.yaml
 # Purpose: UI/UX Pro Max ("Make my app look professional"): nextlevelbuilder/
-#   ui-ux-pro-max-skill, unmodified at its v2.15.0 release in upstream/ui-ux-pro-max (its
+#   ui-ux-pro-max-skill, unmodified at its v2.15.0 release in catalog_upstream/ui-ux-pro-max (its
 #   ui-ux-pro-max skill only), run on a host agent.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   tests/entries/test_ui_ux_pro_max_pack.py.
@@ -30,7 +30,7 @@ upstream:
   licence_files: [LICENSE]
   authors: nextlevelbuilder and the ui-ux-pro-max-skill contributors
 source:
-  path: upstream/ui-ux-pro-max
+  path: catalog_upstream/ui-ux-pro-max
 install:
   method: none
 pack:
@@ -78,7 +78,7 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's sandbox test (load the skill, write a file, try a refused command), 2026-11-15"}
   - {entry_point: polish, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's sandbox test (load the skill, write a file, try a refused command)), 2026-11-15"}
-# Its own steps, from its skill (upstream/ui-ux-pro-max/.claude/skills/ui-ux-pro-max/SKILL.md:
+# Its own steps, from its skill (catalog_upstream/ui-ux-pro-max/.claude/skills/ui-ux-pro-max/SKILL.md:
 # steps 1-4, "If a search returns 0 results", "Before Delivering App UI") and this adapter's
 # brief (brief.md: its search tool, the changes in the working copy, a summary of the design
 # decisions). One agent, on your host agent, with its search tool over its design data.

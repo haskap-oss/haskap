@@ -1,5 +1,5 @@
 # adapters/ai_scientist_v3_adapter/shim/haskap_agsci_run.py
-# Purpose: Runs AI-Scientist-v3's pipeline (upstream/ai-scientist-v3, unmodified) once, through
+# Purpose: Runs AI-Scientist-v3's pipeline (catalog_upstream/ai-scientist-v3, unmodified) once, through
 #   its own command, `agsci run <task folder> key=value...` (src.agsci.main), inside the entry's
 #   jail: its task folder (the one given, else the example the task names, else one it drafts
 #   from the task's words), its agent Claude Code with the run's model, no container, its run

@@ -23,7 +23,7 @@ upstream:
   licence_files: [LICENSE, NOTICE]
   authors: Microsoft Corporation
 source:
-  path: upstream/playwright-test
+  path: catalog_upstream/playwright-test
 install:
   method: release
   release:

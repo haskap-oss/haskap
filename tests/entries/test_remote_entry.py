@@ -106,7 +106,7 @@ def _world(tmp_path, monkeypatch, *, script: str = ECHO, transport=None, **chang
     changes = {"compute": {"local": True, "remote": True}, **changes}
     (ad / "manifest.yaml").write_text(yaml.safe_dump(_m(**changes)))
     (ad / "runner.py").write_text(RUNNER)
-    src = co / "upstream" / "echo-agent"
+    src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
     (src / "echo_agent.py").write_text(script)
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
@@ -217,7 +217,7 @@ def test_an_entry_runs_on_a_saved_machine_through_the_tunnels(tmp_path, monkeypa
     assert SECRET.encode() not in sent
     assert token.encode() in sent
     # The pinned trees are kept there under their digests; the run's folder is gone.
-    assert remote_agent.tree_digest(w["co"] / "upstream" / "echo-agent") in trees
+    assert remote_agent.tree_digest(w["co"] / "catalog_upstream" / "echo-agent") in trees
     assert remote_agent.tree_digest(w["co"] / "adapters" / "_shared" / "injail") in trees
     # Only what its jail binds is shipped (this runner does not bind its installation).
     assert remote_agent.tree_digest(w["inst"]) not in trees
@@ -254,7 +254,7 @@ def test_a_paused_entry_holds_on_the_machine(world):
 
 def test_a_copy_changed_on_the_machine_is_shipped_again(world):
     assert _run(world).status == "completed"
-    src = world["co"] / "upstream" / "echo-agent"
+    src = world["co"] / "catalog_upstream" / "echo-agent"
     copy = world["root"] / "trees" / remote_agent.tree_digest(src)
     (copy / "echo_agent.py").write_text("raise SystemExit('changed on the machine')\n")
     assert _run(world).status == "completed"

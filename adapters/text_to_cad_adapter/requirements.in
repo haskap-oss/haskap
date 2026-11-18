@@ -7,7 +7,7 @@
 #   rest), so the environment is its own base and its server makes none (it would need the
 #   network); the `cad` command and server; the MCP transport. Each is the project's own wheel
 #   of v0.11.10 (2026-11-13), whose Python files tests/entries/test_text_to_cad_pack.py checks
-#   are byte for byte the pinned source's (upstream/text-to-cad/packages). Everything else as
+#   are byte for byte the pinned source's (catalog_upstream/text-to-cad/packages). Everything else as
 #   it was on PyPI the day after the release.
 # Used by: maintainers, when the pin moves.
 cad[build123d]==0.11.10

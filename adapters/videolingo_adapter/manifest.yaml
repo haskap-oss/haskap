@@ -24,7 +24,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Huanshere and the VideoLingo contributors
 source:
-  path: upstream/videolingo
+  path: catalog_upstream/videolingo
 install:
   method: pip-venv
   lockfile: requirements.lock
@@ -206,7 +206,7 @@ usage:
      measured: "the proxy's log: scripts/live_entry.py's clip (12 s of English speech, Spanish subtitles and dubbing), 2026-11-17"}
   - {entry_point: subtitle-video, model: chatgpt/gpt-6-luna, requests: [5, 5], runs: 1,
      measured: "the proxy's log: scripts/live_entry.py's clip (12 s of English speech, Spanish subtitles and dubbing), 2026-11-17"}
-# Its own steps, from VideoLingo's processing plan (upstream/videolingo/core/pipeline.py:
+# Its own steps, from VideoLingo's processing plan (catalog_upstream/videolingo/core/pipeline.py:
 # SUBTITLE_STEPS, TRANSCRIBE_STEPS and DUBBING_STEPS, as its API's /run starts them) and the
 # steps they call (core/_2_import_subtitles.py, _2_asr.py, _3_1_split_nlp.py,
 # _3_2_split_meaning.py, _4_1_summarize.py, _4_2_translate.py and translate_lines.py:

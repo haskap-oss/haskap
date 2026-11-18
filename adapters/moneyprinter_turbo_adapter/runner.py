@@ -36,7 +36,7 @@ SUMMARY = "video.json"
 SPEECH_PORT = 8880
 # The footage it uses (its const.FILE_TYPE_VIDEOS and FILE_TYPE_IMAGES).
 MATERIAL_TYPES = frozenset({"mp4", "mov", "mkv", "webm", "jpg", "jpeg", "png", "bmp"})
-# The subtitle font: one of its own fonts kept in upstream/moneyprinter-turbo (OFL-1.1).
+# The subtitle font: one of its own fonts kept in catalog_upstream/moneyprinter-turbo (OFL-1.1).
 FONT = "BeVietnamPro-Bold.ttf"
 # The most materials one video uses.
 MAX_MATERIALS = 40

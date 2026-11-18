@@ -55,7 +55,7 @@ def world(tmp_path, monkeypatch):
     adapters = co / "adapters"
     (adapters / "echo_agent_adapter").mkdir(parents=True)
     (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
-    src = co / "upstream" / "echo-agent"
+    src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
     (src / "tool.go").write_text("package main\n")
     upstream.write_record(src, repo="https://github.com/example/echo", commit=COMMIT,

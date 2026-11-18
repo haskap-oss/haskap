@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/FFmpeg/FFmpeg",
+  "commit": "7adfbe40dcde598f93a6963d2f7b22cd75202ccc",
+  "tag": "",
+  "licence": "LGPL-2.1-or-later AND GPL-2.0-or-later",
+  "imported": "2026-11-18",
+  "tree_sha256": "b822260099bfee74a7661c2d634b9a5b0b201646880fee11101a4689fde91e06"
+}

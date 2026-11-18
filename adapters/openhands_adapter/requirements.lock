@@ -4,7 +4,7 @@
 #   lock, unchanged:
 #   uv export --package openhands-tools --frozen --no-dev --no-emit-workspace --no-header \
 #     --format requirements-txt
-#   (uv 0.13.8; run in a copy of upstream/openhands). openhands-sdk and openhands-tools
+#   (uv 0.13.8; run in a copy of catalog_upstream/openhands). openhands-sdk and openhands-tools
 #   themselves run from the read-only upstream folder (install.source_use: path).
 #   Two lines are left out: func-timeout 4.3.5, published only as a source archive (Haskap
 #   installs wheels only) and imported only by the SDK's browser tool, which is not offered;

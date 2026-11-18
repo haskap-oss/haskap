@@ -1,6 +1,6 @@
 # harness/extract/clone.py
 # Purpose: The instrumented clone of a catalog entry, made at maintainer time for extraction:
-#   the pinned upstream source (upstream/<id>/, checked unchanged by its tree hash) copied to a
+#   the pinned upstream source (catalog_upstream/<id>/, checked unchanged by its tree hash) copied to a
 #   temporary folder, the adapter's observe-only patches applied
 #   (adapters/<id>_adapter/extraction/patches/), the copy verified to differ from upstream
 #   only by exactly those patches, and the upstream test subset run on a plain copy and on
@@ -9,7 +9,7 @@
 # Used by: harness.extract.fidelity (runs the clone in the entry's jail),
 #   scripts/extract_entry.py, tests/extract.
 #
-# upstream/<id>/ is only ever read here. The clone imports the recorder (injail/hx_observe.py)
+# catalog_upstream/<id>/ is only ever read here. The clone imports the recorder (injail/hx_observe.py)
 # from a folder put on PYTHONPATH, so nothing is added to the copy but the patched lines.
 
 from __future__ import annotations
@@ -274,7 +274,7 @@ def workdir(prefix: str = "hx-extract-") -> Path:
     return Path(tempfile.mkdtemp(prefix=prefix))
 
 
-# Returns: Why upstream/<id> is no longer the pinned commit unchanged, or "" (checked after an
+# Returns: Why catalog_upstream/<id> is no longer the pinned commit unchanged, or "" (checked after an
 #   extraction, which only ever reads it).
 def upstream_untouched(cfg: ExtractionConfig) -> str:
     return upstream.refusal(cfg.entry.source_dir, cfg.entry.manifest.upstream.commit)

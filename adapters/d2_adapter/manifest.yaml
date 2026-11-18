@@ -26,7 +26,7 @@ source:
   # The program's source (its Go packages, go.mod and go.sum, licence and third-party
   # notices); its end-to-end test suites, test data folders at the top and docs (76 MB)
   # are left out.
-  path: upstream/d2
+  path: catalog_upstream/d2
 install:
   method: release
   # The project's own builds (statically linked Go on Linux), each sha256 equal to the
@@ -114,7 +114,7 @@ tests:
   offline: [tests/entries/test_d2_adapter.py]
 # Its own steps, from this adapter's program (shim/haskap_d2_render.py: the folder's .d2
 # files, or else the task's ```d2 blocks; d2 run once per format; a source it cannot draw
-# named with D2's own words) and D2's own command (upstream/d2/d2cli/main.go: compile, the
+# named with D2's own words) and D2's own command (catalog_upstream/d2/d2cli/main.go: compile, the
 # layout engine, dagre unless the source names ELK; the SVG renderer in d2renderers with its
 # images bundled (lib/imgbundler); its own PNG encoder in lib/png). One program; no model.
 graph:

@@ -27,7 +27,7 @@ source:
   # Its package (podcastfy/), licence, notice, README, project files and its usage guides for
   # configuration, the API, the command line and local models; its sample data, tests,
   # notebooks, paper and audio examples are left out.
-  path: upstream/podcastfy
+  path: catalog_upstream/podcastfy
 install:
   method: pip-venv
   lockfile: requirements.lock
@@ -147,7 +147,7 @@ usage:
      measured: "the proxy's log: scripts/live_entry.py's episode (notes and one page through Haskap's fetch, a short two-host podcast), 2026-11-17"}
   - {entry_point: make-podcast, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
      measured: "the proxy's log: scripts/live_entry.py's episode (notes and one page through Haskap's fetch, a short two-host podcast), 2026-11-17"}
-# Its own steps, from Podcastfy's own flow (upstream/podcastfy/podcastfy/client.py:
+# Its own steps, from Podcastfy's own flow (catalog_upstream/podcastfy/podcastfy/client.py:
 # process_content: the material joined, generate_qa_content, then convert_to_speech unless
 # only the transcript is asked; content_generator.py: one request, or with longform the
 # material in parts (conversation_config.yaml: at most 8, each at least 600 characters), each

@@ -33,7 +33,7 @@ source:
   # What its package is built from (pyproject.toml, src, and the templates, scripts,
   # extensions, workflows, presets and catalogue snapshots it bundles), its licence, README
   # and the spec-driven development guide; its docs, tests and media are left out.
-  path: upstream/spec-kit
+  path: catalog_upstream/spec-kit
 install:
   method: pip-venv
   lockfile: requirements.lock

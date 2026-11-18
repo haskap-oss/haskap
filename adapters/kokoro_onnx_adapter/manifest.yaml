@@ -23,12 +23,12 @@ upstream:
   licence_files: [LICENSE]
   authors: thewh1teagle; Kokoro-82M by hexgrad (Apache-2.0 weights)
 source:
-  path: upstream/kokoro-onnx
+  path: catalog_upstream/kokoro-onnx
 install:
   method: pip-venv
   lockfile: requirements.lock
   python: "3.12"
-  # Built from upstream/kokoro-onnx with hatchling (in the lockfile).
+  # Built from catalog_upstream/kokoro-onnx with hatchling (in the lockfile).
   source_use: package
   # Kokoro-82M's weights and voices, pinned: kokoro-onnx's own release model-files-v1.1
   # (the files its README and examples download), each with the size and sha256 GitHub
@@ -103,7 +103,7 @@ tests:
   offline: [tests/entries/test_kokoro_onnx_adapter.py]
 # Its own steps, from this adapter's program (shim/haskap_kokoro_speak.py: the settings, a
 # script or a plain text, each line's voice, the silence between a script's lines, the WAV
-# and its summary) and kokoro-onnx's own create (upstream/kokoro-onnx/src/kokoro_onnx/
+# and its summary) and kokoro-onnx's own create (catalog_upstream/kokoro-onnx/src/kokoro_onnx/
 # __init__.py: phonemes by espeak-ng, split into batches at punctuation, the model run with
 # ONNX Runtime). One program; no model is called and nothing leaves this computer.
 graph:

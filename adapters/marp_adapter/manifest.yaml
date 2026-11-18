@@ -18,7 +18,7 @@
 # Impress beside it, and LibreOffice is not pinned in Haskap; the PowerPoint it makes is Marp's
 # own (each slide a picture, with its notes). Its watch, server and preview modes are for a
 # person at a desk and have no use in a run.
-# Source: upstream/marp at the v4.5.1 tag.
+# Source: catalog_upstream/marp at the v4.5.1 tag.
 schema: 1
 id: marp
 name: Marp
@@ -38,7 +38,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Marp team
 source:
-  path: upstream/marp
+  path: catalog_upstream/marp
 install:
   method: npm-ci
   lockfile: package-lock.json
@@ -126,7 +126,7 @@ usage:
 # Its own steps, from this adapter's brief (brief.md: write slides.md with marp: true and a
 # theme; convert it to a PDF, a PowerPoint file, the HTML deck and PNG pictures, each its own
 # command, "Fix every problem it reports and convert again"; look at the pictures and fix what
-# looks wrong) and Marp CLI's own README (upstream/marp: the PDF, PowerPoint and pictures drawn
+# looks wrong) and Marp CLI's own README (catalog_upstream/marp: the PDF, PowerPoint and pictures drawn
 # in the browser it starts; its PowerPoint's slides are pictures, with the notes). One agent,
 # on your host agent; no fixed number of rounds.
 graph:

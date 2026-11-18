@@ -17,7 +17,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Zachary Rice and the gitleaks contributors
 source:
-  path: upstream/gitleaks
+  path: catalog_upstream/gitleaks
 install:
   method: release
   # The project's own builds, each sha256 checked against its published

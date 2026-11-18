@@ -88,7 +88,7 @@ def test_mini_swe_agent_patches_are_observe_only_and_apply_to_its_pin():
     for _path, fps in loaded:
         for fp in fps:
             assert p.observe_only_problems(fp) == []
-            upstream = (root / "upstream" / "mini-swe-agent" / fp.path).read_text(encoding="utf-8")
+            upstream = (root / "catalog_upstream" / "mini-swe-agent" / fp.path).read_text(encoding="utf-8")
             patched = p.apply(upstream, fp)
             assert patched != upstream
             # Removing the added lines gives upstream back, byte for byte.

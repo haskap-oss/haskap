@@ -20,7 +20,7 @@ upstream:
   licence_files: [LICENSE-APACHE, LICENSE-MIT]
   authors: The lychee maintainers
 source:
-  path: upstream/lychee
+  path: catalog_upstream/lychee
 install:
   method: release
   # The project's own builds (statically linked on Linux), each sha256 checked against the

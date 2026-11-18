@@ -22,7 +22,7 @@
 # read-only folders kept so), this TeX tree read-only, and no network; the command is checked
 # by Haskap's command check before it runs, held to 4096 MB, and the container is removed
 # after. Its host's own commands are checked by its hooks as every pack's.
-# Source: upstream/manim at the v0.22.1 tag's commit (its guide, read by the host, is in
+# Source: catalog_upstream/manim at the v0.22.1 tag's commit (its guide, read by the host, is in
 # docs/source; its examples in example_scenes).
 schema: 1
 id: manim
@@ -44,7 +44,7 @@ upstream:
   licence_files: [LICENSE, LICENSE.community]
   authors: 3Blue1Brown LLC and the Manim Community Developers
 source:
-  path: upstream/manim
+  path: catalog_upstream/manim
 install:
   # The TeX packages its image lacks (ctex, and what ctex needs under XeLaTeX), from TeX Live
   # 2025's frozen final archive, each by sha256 (each also matches TeX Live's own sha512 in

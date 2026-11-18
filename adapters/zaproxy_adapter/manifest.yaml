@@ -32,7 +32,7 @@ upstream:
   licence_files: [LICENSE]
   authors: The OWASP ZAP team
 source:
-  path: upstream/zaproxy
+  path: catalog_upstream/zaproxy
 install:
   method: pip-venv
   lockfile: requirements.lock

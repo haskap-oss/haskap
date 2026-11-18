@@ -38,7 +38,7 @@ upstream:
 source:
   # What runs (src/), its build file, licence and licence texts; its tests and docs are left
   # out.
-  path: upstream/pynguin
+  path: catalog_upstream/pynguin
 install:
   method: pip-venv
   # Its dependencies (requirements.in says how): 30 wheels, without its extras.

@@ -1,5 +1,5 @@
 # adapters/moneyprinter_turbo_adapter/constraints.txt
-# Purpose: The versions MoneyPrinterTurbo's own lockfile (upstream/moneyprinter-turbo/uv.lock) pins
+# Purpose: The versions MoneyPrinterTurbo's own lockfile (catalog_upstream/moneyprinter-turbo/uv.lock) pins
 #   at v1.3.10, exported with
 #   uv export --frozen --no-dev --no-hashes --no-emit-project --no-header,
 #   less onnxruntime (see overrides.txt), so requirements.lock is the dependency set the

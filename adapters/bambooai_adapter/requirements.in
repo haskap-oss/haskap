@@ -7,7 +7,7 @@
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-14 \
 #     requirements.in -o requirements.lock
 #   Everything as it was on PyPI the day v2.7.4 was released (2026-11-14).
-# Used by: maintainers, when the pin moves. The source itself is run from upstream/bambooai
+# Used by: maintainers, when the pin moves. The source itself is run from catalog_upstream/bambooai
 #   (source_use: path).
 #
 # Left out of its declared environment (pyproject.toml), because nothing on this path imports

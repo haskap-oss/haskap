@@ -43,7 +43,7 @@ def test_an_entry_node_runs_in_its_own_jail_under_the_runs_controls(tmp_path, mo
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
     (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()))
     (ad / "runner.py").write_text(RUNNER)
-    src = co / "upstream" / "echo-agent"
+    src = co / "catalog_upstream" / "echo-agent"
     src.mkdir(parents=True)
     (src / "echo_agent.py").write_text(ECHO)
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",

@@ -28,12 +28,12 @@ upstream:
 source:
   # Only what is built and its licence (docling/, pyproject.toml, LICENSE, README.md and
   # the README its build names); its tests and docs (205 MB) are left out.
-  path: upstream/docling
+  path: catalog_upstream/docling
 install:
   method: pip-venv
   lockfile: requirements.lock
   python: "3.12"
-  # Built from upstream/docling with hatchling (in the lockfile): docling-slim, the project's
+  # Built from catalog_upstream/docling with hatchling (in the lockfile): docling-slim, the project's
   # own package without default dependencies, with its format-pdf, format-office, format-web
   # and models-local extras' dependencies (PyTorch and torchvision as the CPU-only builds).
   source_use: package

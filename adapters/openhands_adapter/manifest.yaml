@@ -1,7 +1,7 @@
 # adapters/openhands_adapter/manifest.yaml
 # Purpose: OpenHands ("Make this change to my code"): its default coding agent from the
 #   OpenHands software-agent SDK (OpenHands/software-agent-sdk, MIT), unmodified at its
-#   v1.62.0 release in upstream/openhands (the SDK and its tools only), run headless on the
+#   v1.62.0 release in catalog_upstream/openhands (the SDK and its tools only), run headless on the
 #   run's model.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
 #   adapters/openhands_adapter/runner.py, tests/entries/test_openhands_adapter.py.
@@ -31,7 +31,7 @@ upstream:
   licence_files: [LICENSE]
   authors: OpenHands contributors
 source:
-  path: upstream/openhands
+  path: catalog_upstream/openhands
 install:
   # Its own uv.lock, exported unchanged for its tools package (requirements.lock says how):
   # 344 pins (some for other platforms only) on Haskap's Python 3.12.

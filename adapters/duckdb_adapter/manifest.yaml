@@ -6,7 +6,7 @@
 #
 # The build is one program (its CSV, Parquet and JSON readers built in), checked against the
 # sha256 GitHub records for the release asset; its licence and README at the same commit are
-# in upstream/duckdb. It reads the data read-only and writes only its result, and its jail has
+# in catalog_upstream/duckdb. It reads the data read-only and writes only its result, and its jail has
 # no network.
 #
 # Its extensions that work on local files with no account (MIT, the DuckDB Foundation's own,
@@ -38,7 +38,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Stichting DuckDB Foundation
 source:
-  path: upstream/duckdb
+  path: catalog_upstream/duckdb
 install:
   method: release
   release:

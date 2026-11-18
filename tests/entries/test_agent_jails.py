@@ -226,7 +226,7 @@ class _Runner:
         for host, conn, token, var, other in (
                 ("claude-code", ctx.connection, ctx.proxy_token, "FIRST", "codex"),
                 ("codex", second.connection, second.proxy_token, "SECOND", "claude-code")):
-            src = co / "upstream" / host
+            src = co / "catalog_upstream" / host
             own = agents / host
             own.mkdir(parents=True, exist_ok=True)
             (own / "secret.txt").write_text(var)
@@ -272,7 +272,7 @@ def _entry_dir(co: Path, entry_id: str, manifest: dict, runner: str, files: dict
     ad.mkdir(parents=True)
     (ad / "manifest.yaml").write_text(yaml.safe_dump(manifest))
     (ad / "runner.py").write_text(runner)
-    src = co / "upstream" / entry_id
+    src = co / "catalog_upstream" / entry_id
     src.mkdir(parents=True)
     for name, text in files.items():
         (src / name).write_text(text)
@@ -297,7 +297,7 @@ def test_each_agent_has_its_own_jail_grant_and_way_out(tmp_path, monkeypatch):
     _entry_dir(co, "echo-agent", _m(agents=["claude-code", "codex"], models__connections=dict(TWO), models__max_connections=2),
                RUNNER, {"orch.py": ORCHESTRATOR})
     for host, extra in HOSTS.items():
-        _entry_dir(co, host, _m(id=host, name=host, source={"path": f"upstream/{host}"},
+        _entry_dir(co, host, _m(id=host, name=host, source={"path": f"catalog_upstream/{host}"},
                                 models__connections=extra["connections"],
                                 sandbox=extra["sandbox"]),
                    "RUNNER = None\n", {"agent.py": AGENT})

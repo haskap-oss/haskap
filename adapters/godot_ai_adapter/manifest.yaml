@@ -1,6 +1,6 @@
 # adapters/godot_ai_adapter/manifest.yaml
 # Purpose: Godot AI ("Build Godot scenes in a live editor"): hi-godot/godot-ai, unmodified at
-#   its v4.4.1 release in upstream/godot-ai, driving a pinned Godot editor on the run's virtual
+#   its v4.4.1 release in catalog_upstream/godot-ai, driving a pinned Godot editor on the run's virtual
 #   display for a host agent (Claude Code or Codex).
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
 #   harness.entries.run, adapters/claude_code_adapter/runner.py and
@@ -49,7 +49,7 @@ upstream:
   licence_files: [LICENSE, plugin/addons/godot_ai/LICENSE]
   authors: The Godot AI contributors
 source:
-  path: upstream/godot-ai
+  path: catalog_upstream/godot-ai
 install:
   # Godot itself (MIT): the project's own build, from its release repository (godogen's
   # pinned download).

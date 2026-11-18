@@ -34,7 +34,7 @@
 #   then the whole stack is torn down.
 # The whole stack is held to 5120 MB (measured: about 3.3 GB of its own memory with the
 # workspace open and an export running); with its host that is within 8 GB.
-# Source: upstream/penpot at the 2.19.2 tag (a partial import: its licence, README, docker
+# Source: catalog_upstream/penpot at the 2.19.2 tag (a partial import: its licence, README, docker
 # images and compose, its MCP server and plugin, the frontend's MCP integration, the
 # exporter's handlers and the backend's RPC commands the setup and export steps call).
 schema: 1
@@ -57,7 +57,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Kaleidos and the Penpot contributors
 source:
-  path: upstream/penpot
+  path: catalog_upstream/penpot
 install:
   # Nothing of its own in its host's jail: its programs are its pinned images.
   method: none

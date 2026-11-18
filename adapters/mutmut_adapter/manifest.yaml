@@ -26,7 +26,7 @@ upstream:
 source:
   # What runs (src/), its build file, licence, authors and docs; its tests and sample
   # projects are left out.
-  path: upstream/mutmut
+  path: catalog_upstream/mutmut
 install:
   method: pip-venv
   # Its dependencies (requirements.in says how): 18 wheels, pytest among them.

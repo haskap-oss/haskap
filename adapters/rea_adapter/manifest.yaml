@@ -1,6 +1,6 @@
 # adapters/rea_adapter/manifest.yaml
 # Purpose: REA ("Reverse-engineer this binary or app"): Reverse Engineer Anything
-#   (morluto/rea), unmodified at rea-agents 6.9.0 in upstream/rea, as an MCP tool server
+#   (morluto/rea), unmodified at rea-agents 6.9.0 in catalog_upstream/rea, as an MCP tool server
 #   given to a host agent (Claude Code or Codex). It calls no model itself: its 90+ MCP
 #   tools analyse whatever file the person attaches, and the host agent calls those tools
 #   through its MCP connection.
@@ -38,7 +38,7 @@ upstream:
   licence_files: [LICENSE]
   authors: Morluto and the REA contributors
 source:
-  path: upstream/rea
+  path: catalog_upstream/rea
 install:
   method: npm-ci
   lockfile: package-lock.json

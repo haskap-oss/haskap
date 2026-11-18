@@ -2374,10 +2374,11 @@ def build_parser() -> argparse.ArgumentParser:
 # `harness entries`: list prints each listed entry with its pinned upstream (repository,
 # version, licence), whether it is installed as pinned, and each connection on this
 # computer as supported or why not; check verifies every entry's upstream copy is the pinned
-# commit unchanged; install installs one exactly as pinned.
+# commit unchanged (and each fetched system_upstream/ copy too); install installs one exactly
+# as pinned.
 # Returns: 0, or 1 when a check fails or an install is refused; 2 for an unknown entry.
 def cmd_entries(args: argparse.Namespace) -> int:
-    from harness.entries import install, registry, support
+    from harness.entries import install, registry, support, upstream
     from harness.entries.manifest import CONNECTIONS
     from harness.runtime.toolchain_install import InstallError
 
@@ -2403,6 +2404,9 @@ def cmd_entries(args: argparse.Namespace) -> int:
             why = e.source_refusal()
             print(f"{e.id}: {'unchanged at ' + e.manifest.upstream.commit[:12] if not why else why}")
             bad += bool(why)
+        for line, ok in upstream.system_check(registry.root()):
+            print(line)
+            bad += not ok
         return 1 if bad else 0
     e = entries.get(args.entry)
     if e is None:
