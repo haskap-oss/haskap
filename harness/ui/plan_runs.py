@@ -300,8 +300,10 @@ def _chosen(v: dict, working: list[str], default_model: str, compute: list[dict]
 def _setup_line(chosen: dict, connections: list[dict], compute: list[dict],
                 works_on: list[dict], needs_model: bool) -> str:
     c = next((x for x in connections if x["ref"] == chosen["model"]), None)
-    # Each model on its connection's name ("ChatGPT plan"), else its route's.
-    on = lambda x: x.get("connection_name") or x["route_name"]
+    # Each model on its connection's name ("ChatGPT plan"); an API key, which every provider
+    # has, on its provider's name ("Anthropic"), as is one without a connection name.
+    on = lambda x: (x["route_name"] if x.get("connection") == "api_key"
+                    else x.get("connection_name") or x["route_name"])
     parts = [(f"{c['model']} on {on(c)}" if c else chosen["model"]) if needs_model else "No model"]
     two = next((x for x in connections if x["ref"] == chosen.get("second_model")), None)
     if two is not None:
