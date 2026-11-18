@@ -131,3 +131,80 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: a simple L bracket, 2026-11-14"}
   - {entry_point: design, model: chatgpt/gpt-6-luna, requests: [7, 7], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from its cad skill (upstream/text-to-cad/skills/cad/SKILL.md: "Check each
+# change" after every run; "Can it be made?": a manufacturing check only when the request
+# names or implies a process, "Repeat until no error remains") and this adapter's brief
+# (brief.md: cad doctor first, cad run, the process check when the task names one, then the
+# STEP, GLB and STL exports and the snapshot). One agent, on your host agent, with text-to-cad's
+# cad command and its CAD server; no fixed number of rounds.
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: doctor
+          kind: tool
+          label: cad doctor
+          note: Starts its CAD server
+          does: Registers this installation and starts text-to-cad's warm CAD server.
+    - id: model
+      label: Model
+      steps:
+        - id: designer
+          kind: agent
+          label: Part designer
+          note: Your coding agent
+          does: >-
+            Writes the part as code: a @model function returning a build123d shape, with the
+            process's limits built in from the start when the task names one.
+    - id: build
+      label: Build
+      steps:
+        - id: run
+          kind: tool
+          label: cad run
+          note: Builds it
+          does: Builds the model in the CAD server and prints its id and what changed (parts, bounds, joints).
+    - id: check
+      label: Check
+      steps:
+        - id: checks
+          kind: check
+          label: Checks the change
+          note: Asserts, inspect, views
+          does: >-
+            Reads what changed, then checks it: asserts on measured geometry, inspection of
+            references, interference between parts, and snapshots from the angles that matter.
+        - id: dfm
+          kind: check
+          label: Can it be made?
+          note: cad model dfm
+          when: >-
+            When the task names a process (machining, sheet metal, molding or 3D printing) or
+            its spec implies one.
+          when_tag: If a process is named
+          does: Its manufacturing check for that process; an error is fixed before anything else.
+    - id: deliver
+      label: Deliver
+      steps:
+        - id: export
+          kind: tool
+          label: Exports
+          note: STEP, GLB, STL
+          does: Exports the part as STEP, GLB and STL.
+        - id: snapshot
+          kind: tool
+          label: Snapshot
+          note: preview.png
+          does: Renders a picture of the part.
+  loops:
+    - {id: runs, rows: [model, build, check], label: Runs until no error remains}
+  edges:
+    - {from: doctor, to: designer}
+    - {from: designer, to: run}
+    - {from: run, to: [checks, dfm]}
+    - {from: checks, to: designer, back: true, label: "Not as intended: fix the model"}
+    - {from: dfm, to: designer, back: true, label: "An error: fix it and run again"}
+    - {from: checks, to: export, label: When it checks out}
+    - {from: dfm, to: export, label: When no error remains}
+    - {from: export, to: snapshot}

@@ -136,3 +136,80 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: one simple model, 2026-11-14; and 1 live check lit by a Poly Haven HDRI (scripts/live_entry.py), 2026-11-15"}
   - {entry_point: make-3d, model: chatgpt/gpt-6-luna, requests: [5, 9], runs: 3,
      measured: "the proxy's log: one simple model on Codex, 2026-11-14; 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check lit by a Poly Haven HDRI, 2026-11-15"}
+# Its own steps, from this adapter's brief (brief.md: build in small execute_blender_code
+# steps, Poly Haven's assets when used, look at the viewport, and when the result looks right
+# save the .blend, export the GLB and render the preview) and MCP for Blender's add-on and
+# server as shim/serve.py starts them (Blender with the add-on's bridge, its MCP server, safe
+# mode on). One agent, on your host agent; no fixed number of rounds (its host's limits and
+# the run's time bound them).
+graph:
+  rows:
+    - id: open
+      label: Open Blender
+      steps:
+        - id: blender
+          kind: tool
+          label: Blender
+          note: With the add-on's bridge
+          does: >-
+            Blender starts with MCP for Blender's add-on listening, and its MCP server connects
+            your agent to it.
+    - id: build
+      label: Build
+      steps:
+        - id: builder
+          kind: agent
+          label: 3D builder
+          note: Your coding agent
+          does: >-
+            Reads the scene, then builds the model in small steps of Python run inside Blender:
+            primitives, modifiers, bmesh and materials.
+        - id: polyhaven
+          kind: tool
+          label: Poly Haven
+          note: HDRIs, textures, models
+          when: When it uses a Poly Haven asset.
+          when_tag: If it uses an asset
+          does: Searches Poly Haven's free library and imports an HDRI, texture or model at 1k or 2k.
+    - id: look
+      label: Look at it
+      steps:
+        - id: viewport
+          kind: tool
+          label: Viewport
+          note: look
+          does: Captures Blender's viewport for the agent to see.
+        - id: judge
+          kind: agent
+          label: Judges it
+          note: The same agent
+          does: Looks at the viewport and decides what to change next, or that it looks right.
+    - id: deliver
+      label: Deliver
+      steps:
+        - id: save
+          kind: tool
+          label: Saves .blend
+          note: scene.blend
+          does: Saves the Blender scene.
+        - id: export
+          kind: tool
+          label: glTF export
+          note: model.glb
+          does: Exports the scene as a binary glTF file.
+        - id: render
+          kind: tool
+          label: EEVEE preview
+          note: 960 x 540
+          does: Renders a preview through a camera that frames the result, with a light.
+  loops:
+    - {id: rounds, rows: [build, look], label: Rounds until it looks right}
+  edges:
+    - {from: blender, to: builder}
+    - {from: builder, to: [polyhaven, viewport]}
+    - {from: polyhaven, to: viewport}
+    - {from: viewport, to: judge}
+    - {from: judge, to: builder, back: true, label: "Not right yet: keep building"}
+    - {from: judge, to: save, label: When it looks right}
+    - {from: save, to: export}
+    - {from: export, to: render}

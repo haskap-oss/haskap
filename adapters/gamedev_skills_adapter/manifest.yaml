@@ -101,3 +101,69 @@ tests:
 usage:
   - {entry_point: design, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from the skills this pack offers (upstream/gamedev-skills/skills/): no
+# router here, so your agent picks skills by their descriptions; game-docs (look, pick a
+# mode, write, check_docs.py: "fix each ERROR"), prototype-fast and game-jam (their Workflow
+# and Verify sections), and the discipline, genre and web-engine skills used while building.
+# Their steps that ask you to confirm a brief or play the build cannot happen in a run
+# without you; the run ends on the skills' own checks.
+graph:
+  rows:
+    - id: choose
+      label: Choose skills
+      steps:
+        - id: designer
+          kind: agent
+          label: Game designer
+          note: Your coding agent
+          does: >-
+            Picks the skills that fit the task by their descriptions: disciplines (game feel,
+            level design, game UI, AI, procedural generation and more), a genre, a workflow,
+            and Phaser or three.js for a browser game.
+    - id: make
+      label: Make it
+      steps:
+        - id: docs
+          kind: agent
+          label: Design docs
+          note: game-docs
+          when: When the task asks for design documents, or the project already has a GDD.
+          when_tag: If docs are asked for
+          does: >-
+            Looks at the docs and the code first, picks its mode (a new GDD, a feature, a
+            change, a sync after coding, a decision) and writes in the project's own format.
+        - id: build
+          kind: agent
+          label: Builds the game
+          note: Its genre and craft skills
+          when: When the task is a game, a feature, a prototype or a jam entry.
+          when_tag: If a game is asked for
+          does: >-
+            Builds it with the chosen skills; a prototype is a throwaway greybox in its own
+            folder with a debug HUD, a jam entry is scoped to the clock with its last fifth
+            kept for shipping.
+    - id: check
+      label: Check it
+      steps:
+        - id: docs-check
+          kind: check
+          label: check_docs.py
+          note: Links, numbers, status
+          does: Its checker over the docs folder; exit 0 means no errors.
+        - id: verify
+          kind: check
+          label: Its Verify checks
+          note: Runs it itself
+          does: >-
+            The skills' own checks: it launches with no errors, the loop runs from start to
+            restart, the debug values show, and nothing outside its folder changed.
+  loops:
+    - {id: rounds, rows: [make, check], label: Until its checks pass}
+  edges:
+    - {from: designer, to: [docs, build]}
+    - {from: docs, to: docs-check}
+    - {from: build, to: verify}
+    - {from: docs-check, to: docs, back: true, label: "Errors: fix each one"}
+    - {from: verify, to: build, back: true, label: "A check fails: fix it"}
+    - {from: docs-check, to: end, label: No errors}
+    - {from: verify, to: end, label: When they pass}
