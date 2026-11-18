@@ -491,3 +491,36 @@ def test_a_steps_machine_modifier_places_only_that_step():
     run.modifiers = [{"kind": "machine", "step": "train", "settings": {"machine": "local"}}]
     run.machine = "m-0123456789"
     assert graph.machine_of(run, SimpleNamespace(id="train", machine=None)) == ""
+
+
+def test_this_pcs_image_is_built_once_on_first_use_without_network_after(tmp_path):
+    t = placement.Target(remote="this-pc", project=None)
+    asked: list[list[str]] = []
+    have = {"image": False}
+
+    def call(args, input=None, timeout=None):
+        asked.append(list(args))
+        if args[:2] == ["image", "info"] and not have["image"]:
+            raise incus.IncusError("not found")
+        if args[0] == "publish":
+            have["image"] = True
+        out = "pool1,dir,,CREATED\n" if args[:2] == ["storage", "list"] else ""
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    placement.ensure_local_image(t, call)
+    kinds = [a[0] for a in asked]
+    assert kinds == ["storage", "image", "launch", "exec", "stop", "publish", "delete"]
+    assert asked[2][1] == "images:debian/13" and "--user" not in asked[3]
+    assert asked[5][asked[5].index("--alias") + 1] == "haskap-base"
+    assert "sudo" not in json.dumps(asked)
+    asked.clear()
+    placement.ensure_local_image(t, call)
+    assert [a[0] for a in asked] == ["image"]          # built once
+    # Its steps' instances there have no profile (so no network device), only a root disk.
+    create = placement.Instance(t, "hx-1").create_calls(memory_mb=512)[0]
+    assert create[create.index("--storage") + 1] == "pool1" and "--no-profiles" in create
+    # A machine's image is its setup script's: nothing is built there.
+    asked.clear()
+    placement.ensure_local_image(placement.Target(remote="m-1", project="haskap",
+                                                  machine=_machine()), call)
+    assert asked == []

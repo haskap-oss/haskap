@@ -100,6 +100,28 @@ def main(argv):
         if args[1:2] == ["list"]:
             print("images,https://images.linuxcontainers.org,simplestreams,none,YES,NO,NO")
         return 0
+    if cmd == "storage" and args[1:2] == ["list"]:
+        print("default,dir,,CREATED")
+        return 0
+    if cmd == "image" and args[1:2] == ["info"]:
+        if (STATE / "images" / args[2].split(":", 1)[-1]).exists():
+            print("Fingerprint: stand-in")
+            return 0
+        print("Error: Image not found", file=sys.stderr)
+        return 1
+    if cmd == "launch":
+        d = _inst(args[2])
+        (d / "home").mkdir(parents=True, exist_ok=True)
+        (d / "state.json").write_text(json.dumps({"config": [], "devices": {}, "running": True,
+                                                  "snapshots": [], "network": True}))
+        return 0
+    if cmd == "stop":
+        return 0
+    if cmd == "publish":
+        alias = args[args.index("--alias") + 1]
+        (STATE / "images").mkdir(parents=True, exist_ok=True)
+        (STATE / "images" / alias).write_text("")
+        return 0
     if cmd == "create":
         ref = args[2]
         conf = [args[i + 1] for i, a in enumerate(args) if a == "-c"]
@@ -160,6 +182,8 @@ def main(argv):
             else:
                 i += 1
         inner = args[i + 1:]
+        if d.name.startswith("hx-base-"):
+            return 0          # the image's preparation: recorded, not run here
         if not cwd or not os.path.isdir(cwd):
             cwd = str(d / "home")
         if not os.path.isdir(env.get("HOME", "")):

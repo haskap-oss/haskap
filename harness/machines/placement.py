@@ -69,6 +69,9 @@ class Target:
     project: str | None
     machine: dict | None = None
     gpu: bool = False
+    # This PC's storage pool: its instances are made with no profile (so no network device of
+    # the default profile's) and a root disk on it.
+    pool: str = ""
 
     @property
     def local(self) -> bool:
@@ -123,7 +126,11 @@ class Instance:
             cfg.append(f"limits.cpu={int(cpus)}")
         if tasks_max and not vm:
             cfg.append(f"limits.processes={int(tasks_max) + 64}")
-        calls = [["create", f"{self.t.remote}:{IMAGE}", self.ref, *self.t.p(),
+        # On this PC: no profile at all (its default profile has a network device), only a
+        # root disk; on a machine the restricted project's default profile has no network.
+        bare = ["--no-profiles", "--storage", self.t.pool] if self.t.local and self.t.pool \
+            else []
+        calls = [["create", f"{self.t.remote}:{IMAGE}", self.ref, *self.t.p(), *bare,
                   *(a for c in cfg for a in ("-c", c)), *(["--vm"] if vm else [])]]
         if gpu:
             calls.append(["config", "device", "add", self.ref, "gpu0", "gpu", *self.t.p()])
@@ -160,8 +167,65 @@ class Instance:
 
 # The client calls a placement makes go through ``call(args, input=None)`` (incus.run by
 # default; a stand-in for tests).
-def _call(args: list[str], input: str | None = None) -> subprocess.CompletedProcess:
-    return incus.run(*args, input=input)
+def _call(args: list[str], input: str | None = None, timeout: float = incus.TIMEOUT
+          ) -> subprocess.CompletedProcess:
+    return incus.run(*args, input=input, timeout=timeout)
+
+
+# The commands that prepare the image steps start from, as root in a fresh Debian instance with
+# network (the same as adapters/_shared/machines/prepare_incus.sh does on a machine).
+PREPARE = ("i=0; until getent hosts deb.debian.org >/dev/null; do i=$((i+1)); "
+           "[ $i -gt 120 ] && exit 5; sleep 1; done; apt-get update -q && "
+           "DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "
+           "python3 bubblewrap xvfb ca-certificates && apt-get clean && "
+           "useradd -m -u 1000 -s /bin/sh haskap")
+BUILD_TIMEOUT = 1800.0
+
+
+# Makes sure this PC's Incus has the image steps start from (haskap-base), building it once
+# when it is missing: a Debian instance from the pinned image alias (config/toolchains.yaml
+# incus: image), with network only while it is prepared, then published under IMAGE and
+# deleted. Through the pinned client and the user's own Incus access: never sudo. One build at
+# a time (a lock in Haskap's cache). A machine's image is made by its setup script instead.
+# Also finds this PC's storage pool (Target.pool).
+# Errors: incus.IncusError when a step of it fails (the builder is deleted then).
+def ensure_local_image(t: Target, call=None) -> None:
+    import fcntl
+
+    call = call or _call
+    if not t.local:
+        return
+    if not t.pool:
+        rows = call(["storage", "list", "--format", "csv", *t.p()]).stdout or ""
+        t.pool = next((r.split(",")[0] for r in rows.splitlines() if r.strip()), "default")
+    from harness.paths import cache_dir
+
+    lock = cache_dir() / "incus-image.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            call(["image", "info", f"{t.remote}:{IMAGE}", *t.p()])
+            return
+        except incus.IncusError:
+            pass
+        source = str((toolchains_decl().get("image")) or "images:debian/13")
+        b = Instance(t, "hx-base-" + uuid.uuid4().hex[:8])
+        try:
+            call(["launch", source, b.ref, *t.p()], timeout=BUILD_TIMEOUT)
+            call(["exec", b.ref, *t.p(), "--force-noninteractive", "--", "/bin/sh", "-c",
+                  PREPARE], timeout=BUILD_TIMEOUT)
+            call(["stop", b.ref, *t.p()], timeout=BUILD_TIMEOUT)
+            call(["publish", b.ref, "--alias", IMAGE, *t.p()], timeout=BUILD_TIMEOUT)
+        finally:
+            with contextlib.suppress(incus.IncusError):
+                call(b.delete_call())
+
+
+def toolchains_decl() -> dict:
+    from harness.runtime import toolchains
+
+    return dict(toolchains.declared().get("incus") or {})
 
 
 # harness.entries.remote's transport for an instance: one command is an ``incus exec`` there;
@@ -382,6 +446,7 @@ def run(name: str, launch, send, ops, on_start=None, *, resumable: bool = False,
     keep = False
     try:
         try:
+            ensure_local_image(t, call)
             for c in inst.create_calls(memory_mb=int(launch.memory_mb or DEFAULT_MEMORY_MB),
                                        tasks_max=int(launch.tasks_max or 0),
                                        gpu=gpu and t.gpu, vm=vm):

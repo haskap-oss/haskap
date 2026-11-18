@@ -60,6 +60,7 @@ def on_machine(name: str, limits: Limits, *, call=None):
     made = False
     try:
         try:
+            placement.ensure_local_image(t, call)
             for c in inst.create_calls(memory_mb=int(limits.mem_mb)):
                 call(c)
                 made = True

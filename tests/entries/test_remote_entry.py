@@ -629,6 +629,26 @@ def test_an_entry_runs_in_an_incus_instance_on_a_machine(tmp_path, monkeypatch):
     assert SECRET not in (state / "log.jsonl").read_text()
 
 
+def test_on_this_pcs_own_incus_the_image_is_made_once_and_steps_have_no_network(tmp_path,
+                                                                              monkeypatch):
+    from harness.machines import incus
+
+    monkeypatch.setattr(incus, "local_socket", lambda: Path("/var/lib/incus/unix.socket.user"))
+    with _incus_world(tmp_path, monkeypatch, script=ECHO) as (w, state):
+        outcome = _run(w, machine="this-pc")
+        again = _run(w, machine="this-pc")
+    assert outcome.status == again.status == "completed", (outcome, again)
+    asked = _asked(state)
+    assert [a[0] for a in asked].count("publish") == 1        # built on first use only
+    assert not any("sudo" in x for a in asked for x in a)
+    creates = [a for a in asked if a[0] == "create"]
+    assert creates and all("--no-profiles" in a and "--storage" in a for a in creates)
+    # The ways home are this PC's own sockets, no tunnel.
+    proxies = [a for a in asked if a[:3] == ["config", "device", "add"] and a[5] == "proxy"]
+    assert proxies and not any(x.startswith("connect=unix:/tmp/hxu-") for a in proxies
+                               for x in a)
+
+
 def test_outputs_changed_on_their_way_back_are_refused(tmp_path, monkeypatch):
     from harness.machines import placement
 
