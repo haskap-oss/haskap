@@ -3902,6 +3902,12 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(200, agents_page.joiners())
 
+        if path == "/api/agents/library":
+            # Agents and workflows (page/myagents.js): every agent and workflow, as cards.
+            from harness.ui import agents_page
+
+            return self._json(200, agents_page.library(self.state))
+
         if path == "/api/agent-profiles":
             return self._json(200, self.state.agent_profiles())
 
@@ -4370,6 +4376,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, {"ok": False, "detail": "Browser access from other devices is off."})
                 return self._json(200, remote_access.save_caddyfile(r.origin, getattr(self.state, "port", 8765)))
             return self._json(404, {"error": "no such action"})
+
+        if path == "/api/agents/export-all":
+            # Export all (Agents and workflows): every agent of yours, each its own file.
+            from harness.ui import agents_page
+
+            return self._json(200, agents_page.export_all())
 
         if path.startswith("/api/machines/"):
             # /api/machines/<action> (adding one) or /api/machines/<id>/<action>.

@@ -661,3 +661,209 @@ function customChips(id, label, artifacts, chosen, onPick){
   g.append(row, customErr(id + '-err'));
   return g;
 }
+
+// ------------------------------------------------------------------ Agents and workflows
+// The page the sidebar's "Agents and workflows" opens: tabs Agents (N) · Workflows (N), each a
+//   grid of cards (its name, "By @haskap-oss" or "By @<your GitHub user>", what it does and its
+//   model line); View agent (a centred pop-up laid out as a document: what it does, its
+//   instructions folded, the catalog entries it runs, its tools, what it may do, where it fits in
+//   a workflow, its model and backups with Change models, limits, where it is used, "@ Joins
+//   conversations" for an agent that does, Duplicate and Export); a workflow's View workflow (its
+//   steps in order, Haskap's checks, what it delivers) and View graph (a wide pop-up, drawn by
+//   page/graph.js); one split button at the top right: New agent ▾ (New workflow ▾ on the
+//   Workflows tab), whose ▾ holds Import, Export all, Apply recommended setup and Restore
+//   previous models. Reads GET /api/agents/library (harness.ui.agents_page).
+const AW_CSS = `
+.aw-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.aw-head .tabs{margin:0}
+.aw-split{display:inline-flex;position:relative}
+.aw-split > button:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
+.aw-split > button.aw-more{border-top-left-radius:0;border-bottom-left-radius:0;border-left:1px solid color-mix(in srgb,var(--on-accent) 35%,transparent);padding:0 10px;min-width:0}
+.aw-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;display:grid;min-width:230px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-md)}
+.aw-menu button{justify-content:flex-start;text-align:left;border:0;background:transparent;min-height:36px;padding:0 12px;font-weight:400}
+.aw-menu button:hover,.aw-menu button:focus-visible{background:var(--accent-soft)}
+.aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:14px}
+.aw-card{display:flex;flex-direction:column;gap:6px;min-width:0;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:14px 16px}
+.aw-card h3{margin:0;font-size:16px;overflow-wrap:anywhere}
+.aw-card .aw-by{margin:0;font-size:12.5px;color:var(--link)}
+.aw-card .aw-does{margin:0;font-size:13.5px;color:var(--ink);flex:1}
+.aw-card .aw-model{margin:0;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
+.aw-card .aw-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.aw-empty{color:var(--dim);margin:14px 0 0}
+.modal.aw-doc .sheet{width:min(760px,100%)}
+.aw-doc .aw-by{margin:0 0 6px;color:var(--dim);font-size:13px}
+.aw-doc .aw-joins{margin:0 0 10px;padding:6px 10px;border-radius:var(--r-box);background:var(--accent-soft);color:var(--ink);font-size:13.5px}
+.aw-doc .aw-row{display:grid;grid-template-columns:12em minmax(0,1fr);gap:4px 16px;padding:10px 0;border-top:1px solid var(--line-soft);min-width:0}
+.aw-doc .aw-row > h4{margin:0;font-size:13px;font-weight:600;color:var(--dim)}
+.aw-doc .aw-row > div{min-width:0;font-size:14px;overflow-wrap:anywhere}
+.aw-doc .aw-row ul,.aw-doc .aw-row ol{margin:0;padding-left:18px;display:grid;gap:4px}
+.aw-doc .aw-row details summary{cursor:pointer}
+.aw-doc .aw-row details p{white-space:pre-wrap;margin:6px 0 0;font-size:13px}
+.aw-doc .aw-kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:0}
+.aw-doc .aw-kv dt{color:var(--dim)} .aw-doc .aw-kv dd{margin:0}
+.aw-doc .aw-tag{font-size:11.5px;color:var(--dim);margin-left:6px}
+.modal.aw-graph .sheet{width:min(1200px,100%);height:min(82vh,900px);display:flex;flex-direction:column}
+.modal.aw-graph .body{flex:1;min-height:0;display:flex}
+.aw-graph-box{flex:1;min-height:320px;min-width:0}
+@media(max-width:560px){.aw-doc .aw-row{grid-template-columns:minmax(0,1fr)}}
+`;
+(() => { const s = document.createElement('style'); s.id = 'aw-css'; s.textContent = AW_CSS; document.head.append(s); })();
+
+const awState = {tab: 'agents', login: null};
+
+// Returns: "@you" made the person's GitHub @handle when GitHub is connected.
+function awBy(by){ return by === '@you' && awState.login ? '@' + awState.login : by; }
+
+// A document row of a pop-up: its name on the left, what it holds on the right.
+function awRow(title, ...kids){
+  const r = el('section', 'aw-row'); const body = el('div'); body.append(...kids.filter(Boolean)); r.append(el('h4', null, title), body); return r;
+}
+function awList(items, ordered){ const l = el(ordered ? 'ol' : 'ul'); for (const x of items) { const li = el('li'); li.append(...(Array.isArray(x) ? x : [x])); l.append(li); } return l; }
+
+// View agent: the centred document pop-up of agent a.
+function awViewAgent(a){
+  const s = sheet(a.name, 'aw-doc'); s.body.dataset.part = 'agent-doc';
+  s.body.append(el('p', 'aw-by', 'By ' + awBy(a.by) + ' · ' + a.made));
+  if (a.joins) { const j = el('p', 'aw-joins', '@ Joins conversations: mention it with @' + a.handle + ' and it answers in the chat'); j.dataset.part = 'agent-joins'; s.body.append(j); }
+  s.body.append(awRow('What it does', el('p', null, a.does || 'Not said.')));
+  if (a.instructions) { const d = el('details'); d.append(el('summary', null, 'Its instructions'), el('p', null, a.instructions)); s.body.append(awRow('Its instructions', d)); }
+  s.body.append(awRow('Catalog entries it runs', a.entries.length ? awList(a.entries.map(([n, w]) => [el('b', null, n), ' ' + w, el('span', 'aw-tag', 'run unmodified')])) : el('p', 'dim', 'None.')));
+  s.body.append(awRow('Tools from the tool library', a.tools.length ? awList(a.tools.map(([n, w, tag]) => [el('b', null, n), w ? ' ' + w : '', tag ? el('span', 'aw-tag', tag) : ''])) : el('p', 'dim', 'None.')));
+  if (a.can.length) { const dl = el('dl', 'aw-kv'); for (const [k, v] of a.can) dl.append(el('dt', null, k), el('dd', null, v)); s.body.append(awRow('What it may do', dl)); }
+  const fit = el('dl', 'aw-kv'); fit.append(el('dt', null, 'Goes'), el('dd', null, a.fits || '—'));
+  if (a.there) fit.append(el('dt', null, 'There it'), el('dd', null, a.there));
+  s.body.append(awRow('Where it fits in a workflow', fit));
+  const models = el('div'); models.append(awList(a.chain.length ? a.chain : [a.model], true));
+  if (a.change) { const ch = el('button', 'ghost small', 'Change models'); ch.type = 'button'; ch.id = 'agent-change-models';
+    ch.onclick = () => { s.close(); goHash(a.change); }; models.append(ch); }
+  s.body.append(awRow('Model and backups', models));
+  if (a.limits) s.body.append(awRow('Limits', el('p', null, a.limits)));
+  s.body.append(awRow('Used in', a.used.length ? el('p', null, a.used.join(', ')) : el('p', 'dim', 'No saved workflow yet.')));
+  const dup = el('button', 'ghost', 'Duplicate'); dup.type = 'button'; dup.id = 'agent-duplicate';
+  const exp = el('button', 'ghost', 'Export'); exp.type = 'button'; exp.id = 'agent-export';
+  if (a.own) {
+    dup.onclick = async () => { dup.disabled = true; const r = await customSend('/api/custom/agents/' + encodeURIComponent(a.id) + '/duplicate', 'POST', {});
+      dup.disabled = false; if (!r || r.ok === false) { customNote('Not duplicated: ' + (customWhy(r) || 'try again.')); return; } s.close(); render(); };
+    exp.onclick = () => customExport({agent: a.id}, a.name);
+  } else {
+    dup.onclick = () => { s.close(); if (typeof npStartAgent === 'function') npStartAgent(); };
+    dup.title = 'Make an agent of your own like this one, with Haskap';
+    exp.disabled = true; exp.title = 'Built into Haskap OSS: the same for everyone';
+  }
+  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close;
+  s.foot.append(dup, exp, close);
+}
+
+// View workflow: workflow w as a document: its steps in order, Haskap's checks, what it delivers.
+function awViewWorkflow(w){
+  const s = sheet(w.name, 'aw-doc'); s.body.dataset.part = 'workflow-doc';
+  s.body.append(el('p', 'aw-by', 'By ' + awBy(w.by)));
+  if (w.does) s.body.append(awRow('What it is for', el('p', null, w.does)));
+  s.body.append(awRow('Its steps, in order', w.steps.length ? awList(w.steps.map(x => [el('b', null, x.name), x.does ? ' — ' + x.does : '']), true) : el('p', 'dim', 'No steps.')));
+  s.body.append(awRow('Haskap’s checks', awList(w.checks)));
+  s.body.append(awRow('What it delivers', awList(w.delivers)));
+  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+}
+
+// View graph: workflow w's graph in a wide pop-up.
+function awViewGraph(w){
+  const s = sheet(w.name, 'aw-graph'); const box = el('div', 'aw-graph-box'); box.dataset.part = 'workflow-graph'; s.body.append(box);
+  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+  if (!w.graph || !window.HaskapGraph) { box.append(el('p', 'dim', 'Its graph cannot be drawn here.')); return; }
+  requestAnimationFrame(() => {
+    const h = window.HaskapGraph.mountGraph(box, w.graph, {key: 'aw-graph-' + w.id, preview: true, remember: false, poll: false, fill: true});
+    setTimeout(() => { if (document.contains(h.host)) h.fit(); }, 80);
+  });
+}
+
+// One card: name, maker, what it does, model line, its View buttons.
+function awCard(x, kind){
+  const c = el('article', 'aw-card'); c.id = (kind === 'agent' ? 'agent-card-' : 'workflow-card-') + x.id; c.dataset.part = kind + '-card';
+  c.append(el('h3', null, x.name), el('p', 'aw-by', 'By ' + awBy(x.by)), el('p', 'aw-does', x.does || ''));
+  if (x.model) c.append(el('p', 'aw-model', x.model));
+  const acts = el('div', 'aw-acts');
+  const btn = (label, go, id) => { const b = el('button', 'ghost small', label); b.type = 'button'; b.onclick = go; if (id) b.dataset.part = id; acts.append(b); };
+  if (kind === 'agent') btn('View agent', () => awViewAgent(x), 'view-agent');
+  else { btn('View workflow', () => awViewWorkflow(x), 'view-workflow'); btn('View graph', () => awViewGraph(x), 'view-graph'); }
+  c.append(acts); return c;
+}
+
+// The split button: its main part makes the thing with Haskap; ▾ holds the other actions.
+function awSplit(page, rerender){
+  const wrap = el('div', 'aw-split'); wrap.dataset.part = 'agents-new';
+  const main = el('button', 'primary'); main.type = 'button'; main.id = 'agents-new-main';
+  const more = el('button', 'primary aw-more', '▾'); more.type = 'button'; more.id = 'agents-new-more';
+  more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false'); more.setAttribute('aria-label', 'More: Import, Export all, Apply recommended setup, Restore previous models');
+  const label = () => { main.textContent = awState.tab === 'agents' ? 'New agent' : 'New workflow'; };
+  label();
+  main.onclick = () => { if (awState.tab === 'agents') { if (typeof npStartAgent === 'function') npStartAgent(); } else open('none'); };
+  // Apply recommended setup and Restore previous models (page/defaults.js), kept out of sight:
+  // the menu presses them.
+  const hidden = el('div'); hidden.hidden = true; page.append(hidden);
+  if (typeof defaultsControl === 'function') defaultsControl(page, hidden, rerender);
+  let menu = null;
+  const shut = () => { if (menu) { menu.remove(); menu = null; more.setAttribute('aria-expanded', 'false'); } };
+  more.onclick = () => {
+    if (menu) { shut(); return; }
+    menu = el('div', 'aw-menu'); menu.setAttribute('role', 'menu'); menu.dataset.part = 'agents-menu';
+    const item = (text, go, off) => { const b = el('button', null, text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.disabled = !!off; b.onclick = () => { shut(); go(); }; menu.append(b); return b; };
+    item('Import', () => customImport(more));
+    item('Export all', awExportAll);
+    const apply = hidden.querySelector('#defaults-apply'), restore = hidden.querySelector('#defaults-restore-open');
+    item('Apply recommended setup', () => apply && apply.click(), !apply || apply.disabled);
+    item('Restore previous models', () => restore && restore.click(), !restore || restore.disabled);
+    wrap.append(menu); more.setAttribute('aria-expanded', 'true');
+    const first = menu.querySelector('button:not(:disabled)'); if (first) first.focus();
+    menu.addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); more.focus(); } });
+  };
+  document.addEventListener('mousedown', e => { if (menu && !wrap.contains(e.target)) shut(); }, true);
+  wrap.append(main, more);
+  return {el: wrap, label};
+}
+
+// Export all: every agent of yours, each a file to save.
+async function awExportAll(){
+  const r = await customSend('/api/agents/export-all', 'POST', {});
+  const files = (r && r.files) || [];
+  const s = sheet('Export all', 'aw-doc');
+  if (!files.length) { s.body.append(el('p', null, 'You have no agents of your own to export yet.')); }
+  else {
+    s.body.append(el('p', null, 'Each file holds an agent’s structure and your words only. Model choices, keys, sign-ins and authorizations are not in it.'));
+    const ul = el('ul');
+    for (const f of files) {
+      const a = el('a', null, f.name); a.download = f.name;
+      a.href = URL.createObjectURL(new Blob([typeof f.file === 'string' ? f.file : JSON.stringify(f.file, null, 2)], {type: 'application/json'}));
+      const li = el('li'); li.append(a); ul.append(li);
+    }
+    s.body.append(ul);
+  }
+  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+}
+
+// Draws Agents and workflows into page.
+async function drawAgentsAndWorkflows(page, rerender){
+  page.dataset.part = 'agents-and-workflows';
+  const [lib, gh] = await Promise.all([api('/api/agents/library').catch(e => ({error: String(e.message || e)})),
+    awState.login === null ? api('/api/github').catch(() => ({})) : Promise.resolve(null)]);
+  if (gh) awState.login = gh.connected && gh.login ? gh.login : '';
+  if (lib.error) { page.append(el('div', 'problem', 'Could not load the agents: ' + lib.error)); return; }
+  const head = el('div', 'aw-head');
+  const tabs = el('div', 'tabs wf-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Agents and workflows');
+  const panels = {agents: el('div', 'aw-grid'), workflows: el('div', 'aw-grid')};
+  panels.agents.id = 'aw-agents'; panels.workflows.id = 'aw-workflows';
+  const split = awSplit(page, rerender);
+  const tab = (id, text, n) => { const b = el('button', null, text + ' (' + n + ')'); b.type = 'button'; b.id = 'aw-tab-' + id;
+    b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', panels[id].id); b.onclick = () => show(id); tabs.append(b); return b; };
+  const ta = tab('agents', 'Agents', lib.agents.length), tw = tab('workflows', 'Workflows', lib.workflows.length);
+  const show = id => { awState.tab = id; ta.setAttribute('aria-selected', String(id === 'agents')); tw.setAttribute('aria-selected', String(id === 'workflows'));
+    ta.tabIndex = id === 'agents' ? 0 : -1; tw.tabIndex = id === 'workflows' ? 0 : -1;
+    panels.agents.hidden = id !== 'agents'; panels.workflows.hidden = id !== 'workflows'; split.label(); };
+  tabs.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault();
+    const to = awState.tab === 'agents' ? 'workflows' : 'agents'; show(to); document.getElementById('aw-tab-' + to).focus(); });
+  head.append(tabs, split.el); page.append(head);
+  for (const a of lib.agents) panels.agents.append(awCard(a, 'agent'));
+  for (const w of lib.workflows) panels.workflows.append(awCard(w, 'workflow'));
+  if (!lib.workflows.length) panels.workflows.append(el('p', 'aw-empty', 'No workflows yet. Ask Haskap for a plan: its workflow shows here.'));
+  page.append(panels.agents, panels.workflows);
+  show(awState.tab);
+}
