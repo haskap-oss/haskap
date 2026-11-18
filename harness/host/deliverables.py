@@ -7,8 +7,11 @@
 #   a 3D model) or only offer it to download, and the verdict of Haskap's check of it. Grouped
 #   by the entry that made it, in the workflow's order; earlier versions kept and listed behind
 #   the latest; while a step still runs, the files it has written so far of an output (its live
-#   signals' file events) are its deliverable in progress.
-# Used by: harness.ui.host_runs (GET /api/entry-runs/<id>/deliverables),
+#   signals' file events) are its deliverable in progress. A code change is shown as its diff
+#   (``change_of``), read from what the run recorded: the patch of the change Haskap's checks
+#   took (its candidate's change.patch), else the run's working copy against its base; never
+#   the person's repository.
+# Used by: harness.ui.host_runs (GET /api/entry-runs/<id>/deliverables and .../change),
 #   tests/host/test_deliverables.py.
 
 from __future__ import annotations
@@ -220,3 +223,192 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
                        "state": state, "check": verdict, "check_words": CHECK_WORDS.get(
                            verdict, verdict), "deliverables": dels})
     return {"groups": groups, "total": total, "ready": ready}
+
+
+# ------------------------------------------------------------------ a code change's diff
+
+# The most of a patch that is read, the most files and the most lines of one file it shows.
+MAX_PATCH_BYTES = 4_000_000
+MAX_FILES = 300
+MAX_FILE_LINES = 6000
+# The most of a new file not yet in the working copy's history that is shown.
+MAX_NEW_FILE_BYTES = 400_000
+SOURCE_WORDS = {"candidate": "The change as Haskap checked it, against the run's base.",
+                "working_copy": "The run's working copy against its base (not checked yet)."}
+
+
+# Returns: ``patch`` (a git unified diff) by file: [{"path", "old_path", "status" ("added" |
+#   "removed" | "changed"), "binary", "added", "removed", "hunks": [{"header", "lines": [[kind
+#   ("add" | "del" | "ctx" | "note"), old line number or None, new line number or None,
+#   text]]}], "cut" (lines past MAX_FILE_LINES left out)}], at most MAX_FILES of them.
+def parse_patch(patch: str) -> list[dict]:
+    files: list[dict] = []
+    f: dict | None = None
+    hunk: dict | None = None
+    old = new = 0
+    shown = 0
+
+    def path_of(text: str, prefix: str) -> str:
+        text = text.strip()
+        if text.startswith('"') and text.endswith('"'):
+            text = text[1:-1]
+        return text.removeprefix(prefix)
+
+    for line in patch.splitlines():
+        if line.startswith("diff --git "):
+            if len(files) >= MAX_FILES:
+                f = None
+                break
+            rest = line[len("diff --git "):]
+            a, _sep, b = rest.partition(" b/")
+            f = {"path": b if _sep else rest, "old_path": path_of(a, "a/"), "status": "changed",
+                 "binary": False, "added": 0, "removed": 0, "hunks": [], "cut": 0}
+            files.append(f)
+            hunk, shown = None, 0
+            continue
+        if f is None:
+            continue
+        if hunk is None or line[:1] not in (" ", "+", "-", "\\"):
+            if line.startswith("new file mode"):
+                f["status"] = "added"
+                continue
+            if line.startswith("deleted file mode"):
+                f["status"] = "removed"
+                continue
+            if line.startswith(("Binary files ", "GIT binary patch")):
+                f["binary"] = True
+                continue
+            if line.startswith("--- "):
+                if line[4:].strip() != "/dev/null":
+                    f["old_path"] = path_of(line[4:], "a/")
+                continue
+            if line.startswith("+++ "):
+                if line[4:].strip() != "/dev/null":
+                    f["path"] = path_of(line[4:], "b/")
+                continue
+            if line.startswith("@@"):
+                head = line.split("@@")
+                nums = head[1].split() if len(head) > 1 else []
+                try:
+                    old = int(nums[0].lstrip("-").split(",")[0])
+                    new = int(nums[1].lstrip("+").split(",")[0])
+                except (IndexError, ValueError):
+                    old = new = 0
+                hunk = {"header": line[:300], "lines": []}
+                f["hunks"].append(hunk)
+                continue
+            continue
+        kind = {" ": "ctx", "+": "add", "-": "del"}.get(line[:1], "note")
+        if kind == "add":
+            f["added"] += 1
+        elif kind == "del":
+            f["removed"] += 1
+        if shown >= MAX_FILE_LINES:
+            f["cut"] += 1
+            if kind == "add":
+                new += 1
+            elif kind == "del":
+                old += 1
+            elif kind == "ctx":
+                old, new = old + 1, new + 1
+            continue
+        shown += 1
+        if kind == "add":
+            hunk["lines"].append(["add", None, new, line[1:]])
+            new += 1
+        elif kind == "del":
+            hunk["lines"].append(["del", old, None, line[1:]])
+            old += 1
+        elif kind == "ctx":
+            hunk["lines"].append(["ctx", old, new, line[1:]])
+            old, new = old + 1, new + 1
+        else:
+            hunk["lines"].append(["note", None, None, line[1:].strip()])
+    return files
+
+
+# Returns: The text of ``path`` (at most ``limit`` bytes; whether it was cut), or None when it
+#   is not a plain file inside ``root``.
+def _read_inside(root: Path, path: Path, limit: int) -> tuple[str, bool] | None:
+    try:
+        real = path.resolve()
+        if path.is_symlink() or not real.is_file() or Path(root).resolve() not in real.parents:
+            return None
+        with open(real, "rb") as fh:
+            data = fh.read(limit + 1)
+    except OSError:
+        return None
+    return data[:limit].decode("utf-8", errors="replace"), len(data) > limit
+
+
+# Returns: The run's working copy ``ws`` against commit ``base`` as a git patch: what git says
+#   changed in its tracked files, then each new file not in its history, as git shows one.
+#   git runs confined there (host_git.run_confined, nothing writable): the copy is the
+#   agents'. Errors: ValueError when git cannot read it.
+def _working_patch(ws: Path, base: str) -> str:
+    from harness.runtime import host_git
+
+    proc = host_git.run_confined(ws, "--no-optional-locks", "diff", *host_git.DIFF_FLAGS,
+                                 "--end-of-options", base, "--", timeout=60)
+    if proc.returncode != 0:
+        raise ValueError("git could not read the run's working copy")
+    parts = [proc.stdout[:MAX_PATCH_BYTES]]
+    listed = host_git.run_confined(ws, "--no-optional-locks", "ls-files", "--others",
+                                   "--exclude-standard", "-z", timeout=60)
+    if listed.returncode != 0:
+        raise ValueError("git could not list the run's working copy")
+    size = len(parts[0])
+    for rel in [x for x in listed.stdout.split("\0") if x][:MAX_FILES]:
+        got = _read_inside(ws, ws / rel, MAX_NEW_FILE_BYTES)
+        if got is None:
+            continue
+        text, cut = got
+        if "\0" in text:
+            body = f"diff --git a/{rel} b/{rel}\nnew file mode 100644\nBinary files /dev/null and b/{rel} differ\n"
+        else:
+            lines = text.splitlines()
+            body = (f"diff --git a/{rel} b/{rel}\nnew file mode 100644\n--- /dev/null\n"
+                    f"+++ b/{rel}\n@@ -0,0 +1,{len(lines)} @@\n"
+                    + "".join("+" + x + "\n" for x in lines)
+                    + ("\\ Shown in part: the file is longer\n" if cut else ""))
+        size += len(body)
+        if size > MAX_PATCH_BYTES:
+            break
+        parts.append(body)
+    return "".join(parts)
+
+
+# Returns: GET /api/entry-runs/<id>/change of run folder ``run_dir``: its code change as a diff,
+#   read from what the run recorded: {"source" ("candidate": the patch of the change Haskap's
+#   checks took, host/candidates/<id>/change.patch; "working_copy": host/workspace against the
+#   run's base; "" for none), "source_words", "files" (parse_patch), "added", "removed",
+#   "truncated" (the patch was longer than MAX_PATCH_BYTES), "why" (when there is none)}.
+def change_of(run_dir: Path) -> dict:
+    from harness.host import graph
+
+    run_dir = Path(run_dir)
+    host = run_dir / graph.HOST_DIR
+    patch, source, truncated = "", "", False
+    cand = graph.read_json(host / "candidate.json")
+    folder = Path(str(cand.get("folder") or "")) if isinstance(cand, dict) else None
+    if folder is not None and str(folder):
+        got = _read_inside(run_dir, folder / "change.patch", MAX_PATCH_BYTES)
+        if got is not None:
+            (patch, truncated), source = got, "candidate"
+    why = ""
+    if not source:
+        settings = graph.read_json(host / "run.json") or {}
+        ws, base = host / "workspace", str(settings.get("base") or "")
+        if ws.is_dir() and not ws.is_symlink() and base:
+            try:
+                patch, source = _working_patch(ws, base), "working_copy"
+                truncated = len(patch) >= MAX_PATCH_BYTES
+            except Exception:  # noqa: BLE001 - confinement refused, git missing, a timeout
+                why = "The run's working copy could not be read."
+        else:
+            why = "The run kept no copy of the project to show its change from."
+    files = parse_patch(patch) if source else []
+    return {"source": source, "source_words": SOURCE_WORDS.get(source, ""), "files": files,
+            "added": sum(f["added"] for f in files), "removed": sum(f["removed"] for f in files),
+            "truncated": truncated, "why": why if not source else
+            ("" if files else "It changed no file.")}

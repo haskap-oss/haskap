@@ -124,3 +124,67 @@ def test_a_code_change_and_a_step_still_running(tmp_path, monkeypatch):
     assert live["state"] == "working" and d["in_progress"] and d["set"]
     assert d["progress"] == {"made": 8, "expected": 24} and d["check"] == "running"
     assert d["check_words"] == "Checked when it is done"
+
+
+# A code change is shown as its diff, read from what the run recorded: the patch of the change
+# Haskap's checks took when there is one, else the run's working copy against its base (its
+# tracked changes, then each new file); never the person's repository.
+def test_a_code_change_is_shown_as_its_diff_from_the_runs_records(tmp_path, monkeypatch):
+    from tests.host.host_world import APP, FIXED
+
+    w = World(tmp_path, monkeypatch, git=True)
+    w.script = {"coder": lambda n: act(workspace={"app.py": FIXED, "notes/new.md": "one\ntwo\n"})}
+    code = {"id": "code", "type": "entry", "entry": "coder", "entry_point": "solve"}
+    w.host({"format": hw.FORMAT, "name": "t", "start": "code", "nodes": [code],
+            "edges": [{"from": "code", "to": "end"}]}).start()
+    host = w.run_dir / graph.HOST_DIR
+    graph.write_json(host / "run.json", {"base": w.base})
+    # The person's repository changes after the run: what is shown is the run's copy.
+    (w.repo / "app.py").write_text("print('changed by the person')\n")
+    got = dv.change_of(w.run_dir)
+    assert got["source"] == "working_copy" and "not checked yet" in got["source_words"]
+    by = {f["path"]: f for f in got["files"]}
+    assert set(by) == {"app.py", "notes/new.md"}
+    app = by["app.py"]
+    assert app["status"] == "changed" and (app["added"], app["removed"]) == (1, 1)
+    lines = [ln for h in app["hunks"] for ln in h["lines"]]
+    assert ["del", 2, None, "    return 'hello'"] in lines
+    assert ["add", None, 2, "    return 'hello, world'"] in lines
+    assert ["ctx", 1, 1, "def greet():"] in lines
+    new = by["notes/new.md"]
+    assert new["status"] == "added" and [ln[:3] for ln in new["hunks"][0]["lines"]] == [
+        ["add", None, 1], ["add", None, 2]]
+    assert "changed by the person" not in json.dumps(got) and APP.splitlines()[0] in json.dumps(got)
+    # Once Haskap's checks took the change, its patch is what is shown.
+    folder = host / "candidates" / "abc123"
+    folder.mkdir(parents=True)
+    (folder / "change.patch").write_text(
+        "diff --git a/app.py b/app.py\nindex 1..2 100644\n--- a/app.py\n+++ b/app.py\n"
+        "@@ -1,2 +1,2 @@\n def greet():\n-    return 'hello'\n+    return 'hi'\n"
+        "diff --git a/old.txt b/old.txt\ndeleted file mode 100644\n--- a/old.txt\n+++ /dev/null\n"
+        "@@ -1 +0,0 @@\n-gone\n\\ No newline at end of file\n"
+        "diff --git a/logo.png b/logo.png\nnew file mode 100644\n"
+        "Binary files /dev/null and b/logo.png differ\n")
+    graph.write_json(host / "candidate.json", {"folder": str(folder)})
+    got = dv.change_of(w.run_dir)
+    assert got["source"] == "candidate" and (got["added"], got["removed"]) == (1, 2)
+    files = {f["path"]: f for f in got["files"]}
+    assert files["old.txt"]["status"] == "removed" and files["old.txt"]["old_path"] == "old.txt"
+    assert files["old.txt"]["hunks"][0]["lines"] == [["del", 1, None, "gone"],
+                                                     ["note", None, None,
+                                                      "No newline at end of file"]]
+    assert files["logo.png"]["binary"] and files["logo.png"]["status"] == "added"
+    # A candidate record that names a folder outside the run is not read.
+    graph.write_json(host / "candidate.json", {"folder": str(tmp_path / "repo")})
+    assert dv.change_of(w.run_dir)["source"] == "working_copy"
+
+
+# A long file's lines past the most shown are counted, not sent; a run with no copy says so.
+def test_a_long_change_is_cut_and_a_run_without_a_copy_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(dv, "MAX_FILE_LINES", 3)
+    [f] = dv.parse_patch("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,0 +1,5 @@\n"
+                         + "".join(f"+{i}\n" for i in range(5)))
+    assert f["added"] == 5 and f["cut"] == 2 and len(f["hunks"][0]["lines"]) == 3
+    (tmp_path / graph.HOST_DIR).mkdir()
+    got = dv.change_of(tmp_path)
+    assert got["source"] == "" and got["files"] == [] and "no copy" in got["why"]

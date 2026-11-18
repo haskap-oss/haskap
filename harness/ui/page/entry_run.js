@@ -61,6 +61,28 @@ const ENTRY_RUN_CSS = `
 .modal.er-pop .foot2:empty{display:none}
 .er-pop .res-card{border:0;padding:0;background:none}
 .er-pop .res-card > .res-head{display:none}
+.er-pop-meta{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:6px 20px 0;font-size:13px;color:var(--dim)}
+/* A code change opened: as wide as its lines need (up to the window, less its margin), as tall as
+   its files (scrolling inside); one section per file, its lines numbered, added and removed lines
+   in the theme's own colours. Lines are text nodes; nothing here is markup. */
+.modal.er-pop.er-diff-pop .sheet{width:auto;min-width:min(560px,100%);max-width:min(1180px,100%);max-height:min(86vh,100%)}
+.er-diff-sum .add,.er-diff-file .add{color:var(--st-completed)}.er-diff-sum .del,.er-diff-file .del{color:var(--st-failed)}
+.er-diff-file{border:1px solid var(--line);border-radius:var(--r-box);min-width:0;background:var(--raised);overflow:hidden}
+.er-diff-file + .er-diff-file{margin-top:4px}
+.er-diff-fhead{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:8px 12px;border-bottom:1px solid var(--line-soft);background:var(--panel);border-radius:var(--r-box) var(--r-box) 0 0;font-size:13px}
+.er-diff-path{font-family:var(--mono);font-size:12.5px;color:var(--ink);font-weight:600;overflow-wrap:anywhere;min-width:0}
+.er-diff-state{color:var(--dim)}
+.er-diff-lines{overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.5;color:var(--code-ink);background:var(--code)}
+.er-diff-lines > div{display:grid;grid-template-columns:4.5ch 4.5ch 2ch max-content;min-width:100%;width:max-content}
+.er-diff-lines .n{color:var(--faint);text-align:right;padding-right:8px;user-select:none;font-variant-numeric:tabular-nums}
+.er-diff-lines .s{user-select:none;text-align:center}
+.er-diff-lines .t{white-space:pre;padding-right:14px}
+.er-diff-lines .dl-add{background:color-mix(in srgb,var(--st-completed) 15%,transparent)}.er-diff-lines .dl-add .s{color:var(--st-completed)}
+.er-diff-lines .dl-del{background:color-mix(in srgb,var(--st-failed) 15%,transparent)}.er-diff-lines .dl-del .s{color:var(--st-failed)}
+.er-diff-lines .dl-hunk{color:var(--dim);background:var(--panel)}.er-diff-lines .dl-hunk .t{padding:2px 14px 2px 0}
+.er-diff-lines .dl-note .t{color:var(--dim);font-style:italic}
+.er-diff-file > .er-diff-more,.er-diff-file > .er-diff-said{margin:0;padding:8px 12px;font-size:13px}
+.er-diff-file > .er-diff-more{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line-soft)}
 .er-panel{display:grid;gap:10px;min-width:0}
 .er-chat{display:grid;gap:12px;padding:4px 2px}.er-msg{display:grid;gap:6px}
 .er-row{display:flex;gap:10px;align-items:flex-start}.er-row > .er-msg{flex:0 1 auto;max-width:min(680px,88%);min-width:0;overflow-wrap:anywhere}
@@ -423,7 +445,7 @@ function erShowMenu(choices, switches, onChange, part){
 // The Deliverables tab (GET .../deliverables): grouped by the entry that made them in the
 // workflow's order; a set is one row with its progress; search and one "Show: … ▾" menu (kinds,
 // and whether what is still to come is shown); one viewer beside the list. Open (only what Haskap
-// can show) opens it in a centred pop-up; Download is always there.
+// can show; a code change as its diff) opens it in a centred pop-up; Download is always there.
 const erDvState = new Map();
 async function erDeliverables(box, id){
   let out;
@@ -468,7 +490,11 @@ async function erDeliverables(box, id){
     const item = d.items[d.items.length - 1] || {};
     if (d.set) { const ul = el('ul', 'er-dv-items'); for (const x of d.items.slice(0, 200)) ul.append(el('li', null, x.name + ' · ' + resultBytes(x.size))); view.append(ul); }
     const acts = el('div', 'er-actions');
-    if (d.renderable && item.n != null) {
+    if (d.view === 'code-diff' && d.items.length) {
+      // A code change is shown as its diff, from what the run recorded.
+      const o = el('button', 'ghost small', 'Open'); o.type = 'button'; o.dataset.part = 'entry-run-deliverable-open';
+      o.onclick = () => erOpenDiff(id, d, g); acts.append(o);
+    } else if (d.renderable && item.n != null) {
       const o = el('button', 'ghost small', 'Open'); o.type = 'button'; o.dataset.part = 'entry-run-deliverable-open';
       o.onclick = () => erOpen(id, d, item.n, item.name); acts.append(o);
     }
@@ -503,6 +529,77 @@ async function erOpen(id, d, n, file){
     if (x) { const card = resultCard(id, x); const meta = card.querySelector('.res-head .dim'); if (meta) by.textContent = meta.textContent; s.body.append(card); }
     else s.body.append(el('p', 'dim', 'It cannot be shown here: download it.'));
   } catch (e) { s.body.append(el('p', 'problem', String(e.message || e))); }
+}
+
+// How many lines of one file a code change's pop-up shows before "Show more", and how many more
+// each press shows.
+const ER_DIFF_FOLD = 300;
+// What each kind of file change is called.
+const ER_DIFF_STATE = {added: 'New file', removed: 'Deleted', changed: 'Changed'};
+
+// One file of a code change (GET .../change: {path, old_path, status, binary, added, removed,
+// hunks: [{header, lines: [[kind, old, new, text]]}], cut}) as a section: its path, what happened
+// to it and how many lines, then its lines numbered (the first ER_DIFF_FOLD; "Show more" shows the
+// rest a fold at a time). Returns the element.
+function erDiffFile(f){
+  const sec = el('section', 'er-diff-file'); sec.dataset.part = 'entry-run-diff-file'; sec.dataset.path = f.path;
+  const head = el('div', 'er-diff-fhead');
+  const name = f.status === 'removed' ? f.old_path || f.path : f.path;
+  head.append(el('span', 'er-diff-path', name), el('span', 'er-diff-state', ER_DIFF_STATE[f.status] || 'Changed'));
+  if (!f.binary) head.append(el('span', 'add', '+' + f.added), el('span', 'del', '−' + f.removed));
+  sec.append(head);
+  if (f.binary) { sec.append(el('p', 'dim er-diff-said', 'A binary file: it cannot be shown as lines.')); return sec; }
+  const rows = [];
+  for (const h of f.hunks || []) {
+    rows.push(['hunk', null, null, h.header]);
+    for (const ln of h.lines || []) rows.push(ln);
+  }
+  if (!rows.length) { sec.append(el('p', 'dim er-diff-said', 'No lines changed (its mode or name only).')); return sec; }
+  const box = el('div', 'er-diff-lines'); box.dataset.part = 'entry-run-diff-lines';
+  const sign = {add: '+', del: '−', ctx: '', hunk: '', note: ''};
+  let shown = 0;
+  const more = el('p', 'er-diff-more');
+  const draw = upto => {
+    for (; shown < Math.min(upto, rows.length); shown++) {
+      const [kind, a, b, text] = rows[shown];
+      const r = el('div', 'dl-' + kind); r.dataset.kind = kind;
+      r.append(el('span', 'n', a == null ? '' : String(a)), el('span', 'n', b == null ? '' : String(b)), el('span', 's', sign[kind] || ''), el('span', 't', text));
+      box.append(r);
+    }
+    more.textContent = '';
+    const left = rows.length - shown;
+    if (left > 0) {
+      const b = el('button', 'ghost small', 'Show more'); b.type = 'button'; b.dataset.part = 'entry-run-diff-more';
+      b.onclick = () => draw(shown + ER_DIFF_FOLD);
+      more.append(b, el('span', 'dim', left + ' more line' + (left === 1 ? '' : 's') + ' of this file'));
+    }
+    more.hidden = left <= 0;
+  };
+  draw(ER_DIFF_FOLD);
+  sec.append(box, more);
+  if (f.cut) sec.append(el('p', 'dim er-diff-said', f.cut + ' more line' + (f.cut === 1 ? '' : 's') + ' of this file are too many to show here.'));
+  return sec;
+}
+
+// Opens code change d of run id (made by group g's entry) in a centred pop-up: its diff from what
+// the run recorded (GET .../change), one section per file; Escape or a click outside closes it.
+async function erOpenDiff(id, d, g){
+  const s = sheet(d.name, 'er-pop er-diff-pop');
+  s.wrap.dataset.part = 'entry-run-deliverable-popup';
+  const h = s.wrap.querySelector('.sheet > h3'), head = el('div', 'er-pop-head'); h.replaceWith(head);
+  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
+  head.append(h, close);
+  const meta = el('p', 'er-pop-meta er-diff-sum'); meta.dataset.part = 'entry-run-diff-summary'; head.after(meta);
+  meta.append(el('span', null, g.entry_name + (d.version ? ' · Version ' + d.version : '')));
+  let out;
+  try { out = await api('/api/entry-runs/' + encodeURIComponent(id) + '/change'); }
+  catch (e) { s.body.append(el('p', 'problem', String(e.message || e))); return; }
+  const files = out.files || [];
+  if (files.length) meta.append(el('span', null, files.length + (files.length === 1 ? ' file' : ' files')), el('span', 'add', '+' + out.added), el('span', 'del', '−' + out.removed));
+  if (out.source_words) meta.append(el('span', null, out.source_words));
+  if (!files.length) { s.body.append(el('p', 'dim', out.why || 'It changed no file.')); return; }
+  for (const f of files) s.body.append(erDiffFile(f));
+  if (out.truncated) s.body.append(el('p', 'dim', 'The change is longer than Haskap shows here; the rest is in the run’s patch.'));
 }
 
 // The kinds the Activity menu shows.

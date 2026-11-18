@@ -40,6 +40,8 @@
 # GET  /api/entry-runs/<id>/live?after=  its live signals since the cursor given
 #                                           (harness.entries.signals.stream)
 # GET  /api/entry-runs/<id>/deliverables  its deliverables by entry (harness.host.deliverables)
+# GET  /api/entry-runs/<id>/change        its code change as a diff, from what the run recorded
+#                                           (harness.host.deliverables.change_of)
 # GET  /api/entry-runs/<id>/graph        its workflow as a live graph (harness.ui.plan_graph), each
 #                                           step's state and what it is doing now
 # POST /api/entry-runs/<id>/propose {handle, text}  Haskap's proposal to put an agent in after a step
@@ -1363,7 +1365,7 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
 
 _START = re.compile(r"^/api/catalog/([a-z0-9][a-z0-9-]{1,62})/start$")
 _RUN = re.compile(r"^/api/entry-runs/([^/]+)(?:/(decide|pause|resume|stop|publish|"
-                  r"approve-action|live|deliverables|steer|hold|graph|propose|proposal))?$")
+                  r"approve-action|live|deliverables|change|steer|hold|graph|propose|proposal))?$")
 
 
 # What each node of a host workflow is called when it has run, by how it ended.
@@ -1572,6 +1574,17 @@ def deliverables(state, run_id: str) -> tuple[int, dict]:
     return 200, out
 
 
+# Returns: (status, GET /api/entry-runs/<id>/change): its code change as a diff
+#   (harness.host.deliverables.change_of), or 404.
+def change(state, run_id: str) -> tuple[int, dict]:
+    from harness.host import deliverables as dv
+
+    folder = run_dir(state, run_id)
+    if folder is None:
+        return 404, {"error": "There is no such run."}
+    return 200, dv.change_of(folder)
+
+
 # Writes the person's note for a running step (POST /api/entry-runs/<id>/steer {text, step}):
 # it goes into that step's next model request (harness.entries.steering). The step is one of the
 # run's own entry or agent steps: the one named, else the one working now, else the next still to
@@ -1655,6 +1668,9 @@ def get(handler, path: str, query: dict) -> bool:
     if m and m.group(2) == "deliverables":
         handler._json(*deliverables(handler.state, m.group(1)))
         return True
+    if m and m.group(2) == "change":
+        handler._json(*change(handler.state, m.group(1)))
+        return True
     if m and m.group(2) == "graph":
         handler._json(*run_graph(handler.state, m.group(1)))
         return True
@@ -1699,7 +1715,7 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(*propose(handler.state, rid, body))
         elif act == "proposal":
             handler._json(*answer_proposal(handler.state, rid, body))
-        elif act in ("live", "deliverables", "graph"):
+        elif act in ("live", "deliverables", "change", "graph"):
             handler._json(405, {"error": "Read it with GET."})
         else:
             handler._json(*stop(handler.state, rid))
