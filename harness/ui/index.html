@@ -7353,10 +7353,10 @@ function updateComposer(){
       if (!po.configured && !(po.connections || []).some(c => c.available)) {
         const m = el('a', null, 'Open Model providers'); m.href = '#settings/models'; m.id = 'planner-providers-link';
         m.onclick = e => { e.preventDefault(); goSection('models'); }; line.append(' · ', m); } }
-    // Making an agent works on no repository, so it needs none chosen.
+    // Making an agent works on no repository, so it needs none chosen. Nothing is said under the
+    // box: the welcome's steps above it show Choose a repository as the step to do now.
     if (!meta.repo_chosen && !agentIntent) {
       send.disabled = true;
-      hint.textContent = 'Choose a repository first (step 2 above). Nothing is worked on until you do.';
     } else {
       const blocked = filesBlockSend(where);
       send.disabled = sending || !!blocked || (plannerOpts && !pl);

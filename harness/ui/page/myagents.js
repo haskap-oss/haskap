@@ -806,12 +806,13 @@ function awSplit(page, rerender){
   more.onclick = () => {
     if (menu) { shut(); return; }
     menu = el('div', 'aw-menu'); menu.setAttribute('role', 'menu'); menu.dataset.part = 'agents-menu';
-    const item = (text, go, off) => { const b = el('button', null, text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.disabled = !!off; b.onclick = () => { shut(); go(); }; menu.append(b); return b; };
-    item('Import', () => customImport(more));
-    item('Export all', awExportAll);
+    const item = (key, text, go, off) => { const b = el('button', null, text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.action = key;
+      b.disabled = !!off; b.onclick = () => { shut(); go(); }; menu.append(b); return b; };
+    item('import', 'Import', () => customImport(more));
+    item('export-all', 'Export all', awExportAll);
     const apply = hidden.querySelector('#defaults-apply'), restore = hidden.querySelector('#defaults-restore-open');
-    item('Apply recommended setup', () => apply && apply.click(), !apply || apply.disabled);
-    item('Restore previous models', () => restore && restore.click(), !restore || restore.disabled);
+    item('apply', 'Apply recommended setup', () => apply && apply.click(), !apply || apply.disabled);
+    item('restore', 'Restore previous models', () => restore && restore.click(), !restore || restore.disabled);
     wrap.append(menu); more.setAttribute('aria-expanded', 'true');
     const first = menu.querySelector('button:not(:disabled)'); if (first) first.focus();
     menu.addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); more.focus(); } });
