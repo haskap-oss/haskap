@@ -1,0 +1,136 @@
+# tests/ui/test_graph_overlaps_ui.py
+# Purpose: Checks in headless Chrome that no graph the page draws (page/graph.js) has anything
+#   overlapping: for EVERY listed catalog entry's graph, each entry point, and for nested
+#   workflows of entries (harness.ui.plan_graph: folded, every entry open, and open one at a
+#   time), on a wide canvas and on a phone: no card over a card, no line through a card that is
+#   not its own end, no line through an open entry's box that neither of its ends is in, no words
+#   over words or a card, and no words across a rounds' or a box's border
+#   (tests/support/graph_overlaps.js).
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.support import signin
+from tests.support.browser import CHROME
+
+pytestmark = [pytest.mark.browser,
+              pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
+
+ROOT = Path(__file__).resolve().parents[2]
+CHECK = (ROOT / "tests" / "support" / "graph_overlaps.js").read_text(encoding="utf-8")
+# The canvases each graph is drawn on: a desktop column and a phone.
+SIZES = ((1180, 760), (380, 640))
+
+
+# Returns: [(name, graph object)] for every listed entry's graph, each of its entry points.
+def _entry_graphs() -> list[tuple[str, dict]]:
+    from harness.entries import registry
+    from harness.ui import entries_routes
+
+    out = []
+    for eid, e in sorted(registry.entries().items()):
+        if e.manifest.graph is None:
+            continue
+        for p in e.manifest.entry_points:
+            status, g = entries_routes.graph_page(eid, p.id)
+            if status == 200:
+                out.append((f"{eid}:{p.id}", g))
+    return out
+
+
+# Returns: [(name, graph object, how it is drawn)] for nested workflows of catalog entries: a
+#   plan's own (its steps in order), and one with a loop back and a host agent's turn, each
+#   folded, open whole, and with one entry open at a time.
+def _nested_graphs() -> list[tuple[str, dict, dict]]:
+    from harness.haskap_agents import planner
+    from harness.ui import plan_graph
+
+    plans = {
+        "plan": planner.plan_to_workflow(
+            {"title": "Fix the login bug", "goal": "Users can log in", "kill_criteria": ["k"]},
+            [{"n": 1, "entry": "superpowers", "entry_point": "plan-and-build", "does": "build"},
+             {"n": 2, "entry": "gitleaks", "entry_point": "scan", "does": "scan", "uses": [1],
+              "check": {"fail_at": "error"}},
+             {"n": 3, "entry": "strudel", "entry_point": (_first_point("strudel")), "does": "music"}]),
+        "own": {"format": "haskap-host/1", "name": "Build and scan until clean", "start": "build",
+                "nodes": [{"type": "entry", "id": "build", "entry": "superpowers",
+                           "entry_point": "plan-and-build", "task": "build it"},
+                          {"type": "entry", "id": "scan", "entry": "gitleaks", "entry_point": "scan",
+                           "inputs": ["build"], "check": {"of": ["build"], "fail_at": "error"}},
+                          {"type": "agent", "id": "review", "agent": "codex", "task": "review"},
+                          {"type": "check", "id": "check", "of": ["build"]},
+                          {"type": "person", "id": "approve", "question": "Ship it?", "of": ["build"]}],
+                "edges": [{"from": "build", "to": "scan", "when": ["completed"]},
+                          {"from": "scan", "to": "review", "when": ["passed"]},
+                          {"from": "scan", "to": "build", "when": ["failed"], "max": 2},
+                          {"from": "review", "to": "check"},
+                          {"from": "check", "to": "approve", "when": ["passed"]},
+                          {"from": "approve", "to": "end", "when": ["accept"]},
+                          {"from": "approve", "to": "build", "when": ["revise"], "max": 3}]},
+    }
+    out = []
+    for name, wf in plans.items():
+        g = plan_graph.of_workflow(wf)
+        ids = [gr["id"] for gr in g["groups"]]
+        out.append((f"{name}:folded", g, {"open": []}))
+        out.append((f"{name}:open", g, {"open": ids}))
+        for gid in ids:
+            out.append((f"{name}:open:{gid}", g, {"open": [gid]}))
+    return out
+
+
+# Returns: an entry point of `eid` that has a graph of its own, else its first.
+def _first_point(eid: str) -> str:
+    from harness.entries import registry
+
+    m = registry.get(eid).manifest
+    own = [p.id for p in m.entry_points if m.graph is not None and p.id in m.graph.entry_points]
+    return own[0] if own else m.entry_points[0].id
+
+
+# Draws each graph in the page at each size and returns {name@size: [what overlaps]}.
+def _draw_all(page, items) -> dict:
+    found = {}
+    for w, h in SIZES:
+        for name, g, how in items:
+            got = page.js(f"""
+                const box = document.getElementById('ov-box');
+                box.style.width = '{w}px'; box.style.height = '{h}px'; box.textContent = '';
+                const key = 'ov-' + Math.random().toString(36).slice(2);
+                window.HaskapGraph.mountGraph(box, {json.dumps(g)}, {{key, preview: true, remember: false, poll: false,
+                    open: {json.dumps(how.get("open"))}}});
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                await new Promise(r => setTimeout(r, 60));
+                const host = box.querySelector('.g-host');
+                const out = window.graphOverlaps(host);
+                window.HaskapGraph.unmount(key);
+                return out;""")
+            if got:
+                found[f"{name}@{w}"] = got
+    return found
+
+
+def test_no_graph_has_anything_overlapping(journey, tmp_path):
+    from tests.support.browser import Page
+
+    entries = [(n, g, {}) for n, g in _entry_graphs()]
+    nested = _nested_graphs()
+    assert len(entries) > 40 and nested
+    page = Page(tmp_path / "chrome", width=1400, height=900)
+    try:
+        signin.open_signed_in(page, journey)
+        page.js("await until(() => window.HaskapGraph && window.HaskapGraph.mountGraph, 30000);"
+                " const b = document.createElement('div'); b.id = 'ov-box';"
+                " b.style.cssText = 'position:fixed;left:0;top:0;z-index:9999;background:var(--bg);display:flex;flex-direction:column';"
+                " document.body.append(b);" + CHECK + " return 1")
+        found = _draw_all(page, entries + nested)
+        errors = list(page.errors)
+    finally:
+        page.close()
+    assert not errors, errors
+    assert not found, json.dumps(found, indent=1)

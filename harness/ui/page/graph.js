@@ -277,17 +277,7 @@
 .g-side{flex:0 0 196px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px;min-height:0;overflow:hidden auto;
   border-left:1px solid var(--line);background:var(--raised)}
 .g-side[hidden],.g-olist[hidden],.g-nav[hidden]{display:none}
-/* Narrowed (its » pressed; remembered): a strip of the stages' marks in
-   flow order, the « at its top showing the map and the names again. */
-.g-canvas.g-sided.g-railed{--g-side:36px}
-.g-side.g-rail{flex-basis:36px;padding:6px 3px;gap:4px}
 .g-side-row{display:flex;align-items:center;justify-content:space-between;gap:4px}
-.g-fold{flex:0 0 auto;min-width:28px;min-height:28px;padding:0 0 2px;border:1px solid var(--line);border-radius:var(--r-box);background:var(--panel);
-  color:var(--ink);font-size:16px;line-height:1;cursor:pointer}
-.g-fold:hover{border-color:var(--accent);color:var(--accent)}
-.g-rail .g-mini,.g-rail .g-whole,.g-rail .g-stages .g-sname,.g-rail .g-stages .g-sline{display:none}
-.g-rail .g-side-row{justify-content:center}
-.g-rail .g-stages button{grid-template-columns:1fr;justify-items:center;padding:6px 0}
 .g-canvas .g-mini svg{display:block;width:auto;height:auto;margin:0 auto;overflow:hidden;cursor:pointer;touch-action:none}
 .g-whole{min-height:28px;padding:0 8px;font-size:12.5px;border:0;background:none;color:var(--accent);font-weight:600;cursor:pointer}
 .g-mini .m-box{fill:var(--panel);stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
@@ -448,6 +438,8 @@ body.g-full-open{overflow:hidden}
 .g-node .g-line{font-size:11.5px}
 .g-group .g-gbox{fill:var(--accent-soft);stroke:var(--accent);stroke-opacity:.45;stroke-width:1.2}
 .g-group .g-ghead{font-size:12.5px;font-weight:650;fill:var(--ink)}
+.g-group .g-gfold{cursor:pointer;fill:var(--link);font-weight:700} .g-group .g-gfold:hover{text-decoration:underline}
+.g-group .g-gfold:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .g-gtoggle text{font-size:11.5px;font-weight:650}
 .g-node.k-group .g-card{fill:var(--accent-soft);stroke:var(--accent);stroke-opacity:.7;stroke-dasharray:none;filter:none}
 .g-node.k-group .g-gopen{fill:var(--accent)}
@@ -561,6 +553,10 @@ body.g-full-open{overflow:hidden}
   // what is already placed, so a lead's wide helper group does not push the
   // short stage after it far away: the stage sits above the group instead.
   const COLGAP = 60, STACK = 22, SECGAP = 54, SECHEAD = 52, MAXCOL = 4, AGAP = 30, KGAP = 16, NEAR = 30, GHEAD = 34, LOOPCOL = 4, LABELW = 124, BLANE = 12;
+  // The lanes of a section's moves back when one of them carries words: that far apart (a line of
+  // words is 16 units tall), so no two moves' words are stacked on each other; LBLROOM more room
+  // over the top lane for its words.
+  const WLANE = 20, LBLROOM = 20;
   // A workflow view's revisions (lay.wv): one lane each, in a band of their own above the stages'
   // names (VBASE over the cards, VLANE apart), so no revision's words touch a name or another's.
   const VBASE = 30, VLANE = 20;
@@ -738,7 +734,7 @@ body.g-full-open{overflow:hidden}
     // of their section (routeEdge, BLANE units apart): room for them above it.
     // A move back to an earlier section leaves by the same lanes.
     // One lane for each card moved back to (moves back into one card share it).
-    const backs = sections.map(() => new Set());
+    const backs = sections.map(() => new Set()), worded = sections.map(() => false);
     {
       const colIn = new Map();
       sections.forEach((sec, si) => sec.cols.forEach((c, ci) => { colIn.set(c.row.id, ci); for (const n of c.top) colIn.set(n.row, ci); }));
@@ -750,7 +746,10 @@ body.g-full-open{overflow:hidden}
       for (const e of g.edges || []) {
         if (e.kind === 'delegation' || e.kind === 'retry' || e.kind === 'resume') continue;
         const a = secOfNode(e.from), b = secOfNode(e.to);
-        if (a >= 0 && ((a === b && colOfNode(e.to) < colOfNode(e.from) && colOfNode(e.to) >= 0) || ((small || wv) && b >= 0 && b < a))) backs[a].add(wv ? e.id : e.to);
+        if (a >= 0 && ((a === b && colOfNode(e.to) < colOfNode(e.from) && colOfNode(e.to) >= 0) || ((small || wv) && b >= 0 && b < a))) {
+          backs[a].add(wv ? e.id : e.to);
+          if (e.label) worded[a] = true;
+        }
       }
     }
     let y = sechead, sideEnd = -Infinity;
@@ -758,8 +757,10 @@ body.g-full-open{overflow:hidden}
     const x0Of = new Map();
     sections.forEach((sec, si) => {
       if (sec.group && (!si || sections[si - 1].group !== sec.group)) y += GHEAD;
-      if (small) y += BLANE * backs[si].size;
+      const bl = worded[si] ? WLANE : BLANE;
+      if (small) y += bl * backs[si].size + (worded[si] ? LBLROOM : 0);
       else if (wv && backs[si].size) y += VBASE - 14 + VLANE * backs[si].size;
+      else if (backs[si].size) y += bl * Math.max(0, backs[si].size - 1) + (worded[si] ? LBLROOM : 0);
       const firstOf = sec.machine && (!si || sections[si - 1].machine !== sec.machine);
       if (firstOf && side.has(sec.machine)) {
         // What the workflow uses: one column, each row under the one before
@@ -814,7 +815,8 @@ body.g-full-open{overflow:hidden}
       const lastOf = sec.machine && (sections[si + 1] || {}).machine !== sec.machine;
       // The machine's last section ends below the column of what it uses, too.
       if (lastOf && sideEnd > y + hgt) hgt = sideEnd - y;
-      secs.push({within: sec.within, group: sec.group, machine: sec.machine, top: y, h: hgt, x0, backs: backs[si].size, cols: sec.cols.map(c => c.row.id)});
+      secs.push({within: sec.within, group: sec.group, machine: sec.machine, top: y, h: hgt, x0, backs: backs[si].size, cols: sec.cols.map(c => c.row.id),
+        blane: worded[si] ? WLANE : BLANE, worded: worded[si]});
       y += hgt + secgap + sechead - 20 + (sec.within || (sections[si + 1] || {}).within ? 30 : 0) + 7 * Math.max(0, lanes[si].size - 1)
         + (sec.group && (sections[si + 1] || {}).group !== sec.group ? 18 : 0);
     });
@@ -838,18 +840,34 @@ body.g-full-open{overflow:hidden}
   // from harness/ui/process_graph.py): each workflow a labelled group that
   // folds into one card with its one-line summary, the handoffs into and out
   // of a folded one meeting that card (what was handed still said on them).
-  // Two views only, and one button between them: every step of every
-  // workflow (the first view, on a desktop and a phone alike), or every
-  // workflow folded into its card. The choice holds for every graph while
-  // the page is open (a workflow, a plan's preview, a run); nothing opens
-  // or folds one workflow alone, so no view is one the button cannot make.
+  // For a plan of several workflows, two views and one button between them:
+  // every step of every workflow (the first view, on a desktop and a phone
+  // alike), or every workflow folded into its card; the choice holds for every
+  // graph while the page is open. A nested workflow of catalog entries (a
+  // Haskap plan's, harness.ui.plan_graph: groups of kind "entry") is
+  // different: each entry opens (its folded card pressed) and folds (^ Fold
+  // in its box's header) on its own, and the view refits each time.
   // Whether graph st is drawn on a real canvas narrower than COMPACT_W (a phone).
   const narrow = st => !!(st.svg && box(st).real && box(st).w < COMPACT_W);
   // Every workflow folded on a narrow view: its cards one under another, close.
   const tightOf = st => narrow(st) && !!((st.data || {}).groups || []).length && !((st.data || {}).rowGroup || new Map()).size;
   let everyStep = true;
-  // Whether workflow group gr is drawn open: one choice for every group (everyStep).
-  function groupOpen(st, gr) { return everyStep; }
+  // Whether workflow group gr is drawn open. A catalog entry in a nested workflow (a Haskap
+  // plan's: kind "entry") opens and folds on its own (st.openEntries): at first a planned
+  // workflow shows each entry folded, a live one its working entries open (or the ids
+  // mountGraph's opts.open names). Any other group follows the one choice for every group
+  // (everyStep).
+  function groupOpen(st, gr) {
+    if (gr.kind !== 'entry') return everyStep;
+    if (!st.openEntries) {
+      const given = st.opts && Array.isArray(st.opts.open) ? st.opts.open : null;
+      st.openEntries = new Set(given || ((st.base || st.data || {}).groups || [])
+        .filter(x => x.kind === 'entry' && ['working', 'retrying', 'repeating', 'waiting', 'paused'].includes(x.state)).map(x => x.id));
+    }
+    return st.openEntries.has(gr.id);
+  }
+  // Whether graph g's groups are all catalog entries (each folds on its own: no Fold workflows).
+  const entriesOnly = g => !!((g || {}).groups || []).length && g.groups.every(gr => gr.kind === 'entry');
   const EDGE_RANK = {untaken: 0, planned: 1, done: 2, active: 3};
   // Graph `g` with every folded workflow group replaced by one card, and
   // its edges merged onto that card. Returns `g` unchanged when it has no
@@ -862,7 +880,9 @@ body.g-full-open{overflow:hidden}
     const byId = new Map(g.nodes.map(n => [n.id, n]));
     const home = new Map(), rowGroup = new Map(), open = new Set(groups.filter(gr => groupOpen(st, gr)).map(gr => gr.id));
     for (const gr of groups) {
-      if (open.has(gr.id)) for (const r of gr.rows) rowGroup.set(r, gr.id);
+      // A row entries share (side by side) is under none of them: each one's own rows are boxed
+      // under that entry only.
+      if (open.has(gr.id)) { for (const r of gr.rows) if (r !== gr.shared) rowGroup.set(r, gr.id); }
       else for (const id of gr.nodes) home.set(id, gr.id);
     }
     // The node's top-level card (its lead chain followed up to a node with no parent or attachment).
@@ -900,7 +920,7 @@ body.g-full-open{overflow:hidden}
     const rows = g.rows.filter(r => !shutRows.has(r.id)).map(r => {
       const gr = groups.find(x => !open.has(x.id) && x.rows[0] === r.id);
       // A folded workflow is one card in the flow: no machine, nothing beside it.
-      return gr ? Object.assign({}, r, {label: gr.kind === 'verdict' ? 'Checks' : 'Workflow', machine: '', side_of: '', within: ''}) : r;
+      return gr ? Object.assign({}, r, {label: gr.kind === 'verdict' ? 'Checks' : gr.kind === 'entry' ? (gr.rowLabel || 'Entry') : 'Workflow', machine: '', side_of: '', within: ''}) : r;
     });
     return Object.assign({}, g, {nodes, edges, rows, rowGroup});
   }
@@ -911,6 +931,22 @@ body.g-full-open{overflow:hidden}
   // in the live region.
   function toggleGroups(st, open, id, keyboard) {
     const grs = ((st.base || st.data).groups || []); if (!grs.length) return;
+    const one = id && grs.find(x => x.id === id && x.kind === 'entry');
+    if (one) {
+      // One entry of a nested workflow, opened or folded on its own; the view fits the new picture.
+      groupOpen(st, one);
+      const now = open === undefined ? !st.openEntries.has(id) : !!open;
+      if (now) st.openEntries.add(id); else st.openEntries.delete(id);
+      if (!now && st.sel) closePanel(st, false);
+      st.pos = new Map(); st.auto = 'fit';
+      relayout(st);
+      st.live.textContent = one.label + (now ? ': every step shown' : ': folded into one card');
+      if (keyboard) {
+        const at = now ? (one.nodes || []).find(n => st.pos.has(n)) : id;
+        const e = at && document.getElementById(domId(st, at)); if (e) e.focus({preventScroll: true});
+      }
+      return;
+    }
     everyStep = open === undefined ? !everyStep : !!open;
     if (!everyStep && st.sel) closePanel(st, false);
     st.pos = new Map();
@@ -1155,7 +1191,7 @@ body.g-full-open{overflow:hidden}
     btn('graph-zoom-in', '+', 'Zoom in', () => zoomBy(st, 1.25), 'g-icon');
     btn('graph-fit', 'Fit', 'Fit the graph in view at a readable size (a large one: its current workflow; the overview shows the rest)', () => fitView(st, true));
     // A graph Fit shows as a part, on a wide view: its overview beside it, or not (placeOverview).
-    st.ovBtn = btn('graph-overview', 'Overview', 'Show or hide the overview beside the graph: its map and its stages', () => setOverview(st, !overviewOn));
+    st.ovBtn = btn('graph-overview', 'Hide side panel', 'Hide the side panel: the map and the steps', () => setOverview(st, !overviewOn));
     st.ovBtn.hidden = true; st.ovBtn.setAttribute('aria-pressed', 'false');
     st.exportBtn = btn('graph-export', '', 'Export graph → PNG, 300 DPI: the whole graph, not just what is in view', () => exportPng(st));
     st.exportBtn.append(h('span', 'g-long', 'Export '), document.createTextNode('PNG'));
@@ -1193,11 +1229,8 @@ body.g-full-open{overflow:hidden}
     const whole = h('button', 'g-whole', 'Whole graph'); whole.type = 'button'; whole.id = st.pfx + 'graph-whole'; whole.dataset.part = 'graph-whole';
     whole.onclick = () => { openList(st, false); fitView(st, true, true); st.live.textContent = 'The whole graph, small. Fit shows it at a readable size.'; };
     const stages = h('ol', 'g-stages'); stages.dataset.part = 'graph-stages'; stages.setAttribute('aria-label', 'Stages of the graph, in order');
-    // » narrows the column to its stages' marks (a wider drawing); « shows it whole again.
-    const row = h('div', 'g-side-row'), fold = h('button', 'g-fold'); fold.type = 'button'; fold.id = st.pfx + 'graph-fold'; fold.dataset.part = 'graph-fold';
-    fold.setAttribute('aria-controls', st.pfx + 'graph-overview-side'); side.id = st.pfx + 'graph-overview-side';
-    fold.onclick = () => setRail(st, !railOn);
-    row.append(whole, fold);
+    const row = h('div', 'g-side-row'); side.id = st.pfx + 'graph-overview-side';
+    row.append(whole);
     side.append(mini, row, stages);
     const olist = h('div', 'g-olist'); olist.hidden = true; olist.dataset.part = 'graph-stage-list'; olist.id = st.pfx + 'graph-stage-list';
     const nav = h('div', 'g-nav'); nav.hidden = true; nav.dataset.part = 'graph-nav';
@@ -1208,7 +1241,7 @@ body.g-full-open{overflow:hidden}
     where.onclick = () => openList(st, olist.hidden);
     nav.append(step('prev', '‹'), where, step('next', '›'));
     st.mini = {el: mini, svg: map};
-    st.ov = {side, row, fold, whole, stages, olist, nav, where, prev: nav.firstChild, next: nav.lastChild, list: []};
+    st.ov = {side, row, whole, stages, olist, nav, where, prev: nav.firstChild, next: nav.lastChild, list: []};
     canvas.append(svg, side, empty, panel, st.more.left, st.more.right, st.more.down, olist);
     // Focus moving to a card never scrolls the canvas itself (the view pans instead).
     canvas.addEventListener('scroll', () => { canvas.scrollTop = 0; canvas.scrollLeft = 0; });
@@ -1426,7 +1459,8 @@ body.g-full-open{overflow:hidden}
     execStatus(st);
     loopStrip(st);
     const grs = ((st.base || g).groups || []);
-    st.groupsBtn.hidden = !grs.length;
+    // (Entries of a nested workflow fold on their own: no switch for all of them.)
+    st.groupsBtn.hidden = !grs.length || entriesOnly(st.base || st.data);
     const allOpen = grs.length && everyStep;
     st.groupsBtn.textContent = allOpen ? 'Fold workflows' : 'Show every step';
     st.groupsBtn.setAttribute('aria-pressed', String(!!allOpen));
@@ -1748,7 +1782,7 @@ body.g-full-open{overflow:hidden}
       : act && st.svg.contains(act) && act.dataset && act.dataset.clusterToggle ? 'ct:' + act.dataset.clusterToggle
       : act && st.svg.contains(act) && act.dataset && act.dataset.cluster ? 'cp:' + act.dataset.cluster
       : act && st.svg.contains(act) && act.dataset && act.dataset.groupToggle ? 'gt:' + act.dataset.groupToggle : '';
-    st._loopN = 0; st._ext = []; st._eext = new Map(); st._back = {}; st._lane = {}; st._lbl = []; st._cards = [];
+    st._loopN = 0; st._ext = []; st._eext = new Map(); st._back = {}; st._lane = {}; st._lbl = []; st._cards = []; st._borders = []; st._gboxes = [];
     fontFamily = getComputedStyle(document.body).fontFamily || 'sans-serif';
     for (const k in L) L[k].textContent = '';
     const shownIds = g.nodes.filter(n => pos.has(n.id) && !hiddenBy(n, lay.byId, st.collapsed)).map(n => n.id);
@@ -1786,8 +1820,9 @@ body.g-full-open{overflow:hidden}
       const r = secBox.get(si); if (!r || !sec.within) return;
       const lp = (g.loops || []).find(l => l.id === sec.within) || {label: 'Rounds'};
       const top = lay.wv && backs.get(si) ? r.y0 - VBASE - VLANE * backs.get(si) - 22
-        : Math.min(r.y0 - 50, r.y0 - 20 - BLANE * (backs.get(si) || 0) - 18);
+        : Math.min(r.y0 - 50, r.y0 - 20 - (sec.blane || BLANE) * (backs.get(si) || 0) - 18 - (sec.worded ? LBLROOM : 0));
       s('rect', {class: 'g-loop', x: r.x0 - 28, y: top, width: r.x1 - r.x0 + 56, height: r.y1 - top + 22, rx: 16}, L.regions);
+      st._borders.push({x: r.x0 - 28, y: top, w: r.x1 - r.x0 + 56, h: r.y1 - top + 22});
       // Over the stages' names, clear of the connectors coming in down its left margin.
       const t = s('text', {class: 'g-loop-label', x: r.x0, y: top + 18}, L.regions); t.textContent = lp.label;
       // No line's words over the rounds' name.
@@ -1805,7 +1840,8 @@ body.g-full-open{overflow:hidden}
         r = r ? {x0: Math.min(r.x0, b.x0), y0: Math.min(r.y0, b.y0), x1: Math.max(r.x1, b.x1), y1: Math.max(r.y1, b.y1)} : {...b};
       });
       if (!r) continue;
-      const top = r.y0 - 40 - BLANE * (backs.get(first) || 0) - 30, x0 = r.x0 - 22, wd = Math.max(r.x1 - r.x0 + 56, 320);
+      const fs = (lay.sections || [])[first] || {};
+      const top = r.y0 - 40 - (fs.blane || BLANE) * (backs.get(first) || 0) - 30 - (fs.worded ? LBLROOM : 0), x0 = r.x0 - 22, wd = Math.max(r.x1 - r.x0 + 56, 320);
       st.regionBox.set(gr.id, {x: x0, y: top, w: wd, h: 32});
       // The whole workflow, with what it uses (its column to the left): a large graph's readable Fit (focusOf).
       const all = {x0, y0: top, x1: x0 + wd, y1: r.y1 + 18};
@@ -1814,10 +1850,24 @@ body.g-full-open{overflow:hidden}
       st.groupBox.set(gr.id, all);
       const reg = s('g', {class: 'g-group', 'data-group': gr.id, 'data-state': gr.state}, L.regions);
       s('rect', {class: 'g-gbox', x: x0, y: top, width: wd, height: r.y1 - top + 18, rx: 14}, reg);
+      st._borders.push({x: x0, y: top, w: wd, h: r.y1 - top + 18});
+      st._gboxes.push({x: x0, y: top, w: wd, h: r.y1 - top + 18});
       const t = s('text', {class: 'g-ghead', x: x0 + 14, y: top + 21}, reg);
       const head = gr.label + (gr.summary ? ' · ' + gr.summary : '');
-      t.textContent = fit(head, 12.5, 650, wd - 28);
+      // An open entry of a nested workflow: "^ Fold" at the right of its header folds it alone.
+      const folds = gr.kind === 'entry';
+      t.textContent = fit(head, 12.5, 650, wd - (folds ? 96 : 28));
       if (t.textContent !== head) s('title', {}, t).textContent = head;
+      // No line's words over the box's name or its ^ Fold.
+      st._lbl.push([x0 + 8, top + 6, x0 + wd - 8, top + 27]);
+      if (folds) {
+        const fb = s('text', {class: 'g-ghead g-gfold', x: x0 + wd - 14, y: top + 21, 'text-anchor': 'end', role: 'button', tabindex: '0',
+          'data-group-toggle': gr.id, 'aria-label': 'Fold ' + gr.label + ' into one card'}, reg);
+        fb.textContent = '^ Fold';
+        const go = ev => { ev.stopPropagation(); ev.preventDefault(); toggleGroups(st, false, gr.id, ev.type === 'keydown'); };
+        fb.addEventListener('click', go);
+        fb.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') go(ev); });
+      }
       minY = Math.min(minY, top); minX = Math.min(minX, x0); maxX = Math.max(maxX, x0 + wd); maxY = Math.max(maxY, r.y1 + 18);
     }
     // Each stage's name above its column.
@@ -1835,6 +1885,7 @@ body.g-full-open{overflow:hidden}
     for (const r of repBoxes) {
       const rg = s('g', {class: 'g-repeat', 'data-repeats': r.n.id}, L.regions);
       s('rect', {class: 'g-loop', x: r.x, y: r.y, width: r.w, height: r.h, rx: 14}, rg);
+      st._borders.push({x: r.x, y: r.y, w: r.w, h: r.h});
       // The repeat glyph, then how many times or until what, in the loop's own colour.
       const gy = r.y + r.h - REPH / 2 - 2;
       s('path', {class: 'g-repeat-glyph', d: GLYPH.repeating, transform: `translate(${r.x + 14},${gy}) scale(1.25)`}, rg);
@@ -2017,6 +2068,68 @@ body.g-full-open{overflow:hidden}
     }
     return x;
   }
+  // The way up from card a to `lane` for a move back: straight up from its top at x when no other
+  // card stands in the way; else out of its right side into the gutter right of its column (at
+  // gx), and up there. Returns the points, from the card to the lane.
+  function upFrom(st, a, x, lane, gx) {
+    const inWay = (st._cards || []).some(q => q !== a && x > q.x - 4 && x < q.x + q.w + 4 && q.y + q.h > lane && q.y < a.y - 1);
+    return inWay ? [[a.x + a.w, a.y + a.h / 2], [gx, a.y + a.h / 2], [gx, lane]] : [[x, a.y], [x, lane]];
+  }
+  // The way down from `lane` into card b: straight down at x when no other card stands in the way;
+  // else down the gutter left of its column (at gx) and into its left side. Returns the points.
+  function downInto(st, b, x, lane, gx) {
+    const inWay = (st._cards || []).some(q => q !== b && x > q.x - 4 && x < q.x + q.w + 4 && q.y < b.y - 1 && q.y + q.h > lane);
+    return inWay ? [[gx, lane], [gx, b.y + b.h / 2], [b.x - 2, b.y + b.h / 2]] : [[x, lane], [x, b.y - 2]];
+  }
+  // Whether the straight stretch from (x0, y0) to (x1, y1) runs clear of every card but a and b, and
+  // of every open workflow's box that holds neither a nor b.
+  function clearRun(st, x0, y0, x1, y1, a, b) {
+    const lo = [Math.min(x0, x1) - 3, Math.min(y0, y1) - 3, Math.max(x0, x1) + 3, Math.max(y0, y1) + 3];
+    const hit = q => lo[0] < q.x + q.w && q.x < lo[2] && lo[1] < q.y + q.h && q.y < lo[3];
+    const holds = (q, p) => p && p.x >= q.x && p.y >= q.y && p.x + p.w <= q.x + q.w && p.y + p.h <= q.y + q.h;
+    if ((st._cards || []).some(q => q !== a && q !== b && !holds(a, q) && !holds(b, q) && hit(q))) return false;
+    return !(st._gboxes || []).some(q => !holds(q, a) && !holds(q, b) && hit(q));
+  }
+  // Whether a route's points run clear (clearRun) from a to b.
+  const clearPath = (st, pts, a, b) => pts.every((p, i) => !i || clearRun(st, pts[i - 1][0], pts[i - 1][1], p[0], p[1], a, b));
+  // A way from card a to card b that no card or box stands in, for a move whose usual route is
+  // blocked: across at the nearest clear height (a move on), down the gutter left of their column
+  // (a move down), or round the right of everything between (a move back). Returns its points, or
+  // null when none is clear.
+  function clearWay(st, e, a, b, pts0) {
+    const ay = a.y + a.h / 2, by = b.y + b.h / 2, tries = [];
+    const things = [...(st._cards || []), ...(st._gboxes || [])];
+    if (b.x > a.x + a.w) {
+      // Across: out of a, along at a free height, down (or up) just before b, and in.
+      const x1 = a.x + a.w + 12, x2 = b.x - 18, ys = new Set([ay]);
+      for (const q of things) if (q.x < x2 && q.x + q.w > x1) { ys.add(q.y - 8); ys.add(q.y + q.h + 8); }
+      for (const y of [...ys].sort((u, v) => Math.abs(u - ay) - Math.abs(v - ay)))
+        tries.push([[a.x + a.w, ay], [x1, ay], [x1, y], [x2, y], [x2, by], [b.x - 2, by]]);
+    }
+    if (b.y > a.y + a.h && b.x < a.x + a.w && b.x + b.w > a.x) {
+      // Down: by the gutter left of their column.
+      const gx = Math.min(a.x, b.x) - 12;
+      tries.push([[a.x, ay], [gx, ay], [gx, by], [b.x - 2, by]]);
+    }
+    {
+      // Back (or round): up out of a, round the right of everything between, and into b's right
+      // side, else over its top.
+      const lane = pts0 && pts0.length > 1 ? pts0[1][1] : Math.min(a.y, b.y) - 14;
+      const y0 = Math.min(by, lane, ay), y1 = Math.max(by, lane, ay);
+      let right = Math.max(a.x + a.w, b.x + b.w);
+      for (const q of things) if (q.y < y1 && q.y + q.h > y0) right = Math.max(right, q.x + q.w);
+      const mx = right + 16, top = b.y - 9, bx = b.x + b.w / 2;
+      // Out of a's side, or first up out of its top to its lane (when something is beside it).
+      const outs = [[[a.x + a.w, ay], [mx, ay]]];
+      if (pts0 && pts0.length > 1 && pts0[1][0] === pts0[0][0]) outs.push([pts0[0], pts0[1], [mx, lane]]);
+      for (const o of outs) {
+        const ox = o[o.length - 1][0];
+        tries.push([...o, [mx, by], [b.x + b.w + 2, by]]);
+        tries.push([...o, [ox, top], [bx, top], [bx, b.y - 2]]);
+      }
+    }
+    return tries.find(p => clearPath(st, p, a, b)) || null;
+  }
   // A connector's route (drawn by drawEdge, its words placed by edgeLabel once every route is known,
   // so no words are printed over another line).
   // Inputs: e is the edge; a and b the boxes it joins; minX the drawing's left edge (lanes run left of it).
@@ -2075,12 +2188,14 @@ body.g-full-open{overflow:hidden}
       // Back to an earlier stage of the section: over the top of the section.
       // Numbered per section, so the region above them knows how many there are.
       const k = slot(st._back, sa, lay.wv ? e.id : e.to), r = st.secBox.get(sa) || {y0: Math.min(a.y, b.y)};
-      const lane = lay.wv ? r.y0 - VBASE - (k - 1) * VLANE : r.y0 - 20 - k * BLANE;
+      const lane = lay.wv ? r.y0 - VBASE - (k - 1) * VLANE : r.y0 - 20 - k * (secA.blane || BLANE);
       const sx = lay.wv ? clearOfNames(st, a, lane, a.x + a.w - 18 - (k - 1) * 10) : ax + k * 8;
       // (Each lane further up goes into the card further left, so a lower lane's words, just right of
       // where it goes in, cross no higher lane's way down.)
       const ex = lay.wv ? clearOfNames(st, b, lane, b.x + b.w / 2 + 40 - (k - 1) * 12) : bx + 16 + k * 8;
-      pts = [[sx, a.y], [sx, lane], [ex, lane], [ex, b.y - 2]];
+      const colA = st.colBox.get(sa + ':' + ca) || {x1: a.x + a.w}, colB = st.colBox.get(sb + ':' + cb) || {x0: b.x};
+      const up = upFrom(st, a, sx, lane, colA.x1 + 10 + k * 6), down = downInto(st, b, ex, lane, colB.x0 - 12 - k * 6);
+      pts = [...up, ...down];
       d = rounded(pts, 12);
       lx = (sx + ex) / 2; ly = lane - 5; slide = [sx, ex];
       if (lay.wv) { lx = ex + 6; anchor = 'start'; slide = null; }
@@ -2131,9 +2246,10 @@ body.g-full-open{overflow:hidden}
       const k = slot(st._back, sa, lay.wv ? e.id : e.to), r = st.secBox.get(sa) || {y0: a.y};
       const kin = slot(st._backIn, sb, e.to);
       const col = st.colBox.get(sb + ':' + cb) || {x1: b.x + b.w};
-      const lane = lay.wv ? r.y0 - VBASE - (k - 1) * VLANE : r.y0 - 20 - k * BLANE;
+      const lane = lay.wv ? r.y0 - VBASE - (k - 1) * VLANE : r.y0 - 20 - k * (secA.blane || BLANE);
       const sx = lay.wv ? clearOfNames(st, a, lane, a.x + a.w - 18 - (k - 1) * 10) : ax + k * 8, gx = col.x1 + 10 + kin * 6;
-      pts = [[sx, a.y], [sx, lane], [gx, lane], [gx, by], [b.x + b.w + 2, by]];
+      const colA = st.colBox.get(sa + ':' + ca) || {x1: a.x + a.w};
+      pts = [...upFrom(st, a, sx, lane, colA.x1 + 10 + k * 6), [gx, lane], [gx, by], [b.x + b.w + 2, by]];
       d = rounded(pts, 12);
       lx = (sx + gx) / 2; ly = lane - 5; slide = [sx, gx];
       // A workflow view's revision: its words just past the line going up, clear of both stretches.
@@ -2143,6 +2259,18 @@ body.g-full-open{overflow:hidden}
       d = `M${ax} ${top} C${ax} ${top - dy}, ${bx} ${b.y + b.h + dy}, ${bx} ${b.y + b.h + 2}`;
       pts = [[ax, top], [ax, top - dy], [bx, b.y + b.h + dy], [bx, b.y + b.h + 2]];
       lx = (ax + bx) / 2; ly = (top + b.y + b.h) / 2;
+    }
+    // A route a card or an open workflow's box stands in: the clear way round instead (its words
+    // at the middle of its longest stretch across).
+    if (e.kind !== 'delegation' && !e.group && pts && b && !clearPath(st, pts, a, b)) {
+      const way = clearWay(st, e, a, b, pts);
+      if (way) {
+        pts = way; d = rounded(pts, 10); one = false; slide = null; anchor = 'middle';
+        let best = null;
+        for (let i = 1; i < pts.length; i++) if (pts[i][1] === pts[i - 1][1] && (!best || Math.abs(pts[i][0] - pts[i - 1][0]) > best.w))
+          best = {w: Math.abs(pts[i][0] - pts[i - 1][0]), x: (pts[i][0] + pts[i - 1][0]) / 2, y: pts[i][1]};
+        if (best) { lx = best.x; ly = best.y - 5; slide = [pts[0][0], pts[pts.length - 1][0]]; }
+      }
     }
     return {e, d, pts, lx, ly, anchor, one, slide};
   }
@@ -2201,9 +2329,13 @@ body.g-full-open{overflow:hidden}
     const box = y => [tx0 - 3, y - 12 - up, tx0 + tw + 3, y + 4];
     // Whether the words' block, with its last line at y, overlaps rectangle q [x0, y0, x1, y1].
     const over = (q, y) => { const [x0, y0, x1, y1] = box(y); return x0 < q[2] && q[0] < x1 && y0 < q[3] && q[1] < y1; };
-    // Whether the words at y would cover other words or a card (never allowed).
+    // Whether the words at y would lie across a rounds' or a box's border (inside or outside it is fine).
+    const across = (q, y) => { const [x0, y0, x1, y1] = box(y);
+      return over([q.x, q.y, q.x + q.w, q.y + q.h], y) && !(x0 >= q.x + 2 && y0 >= q.y + 2 && x1 <= q.x + q.w - 2 && y1 <= q.y + q.h - 2); };
+    // Whether the words at y would cover other words or a card, or cross a border (never allowed).
     const hard = y => st._lbl.some(q => over(q, y))
-      || (st._cards || []).some(q => over([q.x, q.y, q.x + q.w, q.y + q.h], y));
+      || (st._cards || []).some(q => over([q.x, q.y, q.x + q.w, q.y + q.h], y))
+      || (st._borders || []).some(q => across(q, y));
     const others = segs.filter(x => x.e !== e).map(x => x.s);
     // Whether the words at y would cover other words, a card, or another line's straight stretch.
     const hits = y => hard(y) || others.some(([x1, y1, x2, y2]) => over([Math.min(x1, x2) - 1, Math.min(y1, y2) - 1, Math.max(x1, x2) + 1, Math.max(y1, y2) + 1], y));
@@ -2215,7 +2347,7 @@ body.g-full-open{overflow:hidden}
       const [a0, a1] = [Math.min(...r.slide) + tw / 2 + 6, Math.max(...r.slide) - tw / 2 - 6];
       if (a1 > a0) for (const f of [0.25, 0.75, 0.1, 0.9, 0, 1]) xs.push(a0 + (a1 - a0) * f);
     }
-    const ys = [r.ly, r.ly - 16, r.ly + 16, r.ly - 32, r.ly + 32];
+    const ys = [r.ly, r.ly - 16, r.ly + 16, r.ly - 32, r.ly + 32, r.ly + 48, r.ly - 48];
     let found = null;
     for (const test of [hits, hard]) {
       for (const x of xs) { lx = x; tx0 = at(x); const y = ys.find(v => !test(v)); if (y != null) { found = [x, y]; break; } }
@@ -2593,10 +2725,8 @@ body.g-full-open{overflow:hidden}
   // hid it (remembered on this browser). A narrower view (a phone): the line
   // above the drawing (the stage in view, the ones before and after), its
   // stages as a list in place of the drawing when that line is pressed.
-  const SIDE_MIN = 860, OVERVIEW_KEY = 'haskap.graph.overview', RAIL_KEY = 'haskap.graph.stages';
+  const SIDE_MIN = 600, OVERVIEW_KEY = 'haskap.graph.overview';
   let overviewOn = (() => { try { return localStorage.getItem(OVERVIEW_KEY) !== 'off'; } catch (e) { return true; } })();
-  // The column narrowed to a strip of its stages' marks (its » and «), remembered as the Overview is.
-  let railOn = (() => { try { return localStorage.getItem(RAIL_KEY) === 'marks'; } catch (e) { return false; } })();
   // The canvas's width, the overview column's included (what decides the layout and whether a graph is large).
   const areaW = st => (st.canvas && st.canvas.clientWidth) || box(st).w;
   // Whether the graph has cards off-screen at a readable size, so an overview helps: fitted whole in
@@ -2616,41 +2746,32 @@ body.g-full-open{overflow:hidden}
   // or neither; moves the stage list and "Whole graph" to where that view shows them.
   function placeOverview(st) {
     const o = st.ov; if (!o || !box(st).real) return;
-    // Whenever Fit shows the graph as a part (partOf), a view at least SIDE_MIN wide shows the
-    // overview column beside the drawing unless the toolbar's Overview hid it (overviewOn,
-    // remembered on this browser); a narrower view (a phone) shows the stage line above it.
-    const part = partOf(st), wide = areaW(st) >= SIDE_MIN;
-    const side = part && wide && overviewOn, nav = part && !wide;
-    const rail = side && railOn;
+    // Every graph (not a compact one) on a view at least SIDE_MIN wide shows the side panel (its
+    // map and its stages by name) beside the drawing, unless the toolbar's Hide side panel hid
+    // it (overviewOn, remembered on this browser); a narrower view (a phone) shows the stage line
+    // above it when the graph is too large to read whole (partOf).
+    const wide = areaW(st) >= SIDE_MIN, part = !st.compact;
+    const side = part && wide && overviewOn, nav = partOf(st) && !wide;
     o.side.hidden = !side; st.canvas.classList.toggle('g-sided', side);
-    o.side.classList.toggle('g-rail', rail); st.canvas.classList.toggle('g-railed', rail);
-    o.fold.textContent = rail ? '«' : '»'; o.fold.setAttribute('aria-expanded', String(!rail));
-    o.fold.title = rail ? 'Show the overview whole: its map and its stages by name' : 'Narrow the overview to its stages\' marks, for a wider drawing';
-    o.fold.setAttribute('aria-label', o.fold.title);
     o.nav.hidden = !nav;
     st.ovBtn.hidden = !(part && wide); st.ovBtn.setAttribute('aria-pressed', String(side));
+    st.ovBtn.textContent = side ? 'Hide side panel' : 'Show side panel';
+    const said = side ? 'Hide the side panel: the map and the steps' : 'Show the side panel: the map and the steps';
+    st.ovBtn.title = said; st.ovBtn.setAttribute('aria-label', said);
     // The stages and "Whole graph": in the column, or in the list a narrow view shows.
     const home = nav ? o.olist : o.side;
     if (o.stages.parentNode !== home) { if (nav) home.append(o.stages, o.whole); else { o.row.prepend(o.whole); home.append(o.stages); } }
     o.whole.textContent = nav ? 'The whole drawing, small' : 'Whole graph';
     o.whole.title = 'Show the whole graph, small (Fit shows it at a readable size again)'; o.whole.setAttribute('aria-label', o.whole.title);
     if (!nav) openList(st, false);
-    st.host.dataset.overview = rail ? 'marks' : side ? 'side' : nav ? 'nav' : '';
+    st.host.dataset.overview = side ? 'side' : nav ? 'nav' : '';
   }
-  // The column's » and «: narrowed to its stages' marks or shown whole, on every graph, and remembered.
-  function setRail(st, on) {
-    railOn = !!on;
-    try { localStorage.setItem(RAIL_KEY, on ? 'marks' : 'whole'); } catch (e) { /* private window */ }
-    placeOverview(st);
-    st.live.textContent = on ? 'Overview narrowed to its stages\' marks.' : 'Overview shown whole, with its map.';
-    refit(st);
-  }
-  // The toolbar's Overview: the column shown or hidden, on every graph, and remembered.
+  // The toolbar's Hide side panel / Show side panel: the whole panel, on every graph, remembered.
   function setOverview(st, on) {
     overviewOn = !!on;
     try { localStorage.setItem(OVERVIEW_KEY, on ? 'on' : 'off'); } catch (e) { /* private window */ }
     placeOverview(st);
-    st.live.textContent = on ? 'Overview shown beside the graph.' : 'Overview hidden.';
+    st.live.textContent = on ? 'Side panel shown beside the graph.' : 'Side panel hidden.';
     refit(st);
   }
   // The stages of the graph as drawn, in the order the work flows: each
@@ -2935,6 +3056,9 @@ body.g-full-open{overflow:hidden}
       if (!narrow(st) && workView(st)) { st.placed = true; st.auto = 'initial'; apply(st); return; }
       st.host.style.removeProperty('--g-first-h'); delete st.host.dataset.fit;
     }
+    if (entriesOnly(st.base || st.data) && (st.data.run || {}).preview) {
+      fitView(st, true, true); st.placed = true; st.auto = 'whole'; apply(st); return;
+    }
     fitView(st, false);
     const kLow = Math.max(READ_FIRST, readK(st));
     if (!st.compact && fitK(st) < kLow - 1e-6) { focusView(st, kLow); clearEdges(st, kLow); }
@@ -3153,7 +3277,7 @@ body.g-full-open{overflow:hidden}
     svg.addEventListener('pointerdown', ev => {
       if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === 'mouse') return;
       // What the press began on: the click is for it, whatever has captured the pointer since.
-      downOn = ev.target.closest ? ev.target.closest('.g-node, .g-pill, .g-ctoggle') : null;
+      downOn = ev.target.closest ? ev.target.closest('.g-node, .g-pill, .g-ctoggle, .g-gfold') : null;
       if (ptrs.size && ev.pointerType === 'mouse') { ptrs.clear(); pinch = null; }
       ptrs.set(ev.pointerId, {x: ev.clientX, y: ev.clientY});
       // Captured from the press, so a drag that leaves the canvas still ends
