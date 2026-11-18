@@ -1,6 +1,6 @@
 # tests/journeys/test_custom_journeys.py
 # Purpose: The custom agent and custom workflow journeys through the real UI in Chrome:
-#   B (a custom agent made on Agent profiles, used in a workflow, run), C (a custom workflow of
+#   B (a custom agent made on Agents and workflows, used in a workflow, run), C (a custom workflow of
 #   built-in and custom agents, used in a new task from its card: two builders, review and
 #   approval, nothing published) and the UI part of G (an imported agent
 #   gets no model, Web search Off, project context Off, and no Web access or Network in
@@ -67,7 +67,7 @@ def _shot(page, name: str) -> None:
 
 # An agent started from the built-in agent `template` (its tools) named `name`, saved as Haskap's
 # Save agent saves one (POST /api/custom/agents; agents are made through Haskap, never in a form:
-# tests/ui/test_custom_ui.py), then on Agent profiles its purpose and instructions, `model` as
+# tests/ui/test_custom_ui.py), then in its editor its purpose and instructions, `model` as
 # its primary (the picker of its editor), and Save.
 # Returns: the new agent's id.
 def make_agent(page, template: str, name: str, purpose: str, instructions: str, model: dict) -> str:
@@ -142,8 +142,8 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
     page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
         signin.open_signed_in(page, journey, "/#agent-profiles")
-        page.js("await until(() => document.getElementById('agent-import'), 30000); return 1")
-        page.js(f"customImportFile({json.dumps(doc)}, document.getElementById('agent-import')); return 1")
+        page.js("await until(() => document.getElementById('agents-new-more'), 30000); return 1")
+        page.js(f"customImportFile({json.dumps(doc)}, document.getElementById('agents-new-more')); return 1")
         preview = page.js("await until(() => document.getElementById('custom-import-confirm'), 30000);"
                           " return document.querySelector('[role=dialog]').innerText")
         _shot(page, "g-import-preview")

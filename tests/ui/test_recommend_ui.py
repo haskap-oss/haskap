@@ -1,11 +1,9 @@
 # tests/ui/test_recommend_ui.py
-# Purpose: Checks in Chrome that the Agent profiles page and a task's team offer no
-#   "Recommend a balanced setup" action, that the team's tool buttons are bordered, and
-#   that paid web search is chosen, never included by default.
+# Purpose: Checks in Chrome that Agents and workflows offers no "Recommend a balanced
+#   setup" action: its setup actions are Apply recommended setup and Restore previous models.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The profiles page keeps only Apply recommended setup and Restore previous profiles
-# (tests/ui/test_profile_defaults_ui.py).
+# Their own flows are tests/ui/test_profile_defaults_ui.py's.
 # The connections are simulated: accounts.routes answers from a fixed state (Claude
 # subscription, ChatGPT plan, Kimi Code whose plan refused Kimi for Coding HighSpeed,
 # GLM Coding Plan, and OpenAI and Kimi Platform API keys). Nothing is sent to any
@@ -23,6 +21,7 @@ import pytest
 from harness.decide import spec_session
 from harness.providers import accounts
 from harness.runtime import agent_profiles as ap
+from harness.runtime import profile_defaults as pd
 from tests.support import signin
 from tests.support import team_world as tw
 from tests.support.browser import CHROME
@@ -104,24 +103,29 @@ def _shot(page, name, selector="#chat"):
     page.shot(SHOTS / name)
 
 
-# The profiles page's setup actions are only Apply recommended setup and Restore previous
-# profiles (after Create agent and Import), with no recommend panel or defaults map.
+# The page's one split button is New agent, and its ▾ holds Import and Export all, then the only
+# setup actions, Apply recommended setup and Restore previous models; no recommend panel, no
+# defaults map and no Spread reviewers switch (that is a run's modifier now).
 @pytest.mark.parametrize("size", ["desktop"])
 def test_the_profiles_page_offers_only_apply_and_restore(world, tmp_path, size):
     page = _page(world, tmp_path, size)
     try:
-        page.js("await until(() => document.getElementById('defaults-apply')"
-                " && document.querySelector('#agent-profiles [data-part=profile-row]'), 30000); return 1")
+        # Once the setup is read (Restore is offered only when a backup exists).
+        page.js("await until(() => defState.data && document.querySelector('#defaults-apply:not([disabled])')"
+                " && document.querySelector('#aw-agents [data-part=agent-card]'), 30000); return 1")
+        page.click("#agents-new-more")
         seen = page.js("""return {
-            actions: [...document.querySelectorAll('#profiles-actions button')].map(b => b.id),
+            main: document.getElementById('agents-new-main').textContent,
+            actions: [...document.querySelectorAll('[data-part=agents-menu] [role=menuitem]')].map(b => [b.dataset.action, b.textContent, b.disabled]),
             rec: !!document.querySelector('#recommend-open, #recommend-panel, .rec-open'),
             panel: !!document.querySelector('#defaults-panel, #defaults-map'),
+            spread: !!document.querySelector('#spread-reviewers, #spread-reviewers-row'),
             text: document.getElementById('profiles-page').innerText}""")
-        # Create agent and Import (custom agents) come first; the setup actions are only Apply
-        # and Restore, then the Spread reviewers across connections switch and its note.
-        assert seen["actions"] == ["agent-create", "agent-import", "defaults-apply",
-                                   "defaults-restore-open", "spread-reviewers", "spread-reviewers-info"], seen["actions"]
-        assert not seen["rec"] and not seen["panel"]
+        assert seen["main"] == "New agent", seen
+        assert seen["actions"] == [["import", "Import", False], ["export-all", "Export all", False],
+                                   ["apply", "Apply recommended setup", False],
+                                   ["restore", "Restore previous models", not pd.backups()]], seen["actions"]
+        assert not seen["rec"] and not seen["panel"] and not seen["spread"]
         assert "Web search is left out" not in seen["text"]
         _shot(page, f"profiles-actions-{size}.png", "#profiles-heading")
     finally:

@@ -29,7 +29,7 @@ from tests.planning.test_limits_and_provenance import (
     world,
 )
 from tests.support.browser import CHROME
-from tests.ui.test_profile_defaults_ui import _page, _shot
+from tests.ui.test_profile_defaults_ui import _menu, _page, _shot
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
@@ -60,7 +60,7 @@ def test_the_preview_says_the_limit_and_who_chose_nothing(limited, tmp_path, siz
     page = _page(limited, tmp_path, size)
     try:
         page.js("await until(() => document.querySelector('#defaults-apply:not([disabled])'), 30000); return 1")
-        page.click("#defaults-apply")
+        _menu(page, "apply")
         got = page.js("""await until(() => document.querySelector('#defaults-preview[open] [data-part=defaults-row]'), 30000);
             const d = document.getElementById('defaults-preview');
             const rows = sel => [...d.querySelectorAll(sel + ' [data-part=defaults-row]')].map(r => ({

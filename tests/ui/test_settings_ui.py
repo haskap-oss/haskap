@@ -3,10 +3,10 @@
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_usability_pass.py (TICKET), tests/ui/test_workflow_pages.py (TICKET).
 #
-# The sidebar keeps to the history, the Catalog, Agent profiles, Library and Help pages,
+# The sidebar keeps to the history, the Catalog, Agents and workflows, Library and Help pages,
 # a compact repository switcher and one Settings entry.
 # Settings has seven sections; merged pages use collapsible card groups.
-# Workflows and Agent profiles are pages of their own, never inside the Settings layout,
+# Agents and workflows is a page of its own, never inside the Settings layout,
 # and the bare #settings address opens Models & usage.
 # Gemini appears nowhere. Keyboard focus moves to the section that opened.
 
@@ -47,7 +47,7 @@ def _page(journey, tmp_path):
     return page
 
 
-# The sidebar has the Catalog, Agent profiles and Library pages, Help then Settings in a
+# The sidebar has the Catalog, Agents and workflows and Library pages, Help then Settings in a
 # one-row footer, the repository switcher and no standalone links; the search box stays
 # above the list, and the history scrolls in the rest, still 250px at 560px tall.
 def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_path):
@@ -75,7 +75,7 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
         page.close()
     assert side["gone"] == [], "no standalone links, theme button or history checkbox in the sidebar"
     assert [x for x in side["links"] if "Settings" in x] == ["Settings"]
-    assert side["pages"] == [["Catalog", "#catalog"], ["Agent profiles", "#agent-profiles"],
+    assert side["pages"] == [["Catalog", "#catalog"], ["Agents and workflows", "#agent-profiles"],
                              ["Library", "#library"]]
     assert side["foot_links"] == ["nav-help", "nav-settings"], "Help beside Settings, in that order"
     assert "acme/widgets" in side["repo"] and "GitHub @" in side["repo"]
@@ -198,14 +198,14 @@ def test_an_address_an_earlier_version_used_opens_its_section(journey, tmp_path,
     assert got == new
 
 
-# Agent profiles opens from the sidebar as its own page marked current (never inside the
+# Agents and workflows opens from the sidebar as its own page marked current (never inside the
 # Settings layout), and Settings links to no Workflows page (that page is gone).
 def test_agent_profiles_is_its_own_page_reached_from_the_sidebar(journey, tmp_path):
     page = _page(journey, tmp_path)
     try:
         # From the sidebar: the page itself, marked as the current page.
         page.js("document.getElementById('nav-profiles').click();"
-                " await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]')); return 1")
+                " await until(() => location.hash === '#agent-profiles' && document.querySelector('#aw-agents [data-part=agent-card]')); return 1")
         profiles = page.js("""return {current: document.getElementById('nav-profiles').getAttribute('aria-current'),
             workflows: !!document.getElementById('nav-workflows'),
             settings: document.getElementById('nav-settings').getAttribute('aria-current'),
@@ -218,7 +218,7 @@ def test_agent_profiles_is_its_own_page_reached_from_the_sidebar(journey, tmp_pa
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert profiles == {"current": "page", "workflows": False, "settings": None, "heading": "Agent profiles",
+    assert profiles == {"current": "page", "workflows": False, "settings": None, "heading": "Agents and workflows",
                         "inSettings": False}
     assert settings_links == [], "Settings links to no Workflows page"
 

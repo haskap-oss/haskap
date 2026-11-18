@@ -1,10 +1,8 @@
 # tests/ui/test_custom_ui.py
-# Purpose: Checks in Chrome the custom agent and custom workflow parts of Agent profiles and
-#   Workflows: Built-in agents first, then My agents, as on Workflows (duplicate, import, an
-#   earlier build's record), New agent made through Haskap and saved, the agent editor's tools
-#   by group, a workflow of agent steps run from My workflows,
-#   pages that do not move after they are drawn, the layout at desktop, tablet and phone sizes,
-#   and the keyboard order.
+# Purpose: Checks in Chrome the parts of Agents and workflows for the person's own agents: New
+#   agent made through Haskap and saved, and a custom agent's editor (its tools by group, what
+#   each field affects, which saved model is skipped), with the layout at desktop, tablet and
+#   phone sizes.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real UI server on the stand-ins (the journey fixture of tests/conftest.py) with its own
@@ -108,55 +106,6 @@ def _tabs_place(label: str, bar: str) -> str:
                  before: !!(t.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING),
                  above: t.getBoundingClientRect().bottom <= b.getBoundingClientRect().top,
                  panelsAfter: panels.every(x => x && (b.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING))}}"""
-
-
-# J2. As on Workflows, Built-in agents comes first and is open, then My agents (an arrow key moves
-# between the tabs). Create agent (Blank) makes an agent of yours; its editor turns tools on by
-# function (one that needs another turns it on too, and says so; turning that one off turns off
-# what needs it) and saves them with the profile's one Save. Duplicate of the built-in Evaluator
-# and Import of an agent file each land in My agents, which is then open, and the built-in is
-# unchanged. An earlier build's record is listed there with Delete only, and Delete removes it.
-def test_spread_reviewers_switch_shows_with_two_connections_and_toggles(journey, tmp_path):
-    from tests.support.browser import Page
-
-    page = Page(tmp_path / "chrome", width=1280, height=900)
-    try:
-        signin.open_signed_in(page, journey, "/#agent-profiles")
-        state = page.js("""await until(() => document.getElementById('profiles-actions'), 30000);
-            const d = await api('/api/agent-profiles');
-            const usable = (d.connections || []).filter(c => c.usable).length;
-            const row = document.getElementById('spread-reviewers-row');
-            const sw = document.getElementById('spread-reviewers');
-            return {usable, present: !!row, spread: d.spread_reviewers,
-                    checked: sw ? sw.getAttribute('aria-checked') : null,
-                    isSwitch: sw ? sw.getAttribute('role') : null};""")
-        # Shown exactly when two or more connections are usable.
-        assert (state["usable"] >= 2) == state["present"], state
-        if not state["present"]:
-            return
-        assert state["isSwitch"] == "switch" and state["checked"] == "false", state
-        after = page.js("""document.getElementById('spread-reviewers').click();
-            await until(async () => (await api('/api/agent-profiles')).spread_reviewers === true, 15000);
-            const sw = document.getElementById('spread-reviewers');
-            return {checked: sw.getAttribute('aria-checked'),
-                    saved: (await api('/api/agent-profiles')).spread_reviewers};""")
-        assert after == {"checked": "true", "saved": True}, after
-        # The info icon opens an anchored popover, never toggles the switch, and Escape dismisses it.
-        info = page.js("""const btn = document.getElementById('spread-reviewers-info');
-            const pop = document.getElementById('spread-reviewers-info-pop');
-            const before = document.getElementById('spread-reviewers').getAttribute('aria-checked');
-            if (btn) btn.click();
-            const opened = !!(pop && !pop.hidden);
-            const afterClick = document.getElementById('spread-reviewers').getAttribute('aria-checked');
-            document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-            return {hasIcon: !!btn, opened, switchUnchanged: before === afterClick,
-                    dismissed: pop ? pop.hidden : null,
-                    inRow: !!(btn && document.getElementById('spread-reviewers-row').contains(btn))};""")
-        assert info == {"hasIcon": True, "opened": True, "switchUnchanged": True,
-                        "dismissed": True, "inRow": True}, info
-        assert not page.errors, page.errors
-    finally:
-        page.close()
 
 
 # Where the controls `sels` are (their top edges) once `ready` holds after setting the address to
@@ -318,10 +267,11 @@ def test_the_agent_editor_says_what_each_field_affects_and_offers_no_designer(jo
                                                  "Never delete a note; move it instead."), kept
 
 
-# New agent opens a new conversation with Haskap for making an agent (the composer says so); the
-# description sent there starts it with that intent, Haskap (a scripted host session) proposes the
-# agent, which is shown with its tools, and Save agent saves it as one of the person's agents,
-# linked from the conversation. No form to fill in; Import stays beside New agent.
+# New agent (the split button's main part on Agents and workflows) opens a new conversation with
+# Haskap for making an agent (the composer says so); the description sent there starts it with
+# that intent, Haskap (a scripted host session) proposes the agent, which is shown with its tools,
+# and Save agent saves it as one of the person's agents, linked from the conversation. No form to
+# fill in; Import is in the ▾ beside New agent.
 def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypatch):
     from harness.catalog import custom
     from harness.haskap_agents import hosting
@@ -342,10 +292,13 @@ def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypat
     page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
         signin.open_signed_in(page, journey, "/#agent-profiles")
-        bar = page.js("""await until(() => document.getElementById('agent-create'), 30000);
-            const b = document.getElementById('agent-create');
-            return [b.textContent, !!document.getElementById('agent-import'), !!document.getElementById('agent-create-form')]""")
-        page.click("#agent-create")
+        page.js("await until(() => document.getElementById('agents-new-main'), 30000); return 1")
+        page.click("#agents-new-more")
+        bar = page.js("""const b = document.getElementById('agents-new-main');
+            return [b.textContent, !!document.querySelector('[data-part=agents-menu] [data-action=import]'),
+                    !!document.getElementById('agent-create-form')]""")
+        page.press("Escape")
+        page.click("#agents-new-main")
         said = page.js("""await until(() => view.kind === 'none' && /Describe the agent/.test(document.getElementById('input').placeholder), 15000);
             return [document.getElementById('input').placeholder, (document.querySelector('[data-part=new-agent-hint]') || {}).textContent || '']""")
         page.js("""const box = document.getElementById('input'); box.value = 'An agent that writes our changelog';

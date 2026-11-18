@@ -1,6 +1,6 @@
 # tests/journeys/test_default_setup.py
 # Purpose: Checks the default configuration end to end through the real UI server's
-#   routes, as a signed-in person uses the Agent profiles page and the setup page over
+#   routes, as a signed-in person uses the Agents and workflows page and the setup page over
 #   HTTP.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
@@ -31,6 +31,7 @@ from harness.runtime import agent_profiles as ap
 from harness.runtime import profile_defaults as pd
 from tests.support import signin
 from tests.support import team_world as tw
+from tests.ui.test_profile_defaults_ui import _menu
 
 WORLDS = {"four": ("claude-code", "chatgpt", "kimi-code", "glm-coding"),
           "live": ("claude-code", "chatgpt", "kimi-code"),
@@ -167,7 +168,7 @@ def test_on_the_page_a_ticked_replacement_is_worked_out_again_and_applies(fresh,
     try:
         signin.open_signed_in(page, fresh, "/#agent-profiles")
         page.js("await until(() => document.querySelector('#defaults-apply:not([disabled])'), 30000); return 1")
-        page.click("#defaults-apply")
+        _menu(page, "apply")
         page.js("await until(() => document.querySelector('#defaults-preview[open] [data-profile=research]"
                 " [data-part=defaults-replace]'), 30000); return 1")
         before = page.js("return document.querySelector('#defaults-preview [data-profile=evaluator]').innerText")

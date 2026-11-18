@@ -71,7 +71,7 @@ def _until(page, js_cond):
 # The builder profile's Context management follows Web search (and its Network in commands
 # below it), explains each chain
 # model, recomputes for a draft change, is undone by Cancel, saved by Save for that
-# profile only, and named in the overview.
+# profile only, and read back by the editor after a reload.
 def test_context_management_beside_web_search_per_model_and_saved_with_the_card(world, tmp_path):  # noqa: F811
     assert ap.save("builder", OPUS, [SONNET46], rts=world["rts"])
     page = _page(world, tmp_path, "/#agent-profiles/builder")
@@ -109,12 +109,10 @@ def test_context_management_beside_web_search_per_model_and_saved_with_the_card(
         assert cs.current().mode_of("builder") == "conserve"
         assert cs.current().mode_of("research") == "auto", "no other profile changed"
         _shot(page, "profile-context-saved")
-        # The overview names it.
-        page.js("location.hash = '#agent-profiles'; await until(() => document.getElementById('aprow-builder'), 30000); return 1")
-        rows = page.js("return Object.fromEntries([...document.querySelectorAll('[data-part=profile-row]')]"
-                       ".map(a => [a.id.slice(6), (a.querySelector('[data-part=profile-context-tag]') || {}).innerText || '']))")
-        assert rows["builder"] == "Context: Conserve usage" and rows["research"] == "", rows
-        _shot(page, "profiles-overview-context")
+        # Read again from the server, the editor shows what was saved.
+        page.js("window.__before_reload = 1; location.reload(); return 1")
+        _until(page, "!window.__before_reload && document.querySelector('#aprof-cm-builder [data-part=profile-context-model]')")
+        assert page.js(STATE)["checked"] == "conserve"
         assert world["searches"] == [], "saving started nothing"
         assert page.errors == [], page.errors
     finally:

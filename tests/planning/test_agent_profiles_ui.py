@@ -1,14 +1,12 @@
 # tests/planning/test_agent_profiles_ui.py
-# Purpose: Checks the Agent profiles page through the real page: the overview of the models each
-#   agent uses, its per-agent editor and picker, and how saving touches only that profile.
+# Purpose: Checks an agent's models editor through the real page: its picker, its backups, and how
+#   saving touches only that profile; and that the sidebar's Agents and workflows page leads to it.
 # Used by: pytest (scripts/run_tests.py collects it); its `journey` fixture and page helpers are
 #   also imported by tests/ui/test_documentation_profile_ui.py.
-# Agent profiles is an application page of its own, like Workflows: the sidebar's Agent profiles
-# entry opens it (marked current, no Settings section list) and its addresses work with the back
-# and forward buttons. The overview is one compact row per agent, grouped: its name and purpose,
-# the saved primary as "<model> · <connection>" with a Subscription or API badge, the ordered
-# backups, and a state (Saved, Unsaved changes, Not set), with a note when the saved primary is
-# unavailable and a backup is in use. Selecting an agent opens its editor: a searchable picker (a
+# Agents and workflows (page/myagents.js) is an application page of its own: the sidebar's entry
+# opens it (marked current, no Settings section list) and its addresses work with the back and
+# forward buttons. An agent's View agent pop-up has Change models, which opens that agent's
+# editor at its own address (#agent-profiles/<id>): a searchable picker (a
 # combobox: type to filter, arrows, Home, End, Enter, Escape) for the primary, backups only as the
 # person adds them (up to five, moved and removed by mouse, touch or keyboard), Clear on the
 # primary, Clear profile, Cancel and the agent's own Save. Editing changes a draft only, kept per
@@ -96,19 +94,27 @@ def shot(page, name, selector=None):
     page.shot(SHOTS / name)
 
 
-# Opens headless Chrome signed in at Agent profiles (or `anchor`'s editor) at one of the SIZES and
-# waits for the overview rows or the editor's primary picker.
-# Returns: the open Page (the caller closes it).
+# A JS condition: the Agents and workflows page is drawn (its agent cards are there).
+CARDS = "document.querySelector('#aw-agents [data-part=agent-card]')"
+
+
+# Opens headless Chrome signed in at Agents and workflows (or `anchor`'s editor) at one of the
+# SIZES and waits for its agent cards or the editor's primary picker.
+# Returns: the open Page (the caller closes it; it is closed here when it never got there).
 def open_page(ui, tmp_path, size="desktop", anchor="", name="chrome"):
     from tests.support.browser import Page
 
     w, h = SIZES[size]
     page = Page(tmp_path / name, width=w, height=h)
-    signin.open_signed_in(page, ui, "/#agent-profiles" + (f"/{anchor}" if anchor else ""))
-    if anchor:
-        page.js(f"await until(() => document.getElementById('pick-{anchor}-0'), 30000); return 1")
-    else:
-        page.js("await until(() => document.querySelector('#agent-profiles [data-part=profile-row]'), 30000); return 1")
+    try:
+        signin.open_signed_in(page, ui, "/#agent-profiles" + (f"/{anchor}" if anchor else ""))
+        if anchor:
+            page.js(f"await until(() => document.getElementById('pick-{anchor}-0'), 30000); return 1")
+        else:
+            page.js(f"await until(() => {CARDS}, 30000); return 1")
+    except BaseException:
+        page.close()
+        raise
     return page
 
 
@@ -222,34 +228,26 @@ def editor_state(page, profile):
     return page.js(f"return document.getElementById('agent-profile-{profile}').dataset.state")
 
 
-# Returns: the overview as shown, by profile id: state and chip, primary and its badge, backups
-#   and their badges, availability lines, purpose and link.
-def rows(page):
-    return page.js("""const by = (a, id) => document.getElementById(a.id.replace('aprow-', id));
-      return Object.fromEntries([...document.querySelectorAll('#agent-profiles a[data-part=profile-row]')].map(a => [
-        a.id.replace('aprow-', ''), {state: a.dataset.state, chip: by(a, 'aprow-state-').innerText,
-          primary: (a.querySelector('[data-part=profile-model]') || {}).innerText || '',
-          badge: (a.querySelector('[data-part=profile-primary] [data-part=billing-kind]') || {}).innerText || '',
-          none: !!a.querySelector('[data-part=profile-none]'),
-          backups: [...a.querySelectorAll('[data-part=profile-backup]')].map(b => b.firstChild.textContent).join(', ').replace(/^(?=.)/, 'then '),
-          backup_badges: [...a.querySelectorAll('[data-part=profile-backup] [data-part=billing-kind]')].map(k => k.innerText),
-          avail: (by(a, 'aprow-avail-') && document.getElementById(by(a, 'aprow-avail-').id + '-state') || {}).innerText || '',
-          note: (by(a, 'aprow-avail-') || {}).innerText || '',
-          using: (by(a, 'aprow-avail-') && document.getElementById(by(a, 'aprow-avail-').id + '-using') || {}).innerText || '',
-          first: (by(a, 'aprow-primary-') || {}).innerText || '',
-          purpose: a.querySelector('[data-part=profile-purpose]').innerText, href: a.getAttribute('href')}]))""")
-
-
-# Selects an agent's overview row with a real click and waits for its editor and address.
+# Opens an agent's editor at its own address and waits for it. (Agents and workflows lists no row
+# per profile: the editor is reached from View agent's Change models, or its address.)
 def open_editor(page, profile):
-    page.click(f"#aprow-{profile} [data-part=profile-who]")
-    page.js(f"await until(() => location.hash === '#agent-profiles/{profile}' && document.getElementById('pick-{profile}-0')); return 1")
+    page.js(f"location.hash = '#agent-profiles/{profile}';"
+            f" await until(() => location.hash === '#agent-profiles/{profile}' && document.getElementById('pick-{profile}-0'), 30000); return 1")
 
 
-# Clicks the editor's link to all agents and waits for the overview rows.
+# Clicks the editor's link to all agents and waits for Agents and workflows.
 def back_to_overview(page):
     page.click("#profiles-all")
-    page.js("await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]')); return 1")
+    page.js(f"await until(() => location.hash === '#agent-profiles' && {CARDS}); return 1")
+
+
+# Reloads the page at agent `profile`'s editor, so what it shows is read again from the server.
+# Returns: {state: the editor's data-state, chain: [name · connection of each slot]}.
+def reread(page, profile):
+    page.js(f"window.__before_reload = 1; location.hash = '#agent-profiles/{profile}'; location.reload(); return 1")
+    page.js(f"await until(() => !window.__before_reload && document.getElementById('pick-{profile}-0'), 30000); return 1")
+    return {"state": editor_state(page, profile),
+            "chain": [s["name"] + " · " + s["conn"] for s in shown_chain(page, profile) if not s["empty"]]}
 
 
 # Returns: True when no Settings section part (settings body, its navigation or heading) is shown.
@@ -259,9 +257,9 @@ def no_settings(page):
 
 # ------------------------------------------------------------ navigation
 
-# The sidebar entry opens Agent profiles as its own page (current, not in Settings); an agent's
-# editor has its own address, back and forward move between them and the Library, and an unknown
-# profile address says so.
+# The sidebar entry, Agents and workflows, opens its own page (current, not in Settings); View
+# agent's Change models opens Haskap's editor at its own address, back and forward move between
+# them and the Library, and an unknown profile address says so above the agents.
 def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_forward(journey, tmp_path):
     from tests.support.browser import Page
 
@@ -270,28 +268,35 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
         signin.open_signed_in(page, journey, "/")
         page.js("await until(() => document.getElementById('nav-profiles')); return 1")
         page.click("#nav-profiles")
-        page.js("await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]'), 30000); return 1")
+        page.js(f"await until(() => location.hash === '#agent-profiles' && {CARDS}, 30000); return 1")
         first = page.js("""return {current: document.getElementById('nav-profiles').getAttribute('aria-current'),
             settings: document.getElementById('nav-settings').getAttribute('aria-current'),
             library: document.getElementById('nav-library').getAttribute('aria-current'),
             side: getComputedStyle(document.getElementById('side')).display,
+            nav: document.getElementById('nav-profiles').innerText.trim(),
             heading: document.getElementById('profiles-heading').innerText, title: document.getElementById('title').innerText,
             libpage: document.getElementById('profiles-page').dataset.part === 'library-page'}""")
         outside_settings = no_settings(page)
-        # Select an agent: its editor at its own address; back and forward move between them.
-        open_editor(page, "builder")
+        # View agent on Haskap's card, then Change models: its editor at its own address; back and
+        # forward move between them.
+        page.click("#agent-card-haskap [data-part=view-agent]")
+        page.click("#agent-change-models")
+        page.js("await until(() => location.hash === '#agent-profiles/spec' && document.getElementById('pick-spec-0'), 30000);"
+                " await until(() => document.activeElement.id === 'pick-spec-0', 5000).catch(() => 0); return 1")
         editor = page.js("return {hash: location.hash, focus: document.activeElement.id,"
-                         " current: document.getElementById('nav-profiles').getAttribute('aria-current')}")
-        page.js("history.back(); await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]')); return 1")
-        page.js("history.forward(); await until(() => location.hash === '#agent-profiles/builder' && document.getElementById('pick-builder-0')); return 1")
-        page.js("history.back(); await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]')); return 1")
+                         " current: document.getElementById('nav-profiles').getAttribute('aria-current'),"
+                         " popup: !!document.querySelector('.modal.aw-doc')}")
+        page.js(f"history.back(); await until(() => location.hash === '#agent-profiles' && {CARDS}); return 1")
+        page.js("history.forward(); await until(() => location.hash === '#agent-profiles/spec' && document.getElementById('pick-spec-0')); return 1")
+        page.js(f"history.back(); await until(() => location.hash === '#agent-profiles' && {CARDS}); return 1")
         # The Library is a page beside it, in the same navigation.
         page.click("#nav-library")
         page.js("await until(() => location.hash === '#library' && document.getElementById('title').innerText === 'Library'); return 1")
-        page.js("history.back(); await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]')); return 1")
+        page.js(f"history.back(); await until(() => location.hash === '#agent-profiles' && {CARDS}); return 1")
         page.js("location.hash = '#agent-profiles/no-such-profile'; await until(() => document.getElementById('profiles-missing')); return 1")
+        page.js(f"await until(() => {CARDS}); return 1")
         missing = page.js("return {text: document.getElementById('profiles-missing').innerText,"
-                          " rows: document.querySelectorAll('#agent-profiles [data-part=profile-row]').length}")
+                          " cards: document.querySelectorAll('#aw-agents [data-part=agent-card]').length}")
         # The Settings page does carry the parts the checks above look for (so their absence means something).
         page.js("location.hash = '#settings/providers';"
                 " await until(() => document.querySelector('[data-part=settings-nav]'), 15000); return 1")
@@ -300,10 +305,12 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
     finally:
         page.close()
     assert first == {"current": "page", "settings": None, "library": None, "side": first["side"],
-                     "heading": "Agent profiles", "title": "Agent profiles", "libpage": True}
+                     "nav": "Agents and workflows", "heading": "Agents and workflows",
+                     "title": "Agents and workflows", "libpage": True}
     assert first["side"] != "none" and outside_settings, "the main sidebar, not the Settings section list"
-    assert editor == {"hash": "#agent-profiles/builder", "focus": "pick-builder-0", "current": "page"}
-    assert "no-such-profile" in missing["text"] and missing["rows"] >= 20
+    assert editor == {"hash": "#agent-profiles/spec", "focus": "pick-spec-0", "current": "page", "popup": False}
+    agents = call(journey, "GET", "/api/agents/library")[1]["agents"]
+    assert "no-such-profile" in missing["text"] and missing["cards"] == len(agents) >= 2
     assert in_settings
 
 
@@ -368,95 +375,6 @@ def test_a_deep_link_opens_the_agents_editor_with_focus_on_its_primary(journey, 
     assert outside_settings
 
 
-# ------------------------------------------------------------- the overview
-
-# Empty, saved, unsaved, and saved but unavailable with a backup in use: each in one compact row,
-# grouped, the states looking different, nothing scrolling sideways (desktop and phone).
-@pytest.mark.parametrize("size", ["desktop", "phone"])
-def test_the_overview_shows_each_agents_saved_choice_backups_and_state(journey, tmp_path, size):
-    from harness.runtime import agent_profiles as ap
-    from tests.support import kimi_standin
-
-    # Saving a key fills empty profiles with the default setup (profile_defaults.
-    # fill_new_connections); those are cleared, so the rows below are only what is saved here.
-    filled_before = set(ap.saved())
-    assert call(journey, "POST", "/api/providers/kimi/key", {"key": kimi_standin.PLATFORM_KEY})[1]["ok"]
-    for pid in set(ap.saved()) - filled_before:
-        ap.clear(pid)
-    assert call(journey, "PUT", "/api/agent-profiles/builder", {"primary": SOL, "backups": [SONNET, OPUS]})[1]["ok"]
-    assert call(journey, "PUT", "/api/agent-profiles/coordinator", {"primary": K3, "backups": [OPUS]})[1]["ok"]
-    assert call(journey, "PUT", "/api/agent-profiles/escalation", {"primary": K3, "backups": []})[1]["ok"]
-    # The Kimi Platform connection is disconnected after those were saved.
-    assert call(journey, "POST", "/api/providers/kimi/disconnect", {})[1]["ok"]
-    before = stored()
-    _, listing = call(journey, "GET", "/api/agent-profiles")
-    page = open_page(journey, tmp_path, size)
-    try:
-        initial = rows(page)
-        groups = page.js("return [...document.querySelectorAll('#agent-profiles [data-part=profile-group] > h3')].map(h => h.innerText)")
-        # An unsaved draft: chosen in the research editor, then back to the overview.
-        open_editor(page, "research")
-        pick(page, "research", 0, TERRA)
-        back_to_overview(page)
-        after = rows(page)
-        pending = text(page, "#profiles-unsaved")
-        layout = page.js("""const r = document.getElementById('aprow-builder'), who = r.querySelector('[data-part=profile-who]').getBoundingClientRect(),
-              route = r.querySelector('[data-part=profile-route]').getBoundingClientRect(), box = r.getBoundingClientRect();
-            const look = id => { const s = getComputedStyle(document.getElementById('aprow-state-' + id));
-              return [s.color, s.backgroundColor, s.borderStyle].join(' '); };
-            const tallest = Math.max(...[...r.children].map(c => c.getBoundingClientRect().height));
-            return {doc: document.documentElement.scrollWidth, win: innerWidth, right: box.right, height: box.height, tallest,
-                    stacked: route.top >= who.bottom - 1, looks: [look('builder'), look('research'), look('spec')],
-                    wide: [...document.querySelectorAll('#profiles-page *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).length}""")
-        page.js("document.getElementById('profiles-heading').scrollIntoView(); return 1")
-        shot(page, f"profiles-overview-{size}.png")
-        page.js("document.getElementById('aprow-coordinator').scrollIntoView({block: 'center'}); return 1")
-        shot(page, f"profiles-overview-review-{size}.png")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert [g.lower() for g in groups] == ["planning", "building", "review", "checks"]
-    ids = [p["id"] for g in listing["groups"] for p in listing["profiles"] if p["group"] == g]
-    assert list(initial) == ids and len(ids) >= 20
-    # Saved: model · connection with a badge, never the billing kind as the connection's name again.
-    b = initial["builder"]
-    assert (b["state"], b["chip"], b["primary"], b["badge"]) == ("saved", "Saved", "GPT-5.6 Sol · OpenAI", "API")
-    assert b["backups"] == "then Claude Sonnet 5 · Anthropic, Claude Opus 5 · Anthropic"
-    assert b["backup_badges"] == ["API", "API"], "each saved backup says how it is billed"
-    assert (b["avail"], b["using"], b["first"]) == ("Available", "", "")
-    # Saved but unavailable now: as saved, with why, and the backup in use.
-    c = initial["coordinator"]
-    assert c["state"] == "saved" and c["primary"] == "Kimi K3 · Kimi Platform" and c["badge"] == "API"
-    # The agent is Available on its backup: the primary says why it is passed
-    # over, once, beside it; the status line names the backup in use.
-    assert c["avail"] == "Available" and c["using"] == "Using backup 1", c
-    assert c["first"].startswith("Unavailable") and len(c["first"]) > len("Unavailable "), c
-    e = initial["escalation"]
-    # Nothing usable: the status line says why, once; nothing beside the primary repeats it.
-    assert e["avail"] == "Unavailable" and e["first"] == "" and "backup" not in e["note"]
-    # Not set: the rest, and nothing chosen for them.
-    unset = {k: r for k, r in initial.items() if k not in ("builder", "coordinator", "escalation")}
-    assert all(r["state"] == "empty" and r["chip"] == "Not set" and r["none"] is True and r["badge"] == ""
-               for r in unset.values()), {k: r for k, r in unset.items() if not (
-                   r["state"] == "empty" and r["chip"] == "Not set" and r["none"] is True and r["badge"] == "")}
-    assert all(1 < len(r["purpose"]) < 140 for r in initial.values())
-    assert all(not r["primary"].endswith(" · API") for r in initial.values())
-    assert all(r["href"] == "#agent-profiles/" + k for k, r in initial.items())
-    # Unsaved: the draft is shown and marked; nothing was saved.
-    r = after["research"]
-    assert (r["state"], r["chip"], r["primary"]) == ("unsaved", "Unsaved changes", "GPT-5.6 Terra · OpenAI")
-    assert "Research" in pending and "unsaved" in pending
-    assert stored() == before and "research" not in stored()
-    assert len(set(layout["looks"])) == 3, "Saved, Unsaved changes and Not set look different"
-    assert layout["doc"] <= layout["win"] and layout["wide"] == 0 and layout["right"] <= layout["win"]
-    if size == "phone":
-        assert layout["stacked"], "on a phone the choices sit under the name, in one column"
-    else:
-        # A compact row: as tall as its tallest column and its padding, with no slack (the
-        # state pill and chevron at its end add none).
-        assert layout["height"] <= layout["tallest"] + 24, ("a compact row", layout)
-
-
 # ---------------------------------------------------------------- the editor
 
 # With the mouse, the picker filters by model and by connection, takes a primary and five backups,
@@ -519,8 +437,8 @@ def test_choose_add_reorder_and_remove_backups_with_the_mouse_and_save_one_agent
         done = page.js("return {status: document.getElementById('aprof-status-builder').innerText,"
                        " role: document.getElementById('aprof-status-builder').getAttribute('role')}")
         conns = [s["conn"] for s in shown_chain(page, "builder")]
-        back_to_overview(page)
-        row = rows(page)["builder"]
+        # Read again from the server: the editor shows what was stored.
+        row = reread(page, "builder")
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -538,8 +456,9 @@ def test_choose_add_reorder_and_remove_backups_with_the_mouse_and_save_one_agent
     assert chain_of("builder")[:3] == [SONNET, OPUS, SOL] and len(chain_of("builder")) == 5
     now = stored()
     assert {k: v for k, v in now.items() if k != "builder"} == others, "the other agents are exactly as stored"
-    assert row["state"] == "saved" and row["primary"] == "Claude Sonnet 5 · Anthropic"
-    assert row["backups"].startswith("then Claude Opus 5 · Anthropic, GPT-5.6 Sol · OpenAI, ")
+    assert row["state"] == "saved" and len(row["chain"]) == 5, row
+    assert [x.split(" · ")[0] for x in row["chain"][:3]] == ["Claude Sonnet 5", "Claude Opus 5", "GPT-5.6 Sol"], row
+    assert row["chain"][0].split(" · ")[1].startswith("Anthropic"), row
 
 
 # Clear on the primary, Cancel and Clear profile change only the draft (Save without a primary is
@@ -575,8 +494,7 @@ def test_clear_primary_clear_profile_cancel_and_save_change_only_the_draft_until
         page.click("#aprof-save-builder")
         page.js("await until(() => document.getElementById('agent-profile-builder').dataset.state === 'empty'); return 1")
         saved_status = text(page, "#aprof-status-builder")
-        back_to_overview(page)
-        row = rows(page)
+        row = {"builder": reread(page, "builder"), "coordinator": reread(page, "coordinator")}
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -606,20 +524,17 @@ def test_a_draft_is_kept_per_agent_while_moving_around_and_nothing_saves_silentl
         page.click("#nav-library")
         page.js("await until(() => location.hash === '#library' && document.getElementById('title').innerText === 'Library'); return 1")
         page.click("#nav-profiles")
-        page.js("await until(() => document.querySelector('#aprow-research')); return 1")
-        row = rows(page)["research"]
+        page.js(f"await until(() => {CARDS}); return 1")
         open_editor(page, "research")
         kept = [s["name"] for s in shown_chain(page, "research")]
         state = editor_state(page, "research")
         # Another agent's editor starts from its own saved state, not this draft.
-        page.click("#profiles-all")
-        page.js("await until(() => document.querySelector('#aprow-builder')); return 1")
+        back_to_overview(page)
         open_editor(page, "builder")
         other = shown_chain(page, "builder")
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert row["state"] == "unsaved" and row["primary"] == "Claude Opus 5 · Anthropic"
     assert kept == ["Claude Opus 5"] and state == "unsaved"
     assert other[0]["empty"] and len(other) == 1
     assert agent_profiles.saved() == {}, "moving around saved nothing"

@@ -1,10 +1,12 @@
 # tests/ui/test_profile_defaults_ui.py
-# Purpose: Checks Apply recommended setup and Restore previous profiles on Agent
-#   profiles, in Chrome.
+# Purpose: Checks Apply recommended setup and Restore previous models on Agents and
+#   workflows, in Chrome.
 # Used by: pytest (scripts/run_tests.py collects it); imported by
-#   tests/ui/test_defaults_preview.py (_page, _shot).
+#   tests/ui/test_defaults_preview.py and tests/ui/test_recommendations_ui.py (_page, _shot,
+#   _menu).
 #
-# These are the only two setup actions there. Apply recommended setup first shows the
+# These are the only two setup actions there, in the ▾ menu beside New agent (page/myagents.js
+# awSplit). Apply recommended setup first shows the
 # whole setup in a preview, one compact line per agent that opens its card: what it uses now, what is recommended, its
 # reasoning setting and what Apply does to it. Empty profiles are filled; a profile you
 # chose yourself is kept unless you tick it; nothing is saved before the preview's
@@ -81,7 +83,7 @@ def world(journey, monkeypatch):
     return {**journey, "monkeypatch": monkeypatch, "rts": rts}
 
 
-# Opens a signed-in Chrome page of size size at path (Agent profiles by default).
+# Opens a signed-in Chrome page of size size at path (Agents and workflows by default).
 # Returns: the Page.
 def _page(ui, tmp_path, size, path="/#agent-profiles"):
     from tests.support.browser import Page
@@ -90,6 +92,13 @@ def _page(ui, tmp_path, size, path="/#agent-profiles"):
     page = Page(tmp_path / f"chrome-{size}", width=w, height=h)
     signin.open_signed_in(page, ui, path)
     return page
+
+
+# Presses `action` (apply, restore, import or export-all) in the ▾ menu beside New agent on Agents
+# and workflows, as a person does: the ▾ with a click, then the item.
+def _menu(page, action):
+    page.click("#agents-new-more")
+    page.click(f"[data-part=agents-menu] [data-action={action}]")
 
 
 # Takes a screenshot named name, scrolled to selector when given, when HASKAP_TEST_SHOTS
@@ -116,11 +125,13 @@ def test_apply_previews_keeps_your_own_choice_and_restore_puts_it_back(world, tm
     page = _page(world, tmp_path, size)
     try:
         page.js("await until(() => document.querySelector('#defaults-apply:not([disabled])')"
-                " && document.querySelector('#agent-profiles [data-part=profile-row]'), 30000); return 1")
-        seen = page.js("""return {actions: [...document.querySelectorAll('#profiles-actions button')].map(b => b.id),
+                " && document.querySelector('#aw-agents [data-part=agent-card]'), 30000); return 1")
+        page.click("#agents-new-more")
+        seen = page.js("""return {actions: [...document.querySelectorAll('[data-part=agents-menu] [role=menuitem]:not(:disabled)')].map(b => b.dataset.action),
             text: document.getElementById('profiles-page').innerText}""")
+        page.press("Escape")
         # (Which actions the page offers is test_recommend_ui's; here only Apply's own flow.)
-        assert "defaults-apply" in seen["actions"], seen
+        assert "apply" in seen["actions"], seen
         assert "Web search is left out" not in seen["text"]
         # An apply that names no preview is refused, and changes nothing.
         refused = page.js("return await post('/api/profile-defaults/apply', {})"
@@ -128,7 +139,7 @@ def test_apply_previews_keeps_your_own_choice_and_restore_puts_it_back(world, tm
         assert refused["ok"] is False and "Preview" in refused["error"], refused
         assert _stored() == before and pd.backups() == []
         # The preview: nothing is saved yet.
-        page.click("#defaults-apply")
+        _menu(page, "apply")
         page.js("await until(() => document.querySelector('#defaults-preview[open] [data-part=defaults-row]'),"
                 " 30000); return 1")
         page.js(OPEN_ALL)
@@ -207,7 +218,7 @@ def test_apply_previews_keeps_your_own_choice_and_restore_puts_it_back(world, tm
         page.js("location.hash = '#agent-profiles'; await until(() =>"
                 " document.querySelector('#defaults-apply:not([disabled])'), 30000); return 1")
         # Ticked, your own choice is replaced too.
-        page.click("#defaults-apply")
+        _menu(page, "apply")
         page.js("await until(() => document.querySelector('#defaults-preview[open] [data-part=defaults-replace]'),"
                 " 30000); return 1")
         # (The one left out before is offered again; left out again here.)
@@ -227,7 +238,7 @@ def test_apply_previews_keeps_your_own_choice_and_restore_puts_it_back(world, tm
         # (Enabled once the page has read the backups.)
         page.js("await until(() => !document.getElementById('defaults-restore-open').disabled, 15000);"
                 " return 1")
-        page.click("#defaults-restore-open")
+        _menu(page, "restore")
         page.js("await until(() => document.querySelector('#defaults-restore[open] [data-part=defaults-restore-pick]'),"
                 " 30000); return 1")
         page.js("document.querySelectorAll('#defaults-restore [data-part=defaults-restore-pick]')[1].click(); return 1")
@@ -271,7 +282,7 @@ def test_the_preview_says_why_in_plain_words_with_its_sources_folded(world, tmp_
     page = _page(world, tmp_path, size)
     try:
         page.js("await until(() => document.querySelector('#defaults-apply:not([disabled])'), 30000); return 1")
-        page.click("#defaults-apply")
+        _menu(page, "apply")
         page.js("await until(() => document.querySelector('#defaults-preview[open] [data-part=defaults-row]'),"
                 " 30000); return 1")
         _shot(page, f"profiles-recommended-review-{size}-standin.png")
@@ -350,7 +361,7 @@ def test_the_preview_is_a_compact_line_per_agent_that_opens_its_card(world, tmp_
     page = _page(world, tmp_path, size)
     try:
         page.js("await until(() => document.querySelector('#defaults-apply:not([disabled])'), 30000); return 1")
-        page.click("#defaults-apply")
+        _menu(page, "apply")
         page.js("await until(() => document.querySelector('#defaults-preview[open] [data-part=defaults-row]'),"
                 " 30000); return 1")
         proposal = page.js("return (await api('/api/profile-defaults')).proposal.agents")
@@ -408,7 +419,7 @@ def test_the_paid_api_line_names_a_kept_agent_with_a_paid_api_first(world, tmp_p
     page = _page(world, tmp_path, "desktop")
     try:
         page.js("await until(() => document.querySelector('#defaults-apply:not([disabled])'), 30000); return 1")
-        page.click("#defaults-apply")
+        _menu(page, "apply")
         line = page.js("return (await until(() => document.querySelector('#defaults-preview [data-part=defaults-paid]'), 30000)).innerText")
         assert page.errors == [], page.errors
     finally:

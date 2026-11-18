@@ -1,5 +1,5 @@
 # tests/ui/test_recommendations_ui.py
-# Purpose: Checks the model recommendations on Agent profiles in Chrome: reasons and confidence per agent and position, Apply only this, kept choices, Refresh availability and connections that are turned off.
+# Purpose: Checks the model recommendations on Agents and workflows in Chrome: reasons and confidence per agent and position, Apply only this, kept choices, Refresh availability and connections that are turned off.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # What the person must see and be able to do, at desktop and phone sizes:
@@ -32,6 +32,7 @@ from tests.support import signin
 from tests.support import team_world as tw
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
+from tests.ui.test_profile_defaults_ui import _menu
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
@@ -102,7 +103,7 @@ def _stored() -> dict:
     return json.loads(p.read_text())["profiles"] if p.exists() else {}
 
 
-# Opens a signed-in Chrome page of size size on Agent profiles and the Recommended setup preview.
+# Opens a signed-in Chrome page of size size on Agents and workflows and the Recommended setup preview.
 # Returns: the Page.
 def _preview(ui, tmp_path, size):
     from tests.support.browser import Page
@@ -111,7 +112,7 @@ def _preview(ui, tmp_path, size):
     page = Page(tmp_path / f"chrome-{size}", width=w, height=h)
     signin.open_signed_in(page, ui, "/#agent-profiles")
     page.js("await until(() => document.querySelector('#defaults-apply:not([disabled])'), 30000); return 1")
-    page.click("#defaults-apply")
+    _menu(page, "apply")
     page.js("await until(() => document.querySelector('#defaults-preview[open] [data-part=defaults-row]')"
             " && document.querySelector('#defaults-preview [data-part=defaults-connection]'), 30000); return 1")
     # Each agent is a compact line until opened: every full card opened.

@@ -109,8 +109,8 @@ def _shot(page, name: str) -> None:
     page.size(1440, 900)
 
 
-# The CAD Builder and CAD Reviewer are listed with the built-in agents (Building and Review), not
-# in My agents; Duplicate copies one into My agents with the same tools, and the built-in stays.
+# The CAD Reviewer is a built-in agent: its editor's Duplicate copies it into the person's own
+# agents with the same tools, and the built-in stays.
 def test_the_cad_agents_are_built_in_and_duplicable_into_my_agents(plain_ui, tmp_path):
     from harness.catalog import custom
     from tests.support.browser import Page
@@ -118,16 +118,7 @@ def test_the_cad_agents_are_built_in_and_duplicable_into_my_agents(plain_ui, tmp
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
         signin.open_signed_in(page, plain_ui, "/#agent-profiles")
-        page.js("await until(() => document.getElementById('agents-tab-builtin'), 60000);"
-                " document.getElementById('agents-tab-builtin').click(); return 1")
-        where = page.js("""await until(() => [...document.querySelectorAll('#agent-profiles .ar-name')].some(x => x.innerText === 'CAD Builder'), 30000);
-            const at = name => { const r = [...document.querySelectorAll('#agent-profiles .ar-name')].find(x => x.innerText === name);
-              const g = r && r.closest('[data-part=profile-group]'); return g ? (g.querySelector('h2, h3') || {}).innerText : ''; };
-            return {builder: at('CAD Builder'), reviewer: at('CAD Reviewer'),
-                    mine: [...document.querySelectorAll('#my-agents .ar-name')].map(x => x.innerText)}""")
-        page.js("[...document.querySelectorAll('#agent-profiles .ar-name')].find(x => x.innerText === 'CAD Builder')"
-                ".scrollIntoView({block: 'center'}); return 1")
-        _shot(page, "agents-builtin-cad")
+        page.js("await until(() => document.querySelector('#aw-agents [data-part=agent-card]'), 60000); return 1")
         page.js("location.hash = '#agent-profiles/cad-reviewer';"
                 " (await until(() => document.getElementById('aprof-duplicate-cad-reviewer'), 30000)).click();"
                 " await until(() => /^#agent-profiles\\/ca-[0-9a-f]+$/.test(location.hash), 30000); return 1")
@@ -138,8 +129,6 @@ def test_the_cad_agents_are_built_in_and_duplicable_into_my_agents(plain_ui, tmp
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert (where["builder"].lower(), where["reviewer"].lower()) == ("building", "review"), where
-    assert "CAD Builder" not in where["mine"]
     a = custom.get(copy)
     assert a is not None and a.name == "CAD Reviewer copy"
     assert set(a.capabilities) == {"read_files", "see_images", "cad_view"}, a.capabilities

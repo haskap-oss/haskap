@@ -142,8 +142,8 @@ PROFILE = """const id = 'aprof-ws-' + %s;
 
 
 # A profile's Web search sits with its models and is saved only by the card's Save
-# (Cancel restores it); changing the primary model keeps it, the overview tags each
-# profile, the Evaluator is Off by default and Haskap Auto.
+# (Cancel restores it); changing the primary model keeps it, the builder is Auto by default,
+# the Evaluator Off and Haskap Auto.
 # No search is started.
 @pytest.mark.usefixtures("web_search_on")
 def test_each_profile_has_web_search_beside_its_models_and_switching_models_keeps_it(world, tmp_path):
@@ -179,13 +179,10 @@ def test_each_profile_has_web_search_beside_its_models_and_switching_models_keep
         got = page.js(PROFILE % (json.dumps("research"), json.dumps("research")))
         assert got["mode"] == "off" and got["checked"] == "off", got
         assert ss.current().mode_of("research") == "off"
-        # The overview names it; the Evaluator is Off by its role's default.
-        page.js("location.hash = '#agent-profiles'; await until(() => document.getElementById('aprow-research'), 30000); return 1")
-        rows = page.js("return Object.fromEntries([...document.querySelectorAll('[data-part=profile-row]')]"
-                       ".map(a => [a.id.slice(6), ((a.querySelector('[data-part=profile-web-search-tag]') || {}).innerText || '').replace(/\\s+/g, ' ').trim()]))")
-        assert rows["research"] == "Web search · Off", rows
-        assert rows["builder"] == "Web search · Auto" and rows["evaluator"] == "Web search · Off", rows
-        _both(page, "profiles-overview-web-search", "#aprow-research")
+        # The builder is Auto by its role's default.
+        page.js("location.hash = '#agent-profiles/builder'; await until(() => document.getElementById('aprof-ws-builder'), 30000); return 1")
+        got = page.js(PROFILE % (json.dumps("builder"), json.dumps("builder")))
+        assert got["mode"] == "auto" and got["checked"] == "auto", got
         page.js("location.hash = '#agent-profiles/evaluator'; await until(() => document.getElementById('aprof-ws-evaluator'), 30000); return 1")
         got = page.js(PROFILE % (json.dumps("evaluator"), json.dumps("evaluator")))
         # The Evaluator can be given web search: Off by its role's default.
@@ -293,32 +290,3 @@ def _until_mode(page, mode, extra="true"):
     page.js("await until(() => { const b = document.getElementById('run-ws'); return b && b.dataset.mode === "
             + json.dumps(mode) + " && !document.querySelector('ul.agent-tree[aria-busy=true]') && (" + extra
             + "); }, 30000); return 1")
-
-
-# Web search tags use the current theme foreground and explicit mode labels;
-# edge styles distinguish On, Auto and Off without a fixed status color.
-def test_profile_search_modes_use_legible_theme_colors_and_distinct_edges(world, tmp_path):
-    assert ss.save_profile("evaluator", "on").get("ok", True) is not False
-    assert ss.save_profile("research", "off").get("ok", True) is not False
-    page = _page(world, tmp_path, "/#agent-profiles")
-    try:
-        page.js("await until(() => document.getElementById('aprow-evaluator'), 30000); return 1")
-        got = page.js(r"""const tag = id => document.querySelector('#aprow-' + id + ' [data-part=profile-web-search-tag]');
-          const of = id => { const t = tag(id); if (!t) return null;
-            const s = getComputedStyle(t); return {text: t.innerText.replace(/\s+/g, ' ').trim(), on: t.classList.contains('ws-on'),
-              color: s.color, weight: s.fontWeight, border: s.borderTopStyle,
-              ink: getComputedStyle(document.body).color}; };
-          return {evaluator: of('evaluator'), research: of('research'), builder: of('builder')}""")
-        on, off = got["evaluator"], got["research"]
-        assert on["text"] == "Web search · On" and on["on"], got
-        assert off["text"] == "Web search · Off" and not off["on"], got
-        assert on["color"] == off["color"] == on["ink"], got
-        assert on["border"] == "double" and off["border"] == "solid", got
-        auto = got["builder"]
-        assert auto["text"] == "Web search · Auto" and auto["color"] == on["color"], got
-        assert auto["border"] == "dashed", got
-        assert int(auto["weight"]) < int(on["weight"]), got
-        _both(page, "profiles-overview-web-search-on", "#aprow-evaluator")
-        assert page.errors == [], page.errors
-    finally:
-        page.quit()
