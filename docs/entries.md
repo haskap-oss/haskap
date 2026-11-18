@@ -125,10 +125,22 @@ Guidelines](https://www.debian.org/social_contract)):
   Claude Code`), and View workflow adds what the licence allows in one sentence. `harness
   entries list`, `GET /api/catalog` and `GET /api/library` give the area too.
 * **Main never requires contrib or non-free**, except as a non-default alternative. Haskap's
-  own agent works with Codex alone (the ChatGPT plan's own client, Apache-2.0); Claude Code is
-  one choice among the plans, and setup never requires it. One gap remains: on an API key or
-  OpenRouter, Haskap's agent runs on Claude Code through Haskap's proxy, so there it needs
-  Claude Code until a free program hosts it.
+  own agent runs on a free program by default: Codex (Apache-2.0) on the ChatGPT plan, as that
+  plan's own client, and on an OpenAI key, OpenRouter, the Kimi Platform and a local model's
+  server, as a client of Haskap's proxy, which translates its requests to Chat Completions
+  where the connection speaks only that; the Kimi Code CLI (MIT) on Kimi Code. Claude Code is
+  one choice among the plans, and setup never requires it. Where it does run Haskap's agent:
+  * **the Claude plan**: it is the plan's own client, and the plan needs it;
+  * **two declared exceptions, for one reason: the connection speaks only Anthropic's
+    Messages API**, and Haskap's proxy translates Codex's Responses requests only to Chat
+    Completions, so Codex has no way to it. On an **Anthropic API key**, Claude Code is a
+    client of Haskap's proxy; on the **GLM Coding Plan**, whose endpoint is Z.ai's
+    Anthropic-compatible one, Claude Code runs with Z.ai's documented settings. Anthropic's
+    and GLM's models stay usable on Codex through OpenRouter.
+
+  `harness/haskap_agents/gateway.py` holds the API key's exception (`CLAUDE_CODE_ROUTES`), and
+  `tests/haskap_agents/test_free_core.py` checks, for each kind of connection, which program
+  runs Haskap's agent and that only these need Claude Code.
 * **Non-free is not part of Haskap, but Haskap carries it** when its licence allows
   redistribution: its pinned source is kept apart in `nonfree_upstream/<id>/`, beside
   `catalog_upstream/` and `system_upstream/`, with the same record and tree hash
@@ -1170,8 +1182,9 @@ conversation.
 
 **Planning in the conversation box.** What you type in the conversation box goes to the Task
 Planner, on Haskap's model (Agent profiles). On a plan it runs on the plan's own
-client. On an API key or OpenRouter it runs on Claude Code through Haskap's proxy: the proxy
-holds the key, and the conversation keeps to a spending limit of its own ($2 to start; Approve
+client. On an API key, OpenRouter or a local model's server it runs on Codex through
+Haskap's proxy (on an Anthropic key on Claude Code, the one exception: see "Free and non-free
+entries"): the proxy holds the key, and the conversation keeps to a spending limit of its own ($2 to start; Approve
 the larger budget doubles it). On Kimi Code reached by its membership key it does not run; it
 says to use Kimi's sign-in.
 

@@ -1,24 +1,34 @@
 # harness/haskap_agents/gateway.py
 # Purpose: Haskap's own agents (Haskap's planner, a group chat's guests) on a
-#   connection that is not a plan: an API key, OpenRouter, or Kimi Code reached by its
-#   membership key. The agent's host is the pinned, unmodified Claude Code (the catalog's
-#   claude-code entry) as an LLM-gateway client of Haskap's model proxy, the setup Claude Code
-#   documents for gateways (ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN): the proxy holds the
-#   key, admits, prices and records every request on the conversation's own spending ledger,
-#   applies the provider's rules (a restricted connection is refused unsent), and translates
-#   Claude Code's Messages requests for a connection that speaks only Chat Completions
-#   (OpenRouter, an OpenAI key), as it does for the Claude Code entry on OpenRouter.
-# Used by: harness.haskap_agents.hosting (open_session, refusal), tests/haskap_agents.
+#   connection that is not a plan: an API key, OpenRouter, a local model's server, or Kimi
+#   Code reached by its membership key. The agent's host is a pinned, unmodified program of
+#   the catalog as a client of Haskap's model proxy: the proxy holds the key, admits, prices
+#   and records every request on the conversation's own spending ledger, applies the
+#   provider's rules (a restricted connection is refused unsent), and translates a request
+#   for a connection that does not speak the program's protocol to Chat Completions and back
+#   (harness.entries.rehost), as it does for the catalog's entries.
+#   * Codex (Apache-2.0, the catalog's codex entry) by default (``host_entry``): its
+#     app-server, the ChatGPT plan's own runtime (harness.subscription.codex_runtime), with a
+#     model provider whose base_url is the proxy (Codex's documented model_providers
+#     settings, as the Codex adapter runs it for entries) and the grant token as its key. An
+#     OpenAI key speaks its Responses API; OpenRouter, a local model's server and the Kimi
+#     Platform are translated.
+#   * Claude Code (proprietary: non-free, harness.entries.areas) only on an Anthropic key,
+#     a declared exception (docs/entries.md, "Free and non-free entries"): Anthropic's API
+#     speaks only Messages, and the proxy translates to Chat Completions only, so Codex's
+#     Responses requests have no way to it. Claude Code is its LLM-gateway client, the setup
+#     Claude Code documents for gateways (ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN).
+# Used by: harness.haskap_agents.hosting (open_session, refusal, host_entry), tests/haskap_agents.
 #
-# Why this route (ROADMAP M4): it is the same session runtime the plans use
-# (harness.subscription.claude_runtime: one thread per conversation, Stop, the built-in tools
-# off and checked off at every start, Haskap's MCP tools through the same bridge as the only
-# tools, the same bubblewrap sandbox), so the agent behaves the same on every connection; only
-# where its requests go changes. The connection's key never reaches it: its sandbox holds a
-# grant token for this one conversation, and its only way out is one Unix socket relaying plain
-# HTTP to the proxy (harness.entries.way_out.HostsGate with no hosts of its own: every CONNECT
-# is refused). OpenCode, which speaks every provider natively, has no session runtime here, so
-# using it would mean a second runtime to verify for the same job.
+# Why this route (ROADMAP M4): each is the same session runtime a plan uses (one thread per
+# conversation, Stop, the program's own tools off and checked off at every start, Haskap's MCP
+# tools through the same bridge as the only tools, the same bubblewrap sandbox), so the agent
+# behaves the same on every connection; only where its requests go changes. The connection's
+# key never reaches it: its sandbox holds a grant token for this one conversation, and its only
+# way out is one Unix socket relaying plain HTTP to the proxy (harness.entries.way_out.HostsGate
+# with no hosts of its own: every CONNECT is refused). Neither has web search here. OpenCode,
+# which speaks every provider natively, has no session runtime here, so using it would mean a
+# third runtime to verify for the same job.
 #
 # Spending: the conversation's requests are billed to the connection's key, within a spending
 # limit of its own (the planning stage's ceiling, config/pipeline.yaml budget.stage_usd.spec,
@@ -31,19 +41,25 @@ import contextlib
 import json
 import re
 import secrets
+import shutil
 import time
 from pathlib import Path
 
 from harness import providers
-from harness.subscription import classify
+from harness.subscription import classify, codex_runtime
 from harness.subscription import claude_code as cc
 from harness.subscription import claude_runtime as crt
 
 # What an opener is told it opens (hosting.open_session hands tests' openers the same call).
 PROVIDER = "haskap-gateway"
-# The catalog entry whose pinned program hosts the agent (and holds the grant).
-HOST_ENTRY = "claude-code"
-RUNTIME_NAME = "Claude Code (through Haskap's proxy)"
+# The catalog entries whose pinned programs host the agent (and hold the grant).
+CODEX, CLAUDE_CODE = "codex", "claude-code"
+# The declared exception: the connections whose agent runs on Claude Code (non-free), and why.
+CLAUDE_CODE_ROUTES = {"anthropic": ("Anthropic's API speaks only its Messages API, and "
+                                    "Haskap's proxy does not translate Codex's Responses "
+                                    "requests to it")}
+RUNTIME_NAMES = {CODEX: "Codex (through Haskap's proxy)",
+                 CLAUDE_CODE: "Claude Code (through Haskap's proxy)"}
 # Inside the sandbox: the forwarder's loopback port, which is its one way out.
 PORT = cc.STANDIN_PORT
 # The spending limit of a conversation when the configuration cannot be read.
@@ -67,16 +83,32 @@ def planning_usd() -> float:
         return DEFAULT_USD
 
 
-# Returns: Whether requests on ``route`` are translated (its provider does not speak Anthropic
-#   Messages, which Claude Code sends).
+# Returns: The catalog entry whose program hosts Haskap's agents on ``route``: Codex, or
+#   Claude Code on a connection of the declared exception (CLAUDE_CODE_ROUTES).
+def host_entry(route: str) -> str:
+    return CLAUDE_CODE if route in CLAUDE_CODE_ROUTES else CODEX
+
+
+# Returns: The name of the runtime that hosts Haskap's agents on ``route``, for people.
+def runtime_name(route: str) -> str:
+    return RUNTIME_NAMES[host_entry(route)]
+
+
+# The path each host's requests are sent on: Codex's Responses API, Claude Code's Messages.
+_PATHS = {CODEX: "/responses", CLAUDE_CODE: "/v1/messages"}
+_PROTOCOL_NAMES = {CODEX: "OpenAI's Responses API", CLAUDE_CODE: "Anthropic Messages"}
+
+
+# Returns: Whether requests on ``route`` are translated (its provider does not speak the
+#   protocol its host sends).
 def translated(route: str) -> bool:
     a = providers.adapter(route)
-    return a is None or a.protocol_for("/v1/messages") is None
+    return a is None or a.protocol_for(_PATHS[host_entry(route)]) is None
 
 
 # Returns: Why ``route`` cannot host Haskap's agents through the proxy, or "": not a provider
 #   Haskap has, restricted by the provider's rules for Haskap's own client, speaking neither
-#   protocol, or the pinned Claude Code not installed.
+#   its host's protocol nor Chat Completions, or its host's pinned program not installed.
 def refusal(route: str) -> str:
     a = providers.adapter(route)
     if a is None or not a.protocols:
@@ -86,9 +118,22 @@ def refusal(route: str) -> str:
     why = route_policy.reason(route, "client")
     if why:
         return f"{a.name}: {why}"
+    host = host_entry(route)
+    name = "Codex" if host == CODEX else "Claude Code"
     if translated(route) and a.protocol_for("/chat/completions") is None:
-        return (f"{a.name} speaks neither Anthropic Messages nor Chat Completions, so Claude "
-                "Code cannot be its client")
+        return (f"{a.name} speaks neither {_PROTOCOL_NAMES[host]} nor Chat Completions, so "
+                f"{name} cannot be its client")
+    if host == CODEX:
+        from harness.runtime import toolchains
+
+        try:
+            found = toolchains.codex()
+        except Exception:  # noqa: BLE001 - an unreadable installation is not one
+            found = None
+        if found is None:
+            return (f"Haskap's agents run on {a.name} through Codex, and the pinned Codex is "
+                    "not installed: run ./setup.sh install codex")
+        return ""
     try:
         found = cc.installed()
     except Exception:  # noqa: BLE001 - an unreadable installation is not one
@@ -183,6 +228,67 @@ class GatewayRuntime(crt.ClaudeRuntime):
         return cc.jail_argv(argv, sockets=sockets, profile=self.profile, net=self.net), env
 
 
+# The pinned Codex as the gateway's client: the ChatGPT plan runtime's app-server session,
+# turns and checks (codex_runtime.AppServer: its own tools off, approvals declined, no web
+# search, Haskap's MCP bridge the only tools, an empty working directory), with a model
+# provider of its own whose base_url is the forwarder's port and whose key is the grant token
+# (in its process alone), and its sandbox's one way out the given socket (``net``): no network
+# of its own (bubblewrap's --unshare-net), the forwarder to the gate the only route out.
+class CodexGatewayRuntime(codex_runtime.AppServer):
+
+    PROVIDER = "haskap_proxy"
+    PROVIDER_NAME = "Haskap"
+
+    # Inputs: ``home`` its home; ``token`` the grant token; ``net`` {"socket"} the way out;
+    #   ``tools_socket`` Haskap's MCP tools.
+    def __init__(self, *, home: Path, token: str, net: dict, tools_socket=None):
+        home = Path(home)
+        home.mkdir(parents=True, exist_ok=True)
+        super().__init__(token=token, base_url=f"http://127.0.0.1:{PORT}", home=home,
+                         workdir=codex_runtime.fresh_workdir(home),
+                         tools_socket=Path(tools_socket) if tools_socket else None)
+        self.net = dict(net)
+
+    # Checks the grant and the way out, starts the app-server (codex_runtime.AppServer.start)
+    # and records the session's boundary. Sends nothing.
+    # Returns: The ``initialize`` answer.  Errors: codex_runtime.RuntimeUnavailable.
+    def start(self) -> dict:
+        if not self._token or not self.net.get("socket"):
+            raise codex_runtime.RuntimeUnavailable("the session has no grant or no way out, "
+                                                   "so Codex is not started")
+        info = super().start()
+        self.boundary.update(runtime="codex-gateway", cli_version=codex_runtime.version(),
+                             auth_method="haskap_grant", network="haskap-proxy-only",
+                             endpoint=self._base_url, provider=self.PROVIDER,
+                             working_dir=str(self.workdir))
+        return info
+
+    # Returns: ``argv`` in its sandbox (codex_runtime.jail_argv's places) with no network of its
+    #   own: its only way out is the forwarder on PORT to the gate's socket.
+    # Errors: codex_runtime.RuntimeUnavailable without bubblewrap, or on a Mac's native runtime
+    #   (whose sandbox has no such way out here).
+    def _jail(self, argv: list[str], *, binary_dir: Path) -> list[str]:
+        from harness.runtime import jail
+        from harness.subscription import native_codex
+
+        if native_codex.enabled():
+            raise codex_runtime.RuntimeUnavailable(
+                "Haskap's agents on a connection through Haskap's proxy are not ported to the "
+                "Mac's native Codex runtime")
+        mounts = [jail.ro(binary_dir), jail.rw(self.home)]
+        if self.home not in self.workdir.parents:
+            mounts.append(jail.rw(self.workdir))
+        if self.tools_socket is not None:
+            mounts.append(jail.rw(self.tools_socket))
+        forward = jail.Forward(socket=Path(self.net["socket"]), forwarder=cc.FORWARD, port=PORT,
+                               python=codex_runtime.system_python())
+        return jail.argv(
+            jail.JailSpec(chdir=self.workdir, mounts=tuple(mounts), forward=forward), argv,
+            missing=codex_runtime.RuntimeUnavailable(
+                "bubblewrap (bwrap) is not installed, so Codex cannot be kept in a sandbox of "
+                "its own; not starting it"))
+
+
 # Returns: The conversation's spending so far ({"usd", "limit"}) as kept in ``place``.
 def spending(place: Path) -> dict:
     try:
@@ -194,13 +300,14 @@ def spending(place: Path) -> dict:
 
 
 # One session of one of Haskap's agents on a connection that is not a plan: the proxy, the
-# grant, the way out and Claude Code, opened by ``open`` and ended by ``close``. The calls are
-# a plan session's (``turn``, ``cut``, ``close``).
+# grant, the way out and its host (Codex, or Claude Code on the declared exception), opened by
+# ``open`` and ended by ``close``. The calls are a plan session's (``turn``, ``cut``, ``close``).
 class GatewaySession:
 
     # Inputs: ``route`` and ``model`` the connection; ``instructions`` and ``tools_socket``
     #   the agent's; ``place`` the conversation's folder (the ledger, the proxy's record, and
-    #   Claude Code's directory for this agent, ``<place>/<agent>``); ``limit`` the spending
+    #   its host's directory for this agent: Codex's ``<place>/<agent>.codex``, Claude Code's
+    #   ``<place>/<agent>``); ``limit`` the spending
     #   limit (USD); ``proxy`` a started proxy to use instead of Haskap's own (tests);
     #   ``agent`` its name in the records ("planner", "guest-critic").
     def __init__(self, *, route: str, model: str, instructions: str, tools_socket,
@@ -210,6 +317,8 @@ class GatewaySession:
         self.route, self.model, self.instructions = route, model, instructions
         self.tools_socket = Path(tools_socket) if tools_socket else None
         self.place, self.limit, self.agent = Path(place), float(limit), agent
+        # The catalog entry whose program hosts it on this connection (host_entry).
+        self.host = host_entry(route)
         self._given_proxy = proxy
         self.proxy = self.gate = self.runtime = None
         self.ledger = None
@@ -217,7 +326,7 @@ class GatewaySession:
         self.thread_id = ""
 
     # Starts the proxy (with the ledger carrying what the conversation spent), mints the grant,
-    # opens the way out and starts Claude Code's session. Sends nothing.
+    # opens the way out and starts its host's session. Sends nothing.
     # Returns: self.  Errors: crt.RuntimeUnavailable, OSError; nothing is left running.
     def open(self) -> GatewaySession:
         from harness.entries import support, way_out
@@ -236,20 +345,26 @@ class GatewaySession:
                 # the conversation's own (place/proxy.jsonl).
                 self.proxy = proxy_mod.start_egress(runs_root=self.place.parent,
                                                     run_id=self.place.name, ledger=self.ledger)
-            # A translated connection is marked as the proxy marks the Claude Code entry's on
-            # OpenRouter; never as a plan's kind, which would re-host it on that plan.
+            # A translated connection is marked as the proxy marks an entry's on OpenRouter;
+            # never as a plan's kind, which would re-host it on that plan.
             kind = "openrouter" if support.connection_of(self.route) == "openrouter" \
                 else "api_key"
             token, self.grant_id = self.proxy.state.mint(
-                role=f"haskap:{self.agent}", entry_id=HOST_ENTRY, adapter=self.route,
+                role=f"haskap:{self.agent}", entry_id=self.host, adapter=self.route,
                 call_id=f"{self.agent}-{secrets.token_hex(4)}",
                 rehost=kind if translated(self.route) else "")
             port = int(self.proxy.base_url.rsplit(":", 1)[1])
             self.gate = way_out.HostsGate((), relay_port=port)
-            self.runtime = GatewayRuntime(home=self.place / self.agent, token=token,
-                                          net={"socket": self.gate.path, "ca": None},
-                                          model=self.model, instructions=self.instructions,
-                                          tools_socket=self.tools_socket)
+            net = {"socket": self.gate.path, "ca": None}
+            if self.host == CODEX:
+                # Its own home beside Claude Code's, so neither reads the other's files.
+                self.runtime = CodexGatewayRuntime(home=self.place / f"{self.agent}.codex",
+                                                   token=token, net=net,
+                                                   tools_socket=self.tools_socket)
+            else:
+                self.runtime = GatewayRuntime(home=self.place / self.agent, token=token, net=net,
+                                              model=self.model, instructions=self.instructions,
+                                              tools_socket=self.tools_socket)
             self.runtime.start()
             self.thread_id = self.runtime.start_thread(model=self.model,
                                                        instructions=self.instructions)["id"]
@@ -272,14 +387,33 @@ class GatewaySession:
         if self.ledger.spent() >= self.limit:
             return self._spent(0)
         inputs: list[dict] = [{"type": "text", "text": text}]
-        inputs += [{"type": "localImage", "path": str(p)} for p in images or []]
-        result = self.runtime.run_turn(self.thread_id, inputs, output_schema=output_schema,
-                                       effort=None, timeout=timeout, cancelled=cancelled,
-                                       max_requests=max_requests)
+        staged = None
+        if self.host == CODEX and images:
+            # Codex's sandbox sees its own home only: each picture is copied there for the
+            # turn (as a ChatGPT plan session does, harness.subscription.broker).
+            staged = self.runtime.home / "inputs" / secrets.token_hex(8)
+            staged.mkdir(parents=True)
+            for k, p in enumerate(images):
+                copy = staged / f"{k + 1}{Path(p).suffix or '.png'}"
+                shutil.copyfile(p, copy)
+                inputs.append({"type": "localImage", "path": str(copy)})
+        else:
+            inputs += [{"type": "localImage", "path": str(p)} for p in images or []]
+        try:
+            result = self.runtime.run_turn(self.thread_id, inputs, output_schema=output_schema,
+                                           effort=None, timeout=timeout, cancelled=cancelled,
+                                           max_requests=max_requests)
+        finally:
+            if staged is not None:
+                shutil.rmtree(staged, ignore_errors=True)
         self._keep()
         if result.status != "completed" and len(self.ledger.refusals) > refused_before:
             return self._spent(int(result.requests or 0))
-        failure = crt.failure_of(result, "claude-code")
+        if self.host == CODEX:
+            failure = (classify.classify(result.error, result.rate_limits)
+                       if result.status != "completed" else None)
+        else:
+            failure = crt.failure_of(result, "claude-code")
         return {"status": result.status, "text": result.text, "usage": result.usage,
                 "requests": result.requests, "request_usage": result.request_usage,
                 "turn_id": result.turn_id, "thread_id": self.thread_id,
@@ -313,13 +447,13 @@ class GatewaySession:
                                     {"usd": round(self.ledger.spent(), 6), "limit": self.limit,
                                      "at": round(time.time(), 3)})
 
-    # Ends the running turn's Claude Code for good (the person's Stop that it missed, or a
+    # Ends the running turn's host for good (the person's Stop that it missed, or a
     # connection turned off); no turn starts after this.
     def cut(self) -> None:
         if self.runtime is not None:
             self.runtime.cut()
 
-    # Ends the session: Claude Code, the way out, the grant and the proxy it started; keeps
+    # Ends the session: its host, the way out, the grant and the proxy it started; keeps
     # what was spent. Never raises.
     def close(self) -> None:
         rt, gate, self.runtime, self.gate = self.runtime, self.gate, None, None

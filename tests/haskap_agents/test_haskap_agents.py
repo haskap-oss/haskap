@@ -463,14 +463,15 @@ def test_an_api_key_or_openrouter_hosts_through_haskaps_proxy(tmp_path, monkeypa
     from harness.haskap_agents import gateway
 
     monkeypatch.setattr(gateway, "refusal", lambda route: "")
-    for ref, route in (("anthropic/claude-sonnet-5", "anthropic"),
-                       ("openrouter/some-model", "openrouter")):
+    # Codex hosts it, except on an Anthropic key (the declared exception: Claude Code).
+    for ref, route, host in (("anthropic/claude-sonnet-5", "anthropic", "Claude Code"),
+                             ("openrouter/some-model", "openrouter", "Codex CLI")):
         op, made = opener([[("text", "Hello")]])
         view = planner.start("x", ref, root=tmp_path, opener=op)
         kw = made[0].kw
         assert kw["provider"] == gateway.PROVIDER and kw["route"] == route
         assert kw["place"] == tmp_path / f"{view['id']}.gateway" and kw["agent"] == "planner"
-        assert view["host"]["billing"] == "api" and view["host"]["entry"]["name"] == "Claude Code"
+        assert view["host"]["billing"] == "api" and view["host"]["entry"]["name"] == host
 
 
 # ----------------------------------------------------------------- the group chat

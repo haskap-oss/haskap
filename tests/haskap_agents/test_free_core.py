@@ -2,7 +2,11 @@
 # Purpose: Checks that nothing in Haskap's core requires a non-free entry (Debian's rule that
 #   main never requires non-free, except as a non-default alternative; harness.entries.areas):
 #   Haskap's own agent works with Codex alone (the ChatGPT plan's own client, Apache-2.0), so
-#   Claude Code is only an alternative; setup never requires Claude Code; and a plan that uses
+#   Claude Code is only an alternative; for each kind of connection, which program runs
+#   Haskap's agent (Codex on an OpenAI key, OpenRouter, the Kimi Platform and a local model's
+#   server, through Haskap's proxy), and that only the Claude plan and the declared exceptions
+#   (an Anthropic key, the GLM Coding Plan: each speaks only Anthropic's Messages API) need
+#   Claude Code; setup never requires Claude Code; and a plan that uses
 #   an entry whose licence limits its use is recorded only after the person said, in the
 #   questions panel, that the work is within it (with the free alternative offered, a typed
 #   Other always possible and no question skipped). Claude Code itself is never asked about.
@@ -51,6 +55,114 @@ def test_every_plan_runtime_of_haskap_s_agent_has_a_free_alternative():
     hosts = {registry.get(e).manifest.id: areas.area(registry.get(e).manifest)
              for e in hosting.HOST_ENTRY.values()}
     assert hosts == {"claude-code": "non-free", "codex": "main"}
+
+
+# ----------------------------------------------------------------- which program, by connection
+
+# One model reference of each kind of connection Haskap's agent runs on, and the catalog entry
+# whose program runs it there (None: a program that is not a catalog entry, the Kimi Code CLI,
+# MIT). An API key's kind is named with its provider.
+KINDS = {
+    "claude_sub": ("claude-code/claude-haiku-5-5", "claude-code"),
+    "glm_sub": ("glm-coding/glm-5.1", "claude-code"),
+    "chatgpt_sub": ("chatgpt/gpt-6-luna", "codex"),
+    "kimi_sub": ("kimi-code/kimi-for-coding", None),
+    "api_key:anthropic": ("anthropic/claude-haiku-5-5", "claude-code"),
+    "api_key:openai": ("openai/gpt-6-luna", "codex"),
+    "api_key:kimi": ("kimi/kimi-k2.5", "codex"),
+    "openrouter": ("openrouter/anthropic/claude-haiku-5.5", "codex"),
+    "local": ("local/qwen3-coder", "codex"),
+}
+
+
+# Returns: The kind of connection ``route`` is (KINDS' keys).
+def _kind(route: str) -> str:
+    from harness.entries import support
+
+    kind = support.connection_of(route)
+    return f"{kind}:{route}" if kind == "api_key" else kind
+
+
+def test_every_connection_haskap_offers_is_one_of_these_kinds():
+    from harness import providers
+
+    offered = {_kind(r) for r, a in providers.registry().items()
+               if providers.supported(r) and (a.protocols or a.session)}
+    assert offered == set(KINDS)
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_which_program_runs_haskap_s_agent_on_each_kind_of_connection(kind, monkeypatch):
+    # Kimi Code reached by its sign-in (its membership key is not used by Haskap's own client).
+    monkeypatch.setattr(hosting, "_kimi_via", lambda: "signin")
+    ref, entry = KINDS[kind]
+    route = hosting.split(ref)[0]
+    host = hosting.host_of(ref)
+    assert (host["entry"] or {}).get("entry") == entry, host
+    if hosting.through_gateway(ref):
+        # Through Haskap's proxy: the session the gateway opens is that program's.
+        from harness.haskap_agents import gateway
+
+        assert host["billing"] == "api"
+        assert gateway.host_entry(route) == entry
+        s = gateway.GatewaySession(route=route, model=host["model"], instructions="x",
+                                   tools_socket=None, place="/nonexistent", limit=1.0)
+        assert s.host == entry
+    else:
+        assert host["billing"] == "plan"
+
+
+def test_only_the_claude_plan_and_the_declared_exceptions_need_claude_code():
+    from harness.haskap_agents import gateway
+
+    declared = ({f"api_key:{r}" for r in gateway.CLAUDE_CODE_ROUTES}
+                | {_kind(r) for r in hosting.CLAUDE_CODE_PLANS})
+    assert declared == {"api_key:anthropic", "glm_sub"}
+    # Each exception says why, and the docs name it.
+    from pathlib import Path
+
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "entries.md").read_text()
+    for why in [*gateway.CLAUDE_CODE_ROUTES.values(), *hosting.CLAUDE_CODE_PLANS.values()]:
+        assert "Messages API" in why
+    assert "**Anthropic API key**" in doc and "**GLM Coding Plan**" in doc
+    needs = {k for k, (_ref, entry) in KINDS.items() if entry == "claude-code"}
+    assert needs == {"claude_sub"} | declared
+    # Every other kind runs on a free program: Codex (main), or the Kimi Code CLI (MIT).
+    for k, (_ref, entry) in KINDS.items():
+        if k not in needs and entry is not None:
+            assert areas.area(registry.get(entry).manifest) == areas.MAIN, k
+
+
+@pytest.mark.parametrize("ref", ["openrouter/anthropic/claude-haiku-5.5", "openai/gpt-6-luna"])
+def test_haskap_s_agent_on_a_key_runs_on_codex_through_haskap_s_proxy(ref, tmp_path,
+                                                                        monkeypatch):
+    from harness.haskap_agents import gateway
+    from harness.providers import accounts, availability, route_policy
+    from harness.runtime import toolchains
+
+    route = hosting.split(ref)[0]
+    routes = {route: SimpleNamespace(ok=True)}
+    monkeypatch.setattr(accounts, "routes", lambda *a, **k: routes)
+    monkeypatch.setattr(availability, "connection_status", lambda r: {"available": r.ok})
+    monkeypatch.setattr(availability, "route_models",
+                        lambda r: [ref] if r == route else [])
+    monkeypatch.setattr(route_policy, "reason", lambda *a, **k: "")
+    # Only Codex is installed: Claude Code is not needed.
+    monkeypatch.setattr(toolchains, "codex", lambda *a, **k: {"version": "0.160.0"})
+    from harness.subscription import claude_code
+
+    monkeypatch.setattr(claude_code, "installed", lambda *a, **k: None)
+    assert hosting.connected_refs(paid=True) == [ref]
+    op, made = opener([[("call", "list_entries", {}), ("call", "propose_task", TASK),
+                        ("text", "Here is a plan.")]])
+    view = planner.start("Fix my login bug", ref, root=tmp_path, opener=op)
+    assert made[0].kw["provider"] == gateway.PROVIDER and made[0].kw["route"] == route
+    assert view["host"]["entry"]["entry"] == "codex"
+    assert view["host"]["entry"]["area"] == "main"
+    assert view["host"]["runtime"] == "Codex (through Haskap's proxy)"
+    assert not made[0].results[1]["isError"] and view["task"]["version"] == 1
+    # On an Anthropic key, the declared exception, Claude Code is needed and says so.
+    assert "Claude Code" in hosting.refusal("anthropic/claude-haiku-5-5")
 
 
 def test_setup_never_requires_claude_code(monkeypatch):

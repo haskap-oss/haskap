@@ -299,13 +299,16 @@ GATE_HOOK_TIMEOUT = 120
 #   ``SEARCH_MODE``), else search is disabled; ``gate`` is the search hook's command
 #   (only with ``search``: turns the ``hooks`` feature on for that one hook).
 # Returns: The argument list (``-c`` pairs).
+#   ``provider`` and ``provider_name`` name the model provider (the ChatGPT plan's by default;
+#   Haskap's proxy for harness.haskap_agents.gateway).
 def config_args(*, base_url: str, catalog: Path, mcp: dict | None,
                 search: bool = False, search_mode: str = "", gate: str = "",
-                compaction: dict | None = None) -> list[str]:
+                compaction: dict | None = None, provider: str = PROVIDER_ID,
+                provider_name: str = "ChatGPT plan") -> list[str]:
     mode = search_mode if search_mode in SEARCH_MODES else SEARCH_MODE
     gate = gate if search else ""
-    p = f"model_providers.{PROVIDER_ID}"
-    over = [f'model_provider="{PROVIDER_ID}"', f'{p}.name="ChatGPT plan"',
+    p = f"model_providers.{provider}"
+    over = [f'model_provider="{provider}"', f"{p}.name={_toml(provider_name)}",
             f"{p}.base_url={_toml(base_url)}", f'{p}.env_key="ACCESS_TOKEN"',
             f'{p}.wire_api="responses"', f"{p}.requires_openai_auth=false",
             f"{p}.supports_websockets=false", f"{p}.request_max_retries=0",
@@ -386,6 +389,10 @@ def jail_argv(argv: list[str], *, home: Path, workdir: Path, binary_dir: Path,
 # sockets, MCP command, search settings) and ``on_item``/``on_started`` callbacks for
 # the role's trace. ``cut`` makes it unable to start again.
 class AppServer:
+    # The model provider it is started with (``config_args``): the ChatGPT plan's.
+    PROVIDER = PROVIDER_ID
+    PROVIDER_NAME = "ChatGPT plan"
+
     # Sets up the session; nothing starts until ``start``.
     # Inputs: ``token`` is the ChatGPT access token (given only to the child's
     #   environment); ``base_url`` the Responses API base; ``home`` Codex's home;
@@ -559,14 +566,15 @@ class AppServer:
         # The token, in this child's environment and nowhere else.
         env = _base_env(self.home, ACCESS_TOKEN=self._token)
         exe = binary()
-        argv = jail_argv([str(exe), "app-server", "--listen", "stdio://",
-                          *config_args(base_url=self._base_url, catalog=catalog, mcp=mcp,
-                                       search=self.search, search_mode=self.search_mode,
-                                       gate=gate,
-                                       compaction=(self.context.settings
-                                                   if self.context is not None else None))],
-                         home=self.home, workdir=self.workdir, binary_dir=exe.parent,
-                         sockets=[self.tools_socket] if self.tools_socket is not None else [])
+        argv = self._jail([str(exe), "app-server", "--listen", "stdio://",
+                           *config_args(base_url=self._base_url, catalog=catalog, mcp=mcp,
+                                        search=self.search, search_mode=self.search_mode,
+                                        gate=gate,
+                                        compaction=(self.context.settings
+                                                    if self.context is not None else None),
+                                        provider=self.PROVIDER,
+                                        provider_name=self.PROVIDER_NAME)],
+                          binary_dir=exe.parent)
         self.boundary = {"sandbox": Path(argv[0]).name, "writable": str(self.home),
                          "sockets": [str(self.tools_socket)] if self.tools_socket else [],
                          "mcp_command": [Path(mcp["command"]).name, *mcp["args"][:2]] if mcp else [],
@@ -618,6 +626,13 @@ class AppServer:
                 return self._info
         self._info = info
         return info
+
+    # Returns: ``argv`` in the session's sandbox (``jail_argv``: its home, working directory,
+    #   ``binary_dir`` and tools socket). A subclass may confine it further.
+    # Errors: RuntimeUnavailable through ``jail_argv``.
+    def _jail(self, argv: list[str], *, binary_dir: Path) -> list[str]:
+        return jail_argv(argv, home=self.home, workdir=self.workdir, binary_dir=binary_dir,
+                         sockets=[self.tools_socket] if self.tools_socket is not None else [])
 
     # Turns search off for the rest of this session (strict limits): Codex's search
     # setting is fixed for a running process, so it is closed, started again without

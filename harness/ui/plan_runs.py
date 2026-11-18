@@ -45,8 +45,9 @@ _PLAN = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/(plan|start)$")
 # Returns: Which connection a new conversation with Haskap runs on: {"connection" (a
 #   "route/model" reference of a plan Haskap's agents run on, or ""), "why" (why not, or "")}.
 #   selected is Haskap's profile's chosen model (GET /api/planner "selected": {route,
-#   model}): on a plan its own client hosts the planner, on an API key, OpenRouter or Kimi
-#   Code's membership key Claude Code through Haskap's proxy (harness.haskap_agents.gateway);
+#   model}): on a plan its own client hosts the planner, on an API key, OpenRouter, a local
+#   model's server or Kimi Code's membership key Codex through Haskap's proxy (Claude Code on
+#   an Anthropic key: harness.haskap_agents.gateway);
 #   "why" says when neither can (harness.haskap_agents.hosting.refusal), and then nothing is
 #   sent.
 def catalog_connection(selected) -> dict:

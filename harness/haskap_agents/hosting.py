@@ -10,10 +10,11 @@
 #
 # A session is opened by ``harness.subscription.broker.session``: the same admission (the
 # connection's switch, its rules), limits and records every plan session has. On a connection
-# that is not a plan (an API key, OpenRouter, Kimi Code by its membership key) it is opened by
-# ``harness.haskap_agents.gateway``: the pinned Claude Code as a client of Haskap's model proxy,
-# within the conversation's spending limit. Tests and callers can give their own opener with
-# the same signature (a gateway open is told provider=gateway.PROVIDER, with its route).
+# that is not a plan (an API key, OpenRouter, a local model's server, Kimi Code by its membership
+# key) it is opened by ``harness.haskap_agents.gateway``: the pinned Codex as a client of
+# Haskap's model proxy (Claude Code only on an Anthropic key, a declared exception:
+# gateway.CLAUDE_CODE_ROUTES), within the conversation's spending limit. Tests and callers can
+# give their own opener with the same signature (a gateway open is told provider=gateway.PROVIDER, with its route).
 
 from __future__ import annotations
 
@@ -24,6 +25,11 @@ from harness import providers
 HOST_ENTRY = {"claude-code": "claude-code", "chatgpt": "codex", "glm-coding": "claude-code"}
 RUNTIME_NAME = {"claude-code": "Claude Code", "chatgpt": "Codex CLI",
                 "glm-coding": "Claude Code (Z.ai settings)", "kimi-code": "Kimi Code CLI"}
+# The plans other than the Claude plan (whose own client it is) on which Haskap's agents run on
+# Claude Code (non-free): declared exceptions (docs/entries.md, "Free and non-free entries"),
+# each with why. A connection that is not a plan has its own (gateway.CLAUDE_CODE_ROUTES).
+CLAUDE_CODE_PLANS = {"glm-coding": ("Z.ai's endpoint for the GLM Coding Plan speaks only "
+                                    "Anthropic's Messages API")}
 
 
 # A connection cannot host one of Haskap's agents (not a plan, not connected, unknown).
@@ -95,9 +101,9 @@ def host_of(ref: str) -> dict:
     gate = through_gateway(ref)
     out = {"connection": ref, "route": route, "model": model,
            "family": providers.family_of(ref),
-           "runtime": _gateway_name() if gate else RUNTIME_NAME.get(route, route),
+           "runtime": _gateway_name(route) if gate else RUNTIME_NAME.get(route, route),
            "entry": None, "billing": "api" if gate else "plan"}
-    eid = "claude-code" if gate else HOST_ENTRY.get(route)
+    eid = _gateway_host(route) if gate else HOST_ENTRY.get(route)
     if eid:
         from harness.entries import registry
         from harness.haskap_agents import catalog_view
@@ -111,11 +117,20 @@ def host_of(ref: str) -> dict:
     return out
 
 
-# Returns: The gateway runtime's name (harness.haskap_agents.gateway.RUNTIME_NAME).
-def _gateway_name() -> str:
+# Returns: The name of the runtime that hosts Haskap's agents on ``route`` through Haskap's
+#   proxy (harness.haskap_agents.gateway.runtime_name).
+def _gateway_name(route: str) -> str:
     from harness.haskap_agents import gateway
 
-    return gateway.RUNTIME_NAME
+    return gateway.runtime_name(route)
+
+
+# Returns: The catalog entry whose program hosts Haskap's agents on ``route`` through Haskap's
+#   proxy (harness.haskap_agents.gateway.host_entry).
+def _gateway_host(route: str) -> str:
+    from harness.haskap_agents import gateway
+
+    return gateway.host_entry(route)
 
 
 # Opens a session on ``ref`` with ``instructions`` and the MCP tools served at
