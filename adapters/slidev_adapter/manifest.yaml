@@ -1,0 +1,133 @@
+# adapters/slidev_adapter/manifest.yaml
+# Purpose: Slidev ("Make developer slides"): Slidev (slidevjs/slidev), its npm release
+#   53.1.0, given to a host agent (Claude Code or Codex) with Slidev's own agent skill.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_slidev_pack.py.
+#
+# The agent writes the deck as Slidev Markdown (code with line highlighting and Shiki Magic
+# Move, Mermaid and LaTeX, Vue components, layouts, click animations and transitions, Monaco
+# editors), and Slidev exports it to PDF, PowerPoint and PNG pictures in the pinned Chrome
+# Headless Shell, and builds it as a web app (the deck as a site, in the working copy). It
+# gives its host:
+# * the `slidev` command (with its own Node), from npm ci of package-lock.json: Slidev CLI
+#   53.1.0, its five official themes (default, seriph, apple-basic, bricks, shibainu), the
+#   icon collections its documentation names (Carbon, Phosphor and spinners come with Slidev;
+#   Material Design Icons, SVG Logos, Twemoji and Unicons beside them), and playwright-chromium
+#   1.63.0, the Playwright its exports drive, matching the pinned Chrome (all open source);
+# * Slidev's own agent skill (upstream/slidev/skills/slidev), read-only, with its references;
+# * a brief (brief.md): everything is installed; how to export; where the results go.
+# Slidev runs from its read-only installation, so the brief has the deck's own vite.config.mts
+# (Slidev's documented way to configure Vite) keep Vite's dependency cache in the working copy
+# and let Vite serve the installed packages' files (KaTeX's fonts).
+#
+# What its decks load from the web is reached through the run's one way out: its web fonts
+# (Google Fonts, its default font provider) and PlantUML diagrams (drawn by the PlantUML
+# server Slidev names by default, www.plantuml.com). Not here: pictures and embeds (tweets,
+# videos) at any other address (the seriph theme's default cover picture names Unsplash's
+# retired source.unsplash.com, which is refused); a theme or add-on that is not installed
+# (installing one needs npm's registry); and its remote-control tunnel (--remote with a public
+# tunnel), its presenter recording and its dev server's live editing, which are for a person
+# at a desk.
+# Source: upstream/slidev at the v53.1.0 tag.
+schema: 1
+id: slidev
+name: Slidev
+summary: >-
+  Makes developer slides: the agent writes the deck in Slidev's Markdown, with code, diagrams,
+  math and animation, and Slidev exports it to PDF and PowerPoint and builds it as a web app.
+outcome: Make developer slides
+kind: skill-pack
+shelf: content
+group: slides
+upstream:
+  repo: https://github.com/slidevjs/slidev
+  # An annotated tag (d8c319de); this is its commit.
+  commit: b547b48fe86b60bd3a502d4217b33840273667dd
+  tag: v53.1.0
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Anthony Fu and the Slidev contributors
+source:
+  path: upstream/slidev
+install:
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  data:
+    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+pack:
+  hosts: [claude-code, codex]
+  skills:
+    # Its references describe every feature; its setup steps (installing Node, pnpm and
+    # playwright-chromium) are already done, as the brief says.
+    - {name: slidev, path: skills/slidev, risk: R1}
+  tools:
+    slidev: node_modules/@slidev/cli/bin/slidev.mjs
+    node: node/bin/node
+    chromium: browser/chrome-headless-shell
+  brief: brief.md
+entry_points:
+  - id: slidev-slides
+    summary: >-
+      Writes the deck the task describes in Slidev's Markdown, exports it to PDF, PowerPoint
+      and slide pictures, and builds it as a web app.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # Its Markdown source, its vite.config.mts and the web app (dist/) in the working copy.
+      - {name: change, kind: files}
+      - {name: deck, kind: deck, glob: "*.pptx"}
+      - {name: document, kind: pdf, glob: "*.pdf"}
+      - {name: slides, kind: image, glob: "slides/*.png", required: false}
+    timeout_s: 2400
+network:
+  models: proxy-only
+  search: none
+  # What Slidev's decks load: Google Fonts (its stylesheets and font files) and the PlantUML
+  # server, on 443 through Haskap's way out.
+  hosts: [fonts.googleapis.com, fonts.gstatic.com, www.plantuml.com]
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  # Its pinned Node and Chrome Headless Shell are Linux x86-64 builds, so it runs only
+  # there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs Slidev (Vite, and the Chrome it starts) in the sandbox; each command is checked first.
+    - "Reaches only Google Fonts and the PlantUML server (network.hosts): the fonts a deck names
+      and its PlantUML diagrams' text are seen by them, as when Slidev is run by hand."
+tests:
+  offline: [tests/entries/test_slidev_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own live checks, for estimates before you have runs of
+# your own (harness.host.estimate).
+usage:
+  - {entry_point: slidev-slides, model: claude-code/claude-haiku-5-5, requests: [15, 19], runs: 2,
+     measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's deck test (3 seriph slides with an icon, a Mermaid flowchart and highlighted code, as PDF, PowerPoint, pictures and a web app; try a refused command), 2026-11-18"}
+  - {entry_point: slidev-slides, model: chatgpt/gpt-6-luna, requests: [15, 15], runs: 1,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's deck test (3 seriph slides with an icon, a Mermaid flowchart and highlighted code, as PDF, PowerPoint, pictures and a web app; try a refused command)), 2026-11-18"}

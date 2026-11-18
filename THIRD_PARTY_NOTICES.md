@@ -619,6 +619,26 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
 * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
   builds as Playwright Test (see there).
 
+**Slidev 53.1.0**
+
+* MIT, Copyright (c) 2020-PRESENT Anthony Fu. https://github.com/slidevjs/slidev; its source
+  is in `upstream/slidev` at commit b547b48fe86b60bd3a502d4217b33840273667dd (the v53.1.0
+  tag), with its own agent skill (`skills/slidev`, MIT), offered read-only.
+* Run unmodified from the npm registry (`adapters/slidev_adapter/package-lock.json`): Slidev's
+  CLI, client, parser and its official themes (default, seriph, apple-basic, bricks,
+  shibainu; MIT), Vue, Vite, Rolldown, Oxc and UnoCSS (MIT), Lightning CSS (MPL-2.0), Mermaid
+  (MIT), KaTeX (MIT), Shiki (MIT), Monaco Editor (MIT), TypeScript (Apache-2.0), pdf-lib and
+  pptxgenjs (MIT), playwright-chromium 1.63.0 (Apache-2.0), and the other packages its
+  lockfile names (MIT, ISC, BSD, Apache-2.0, MPL-2.0; argparse Python-2.0; caniuse-lite's data
+  CC-BY-4.0), each checked against its integrity hash. Iconify icon collections: Carbon
+  (Apache-2.0), Phosphor (MIT), SVG Spinners (MIT), Material Design Icons (Apache-2.0), SVG
+  Logos (CC0-1.0), Twemoji (CC-BY-4.0) and Unicons (Apache-2.0).
+* What its decks load at run time, not shipped with Haskap: Google Fonts' web fonts (each under
+  its own open licence, mostly SIL OFL-1.1), and PlantUML diagrams drawn by the PlantUML
+  server (www.plantuml.com).
+* It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
+  builds as Playwright Test (see there).
+
 ## Catalog entries: trading
 
 * **TradingAgents** (https://github.com/TauricResearch/TradingAgents), v0.7.1, commit

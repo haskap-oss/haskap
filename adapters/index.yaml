@@ -34,6 +34,7 @@ entries:
   # content / slides
   - ppt-master
   - frontend-slides
+  - slidev
   - marp
   # content / diagrams
   - mermaid-cli

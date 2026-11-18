@@ -1,0 +1,163 @@
+# tests/entries/test_slidev_pack.py
+# Purpose: Checks the Slidev entry ("Make developer slides"): a pack giving its host Slidev
+#   (MIT) at its npm release 53.1.0 with its official themes, icon collections and Playwright,
+#   installed by npm ci from its lockfile (every package open source, by its integrity hash),
+#   with the pinned Chrome and Node, Slidev's own agent skill, its web-font and PlantUML hosts
+#   as its only hosts, and no setting of Haskap's; and, where it is installed with Codex, the
+#   real jail against a stand-in model: Codex writes a Slidev deck with code, a Mermaid diagram,
+#   math and icons, exports it to PDF, PowerPoint and pictures in the pinned Chrome from the
+#   read-only installation, and builds it as a web app.
+# Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py slidev
+#   claude-code/<model> slidev-slides.
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from harness.entries import broker, install, packs, registry
+from tests.entries.test_pr_agent_adapter import OPEN
+
+# Packages whose licence the OPEN pattern does not name, each open: argparse's Python-2.0
+# (the PSF's), caniuse-lite's data (CC-BY-4.0), the Twemoji icon collection (CC-BY-4.0),
+# SVG Logos (CC0-1.0 is matched); khroma and zigpty name no licence field, and each ships an
+# MIT LICENSE file (checked in the installation below).
+NAMED = {"node_modules/argparse": "Python-2.0", "node_modules/caniuse-lite": "CC-BY-4.0",
+         "node_modules/@iconify-json/twemoji": "CC-BY-4.0", "node_modules/khroma": None,
+         "node_modules/zigpty": None}
+
+
+def _entry() -> registry.Entry:
+    e = registry.get("slidev")
+    assert e is not None, "slidev is not listed in adapters/index.yaml"
+    return e
+
+
+def test_it_is_a_sound_pack_of_the_pinned_cli():
+    e = _entry()
+    m = e.manifest
+    assert m.upstream.commit == "b547b48fe86b60bd3a502d4217b33840273667dd"
+    assert m.upstream.tag == "v53.1.0"
+    assert m.upstream.licence == "MIT" and e.source_refusal() == ""
+    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
+    assert [s.name for s in m.pack.skills] == ["slidev"]
+    assert m.install.method == "npm-ci" and m.compute.remote is True
+    assert set(m.pack.tools) == {"slidev", "node", "chromium"} and m.pack.env == {}
+    assert set(m.network.hosts) == {"fonts.googleapis.com", "fonts.gstatic.com",
+                                    "www.plantuml.com"}
+    point = m.entry_points[0]
+    assert {(o.kind, o.glob, o.required) for o in point.outputs} >= {
+        ("deck", "*.pptx", True), ("pdf", "*.pdf", True), ("image", "slides/*.png", False)}
+    text = packs.brief(e, Path("/out"))
+    assert "--format pdf --output /out/slides --executable-path " in text
+    assert "cacheDir: '.vite-cache'" in text and "/node_modules'] }" in text and "slidev build slides.md --out dist" in text
+    assert "API key" in text and "{source}" not in text and "{install}" not in text
+
+
+def test_its_lockfile_pins_only_open_source_packages():
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    pkgs = {k: v for k, v in lock["packages"].items() if k}
+    assert pkgs["node_modules/@slidev/cli"]["version"] == "53.1.0"
+    assert pkgs["node_modules/playwright-core"]["version"] == "1.63.0"
+    assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values())
+    unnamed = {k: v.get("license") for k, v in pkgs.items()
+               if not OPEN.search(v.get("license") or "")}
+    assert unnamed == NAMED
+    root = install.installed(_entry())
+    if root is not None:
+        for k in ("node_modules/khroma/license", "node_modules/zigpty/LICENSE"):
+            assert (root / k).read_text().startswith(("The MIT License", "MIT License"))
+
+
+def _ready() -> bool:
+    from harness.runtime import toolchains
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return (install.installed(registry.get("slidev")) is not None
+            and toolchains.codex() is not None and _bwrap_works())
+
+
+DECK = """---
+theme: seriph
+title: Haskap
+fonts:
+  provider: none
+---
+
+# Haskap Berries
+
+A blue honeysuckle <mdi-fruit-grapes /> <carbon-sun />
+
+---
+
+## Hardy
+
+```mermaid
+graph LR
+  A[Winter] --> B[Survives -46 C]
+```
+
+$$ E = mc^2 $$
+
+```ts {2}
+const ripe = true
+console.log(ripe)
+```
+"""
+VITE = ("export default { plugins: [{ name: 'installed-slidev', enforce: 'post', "
+        "config: () => ({ cacheDir: '.vite-cache', server: { fs: { allow: ['{install}/node_modules'] "
+        "} } }) }] }\n")
+
+
+@pytest.mark.skipif(not _ready(), reason="Slidev, Codex or bubblewrap is missing")
+def test_codex_exports_and_builds_a_deck_in_the_jail(tmp_path):
+    from harness.documents import decks
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from harness.workflow import artifacts
+    from tests.entries.test_codex_pack_mcp import Checker
+    from tests.support.standin_responses import Responses, call, text
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    # The deck as the agent would write it (written here: the stand-in only runs commands).
+    (ws / "slides.md").write_text(DECK)
+    (ws / "vite.config.mts").write_text(
+        VITE.replace("{install}", str(install.installed(_entry()))))
+    out = tmp_path / "out"
+    browser = install.installed(_entry()) / "browser" / "chrome-headless-shell"
+    export = f"slidev export slides.md --output {out}/slides --executable-path {browser}"
+    cmd = (f"{export} --format pdf && {export} --format pptx && {export} --format png && "
+           "slidev build slides.md --out dist && echo ok")
+    steps = [call("exec_command", {"cmd": cmd, "yield_time_ms": 600000}),
+             text("Done: a two-slide deck.")]
+    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    task = tmp_path / "task.md"
+    task.write_text("Make two slides about the haskap berry.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "slidev", "slidev-slides", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=ws, outputs_dir=out,
+            scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
+            model="openai/gpt-5.4", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert artifacts.check_file("pdf", out / "slides.pdf") == ""
+    assert artifacts.check_file("deck", out / "slides.pptx") == ""
+    assert decks.preview(out / "slides.pptx", tmp_path / "previews").get("count") == 2
+    pictures = sorted((out / "slides").glob("*.png"))
+    assert len(pictures) == 2 and all(artifacts.check_file("image", p) == "" for p in pictures)
+    assert (ws / "dist" / "index.html").is_file() and (ws / ".vite-cache").is_dir()
+    assert any("slidev export" in c for c in Checker.asked)
+    assert _entry().source_refusal() == ""

@@ -1,0 +1,21 @@
+{
+  "name": "haskap-slidev",
+  "private": true,
+  "description": "Slidev at its pinned npm release, with its official themes, the icon collections its documentation names, and Playwright for its exports, installed by npm ci from package-lock.json; the Linux x86-64 builds of its bundler (Rolldown), its parser (Oxc) and its CSS engine (Lightning CSS) named so they are installed.",
+  "dependencies": {
+    "@iconify-json/logos": "1.2.20",
+    "@iconify-json/mdi": "1.2.3",
+    "@iconify-json/twemoji": "1.2.5",
+    "@iconify-json/uim": "1.2.3",
+    "@oxc-parser/binding-linux-x64-gnu": "0.153.0",
+    "@rolldown/binding-linux-x64-gnu": "1.2.19",
+    "@slidev/cli": "53.1.0",
+    "@slidev/theme-apple-basic": "0.25.1",
+    "@slidev/theme-bricks": "0.25.0",
+    "@slidev/theme-default": "0.25.0",
+    "@slidev/theme-seriph": "0.25.0",
+    "@slidev/theme-shibainu": "0.25.0",
+    "lightningcss-linux-x64-gnu": "1.33.0",
+    "playwright-chromium": "1.63.0"
+  }
+}
