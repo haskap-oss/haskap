@@ -208,18 +208,18 @@ def main() -> None:
     if len(sys.argv) != 2:
         _fail("usage: stack_holder.py SPEC.json")
     with open(sys.argv[1], encoding="utf-8") as f:
-        spec = json.load(f)
-    state = str(spec.get("state") or "")
+        plan = json.load(f)
+    state = str(plan.get("state") or "")
     _namespaces()
     relays = []
     signal.signal(signal.SIGTERM, lambda *_a: (_teardown(relays), os._exit(0)))
-    for step in spec.get("steps") or []:
+    for step in plan.get("steps") or []:
         why = _run_step(step, state)
         if why:
             _say(event="failed", name=step["name"], why=why[-2000:])
             _teardown(relays)
             return
-    for r in spec.get("relays") or []:
+    for r in plan.get("relays") or []:
         srv = _listen(str(r["socket"]))
         relays.append(srv)
         threading.Thread(target=_relay, args=(srv, int(r["port"])), daemon=True).start()
@@ -231,7 +231,7 @@ def main() -> None:
         except (ValueError, AttributeError):
             continue
         if op == "end":
-            for step in spec.get("end") or []:
+            for step in plan.get("end") or []:
                 why = _run_step(step, state)
                 if why:
                     _say(event="failed", name=step["name"], why=why[-2000:])

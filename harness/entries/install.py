@@ -433,6 +433,7 @@ def _build_node_bin(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path) ->
         return toolchain_bin
     want = f"v{entry.manifest.install.node}"
     got = subprocess.run([str(pinned), "--version"], capture_output=True, text=True,
+                         env=subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False),
                          timeout=60, check=False).stdout.strip()
     if got != want:
         _refuse(f"refused: {entry.manifest.name}'s pinned Node is {got or 'unreadable'}, "

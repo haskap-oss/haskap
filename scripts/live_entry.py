@@ -431,6 +431,7 @@ def _spoken_video(entry, video: Path) -> None:
     import subprocess
 
     from harness.entries import install
+    from harness.runtime.run_env import subprocess_env
 
     home = install.installed(entry)
     wav = video.with_suffix(".wav")
@@ -441,11 +442,12 @@ def _spoken_video(entry, video: Path) -> None:
     subprocess.run([str(home / "venv" / "bin" / "python"), "-I", "-c", code,
                     str(ROOT / "adapters" / "_shared" / "injail"),
                     str(home / "assets" / "kokoro-v1.0.int8.onnx"),
-                    str(home / "assets" / "voices-v1.0.bin"), str(wav), SPOKEN], check=True)
+                    str(home / "assets" / "voices-v1.0.bin"), str(wav), SPOKEN],
+                   env=subprocess_env(harness_tools=False), check=True)
     subprocess.run([str(home / "ffmpeg" / "bin" / "ffmpeg"), "-loglevel", "error", "-y", "-f",
                     "lavfi", "-i", "color=c=0x4b3b8f:s=640x360:r=25", "-i", str(wav),
                     "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
-                    str(video)], check=True)
+                    str(video)], env=subprocess_env(harness_tools=False), check=True)
     wav.unlink()
 
 
@@ -457,6 +459,7 @@ def _footage(entry, ws: Path) -> None:
 
     from harness.entries import packs
     from harness.runtime import container_engine
+    from harness.runtime.run_env import subprocess_env
 
     m = entry.manifest
     eng = container_engine.Engine({i.ref: i.digest for i in m.sandbox.engine_images},
@@ -473,8 +476,8 @@ def _footage(entry, ws: Path) -> None:
             subprocess.run([str(link), "-loglevel", "error", "-y", "-f", "lavfi", "-i",
                             f"{src}=size=1280x720:rate=25:duration=6", "-f", "lavfi", "-i",
                             f"sine=frequency={hz}:duration=6", "-c:v", "libx264", "-pix_fmt",
-                            "yuv420p", "-c:a", "aac", "-shortest", name], cwd=ws, env=env,
-                           check=True)
+                            "yuv420p", "-c:a", "aac", "-shortest", name], cwd=ws,
+                           env=subprocess_env(env, harness_tools=False), check=True)
     finally:
         eng.close()
 
