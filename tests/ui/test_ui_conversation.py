@@ -90,8 +90,9 @@ def test_a_lost_response_resent_is_one_conversation_and_finished_keeps_your_text
             window.fetch = real;
             return shown;""")
         cid = page.js("return location.hash.split('/')[1]")
+        # Answered: the box is free again, and empty, so its round button is Voice (page/composer.js).
         page.js("await until(() => document.querySelector('[data-part=np-messages] .np-msg[data-who=planner]'), 60000);"
-                " await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 60000); return 1")
+                " await until(() => (document.getElementById('send').dataset.mode === 'voice' && !document.getElementById('send').disabled), 60000); return 1")
         # Written while the planner is still answering, then it finishes: the text is kept.
         planner.holding.set()
         page.js(TYPE.format(text="'No pages; raise ValueError.'")
