@@ -171,6 +171,24 @@ def test_questions_before_a_plan_come_together_once_a_turn(tmp_path):
         planner.answer_survey(view["id"], [{"choice": 0}], root=tmp_path, opener=op)
 
 
+# Haskap is told the models the person has connected, and a model question offering another
+# (one it made up, such as "codex/default") is refused, naming the ones it may offer.
+def test_model_options_are_the_models_the_person_has_connected(tmp_path, monkeypatch):
+    monkeypatch.setattr(hosting, "offered_refs", lambda: [CLAUDE, CHATGPT])
+    made_up = {"questions": [{"question": "Which model?", "sets": "model", "options": [
+        {"label": "Recommended available model", "value": "codex/default"},
+        {"label": "GPT-6 Luna", "value": CHATGPT}]}]}
+    op, made = opener([[("call", "ask_questions", made_up), ("call", "ask_questions", SURVEY),
+                        ("text", "A few questions first.")]])
+    view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
+    bad, why = _error(made[0].results[0])
+    assert bad and why == (f"Question 1: codex/default is not a model the person has connected. "
+                           f"Each option's value is one of: {CLAUDE}, {CHATGPT}.")
+    assert not made[0].results[1]["isError"] and view["state"] == "asking"
+    assert (f"The models the person has connected, the only values a `sets: model` (or "
+            f"`second_model`) option may have: {CLAUDE}, {CHATGPT}.") in made[0].texts[0]
+
+
 # A spending limit typed in cents is cents: "80 cents" is $0.80, never $80.
 @pytest.mark.parametrize("typed, usd", [("80 cents", 0.8), ("80c", 0.8), ("50¢", 0.5),
                                         ("1 cent", 0.01), ("$0.80", 0.8), ("about 12 dollars", 12.0),

@@ -70,6 +70,10 @@ def test_a_second_connection_is_chosen_and_sent_only_where_it_is_taken(journey, 
     monkeypatch.setattr(child_reaper, "watch", lambda proc: None)
     monkeypatch.setattr(host_runs, "connections_for",
                         lambda m: [dict(c) for c in (*CONNS, OPENAI)])
+    # The same connections are the models Haskap's questions may offer.
+    from harness.haskap_agents import hosting
+
+    monkeypatch.setattr(hosting, "offered_refs", lambda: [c["ref"] for c in (*CONNS, OPENAI)])
     project = tmp_path / "project"
     project.mkdir()
     monkeypatch.setattr(host_runs, "_project", lambda st: {"path": str(project), "name": "project"})

@@ -191,10 +191,11 @@ class Planner(Conversation):
     def files_place(self) -> Path:
         return self.root / f"{self.id}.files"
 
-    # Returns: What the conversation starts from beyond the request (attached files, a
-    #   workflow of the person's, an earlier conversation), for a transcript.
+    # Returns: What the conversation starts from beyond the request (the models a run can be
+    #   set to, attached files, a workflow of the person's, an earlier conversation), for a
+    #   transcript.
     def starting_point(self) -> str:
-        out = []
+        out = [t for t in (models_text(),) if t]
         files = self.doc.get("files") or []
         if files:
             out.append("Files the person attached to the first message (read them with "
@@ -297,6 +298,15 @@ class Planner(Conversation):
                         "your recommended one first."), True
             if sets not in tools.SETS:
                 return f"Question {k}: sets is one of {', '.join(tools.SETS)}.", True
+            if sets in ("model", "second_model"):
+                offered = _offered()
+                bad = [o["value"] or o["label"] for o in opts if offered
+                       and o["value"] not in offered
+                       and not (sets == "second_model" and o["value"].lower() in ("", "none"))]
+                if bad:
+                    return (f"Question {k}: {', '.join(bad)} is not a model the person has "
+                            "connected. Each option's value is one of: "
+                            + ", ".join(offered) + "."), True
             qs.append({"n": k, "question": text, "sets": sets, "options": opts})
         if not 1 <= len(qs) <= 8:
             return "Ask one to eight questions together.", True
@@ -700,6 +710,7 @@ def first_turn(conv: Planner, opener=None) -> dict:
     mem = conv.memory_text()
     if mem:
         parts.append(mem)
+    parts += [t for t in (models_text(),) if t]
     parts.append(f"The person's request ({how}):\n{text}")
     if conv.doc.get("attached_text"):
         parts.append(conv.doc["attached_text"])
@@ -775,6 +786,22 @@ def answer(cid: str, choice: int, note: str = "", *, root: Path | None = None,
         raise AgentError(f"choose an option from 0 to {len(opts) - 1}")
     text = opts[choice]["label"] + (f" ({note.strip()})" if note and note.strip() else "")
     return say(cid, text, root=root, opener=opener)
+
+
+# Returns: The model references a run can be set to now (hosting.offered_refs); [] when
+#   they cannot be read (Haskap's model options are then not checked).
+def _offered() -> list[str]:
+    from harness.haskap_agents import hosting
+
+    return hosting.offered_refs()
+
+
+# Returns: What Haskap is told of the models a run can be set to (_offered), or "" when none
+#   are known.
+def models_text() -> str:
+    offered = _offered()
+    return ("The models the person has connected, the only values a `sets: model` (or "
+            "`second_model`) option may have: " + ", ".join(offered) + ".") if offered else ""
 
 
 # Answers the open survey of ``cid``: one answer per question, each {"choice": i} (an option)

@@ -222,6 +222,32 @@ def connected_refs(prefer: str = "", *, paid: bool = False) -> list[str]:
     return out
 
 
+# Returns: Every model reference a run can be set to now, route/model: each model of each
+#   plan connection that is connected and on (on the plan's own route), then each model of
+#   each other connection Haskap's agents can run on. [] when the connections cannot be read.
+def offered_refs() -> list[str]:
+    try:
+        from harness.providers import accounts, availability
+
+        routes = accounts.routes()
+    except Exception:  # noqa: BLE001 - unreadable settings mean "none known", never a crash
+        return []
+    out = []
+    plans = list(providers.sessions().values())
+    for route in plans + [r for r in routes if r not in plans]:
+        r = routes.get(route)
+        if r is None or not availability.connection_status(r).get("available"):
+            continue
+        try:
+            models = availability.route_models(route)
+        except Exception:  # noqa: BLE001 - a connection that cannot be read is not offered
+            continue
+        refs = models if route == "local" else [
+            f"{route}/{providers.split(m)[1]}" for m in models]
+        out += [x for x in refs if x not in out and (route in plans or not refusal(x))]
+    return out
+
+
 # Picks a guest's connection: one whose model family differs from the planner's when any
 #   usable one does (Haskap's cross-family rule), else the planner's own.
 # Inputs: ``planner`` the planner's reference; ``available`` the usable references (None:
