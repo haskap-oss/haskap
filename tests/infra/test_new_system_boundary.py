@@ -147,8 +147,6 @@ KNOWN = {
     ("harness/runtime/download_scope.py", "harness.workflow.composed"): _LOOP_DEF,
     ("harness/runtime/newer_base.py", "harness.workflow.definition"): _LOOP_DEF,
     ("harness/runtime/run_python.py", "harness.workflow.composed"): _LOOP_DEF,
-    ("harness/runtime/exec_hosts.py", "harness.cad.runtime"): _TOOLCHAINS,
-    ("harness/runtime/exec_hosts.py", "harness.writing.runtime"): _TOOLCHAINS,
     ("harness/runtime/toolchain_install.py", "harness.cad.install"): _TOOLCHAINS,
     ("harness/runtime/toolchain_install.py", "harness.writing.install"): _TOOLCHAINS,
     ("harness/runtime/toolchains.py", "harness.cad.runtime"): _TOOLCHAINS,

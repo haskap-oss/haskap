@@ -168,17 +168,17 @@ def test_setup_refusals_desktop(container):
 
 
 def test_execution_computer_hints(linux, monkeypatch):
-    from harness.machines import capabilities as exec_hosts
+    from harness.machines import capabilities
 
-    assert exec_hosts.setup_hint("bubblewrap") == exec_hosts.SETUP["bubblewrap"]
-    assert exec_hosts.setup_hint("python3") == exec_hosts.SETUP["python3"]
+    assert capabilities.setup_hint("bubblewrap") == capabilities.SETUP["bubblewrap"]
+    assert capabilities.setup_hint("python3") == capabilities.SETUP["python3"]
     monkeypatch.setenv("HASKAP_DESKTOP_CONTAINER", "1")
     for need in ("bubblewrap", "git", "playwright", "node", "cad", "documents", "tectonic"):
-        hint = exec_hosts.setup_hint(need)
+        hint = capabilities.setup_hint(need)
         assert hint.startswith(f"{need} is missing from the backend; ")
         _no_command(hint)
     # A hint with no command in it is kept.
-    assert exec_hosts.setup_hint("python3") == exec_hosts.SETUP["python3"]
+    assert capabilities.setup_hint("python3") == capabilities.SETUP["python3"]
 
 
 def test_install_component_view(linux, monkeypatch):

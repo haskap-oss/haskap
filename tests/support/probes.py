@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -65,17 +64,6 @@ def unregister_reclaim(*roots: Path | str) -> None:
 
     for r in roots:
         reclaim._ROOTS.pop(Path(os.path.abspath(Path(r).expanduser())), None)
-
-
-# Closes every saved SSH host's master connection (harness.runtime.exec_hosts); errors are ignored.
-def close_exec_hosts() -> None:
-    from harness.runtime import exec_hosts
-
-    for h in exec_hosts.load():
-        try:
-            exec_hosts._close(h)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
 
 
 # Yields every (kind, id) a run graph links to (node links and history links), so a test can hold

@@ -2,7 +2,7 @@
 # Purpose: Finds the installed document readers (pypdf, openpyxl) of the Documents tools and says whether they are ready.
 # Used by: harness.install (the documents component), harness.documents.install,
 #   harness.documents.confined, harness.agents.document_tools, harness.runtime.toolchains (bind),
-#   harness.runtime.exec_hosts (host need "documents").
+#   harness.machines.capabilities (host need "documents").
 #
 # The readers are part of every installation: ./setup.sh installs them as it installs the other
 # pinned toolchains. config/toolchains.yaml pins them (section documents, naming a hash-pinned

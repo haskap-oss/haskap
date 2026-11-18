@@ -34,9 +34,9 @@ ROOT = Path(__file__).resolve().parents[2]
 # Skips the test when this computer lacks bubblewrap, Chrome or Playwright, or fails it when
 # HASKAP_BROWSER_TESTS is "required".
 def _need_browser():
-    from harness.machines import capabilities as exec_hosts
+    from harness.machines import capabilities
 
-    missing = {"bubblewrap", "chrome", "playwright"} - exec_hosts.local_capabilities()
+    missing = {"bubblewrap", "chrome", "playwright"} - capabilities.local_capabilities()
     if missing:
         if os.environ.get("HASKAP_BROWSER_TESTS") == "required":
             pytest.fail(f"this computer lacks {', '.join(sorted(missing))}")

@@ -8,8 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.ui import platform_text
-from harness.ui import setup_routes
+from harness.ui import platform_text, setup_routes
 
 ROOT = Path(__file__).resolve().parents[2]
 LINUX_ONLY = re.compile(r"setup\.sh|sudo apt|apt-get|execution computer|computer that runs Haskap")
@@ -225,7 +224,7 @@ def test_mac_access_and_setup_fallback_text_is_branched_on_the_mac():
 def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monkeypatch):
     from harness import desktop_host
     from harness.machines import capabilities
-    from harness.runtime import app_install, exec_hosts
+    from harness.runtime import app_install
 
     monkeypatch.setenv("HASKAP_NATIVE_DESKTOP", "1")
     monkeypatch.setattr(desktop_host.sys, "platform", "darwin")
@@ -236,9 +235,6 @@ def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monk
             assert "choose Install for it in Settings > System & storage > Tools on this Mac" in \
                 capabilities.setup_hint(m)
     assert "choose Install" not in capabilities.setup_hint("playwright")
-    err = exec_hosts._cannot_run("ssh", FileNotFoundError())
-    assert "ships with macOS" in str(err) and "Install" not in str(err)
     # Linux keeps its text.
     monkeypatch.delenv("HASKAP_NATIVE_DESKTOP")
     assert capabilities.setup_hint("git") == capabilities.SETUP["git"]
-    assert "OpenSSH client" in str(exec_hosts._cannot_run("ssh", FileNotFoundError()))

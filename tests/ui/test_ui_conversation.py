@@ -2,7 +2,6 @@
 # Purpose: Checks the conversation with Haskap through the real page, on the stand-ins.
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/access/test_remote_access.py (TYPE, _signed_in_here),
-#   tests/installation/test_exec_hosts.py (_signed_in),
 #   tests/journeys/test_subscription_journey.py (_signed_in),
 #   tests/ui/test_composer_stop.py (TYPE, _signed_in), tests/ui/test_help_sections.py
 #   (_signed_in), tests/ui/test_settings_ui.py (_signed_in),

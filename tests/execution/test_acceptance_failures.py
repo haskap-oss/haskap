@@ -57,9 +57,9 @@ BROKEN = "import does_not_exist_anywhere\n\ndef test_never():\n    pass\n"
 # Skips the test when bubblewrap is unavailable, or fails it when HASKAP_SANDBOX_TESTS is
 #   "required".
 def _need_sandbox():
-    from harness.machines import capabilities as exec_hosts
+    from harness.machines import capabilities
 
-    if "bubblewrap" not in exec_hosts.local_capabilities():
+    if "bubblewrap" not in capabilities.local_capabilities():
         if os.environ.get("HASKAP_SANDBOX_TESTS") == "required":
             pytest.fail("this computer lacks bubblewrap")
         pytest.skip("no bubblewrap here")

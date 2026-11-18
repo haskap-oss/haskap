@@ -1,7 +1,7 @@
 # harness/runtime/sandbox.py
 # Purpose: Builds, supervises and verifies the bubblewrap sandbox that every agent-running command runs in.
 # Used by: harness.cli, harness.agents.chain, harness.loop.engine, harness.github.publish,
-#   harness.runtime.credentials, harness.runtime.dispatch_gate, harness.runtime.exec_hosts,
+#   harness.runtime.credentials, harness.runtime.dispatch_gate, harness.machines.capabilities,
 #   harness.runtime.protected_fs, harness.runtime.provider_keys, harness.runtime.switchgate,
 #   harness.context.records_tool, harness.install, harness.specialists.browser,
 #   harness.subscription.runtime_records, harness.ui.server, scripts.negative_control.run.

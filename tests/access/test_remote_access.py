@@ -2,8 +2,7 @@
 # Purpose: Checks remote access: off until turned on, one exact address, the
 #   owner's sign-in on every device, revocable sessions, and secrets entered only
 #   over HTTPS.
-# Used by: pytest (scripts/run_tests.py collects it);
-#   tests/installation/test_exec_hosts.py imports its helpers.
+# Used by: pytest (scripts/run_tests.py collects it).
 #
 # The server-level tests send the headers a gateway sends. The journey at the end
 # runs a real gateway (Caddy in Docker) and a second, separate browser, and needs

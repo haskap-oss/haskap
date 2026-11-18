@@ -1,6 +1,6 @@
 # harness/writing/runtime.py
 # Purpose: Finds Haskap's pinned offline writing and diagram toolchains and template registry.
-# Used by: harness.writing.install, harness.writing.renderers, harness.runtime.exec_hosts.
+# Used by: harness.writing.install, harness.writing.renderers, harness.machines.capabilities.
 
 from __future__ import annotations
 

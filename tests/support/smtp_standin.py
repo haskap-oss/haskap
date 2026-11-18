@@ -2,8 +2,7 @@
 # Purpose: A small SMTP server on 127.0.0.1, standing in for a mail service in the tests.
 # Used by: tests/support/owner_auth_world.py, tests/access/test_owner_auth_enrollment.py,
 #   tests/access/test_owner_auth_gmail.py, tests/access/test_owner_auth_secrets.py,
-#   tests/access/test_owner_auth_signin.py, tests/access/test_mail_repair_saves_after_send.py,
-#   tests/installation/test_exec_hosts.py.
+#   tests/access/test_owner_auth_signin.py, tests/access/test_mail_repair_saves_after_send.py.
 # It speaks EHLO, AUTH PLAIN, MAIL, RCPT, DATA and QUIT, with one username and password it accepts.
 # `messages` holds what it received; `refuse_auth` and `refuse_recipients` make it answer as a
 # service does when the credential is wrong or an address is not accepted. Nothing leaves this

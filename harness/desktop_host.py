@@ -4,7 +4,7 @@
 #   ./setup.sh recover-owner, sudo apt ...) as what a desktop app's user can do there.
 # Used by: harness.ui.server (/api/auth/status, /api/meta), harness.ui.setup_routes,
 #   harness.setup_cli, harness.providers (accounts, connections), harness.runtime
-#   (confine_check, exec_hosts, host_git, own_git).
+#   (confine_check, machines.capabilities, host_git, own_git).
 # Two desktop hosts, read from the environment the desktop launchers set:
 #   * "container": the backend runs in the desktop image (desktop/windows/backend),
 #     inside Windows' local Docker engine (or its managed Windows VM). Its Dockerfile

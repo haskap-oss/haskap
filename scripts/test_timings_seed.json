@@ -142,8 +142,6 @@
 "tests/installation/test_config_attributes.py": 2.9,
 "tests/installation/test_credential_startup.py": 10.8,
 "tests/installation/test_credential_startup.py::test_preflight_never_prints_a_key_value": 9.9,
-"tests/installation/test_exec_hosts.py": 3.8,
-"tests/installation/test_exec_hosts.py::test_a_host_is_pinned_checked_refused_on_a_changed_key_and_cleaned_up": 2.6,
 "tests/installation/test_first_run.py": 0.7,
 "tests/installation/test_fresh_install.py": 0.0,
 "tests/installation/test_modes.py": 0.2,
