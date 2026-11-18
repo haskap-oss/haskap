@@ -605,6 +605,20 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
 * Typst Universe packages a document names are the document's, downloaded by Typst from
   packages.typst.org at run time under their own licences; none ships with Haskap.
 
+**Marp CLI 4.5.1**
+
+* MIT, Copyright (c) 2018 Marp team. https://github.com/marp-team/marp-cli; its source is in
+  `upstream/marp` at commit 7c07e0584ba8a92bf55c869cef4dabfbac00197c (the v4.5.1 tag).
+* Run unmodified from the npm registry (`adapters/marp_adapter/package-lock.json`): Marp Core
+  4.4 and Marpit (MIT), puppeteer-core and chromium-bidi (Apache-2.0), MathJax 3 (mathjax-full,
+  Apache-2.0), markdown-it (MIT), argparse (Python-2.0) and the other packages its lockfile
+  names (MIT, ISC, BSD, Apache-2.0), each checked against its integrity hash.
+* What its decks load at run time, not shipped with Haskap: Twemoji's emoji pictures
+  (CC-BY-4.0, jdecked/twemoji, from cdn.jsdelivr.net) and the gaia theme's Lato and Roboto
+  Mono fonts (SIL OFL-1.1 and Apache-2.0, from fonts.bunny.net).
+* It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
+  builds as Playwright Test (see there).
+
 ## Catalog entries: trading
 
 * **TradingAgents** (https://github.com/TauricResearch/TradingAgents), v0.7.1, commit
