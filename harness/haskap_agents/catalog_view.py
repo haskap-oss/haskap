@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from harness.entries import registry, support
+from harness.entries import areas, registry, support
 
 
 # Returns: A port as "name (kind)", marking an optional one.
@@ -28,12 +28,15 @@ def _entry_points(m) -> list[dict]:
 
 
 # Returns: The credit an entry is shown with: its name, repository, pinned version
-#   (tag, else the commit's first 12 characters) and licence.
+#   (tag, else the commit's first 12 characters), licence, its area, its licence line ("CC
+#   BY-NC 4.0 · non-free") and what the licence allows (harness.entries.areas).
 def credit(entry) -> dict:
     m = entry.manifest
+    lic = areas.facts(m)
     return {"entry": m.id, "name": m.name, "repo": m.upstream.repo,
             "version": m.upstream.tag or m.upstream.commit[:12],
-            "commit": m.upstream.commit, "licence": m.upstream.licence}
+            "commit": m.upstream.commit, "licence": m.upstream.licence,
+            "area": lic["area"], "licence_line": lic["licence_line"], "allows": lic["allows"]}
 
 
 # Returns: Whether entry ``m`` works on ``connection`` (a support.CONNECTIONS kind) on
@@ -46,7 +49,8 @@ def works_on(m, connection: str) -> str:
     return why or "yes"
 
 
-# Returns: Every listed entry, short: id, name, kind, what it is for, its entry points and
+# Returns: Every listed entry, short: id, name, kind, what it is for, its entry points, its
+#   licence line and what it allows when it is not in main (harness.entries.areas), and
 #   whether it works on ``connection`` (omitted when None). An entry that fails to load is
 #   left out (the catalog's own tests name it).
 def listing(connection: str | None = None, base: Path | None = None) -> list[dict]:
@@ -58,6 +62,11 @@ def listing(connection: str | None = None, base: Path | None = None) -> list[dic
                "entry_points": [{"id": ep.id, "summary": ep.summary,
                                  **({"acts_as_check": True} if ep.check is not None else {})}
                                 for ep in m.entry_points]}
+        lic = areas.facts(m)
+        if lic["area"] != areas.MAIN:
+            # Non-free, or needing a non-free entry: its licence line and what it allows
+            # (Haskap asks before a plan uses an entry whose licence limits its use).
+            row.update(licence_line=lic["licence_line"], allows=lic["allows"])
         if connection:
             row["works_here"] = works_on(m, connection)
         out.append(row)

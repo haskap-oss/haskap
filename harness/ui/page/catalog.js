@@ -65,13 +65,17 @@ function catalogWorksOn(e){
   return 'Works on ' + e.works_on + ' of ' + (e.support || []).length + ' connections';
 }
 
+// An entry's licence as its credit line says it: "MIT", "CC BY-NC 4.0 · non-free" or "MIT · needs
+// Claude Code" (its area, harness/entries/areas.py), or the licence alone from an older server.
+function catalogLicence(c){ return (c && (c.licence_line || c.licence)) || ''; }
+
 // One entry's card on a shelf: name, what it does, credit, risk tier and whether installed, with
 // View workflow and View graph (each a pop-up; View graph disabled, said why, when it is not drawn).
 function catalogCard(e){
   const c = el('div', 'cat-card'); c.dataset.entry = e.id; c.dataset.part = 'catalog-card';
   c.append(el('h4', null, e.name), el('p', null, e.summary));
   const meta = el('div', 'cat-meta');
-  meta.append(el('span', null, e.credit.version + ' · ' + e.credit.licence),
+  meta.append(el('span', null, e.credit.version + ' · ' + catalogLicence(e.credit)),
     el('span', null, 'Risk ' + e.risk.tier),
     el('span', null, e.installed ? 'Installed' : 'Not installed'),
     el('span', null, catalogWorksOn(e)));
@@ -191,7 +195,7 @@ function catalogPopOpen(id, kind, pushed){
   head.append(title, close);
   const credit = el('p', 'cat-pop-credit'); credit.dataset.part = 'entry-credit-line';
   const repo = el('a', null, e.credit.repo); repo.href = e.credit.repo; repo.target = '_blank'; repo.rel = 'noopener noreferrer';
-  credit.append(e.credit.version + ' · ' + e.credit.licence + ' · run unmodified · ', repo);
+  credit.append(e.credit.version + ' · ' + catalogLicence(e.credit) + ' · run unmodified · ', repo);
   head.after(credit);
   let handle = null, gone = false;
   if (kind === 'graph') {
@@ -263,7 +267,8 @@ async function catalogGraphMount(box, id, pick){
 function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd = el('dd'); dd.append(value); dl.append(dd); }
 
 // View workflow's pop-up body (into body): entry id's own details, read from GET
-// /api/catalog/<id>: what it does, what it is for, its project, pinned version, licence, who
+// /api/catalog/<id>: what it does, what it is for, its project, pinned version, licence (with its
+// area and what the licence allows), who
 // made it, its risk tier and whether it is installed here; each entry point, what it takes and
 // makes; and where it works per connection (with where it can search the web, for an entry that
 // searches). gone(): whether the pop-up was closed meanwhile.
@@ -281,7 +286,10 @@ async function catalogWorkflow(body, id, gone){
   catalogFact(dl, 'What it is for', e.outcome);
   catalogFact(dl, 'Project', repo);
   catalogFact(dl, 'Pinned version', e.credit.version + (e.credit.commit ? ' (commit ' + e.credit.commit.slice(0, 12) + ')' : ''));
-  catalogFact(dl, 'Licence', e.credit.licence);
+  // Its licence with its area, and in one sentence what the licence allows.
+  const lic = el('span', null, catalogLicence(e.credit)); lic.dataset.part = 'catalog-licence';
+  if (e.credit.allows) lic.append(el('br'), el('span', 'dim', e.credit.allows));
+  catalogFact(dl, 'Licence', lic);
   if (e.credit.authors) catalogFact(dl, 'Made by', e.credit.authors);
   catalogFact(dl, 'Risk tier', e.risk.tier + ': ' + e.risk.words);
   const inst = el('span', null, e.installed ? 'Installed, exactly as pinned.' : 'Not installed. ');

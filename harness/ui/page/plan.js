@@ -174,7 +174,7 @@ async function hostPlanFill(v, node, loading, {say}){
     li.append(el('b', null, st.name), ' ' + (st.does || st.entry_point));
     const c = st.credit || {}, cr = el('div', 'plan-credit');
     if (c.repo) { const a = el('a', null, c.repo); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; cr.append(a); }
-    cr.append([c.version, c.licence, st.agent ? 'its extracted agent ' + st.agent : 'run unmodified'].filter(Boolean).map(x => ' · ' + x).join(''));
+    cr.append([c.version, c.licence_line || c.licence, st.agent ? 'its extracted agent ' + st.agent : 'run unmodified'].filter(Boolean).map(x => ' · ' + x).join(''));
     li.append(cr);
     if (!st.installed) li.append(el('div', 'warn-note', 'Not installed here: run ' + st.install_command + '.'));
     ol.append(li);

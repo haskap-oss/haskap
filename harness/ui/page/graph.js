@@ -3554,12 +3554,13 @@ body.g-full-open{overflow:hidden}
     } else if (n.not_started && n.asked) fact('Asked', clock(n.asked) + (n.state === 'refused' ? '; it never started' : '; not started yet'), 'graph-asked');
     if (n.result) fact('Result', n.result, 'graph-result');
     // A catalog entry did this work: the open-source project, credited with a link to its
-    // repository, the exact version Haskap pinned and its licence (harness/ui/run_graph.py).
+    // repository, the exact version Haskap pinned and its licence, with its area ("CC BY-NC 4.0 ·
+    // non-free": harness/entries/areas.py).
     if (n.credit) {
       const c = n.credit, span = h('span');
       if (c.repo) { const a = h('a', null, c.name); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; span.append(a); }
       else span.append(document.createTextNode(c.name));
-      span.append(document.createTextNode(' ' + c.version + (c.licence ? ' · ' + c.licence : '')
+      span.append(document.createTextNode(' ' + c.version + ((c.licence_line || c.licence) ? ' · ' + (c.licence_line || c.licence) : '')
         + ' · pinned; Haskap never updates it on its own'));
       fact('Made by', span, 'graph-credit');
     }

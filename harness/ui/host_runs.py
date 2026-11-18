@@ -1119,9 +1119,13 @@ def _entry_view(entry_id) -> dict:
         e = None
     if e is None:
         return {"entry": {"id": str(entry_id), "name": str(entry_id), "credit": None}}
+    from harness.entries import areas
+
     m = e.manifest
     return {"entry": {"id": m.id, "name": m.name,
                       "credit": {"repo": m.upstream.repo, "licence": m.upstream.licence,
+                                 "licence_line": areas.licence_line(m),
+                                 "allows": areas.terms(m.upstream.licence)[0] + ".",
                                  "version": m.upstream.tag or m.upstream.commit[:12]}}}
 
 

@@ -234,7 +234,7 @@ function npTask(v){
   if ((v.plan || []).length) {
     const ol = el('ol'); ol.dataset.part = 'np-plan';
     for (const p of v.plan) { const li = el('li'); li.append(el('b', null, p.entry + (p.entry_point ? ' · ' + p.entry_point : '')), ': ' + (p.does || ''));
-      const c = p.credit || {}; if (c.repo || c.version) li.append(el('span', 'dim', ' (' + [c.repo, c.version, c.licence].filter(Boolean).join(', ') + ')'));
+      const c = p.credit || {}; if (c.repo || c.version) li.append(el('span', 'dim', ' (' + [c.repo, c.version, c.licence_line || c.licence].filter(Boolean).join(', ') + ')'));
       if (p.works_here === false) li.append(el('span', 'np-problem', ' Does not work on this connection here.'));
       if ((p.memory || []).length) li.append(el('span', 'dim', ' Given ' + p.memory.length + (p.memory.length === 1 ? ' remembered fact.' : ' remembered facts.')));
       ol.append(li); }

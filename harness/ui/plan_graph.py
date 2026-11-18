@@ -138,9 +138,12 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
                          and x["to"].startswith("haskap:") and x.get("kind") != "revision"]
                 firsts = firsts or [pre + ranked[0]["id"]]
                 lasts = lasts or [pre + ranked[-1]["id"]]
+                from harness.entries import areas
+
                 c = e.manifest
                 credit = " · ".join(x for x in (c.upstream.tag or c.upstream.commit[:12],
-                                                c.upstream.licence or "",
+                                                areas.licence_line(c) if c.upstream.licence
+                                                else "",
                                                 "checks" if n.get("check") else "run unmodified") if x)
                 groups.append({"id": "grp:" + nid, "label": c.name, "summary": credit,
                                "state": state, "rows": [pre + r["id"] for r in own_rows],

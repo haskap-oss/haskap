@@ -1,7 +1,8 @@
 # tests/ui/test_catalog_pages_ui.py
 # Purpose: Checks in a real Chrome the pages built around catalog entries: the home's shelf
 #   buttons, the Catalog page with its shelves as tabs, its View workflow and View graph pop-ups
-#   over it (light and dark, wide and on a phone), Settings > Approval
+#   over it (light and dark, wide and on a phone), a non-free entry's word on its card and in
+#   its View workflow (harness.entries.areas), Settings > Approval
 #   saving the mode on the server, the run page's Results tab with each viewer (report, image,
 #   findings table, a web build in a sandboxed frame, a changed file refused), and the
 #   conversation box taking voice. Nothing scrolls sideways on a phone.
@@ -408,6 +409,89 @@ def test_catalog_and_its_pop_ups_in_light_and_dark(journey, tmp_path):
                 assert box["left"] >= 8 and box["right"] <= box["iw"] - 8 and box["bottom"] <= box["ih"] - 8, box
                 if SHOTS.name:
                     page.shot(SHOTS / f"workflow-{width}-{scheme}.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# A catalog entry under CC BY-NC 4.0 (the premortem pack's manifest with that licence and its
+# source in nonfree_upstream/), listed beside premortem on the Research shelf for this test.
+def with_non_free(monkeypatch, entry_id: str = "nc-skills") -> None:
+    import dataclasses
+
+    from harness.entries import manifest, registry
+
+    real = registry.entries
+
+    def entries(base=None):
+        got = real(base)
+        base_e = got["premortem"]
+        data = base_e.manifest.model_dump(by_alias=True, mode="json")
+        data.update(id=entry_id, name="NC skills")
+        data["upstream"]["licence"] = "CC-BY-NC-4.0"
+        data["source"] = {"path": f"nonfree_upstream/{entry_id}"}
+        fake = dataclasses.replace(base_e, manifest=manifest.EntryManifest.model_validate(data))
+        out = {}
+        for i, e in got.items():
+            out[i] = e
+            if i == "premortem":
+                out[entry_id] = fake
+        return out
+
+    monkeypatch.setattr(registry, "entries", entries)
+
+
+# A non-free entry is on its shelf like any other, its licence's one word beside it in the
+# card's muted meta line ("CC BY-NC 4.0 · non-free"); a contrib one says what it needs ("MIT ·
+# needs Claude Code"); a main one only its licence. Its View workflow's credit line says the
+# same, and its Licence row adds what the licence allows in one sentence. No shelf, filter or
+# setting of its own. At 1440 and on a phone, nothing scrolls sideways.
+def test_a_non_free_entry_says_so_on_its_card_and_its_view_workflow(journey, tmp_path, monkeypatch):
+    with_non_free(monkeypatch)
+    page = _page(journey, tmp_path)
+    try:
+        for width, height in ((1440, 900), (390, 844)):
+            page.size(width, height)
+            page.js("location.hash = '#catalog';"
+                    " await until(() => document.querySelector('[data-part=catalog-card][data-entry=\"nc-skills\"]'), 15000);"
+                    " return 1")
+            page.click("[data-part=catalog-tabs] [role=tab][data-tab=research]")
+            cards = page.js("""const meta = id => [...document.querySelectorAll('[data-part=catalog-card][data-entry="' + id + '"] .cat-meta span')]
+                  .map(s => [s.textContent, getComputedStyle(s).color]);
+                const card = document.querySelector('[data-part=catalog-card][data-entry="nc-skills"]');
+                card.scrollIntoView({block: 'center'});
+                return {nc: meta('nc-skills'), gastown: meta('gastown'), premortem: meta('premortem'),
+                  shelf: card.closest('[data-part=catalog-shelf]').dataset.shelf,
+                  tabs: [...document.querySelectorAll('[data-part=catalog-tabs] [role=tab]')].map(t => t.dataset.tab),
+                  extra: !!document.querySelector('[data-part=catalog] select, [data-part=catalog] input[type=checkbox]')}""")
+            assert cards["nc"][0][0].endswith(" · CC BY-NC 4.0 · non-free"), cards["nc"]
+            assert cards["gastown"][0][0].endswith(" · MIT · needs Claude Code"), cards["gastown"]
+            assert cards["premortem"][0][0].endswith(" · MIT"), cards["premortem"]
+            # The same muted style as the card's other facts.
+            assert cards["nc"][0][1] == cards["nc"][1][1] == cards["premortem"][0][1]
+            assert cards["shelf"] == "research" and not cards["extra"]
+            assert cards["tabs"] == ["software", "content", "games", "research", "docs", "secure",
+                                     "quality"]
+            assert not _overflows(page), width
+            page.js("await new Promise(r => setTimeout(r, 200)); return 1")
+            if SHOTS.name:
+                page.shot(SHOTS / f"non-free-card-{width}.png")
+            page.js("location.hash = '#catalog/nc-skills'; return 1")
+            page.js(DETAILS + " await new Promise(r => setTimeout(r, 300)); return 1")
+            got = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
+                const lic = s.querySelector('[data-part=catalog-licence]');
+                return {credit: s.querySelector('[data-part=entry-credit-line]').innerText,
+                  licence: lic.innerText, allows: lic.querySelector('.dim').textContent}""")
+            assert "CC BY-NC 4.0 · non-free · run unmodified" in got["credit"], got
+            assert got["licence"].startswith("CC BY-NC 4.0 · non-free"), got
+            assert got["allows"] == "Free for non-commercial use only.", got
+            box = _box(page)
+            assert box["left"] >= 8 and box["right"] <= box["iw"] - 8, box
+            assert not _overflows(page), width
+            if SHOTS.name:
+                page.shot(SHOTS / f"non-free-workflow-{width}.png")
+            page.press("Escape")
+            page.js(f"await until(() => !{POP} && location.hash === '#catalog', 15000); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()
