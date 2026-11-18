@@ -219,8 +219,8 @@ def api_dump(home: Path) -> dict:
         raise RuntimeError(f"the CAD tools' Python is missing in {home}")
     # The caller's environment, with its HOME and XDG folders (what build123d imports keeps a
     # cache under the cache folder; without HOME that is the account's own ~/.cache), one thread.
-    env = subprocess_env({**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"},
-                         harness_tools=False)
+    env = subprocess_env(harness_tools=False)
+    env.update({"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"})
     done = subprocess.run([str(python), "-I", str(Path(__file__).with_name("api_dump.py"))],
                           capture_output=True, text=True, timeout=180, check=False,
                           cwd=str(home), env=env)
