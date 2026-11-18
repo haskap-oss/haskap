@@ -114,3 +114,81 @@ usage:
      measured: "the proxy's log: a tiny task, 2026-11-14; and 1 live check training with PyTorch on the CPU (scripts/live_entry.py), 2026-11-15"}
   - {entry_point: experiment, model: chatgpt/gpt-6-luna, requests: [3, 4], runs: 2,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check training with PyTorch on the CPU, 2026-11-15"}
+# Its own steps, from AIDE's loop (aide/run.py: run; aide/agent.py: search_policy, step,
+# _draft, _debug, _improve, parse_exec_result; aide/interpreter.py: run; aide/utils/config.py:
+# prep_agent_workspace, save_run; utils/config.yaml: 5 drafts, debug half the time up to 3
+# deep; journal2report.py), as this adapter runs it (runner.py: agent.steps 20 and
+# num_drafts 5 by default, a task's "steps:" 1 to 100, exec.timeout 600 s; its report only on
+# a Claude model; shim/haskap_aide_run.py: best_solution.py copied into the workspace). One
+# step at a time, one script each.
+graph:
+  rows:
+    - id: prepare
+      label: Prepare
+      steps:
+        - id: preview
+          kind: tool
+          label: Data preview
+          note: Your data
+          does: Copies your data into its workspace (unzipping archives) and previews each file.
+    - id: choose
+      label: Choose
+      steps:
+        - id: policy
+          kind: tool
+          label: Search policy
+          note: Draft, debug or improve
+          does: >-
+            Drafts a new solution for the first 5 steps; then half the time debugs a buggy
+            one (up to 3 fixes deep), else improves the best so far.
+    - id: write
+      label: Write
+      steps:
+        - id: coder
+          kind: agent
+          label: Coder
+          note: A plan and a script
+          does: Writes a short plan and a whole Python script for the draft, fix or improvement.
+    - id: run
+      label: Run
+      steps:
+        - id: script
+          kind: tool
+          label: Runs the script
+          note: Up to 600 s
+          does: Runs the script on your data in its own process, with a time limit.
+    - id: review
+      label: Review
+      steps:
+        - id: reviewer
+          kind: agent
+          label: Reviewer
+          note: Bug? Its score
+          does: >-
+            Reads the output and says whether it has a bug and what it scored; it is saved in
+            the journal with the best solution so far. It stops after 20 steps (a task sets 1
+            to 100).
+    - id: deliver
+      label: Deliver
+      steps:
+        - id: report
+          kind: agent
+          label: Report
+          note: The journal written up
+          when: When it runs on a Claude model.
+          when_tag: If on Claude
+          does: Writes a report of what it tried, from its journal.
+        - id: best
+          kind: tool
+          label: Best solution
+          note: best_solution.py
+          does: Puts the best-scoring script into your working copy.
+  loops:
+    - {id: steps, rows: [choose, write, run, review], label: "20 steps by default"}
+  edges:
+    - {from: preview, to: policy}
+    - {from: policy, to: coder}
+    - {from: coder, to: script}
+    - {from: script, to: reviewer}
+    - {from: reviewer, to: policy, back: true, label: "Its next step"}
+    - {from: reviewer, to: [report, best], label: After its last step}

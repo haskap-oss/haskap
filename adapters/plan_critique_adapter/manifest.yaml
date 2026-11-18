@@ -75,3 +75,52 @@ usage:
      measured: "Claude Code's own count of its turns: 1 host run (load the skill, red-team a one-line launch plan), 2026-11-15"}
   - {entry_point: critique, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from its two skills (upstream/plan-critique/skills/red-team-review/SKILL.md:
+# restate, personas, blind spots, a pre-mortem, make it bulletproof, its quality checks;
+# skills/assumption-audit/SKILL.md: find, rank, flip, the riskiest and a cheap test, its
+# quality checks), on your coding agent as this pack's host, which picks a skill by its
+# description. One model's voices, not separate agents; no rounds.
+graph:
+  rows:
+    - id: choose
+      label: Choose
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Picks the skill
+          does: Reads the plan and picks the red-team review, the assumption audit, or both, by what the task asks.
+    - id: critique
+      label: Critique
+      steps:
+        - id: redteam
+          kind: agent
+          label: Red-team review
+          note: 5 or 6 personas
+          when: When the task asks for a red-team review of the plan.
+          when_tag: If a review is asked for
+          does: >-
+            Restates the plan, critiques it in the voices of 5 or 6 of its 7 personas (a
+            sceptical CFO, a churned customer, a staff engineer, a competitor and more), ranks
+            3 to 5 blind spots, tells how it fails, and says what to do before and after.
+        - id: audit
+          kind: agent
+          label: Assumption audit
+          note: Load-bearing ones
+          when: When the task asks for its assumptions to be audited.
+          when_tag: If an audit is asked for
+          does: >-
+            Lists the plan's assumptions, the unspoken ones too, ranks how much each one
+            carries, flips the critical ones, and names the riskiest with a cheap way to test it.
+    - id: check
+      label: Check
+      steps:
+        - id: quality
+          kind: check
+          label: Quality checks
+          note: Each skill's own list
+          does: Goes through the skill's own quality checks before it writes the critique.
+  edges:
+    - {from: agent, to: [redteam, audit]}
+    - {from: redteam, to: quality}
+    - {from: audit, to: quality}

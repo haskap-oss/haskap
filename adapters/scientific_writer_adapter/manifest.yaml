@@ -238,3 +238,69 @@ usage:
      measured: "Claude Code's own count of its turns: 2 host runs (load the writing skill, write an 80-word abstract), 2026-11-15; and 1 live check, a citation from doi.org in a beamer deck compiled with its TeX (scripts/live_entry.py), 2026-11-15"}
   - {entry_point: write, model: chatgpt/gpt-6-luna, requests: [4, 7], runs: 2,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check, a citation from doi.org in a beamer deck compiled with its TeX, 2026-11-15"}
+# Its own steps, from the skills this pack offers (upstream/scientific-writer/skills/:
+# scientific-writing (plan, then each section outlined and written, then revision),
+# literature-review (scripts/search_databases.py; "re-run verification until all citations
+# pass"), citation-management (scripts/doi_to_bibtex.py, format_bibtex.py,
+# validate_citations.py), venue-templates (scripts/validate_format.py) and the PDF build), on
+# your coding agent as this pack's host, which picks skills by their descriptions. No fixed
+# number of rounds (its host's limits and the run's time bound them).
+graph:
+  rows:
+    - id: plan
+      label: Plan
+      steps:
+        - id: planner
+          kind: agent
+          label: Your coding agent
+          note: Plans the paper
+          does: >-
+            Picks the skills the task needs and plans the paper: its venue, its reporting
+            guideline, an outline and its figures.
+    - id: sources
+      label: Sources
+      steps:
+        - id: search
+          kind: tool
+          label: Literature search
+          note: Its databases
+          when: When the paper needs a literature review.
+          when_tag: If it needs a review
+          does: Searches the scholarly databases it can reach and removes duplicates.
+        - id: cite
+          kind: tool
+          label: Citations
+          note: DOIs to BibTeX
+          does: Turns each DOI into a BibTeX entry and formats the bibliography.
+    - id: write
+      label: Write
+      steps:
+        - id: writer
+          kind: agent
+          label: Writes sections
+          note: Outline, then prose
+          does: Outlines each section, then writes it as full prose with its citations.
+    - id: check
+      label: Check
+      steps:
+        - id: checks
+          kind: check
+          label: Its checks
+          note: Citations and format
+          does: >-
+            Its scripts check that each citation is real and complete and that the paper meets
+            its venue's format.
+        - id: build
+          kind: tool
+          label: Builds the PDF
+          note: TeX
+          does: Compiles the paper to PDF with its pinned TeX.
+  loops:
+    - {id: rounds, rows: [write, check], label: Until its checks pass}
+  edges:
+    - {from: planner, to: [search, cite]}
+    - {from: search, to: cite}
+    - {from: cite, to: writer}
+    - {from: writer, to: checks}
+    - {from: checks, to: writer, back: true, label: "A check fails: revise and check again"}
+    - {from: checks, to: build, label: When they pass}

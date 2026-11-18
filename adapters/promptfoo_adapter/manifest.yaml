@@ -121,3 +121,93 @@ usage:
      measured: "the proxy's log: two pages judged against a rubric (one request each), re-hosted, 2026-11-15"}
   - {entry_point: judge, model: chatgpt/gpt-6-luna, requests: [2, 2], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from promptfoo's eval (src/node/doEval.ts; src/evaluator.ts;
+# src/util/config/load.ts: --assertions with --model-outputs as an echo provider, one test a
+# file; src/assertions/index.ts; src/assertions/llmRubric.ts and src/matchers/rubric.ts: the
+# grader's pass and score), as this adapter runs it (shim/haskap_promptfoo.py: promptfoo eval
+# -j 1 --no-cache --no-write --no-share, the run's model as the grader; judge: your task as one
+# llm-rubric over up to 20 files of 50,000 characters each; eval: your promptfooconfig.yaml with
+# the run's model as its provider). One test at a time; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: files
+          kind: tool
+          label: Your files
+          note: Up to 20
+          does: >-
+            Takes your files (up to 20, each cut at 50,000 characters) as the outputs to judge,
+            and your task as the rubric.
+    - id: grade
+      label: Grade
+      steps:
+        - id: grader
+          kind: agent
+          label: Grader
+          note: llm-rubric, one a file
+          does: >-
+            Grades each file against your rubric, one at a time: pass or fail, with a score and
+            its reason.
+    - id: report
+      label: Report
+      steps:
+        - id: results
+          kind: tool
+          label: Results
+          note: Report and findings
+          does: Writes how many passed, the results, and each failure as a finding.
+  edges:
+    - {from: files, to: grader}
+    - {from: grader, to: results}
+  entry_points:
+    eval:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: config
+              kind: tool
+              label: Your config
+              note: promptfooconfig.yaml
+              does: Reads your prompts, tests and assertions; each prompt meets each test (repeated if it says so).
+        - id: run
+          label: Run
+          steps:
+            - id: model
+              kind: agent
+              label: Your prompts
+              note: On the run's model
+              does: Sends each prompt with each test's values to the run's model, one test at a time.
+        - id: assert
+          label: Assert
+          steps:
+            - id: assertions
+              kind: check
+              label: Assertions
+              note: Each test's
+              does: >-
+                Checks each answer with its test's assertions: text and JSON checks, scripts
+                (run as programs) and the rest.
+            - id: rubric
+              kind: agent
+              label: Grader
+              note: Model-graded ones
+              when: When a test has an llm-rubric or another model-graded assertion.
+              when_tag: If model-graded
+              does: >-
+                Grades the answer against the assertion's rubric: pass or fail, with a score.
+        - id: report
+          label: Report
+          steps:
+            - id: results
+              kind: tool
+              label: Results
+              note: Report and findings
+              does: Writes how many tests passed, the results, and each failure as a finding.
+      edges:
+        - {from: config, to: model}
+        - {from: model, to: [assertions, rubric]}
+        - {from: assertions, to: results}
+        - {from: rubric, to: results}

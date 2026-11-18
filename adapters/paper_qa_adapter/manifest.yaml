@@ -91,3 +91,73 @@ usage:
      measured: "the proxy's log: 1 live check and 1 host run, one small paper, 2026-11-14"}
   - {entry_point: answer, model: chatgpt/gpt-6.1-sol, requests: [19, 19], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from PaperQA's agent (src/paperqa/agents/main.py: run_agent,
+# run_aviary_agent, _run_with_timeout_failure; agents/env.py: step; agents/tools.py:
+# paper_search, gather_evidence, gen_answer, complete; agents/search.py: get_directory_index;
+# docs.py: aadd, aget_evidence, aquery; settings.py: agent timeout 500 s, evidence_k 10), as
+# this adapter runs it (shim/haskap_pqa_ask.py: paperqa.ask with its default ToolSelector
+# agent, sparse embeddings, up to 4 requests at once; with web search, one search whose pages
+# are added as papers). Its agent has no step limit: it ends when it calls complete, or at
+# 500 s, when one answer is forced.
+graph:
+  rows:
+    - id: gather
+      label: Gather papers
+      steps:
+        - id: webpapers
+          kind: tool
+          label: Web papers
+          note: One search, 5 pages
+          when: When it has web search.
+          when_tag: If it searches the web
+          does: Searches the web once and saves each page it reads as a paper beside yours.
+        - id: index
+          kind: tool
+          label: Builds the index
+          note: A citation for each
+          does: >-
+            Reads every paper into its search index, with one model request a paper to work out
+            its citation.
+    - id: decide
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: PaperQA agent
+          note: Picks its next tool
+          does: >-
+            Reads the question and what it has found so far and picks its next tool: search
+            the papers, gather evidence, write an answer, or finish. At 500 s an answer is
+            forced.
+    - id: act
+      label: Its tools
+      steps:
+        - id: search
+          kind: tool
+          label: Paper search
+          note: The index
+          does: Searches the papers' index for the passages a query names.
+        - id: evidence
+          kind: agent
+          label: Gather evidence
+          note: Up to 10 passages
+          does: >-
+            Summarises the 10 best passages for the question and scores each one, several at
+            once.
+        - id: answer
+          kind: agent
+          label: Writes an answer
+          note: From the evidence
+          does: >-
+            Writes an answer from the best-scored evidence, with its references (gathering
+            evidence first if there is none yet).
+  loops:
+    - {id: steps, rows: [decide, act], label: "Until it completes (500 s)"}
+  edges:
+    - {from: webpapers, to: index}
+    - {from: index, to: agent}
+    - {from: agent, to: [search, evidence, answer]}
+    - {from: search, to: agent, back: true, label: "The result: its next step"}
+    - {from: evidence, to: agent, back: true, label: "The result: its next step"}
+    - {from: answer, to: agent, back: true, label: "The result: its next step"}
+    - {from: agent, to: end, label: When it calls complete}

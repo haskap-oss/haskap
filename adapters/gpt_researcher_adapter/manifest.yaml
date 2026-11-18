@@ -84,3 +84,83 @@ usage:
      measured: "the proxy's log: 2 live checks and 5 host runs, each a short report from one document, 2026-11-14"}
   - {entry_point: research, model: chatgpt/gpt-6-luna, requests: [5, 5], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from GPT Researcher's research path (gpt_researcher/agent.py:
+# conduct_research, write_report; actions/agent_creator.py: choose_agent; skills/researcher.py:
+# conduct_research, _get_initial_search_results, _get_context_by_web_search, _process_sub_query;
+# actions/query_processing.py: generate_sub_queries; context/select.py; skills/writer.py;
+# config/variables/default.py: MAX_ITERATIONS 3, MAX_SEARCH_RESULTS_PER_QUERY 5), as this
+# adapter runs it (runner.py: cli.py, research_report, report source web, local or hybrid by
+# what it is given, Haskap's search as its retriever, keyword context filter, one model for
+# every role). No round repeats: one plan, its searches side by side, one report.
+graph:
+  rows:
+    - id: role
+      label: Choose a role
+      steps:
+        - id: chooser
+          kind: agent
+          label: Picks its role
+          note: One model request
+          does: Picks the kind of research agent the question needs and writes its role prompt.
+    - id: plan
+      label: Plan
+      steps:
+        - id: first
+          kind: tool
+          label: First search
+          note: The question itself
+          when: When it has web search and no documents.
+          when_tag: If it searches the web
+          does: Searches the web for the question once, so the plan starts from what is out there.
+        - id: planner
+          kind: agent
+          label: Planner
+          note: About 3 sub-queries
+          does: >-
+            Writes about three sub-queries for the question (the question itself is added as
+            one more); with documents and web search, the documents and the web each get their
+            own plan.
+    - id: research
+      label: Research
+      steps:
+        - id: web
+          kind: tool
+          label: Web search
+          note: Each sub-query at once
+          when: When it has web search.
+          when_tag: If it searches the web
+          does: >-
+            Searches each sub-query side by side, up to 5 results each, and reads the pages
+            (Haskap's search and fetch).
+        - id: docs
+          kind: tool
+          label: Your documents
+          note: Each sub-query at once
+          when: When you give it documents.
+          when_tag: If documents are given
+          does: Loads your documents and searches them for each sub-query, side by side.
+    - id: select
+      label: Select
+      steps:
+        - id: rank
+          kind: tool
+          label: Picks passages
+          note: By keywords
+          does: Keeps the passages that match each sub-query best, with their sources.
+    - id: write
+      label: Write
+      steps:
+        - id: writer
+          kind: agent
+          label: Writer
+          note: The report and its title
+          does: >-
+            Writes an objective research report from the passages, citing its sources, and
+            gives it a title.
+  edges:
+    - {from: chooser, to: [first, planner]}
+    - {from: first, to: planner}
+    - {from: planner, to: [web, docs]}
+    - {from: web, to: rank}
+    - {from: docs, to: rank}
+    - {from: rank, to: writer}

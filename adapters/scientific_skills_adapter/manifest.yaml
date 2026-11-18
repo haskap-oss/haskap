@@ -369,3 +369,53 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check, RDKit on its Python and one PubChem lookup through the public web, 2026-11-15"}
   - {entry_point: research, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
      measured: "the proxy's log: RDKit on its Python and one PubChem lookup through the public web (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from the skills this pack offers (upstream/scientific-skills/skills/: each
+# SKILL.md, its scripts/ and its validators; for example exploratory-data-analysis
+# (capability_manifest.py, eda_analyzer.py, report_scaffold.py) and peer-review
+# (validate_review_intake.py, then its audits, then lint_review.py)), on your coding agent as
+# this pack's host, which picks skills by their descriptions. The skills differ; this is
+# their common shape. No fixed number of rounds.
+graph:
+  rows:
+    - id: choose
+      label: Choose
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Picks the skills
+          does: >-
+            Picks the skills that fit the task by their descriptions (data analysis, databases,
+            bioinformatics, chemistry, statistics, peer review and more) and reads each one.
+    - id: work
+      label: Work
+      steps:
+        - id: scripts
+          kind: tool
+          label: Skill scripts
+          note: Its scientific Python
+          does: >-
+            Runs the skill's own scripts on its pinned scientific Python, and queries the public
+            databases a skill uses.
+    - id: check
+      label: Check
+      steps:
+        - id: checks
+          kind: check
+          label: Skill's checks
+          note: Validators and linters
+          when: When the skill has its own checks.
+          when_tag: If it has checks
+          does: Runs the skill's validators, such as peer-review's intake check and its review linter.
+    - id: write
+      label: Write
+      steps:
+        - id: writeup
+          kind: agent
+          label: Writes it up
+          note: In your working copy
+          does: Writes the results, report or figures the task asked for into the working copy.
+  edges:
+    - {from: agent, to: scripts}
+    - {from: scripts, to: [checks, writeup]}
+    - {from: checks, to: writeup}

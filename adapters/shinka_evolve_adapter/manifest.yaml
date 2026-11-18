@@ -105,3 +105,83 @@ usage:
      measured: "the proxy's log: 2 generations (the first is your own program) on a toy evaluator, re-hosted, 2026-11-15"}
   - {entry_point: evolve, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from ShinkaEvolve's runner (shinka/core/async_runner.py: _setup_async,
+# _proposal_coordinator_task, _job_monitor_task, _generate_evolved_proposal, _run_patch_async,
+# _run_fix_patch_async, _update_best_solution_async; database/async_dbase.py; core/config.py:
+# patch types diff, full and cross at 0.6, 0.3 and 0.1, up to 3 resamples), as this adapter runs
+# it (shim/haskap_shinka_run.py: shinka.cli.run with 10 generations by default (a task sets 1
+# to 100), one proposal and one evaluation at a time, its own cost cap ($1 by default), no
+# embeddings (so no novelty check) and no meta summaries). Generation 0 is your initial
+# program.
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: first
+          kind: check
+          label: First score
+          note: Your evaluate.py
+          does: >-
+            Your evaluator scores your initial program: generation 0.
+    - id: pick
+      label: Pick
+      steps:
+        - id: parent
+          kind: tool
+          label: Picks a parent
+          note: Its program database
+          does: Picks a parent program from its archive (2 islands), weighted by score, with some others for inspiration.
+    - id: mutate
+      label: Mutate
+      steps:
+        - id: mutator
+          kind: agent
+          label: Mutator
+          note: Diff, rewrite or crossover
+          does: >-
+            Proposes a change to the parent: a diff, a whole rewrite or a crossover with another
+            program; while no program is correct yet, it is asked for a fix instead.
+        - id: apply
+          kind: tool
+          label: Applies the patch
+          note: Up to 3 tries
+          does: Applies the proposed change to make the new program.
+    - id: evaluate
+      label: Evaluate
+      steps:
+        - id: evaluator
+          kind: check
+          label: Your evaluator
+          note: Correct? Its score
+          does: >-
+            Runs your evaluate.py on the new program: whether it is correct, and its combined score.
+    - id: keep
+      label: Keep
+      steps:
+        - id: archive
+          kind: tool
+          label: Keeps the best
+          note: In its archive
+          does: >-
+            Stores the program and its score and keeps the best correct one; it stops after 10
+            generations (a task sets 1 to 100) or at its cost cap.
+    - id: deliver
+      label: Deliver
+      steps:
+        - id: evolved
+          kind: tool
+          label: Best program
+          note: evolved.<ext>, best.json
+          does: Writes the best correct program into your working copy and its score in best.json.
+  loops:
+    - {id: generations, rows: [pick, mutate, evaluate, keep], label: "10 generations by default"}
+  edges:
+    - {from: first, to: parent}
+    - {from: parent, to: mutator}
+    - {from: mutator, to: apply}
+    - {from: apply, to: mutator, back: true, label: "Not applied: ask again"}
+    - {from: apply, to: evaluator}
+    - {from: evaluator, to: archive}
+    - {from: archive, to: parent, back: true, label: Its next generation}
+    - {from: archive, to: evolved, label: After the last generation or at its cost cap}
