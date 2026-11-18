@@ -1,8 +1,11 @@
 # tests/ui/test_agents_page_ui.py
 # Purpose: Agents and workflows (page/myagents.js) on the real page, at desktop and phone widths:
-#   the sidebar's one link, tabs Agents (N) · Workflows (N), cards with their name, maker, what
-#   they do and their model line (no tools line); View agent as a centred document pop-up with
-#   "@ Joins conversations" only for an agent that joins; a workflow's View workflow (steps in
+#   the sidebar's one link (no "Back to" above the heading, the mockup's lead), tabs Agents (N) ·
+#   Workflows (N), cards with their name, maker, what they do and their model line (no tools line);
+#   View agent as a centred document pop-up laid out as the Catalog's (name and Close in one row,
+#   who made it, what it does first, its instructions folded, Duplicate and Export at its end, no
+#   foot) with "@ Joins conversations" (no box) only for an agent that joins; a workflow's View
+#   workflow (steps in
 #   order, Haskap's checks, what it delivers) and View graph (a wide pop-up with its graph); the
 #   split button (New agent ▾, New workflow ▾ on the Workflows tab) with Import an agent, Export
 #   all agents, Apply recommended setup and Restore previous models under ▾ (Import a workflow and
@@ -58,10 +61,16 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
               names: cards.map(c => c.querySelector('h3').innerText),
               by: cards.map(c => c.querySelector('.aw-by').innerText),
               tools: cards.some(c => /tools?:/i.test(c.innerText)),
+              back: !!document.getElementById('profiles-back'),
+              lead: document.querySelector('#profiles-page > .lead').innerText,
+              split: document.getElementById('agents-new-main').getBoundingClientRect().height,
               overflow: document.documentElement.scrollWidth - innerWidth}""")
         assert got["nav"] == "Agents and workflows"
         assert got["tabs"][0].startswith("Agents (") and got["tabs"][1] == "Workflows (1)"
         assert got["main"] == "New agent" and not got["spread"] and not got["tools"]
+        # The page is the sidebar's: no way back above its heading; its lead says how one is made.
+        assert not got["back"] and got["lead"].startswith("Agents and workflows from Haskap OSS"), got
+        assert got["split"] <= 37, got["split"]
         assert got["names"][0] == "Haskap" and "Critic" in got["names"]
         assert all(b.startswith("By @") for b in got["by"]) and got["overflow"] <= 1
         page.shot(shots / f"agents-{width}.png")
@@ -72,21 +81,32 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
             const rows = [...document.querySelectorAll('.modal.aw-doc .aw-row > h4')].map(h => h.innerText);
             return {rows, joins: !!document.querySelector('.modal.aw-doc [data-part=agent-joins]'),
               left: sh.left, right: innerWidth - sh.right, w: sh.width,
-              acts: [...document.querySelectorAll('.modal.aw-doc .foot2 button')].map(b => b.innerText),
+              acts: [...document.querySelectorAll('.modal.aw-doc [data-part=agent-actions] button')].map(b => b.innerText),
+              head: [...document.querySelector('.modal.aw-doc .aw-pop-head').children].map(x => x.innerText),
+              by: document.querySelector('.modal.aw-doc [data-part=pop-by]').innerText,
+              does: !!document.querySelector('.modal.aw-doc [data-part=agent-does]'),
+              instructions: !!document.querySelector('.modal.aw-doc details[data-part=agent-instructions]'),
+              joinsBg: getComputedStyle(document.querySelector('.modal.aw-doc [data-part=agent-joins]')).backgroundColor,
+              foot: [...document.querySelectorAll('.modal.aw-doc .foot2 button')].length,
               overflow: document.documentElement.scrollWidth - innerWidth}""")
-        for row in ("What it does", "Its instructions", "Catalog entries it runs",
+        for row in ("Catalog entries it runs",
                     "Tools from the tool library", "What it may do", "Where it fits in a workflow",
                     "Model and backups", "Limits", "Used in"):
             assert row in doc["rows"], (row, doc["rows"])
         assert doc["joins"] and "Duplicate" in doc["acts"] and "Export" in doc["acts"]
+        # As the Catalog's pop-ups: the name and Close in one row, who made it under it, what it does
+        # as its first paragraph and its instructions folded, no box round the "Joins" line, no foot.
+        assert doc["head"] == ["Critic", "Close"] and doc["by"].startswith("By @haskap-oss"), doc
+        assert doc["does"] and doc["instructions"] and doc["foot"] == 0, doc
+        assert doc["joinsBg"] in ("rgba(0, 0, 0, 0)", "transparent"), doc["joinsBg"]
         assert abs(doc["left"] - doc["right"]) <= 2 and doc["w"] <= width and doc["overflow"] <= 1
         page.shot(shots / f"agent-doc-{width}.png")
-        haskap = page.js("""document.querySelector('.modal.aw-doc .foot2 .primary').click();
+        haskap = page.js("""document.querySelector('.modal.aw-doc [data-part=pop-close]').click();
             document.querySelector('#agent-card-haskap [data-part=view-agent]').click();
             await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 10000);
             const r = {joins: !!document.querySelector('.modal.aw-doc [data-part=agent-joins]'),
               change: !!document.getElementById('agent-change-models')};
-            document.querySelector('.modal.aw-doc .foot2 .primary').click(); return r""")
+            document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return r""")
         assert haskap == {"joins": False, "change": True}
         # The Workflows tab: the split button follows; View workflow and View graph.
         wf = page.js("""document.getElementById('aw-tab-workflows').click();
@@ -94,17 +114,19 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
             document.querySelector('#workflow-card-c-1 [data-part=view-workflow]').click();
             await until(() => document.querySelector('.modal.aw-doc [data-part=workflow-doc]'), 10000);
             const rows = [...document.querySelectorAll('.modal.aw-doc .aw-row > h4')].map(h => h.innerText);
-            document.querySelector('.modal.aw-doc .foot2 .primary').click();
+            const by = document.querySelector('.modal.aw-doc [data-part=pop-by]').innerText;
+            document.querySelector('.modal.aw-doc [data-part=pop-close]').click();
             document.querySelector('#workflow-card-c-1 [data-part=view-graph]').click();
             await until(() => document.querySelector('.modal.aw-graph [data-part=workflow-graph] svg'), 15000);
             const g = document.querySelector('.modal.aw-graph .sheet').getBoundingClientRect();
-            return {main, rows, gw: g.width, overflow: document.documentElement.scrollWidth - innerWidth}""")
+            return {main, rows, by, gw: g.width, overflow: document.documentElement.scrollWidth - innerWidth}""")
         assert wf["main"] == "New workflow"
-        assert wf["rows"][1:4] == ["Its steps, in order", "Haskap’s checks", "What it delivers"]
+        assert wf["rows"] == ["Its steps, in order", "Haskap’s checks", "What it delivers"], wf["rows"]
+        assert wf["by"] == "By @you · 2 steps", wf["by"]
         assert wf["gw"] >= min(width - 60, 1100) and wf["overflow"] <= 1
         page.shot(shots / f"workflow-graph-{width}.png")
         # The ▾ on each tab, as the mockup has it: the Workflows tab's first, then the Agents tab's.
-        menus = page.js("""document.querySelector('.modal.aw-graph .foot2 .primary').click();
+        menus = page.js("""document.querySelector('.modal.aw-graph [data-part=pop-close]').click();
             const items = async () => { document.getElementById('agents-new-more').click();
               await until(() => document.querySelector('[data-part=agents-menu]'), 5000);
               const got = [...document.querySelectorAll('[data-part=agents-menu] [role=menuitem]')].map(b => [b.innerText, b.disabled]);

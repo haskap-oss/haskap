@@ -6232,8 +6232,6 @@ function renderWelcome(){
   ideas.refreshIdeas = () => { if (ideasChosen !== !!meta.repo_chosen) drawIdeas(); };
   ideas.append(list, more); drawIdeas();
   e.append(ideas);
-  // What else Haskap can do: the catalog's outcome shelves (page/catalog.js), shown once read.
-  if (typeof catalogHomeBlock === 'function') e.append(catalogHomeBlock());
   $('#thread').append(e);
   if (window.HaskapAppearance) window.HaskapAppearance.decorate(e);
   paintSteps();

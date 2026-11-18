@@ -681,6 +681,11 @@ const AW_CSS = `
 .aw-split{display:inline-flex;position:relative}
 .aw-split > button:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
 .aw-split > button.aw-more{border-top-left-radius:0;border-bottom-left-radius:0;border-left:1px solid color-mix(in srgb,var(--on-accent) 35%,transparent);padding:0 10px;min-width:0}
+.aw-split > button{height:36px;min-height:36px;margin:0}
+.aw-split > button:first-child{padding:0 14px}
+.aw-split > button.aw-more{width:34px;padding:0;display:grid;place-items:center}
+.aw-more svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s ease}
+.aw-more[aria-expanded=true] svg{transform:rotate(180deg)}
 .aw-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;display:grid;min-width:230px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-md)}
 .aw-menu button{justify-content:flex-start;text-align:left;border:0;background:transparent;min-height:36px;padding:0 12px;font-weight:400}
 .aw-menu button:hover,.aw-menu button:focus-visible{background:var(--accent-soft)}
@@ -707,6 +712,27 @@ const AW_CSS = `
 .modal.aw-graph .sheet{width:min(1200px,100%);height:min(82vh,900px);display:flex;flex-direction:column}
 .modal.aw-graph .body{flex:1;min-height:0;display:flex}
 .aw-graph-box{flex:1;min-height:320px;min-width:0}
+/* View agent, View workflow and View graph: the Catalog's pop-up (page/catalog.js), sized to what
+   it holds: the name with Close beside it, who made it under it, no bar above or below. */
+.modal.aw-pop .sheet{width:min(820px,100%);max-height:min(86vh,860px);max-height:min(86dvh,860px);border-radius:18px}
+.modal.aw-pop.aw-graph .sheet{width:min(1240px,100%);height:min(86vh,900px);height:min(86dvh,900px)}
+.aw-pop-head{display:flex;align-items:center;gap:12px;padding:18px 20px 0}
+.modal.aw-pop .aw-pop-head h3{flex:1;min-width:0;padding:0;border:0;font-size:20px;overflow-wrap:anywhere}
+.aw-pop-by{margin:0;padding:6px 20px 0;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+.modal.aw-pop .sheet>.body{padding:12px 20px 18px;gap:10px;min-height:0}
+.modal.aw-pop .foot2:empty{display:none}
+.aw-pop .aw-joins{margin:0;padding:0;background:none;border-radius:0;font-size:13px;color:var(--link)}
+.aw-pop .aw-lead{margin:0;font-size:15.5px;color:var(--ink)}
+.aw-pop .aw-instr summary{cursor:pointer;color:var(--dim);font-size:13.5px}
+.aw-pop .aw-instr p{margin:8px 0 0;padding:4px 0 4px 12px;border-left:2px solid var(--accent-ring);white-space:pre-wrap;font-size:14px;color:var(--dim)}
+.aw-pop .aw-row{grid-template-columns:190px minmax(0,1fr);gap:4px 18px;padding:12px 0}
+.aw-pop .aw-row > h4{font-size:14px;color:var(--ink)}
+.aw-pop .aw-row ul{list-style:none;padding:0;gap:6px}
+.aw-pop .aw-row ul li > span.aw-what{display:block;color:var(--dim);font-size:13px}
+.aw-pop .aw-row > div > p{margin:0}
+.aw-pop .aw-row > div > .ghost{margin-top:6px}
+.aw-pop .aw-acts2{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line-soft);padding-top:12px}
+@media(max-width:620px){.modal.aw-pop{padding:12px}.aw-pop-head{padding:14px 14px 0}.aw-pop-by{padding:4px 14px 0}.modal.aw-pop .sheet>.body{padding:10px 14px 14px}}
 @media(max-width:560px){.aw-doc .aw-row{grid-template-columns:minmax(0,1fr)}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'aw-css'; s.textContent = AW_CSS; document.head.append(s); })();
@@ -722,15 +748,26 @@ function awRow(title, ...kids){
 }
 function awList(items, ordered){ const l = el(ordered ? 'ol' : 'ul'); for (const x of items) { const li = el('li'); li.append(...(Array.isArray(x) ? x : [x])); l.append(li); } return l; }
 
+// A View pop-up (as the Catalog's): sheet() with title and Close in one row, `by` under it, and
+// no bar of buttons at its foot. Returns: sheet()'s {wrap, body, foot, close}.
+function awPop(title, by, cls){
+  const s = sheet(title, 'aw-doc aw-pop' + (cls ? ' ' + cls : ''));
+  const h = s.wrap.querySelector('.sheet > h3'), head = el('div', 'aw-pop-head');
+  h.replaceWith(head);
+  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
+  head.append(h, close);
+  if (by) { const p = el('p', 'aw-pop-by', by); p.dataset.part = 'pop-by'; head.after(p); }
+  return s;
+}
+
 // View agent: the centred document pop-up of agent a.
 function awViewAgent(a){
-  const s = sheet(a.name, 'aw-doc'); s.body.dataset.part = 'agent-doc';
-  s.body.append(el('p', 'aw-by', 'By ' + awBy(a.by) + ' · ' + a.made));
+  const s = awPop(a.name, 'By ' + awBy(a.by) + ' · ' + a.made); s.body.dataset.part = 'agent-doc';
   if (a.joins) { const j = el('p', 'aw-joins', '@ Joins conversations: mention it with @' + a.handle + ' and it answers in the chat'); j.dataset.part = 'agent-joins'; s.body.append(j); }
-  s.body.append(awRow('What it does', el('p', null, a.does || 'Not said.')));
-  if (a.instructions) { const d = el('details'); d.append(el('summary', null, 'Its instructions'), el('p', null, a.instructions)); s.body.append(awRow('Its instructions', d)); }
-  s.body.append(awRow('Catalog entries it runs', a.entries.length ? awList(a.entries.map(([n, w]) => [el('b', null, n), ' ' + w, el('span', 'aw-tag', 'run unmodified')])) : el('p', 'dim', 'None.')));
-  s.body.append(awRow('Tools from the tool library', a.tools.length ? awList(a.tools.map(([n, w, tag]) => [el('b', null, n), w ? ' ' + w : '', tag ? el('span', 'aw-tag', tag) : ''])) : el('p', 'dim', 'None.')));
+  const does = el('p', 'aw-lead', a.does || 'Not said.'); does.dataset.part = 'agent-does'; s.body.append(does);
+  if (a.instructions) { const d = el('details', 'aw-instr'); d.dataset.part = 'agent-instructions'; d.append(el('summary', null, 'Its instructions'), el('p', null, a.instructions)); s.body.append(d); }
+  s.body.append(awRow('Catalog entries it runs', a.entries.length ? awList(a.entries.map(([n, w]) => [el('b', null, n), el('span', 'aw-tag', 'run unmodified'), el('span', 'aw-what', w)])) : el('p', 'dim', 'None.')));
+  s.body.append(awRow('Tools from the tool library', a.tools.length ? awList(a.tools.map(([n, w, tag]) => [el('b', null, n), tag ? el('span', 'aw-tag', tag) : '', w ? el('span', 'aw-what', w) : ''])) : el('p', 'dim', 'None.')));
   if (a.can.length) { const dl = el('dl', 'aw-kv'); for (const [k, v] of a.can) dl.append(el('dt', null, k), el('dd', null, v)); s.body.append(awRow('What it may do', dl)); }
   const fit = el('dl', 'aw-kv'); fit.append(el('dt', null, 'Goes'), el('dd', null, a.fits || '—'));
   if (a.there) fit.append(el('dt', null, 'There it'), el('dd', null, a.there));
@@ -741,8 +778,8 @@ function awViewAgent(a){
   s.body.append(awRow('Model and backups', models));
   if (a.limits) s.body.append(awRow('Limits', el('p', null, a.limits)));
   s.body.append(awRow('Used in', a.used.length ? el('p', null, a.used.join(', ')) : el('p', 'dim', 'No saved workflow yet.')));
-  const dup = el('button', 'ghost', 'Duplicate'); dup.type = 'button'; dup.id = 'agent-duplicate';
-  const exp = el('button', 'ghost', 'Export'); exp.type = 'button'; exp.id = 'agent-export';
+  const dup = el('button', 'ghost small', 'Duplicate'); dup.type = 'button'; dup.id = 'agent-duplicate';
+  const exp = el('button', 'ghost small', 'Export'); exp.type = 'button'; exp.id = 'agent-export';
   if (a.own) {
     dup.onclick = async () => { dup.disabled = true; const r = await customSend('/api/custom/agents/' + encodeURIComponent(a.id) + '/duplicate', 'POST', {});
       dup.disabled = false; if (!r || r.ok === false) { customNote('Not duplicated: ' + (customWhy(r) || 'try again.')); return; } s.close(); render(); };
@@ -752,25 +789,28 @@ function awViewAgent(a){
     dup.title = 'Make an agent of your own like this one, with Haskap';
     exp.disabled = true; exp.title = 'Built into Haskap OSS: the same for everyone';
   }
-  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close;
-  s.foot.append(dup, exp, close);
+  const acts = el('div', 'aw-acts2'); acts.dataset.part = 'agent-actions'; acts.append(dup, exp); s.body.append(acts);
+}
+
+// "N entries and N agents" of workflow w's steps, or ''.
+function awCounts(w){
+  const n = (w.steps || []).length;
+  return n ? n + (n === 1 ? ' step' : ' steps') : '';
 }
 
 // View workflow: workflow w as a document: its steps in order, Haskap's checks, what it delivers.
 function awViewWorkflow(w){
-  const s = sheet(w.name, 'aw-doc'); s.body.dataset.part = 'workflow-doc';
-  s.body.append(el('p', 'aw-by', 'By ' + awBy(w.by)));
-  if (w.does) s.body.append(awRow('What it is for', el('p', null, w.does)));
-  s.body.append(awRow('Its steps, in order', w.steps.length ? awList(w.steps.map(x => [el('b', null, x.name), x.does ? ' — ' + x.does : '']), true) : el('p', 'dim', 'No steps.')));
+  const s = awPop(w.name, ['By ' + awBy(w.by), awCounts(w)].filter(Boolean).join(' · ')); s.body.dataset.part = 'workflow-doc';
+  if (w.does) s.body.append(el('p', 'aw-lead', w.does));
+  s.body.append(awRow('Its steps, in order', w.steps.length ? awList(w.steps.map(x => [el('b', null, x.name), x.does ? el('span', 'aw-what', x.does) : '']), true) : el('p', 'dim', 'No steps.')));
   s.body.append(awRow('Haskap’s checks', awList(w.checks)));
   s.body.append(awRow('What it delivers', awList(w.delivers)));
-  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
 }
 
 // View graph: workflow w's graph in a wide pop-up.
 function awViewGraph(w){
-  const s = sheet(w.name, 'aw-graph'); const box = el('div', 'aw-graph-box'); box.dataset.part = 'workflow-graph'; s.body.append(box);
-  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+  const s = awPop(w.name, ['By ' + awBy(w.by), awCounts(w)].filter(Boolean).join(' · '), 'aw-graph');
+  const box = el('div', 'aw-graph-box'); box.dataset.part = 'workflow-graph'; s.body.append(box);
   if (!w.graph || !window.HaskapGraph) { box.append(el('p', 'dim', 'Its graph cannot be drawn here.')); return; }
   requestAnimationFrame(() => {
     const h = window.HaskapGraph.mountGraph(box, w.graph, {key: 'aw-graph-' + w.id, preview: true, remember: false, poll: false, fill: true});
@@ -793,8 +833,9 @@ function awCard(x, kind){
 // The split button: its main part makes the thing with Haskap; ▾ holds the other actions.
 function awSplit(page, rerender){
   const wrap = el('div', 'aw-split'); wrap.dataset.part = 'agents-new';
-  const main = el('button', 'primary'); main.type = 'button'; main.id = 'agents-new-main';
-  const more = el('button', 'primary aw-more', '▾'); more.type = 'button'; more.id = 'agents-new-more';
+  const main = el('button', 'primary small'); main.type = 'button'; main.id = 'agents-new-main';
+  const more = el('button', 'primary small aw-more'); more.type = 'button'; more.id = 'agents-new-more';
+  more.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
   more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
   const label = () => { const agents = awState.tab === 'agents'; main.textContent = agents ? 'New agent' : 'New workflow';
     more.setAttribute('aria-label', agents ? 'More agent actions' : 'More workflow actions'); };
