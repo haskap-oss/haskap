@@ -44,10 +44,23 @@ const ENTRY_RUN_CSS = `
 .er-dot[data-state=working]{background:var(--link);animation:erPulse 1.6s ease-in-out infinite}.er-dot[data-state=waiting]{background:var(--st-warning)}
 .er-dot[data-state=completed]{background:var(--st-completed)}.er-dot[data-state=failed]{background:var(--st-failed)}
 @keyframes erPulse{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){.er-dot{animation:none!important}}
-.er-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
-.er-tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:8px 12px;color:var(--dim);font:inherit;cursor:pointer;white-space:nowrap}
-.er-tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
-.er-tab:hover{color:var(--ink)}.er-tab:not([aria-selected=true]):focus:not(:focus-visible){border-bottom-color:transparent}
+/* The status line in a card of its own, and the tabs as the Catalog's (the mockup's run page). */
+.er-status{padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised)}
+.er-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:5px;border:1px solid var(--line);border-radius:14px;background:var(--panel);max-width:100%;box-sizing:border-box}
+.er-tab{border:0;border-radius:10px;background:transparent;padding:0 15px;min-height:36px;color:var(--dim);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.er-tab[aria-selected=true]{background:var(--raised);color:var(--ink);box-shadow:var(--shadow-sm);font-weight:600}
+.er-tab:hover{color:var(--ink)}
+/* A deliverable opened: the Catalog's pop-up, the name with Close beside it, the thing itself with
+   no box round it. */
+.modal.er-pop .sheet{border-radius:18px}
+.er-pop-head{display:flex;align-items:center;gap:12px;padding:18px 20px 0}
+.modal.er-pop .er-pop-head h3{flex:1;min-width:0;padding:0;border:0;font-size:20px;overflow-wrap:anywhere}
+.er-pop-by{margin:0;padding:6px 20px 0;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+.er-pop-by:empty{display:none}
+.modal.er-pop .sheet>.body{padding:12px 20px 18px}
+.modal.er-pop .foot2:empty{display:none}
+.er-pop .res-card{border:0;padding:0;background:none}
+.er-pop .res-card > .res-head{display:none}
 .er-panel{display:grid;gap:10px;min-width:0}
 .er-chat{display:grid;gap:12px;padding:4px 2px}.er-msg{display:grid;gap:6px}
 .er-row{display:flex;gap:10px;align-items:flex-start}.er-row > .er-msg{flex:0 1 auto;max-width:min(680px,88%);min-width:0;overflow-wrap:anywhere}
@@ -480,12 +493,15 @@ async function erDeliverables(box, id){
 async function erOpen(id, d, n, file){
   const s = sheet(d.name, 'wide er-pop');
   s.wrap.dataset.part = 'entry-run-deliverable-popup';
-  if (typeof resultDownload === 'function') s.foot.append(resultDownload(id, {n, file: file || d.name}, 'Download'));
-  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+  const h = s.wrap.querySelector('.sheet > h3'), head = el('div', 'er-pop-head'); h.replaceWith(head);
+  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
+  head.append(h, close);
+  const by = el('p', 'er-pop-by'); by.dataset.part = 'pop-by'; head.after(by);
   try {
     const out = await api('/api/run/' + encodeURIComponent(id) + '/results');
     const x = (out.results || []).find(r => r.n === n);
-    if (x) s.body.append(resultCard(id, x)); else s.body.append(el('p', 'dim', 'It cannot be shown here: download it.'));
+    if (x) { const card = resultCard(id, x); const meta = card.querySelector('.res-head .dim'); if (meta) by.textContent = meta.textContent; s.body.append(card); }
+    else s.body.append(el('p', 'dim', 'It cannot be shown here: download it.'));
   } catch (e) { s.body.append(el('p', 'problem', String(e.message || e))); }
 }
 

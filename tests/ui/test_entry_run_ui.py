@@ -81,9 +81,9 @@ def _fake_host(state, root: Path) -> list[list[str]]:
 
 
 # Start run on Haskap's plan card (runs start only from Haskap's plan) opens the run's page: its
-# status line and its tabs. Chat has Haskap's updates (its entry started and finished, Haskap's
+# status line (in a card) and its tabs (as the Catalog's). Chat has Haskap's updates (its entry started and finished, Haskap's
 # checks, the decision it waits for); Workflow its live graph; Deliverables its report by entry,
-# opened in a centred pop-up and downloadable; Activity every signal with its totals. The decision
+# opened in a centred pop-up as the Catalog's and downloadable from its viewer; Activity every signal with its totals. The decision
 # waits above the tabs; asking for changes needs a note; Approve ends it as Finished.
 def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
     from harness.entries import install
@@ -128,7 +128,11 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
               crumbs: p.querySelector('[data-part=entry-run-crumbs]').innerText,
               title: document.getElementById('title').textContent,
               text: p.innerText,
-              nav: document.getElementById('nav-catalog').getAttribute('aria-current')}""")
+              nav: document.getElementById('nav-catalog').getAttribute('aria-current'),
+              look: {status: getComputedStyle(p.querySelector('[data-part=entry-run-status]')).borderTopStyle,
+                tabsRound: getComputedStyle(p.querySelector('[data-part=entry-run-tabs]')).borderTopLeftRadius,
+                chosenBg: getComputedStyle(p.querySelector('[data-part=entry-run-tabs] [aria-selected=true]')).backgroundColor
+                  !== getComputedStyle(p.querySelector('[data-part=entry-run-tabs]')).backgroundColor}}""")
         # Above the tabs: the way back to the plan's conversation and one status line, no more.
         assert got["above"] == ["entry-run-crumbs", "entry-run-status"], got["above"]
         assert " ".join(got["crumbs"].split()) == "Conversation / Run" and got["title"] == "Look for leaked secrets"
@@ -138,6 +142,8 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         assert "Waiting for your decision" in got["status"] and "gitleaks" in got["status"]
         assert got["tabs"] == [["Chat", "true"], ["Workflow", "false"], ["Deliverables", "false"],
                                ["Activity", "false"]], got["tabs"]
+        # As the mockup draws them: the status line in a card, the tabs as the Catalog's.
+        assert got["look"] == {"status": "solid", "tabsRound": "14px", "chosenBg": True}, got["look"]
         assert "gitleaks started in its sandbox" in got["chat"], got["chat"]
         # (Updates that follow one another are one message.)
         assert "gitleaks started in its sandbox. gitleaks finished. Haskap's checks passed." in got["chat"], got["chat"]
@@ -181,12 +187,19 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         page.js("document.querySelector('[data-part=entry-run-deliverable-open]').click();"
                 " await until(() => /All good\\./.test((document.querySelector('[data-part=entry-run-deliverable-popup] [data-part=result]') || {}).innerText || ''), 20000); return 1")
         pop = page.js("""const w = document.querySelector('[data-part=entry-run-deliverable-popup]'), r = w.querySelector('.sheet').getBoundingClientRect();
+            const card = w.querySelector('[data-part=result]');
             return {text: w.innerText, centred: Math.abs((r.left + r.right) / 2 - innerWidth / 2) < 4,
+              head: [...w.querySelector('.er-pop-head').children].map(x => x.innerText),
+              by: w.querySelector('[data-part=pop-by]').innerText,
+              box: getComputedStyle(card).borderTopStyle,
               foot: [...w.querySelectorAll('.foot2 button')].filter(b => b.getClientRects().length).map(b => b.innerText)}""")
         assert "All good." in pop["text"] and pop["centred"], pop
-        assert pop["foot"] == ["Download", "Close"], pop
+        # The Catalog's pop-up: the name and Close in one row, what it is under it, the report itself
+        # with no box round it and no bar of buttons at the foot (Download is in the viewer beside).
+        assert pop["head"] == ["report", "Close"] and "gitleaks" in pop["by"], pop
+        assert pop["box"] == "none" and pop["foot"] == [], pop
         _shot(page, "deliverable-popup.png")
-        page.js("[...document.querySelectorAll('[data-part=entry-run-deliverable-popup] .foot2 button')].find(b => b.innerText === 'Close').click(); return 1")
+        page.js("document.querySelector('[data-part=entry-run-deliverable-popup] [data-part=pop-close]').click(); return 1")
         _shot(page, "deliverables.png")
         # Activity: every signal, newest first, with its totals and one Show menu.
         page.js("document.getElementById('er-tab-activity').click();"
