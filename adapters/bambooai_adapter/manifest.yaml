@@ -102,3 +102,96 @@ usage:
      measured: "the proxy's log: 1 host run, re-hosted (a 5-row CSV, its mean and one bar chart; no search), 2026-11-15"}
   - {entry_point: analyse, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from BambooAI's analyst (bambooai/bambooai.py: pd_agent_converse, its
+# seats, _run_replay; analyst/session.py: Session.run (a turn loop, 5 failed cells in a row
+# force the report), _figures (FIGURES_ATTEMPTS 4), its guards; analyst/replay.py: assemble,
+# compare), as this adapter runs it (runner.py: LLM_CONFIG.json with every seat on the run's
+# model, 4, 8 or 16 analyst turns for quick, deep or adaptive, its reviewer off;
+# shim/haskap_bamboo_run.py: your data loaded, Haskap's search). One analyst; each turn is one
+# action.
+graph:
+  rows:
+    - id: load
+      label: Load
+      steps:
+        - id: data
+          kind: tool
+          label: Loads your data
+          note: A data frame
+          does: Loads your data file into a data frame for the analyst's notebook.
+    - id: decide
+      label: Analyse
+      steps:
+        - id: analyst
+          kind: agent
+          label: Analyst
+          note: One action a turn
+          does: >-
+            Each turn picks one action: run a notebook cell, look at data, search or read a
+            source, or write its report (asking you a question ends the run); 4 turns quick,
+            8 deep, 16 adaptive, as the task asks.
+    - id: act
+      label: Act
+      steps:
+        - id: cell
+          kind: tool
+          label: Notebook cell
+          note: Its own kernel
+          does: >-
+            Runs the cell in its notebook kernel; a failed cell is undone and its error goes
+            back to the analyst.
+        - id: source
+          kind: tool
+          label: Search and read
+          note: Up to 4 and 3
+          when: When it searches the web or reads a page.
+          when_tag: If it searches
+          does: Searches the web (up to 4 times) or reads a page (up to 3) through Haskap.
+    - id: figures
+      label: Figures
+      steps:
+        - id: plotter
+          kind: agent
+          label: Figures
+          note: Up to 4 tries
+          when: When it ran cells and wrote a report.
+          when_tag: If there is a report
+          does: Writes one plotting cell for the report's figures, corrected up to 3 times if it fails.
+    - id: check
+      label: Check
+      steps:
+        - id: guards
+          kind: check
+          label: Number checks
+          note: Every number sourced
+          does: >-
+            Checks that every number in the report appears in a cell's output, its code or a
+            cited passage, and that its units are right.
+        - id: rewriter
+          kind: agent
+          label: Rewriter
+          note: Plain language
+          does: Rewrites the report in plain language; its numbers are checked again.
+    - id: replay
+      label: Replay
+      steps:
+        - id: rerun
+          kind: check
+          label: Replay
+          note: A fresh process
+          when: When it ran cells.
+          when_tag: If it ran cells
+          does: >-
+            Runs the cells it kept again as one script in a fresh process and says whether the
+            results were reproduced.
+  loops:
+    - {id: turns, rows: [decide, act], label: "4, 8 or 16 turns"}
+  edges:
+    - {from: data, to: analyst}
+    - {from: analyst, to: [cell, source]}
+    - {from: cell, to: analyst, back: true, label: "Its output or error: the next turn"}
+    - {from: source, to: analyst, back: true, label: "Its output or error: the next turn"}
+    - {from: analyst, to: plotter, label: When it reports or its turns run out}
+    - {from: plotter, to: guards}
+    - {from: guards, to: rewriter}
+    - {from: rewriter, to: rerun}

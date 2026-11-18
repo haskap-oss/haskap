@@ -240,3 +240,79 @@ risk:
     - Its layout and table models and Tesseract run offline on the CPU from its pinned, read-only installation.
 tests:
   offline: [tests/entries/test_docling_adapter.py]
+# Its own steps, from Docling's PDF pipeline (docling/pipeline/standard_pdf_pipeline.py:
+# _init_models, _create_run_ctx (a thread per stage, joined by queues: preprocess, layout,
+# OCR, layout postprocess, tables, assemble), _assemble_document; models/base_ocr_model.py:
+# get_ocr_rects; models/stages/ocr/tesseract_ocr_cli_model.py; table_structure_model.py) and
+# its simple pipeline for other formats, as this adapter runs it (shim/
+# haskap_docling_convert.py: one document at a time, Tesseract for OCR, TableFormer, no
+# enrichment, Markdown and JSON). No model of a language; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: pages
+          kind: tool
+          label: PDF pages
+          note: Their text cells
+          does: Reads each page of a PDF with its text, page after page through the stages below.
+        - id: other
+          kind: tool
+          label: Other formats
+          note: Word, HTML and more
+          when: When the document is not a PDF or an image.
+          when_tag: If not a PDF
+          does: Reads the document's own structure directly, with no model.
+    - id: layout
+      label: Layout
+      steps:
+        - id: layoutmodel
+          kind: tool
+          label: Layout model
+          note: docling-layout-heron
+          does: >-
+            Finds each page's regions: text, headings, lists, tables, pictures, formulas.
+        - id: ocr
+          kind: tool
+          label: Tesseract OCR
+          note: Regions with no text
+          when: When a region is a picture or has no text layer.
+          when_tag: If text is missing
+          does: Reads the text of the regions the PDF has no text for.
+    - id: tables
+      label: Tables
+      steps:
+        - id: tableformer
+          kind: tool
+          label: Table model
+          note: TableFormer
+          when: When the layout finds a table.
+          when_tag: If there is a table
+          does: Works out each table's rows, columns and cells.
+    - id: assemble
+      label: Assemble
+      steps:
+        - id: assembler
+          kind: tool
+          label: Assembles it
+          note: Reading order
+          does: Puts the regions in reading order with their headings into one document.
+    - id: save
+      label: Save
+      steps:
+        - id: export
+          kind: tool
+          label: Markdown and JSON
+          note: And its status
+          does: >-
+            Saves each document as Markdown and as Docling's JSON, with whether it converted
+            fully, partly or not at all.
+  edges:
+    - {from: pages, to: layoutmodel}
+    - {from: layoutmodel, to: ocr}
+    - {from: layoutmodel, to: tableformer}
+    - {from: ocr, to: tableformer}
+    - {from: tableformer, to: assembler}
+    - {from: other, to: export}
+    - {from: assembler, to: export}

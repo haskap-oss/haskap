@@ -337,3 +337,48 @@ risk:
     - Its extensions are loaded only from its pinned, read-only installation, each checked by its own signature as well; it never installs one.
 tests:
   offline: [tests/entries/test_duckdb_adapter.py]
+# Its own steps, from this adapter's runner (runner.py: settings, prepare: duckdb -batch
+# -bail -f query.sql :memory: in your data folder; extensions only from the pinned folder,
+# none installed or downloaded, the settings locked; the last statement's rows as CSV).
+# DuckDB's own source is not imported (its pinned release binary runs), so its inside is drawn
+# from its README and how it is run. No model; no rounds.
+graph:
+  rows:
+    - id: prepare
+      label: Prepare
+      steps:
+        - id: sql
+          kind: tool
+          label: Your SQL
+          note: Settings locked
+          does: >-
+            Writes your SQL after its settings: only the pinned extensions, nothing installed
+            or downloaded, the settings locked, the last result as CSV.
+    - id: run
+      label: Run
+      steps:
+        - id: duckdb
+          kind: tool
+          label: DuckDB
+          note: In memory
+          does: Runs each statement in an in-memory database over your files, stopping at the first error.
+        - id: ext
+          kind: tool
+          label: Extensions
+          note: Pinned ones
+          when: When a query needs an extension (Parquet, JSON, Excel...).
+          when_tag: If one is needed
+          does: Loads the extension from its pinned folder.
+    - id: save
+      label: Save
+      steps:
+        - id: csv
+          kind: tool
+          label: result.csv
+          note: The last statement's rows
+          does: Writes the last statement's rows as CSV, and counts them.
+  edges:
+    - {from: sql, to: duckdb}
+    - {from: duckdb, to: ext}
+    - {from: ext, to: csv}
+    - {from: duckdb, to: csv}

@@ -208,3 +208,66 @@ risk:
     - Reads one PDF read-only and writes only the searchable copy and its text; calls no model, reaches no network and runs only its own pinned OCR engine.
 tests:
   offline: [tests/entries/test_ocrmypdf_adapter.py]
+# Its own steps, from OCRmyPDF's pipeline (src/ocrmypdf/_pipelines/ocr.py: _run_pipeline,
+# exec_concurrent; _pipelines/_common.py: process_page, postprocess; _pipeline.py:
+# is_ocr_required, get_orientation_correction, preprocess_deskew, finish_output_pdf), as this
+# adapter runs it (runner.py: --rotate-pages --deskew --sidecar --jobs 2, the internal PDF/A
+# writer when PDF/A is asked for). Two pages at a time; no model of a language; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: info
+          kind: tool
+          label: Reads the PDF
+          note: Each page's contents
+          does: >-
+            Reads every page's text, images and size; a page that already has text stops the
+            run ("already has text").
+    - id: page
+      label: Each page
+      steps:
+        - id: rotate
+          kind: tool
+          label: Orientation
+          note: Tesseract
+          does: Finds which way up the page is and turns it when Tesseract is confident.
+        - id: deskew
+          kind: tool
+          label: Deskew
+          note: Rasterised
+          does: Renders the page as an image and straightens it.
+        - id: tesseract
+          kind: tool
+          label: Tesseract OCR
+          note: Its text and places
+          does: Reads the page's words and where each one is, in your language.
+    - id: graft
+      label: Text layer
+      steps:
+        - id: layer
+          kind: tool
+          label: Text layer
+          note: Under the image
+          does: Puts the words as an invisible, searchable layer on the page.
+    - id: finish
+      label: Finish
+      steps:
+        - id: post
+          kind: tool
+          label: Finishing
+          note: Text, PDF/A, optimise
+          does: Writes the plain text beside it, makes a PDF/A when asked, and optimises the file.
+        - id: valid
+          kind: check
+          label: Output check
+          note: A valid PDF
+          does: Checks the output is a valid PDF (and a valid PDF/A when asked).
+  edges:
+    - {from: info, to: rotate}
+    - {from: rotate, to: deskew}
+    - {from: deskew, to: tesseract}
+    - {from: tesseract, to: layer}
+    - {from: layer, to: post}
+    - {from: post, to: valid}

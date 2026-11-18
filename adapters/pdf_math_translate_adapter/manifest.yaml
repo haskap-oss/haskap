@@ -133,3 +133,57 @@ usage:
      measured: "the proxy's log: a one-page PDF, 2026-11-14"}
   - {entry_point: translate, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from PDFMathTranslate (pdf2zh/pdf2zh.py: main; high_level.py: translate,
+# translate_patch, translate_stream; converter.py: receive_layout (formulas kept as
+# placeholders), worker; translator.py: OpenAITranslator, rate limits retried up to 100 times;
+# cache.py), as this adapter runs it (runner.py: its DocLayout-YOLO ONNX model, the run's model
+# through its OpenAI service, 4 paragraphs at a time, no BabelDOC). No rounds.
+graph:
+  rows:
+    - id: layout
+      label: Layout
+      steps:
+        - id: yolo
+          kind: tool
+          label: Layout model
+          note: DocLayout-YOLO
+          does: Finds each page's figures, tables and formulas, which are kept as they are.
+    - id: parse
+      label: Parse
+      steps:
+        - id: paragraphs
+          kind: tool
+          label: Paragraphs
+          note: Formulas set aside
+          does: Groups the page's text into paragraphs and replaces each formula with a placeholder.
+    - id: translate
+      label: Translate
+      steps:
+        - id: translator
+          kind: agent
+          label: Translator
+          note: 4 paragraphs at once
+          does: >-
+            Translates each paragraph in one model request, keeping the placeholders; a
+            paragraph translated before comes from its cache, and a failed request is retried.
+    - id: typeset
+      label: Typeset
+      steps:
+        - id: setter
+          kind: tool
+          label: Typesets
+          note: Formulas put back
+          does: Sets the translation in the page's place with the formulas put back, in a font for the language.
+    - id: output
+      label: Output
+      steps:
+        - id: pdfs
+          kind: tool
+          label: Mono and dual PDFs
+          note: Fonts embedded
+          does: Writes the translated PDF and one with the original and translated pages side by side.
+  edges:
+    - {from: yolo, to: paragraphs}
+    - {from: paragraphs, to: translator}
+    - {from: translator, to: setter}
+    - {from: setter, to: pdfs}
