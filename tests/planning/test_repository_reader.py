@@ -123,7 +123,7 @@ def _tools(body: dict) -> set[str]:
 
 # Haskap is built with code search and git history beside its file viewer, and with
 # no terminal, no test runner and no file editor that writes (its document reader, for
-# attached files, reads only); Designer's agent has none of them.
+# attached files, reads only); a tool-less agent (the Coordinator's role) has none of them.
 def test_the_planner_holds_code_search_and_git_history_read_only(monkeypatch):
     from pydantic import BaseModel
 
@@ -141,9 +141,9 @@ def test_the_planner_holds_code_search_and_git_history_read_only(monkeypatch):
     assert {"HaskapCodeSearchTool", "HaskapGitHistoryTool", "HaskapFileEditorTool"} <= names
     assert not names & {"TerminalTool", "HaskapTestRunTool"}
     assert {"code_search", "git_history"} <= enforcement.EXECUTORS["conversation.spec"].tools
-    designer = {t.name for t in build_agent(role=Role.SYNTHESIZER, spec=spec, response_schema=Out,
-                                            usage_id="t", llm=_placeholder_llm()).tools}
-    assert not designer & {"HaskapCodeSearchTool", "HaskapGitHistoryTool"}
+    tool_less = {t.name for t in build_agent(role=Role.SYNTHESIZER, spec=spec, response_schema=Out,
+                                             usage_id="t", llm=_placeholder_llm()).tools}
+    assert not tool_less & {"HaskapCodeSearchTool", "HaskapGitHistoryTool"}
 
 
 # A direct question about the repository is answered in the conversation: Haskap's

@@ -59,10 +59,10 @@ produces a task, its plan and the workflow that runs it.
 `HASKAP_HOME` names. It holds settings, credentials, conversations, runs and
 the pinned runtimes.
 
-**Designer.** The earlier workflow editor's agent, and the profile that drafts a custom
-agent's text. Haskap itself now makes the workflow that runs each plan, in the same
-conversation; there is no separate Designer conversation. See
-[Custom workflows](workflows.md#create-a-workflow-with-designer) for workflows made before.
+**Designer.** The earlier workflow editor's agent, now removed with its profile and its
+conversations. Haskap makes the workflow that runs each plan, in the same conversation, and
+makes agents too. See [Custom workflows](workflows.md#create-a-workflow-with-designer) for
+workflows made before.
 
 **Egress proxy.** Haskap's local proxy for model requests on a paid API
 connection. An agent sends its requests to the proxy and never holds a provider

@@ -4,8 +4,8 @@
 # The server is harness.ui.server on a loopback port with the owner's session
 # (tests/support/signin.py); the stores are the test's own XDG_CONFIG_HOME; connections come
 # from tests/support/team_world.py; nothing reaches a provider.
-# Workflows are made in a conversation with Designer (tests/planning/test_designer.py): the
-# workflow editor's routes (create, edit, validate, draft) no longer exist.
+# Haskap makes the workflow that runs each plan (tests/haskap_agents): the workflow editor's
+# routes (create, edit, validate, draft) no longer exist.
 
 from __future__ import annotations
 

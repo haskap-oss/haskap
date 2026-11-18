@@ -444,11 +444,10 @@ def test_a_run_snapshot_is_not_changed_by_later_edits(monkeypatch):
     assert any("a Coordinator works only from what it is sent" in m for m in got), got
 
 
-# Each field has its own job: the Short description is the one line agent lists, pickers and
-# Designer's agent labels show; the Purpose is what Haskap and Designer read to decide.
+# Each field has its own job: the Short description is the one line agent lists and pickers
+# show; the Purpose is what Haskap reads to decide.
 def test_the_short_description_labels_the_agent_and_the_purpose_decides():
     from harness.agents import spec
-    from harness.workflow import designer
 
     a = custom.create(EXPERIMENTER)
     row = ap.BY_ID[a.id].view()
@@ -456,9 +455,6 @@ def test_the_short_description_labels_the_agent_and_the_purpose_decides():
     assert row["purpose"] == EXPERIMENTER["purpose"]
     seen = spec.step_agents()[a.id]
     assert seen["line"] == EXPERIMENTER["description"] and seen["purpose"] == EXPERIMENTER["purpose"]
-    line = next(x for x in designer.catalogue_text().splitlines() if x.startswith(f"- {a.id}:"))
-    assert f"Computational Experimenter (the person's agent, {EXPERIMENTER['description']})" in line
-    assert line.endswith(EXPERIMENTER["purpose"]), line
     # Without a Short description, lists show the purpose.
     b = custom.create(_fields(name="Plain Experimenter", description=""))
     assert ap.BY_ID[b.id].view()["description"] == EXPERIMENTER["purpose"]

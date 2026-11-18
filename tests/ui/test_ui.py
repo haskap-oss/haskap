@@ -175,9 +175,7 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
                                       "token (macOS keeps no environment to read it from)",
         "drafts.remove_leftovers": "removes what interrupted drafting calls and Haskap "
                                    "turns left in the runs folder, once their process is gone",
-        # Approve on a proposal of Designer's (harness.workflow.designer): the shown record,
-        # checked again, saved by harness.workflow.custom_workflows. (A conversation's paid
-        # backups, its larger budget, an edited message, a project chosen at its start and a
+        # (A conversation's paid backups, its larger budget, an edited message, a project chosen at its start and a
         # refused key recorded during its turn went with the earlier planner's turns,
         # M13 S5.)
     }

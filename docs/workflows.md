@@ -200,8 +200,9 @@ review, approval and publishing as the built-in workflows.
 ### Create a workflow with Designer
 
 There is no Designer any more: Haskap makes the workflow that runs each plan, in the same
-conversation ([Entries](entries.md#haskaps-own-agents)). What follows describes workflows
-made with the earlier Designer, kept to read.
+conversation ([Entries](entries.md#haskaps-own-agents)). Conversations with the earlier
+Designer are no longer listed or shown; what follows describes how the workflows saved from
+them were made.
 
 Selecting **Create workflow** opened a conversation with **Designer**. It needs
 no repository. Say what the workflow must do. Designer asks what it needs,

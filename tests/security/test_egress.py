@@ -104,11 +104,11 @@ def test_nothing_but_egress_starts_a_proxy():
 
 # Boundary: metered spec turns. The UI's turns were taken by `harness spec-turn` inside the
 # `drive` handed to metered_run; since M13 S5 nothing outside the spec agent's own module
-# takes a spec or Designer turn at all, so none can be taken outside a metered run: no module
-# under harness/ but harness/agents/spec.py and designer.py imports or calls their advance,
-# propose or metered_run.
+# takes a spec turn at all, so none can be taken outside a metered run: no module
+# under harness/ but harness/agents/spec.py imports or calls its advance, propose or
+# metered_run.
 def test_spec_turns_are_only_taken_inside_a_metered_run():
-    own = {"harness/agents/spec.py", "harness/agents/designer.py"}
+    own = {"harness/agents/spec.py"}
     turns = {"advance", "propose", "metered_run"}
     offenders = []
     for path in (ROOT / "harness").rglob("*.py"):
@@ -116,13 +116,12 @@ def test_spec_turns_are_only_taken_inside_a_metered_run():
         if rel in own:
             continue
         for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(n, ast.ImportFrom) and n.module in (
-                    "harness.agents.spec", "harness.agents.designer") \
+            if isinstance(n, ast.ImportFrom) and n.module == "harness.agents.spec" \
                     and any(a.name in turns for a in n.names):
                 offenders.append(f"{rel}:{n.lineno}")
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
                     and n.func.attr in turns and isinstance(n.func.value, ast.Name) \
-                    and n.func.value.id in ("spec", "designer"):
+                    and n.func.value.id == "spec":
                 offenders.append(f"{rel}:{n.lineno}")
     assert not offenders, offenders
 

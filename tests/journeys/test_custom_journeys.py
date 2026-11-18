@@ -13,8 +13,7 @@
 # server's own routes (the custom workflow's parameters, the workflow check, Start). C goes
 # the whole way through the page on the journey fixture of tests/conftest.py: Use in a new
 # task, the conversation with Haskap stand-in, its Proposed plan, Plan details and
-# Start. G runs on the journey fixture. Workflows are made in a conversation with Designer
-# (tests/journeys/test_designer_journey.py); here they are saved as its Approve saves them
+# Start. G runs on the journey fixture. Custom workflows are saved straight to their store
 # (make_workflow). No real provider, GitHub
 # or paid API is used. HASKAP_TEST_SHOTS names a directory for screenshots
 # (custom-journeys/*-standin.png).
@@ -89,8 +88,8 @@ def make_agent(page, template: str, name: str, purpose: str, instructions: str, 
 
 
 # A new workflow named `name` with `stages` [(workflow id, {role profile: agent id}, builders
-# or None)], saved as Designer's Approve saves a proposal that passed Haskap's check (the
-# conversation itself is journey D), with the configuration of the window `state`.
+# or None)], checked and saved to the custom workflow store, with the configuration of the
+# window `state`.
 # Returns: the new workflow's id.
 def make_workflow(state, name: str, stages: list) -> str:
     from harness.workflow import custom_workflows as cw

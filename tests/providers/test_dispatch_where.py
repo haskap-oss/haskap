@@ -28,7 +28,6 @@ def _decide(active: chain.Active) -> dispatch_gate.Decision:
 # "run" for a run's role, matching chain.interactive.
 @pytest.mark.parametrize("active, where", [
     (chain.Active("spec", 0, ENTRY), "planner"),
-    (chain.Active("designer", 0, ENTRY, "designer"), "planner"),
     (chain.Active("builder-a", 0, ENTRY, "builder"), "run"),
 ])
 def test_the_gate_reads_where_a_call_runs_as_the_entry_check_does(active, where):
@@ -48,7 +47,6 @@ def test_kimi_code_is_sent_for_the_conversation_and_for_a_runs_roles(monkeypatch
 
     assert route_policy.reason("kimi-code", route_policy.UNATTENDED) == ""
     for active in (chain.Active("spec", 0, ENTRY),
-                   chain.Active("designer", 0, ENTRY, "designer"),
                    chain.Active("builder-a", 0, ENTRY, "builder")):
         got = _decide(active)
         assert got.ok, (active.agent_id, got.reason)

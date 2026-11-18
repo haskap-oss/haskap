@@ -123,7 +123,7 @@ def test_the_task_planner_is_told_which_image_of_its_request_the_picture_is(tmp_
     assert "base64" not in seen and "PNG\r" not in seen
 
 
-# A picture that is not shown to the agent (Designer on a model that reads no images) says
+# A picture that is not shown to the agent (a model that reads no images) says
 # so and asks the agent not to guess.
 def test_a_picture_not_shown_says_so_and_does_not_invite_a_guess(tmp_path):
     s = conversation(tmp_path)
@@ -131,22 +131,6 @@ def test_a_picture_not_shown_says_so_and_does_not_invite_a_guess(tmp_path):
     send(tmp_path, s, "Here is the screenshot.", rec)
     seen = att.for_agent(tmp_path, [rec["id"]])
     assert "It is not shown to you" in seen and "do not guess" in seen
-
-
-# Designer, which has no tools, is refused a picture when none of its models reads images and
-# any document it cannot read, each with a sentence; a PDF goes through.
-def test_designer_is_refused_what_it_cannot_read(tmp_path):
-    from tests.support.documents_world import make_pdf
-
-    s = conversation(tmp_path)
-    shot = upload(tmp_path, "layout.png", picture())
-    with pytest.raises(att.AttachmentError, match="none of Designer's models can see images"):
-        send(tmp_path, s, "Here.", shot, reader="designer", sees_images=False)
-    db = upload(tmp_path, "shop.sqlite", b"SQLite format 3\x00" + bytes(200))
-    with pytest.raises(att.AttachmentError, match="cannot be sent to Designer"):
-        send(tmp_path, s, "Here.", db, reader="designer")
-    pdf = upload(tmp_path, "rules.pdf", make_pdf(tmp_path / "r.pdf", ["Rule one."]).read_bytes())
-    send(tmp_path, s, "Here.", pdf, shot, reader="designer", sees_images=True)
 
 
 # The task's note carries the picture's digest, that Haskap saw it, the message it
