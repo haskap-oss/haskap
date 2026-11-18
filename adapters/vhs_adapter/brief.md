@@ -36,7 +36,7 @@ To record a demo:
    Set TypingSpeed 60ms
 
    Hide
-   Type "cd demo-files && clear"
+   Type "set +m && cd demo-files && clear"
    Enter
    Show
 
@@ -51,9 +51,12 @@ To record a demo:
    Use `Hide`/`Show` for set-up the viewer should not see, `Wait /regex/` (or `Sleep`) to
    let a command finish before the next one, and `Screenshot "{outputs}/<name>.png"` for a
    still of a moment worth showing (it keeps the next frame, so a `Sleep` must follow it).
-   Paths in a tape are written in double quotes. The shell is bash, in the working copy, with no network:
-   prepare any files the demo uses before you record it, and keep what the tape types to
-   commands that work offline.
+   Paths in a tape are written in double quotes. The shell is bash, in the working copy,
+   with no network: prepare any files the demo uses before you record it, and keep what the
+   tape types to commands that work offline. Haskap checks every program a typed command
+   starts before it runs, and a refused one fails with "Operation not permitted" and says
+   why; keep the hidden `set +m` first (it turns off the shell's job notices, which that
+   check would otherwise print as "Stopped" and "Done" lines).
 2. Check it, then record it: `vhs validate demo.tape`, then `vhs demo.tape`. It prints each
    command as it plays and then `Creating ...` for each output. If it fails, fix the tape and
    run it again.

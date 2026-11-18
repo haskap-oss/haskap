@@ -714,6 +714,24 @@ def _tgid(tid: int) -> int:
 # State: _trusted maps exact argv tuples Haskap itself launches to the identity of their
 #   program; _cache is the allow-cache; _pending the verification of each process's last
 #   allowed exec.
+
+# The start command Haskap builds for a host agent that streams its output to a file
+# (adapters/claude_code_adapter/runner.py): /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh
+# PROGRAM ARGS..., whose shell execs exactly PROGRAM ARGS.
+_STREAM_WRAPPER = ("/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh")
+
+
+# Returns: ``argv`` and, when it is Haskap's stream wrapper around a program, the exact
+#   program and arguments that wrapper execs: both are Haskap's own launch (its prompt
+#   argument is the run's task, never a command), so neither is checked as one.
+def launched_by(argv) -> list[tuple[str, ...]]:
+    argv = tuple(str(a) for a in argv)
+    out = [argv]
+    if argv[:4] == _STREAM_WRAPPER and len(argv) > 4:
+        out.append(argv[4:])
+    return out
+
+
 class ExecGuard:
 
     def __init__(self, *, decide=None, record=None, agent: str = "",
@@ -745,8 +763,14 @@ class ExecGuard:
 
     # Lets exactly ``argv`` (path and arguments) pass without a check, wherever in the tree
     # it is exec'd: what Haskap itself launches (the jail, the forwarder, the entry's start
-    # command). The program's identity, when it can be opened here, must match too.
+    # command and the program its start command execs, launched_by). The program's
+    # identity, when it can be opened here, must match too.
     def trust(self, argv) -> ExecGuard:
+        for inner in launched_by(argv)[1:]:
+            self._trust_one(inner)
+        return self._trust_one(argv)
+
+    def _trust_one(self, argv) -> ExecGuard:
         argv = tuple(str(a) for a in argv)
         try:
             st = os.stat(argv[0])

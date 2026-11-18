@@ -710,6 +710,12 @@ class Pack(_Strict):
     #   Only build-time search paths into the read-only installation; never where programs are
     #   loaded from (LD_LIBRARY_PATH stays refused).
     libraries: tuple[str, ...] = ()
+    # Whether every program started in its host's jail is also checked at the kernel before
+    # it runs (harness.runtime.execve_guard: refused unless Haskap's command check allows
+    # it), beside the host's own hooks: for a pack whose tools run commands the host's hooks
+    # never see (the commands a VHS tape types into its own shell). The host's controls stay
+    # as they are; this only adds the exec check over the whole jail.
+    exec_check: bool = False
 
     @model_validator(mode="after")
     def _sound(self) -> Pack:

@@ -299,6 +299,16 @@ def compute_of(m) -> list[dict]:
     return [local, *machines, gpu]
 
 
+# Returns: How ``m``'s commands are checked, in words: its risky_commands delivery, and for a
+#   skill pack that asks for it, the exec check over its host's whole sandbox too.
+def command_check(m) -> str:
+    text = CONTROL_WORDS["risky_commands"][1].get(m.controls.get("risky_commands", ""), "")
+    if m.pack is not None and m.pack.exec_check:
+        text += (" Every program started in its sandbox, its tools' own commands too, is "
+                 "also checked by the system before it runs.")
+    return text
+
+
 # Returns: The steps an entry's run goes through, as its page draws them: [{"id", "title",
 #   "text"}], from its manifest's controls.
 def graph_of(m) -> list[dict]:
@@ -314,7 +324,7 @@ def graph_of(m) -> list[dict]:
                   + {"rw": ", working on a copy of your files.", "ro": ", reading your files only.",
                      "none": ", without your files."}[m.sandbox.workspace])},
         {"id": "commands", "title": "Haskap's command check",
-         "text": CONTROL_WORDS["risky_commands"][1].get(c.get("risky_commands", ""), "")},
+         "text": command_check(m)},
         {"id": "models", "title": "Your connection, through Haskap",
          "text": ("Its model requests go out only through Haskap, on the connection you choose, "
                   "within your limits." if _protocol(m) != "none" else
@@ -348,7 +358,9 @@ def entry_page(entry_id: str) -> tuple[int, dict]:
         return {"name": p.name, "kind": p.kind, "kind_name": k.name if k else p.kind,
                 "required": p.required}
 
-    controls = [{"id": cid, "name": words[0], "how": words[1].get(m.controls.get(cid, ""), "")}
+    controls = [{"id": cid, "name": words[0],
+                 "how": (command_check(m) if cid == "risky_commands"
+                         else words[1].get(m.controls.get(cid, ""), ""))}
                 for cid, words in CONTROL_WORDS.items()]
     return 200, {**card(e),
                  "entry_points": [{"id": p.id, "summary": p.summary,

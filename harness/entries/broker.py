@@ -641,11 +641,20 @@ class Broker:
             guard.trust(got.layout.forward.wrap(got.argv))
         return guard
 
-    # Returns: (whether execs are refused, the record's path or None) for ``got``.
-    # Errors: Refused for a record outside the writable places, or an enforcing entry
-    #   given no safety check.
+    # Returns: (whether execs are refused, the record's path or None) for ``got``: refused
+    #   for an entry whose risky_commands delivery is execve-audit, and for a host running a
+    #   skill pack that asks for the exec check over its host's jail (manifest
+    #   pack.exec_check), named from the pack's manifest, never by the run.
+    # Errors: Refused for a record outside the writable places, an unknown pack, or an
+    #   enforcing entry given no safety check.
     def _guard_wanted(self, got: _Launch, req: dict) -> tuple[bool, Path | None]:
         enforce = got.entry.manifest.controls["risky_commands"] == "execve-audit"
+        if req.get("pack"):
+            pack = registry.get(str(req["pack"]), self.base)
+            if pack is None:
+                raise Refused(f"no skill pack {req['pack']!r}")
+            enforce = enforce or bool(pack.manifest.pack is not None
+                                      and pack.manifest.pack.exec_check)
         raw = str(req.get("exec_record") or "")
         record = _real(raw) if raw else None
         if record is not None and not _within(record.parent, self.writable):

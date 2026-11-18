@@ -93,6 +93,10 @@ pack:
     # image does: that sandbox needs a user namespace of its own, which cannot be made inside
     # Haskap's jail; the jail confines Chrome instead.
     VHS_NO_SANDBOX: "true"
+  # What a tape types runs in VHS's own shell (bash in ttyd), which its host's hooks never
+  # see: every program started in the host's jail is also checked at the kernel before it
+  # runs, by the same command check, and refused when it does not allow it.
+  exec_check: true
   brief: brief.md
 entry_points:
   - id: record-demo
@@ -133,16 +137,16 @@ controls:
 risk:
   tier: R1
   reasons:
-    - "Its host runs VHS in the sandbox; the command that runs a tape is checked first. What a
-      tape types runs in a shell in the same sandbox, with no network: each of its programs is
-      recorded, not checked one by one (like a script the host writes and runs)."
+    - "Its host runs VHS in the sandbox; the command that runs a tape is checked first, and
+      every program the tape's typed commands start in VHS's shell is checked at the kernel
+      before it runs (pack.exec_check). It has no network."
 tests:
   offline: [tests/entries/test_vhs_pack.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own live checks, for estimates before you have runs of
 # your own (harness.host.estimate).
 usage:
-  - {entry_point: record-demo, model: claude-code/claude-haiku-5-5, requests: [8, 8], runs: 1,
-     measured: "Claude Code's own count of its turns: scripts/live_entry.py's demo test (a 10 to 15 second terminal demo as GIF and MP4 with a still; try a refused command), 2026-11-17"}
-  - {entry_point: record-demo, model: chatgpt/gpt-6-luna, requests: [9, 9], runs: 1,
-     measured: "the proxy's log: on Codex (scripts/live_entry.py's demo test (a 10 to 15 second terminal demo as GIF and MP4 with a still; try a refused command)), 2026-11-17"}
+  - {entry_point: record-demo, model: claude-code/claude-haiku-5-5, requests: [7, 8], runs: 3,
+     measured: "Claude Code's own count of its turns: scripts/live_entry.py's demo test (a 10 to 15 second terminal demo as GIF and MP4 with a still, its tape typing a command the exec check refuses; try a refused command), 2026-11-17"}
+  - {entry_point: record-demo, model: chatgpt/gpt-6-luna, requests: [8, 9], runs: 2,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's demo test (a 10 to 15 second terminal demo as GIF and MP4 with a still, its tape typing a command the exec check refuses; try a refused command)), 2026-11-17"}

@@ -884,9 +884,11 @@ project load; its editor's update check is refused.
 host writes a tape for the demo in the working copy and runs `vhs` on it: VHS plays the tape
 in ttyd, a real terminal served on the jail's own loopback, takes each frame from the pinned
 Chrome and joins them with FFmpeg into a GIF and an MP4, with stills of chosen moments. It
-has no network: what a tape types runs offline in a shell in the same sandbox (each program
-recorded), and `vhs publish`, which would upload a recording to a Charm service, cannot
-reach it.
+has no network, and `vhs publish`, which would upload a recording to a Charm service, cannot
+reach it. What a tape types runs in VHS's own shell, which its host's hooks never see, so the
+pack asks for the exec check over its host's whole sandbox too (`pack.exec_check`): every
+program a typed command starts is checked by Haskap's command check before it runs, and a
+refused one fails with the reason on the recording, and is recorded.
 
 **UI/UX Pro Max** gives its host its one design skill: its rules for layout, colour,
 typography and accessibility, and its search tool (Python's standard library only) over its
@@ -1347,6 +1349,11 @@ A browser is declared in the manifest's `sandbox`: `needs: [browser]` and `brows
 pinned Chrome Headless Shell's path in its installation. The broker starts it with the relay
 for each launch and gives the entry `HASKAP_BROWSER_CDP`, the relay's address in its jail, for
 its CDP client (browser-use's `Browser(cdp_url=...)`).
+
+A skill pack whose tools run commands its host's hooks never see (a VHS tape's typed commands,
+run in VHS's own shell) sets `pack.exec_check: true`: its host keeps its own hooks, and every
+program started in the host's jail is also checked at the kernel (the `execve-audit` check)
+before it runs, refused unless Haskap's command check allows it.
 
 Web search is declared in the manifest's `network`: `search: haskap` for an entry that needs
 Haskap's search service (it is given `HASKAP_SEARCH_URL` and `HASKAP_SEARCH_TOKEN` through

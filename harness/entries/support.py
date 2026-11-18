@@ -208,7 +208,8 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
         why = needs.problem(need)
         if why:
             return f"{m.name} {why}"
-    if m.controls.get("risky_commands") == "execve-audit" and not _exec_check_here():
+    if (m.controls.get("risky_commands") == "execve-audit"
+            or (m.pack is not None and m.pack.exec_check)) and not _exec_check_here():
         return (f"{m.name} checks every command at exec, which needs Linux seccomp user "
                 "notification, and this computer's kernel does not offer it")
     return ""
