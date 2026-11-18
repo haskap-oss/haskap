@@ -89,7 +89,7 @@ def _click_at(page, x: int, y: int) -> None:
                   clickCount=0 if kind == "mouseMoved" else 1)
 
 
-# The home has one button per shelf, opening the Catalog on that shelf's tab. The Catalog page
+# The home has no shelf buttons (nor See the catalog or Your plans). The Catalog page
 # is headed "Catalog" (no "What do you want to do?", no row of jump buttons); its shelves are
 # tabs (the Agents page's .tabs.wf-tabs tab list: a short name with its count, the title on
 # hover) that fill the bar to its end and move by the arrow keys, Home and End, one shelf shown
@@ -106,12 +106,14 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
     page = _page(journey, tmp_path)
     try:
         page.size(1440, 900)
-        home = page.js("""await until(() => document.querySelector('[data-part=catalog-home]:not([hidden]) button'), 15000);
-            return [...document.querySelectorAll('[data-part=catalog-home] button')].map(b => b.textContent)""")
-        assert home[:7] == ["Build software", "Create content", "Games and 3D", "Research and science",
-                            "Documents and data", "Secure it", "Review docs, pages and changes"]
-        assert "See the catalog" in home
-        page.click("[data-part=catalog-home] button[data-shelf=games]")
+        home = page.js("""await until(() => document.querySelector('[data-part=welcome]'), 15000);
+            await new Promise(r => setTimeout(r, 1500));
+            return {shelves: !!document.querySelector('[data-part=catalog-home]'),
+                    text: document.getElementById('thread').innerText}""")
+        assert not home["shelves"], "the home has no shelf buttons, as the mockup has it"
+        assert "See the catalog" not in home["text"] and "Your plans" not in home["text"]
+        page.click("#nav-catalog")
+        page.click("[data-part=catalog-tabs] [role=tab][data-tab=games]")
         at = page.js("""await until(() => document.activeElement && document.activeElement.closest('[data-part=catalog-tabs]'), 15000);
             return {hash: location.hash, tab: document.activeElement.dataset.tab}""")
         assert at == {"hash": "#catalog", "tab": "games"}
@@ -176,8 +178,15 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
               graph: !!s.querySelector('.g-host'),
               gone: ['catalog-graph', 'catalog-inside', 'compute-picker', 'entry-start', 'entry-runs', 'catalog-exceptions']
                 .filter(p => s.querySelector('[data-part=' + p + ']')),
-              back: !!s.querySelector('button.back')}""")
+              back: !!s.querySelector('button.back'),
+              // Words of the table's headings and connection names split over two lines.
+              split: [...s.querySelectorAll('[data-part=catalog-support] th, [data-part=catalog-support] td:first-child')]
+                .flatMap(c => c.textContent.split(/\\s+/).filter(w => w.length > 3).filter(w => {
+                  const t = [...c.childNodes].find(n => n.nodeType === 3 && n.textContent.includes(w)); if (!t) return false;
+                  const r = document.createRange(), at = t.textContent.indexOf(w); r.setStart(t, at); r.setEnd(t, at + w.length);
+                  return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size > 1; }))}""")
         assert entry["hash"] == "#catalog/mini-swe-agent" and entry["behind"]
+        assert entry["split"] == [], entry["split"]
         assert entry["title"] == "mini-swe-agent"
         assert "v2.4.6 · MIT · run unmodified · https://github.com/SWE-agent/mini-swe-agent" in entry["credit"]
         assert entry["repo"] == "https://github.com/SWE-agent/mini-swe-agent"
@@ -267,7 +276,7 @@ def test_the_conversation_box_takes_voice(journey, tmp_path):
             out.after = document.querySelectorAll('[data-part=composer-listening]').length;
             out.back = s.dataset.mode;
             return out""")
-        assert got["empty"] == "voice" and got["label"] == "Talk" and got["typed"] == "send"
+        assert got["empty"] == "voice" and got["label"] == "Voice" and got["typed"] == "send"
         assert got["controls"] <= 1 and got["talkButtons"] == 0
         assert got["mute"] == got["end"] == got["marks"] == got["voiceControls"] == 1
         assert got["after"] == 0 and got["back"] == "voice"
@@ -475,8 +484,7 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
     monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", **_kw: [CLAUDE])
     page = _page(journey, tmp_path)
     try:
-        page.js("(await until(() => document.querySelector('[data-part=open-new-planner]'), 15000)).click();"
-                " await until(() => document.getElementById('np-start'), 15000); return 1")
+        page.js("location.hash = '#planner'; await until(() => document.getElementById('np-start'), 15000); return 1")
         assert page.js("return !!document.querySelector('[data-part=new-planner-form] .vc-btn')")
         page.js("""const t = document.querySelector('[data-part=new-planner-form] textarea'); t.value = 'Fix my login bug';
             document.getElementById('np-start').click();

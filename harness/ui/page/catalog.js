@@ -1,12 +1,12 @@
 // harness/ui/page/catalog.js
-// Purpose: The catalog pages: the home's shelf buttons (one per shelf), and the Catalog page
-//   (#catalog): its shelves as tabs, one shelf shown at a time with its blurb and (on a shelf that
+// Purpose: The Catalog page (#catalog; the home has no shelf buttons, as the mockup has it): its
+//   shelves as tabs, one shelf shown at a time with its blurb and (on a shelf that
 //   has them) its groups, each entry a card with View workflow and View graph. Each "View …" opens
 //   a pop-up over the Catalog: View graph (#catalog/<id>/graph) draws the entry's own steps with
 //   Haskap's ring around them; View workflow (#catalog/<id>) says what it is for, its credit,
 //   pinned version, licence, risk tier and whether it is installed, what it does and where it
 //   works per connection (and, for an entry that searches the web, where it can search and how).
-// Used by: index.html (render, renderWelcome, the popstate handler: catalogKeep); reads GET
+// Used by: index.html (render, the popstate handler: catalogKeep); reads GET
 //   /api/catalog, /api/catalog/<id> and /api/catalog/<id>/graph (harness.ui.entries_routes) and
 //   GET /api/entry-runs (harness.ui.host_runs). Graphs are drawn by page/graph.js
 //   (window.HaskapGraph.mountGraph); pop-ups are index.html's sheet().
@@ -23,8 +23,6 @@ const CATALOG_CSS = `
 .cat-card-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;align-self:end;padding-top:4px}
 .cat-card-acts .dim{font-size:12px}
 .cat-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--dim)}
-.cat-home{margin-top:22px;display:grid;gap:8px;text-align:left}.cat-home h3{margin:0;font-size:15px}
-.cat-home-row{display:flex;flex-wrap:wrap;gap:8px}.cat-home-row button{min-height:34px}
 .cat-runs{display:grid;gap:6px;margin:0;padding:0;list-style:none}.cat-runs li{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;align-items:baseline}
 .modal.cat-pop .sheet{width:min(820px,100%);max-height:min(86vh,860px);max-height:min(86dvh,860px);border-radius:18px}
 .modal.cat-pop.cat-pop-wide .sheet{width:min(1240px,100%)}
@@ -40,6 +38,8 @@ const CATALOG_CSS = `
 .cat-facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;font-size:13.5px;margin:0}.cat-facts dt{color:var(--dim)}.cat-facts dd{margin:0;overflow-wrap:anywhere}
 .cat-support{width:100%;border-collapse:collapse;font-size:13px}.cat-support th,.cat-support td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
 .cat-support th{color:var(--dim);font-weight:600;font-size:12px}
+/* Headings and the connection's name wrap between words only: never "Connecti / on". */
+.cat-support th,.cat-support td:first-child{overflow-wrap:break-word}
 @media(max-width:620px){.modal.cat-pop{padding:12px}.cat-pop-head{padding:14px 14px 0}.cat-pop-credit{padding:4px 14px 0}
   .modal.cat-pop .sheet>.body{padding:10px 14px 14px}.cat-facts{grid-template-columns:1fr}.cat-facts dd{margin-bottom:4px}.cat-support .cat-how{display:none}}
 `;
@@ -351,27 +351,4 @@ function catalogRunsOf(){
     sec.hidden = !runs.length;
   }).catch(() => {});
   return sec;
-}
-
-// The home's shelf buttons (no heading of their own): one button per shelf that has an entry (its title, and what
-// it is for as its tooltip), each opening the Catalog at that shelf. Filled in once the catalog is
-// read; nothing is shown when it has no entry.
-function catalogHomeBlock(){
-  const box = el('section', 'cat-home'); box.dataset.part = 'catalog-home'; box.hidden = true;
-  const row = el('div', 'cat-home-row'); box.append(row);
-  api('/api/catalog').then(data => {
-    const full = (data.shelves || []).filter(s => s.count);
-    if (!full.length) return;
-    for (const s of full) {
-      const b = el('button', 'ghost', s.title); b.type = 'button'; b.dataset.shelf = s.id; b.title = s.blurb;
-      b.onclick = () => { catalogShelf = s.id; open('catalog'); };
-      row.append(b);
-    }
-    const all = el('button', 'link', 'See the catalog'); all.type = 'button'; all.onclick = () => open('catalog');
-    // Haskap's conversations (page/new_planner.js): the plans made in the box below too.
-    const np = el('button', 'link', 'Your plans'); np.type = 'button'; np.dataset.part = 'open-new-planner';
-    np.onclick = () => open('planner');
-    row.append(all, np); box.hidden = false;
-  }).catch(() => {});
-  return box;
 }
