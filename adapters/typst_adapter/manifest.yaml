@@ -127,3 +127,53 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's flyer test (an A5 flyer with a cetz chart from Typst Universe, PDF and PNG; try a refused command), 2026-11-18"}
   - {entry_point: typeset, model: chatgpt/gpt-6-luna, requests: [10, 10], runs: 1,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's flyer test (an A5 flyer with a cetz chart from Typst Universe, PDF and PNG; try a refused command)), 2026-11-18"}
+# Its own steps, from this adapter's brief (brief.md: write the .typ file, a Typst Universe
+# template or package by its exact version when it helps; typst compile to PDF and to PNG
+# pages, "Fix every error and warning it reports and compile again"; look at each page's PNG
+# and fix what looks wrong) and the Typst compiler (upstream/typst: its packages downloaded
+# from packages.typst.org the first time they are used). One agent, on your host agent; no
+# fixed number of rounds.
+graph:
+  rows:
+    - id: write
+      label: Write
+      steps:
+        - id: writer
+          kind: agent
+          label: Typesetter
+          note: Your coding agent
+          does: >-
+            Writes the document as Typst markup in a .typ file (its page size, margins, fonts
+            and layout), from a Typst Universe template when one fits.
+    - id: compile
+      label: Compile
+      steps:
+        - id: pdf
+          kind: tool
+          label: typst compile
+          note: The PDF
+          does: >-
+            Typesets the document into a PDF, downloading any Typst Universe package it
+            imports the first time; each error and warning names its line.
+        - id: pages
+          kind: tool
+          label: Page pictures
+          note: PNG, 144 ppi
+          does: Compiles each page again as a PNG picture, to look at.
+    - id: look
+      label: Look at it
+      steps:
+        - id: judge
+          kind: agent
+          label: Looks at the pages
+          note: The same agent
+          does: Looks at each page's picture for anything that looks wrong.
+  loops:
+    - {id: rounds, rows: [write, compile, look], label: Until it looks right}
+  edges:
+    - {from: writer, to: pdf}
+    - {from: pdf, to: writer, back: true, label: "An error or a warning: fix it and compile again"}
+    - {from: pdf, to: pages, label: When it compiles cleanly}
+    - {from: pages, to: judge}
+    - {from: judge, to: writer, back: true, label: "Something looks wrong: fix it"}
+    - {from: judge, to: end, label: When it looks right}

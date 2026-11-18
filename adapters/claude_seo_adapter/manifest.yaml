@@ -136,3 +136,131 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: a 3-page audit of www.iana.org, its scripts through the public-web way out (6 connections), 2026-11-15"}
   - {entry_point: audit-site, model: chatgpt/gpt-6-luna, requests: [13, 13], runs: 1,
      measured: "the proxy's log: on Codex, a 3-page audit of www.iana.org, its scripts through the public-web way out (3 connections), 2026-11-15"}
+# Its own steps, per entry point. A page: its seo-page skill (upstream/claude-seo/skills/
+# seo-page/SKILL.md: "Run the Deterministic Checks" first, page_checks.py on saved HTML with
+# --file, its 47 checks and what was not checked; then what to analyse; its score card, issues
+# by priority, recommendations and schema suggestions), on the page read through Haskap's fetch
+# and its parse_html.py, as this adapter's brief says. A site: its seo-audit skill (skills/
+# seo-audit/SKILL.md: the home page, the business type, the crawl, the specialists inline, the
+# SEO Health Score by its weights, the audit folder and its action plan), with the crawl kept
+# to 20 pages and only the specialists that need no account or browser (brief.md;
+# pack.skills). One agent, on your host agent; what needs another service is skipped and
+# said.
+graph:
+  rows:
+    - id: read
+      label: Read the page
+      steps:
+        - id: fetch
+          kind: tool
+          label: Fetch the page
+          note: Saved with its headers
+          does: Reads the page through Haskap's fetch and saves it as served, with its headers.
+    - id: checks
+      label: Its checks
+      steps:
+        - id: page-checks
+          kind: check
+          label: page_checks.py
+          note: 47 on-page checks
+          does: >-
+            Its 47 checks in code (title, description, headings, links, images, canonical,
+            robots, URL and more), each finding with its severity and evidence, and the
+            checks it could not run.
+        - id: parse
+          kind: tool
+          label: parse_html.py
+          note: Its HTML parser
+          does: Pulls out the page's text, headings, links, images and structured data.
+    - id: analyse
+      label: Analyse
+      steps:
+        - id: analyst
+          kind: agent
+          label: Page analyst
+          note: seo-page
+          does: >-
+            Reviews on-page SEO, content quality (readability, depth), technical elements,
+            schema and images from the checks and the page's own words; speed is not
+            measured here.
+    - id: report
+      label: Report
+      steps:
+        - id: report
+          kind: agent
+          label: Writes the report
+          note: The same agent
+          does: >-
+            A score card out of 100, the issues by priority with their evidence, the fixes,
+            schema to add, and what was not checked and why.
+  edges:
+    - {from: fetch, to: [page-checks, parse]}
+    - {from: page-checks, to: analyst}
+    - {from: parse, to: analyst}
+    - {from: analyst, to: report}
+  entry_points:
+    audit-site:
+      rows:
+        - id: start
+          label: Start
+          steps:
+            - id: home
+              kind: tool
+              label: Home page
+              note: fetch_page.py
+              does: Its own script fetches the home page (as served; no browser rendering here).
+            - id: business
+              kind: agent
+              label: Business type
+              note: Your coding agent
+              does: >-
+                Tells from the home page what kind of business it is (software, local,
+                shop, publisher, agency), which decides the checks that matter.
+        - id: crawl
+          label: Crawl
+          steps:
+            - id: crawl
+              kind: tool
+              label: Crawl the site
+              note: Up to 20 pages
+              does: >-
+                Follows the site's own links page by page with its fetch script, keeping to
+                robots.txt, up to 20 pages unless the task says otherwise, every request
+                through Haskap's way out.
+        - id: specialists
+          label: Specialists
+          steps:
+            - id: specialists
+              kind: agent
+              label: Specialists
+              note: One after another
+              does: >-
+                Runs its specialists inline, one after another, with their scripts: technical,
+                content, schema, sitemap, AI search, search experience, hreflang and images.
+        - id: score
+          label: Score
+          steps:
+            - id: score
+              kind: agent
+              label: Health score
+              note: Its weights
+              does: >-
+                Weighs the categories into one SEO Health Score out of 100 (content 23%,
+                technical 22%, on-page 20%, and the rest).
+        - id: report
+          label: Report
+          steps:
+            - id: report
+              kind: agent
+              label: Writes the report
+              note: And an action plan
+              does: >-
+                Writes the full audit and its action plan (critical, high, medium, low) in
+                its audit folder, and the report with each finding's evidence and what was
+                not checked.
+      edges:
+        - {from: home, to: business}
+        - {from: business, to: crawl}
+        - {from: crawl, to: specialists}
+        - {from: specialists, to: score}
+        - {from: score, to: report}

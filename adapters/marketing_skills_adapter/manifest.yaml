@@ -172,3 +172,87 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 teardown of a site's sitemap with its collector, 2026-11-15"}
   - {entry_point: write, model: chatgpt/gpt-6-luna, requests: [6, 6], runs: 1,
      measured: "the proxy's log: 1 teardown of a site's sitemap with its collector (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from the skills this pack offers (upstream/marketing-skills/skills/): each
+# skill's "check for product marketing context first" (.agents/product-marketing.md);
+# copywriting's diagnosis (blank, a real voice, a point edit), its drafting protocol (named
+# units, two or three candidates each, the three-question gate on every line, the
+# leave-it-alone test) and its AI-tells self-check (references/ai-tells.md); copy-editing's
+# Seven Sweeps, each followed by a return through the earlier ones; and the research its
+# skills do through their host's web search and page reading, or reverse-engineer-marketing's
+# collector (scripts/teardown.mjs), as this adapter's brief says. No router: your agent picks
+# skills by their descriptions. Their questions to you cannot be asked in a run; the task
+# stands in for the answers.
+graph:
+  rows:
+    - id: context
+      label: Context
+      steps:
+        - id: marketer
+          kind: agent
+          label: Marketer
+          note: Your coding agent
+          does: >-
+            Picks the skills that fit the task by their descriptions (copywriting, copy
+            editing, page conversion, pricing, launch, emails and more), reads the product's
+            marketing context if the project has one, and takes the page's purpose, audience
+            and offer from the task and the working copy.
+    - id: research
+      label: Research
+      steps:
+        - id: web
+          kind: tool
+          label: Web research
+          note: Search, read pages
+          when: When a skill needs facts from the web (competitors, customers, ads).
+          when_tag: If facts are needed
+          does: Searches and reads pages through Haskap, each on the run's limits.
+        - id: teardown
+          kind: tool
+          label: Teardown
+          note: teardown.mjs
+          when: When the task is to take apart another company's marketing.
+          when_tag: If a teardown is asked
+          does: >-
+            reverse-engineer-marketing's collector gathers a site's sitemaps, its past
+            versions, job posts and ads from public sources.
+    - id: write
+      label: Write
+      steps:
+        - id: writer
+          kind: agent
+          label: Writes the copy
+          note: copywriting and others
+          does: >-
+            Says which situation it is in (blank, a real voice to restore, or a point edit),
+            then drafts unit by unit (headline, subhead, call to action, each section), two or
+            three candidates each, keeping the best; the changes go in the working copy.
+        - id: sweeps
+          kind: agent
+          label: Seven sweeps
+          note: copy-editing
+          when: When it edits copy already there (not a point edit).
+          when_tag: If editing copy
+          does: >-
+            Edits in seven passes (clarity, voice, so what, prove it, specificity, emotion,
+            zero risk), going back over the earlier passes after each.
+    - id: check
+      label: Check every line
+      steps:
+        - id: lines
+          kind: check
+          label: Line checks
+          note: Three questions, AI tells
+          does: >-
+            Every line: can the reader picture it, can it be proven, could a competitor write
+            it? Then its AI-tell self-check and the leave-it-alone test; missing proof is
+            marked [NEED: ...], never invented.
+  loops:
+    - {id: lines, rows: [write, check], label: Until every line passes}
+  edges:
+    - {from: marketer, to: [web, teardown, writer, sweeps]}
+    - {from: web, to: [writer, sweeps]}
+    - {from: teardown, to: writer}
+    - {from: writer, to: lines}
+    - {from: sweeps, to: lines}
+    - {from: lines, to: writer, back: true, label: "A line fails: sharpen it or rewrite it from the facts"}
+    - {from: lines, to: end, label: When every line passes}
