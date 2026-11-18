@@ -95,7 +95,8 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(dest, ignore_errors=True)
         staged.rename(dest)
     print(f"{folder}/{args.id}: {args.repo} at {args.commit[:12]} "
-          f"(tree {record['tree_sha256'][:12]})")
+          f"(tree {record['tree_sha256'][:12]}); track its record with "
+          f"git add -f {folder}/{args.id}/{upstream.RECORD}")
     return 0
 
 

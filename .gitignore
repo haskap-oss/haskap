@@ -85,10 +85,11 @@ desktop/electron/windows-builder.json
 # the pinned commit by scripts/upstream_restore.py (--system for system_upstream/) or
 # `harness entries install`, and accepted only when its tree hash is the record's, so every copy
 # is the one that was imported.
-/catalog_upstream/*/*
-!/catalog_upstream/*/.haskap-upstream.json
-/system_upstream/*/*
-!/system_upstream/*/.haskap-upstream.json
+# Each <id>/ folder is ignored whole, not file by file: a restored tree carries upstream's own
+# .gitignore, whose "!" rules (FFmpeg's !/.forgejo/) would otherwise bring its files back. The
+# records stay tracked; a new one is added with `git add -f` (scripts/upstream_import.py says so).
+/catalog_upstream/*/
+/system_upstream/*/
 
 # Crash dumps from test runs; they can hold process memory, so never commit them.
 /core.[0-9]*
