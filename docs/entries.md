@@ -38,7 +38,7 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64; built for Ubuntu 26.04) |
 | [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for Claude Code, Codex or OpenCode | MIT | Yes |
 | [TradingAgents](https://github.com/TauricResearch/TradingAgents) v0.7.1 | Analyses a stock with a team of analyst agents and rates it (research and testing, not financial advice; places no orders) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
-| [zipline-reloaded](https://github.com/stefan-jansen/zipline-reloaded) 3.2.1 | Backtest my trading strategy on my price data: your zipline algorithm on your daily CSV files, offline, with its return, Sharpe and Sortino ratios, drawdown, every trade and a chart; its score can be a check's measure (research and testing, not financial advice; places no orders) | Apache-2.0 (its dependencies BSD, MIT, Apache-2.0 and PSF) | No: kept, not listed (finance is not Haskap's) |
+| [zipline-reloaded](https://github.com/stefan-jansen/zipline-reloaded) 3.2.1 | Backtest my trading strategy on my price data: your zipline algorithm on your daily CSV files, offline, with its return, Sharpe and Sortino ratios, drawdown, every trade and a chart (research and testing, not financial advice; places no orders) | Apache-2.0 (its dependencies BSD, MIT, Apache-2.0 and PSF) | No: kept, not listed (finance is not Haskap's) |
 | [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Builders compete: several agents attempt the task in separate worktrees; the best attempt on the tests, then a review, is kept | Apache-2.0 | Yes |
 | [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
@@ -1003,14 +1003,6 @@ diagram, a 3D model, a game build) gets Haskap's general checks:
   result claims, within the `tolerance` you give: `{"of": "aide", "evaluator": "eval.py",
   "sha256": "…", "command": "python eval.py", "claim": {"pattern": "scored ([0-9.]+)"},
   "tolerance": 0.001}`.
-* **A backtest as the measure.** `"python": "zipline-reloaded"` runs the measure's command on
-  zipline-reloaded's pinned Python, so your evaluator can import zipline and score a
-  strategy by its backtest (its return or Sharpe ratio, on your price data in the folder it
-  runs from). ShinkaEvolve does the same when its task's first lines say
-  `evaluator: zipline-reloaded`: "improve this strategy" is evolved against your evaluator
-  in ShinkaEvolve's jail, with zipline's installation read-only there, and the score it
-  claims (`{"output": "best", "key": "combined_score"}`) is measured again by Haskap with
-  the same evaluator on the same Python.
 
 **Entries as checks.** An entry point whose manifest declares `check: {findings: <output>}`
 (gitleaks, Opengrep, OSV-Scanner and lychee today) can run as a check:

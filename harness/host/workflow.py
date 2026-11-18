@@ -175,9 +175,7 @@ class Claim(_Strict):
 # person named (its path in the repository, read at the run's base, and its sha256), the
 # command that runs it in a fresh copy of node ``of``'s result, the claim (a number, or
 # where it is read), and how far the measurement may be from it (absolute, or a share of
-# the claim when relative). ``python``: a catalog entry whose pinned Python runs the
-# command's leading ``python`` (harness.entries.evaluators: zipline-reloaded, for an
-# evaluator that backtests with zipline); "" for the run's own.
+# the claim when relative).
 class Measure(_Strict):
     of: StrictStr
     evaluator: StrictStr
@@ -187,7 +185,6 @@ class Measure(_Strict):
     tolerance: StrictFloat | StrictInt = 0.0
     relative: StrictBool = False
     timeout_s: StrictInt = 1800
-    python: StrictStr = ""
 
 
 # Haskap's checks of what earlier nodes produced: each output is what its kind says
@@ -425,14 +422,6 @@ def measure_problems(m: Measure) -> list[str]:
             out.append(f"measure.claim.pattern is not a pattern: {exc}")
     if not 10 <= m.timeout_s <= 4 * 3600:
         out.append("measure.timeout_s must be between 10 and 14400")
-    if m.python:
-        from harness.entries import evaluators
-
-        if m.python not in evaluators.PYTHONS:
-            out.append(f"measure.python: {m.python!r} offers no Python for an evaluator (one "
-                       f"of: {', '.join(sorted(evaluators.PYTHONS))})")
-        elif not re.match(r"^\s*python3?\s", m.command + " "):
-            out.append("measure.python needs a command that starts with python")
     return out
 
 

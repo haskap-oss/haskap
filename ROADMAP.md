@@ -816,13 +816,10 @@ not financial advice. Haskap never places trades; you place any trade yourself."
   csvdir bundle. It reports its return, Sharpe and Sortino ratios, drawdown and every
   trade as data, with a chart. It replaced QuantConnect LEAN, whose repository carries
   all-rights-reserved sample market data. No data comes with it: the quandl bundle needs
-  an account and is not offered. A backtest's score can be a check's measure
-  (`"python": "zipline-reloaded"`), so ShinkaEvolve can improve a strategy
-  (`evaluator: zipline-reloaded`) and Haskap measures the result again. Tested in its jail
-  on synthetic data with an exactly known result, on a saved machine, and through
-  ShinkaEvolve and the measure check. Live on the Claude plan (2026-11-15, one request),
-  ShinkaEvolve took a toy strategy from 10 shares to 90, its backtested return from 1.9% to
-  17.05%, and Haskap's measure got the same 17.05% again.
+  an account and is not offered. Tested in its jail on synthetic data with an exactly
+  known result, and on a saved machine. Its backtest as an evaluator (a check's
+  `measure.python` and ShinkaEvolve's `evaluator: zipline-reloaded`) was removed
+  (2026-11-17) once finance left the catalog.
 
 Live trading stays out: it needs a broker account, and an algorithm's orders cannot be
 confirmed one by one.

@@ -374,19 +374,6 @@ class Broker:
             sub_dir = install.installed(sub) if sub is not None else None
             if sub_dir is not None:
                 readable.append(sub_dir.resolve())
-        # An entry that runs the person's evaluator (harness.entries.evaluators.HOSTS): each
-        # installed evaluator Python's pinned installation (and its interpreter), read-only.
-        from harness.entries import evaluators
-
-        if entry.id in evaluators.HOSTS:
-            for other in evaluators.PYTHONS:
-                try:
-                    home, _python = evaluators.installation(other, self.base)
-                except ValueError:
-                    continue
-                readable.append(home.resolve())
-                if (root := install.interpreter_root(home)) is not None:
-                    readable.append(root.resolve())
         # A pack that gives its host an engine's programs (harness.entries.packs.tools): its
         # installation read-only, and a link per program first on PATH.
         pack_entry, pack_mounts = _pack_tool_mounts(req, self.base)

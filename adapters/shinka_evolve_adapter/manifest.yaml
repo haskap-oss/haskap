@@ -36,9 +36,7 @@ entry_points:
     summary: >-
       Evolves your program against your evaluator and keeps the best: evolved.<ext> in the
       workspace and its score in best.json. First task lines may give "generations: N"
-      (default 10, at most 100), "max_cost: X" (its own cap in USD, default 1) and
-      "evaluator: zipline-reloaded" (your evaluator runs on that entry's pinned Python, so it
-      can score a strategy by a zipline backtest).
+      (default 10, at most 100) and "max_cost: X" (its own cap in USD, default 1).
     argv: [python, -I, shim/haskap_shinka_run.py]
     inputs:
       # What to improve, and what matters (its task system message).
