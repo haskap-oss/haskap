@@ -248,6 +248,10 @@ class _Launch:
     # server (harness.entries.stack_gate), or None.
     stack: object = None
     gate: object = None
+    # On the Claude plan's sign-in (harness.entries.signin_hold): the hold around its start
+    # (StartHold: Claude Code itself, started as its jail starts) or the service its wrappers
+    # ask before each Claude Code they start (Service: an orchestrator's jail), or None.
+    signin: object = None
 
     # Runs its stack's end jobs (exporting what was made into the run's outputs folder) and
     # tears the stack down. Returns: A line for each end job that failed.
@@ -270,6 +274,10 @@ class _Launch:
     # Removes the empty folders made for its covers, deepest first; one that is not empty
     # any more is kept, and stops the container engine and the service stack if there are.
     def unmake(self) -> None:
+        if self.signin is not None:
+            with contextlib.suppress(Exception):
+                (self.signin.close if hasattr(self.signin, "close") else self.signin.release)()
+            self.signin = None
         if self.gate is not None:
             with contextlib.suppress(Exception):
                 self.gate.close()
@@ -432,6 +440,10 @@ class Broker:
             # Its own plan sign-in, for the plan's own client on that plan (named here,
             # never by the run): Claude Code's configuration folder.
             writable.append(_signin_dir(entry.manifest.sandbox.signin).resolve())
+        # The stored sign-in it gets is the one every Claude Code of the account uses: it holds
+        # it while it may renew it (harness.entries.signin_hold), as Haskap's own do.
+        holds_signin = bool(req.get("signin") and entry.manifest.sandbox.signin == "claude-code"
+                            and not remote)
         interpreter = install.interpreter_root(installed)
         if interpreter is not None:
             # The interpreter its installed environment was made from (its python is a
@@ -640,6 +652,18 @@ class Broker:
             stack, gate = self._stack_for(pack_entry, risk, req, rw_named)
             if gate is not None:
                 mounts.append(("--bind", str(gate.path), packs_mod.STACK_MCP_INSIDE))
+        signin = None
+        if holds_signin:
+            from harness.entries import signin_hold
+
+            if entry.id == "claude-code":
+                # The plan's own client: Claude Code starts as its jail does.
+                signin = signin_hold.StartHold()
+            else:
+                # An orchestrator: Claude Code starts when it chooses, through Haskap's
+                # wrapper, which asks this service first.
+                signin = signin_hold.Service(self.private_tmp)
+                mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
         mounts += covers
         layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=forward, root=root,
                                root_ro=bool(plan.get("hidden")))
@@ -660,7 +684,8 @@ class Broker:
                 made.append(d)
         except OSError as exc:
             _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens, risk=None,
-                    gpu=gpu, made=tuple(made), engine=engine, stack=stack, gate=gate).unmake()
+                    gpu=gpu, made=tuple(made), engine=engine, stack=stack, gate=gate,
+                    signin=signin).unmake()
             raise Refused(f"the empty folder {d} it must see could not be made: "
                           f"{exc.strerror}") from exc
         memory_mb = 0
@@ -676,7 +701,7 @@ class Broker:
                 # Never started without its limit.
                 _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens,
                         risk=None, gpu=gpu, made=tuple(made), engine=engine, stack=stack,
-                        gate=gate).unmake()
+                        gate=gate, signin=signin).unmake()
                 what = "on its image with a memory limit" if root is not None else \
                     "with a memory and process limit"
                 raise Refused(f"{entry.manifest.name} runs {what}, and {why}")
@@ -684,7 +709,8 @@ class Broker:
         return _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens,
                        risk=self._tmp_path(risk) if risk else None, gpu=gpu,
                        made=tuple(made), memory_mb=memory_mb, tasks_max=tasks_max,
-                       engine=engine, tunnels=tuple(tunnelled), stack=stack, gate=gate)
+                       engine=engine, tunnels=tuple(tunnelled), stack=stack, gate=gate,
+                       signin=signin)
 
     # The kernel-level exec check for one launch (harness.runtime.execve_guard), not yet
     # started: it refuses for an entry whose risky_commands delivery is execve-audit and
@@ -1051,6 +1077,9 @@ class Broker:
                     got.unmake()
                 send({"event": "refused", "reason": str(exc)})
                 return
+            if isinstance(got.signin, _start_hold()):
+                # Waits for any other Claude Code of the account where it may renew the sign-in.
+                got.signin.begin()
             watch = None
             if got.memory_mb:
                 # Its whole jail in a scope of its own, held to its memory limit; systemd-run
@@ -1097,6 +1126,8 @@ class Broker:
                     got.unmake()
                     send({"event": "refused", "reason": str(exc)})
                     return
+            if isinstance(got.signin, _start_hold()):
+                got.signin.follow(proc)
             with self._lock:
                 self._procs.add(proc)
             ended["proc"] = proc
@@ -1529,6 +1560,13 @@ def _gpu_mounts(m) -> list[tuple[str, ...]]:
     if not found.nodes and mode == "required":
         raise Refused(f"{m.name} {gpu.problem(found)}")
     return list(found.mounts())
+
+
+# Returns: harness.entries.signin_hold.StartHold (imported when first needed).
+def _start_hold():
+    from harness.entries.signin_hold import StartHold
+
+    return StartHold
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).

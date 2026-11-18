@@ -1,0 +1,155 @@
+# harness/entries/signin_hold.py
+# Purpose: The Claude plan's sign-in held by one Claude Code at a time where catalog entries run
+#   Claude Code in their own sandboxes, from outside those sandboxes (the entry broker).
+# Used by: harness.entries.broker (a launch whose jail gets the Claude plan's sign-in);
+#   adapters/_shared/injail/signin_hold.py is the client inside an orchestrator's jail;
+#   tests/entries/test_signin_hold.py.
+#
+# A jail on the Claude plan gets Claude Code's own configuration folder, read-write
+# (broker._signin_dir): the stored sign-in is the one Haskap's own Claude Code sessions use, and
+# a renewal there spends the shared refresh token. So, as for Haskap's own starts
+# (harness.subscription.claude_code.SignInHold), one Claude Code of the account at a time may be
+# where it can renew: from its start until it is first answered or has stored a renewal
+# (claude_code.SignInWatch, read from outside: the credential is never read), it has ended, or
+# it has held it its longest. The lock file stays outside every jail; a jail never gets it.
+# * The plan's own client run as an entry (Claude Code, alone or as an orchestrator's agent in
+#   a jail of its own) starts Claude Code as its jail starts: the broker holds the sign-in
+#   around that start (StartHold).
+# * An orchestrator (Bernstein, Gas Town, Ralph, AI-Scientist) starts Claude Code inside its own
+#   jail whenever it chooses, through Haskap's wrapper (adapters/_shared/host_agents.py): the
+#   broker binds a socket of this service into its jail (SOCKET_INSIDE), and the wrapper asks
+#   it for the sign-in before each start (Service), keeping the connection open in the Claude
+#   Code it starts, so its end lets the sign-in go too.
+# Protocol, one JSON object per line: the client sends {"op": "hold"}; it is sent {"event":
+# "held"} once the sign-in is its own (or once waiting has gone on longest: it then starts as
+# it would without), and nothing after.
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import select
+import socket
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from harness.subscription import claude_code as cc
+
+SOCKET_INSIDE = "/run/haskap-signin.sock"
+# How often what a holder has done is looked at.
+POLL_SECONDS = 0.2
+
+
+# Holds ``hold`` (a claude_code.SignInHold) until ``watch`` (a claude_code.SignInWatch) is done,
+# ``alive()`` is false, or it has been held its longest; then lets it go.
+def _follow(hold, watch, alive) -> None:
+    try:
+        while hold.held and not hold.due() and alive():
+            if watch.done():
+                return
+            time.sleep(POLL_SECONDS)
+    finally:
+        hold.release()
+
+
+# The sign-in held around the start of a jail that starts Claude Code as it starts: ``begin``
+# before the process starts (waiting for any other holder), ``follow`` once it has (let go
+# when it is answered, has renewed, has ended or has held it longest), ``release`` when it never
+# started.
+class StartHold:
+    def __init__(self) -> None:
+        self.hold = None
+        self.watch = None
+
+    def begin(self) -> StartHold:
+        self.hold = cc.SignInHold()
+        self.watch = cc.SignInWatch()
+        return self
+
+    def follow(self, proc) -> None:
+        if self.hold is None:
+            return
+        threading.Thread(target=_follow, args=(self.hold, self.watch,
+                                               lambda: proc.poll() is None),
+                         daemon=True).start()
+
+    def release(self) -> None:
+        if self.hold is not None:
+            self.hold.release()
+
+
+# The service an orchestrator's jail asks for the sign-in through: a Unix socket in a private
+# folder under ``parent`` (``path``, bound into the jail at SOCKET_INSIDE), one connection per
+# Claude Code start. ``close`` stops it and lets every hold go.
+class Service:
+    def __init__(self, parent: Path) -> None:
+        self._dir = Path(tempfile.mkdtemp(prefix=".hs-", dir=str(parent)))
+        os.chmod(self._dir, 0o700)
+        self.path = self._dir / "signin.sock"
+        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._srv.bind(str(self.path))
+        self._srv.listen(16)
+        self._closed = threading.Event()
+        self._holds: set = set()
+        self._lock = threading.Lock()
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while not self._closed.is_set():
+            try:
+                conn, _ = self._srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    def _serve(self, conn: socket.socket) -> None:
+        with conn:
+            try:
+                conn.settimeout(30)
+                line = conn.makefile("rb").readline(1024)
+                if json.loads(line or b"{}").get("op") != "hold":
+                    return
+            except (OSError, ValueError, AttributeError):
+                return
+            hold = cc.SignInHold()
+            watch = cc.SignInWatch()
+            with self._lock:
+                if self._closed.is_set():
+                    hold.release()
+                    return
+                self._holds.add(hold)
+            try:
+                conn.sendall(json.dumps({"event": "held"}).encode() + b"\n")
+                conn.settimeout(None)
+
+                # The Claude Code it was for is still running while its connection is open.
+                def alive() -> bool:
+                    try:
+                        ready, _, _ = select.select([conn], [], [], 0)
+                        return not ready or conn.recv(1, socket.MSG_PEEK) != b""
+                    except OSError:
+                        return False
+
+                _follow(hold, watch, lambda: alive() and not self._closed.is_set())
+            except OSError:
+                pass
+            finally:
+                hold.release()
+                with self._lock:
+                    self._holds.discard(hold)
+
+    def close(self) -> None:
+        self._closed.set()
+        with contextlib.suppress(OSError):
+            self._srv.close()
+        with self._lock:
+            for h in list(self._holds):
+                h.release()
+            self._holds.clear()
+        with contextlib.suppress(OSError):
+            self.path.unlink()
+        with contextlib.suppress(OSError):
+            self._dir.rmdir()

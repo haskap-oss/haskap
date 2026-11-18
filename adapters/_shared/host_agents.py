@@ -57,6 +57,9 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
+# Where Haskap's socket for the Claude plan's sign-in is in an orchestrator's jail
+# (harness.entries.signin_hold.SOCKET_INSIDE).
+SIGNIN_SOCKET = "/run/haskap-signin.sock"
 # The command name each host agent is run by.
 COMMANDS = {"claude-code": "claude", "codex": "codex"}
 # The plan whose own client each host is: on that plan it is the one that may be used.
@@ -131,6 +134,10 @@ class Hosted:
     # injail/skills_client.py) and offers only the checked copy, read-only, by --plugin-dir;
     # a skill Haskap refuses stops the call. Claude Code only.
     rendered_skills: str = ""
+    # On the Claude plan in the orchestrator's jail: each Claude Code it starts first asks
+    # Haskap for the plan's sign-in (injail/signin_hold.py, harness.entries.signin_hold), so
+    # one Claude Code of the account at a time is where it may renew the stored sign-in.
+    signin: bool = False
 
 
 # Returns: The host agent among ``offered`` that serves ``ctx``'s connection: the plan's own
@@ -234,7 +241,9 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                     env=env, bin_dir=bin_dir, ro=tuple(plan.ro), rw=tuple(plan.rw),
                     interactive=interactive, hidden=hidden, sealed=tuple(plan.sealed),
                     workdirs=dirs, own_jail=own_jail, pin_model=pin_model,
-                    rendered_skills=rendered_skills)
+                    rendered_skills=rendered_skills,
+                    signin=host == "claude-code" and ctx.connection == "claude_sub"
+                    and not own_jail)
     write_wrapper(hosted)
     return hosted
 
@@ -470,6 +479,12 @@ def wrapper_text(h: Hosted) -> str:
     pinned = ("--model",) if h.pin_model else ()
     flags = " ".join(shlex.quote(f) for f in own)
     binary = shlex.quote(str(h.binary))
+    # On the Claude plan: the sign-in asked for first, when Haskap's socket for it is there.
+    held = ""
+    if h.signin:
+        client = Path(__file__).resolve().parent / "injail" / "signin_hold.py"
+        held = (f"[ -S {SIGNIN_SOCKET} ] && [ -x /usr/bin/python3 ] && exec /usr/bin/python3 -I "
+                f"{shlex.quote(str(client))} {SIGNIN_SOCKET} -- ")
     if h.host == "claude-code" and h.interactive:
         flags = " ".join(shlex.quote(f) for f in _last_single(own))
         lines += ['case "$1" in',
@@ -483,6 +498,7 @@ def wrapper_text(h: Hosted) -> str:
                      + " ".join(f"{k}={shlex.quote(v)}" for k, v in sorted(terminal.items()))
                      + "; fi"] if terminal else []),
                   *_drop_overrides("claude-code", pinned),
+                  *([f'{held}{binary} {flags} "$@"'] if held else []),
                   f'exec {binary} {flags} "$@"']
         return "\n".join(lines) + "\n"
     if h.host == "claude-code":
@@ -499,6 +515,7 @@ def wrapper_text(h: Hosted) -> str:
                   'if [ "$headless" = 1 ]; then',
                   *("  " + x for x in _drop_overrides("claude-code", pinned)),
                   *offer,
+                  *([f'  {held}{binary} {flags}{plugin} "$@"'] if held else []),
                   f'  exec {binary} {flags}{plugin} "$@"',
                   "fi"]
     else:

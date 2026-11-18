@@ -1,0 +1,211 @@
+# tests/entries/test_signin_hold.py
+# Purpose: Checks that a catalog entry's Claude Code on the Claude plan holds the plan's sign-in
+#   as Haskap's own do (harness.entries.signin_hold), from outside its jail: a jail on the plan
+#   gets Claude Code's own configuration folder, so its renewal spends the stored sign-in every
+#   Claude Code of the account uses, and without the hold a Haskap turn and an entry's Claude
+#   Code that start together on an expired sign-in both fail. With it: one renewal and both
+#   answered, for Claude Code started as its jail starts (StartHold) and for Claude Code an
+#   orchestrator starts in its jail through Haskap's wrapper (Service and
+#   adapters/_shared/injail/signin_hold.py). The broker chooses which, binds the service's
+#   socket only into an orchestrator's jail, and never the lock file; the wrapper asks first.
+# Used by: pytest (scripts/run_tests.py collects it). The stand-in for Anthropic
+#   (tests/support/claude_standin.py) answers; nothing reaches a provider.
+
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from harness.entries import broker, registry, signin_hold
+from harness.subscription import claude_code as cc
+from harness.subscription import claude_runtime as cr
+from tests.subscriptions.test_claude_refresh import _expire_signin, _together, _token_requests
+from tests.subscriptions.test_claude_runtime import _turn, world  # noqa: F401 - the fixture
+from tests.support.claude_standin import needs_claude_code
+
+# The dormant sign-in path the provider rules keep Haskap from using, exercised against the
+# stand-in only (docs/providers-policy.md).
+from tests.support.policy_lift import lift_claude_relay  # noqa: F401
+
+ROOT = Path(__file__).resolve().parents[2]
+CLIENT = ROOT / "adapters" / "_shared" / "injail" / "signin_hold.py"
+# The plan's own client as an entry starts it (adapters/claude_code_adapter/runner.py).
+ARGS = ["-p", "--input-format", "stream-json", "--replay-user-messages", "--output-format",
+        "stream-json", "--verbose", "--setting-sources", "", "--tools", "", "--strict-mcp-config",
+        "--mcp-config", '{"mcpServers":{}}', "--model", "claude-sonnet-5"]
+MSG = json.dumps({"type": "user", "message": {"role": "user", "content": [
+    {"type": "text", "text": "hi"}]}}) + "\n"
+
+
+# Returns: Claude Code (``inner`` before its arguments) in a jail laid out as an entry's on the
+#   plan: only Claude Code's configuration folder of Haskap's, read-write; its way out the
+#   stand-in; ``socket`` (the service's) bound where the wrapper asks it.
+def _entry_jail(inner: list[str], socket: Path | None = None) -> list[str]:
+    from harness.runtime import jail
+
+    s = cc.standin()
+    fwd = jail.Forward(socket=Path(s["socket"]), forwarder=cc.FORWARD, port=cc.STANDIN_PORT,
+                       python=cc.system_python(), inside="/run/haskap-standin.sock",
+                       ca=Path(s["ca"]) if s.get("ca") else None)
+    mounts = [jail.ro(cc.installed()["home"]), jail.ro(CLIENT.parent), jail.rw(cc.config_dir())]
+    if socket is not None:
+        mounts.append(("--bind", str(socket), signin_hold.SOCKET_INSIDE))
+    return jail.argv(jail.JailSpec(chdir=Path("/tmp"), mounts=tuple(mounts), forward=fwd),
+                     [*inner, *ARGS], missing=RuntimeError("no bwrap"))
+
+
+# Starts ``argv`` as the broker would (a StartHold followed when ``start`` is given), gives it
+# its task and reads its stream to its result. Returns: "OK <text>" or "ERR <text>".
+def _entry(argv: list[str], start=None) -> str:
+    from harness.runtime.run_env import subprocess_env
+
+    env = subprocess_env(cc.env(), harness_tools=False)
+    if start is not None:
+        start.begin()
+    p = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    if start is not None:
+        start.follow(p)
+    p.stdin.write(MSG)
+    p.stdin.flush()
+    said = "ERR no result"
+    for line in p.stdout:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "result":
+            said = ("ERR " if ev.get("is_error") else "OK ") + str(ev.get("result"))[:200]
+            break
+    p.stdin.close()
+    p.kill()
+    p.wait()
+    return said
+
+
+def _turn_words():
+    out = _turn()[2]
+    return out.status, cr.failure_of(out)
+
+
+# The plan's own client as an entry, started together with a Haskap turn on an expired sign-in,
+# its start held by the broker: one renewal, both answered.
+@pytest.mark.toolchain
+@needs_claude_code()
+def test_an_entrys_claude_code_and_a_turn_renew_the_sign_in_once(world):  # noqa: F811
+    before = _expire_signin(world)
+    cc.prepare()
+    binary = str(cc.installed()["binary"])
+    turn, entry = _together(_turn_words,
+                            lambda: _entry(_entry_jail([binary]), signin_hold.StartHold()))
+    assert turn == ("completed", None) and entry.startswith("OK"), (turn, entry)
+    assert len(_token_requests(world)) - before == 1
+
+
+# Claude Code an orchestrator starts in its jail through Haskap's wrapper, which asks the
+# service bound into the jail first: one renewal, both answered; its end lets the sign-in go.
+@pytest.mark.toolchain
+@needs_claude_code()
+def test_an_orchestrators_claude_code_asks_for_the_sign_in_first(world, tmp_path):  # noqa: F811
+    before = _expire_signin(world)
+    cc.prepare()
+    binary = str(cc.installed()["binary"])
+    service = signin_hold.Service(tmp_path)
+    try:
+        inner = ["/usr/bin/python3", "-I", str(CLIENT), signin_hold.SOCKET_INSIDE, "--", binary]
+        turn, entry = _together(_turn_words, lambda: _entry(_entry_jail(inner, service.path)))
+        assert turn == ("completed", None) and entry.startswith("OK"), (turn, entry)
+        assert len(_token_requests(world)) - before == 1
+        # Nothing holds it once that Claude Code has ended.
+        with cc.SignInHold(wait=5) as h:
+            assert h.held and h.waited < 5
+    finally:
+        service.close()
+
+
+# The service: a start waits while another holds the sign-in, and its connection closing (its
+# Claude Code ended) lets it go; without the socket the client starts its program as before.
+def test_the_service_holds_the_sign_in_for_each_start(tmp_path, monkeypatch):
+    import socket as so
+
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(tmp_path / "claude-code"))
+    service = signin_hold.Service(tmp_path)
+    try:
+        c = so.socket(so.AF_UNIX, so.SOCK_STREAM)
+        c.connect(str(service.path))
+        c.sendall(b'{"op": "hold"}\n')
+        assert json.loads(c.makefile("rb").readline()) == {"event": "held"}
+        assert not cc.SignInHold(wait=0.3).held
+        c.close()
+        with cc.SignInHold(wait=5) as h:
+            assert h.held
+    finally:
+        service.close()
+    done = subprocess.run(["/usr/bin/python3", "-I", str(CLIENT), str(tmp_path / "none.sock"),
+                           "--", "/bin/echo", "started"], capture_output=True, text=True,
+                          timeout=30, check=False)
+    assert done.stdout == "started\n"
+
+
+# The broker holds the start of the plan's own client, serves the orchestrator's jail the
+# socket (never the lock file), and neither without the sign-in.
+@pytest.mark.parametrize("entry_id,asked,want", [("claude-code", True, "start"),
+                                                 ("gastown", True, "service"),
+                                                 ("gastown", False, None)])
+def test_the_broker_holds_the_sign_in_for_a_jail_that_gets_it(tmp_path, monkeypatch, entry_id,
+                                                              asked, want):
+    from harness.entries import install
+
+    home = tmp_path / "claude-code"
+    signin = home / "config"
+    inst, ws, ptmp = tmp_path / "inst", tmp_path / "run" / "ws", tmp_path / "ptmp"
+    for d in (signin, inst, ws, ptmp):
+        d.mkdir(parents=True)
+    (ptmp / "relay.sock").touch()
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(home))
+    fake = SimpleNamespace(
+        id=entry_id, source_dir=None, adapter_dir=tmp_path,
+        manifest=SimpleNamespace(name="X", sandbox=SimpleNamespace(signin="claude-code")))
+    monkeypatch.setattr(registry, "get", lambda i, base=None: fake)
+    monkeypatch.setattr(install, "installed", lambda e: inst)
+    monkeypatch.setattr(install, "interpreter_root", lambda p: None)
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
+    req = {"op": "launch", "entry": entry_id, "signin": asked, "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/bin/true"], "env": {}, "chdir": str(ws), "ro": [],
+                    "rw": [str(ws), *([str(signin)] if asked else [])]}}
+    got = b._launch(req)
+    try:
+        cmd = got.cmd()
+        kind = {signin_hold.StartHold: "start", signin_hold.Service: "service"}.get(
+            type(got.signin))
+        assert kind == want
+        assert (signin_hold.SOCKET_INSIDE in cmd) is (want == "service")
+        assert not any(cc.SIGNIN_LOCK in a for a in cmd)
+    finally:
+        got.unmake()
+
+
+# The claude wrapper of an orchestrator on the Claude plan asks for the sign-in before it starts
+# Claude Code, and starts it as before when the socket is not there; elsewhere it does not ask.
+def test_the_wrapper_asks_for_the_sign_in_on_the_plan(tmp_path):
+    from adapters._shared import host_agents
+
+    h = host_agents.Hosted(host="claude-code", command="claude", binary=Path("/bin/echo"),
+                           flags=("--x",), env={"LANG": "C.UTF-8"}, bin_dir=tmp_path, ro=(),
+                           rw=(), signin=True)
+    text = host_agents.wrapper_text(h)
+    ask = [ln for ln in text.splitlines() if "signin_hold.py" in ln]
+    assert len(ask) == 1 and host_agents.SIGNIN_SOCKET == signin_hold.SOCKET_INSIDE
+    assert text.index("signin_hold.py") < text.index("  exec /bin/echo --x")
+    wrapper = host_agents.write_wrapper(h)
+    assert subprocess.run([str(wrapper), "-p", "hi"], capture_output=True, text=True,
+                          timeout=30, check=False).stdout == "--x -p hi\n"
+    plain = host_agents.wrapper_text(host_agents.Hosted(
+        host="claude-code", command="claude", binary=Path("/bin/echo"), flags=("--x",), env={},
+        bin_dir=tmp_path, ro=(), rw=()))
+    assert "signin_hold.py" not in plain

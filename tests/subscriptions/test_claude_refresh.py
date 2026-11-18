@@ -37,13 +37,18 @@ def _token_requests(w) -> list[dict]:
 
 # Leaves the stand-in's sign-in expired as Claude Code reads it: its stored access token past
 # its expiry (issued with a lifetime of a second), and refused by the stand-in, as every token
-# issued before is. Returns: how many token requests were sent so far.
+# issued before is. The short-lived token is stored by the renewals of the usage read (its
+# request refused, then its token too short-lived), which ends only after them, so no Claude
+# Code is left mid-renewal (a Claude Code ended mid-renewal leaves the next one waiting for it).
+# Returns: how many token requests were sent so far.
 def _expire_signin(w) -> int:
     w.queue({"text": "first"})
     _turn()
-    w.lifetimes = [1] * 20
+    w.lifetimes = [1] * 5
     w.expire()
-    _turn()
+    renewals = len(_token_requests(w))
+    quota_claude.get_usage()
+    assert len(_token_requests(w)) > renewals
     w.lifetimes = []
     time.sleep(2)
     w.expire()
@@ -136,3 +141,51 @@ def test_the_hold_is_one_at_a_time_across_processes(tmp_path, monkeypatch):
     time.sleep(0.01)
     assert short.due()
     short.release()
+
+
+# `claude auth status` (Haskap's check before each turn) on an expired sign-in starts renewing
+# it and exits, leaving Claude Code's renewal mark: the turn started right after still runs, and
+# the sign-in is renewed.
+@pytest.mark.toolchain
+@needs_claude_code()
+def test_a_turn_right_after_a_status_read_on_an_expired_sign_in_runs(world):  # noqa: F811
+    before = _expire_signin(world)
+    assert cc.auth_status()["loggedIn"] is True
+    out = _turn()[2]
+    assert (out.status, cr.failure_of(out)) == ("completed", None), out.error
+    assert len(_token_requests(world)) > before
+
+
+# A renewal mark whose owner has ended is let go of; one whose owner runs is waited for; one
+# with no owner record is let go of once it has had none for a while.
+def test_a_renewal_mark_left_by_an_ended_process_is_let_go(tmp_path, monkeypatch):
+    import json
+    import os
+
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(tmp_path / "claude-code"))
+    monkeypatch.setattr(cc, "CLAUDE_MARK_WAIT", 1.0)
+    config = cc.config_dir()
+    config.mkdir(parents=True)
+    mark, owner = config / cc.CLAUDE_MARK, config / cc.CLAUDE_MARK_OWNER
+    mine = os.readlink("/proc/self/ns/pid")
+
+    def left(pid: int, domain: str) -> None:
+        mark.mkdir(exist_ok=True)
+        owner.write_text(json.dumps({"pid": pid, "pidDomain": "linux::" + domain}))
+
+    # Its owner's process is this one: it runs, so the mark is waited for, and kept.
+    left(os.getpid(), mine)
+    with cc.SignInHold(wait=5) as h:
+        assert h.held and h.waited >= 1.0 and mark.exists()
+    # Its owner's process has ended (in this namespace, or in a sandbox no process is in).
+    gone = subprocess.Popen(["/bin/true"])
+    gone.wait()
+    for pid, domain in ((gone.pid, mine), (2, "pid:[1]")):
+        left(pid, domain)
+        with cc.SignInHold(wait=5) as h:
+            assert h.held and h.waited < 1.0 and not mark.exists() and not owner.exists()
+    # No owner record: let go of once it has had none for CLAUDE_MARK_UNOWNED seconds.
+    monkeypatch.setattr(cc, "CLAUDE_MARK_UNOWNED", 0.3)
+    mark.mkdir()
+    with cc.SignInHold(wait=5) as h:
+        assert h.held and not mark.exists()

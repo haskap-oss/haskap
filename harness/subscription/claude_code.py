@@ -366,6 +366,84 @@ SIGNIN_LOCK = "sign-in.lock"
 SIGNIN_HOLD_SECONDS = 120.0
 # The longest a start waits for it before starting anyway (as it would without the lock).
 SIGNIN_WAIT_SECONDS = 150.0
+# Claude Code's own mark of a renewal under way: a folder in its configuration folder, with an
+# owner record beside it naming the renewing process (its pid and its pid namespace,
+# "pidDomain"). A Claude Code that ends mid-renewal leaves it: `claude auth status`, Haskap's
+# check before each turn, starts renewing an expired sign-in and exits at once (seen on the
+# stand-in: tests/subscriptions/test_claude_refresh.py). Every Claude Code started in the next
+# minute or so then waits on it and fails ("another Claude Code process is refreshing it or
+# exited mid-refresh"): each runs in a sandbox of its own, so none can see that the owner's
+# process has gone, and Retry later works. So a start, once it holds the sign-in, waits for the
+# mark to go, and lets go of one whose owner has ended (``_mark_left``): the folder and its
+# owner record are removed, nothing else, and the credential is never read. At most
+# CLAUDE_MARK_WAIT seconds; then it starts as it would have.
+CLAUDE_MARK = ".oauth_refresh.lock"
+CLAUDE_MARK_OWNER = CLAUDE_MARK + ".owner"
+# A mark with no owner record this long after it was made: its maker ended between the two.
+CLAUDE_MARK_UNOWNED = 2.0
+CLAUDE_MARK_WAIT = 15.0
+
+
+# Returns: Whether any process this one can see is in pid namespace ``ns`` ("pid:[N]").
+def _namespace_alive(ns: str) -> bool:
+    try:
+        pids = [d for d in os.listdir("/proc") if d.isdigit()]
+    except OSError:
+        return True
+    for pid in pids:
+        try:
+            if os.readlink(f"/proc/{pid}/ns/pid") == ns:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+# Returns: Whether Claude Code's renewal mark ``mark`` was left by a process that has ended: its
+#   owner record names a pid namespace no process is in any more (or this one's, and its pid is
+#   gone), or it has had no owner record for CLAUDE_MARK_UNOWNED seconds. False while it may
+#   still be someone's, or when that cannot be told (no /proc).
+def _mark_left(mark: Path) -> bool:
+    owner = mark.parent / CLAUDE_MARK_OWNER
+    try:
+        raw = owner.read_text(encoding="utf-8")[:4096]
+    except FileNotFoundError:
+        try:
+            return time.time() - mark.stat().st_mtime > CLAUDE_MARK_UNOWNED
+        except OSError:
+            return False
+    except OSError:
+        return False
+    try:
+        rec = json.loads(raw)
+        domain, pid = str(rec.get("pidDomain") or ""), int(rec.get("pid"))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    if not domain.startswith("linux::") or not os.path.isdir("/proc"):
+        return False
+    ns = domain[len("linux::"):]
+    try:
+        mine = os.readlink("/proc/self/ns/pid")
+    except OSError:
+        return False
+    if ns == mine:
+        return not os.path.exists(f"/proc/{pid}")
+    return not _namespace_alive(ns)
+
+
+# Waits (at most CLAUDE_MARK_WAIT seconds) until profile's Claude Code has no renewal under way,
+# removing a mark its owner left (``_mark_left``).
+def _settle_mark(profile: Profile) -> None:
+    mark = config_dir(profile) / CLAUDE_MARK
+    until = time.monotonic() + CLAUDE_MARK_WAIT
+    while time.monotonic() < until and mark.exists():
+        if _mark_left(mark):
+            with contextlib.suppress(OSError):
+                (mark.parent / CLAUDE_MARK_OWNER).unlink()
+            with contextlib.suppress(OSError):
+                mark.rmdir()
+            return
+        time.sleep(0.1)
 
 
 # Whether a profile's sign-in is one Claude Code renews (the Claude subscription's; a key or
@@ -408,6 +486,7 @@ class SignInHold:
                 fh.close()
                 return
         self._fh = fh
+        _settle_mark(profile)
         self.waited = time.monotonic() - began
         self._until = time.monotonic() + hold
 
@@ -432,6 +511,76 @@ class SignInHold:
 
     def __exit__(self, *exc) -> None:
         self.release()
+
+
+# What a holder of the sign-in that Haskap cannot read the output of (a Claude Code a catalog
+# entry runs in its own sandbox: harness.entries.signin_hold) has done since this was made, seen
+# from outside its sandbox: ``renewed`` when the stored sign-in changed (its file's size, time
+# or inode: the credential itself is never read), ``answered`` when a session of the account
+# begun since then has a model answer in its transcript (Claude Code's own record of each
+# session, CLAUDE_CONFIG_DIR/projects/<folder>/<session>.jsonl, written as it goes). ``done``
+# is either: a process that waits may start then, and reads whatever is stored.
+class SignInWatch:
+    def __init__(self, profile: Profile = CLAUDE) -> None:
+        self._cred = config_dir(profile) / ".credentials.json"
+        self._projects = config_dir(profile) / "projects"
+        self._was = self._stat(self._cred)
+        self._since = time.time()
+        self._known = set(self._sessions())
+        self._seen: dict[Path, int] = {}
+
+    @staticmethod
+    def _stat(path: Path) -> tuple:
+        try:
+            st = path.stat()
+        except OSError:
+            return ()
+        return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+    # Returns: The session transcripts of folders changed since ``after`` (every one for 0).
+    def _sessions(self, after: float = 0.0) -> list[Path]:
+        out = []
+        try:
+            folders = [d for d in self._projects.iterdir() if d.is_dir() and not d.is_symlink()]
+        except OSError:
+            return out
+        for d in folders:
+            try:
+                if after and d.stat().st_mtime < after:
+                    continue
+                out += [f for f in d.iterdir() if f.suffix == ".jsonl" and not f.is_symlink()]
+            except OSError:
+                continue
+        return out
+
+    def renewed(self) -> bool:
+        return self._stat(self._cred) != self._was
+
+    def answered(self) -> bool:
+        for f in self._sessions(self._since - 2):
+            if f in self._known:
+                continue
+            try:
+                size = f.stat().st_size
+                if self._seen.get(f) == size:
+                    continue
+                self._seen[f] = size
+                with open(f, "rb") as fh:
+                    data = fh.read(4_000_000)
+            except OSError:
+                continue
+            for line in data.splitlines():
+                if b'"assistant"' not in line:
+                    continue
+                try:
+                    if json.loads(line).get("type") == "assistant":
+                        return True
+                except (ValueError, AttributeError):
+                    continue
+        return False
+
+    def done(self) -> bool:
+        return self.renewed() or self.answered()
 
 
 # Runs one short Claude Code command (``--version``, ``auth status``, ``auth
