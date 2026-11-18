@@ -114,10 +114,12 @@ FORMAT = 2
 # its tests-first requirements; earlier compiler records open read-only with current aliases).
 # 21 (review and writing workflows are selectable; their recorded-producer requirements are
 # declared explicitly, with category presentation kept separate).
+# 22 (Delegated Plan a change's when-it-helps text names Haskap, not the Task Planner, as the
+# one that answers a question about the project in the conversation).
 # A blueprint's own machine changing is not a compiler revision: a plan that
 # records a loop machine this build no longer resumes is refused by
 # harness.record.run_build (CHANGED_LOOPS), for that workflow only.
-COMPILER = 21
+COMPILER = 22
 
 # What a blueprint consumes and produces. ``task`` comes from Haskap's task
 # check, never from a blueprint.
