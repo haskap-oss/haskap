@@ -550,6 +550,16 @@ def offered(pid: str) -> frozenset[str] | None:
     return frozenset(str(x) for x in ids) if isinstance(ids, list) else None
 
 
+# Returns: The limits the provider's list gave for the key in use, {id: {"context"?,
+#   "max_output"?}} (``_model_limits``); {} when ``offered`` has no list for this key.
+def offered_limits(pid: str) -> dict[str, dict]:
+    if offered(pid) is None:
+        return {}
+    got = (_section(_status_data(), "checks").get(PROVIDERS[pid].env) or {}).get("limits")
+    return {str(k): dict(v) for k, v in got.items() if isinstance(v, dict)} \
+        if isinstance(got, dict) else {}
+
+
 # Drops the stored check result for env (read-modify-write of the status file under its lock).
 def _forget_deleted(env: str) -> None:
     with _locked(provider_status_path()):
@@ -688,6 +698,8 @@ def refresh_models(pid: str, *, models: list[str] | None = None,
                   # Every id the provider listed for this key (at most 1000): what model
                   # resolution calls "offered by the provider".
                   "models": sorted(ids)[:1000],
+                  # And the limits the list gave for each (``_model_limits``).
+                  "limits": _model_limits(body, set(sorted(ids)[:1000])),
                   "detail": (f"{p.name} accepted the key and returned its model list. That does not show access "
                              if a.credential_check_url else
                              f"{p.name}'s model list accepted the key. That does not show access ")
@@ -747,6 +759,43 @@ def _model_ids(body: dict) -> set[str]:
         if isinstance(it, dict):
             name = str(it.get("id") or it.get("name") or "")
             out.add(name.removeprefix("models/"))
+    return out
+
+
+# What each provider's model list says of a model's limits, by the fields it documents:
+# OpenRouter's ``context_length`` and ``top_provider.max_completion_tokens``
+# (openrouter.ai/docs/api-reference/list-available-models); Anthropic's ``max_input_tokens``
+# (the context window) and ``max_tokens`` (the output cap) (docs.claude.com Models API);
+# Moonshot's ``context_length``. OpenAI's list carries none (id, object, created, owned_by).
+CONTEXT_FIELDS = ("context_length", "max_input_tokens", "context_window")
+OUTPUT_FIELDS = ("max_completion_tokens", "max_tokens", "max_output_tokens")
+
+
+# Returns: A positive int, else None (a bool is not a count).
+def _count(v) -> int | None:
+    return int(v) if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
+
+
+# Returns: {id: {"context"?, "max_output"?}} for the listed ids in ``keep`` whose list item
+#   gives a limit (CONTEXT_FIELDS, OUTPUT_FIELDS, OpenRouter's ``top_provider`` first for the
+#   output limit); ids with neither are left out.
+def _model_limits(body: dict, keep: set[str]) -> dict[str, dict]:
+    items = body.get("data") or body.get("models") or []
+    out: dict[str, dict] = {}
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        mid = str(it.get("id") or it.get("name") or "").removeprefix("models/")
+        if mid not in keep:
+            continue
+        top = it.get("top_provider") if isinstance(it.get("top_provider"), dict) else {}
+        ctx = next((c for c in (_count(it.get(k)) for k in CONTEXT_FIELDS) if c), None) \
+            or _count(top.get("context_length"))
+        out_limit = _count(top.get("max_completion_tokens")) or next(
+            (c for c in (_count(it.get(k)) for k in OUTPUT_FIELDS) if c), None)
+        row = {k: v for k, v in (("context", ctx), ("max_output", out_limit)) if v}
+        if row:
+            out[mid] = row
     return out
 
 

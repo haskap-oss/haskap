@@ -391,17 +391,34 @@ def run_refusal() -> str:
 
 
 # The models the CLI lists for this account, ids without the ``kimi-code/`` prefix,
-# saved on the account record. A listing, not an entitlement check.
+# saved on the account record with each one's window as Kimi reported it for this account
+# (``windows``: {id: tokens}). A listing, not an entitlement check.
+# The pinned CLI 2.1.1 reads Kimi's ``GET /models`` for the signed-in account and keeps each
+# entry's ``context_length`` (required, positive) as the model's ``maxContextSize``
+# (dist/main.mjs toModelInfo$1, toManagedModelAlias); its server's ``GET /api/v1/models``
+# gives it back as ``max_context_size`` (toProtocolModel). Kimi's list carries no output limit.
 # Errors: kimi_server.ServerError when the server does not list models.
 def refresh_models() -> list[str]:
     data = ks.request("GET", "/api/v1/models")
     items = (data or {}).get("items") if isinstance(data, dict) else None
     if not isinstance(items, list):
         raise ks.ServerError("malformed", "The Kimi Code CLI server did not list its models.")
-    models = sorted({str(i.get("model"))[len("kimi-code/"):] for i in items
-                     if isinstance(i, dict) and str(i.get("model") or "").startswith("kimi-code/")})
-    update_account(models=models)
+    ours = [i for i in items
+            if isinstance(i, dict) and str(i.get("model") or "").startswith("kimi-code/")]
+    models = sorted({str(i["model"])[len("kimi-code/"):] for i in ours})
+    windows = {str(i["model"])[len("kimi-code/"):]: int(i["max_context_size"]) for i in ours
+               if isinstance(i.get("max_context_size"), int)
+               and not isinstance(i.get("max_context_size"), bool) and i["max_context_size"] > 0}
+    update_account(models=models, windows=windows)
     return models
+
+
+# Returns: Each listed model's window as Kimi reported it for this account ({id: tokens}; {}
+#   before a list with windows was read).
+def windows() -> dict[str, int]:
+    got = (account() or {}).get("windows")
+    return {str(k): int(v) for k, v in got.items() if isinstance(v, int) and v > 0} \
+        if isinstance(got, dict) else {}
 
 
 # The membership tier as Kimi names it now (``userLevelName``), saved when it changed

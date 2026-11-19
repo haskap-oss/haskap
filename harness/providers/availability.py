@@ -365,19 +365,26 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
     if ml and ml.get("limited"):
         return _result(False, "limited", _short(ml.get("reason") or "") or "At a usage limit.",
                        {k: v for k, v in ml.items() if k != "reason"})
-    # The context window this account's tier gives the model, where the
+    # The context window this account has for the model: as the connection's own
+    # client reported it for the account (capabilities.limits), else where the
     # provider documents it by tier (Kimi Code's k3: 256K on Plus, 1M on Pro);
     # a choice that needs more (``min_context``) cannot use it.
     ctx = None
-    if route_id in (model_info(model).get("plan_context") or {}):
+    cap = capabilities.capability(route_id, model)
+    if cap is not None and cap.limit_source.get("context") == capabilities.FROM_CLIENT:
+        ctx = cap.context
+    elif route_id in (model_info(model).get("plan_context") or {}):
         from harness.providers import accounts
 
         ctx = plan_context(route_id, model, accounts.plan_level(route_id))
     want = (selection or {}).get("min_context")
     if ctx is not None and isinstance(want, int) and want > ctx:
-        return {**_result(False, "context_limited",
-                          f"Your plan gives this model a {ctx // 1024}K-token context; "
-                          f"this needs {want // 1024}K."), "context": ctx}
+        told = cap is not None and cap.limit_source.get("context") == capabilities.FROM_CLIENT
+        said = (f"{cap.reported_by} reports a {ctx // 1024}K-token context for this model on "
+                "your account" if told and cap.reported_by else
+                f"Your plan gives this model a {ctx // 1024}K-token context")
+        return {**_result(False, "context_limited", f"{said}; this needs {want // 1024}K."),
+                "context": ctx}
     out = _result(True, limit=route.limit or (
         {k: v for k, v in ml.items() if k != "reason"} if ml else None))
     return {**out, "context": ctx} if ctx is not None else out

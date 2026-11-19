@@ -34,5 +34,11 @@ def cmd_list(args) -> int:
     for m in got["models"]:
         tick = "*" if m.get("default") else " "
         eff = f"  effort: {', '.join(m['efforts'])}" if m.get("efforts") else ""
-        print(f" {tick} {m['name']:<28} {m['model']:<34} {m.get('description') or ''}{eff}")
+        # The window and output limit Haskap uses for it, and where each came from.
+        lim = "; ".join(f"{m[k]:,} {what}" + (f" ({m[src]})" if m.get(src) else "")
+                        for k, what, src in (("context", "context", "context_words"),
+                                             ("max_output", "output", "output_words"))
+                        if m.get(k))
+        print(f" {tick} {m['name']:<28} {m['model']:<34} {m.get('description') or ''}{eff}"
+              + (f"  [{lim}]" if lim else ""))
     return 0 if got["models"] else 1

@@ -17,8 +17,27 @@
 # started with no token and asked model/list only).
 #
 # Cache: <state>/client-models.json (0600): {"version": 1, "routes": {route: {"key", "at",
-# "models": [row], "subscription"?, "plan_tier"? (Claude Code's planTier)}}}. ``key`` is the
-# client's pinned version and the route's connection generation: a new sign-in (after a Disconnect) or a new client reads again.
+# "models": [row], "subscription"?, "plan_tier"? (Claude Code's planTier), "sessions"? (the
+# limits a session of the client reported: note_session)}}}. ``key`` is the client's pinned
+# version and the route's connection generation: a new sign-in (after a Disconnect) or a new client reads again.
+#
+# Limits as each client reports them for this account (a row's ``client_context`` and
+# ``client_max_output``; ``reported`` reads them, harness.catalog.capabilities.limits puts
+# them before models.yaml and models.dev):
+#   - Kimi Code: the CLI's ``GET /api/v1/models`` ``max_context_size``, which the CLI took from
+#     Kimi's ``GET /models`` ``context_length`` for the signed-in account (kimi_signin.windows).
+#     No output limit.
+#   - The GitHub Copilot CLI: ``models.list`` ``capabilities.limits.max_context_window_tokens``
+#     and ``max_output_tokens`` (copilot_cli.model_rows; ``max_prompt_tokens`` is kept there).
+#   - Claude Code: ``initialize`` gives no window field; a model id Haskap runs that ends in
+#     ``[1m]`` is the 1M window (1,000,000) by Claude Code's own naming. A session's
+#     ``result.modelUsage[model].contextWindow`` and ``maxOutputTokens`` (note_session).
+#   - Codex: ``model/list`` gives no limit (0.170.0's app-server schema: Model has no window or
+#     output field); a session's ``thread/tokenUsage/updated`` ``tokenUsage.modelContextWindow``
+#     (note_session).
+#   - API keys: the provider's list (provider_keys.offered_limits): OpenRouter's
+#     ``context_length`` and ``top_provider.max_completion_tokens``, Anthropic's
+#     ``max_input_tokens`` and ``max_tokens``, Moonshot's ``context_length``; OpenAI's none.
 
 from __future__ import annotations
 
@@ -38,6 +57,15 @@ TTL_S = 15 * 60
 ASKED = {"claude-code": "Claude Code", "chatgpt": "Codex", "copilot": "the GitHub Copilot CLI"}
 # Routes whose client lists no models: Haskap's own entries for them are kept (said as such).
 OWN_LIST = ("kimi-code", "glm-coding")
+# Who reports a route's limits, as the picker says it ("as Kimi reported"); an API key's is its
+# provider's name.
+REPORTER = {"claude-code": "Claude Code", "chatgpt": "Codex", "copilot": "GitHub Copilot",
+            "kimi-code": "Kimi"}
+# Routes whose session reports are the account's own (note_session). Not the GLM Coding Plan:
+# Claude Code reports there a window of its own table for whichever suffix was asked for.
+SESSION_REPORTS = frozenset({"claude-code", "chatgpt", "kimi-code"})
+# Claude Code's name for the 1M window (code.claude.com/docs/en/model-config: "[1m]").
+ONE_M_SUFFIX, ONE_M = "[1m]", 1_000_000
 # Route states in which the client is not asked (nothing would answer for this account).
 NOT_ASKED = frozenset({"not_connected", "expired", "rejected", "not_installed", "not_permitted",
                        "restricted", "unsupported", "other_method"})
@@ -171,10 +199,16 @@ def _claude_rows() -> tuple[list[dict], dict]:
         bare = str(m.get("resolvedModel") or value)
         efforts = [str(e) for e in m.get("supportedEffortLevels") or []] \
             if m.get("supportsEffort") else []
-        rows.append({"id": value, "model": f"anthropic/{bare}",
-                     "name": str(m.get("displayName") or value),
-                     "description": str(m.get("description") or ""),
-                     "default": value == "default", "efforts": efforts, "default_effort": ""})
+        row = {"id": value, "model": f"anthropic/{bare}",
+               "name": str(m.get("displayName") or value),
+               "description": str(m.get("description") or ""),
+               "default": value == "default", "efforts": efforts, "default_effort": ""}
+        if bare.endswith(ONE_M_SUFFIX):
+            # The id Haskap runs asks Claude Code for the 1M window by name. (A row whose
+            # ``value`` alone has it resolves to the bare id, which is what Haskap runs: no
+            # window is reported for it until a session says one.)
+            row["client_context"] = ONE_M
+        rows.append(row)
     # The plan's tier with its multiplier ("max_20x"), which initialize does not give: Claude
     # Code's own `claude auth status --json` ``planTier`` (a status read; never a credential).
     plan_tier = ""
@@ -246,6 +280,10 @@ def _copilot_ask() -> tuple[list[dict], dict]:
 def note(route_id: str, rows: list[dict], extra: dict | None = None) -> None:
     new = {"key": _key(route_id), "at": time.time(), "models": rows,
            **{k: v for k, v in (extra or {}).items() if v}}
+    old = _read()["routes"].get(route_id)
+    if isinstance(old, dict) and old.get("key") == new["key"] \
+            and isinstance(old.get("sessions"), dict):
+        new["sessions"] = old["sessions"]
     with contextlib.suppress(OSError):
         _store(route_id, new)
 
@@ -259,15 +297,38 @@ def _offered_rows(route_id: str, route) -> list[dict] | None:
         return None
     from harness.providers import models_dev
 
+    lim = _offered_limits(route_id)
     rows = []
     for mid in sorted(offered):
         ref = mid if route_id == "kimi-code" and mid.startswith("kimi-code/") else f"{a.serves}/{mid}"
         known = _yaml_models().get(ref) or {}
         md = models_dev.record(ref) or {}
-        rows.append({"id": mid, "model": ref, "name": str(known.get("name") or md.get("name") or mid),
-                     "description": str(md.get("description") or ""), "default": False,
-                     "efforts": [], "default_effort": ""})
+        row = {"id": mid, "model": ref, "name": str(known.get("name") or md.get("name") or mid),
+               "description": str(md.get("description") or ""), "default": False,
+               "efforts": [], "default_effort": ""}
+        for k, v in (lim.get(mid) or {}).items():
+            if k in ("context", "max_output") and isinstance(v, int) and v > 0:
+                row["client_" + k] = v
+        rows.append(row)
     return rows
+
+
+# Returns: The limits route_id's list gave for this account, {id: {"context"?, "max_output"?}}:
+#   Kimi Code's windows (kimi_signin.windows) or an API key's provider's (provider_keys);
+#   {} when none were read.
+def _offered_limits(route_id: str) -> dict[str, dict]:
+    with contextlib.suppress(Exception):
+        if route_id == "kimi-code":
+            from harness.subscription import kimi_signin
+
+            if kimi_signin.account() is not None:
+                return {m: {"context": n} for m, n in kimi_signin.windows().items()}
+            return {}
+        from harness.runtime import provider_keys
+
+        if route_id in provider_keys.PROVIDERS:
+            return provider_keys.offered_limits(route_id)
+    return {}
 
 
 # Returns: The rows a client gave, read now (Errors: whatever the client raised).
@@ -293,22 +354,48 @@ def _ask(route_id: str, route) -> tuple[list[dict], dict]:
     return rows, {}
 
 
-# Returns: The facts shown beside a row: the snapshot's context, prices and release day, and
-#   whether models.yaml has Haskap's own notes on it.
-def _facts(row: dict) -> dict:
+# Returns: The facts shown beside a row on route_id: its window and output limit as Haskap uses
+#   them (harness.catalog.capabilities.limits: the client's report, Haskap's notes, models.dev)
+#   with where each came from (``context_source``, ``output_source``, FROM_*) and the words for
+#   it (``context_words``, ``output_words``: "as Kimi reported", "Haskap's notes, until Kimi
+#   reports it", "models.dev"); the snapshot's prices and release day; and whether models.yaml
+#   has Haskap's own notes on it. A model the catalogue does not serve there: the client's
+#   figures, else the snapshot's.
+def _facts(row: dict, route_id: str = "") -> dict:
+    from harness.catalog import capabilities
     from harness.providers import models_dev
 
     f = models_dev.facts(row["model"])
-    # The client's own figures (the GitHub Copilot CLI's) before the snapshot's.
-    f = {**f, **{k: row["client_" + k] for k in ("context", "max_output") if row.get("client_" + k)}}
-    return {**{k: f[k] for k in ("context", "max_output", "released", "price", "source") if f.get(k)},
-            "known": row["model"] in _yaml_models()}
+    lim = None
+    with contextlib.suppress(Exception):
+        lim = capabilities.limits(route_id, row["model"]) if route_id else None
+    if lim is not None:
+        f = {k: v for k, v in f.items() if k not in ("context", "max_output")}
+        for k, src in (("context", "context"), ("max_output", "output")):
+            if lim.get(k):
+                f[k], f[src + "_source"] = lim[k], lim[src + "_source"]
+                f[src + "_words"] = lim[src + "_words"]
+    else:
+        # The client's own figures (the GitHub Copilot CLI's) before the snapshot's.
+        told = {k: row["client_" + k] for k in ("context", "max_output") if row.get("client_" + k)}
+        a = providers.adapter(route_id) if route_id else None
+        by = REPORTER.get(route_id) or (a.name if a else "the client")
+        for k, v in told.items():
+            f[k] = v
+            src = "context" if k == "context" else "output"
+            f[src + "_source"], f[src + "_words"] = "client", f"as {by} reported"
+        for k, src in (("context", "context"), ("max_output", "output")):
+            if f.get(k) and not f.get(src + "_source"):
+                f[src + "_source"], f[src + "_words"] = "models.dev", "models.dev"
+    keep = ("context", "max_output", "released", "price", "source", "context_source",
+            "context_words", "output_source", "output_words")
+    return {**{k: f[k] for k in keep if f.get(k)}, "known": row["model"] in _yaml_models()}
 
 
 # Returns: A listing as callers see it.
 def _view(route_id: str, entry: dict | None, *, fresh: bool, error: str = "") -> dict:
     a = providers.adapter(route_id)
-    rows = [dict(r, **_facts(r)) for r in (entry or {}).get("models") or []]
+    rows = [dict(r, **_facts(r, route_id)) for r in (entry or {}).get("models") or []]
     rows.sort(key=lambda r: not r.get("default"))
     return {"route": route_id, "route_name": a.name if a else route_id,
             "client": ASKED.get(route_id, a.name if a else route_id),
@@ -346,6 +433,9 @@ def listing(route_id: str, *, refresh: bool = False, rts=None) -> dict:
     except Exception as exc:  # noqa: BLE001 - said, and the last list shown with its time
         return _view(route_id, entry, fresh=False, error=str(exc)[:300] or type(exc).__name__)
     new = {"key": key, "at": time.time(), "models": rows, **{k: v for k, v in extra.items() if v}}
+    if entry and entry.get("key") == key and isinstance(entry.get("sessions"), dict):
+        # (What the same sign-in's sessions reported stands across a new list.)
+        new["sessions"] = entry["sessions"]
     with contextlib.suppress(OSError):
         _store(route_id, new)
     return _view(route_id, new, fresh=True)
@@ -364,14 +454,77 @@ def listed(route_id: str, model: str) -> bool:
     if not isinstance(entry, dict) or entry.get("catalogue"):
         # (Haskap's own entries, where the client lists none, are not the client's answer.)
         return False
+    return any(isinstance(r, dict) and _is(r, model) for r in entry.get("models") or [])
+
+
+# ---- limits as the client reported them
+
+
+# Returns: Whether listing row ``r`` is ``model`` (a reference, or the client's own id).
+def _is(r: dict, model: str) -> bool:
     bare = providers.split(model)[1] or model
-    for r in entry.get("models") or []:
-        if not isinstance(r, dict):
-            continue
-        if model in (r.get("model"), r.get("id")) or bare in (
-                providers.split(str(r.get("model") or ""))[1], r.get("id")):
-            return True
-    return False
+    return model in (r.get("model"), r.get("id")) or bare in (
+        providers.split(str(r.get("model") or ""))[1], r.get("id"))
+
+
+# Returns: The limits route_id's client reported for ``model`` for this account, from its last
+#   list (a row's ``client_context`` / ``client_max_output``), else from what its sessions
+#   reported (note_session): {"context"?, "max_output"?, "by"} ("by": who reported it, as the
+#   picker names them: "Kimi", "Claude Code", an API key's provider), or {} when nothing was
+#   reported. Haskap's own entries (``catalogue``) are not a report. No client is asked.
+def reported(route_id: str, model: str) -> dict:
+    entry = _read()["routes"].get(route_id)
+    if not isinstance(entry, dict):
+        return {}
+    out: dict = {}
+    for r in [] if entry.get("catalogue") else entry.get("models") or []:
+        if isinstance(r, dict) and _is(r, model):
+            for k in ("context", "max_output"):
+                v = r.get("client_" + k)
+                if k not in out and isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                    out[k] = v
+    sessions = entry.get("sessions") if isinstance(entry.get("sessions"), dict) else {}
+    bare = providers.split(model)[1] or model
+    got = sessions.get(model) or next((v for k, v in sessions.items()
+                                       if (providers.split(k)[1] or k) == bare), None)
+    for k in ("context", "max_output"):
+        v = (got or {}).get(k) if isinstance(got, dict) else None
+        if k not in out and isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            out[k] = v
+    if not out:
+        return {}
+    a = providers.adapter(route_id)
+    return {**out, "by": REPORTER.get(route_id) or (a.name if a else route_id)}
+
+
+# Keeps what a session of route_id's client reported of ``model``'s limits (Claude Code's
+# ``modelUsage`` contextWindow and maxOutputTokens, Codex's modelContextWindow, the Kimi Code
+# CLI's ``usage_update`` size), under the route's current list, so later calls use it before
+# models.yaml (``reported``). Only routes in SESSION_REPORTS; nothing for another route, no
+# figure, or a cache that cannot be written.
+def note_session(route_id: str, model: str, *, context: int | None = None,
+                 max_output: int | None = None) -> None:
+    if route_id not in SESSION_REPORTS or "/" not in model:
+        return
+    got = {k: int(v) for k, v in (("context", context), ("max_output", max_output))
+           if isinstance(v, int) and not isinstance(v, bool) and v > 0}
+    if not got:
+        return
+    from harness.runtime import private_json
+
+    with contextlib.suppress(OSError), _MU:
+        doc = _parse()
+        entry = doc["routes"].get(route_id)
+        if not isinstance(entry, dict):
+            entry = doc["routes"][route_id] = {"key": _key(route_id), "at": 0, "models": []}
+        sessions = entry.setdefault("sessions", {})
+        if not isinstance(sessions, dict):
+            sessions = entry["sessions"] = {}
+        before = sessions.get(model) if isinstance(sessions.get(model), dict) else {}
+        if all(before.get(k) == v for k, v in got.items()):
+            return
+        sessions[model] = {**before, **got, "at": time.time()}
+        private_json.write_json(_path(), doc)
 
 
 # ---- the catalogue's view of listed models

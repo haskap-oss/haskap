@@ -98,6 +98,13 @@
     s.setAttribute('aria-hidden', 'true'); for (const x of [].concat(d)) { const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', x); s.append(p); } return s; };
   const tick = () => icon('cmp-mm-tick', 'M5 12.5l4.5 4.5L19 7');
   const chev = () => icon('cmp-mm-chev', 'M6 9l6 6 6-6');
+  // A token count as the picker says it: 262144 is 256K, 128000 is 128K, 1048576 and 1000000 are 1M.
+  const toks = x => x % 1048576 === 0 ? (x / 1048576) + 'M' : x >= 1e6 ? (+(x / 1e6).toFixed(1)) + 'M'
+    : x % 1000 === 0 ? (x / 1000) + 'K' : x % 1024 === 0 ? (x / 1024) + 'K' : Math.round(x / 1000) + 'K';
+  // A model's window and output limit with where each came from (the listing's context_words,
+  // output_words: "as Kimi reported", "Haskap’s notes, until Kimi reports it", "models.dev").
+  const limitsOf = r => [[r.context, 'context', r.context_words], [r.max_output, 'output', r.output_words]]
+    .filter(x => x[0]).map(([x, what, from]) => toks(x) + ' ' + what + (from ? ' (' + from.replace("'", '’') + ')' : '')).join(' · ');
   const glass = () => icon('', ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M20 20l-4-4']);
   const call = (p, o) => (typeof api === 'function' ? api(p, o)
     : fetch(p, Object.assign({credentials: 'same-origin'}, o || {})).then(r => r.json()));
@@ -274,6 +281,10 @@
       }
       w.append(l1);
       if (line) w.append(make('span', 'cmp-mm-desc', line));
+      // Its details: the window and output limit Haskap uses, and where each came from (its title,
+      // unless that holds why it cannot be chosen).
+      const lim = limitsOf(r);
+      if (lim) { b.dataset.limits = lim; if (!b.title) b.title = lim; }
       b.append(w, tick());
       b.onclick = () => pick(b);
       b.onmousemove = () => { if (b.getAttribute('aria-disabled') !== 'true' && active !== b) setActive(b, false); };

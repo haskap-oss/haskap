@@ -1168,10 +1168,15 @@ class ClaudeRuntime:
             self.boundary["search_requests"] = \
                 int(self.boundary.get("search_requests") or 0) + st.search_requests
         model_usage = res.get("modelUsage") or {}
-        window = (model_usage.get(self.model) or model_usage.get(
-            next(iter(model_usage), "")) or {}).get("contextWindow") if model_usage else None
+        used = (model_usage.get(self.model) or model_usage.get(
+            next(iter(model_usage), "")) or {}) if model_usage else {}
+        window = used.get("contextWindow")
         if isinstance(window, int) and window > 0:
             out.context["context_window"] = window
+        # And its output limit for the model (``modelUsage[model].maxOutputTokens``).
+        most = used.get("maxOutputTokens")
+        if isinstance(most, int) and not isinstance(most, bool) and most > 0:
+            out.context["max_output_tokens"] = most
         # The size of this call's context is the last request's own input
         # (``_event``), never a session total; the turn's usage is the
         # session's ``modelUsage`` less what it held before the turn.

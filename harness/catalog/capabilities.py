@@ -17,9 +17,18 @@
 # One record per model on each connection that serves it (capability()): its
 # window there (for example a ChatGPT plan's is Codex's, not the API's), its
 # output limit, whether its hidden reasoning counts as output, and how a larger
-# window is asked for. Every figure carries its standing (verified,
+# window is asked for. Every figure carries its standing (verified, reported,
 # documented, provisional, unknown) and its sources; an unknown figure is None,
 # never a guess. No model, network or SDK imports.
+#
+# A model's window and output limit on a connection, in one order (limits()):
+# first what the connection's own client or provider reported for this account
+# (harness.providers.client_models.reported: "as Kimi reported"), then this
+# file's entry ("Haskap's notes": ``plan_context`` by tier, the connection's or
+# the model's figure), then the pinned models.dev snapshot ("models.dev"). A
+# figure this file marks ``unknown`` is not filled from models.dev: the provider
+# states none there. capability(), window() and so everything that sizes a
+# request, compacts, shows a model or checks a context need read them this way.
 
 from __future__ import annotations
 
@@ -29,7 +38,11 @@ from pathlib import Path
 PATH = Path(__file__).with_name("models.yaml")
 
 VERIFIED, DOCUMENTED, PROVISIONAL, UNKNOWN = "verified", "documented", "provisional", "unknown"
-STANDINGS = (VERIFIED, DOCUMENTED, PROVISIONAL, UNKNOWN)
+# A figure the connection's own client or provider reported for this account.
+REPORTED = "reported"
+STANDINGS = (VERIFIED, REPORTED, DOCUMENTED, PROVISIONAL, UNKNOWN)
+# Where a limit Haskap uses came from (limits()), first to last.
+FROM_CLIENT, FROM_NOTES, FROM_MODELS_DEV = "client", "haskap", "models.dev"
 SUBSCRIPTION, PAY_AS_YOU_GO = "subscription", "pay_as_you_go"
 BILLINGS = (SUBSCRIPTION, PAY_AS_YOU_GO)
 INTERACTIVE, UNATTENDED = "interactive", "unattended"
@@ -153,6 +166,10 @@ class Capability:
     status: dict[str, str]
     sources: tuple[str, ...]
     facts: Route = field(repr=False, compare=False, default=None)  # type: ignore[assignment]
+    # Where ``context`` and ``max_output`` came from ({figure: FROM_CLIENT, FROM_NOTES or
+    # FROM_MODELS_DEV}), and who reported a client's figure ("Kimi").
+    limit_source: dict = field(default_factory=dict, compare=False)
+    reported_by: str = field(default="", compare=False)
 
     # Returns: The connection's model family.
     @property
@@ -205,7 +222,9 @@ class Capability:
                 "output_limit": self.output_limit.kind,
                 "request_bound": {"kind": self.request_bound.kind,
                                   "overshoot": self.request_bound.overshoot},
-                "modes": dict(self.facts.modes), "sources": list(self.sources)}
+                "modes": dict(self.facts.modes), "sources": list(self.sources),
+                "limit_source": dict(self.limit_source),
+                **({"reported_by": self.reported_by} if self.reported_by else {})}
 
 
 # ------------------------------------------------------------------ loading
@@ -393,7 +412,26 @@ def capability(route_id: str, model: str) -> Capability | None:
 
     status = {**(info.get("status") or {}), **(over.get("status") or {})}
     plan_ctx = ((info.get("plan_context") or {}).get(route_id)) or {}
-    ctx = _int(pick("context"))
+    # Each limit in its order: the client's report for this account, Haskap's notes, the
+    # models.dev snapshot (not for a figure the notes mark unknown).
+    told = _reported(route_id, ref)
+    snap: dict | None = None
+    got: dict = {}
+    where: dict = {}
+    for figure in ("context", "max_output"):
+        if told.get(figure):
+            got[figure], where[figure] = int(told[figure]), FROM_CLIENT
+            status[figure] = REPORTED
+        elif _int(pick(figure)) is not None:
+            # (A model only a client listed has no notes of Haskap's: its record's figures
+            # are the snapshot's, client_models.additions.)
+            got[figure] = _int(pick(figure))
+            where[figure] = FROM_MODELS_DEV if info.get("listed") else FROM_NOTES
+        elif status.get(figure) != UNKNOWN:
+            snap = _snapshot(ref) if snap is None else snap
+            if _int(snap.get(figure)):
+                got[figure], where[figure] = int(snap[figure]), FROM_MODELS_DEV
+    ctx = got.get("context")
     sizes = [s for steps in plan_ctx.values() if isinstance(steps, dict)
              for s in steps.values() if isinstance(s, int)]
     ctx_max = _int(pick("context_max")) or max([*sizes, *([ctx] if ctx else [])], default=None)
@@ -402,11 +440,36 @@ def capability(route_id: str, model: str) -> Capability | None:
         route=route_id, ref=ref, name=str(info.get("name") or ref),
         caps=frozenset(str(c) for c in info.get("caps") or ()),
         context=ctx, context_max=ctx_max, max_input=_int(pick("max_input")),
-        max_output=_int(pick("max_output")),
+        max_output=got.get("max_output"),
         reasoning=str(pick("reasoning") or UNKNOWN), large_window=str(over.get("large_window") or ""),
         plan_context={str(k): dict(v) for k, v in plan_ctx.items() if isinstance(v, dict)},
         status={str(k): str(v) for k, v in status.items()},
-        sources=tuple(str(s) for s in src), facts=facts)
+        sources=tuple(str(s) for s in src), facts=facts, limit_source=where,
+        reported_by=str(told.get("by") or "") if where.get("context") == FROM_CLIENT
+        or where.get("max_output") == FROM_CLIENT else "")
+
+
+# Returns: What route_id's own client or provider reported of ``ref``'s limits for this
+#   account (harness.providers.client_models.reported), or {} when nothing was, or it
+#   cannot be read here.
+def _reported(route_id: str, ref: str) -> dict:
+    try:
+        from harness.providers import client_models
+
+        return client_models.reported(route_id, ref)
+    except Exception:  # noqa: BLE001 - no report readable here (a sandbox): Haskap's notes
+        return {}
+
+
+# Returns: The pinned models.dev snapshot's context and output limit of ``ref`` ({} without).
+def _snapshot(ref: str) -> dict:
+    try:
+        from harness.providers import models_dev
+
+        f = models_dev.facts(ref)
+    except Exception:  # noqa: BLE001 - no snapshot: nothing from it
+        return {}
+    return {k: f[k] for k in ("context", "max_output") if _int(f.get(k))}
 
 
 # Returns: The window model has on route_id for an account of tier level (None:
@@ -416,7 +479,8 @@ def window(route_id: str, model: str, level: str | None = None) -> int | None:
     c = capability(route_id, model)
     if c is None:
         return None
-    if not c.plan_context:
+    if not c.plan_context or c.limit_source.get("context") == FROM_CLIENT:
+        # (The client's report is this account's window: its tier's, whatever the tier.)
         return c.context
     from harness.providers import availability
 
@@ -428,6 +492,53 @@ def window(route_id: str, model: str, level: str | None = None) -> int | None:
         except Exception:  # noqa: BLE001 - unreadable here (a sandbox): the smallest
             level = ""
     return availability.plan_context(route_id, c.ref, level or "") or c.context
+
+
+# Returns: The window and output limit ``model`` has on ``route_id`` for this account, in
+#   order (the client's report, Haskap's notes with the tier's ``plan_context``, models.dev),
+#   with where each came from and the words the picker shows for it: {"context",
+#   "context_source", "context_words", "max_output", "output_source", "output_words",
+#   "reported_by"}; None when the connection does not serve the model.
+def limits(route_id: str, model: str, level: str | None = None) -> dict | None:
+    c = capability(route_id, model)
+    if c is None:
+        return None
+    out = {"context": window(route_id, model, level), "max_output": c.max_output,
+           "context_source": c.limit_source.get("context", ""),
+           "output_source": c.limit_source.get("max_output", ""), "reported_by": c.reported_by}
+    out["context_words"] = source_words(route_id, "context", out["context_source"],
+                                        c.reported_by, c.status.get("context", ""))
+    out["output_words"] = source_words(route_id, "max_output", out["output_source"],
+                                       c.reported_by, c.status.get("max_output", ""))
+    return out
+
+
+# What each connection's own client or provider reports for the account, and who: {route:
+#   (who, figures)}. While Haskap's notes stand in for a provisional figure one of these
+#   reports, the picker says "until <who> reports it".
+REPORTS = {"kimi-code": ("Kimi", ("context",)),
+           "copilot": ("GitHub Copilot", ("context", "max_output")),
+           "claude-code": ("Claude Code", ("context", "max_output")),
+           "chatgpt": ("Codex", ("context",)),
+           "openrouter": ("OpenRouter", ("context", "max_output")),
+           "anthropic": ("Anthropic", ("context", "max_output")),
+           "kimi": ("Kimi", ("context",))}
+
+
+# Returns: Where ``figure``'s limit came from, as the picker's details say it: "as Kimi
+#   reported", "Haskap's notes" (", until Kimi reports it" for a provisional figure the
+#   connection's client reports), "models.dev"; "" for none.
+def source_words(route_id: str, figure: str, source: str, by: str = "",
+                 standing: str = "") -> str:
+    if source == FROM_CLIENT:
+        return f"as {by or 'the client'} reported"
+    if source == FROM_MODELS_DEV:
+        return "models.dev"
+    if source == FROM_NOTES:
+        who, figures = REPORTS.get(route_id, ("", ()))
+        until = who and figure in figures and standing == PROVISIONAL
+        return "Haskap's notes" + (f", until {who} reports it" if until else "")
+    return ""
 
 
 REASONS = ("in_output", "reasons")

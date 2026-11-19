@@ -899,6 +899,19 @@ def _extract_usage(body: bytes) -> int:
     return wire.total_tokens(data)
 
 
+# Returns: ``model``'s output limit on connection ``route_id`` as Haskap uses it
+#   (capabilities.capability: the provider's report for the account, Haskap's notes,
+#   models.dev), or None when none is known or it cannot be read.
+def _model_output_limit(route_id: str, model: str) -> int | None:
+    try:
+        from harness.catalog import capabilities
+
+        c = capabilities.capability(route_id, model) if route_id and model else None
+    except Exception:  # noqa: BLE001 - unknown here: the default applies
+        return None
+    return c.max_output if c is not None and c.max_output else None
+
+
 # Writes a request's output limit in the field its protocol enforces (wire.set_output_limit).
 def _set_output_limit(provider: str, doc: dict, limit: int) -> None:
     wire.set_output_limit(provider, doc, limit)
@@ -1657,8 +1670,9 @@ class _Handler(BaseHTTPRequestHandler):
     # Refused: a token check (_token_check); with a ledger, a model with no price in the
     # run's table, a request asking for pricing the table does not model, or the ledger's
     # reservation refusal. Without a ledger nothing is reserved and no price is required.
-    # The output limit forwarded is the smallest of the client's (or
-    # prices.DEFAULT_OUTPUT_LIMIT), HASKAP_MAX_OUTPUT_TOKENS, the call's output allowance and
+    # The output limit forwarded is the smallest of the client's (or the model's own on the
+    # connection, _model_output_limit, or prices.DEFAULT_OUTPUT_LIMIT),
+    # HASKAP_MAX_OUTPUT_TOKENS, the call's output allowance and
     # what the reservation covers. A body that is not JSON is forwarded unchanged.
     # Side effects: requests.jsonl row (record_sent); ledger.reserve_request or
     #   ledger.refuse.
@@ -1698,7 +1712,12 @@ class _Handler(BaseHTTPRequestHandler):
                 body = json.dumps(doc).encode("utf-8")
             except ValueError as exc:
                 routing_refusal = str(exc)
-        requested = size.max_output or prices.DEFAULT_OUTPUT_LIMIT
+        # A request that names no output limit is held to the model's on this connection
+        # (capabilities.limits: as the provider reported it for the account, else Haskap's
+        # notes, else models.dev), and only without one to DEFAULT_OUTPUT_LIMIT.
+        requested = (size.max_output
+                     or _model_output_limit(grant.adapter or provider, full or size.model)
+                     or prices.DEFAULT_OUTPUT_LIMIT)
         # The configured bound (``HASKAP_MAX_OUTPUT_TOKENS``) lowers the limit
         # before the reservation, which lowers it further to what the
         # allowance covers: the smallest of the three is forwarded.

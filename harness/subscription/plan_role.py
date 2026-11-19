@@ -482,6 +482,17 @@ class PlanConversation:
 
         observe.merge(self.context, out.get("context"))
         self.turns += 1
+        # The window and output limit the client's session reported for the model: kept as
+        # the account's, before Haskap's notes (client_models.note_session).
+        told = out.get("context") or {}
+        if self.model_ref and (told.get("context_window") or told.get("max_output_tokens")):
+            with contextlib.suppress(Exception):
+                from harness import providers
+                from harness.providers import client_models
+
+                client_models.note_session(providers.route_of_session(self.provider),
+                                           self.model_ref, context=told.get("context_window"),
+                                           max_output=told.get("max_output_tokens"))
 
     # Marks the conversation failed with ``failure`` (status ERROR and an error event).
     def fail(self, failure: classify.Failure) -> None:

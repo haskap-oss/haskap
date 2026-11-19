@@ -517,7 +517,8 @@ includes:
 * a window documented by tier is the tier's: Kimi Code's `k3` and `k3.1-pro`
   have 1M on Pro and Allegretto. Kimi no longer states a Plus or Moderato
   window for either, so Haskap holds both to 256K there. That figure is
-  provisional, and the CLI takes the real one from the account's model list.
+  provisional, and the account's model list replaces it once Kimi reports one
+  (see "Limits as the account's client reports them" below).
   Each source is in [plan-evidence.md](plan-evidence.md).
 
 Kimi Code minimum tiers: `kimi-for-coding` Plus or Andante; `k3.1-pro`, `k3`
@@ -589,6 +590,33 @@ legacy`.
 Every figure has a `status`: `verified` (read from a pinned runtime),
 `documented` (the provider's page), `provisional` (a secondary source) or
 `unknown` (no source; the field is null).
+
+**Limits as the account's client reports them.** A model's window and output
+limit on a connection come first from what that connection's own client or
+provider reported for this account, then from `models.yaml` ("Haskap's
+notes", with `plan_context` by tier), then from the pinned models.dev
+snapshot, never from models.dev for a figure `models.yaml` marks `unknown`
+(`harness.catalog.capabilities.limits`). A reported figure has the status
+`reported`. The same figures size requests, set compaction, check a context
+need and show in the model picker's details with their source: "as Kimi
+reported", "Haskap's notes" (", until Kimi reports it" for a provisional one),
+"models.dev". What each client reports:
+
+| Connection | Reported | Fields |
+|---|---|---|
+| Kimi Code | window | the CLI's `GET /api/v1/models` `max_context_size`, its copy of Kimi's `GET /models` `context_length` for the signed-in account (CLI 2.1.1 `toModelInfo$1`, `toManagedModelAlias`); no output limit |
+| GitHub Copilot | window, output | `models.list` `capabilities.limits.max_context_window_tokens`, `max_output_tokens` (and `max_prompt_tokens`) |
+| Claude subscription | window, output | `initialize` gives no window field; an id Haskap runs ending in `[1m]` is 1,000,000. A session's `result.modelUsage[model].contextWindow` and `maxOutputTokens` |
+| ChatGPT plan | window | `model/list` gives none (Codex 0.170.0's app-server schema); a session's `thread/tokenUsage/updated` `tokenUsage.modelContextWindow` |
+| OpenRouter | window, output | `/api/v1/models` `context_length`, `top_provider.max_completion_tokens` |
+| Anthropic API | window, output | `/v1/models` `max_input_tokens`, `max_tokens` |
+| Kimi Platform | window | `/v1/models` `context_length` |
+| OpenAI API | none | `/v1/models` has `id`, `object`, `created`, `owned_by` only |
+
+A session's report is kept with the connection's list for that sign-in. The
+GLM Coding Plan's is not used: there Claude Code reports a window of its own
+table for whichever suffix was asked for. So Kimi Code Plus's provisional 256K
+for `k3.1-pro` is used only until a Plus account's list reports its window.
 
 Points that affect a choice:
 
