@@ -221,11 +221,21 @@ def test_anthropics_search_error_is_a_failed_search_never_an_empty_one(claude, t
 # send exactly three and have the rest refused unsent.
 @needs_claude_code()
 def test_agents_racing_for_the_runs_last_searches_send_no_more_than_the_limit(claude):
+    import time
+
     sent: list = []
     lock = threading.Lock()
+    rts: list = []
+    late: list = []
+
+    # Whether every agent's turn has chosen its search tool: a turn starting once the
+    # run's searches are used up is offered none, and the turns start one at a time
+    # (Claude Code's sign-in hold), so the race is for searches, not for turn starts.
+    def all_chose() -> bool:
+        return len(rts) == 3 and all(r._turn_tool is not None for r in rts)
 
     # Stand-in Anthropic reply: one result per side request, two WebSearch calls per
-    # agent, then an answer.
+    # agent, then an answer. No search is asked for before every turn has started.
     def answer(body, n):
         if _is_search_request(body):
             with lock:
@@ -233,18 +243,29 @@ def test_agents_racing_for_the_runs_last_searches_send_no_more_than_the_limit(cl
             return web_search_answer(QUERY, RESULTS[:1], "ok")
         if "WebSearch" in [t.get("name") for t in body.get("tools") or []] \
                 and _acted(body) < 2:
+            deadline = time.monotonic() + 30
+            while not all_chose():
+                if time.monotonic() > deadline:
+                    late.append(n)
+                    break
+                time.sleep(0.01)
             return {"tool": "WebSearch", "input": {"query": f"{QUERY} {_acted(body)}"}}
         return {"text": "done"}
 
     claude.reply = answer
     run = hs.SearchCounter(limit=3)
     outs: list = []
+    # Every session is started (its sign-in checked) before any turn begins.
+    started = threading.Barrier(3, timeout=60)
 
     # Runs one Claude Code turn with search sharing the run's counter.
     def agent(i):
         rt = cr.ClaudeRuntime(instructions="R", search=True, search_cap=2, search_budget=run)
         rt.start()
         sid = rt.start_thread(model="claude-sonnet-5", instructions="R")["id"]
+        with lock:
+            rts.append(rt)
+        started.wait()
         outs.append(rt.run_turn(sid, [{"type": "text", "text": f"find it {i}"}],
                                 output_schema=None))
 
@@ -253,7 +274,10 @@ def test_agents_racing_for_the_runs_last_searches_send_no_more_than_the_limit(cl
         t.start()
     for t in threads:
         t.join(120)
+    assert not late, "a turn did not start while another waited to search"
     assert len(outs) == 3 and all(o.status == "completed" for o in outs), [o.error for o in outs]
+    # Every agent was offered search and asked for both of its searches.
+    assert [sum(1 for i in o.items if i["type"] == "webSearch") for o in outs] == [2, 2, 2]
     searches = [i for o in outs for i in o.items if i["type"] == "webSearch"]
     done = [i for i in searches if i["status"] == "completed"]
     refused = [i for i in searches if search_cap.is_limit(i)]
