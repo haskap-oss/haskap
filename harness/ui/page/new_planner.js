@@ -530,7 +530,7 @@ async function renderAgentConversation(cid){
       msgs.append(npMessage(m));
     });
     body.append(msgs);
-    if (v.speaking) body.append(el('p', 'dim', 'Working…'));
+    if (v.speaking) { const w = uiWorkingLine('p', 'Working…'); w.dataset.part = 'np-working'; body.append(w); }
     // A turn that did not finish (a plan's limit, the request allowance, your Stop, a failure):
     // said plainly where the reply would have been, with what to do and a retry of the saved message.
     if (v.stop && !v.speaking) body.append(npStop(cid, v, refresh));

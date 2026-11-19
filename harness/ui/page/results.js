@@ -145,7 +145,7 @@ async function resultViewer(runId, x, body){
 function resultModel3d(runId, x, body){
   const f = el('iframe', 'res-frame res-model'); f.setAttribute('sandbox', 'allow-scripts'); f.title = (x.name || '3D model') + ' (3D view)';
   f.referrerPolicy = 'no-referrer'; f.dataset.part = 'result-model3d';
-  const said = el('p', 'dim', 'Loading the model…'); said.dataset.part = 'result-model3d-said';
+  const said = uiWorkingLine('p', 'Loading the model…', 'dim'); said.dataset.part = 'result-model3d-said';
   const onMsg = async e => {
     if (e.source !== f.contentWindow || !f.isConnected) { if (!f.isConnected) removeEventListener('message', onMsg); return; }
     const m = e.data || {};
@@ -173,7 +173,7 @@ function resultModel3d(runId, x, body){
 // alternative text. Download stays beside it, to open the deck as made.
 async function resultSlides(runId, x, body){
   const base = '/api/run/' + encodeURIComponent(runId);
-  const said = el('p', 'dim', 'Drawing the slides…'); said.dataset.part = 'result-slides-said';
+  const said = uiWorkingLine('p', 'Drawing the slides…', 'dim'); said.dataset.part = 'result-slides-said';
   const list = el('div', 'res-slides'); list.dataset.part = 'result-slides';
   body.append(said, list, resultDownload(runId, x, 'Download the deck'));
   let got;
@@ -205,7 +205,7 @@ async function resultSlides(runId, x, body){
 function resultPdf(runId, x, body){
   const f = el('iframe', 'res-frame res-pdf'); f.setAttribute('sandbox', 'allow-scripts'); f.title = (x.name || 'PDF') + ' (pages)';
   f.referrerPolicy = 'no-referrer'; f.dataset.part = 'result-pdf';
-  const said = el('p', 'dim', 'Loading the PDF…'); said.dataset.part = 'result-pdf-said';
+  const said = uiWorkingLine('p', 'Loading the PDF…', 'dim'); said.dataset.part = 'result-pdf-said';
   const refused = [];
   const onMsg = async e => {
     if (e.source !== f.contentWindow || !f.isConnected) { if (!f.isConnected) removeEventListener('message', onMsg); return; }

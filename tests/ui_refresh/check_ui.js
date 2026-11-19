@@ -275,11 +275,12 @@ function drawerFixture() {
 }
 
 {
-  // The shared loading placeholder: Haskap's logo (brandLogoUrl) hopping above its shadow,
-  // with the loading marker and caption; no skeleton placeholder remains in the page's sources.
+  // The shared loading placeholder: Haskap's logo (brandLogoUrl), still, inside the two turning
+  // arcs (R3, twin arcs), with the loading marker and no caption; Haskap working is the same two
+  // arcs, small, without the logo. No skeleton placeholder remains in the page's sources.
   const {context} = fixture();
   context.document.body.dataset.brandLogo = 'halloween';
-  vm.runInContext(actualFunction('brandLogoUrl') + '\n' + actualFunction('uiLogoLoader'), context);
+  vm.runInContext(['brandLogoUrl', 'uiTwinArcs', 'uiLogoLoader', 'uiWorkingArcs'].map(actualFunction).join('\n'), context);
   const box = context.uiLogoLoader();
   assert.equal(box.className, 'ui-logo-loader');
   assert.equal(box.dataset.part, 'loading');
@@ -287,10 +288,16 @@ function drawerFixture() {
   const img = descendants(box, x => x.className === 'ui-logo-mark')[0];
   assert.equal(img.src, '/assets/haskap.png'); assert.equal(img.alt, '');
   assert(!/christmas|halloween|logo-default/i.test(html), 'no seasonal logo is left in the page');
-  assert.equal(descendants(box, x => x.className === 'ui-logo-shadow').length, 1);
-  assert.equal(descendants(box, x => x.className === 'ui-logo-cap')[0].textContent, 'Loading…');
-  assert(html.includes('@keyframes ui-logo-hop'));
-  assert(html.includes('@media(prefers-reduced-motion:reduce){.ui-logo-mark'));
+  assert.equal(descendants(box, x => x.className === 'ui-arc ui-arc-a').length, 1);
+  assert.equal(descendants(box, x => x.className === 'ui-arc ui-arc-b').length, 1);
+  assert(!descendants(box, x => /cap|shadow/.test(x.className || '')).length, 'no caption or shadow');
+  const mini = context.uiWorkingArcs();
+  assert.equal(mini.className, 'ui-twin-mini'); assert.equal(mini.getAttribute('aria-hidden'), 'true');
+  assert(!descendants(mini, x => x.className === 'ui-logo-mark').length, 'the working arcs have no logo');
+  assert(html.includes('@keyframes ui-arc-spin') && html.includes('@keyframes ui-arc-back'));
+  assert(html.includes('animation:ui-arc-spin 1.3s linear infinite') && html.includes('animation:ui-arc-back 1.9s linear infinite'));
+  assert(html.includes('@media(prefers-reduced-motion:reduce){.ui-arc,'));
+  assert(!html.includes('ui-logo-hop') && !html.includes('act-spin'), 'the old loader and spinner are gone');
   for (const source of [html, fs.readFileSync(path.join(root, 'harness/ui/page/library.js'), 'utf8')]) {
     assert(!source.includes('ui-skeleton') && !source.includes('uiSkeletonLines'), 'a skeleton placeholder remains');
   }

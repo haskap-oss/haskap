@@ -589,7 +589,7 @@ async function defPreviewDialog(rerender, ticked){
   const h = el('h3', null, 'Recommended setup'); h.id = 'defaults-preview-h';
   // Worked out again after a tick: the rows stay in place until the new ones come.
   const top = dlg.scrollTop;
-  if (!ticked) { dlg.textContent = ''; dlg.append(h, el('p', 'dim', 'Working out the setup…')); }
+  if (!ticked) { dlg.textContent = ''; dlg.append(h, uiWorkingLine('p', 'Working out the setup…')); }
   else dlg.setAttribute('aria-busy', 'true');
   if (!dlg.open) dlg.showModal();
   // An Apply pressed while it is worked out again waits for it (go.onclick).

@@ -87,7 +87,7 @@ function projCtxSheet(p){
     projCtxDraw(body, p, r, st, load, close);
     if (inside) { const f = (sel && body.querySelector(sel)) || body.querySelector('#share-context, button'); if (f) f.focus(); }
   };
-  body.append(el('div', 'dim', 'Loading…'));
+  body.append(uiWorkingLine('div', 'Loading…'));
   load();
 }
 // Draws answer r (GET /api/project/<pid>/context) of project p into body; reload reads it again.

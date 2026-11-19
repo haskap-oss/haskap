@@ -51,6 +51,8 @@
   --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
   --r-card:14px; --r-pill:999px; --r-box:12px; --r-ctl:9px;
   --round:#2f5fb3; --round-bg:rgba(47,95,179,.07);
+  /* The berry blues of the logo: the loading arcs (UI_LOADING_CSS). */
+  --berry:#5E63AE; --berry-light:#94AAD6;
   --pearl-atmosphere:rgba(184,210,194,.52);
   --pearl-cool-light:rgba(192,211,228,.46);
   --pearl-sheen:rgba(255,255,255,.40);
@@ -79,6 +81,7 @@
   --shadow-md:0 4px 16px rgba(0,0,0,.35);
   --shadow-lg:0 8px 32px rgba(0,0,0,.5);
   --round:#7ea6ec; --round-bg:rgba(126,166,236,.09);
+  --berry:#8C93E0; --berry-light:#B7C6EC;
   --pearl-atmosphere:rgba(87,100,113,.20);
   --pearl-cool-light:rgba(72,90,109,.24);
   --pearl-sheen:rgba(220,230,240,.07);
@@ -107,6 +110,7 @@
   --shadow-md:0 4px 16px rgba(0,0,0,.35);
   --shadow-lg:0 8px 32px rgba(0,0,0,.5);
   --round:#7ea6ec; --round-bg:rgba(126,166,236,.09);
+  --berry:#8C93E0; --berry-light:#B7C6EC;
   --pearl-atmosphere:rgba(87,100,113,.20);
   --pearl-cool-light:rgba(72,90,109,.24);
   --pearl-sheen:rgba(220,230,240,.07);
@@ -830,16 +834,14 @@ body.demo .app{flex:1;min-height:0;height:auto}
 .activity .act-detail{margin:2px 0 0;padding-left:16px;font-size:12.5px}
 .act-sum{margin:2px 0 8px 6px;padding-left:12px;border-left:2px solid var(--line-soft);font-size:13px;color:var(--dim)}
 .act-sum summary{cursor:pointer}
-/* "Working": the agent working toward its answer between steps. Its mark is a spinner in the accent
-   colour — a clear "in progress" symbol, deliberately not the green filled dot of a running tool
+/* "Working": the agent working toward its answer between steps. Its mark is Haskap's working sign,
+   the two small berry arcs (uiWorkingArcs) — deliberately not the filled dot of a running tool
    step — so it reads as its own state; it settles to the filled terminal dot ("Replied") when the
    turn ends. */
 .activity .act.working{color:var(--accent)}
-.activity .act.working .act-mark{width:10px;height:10px;left:-20px;top:.4em;
-  background:transparent;border:2px solid var(--line);
-  border-top-color:var(--accent);animation:act-spin .7s linear infinite}
-@keyframes act-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.activity .act.working .act-mark{animation:none;border-color:var(--accent)}}
+/* (Not a status glyph: none of page/status.js's mask and colour.) */
+.activity .act.working .act-mark{width:20px;height:20px;left:-25px;top:0;display:grid;place-items:center;
+  background:transparent;border:0;border-radius:0;-webkit-mask:none;mask:none}
 .activity.act-done{margin-bottom:6px}
 .conn-problems ul{margin:4px 0 2px;padding-left:18px}.conn-problems li{margin:2px 0}
 .act-raw{display:inline}.act-raw summary{display:inline;cursor:pointer;color:var(--dim)}
@@ -3396,7 +3398,7 @@ async function openGithub(opts){
   if (gh.warning) body.append(el('div', 'warn-note', gh.warning));
   const filter = document.createElement('input'); filter.type = 'text';
   filter.placeholder = 'filter repositories…'; filter.setAttribute('aria-label', 'Filter repositories');
-  const list = el('div', 'repos'); list.dataset.part = 'repo-list'; list.append(el('div', 'dim', 'loading repositories…'));
+  const list = el('div', 'repos'); list.dataset.part = 'repo-list'; list.append(uiWorkingLine('div', 'Loading repositories…'));
   const notes = el('div');
   // How its tests run is set up with the task, not here.
   body.append(filter, list, notes);
@@ -3692,23 +3694,49 @@ async function render(){
 }
 
 // Shared loading transitions, defined with the main page so direct first navigation can use them.
-// The placeholder is Haskap's logo (brandLogoUrl) hopping above its shadow; reduced motion
-// stills it.
+// The placeholder is Haskap's logo (brandLogoUrl), still, inside two thin arcs in the logo's
+// blues that turn opposite ways at different speeds: the outer one clockwise in 1.3s
+// (--berry), the inner one back in 1.9s (--berry-light). Haskap working is the same two arcs,
+// small and without the logo (uiWorkingArcs). Reduced motion stills both arcs.
 const UI_LOADING_CSS = `
-.ui-logo-loader{display:grid;place-items:center;gap:12px;padding:56px 20px;width:100%}.ui-logo-hop{display:grid;place-items:center;justify-items:center}.ui-logo-mark{width:64px;height:64px;object-fit:contain;display:block;animation:ui-logo-hop 1.15s cubic-bezier(.3,.7,.4,1) infinite;transform-origin:50% 100%}.ui-logo-shadow{display:block;width:52px;height:9px;border-radius:50%;background:var(--line-soft);margin-top:4px;animation:ui-logo-shadow 1.15s cubic-bezier(.3,.7,.4,1) infinite}.ui-logo-cap{margin:0;color:var(--dim);font-size:13px;letter-spacing:.05em}.ui-loaded{display:contents}.ui-loaded>*{animation:ui-content-in .12s ease-out}.ui-crossfade-old{pointer-events:none;animation:ui-content-out .12s ease-in}@keyframes ui-logo-hop{0%,100%{transform:translateY(0) scale(1,1)}28%{transform:translateY(0) scale(1.12,.84)}50%{transform:translateY(-38px) scale(.95,1.07)}72%{transform:translateY(0) scale(1.08,.9)}82%{transform:translateY(-9px) scale(1,1)}92%{transform:translateY(0) scale(1.04,.96)}}@keyframes ui-logo-shadow{0%,28%,72%,92%,100%{transform:scaleX(1);opacity:.9}50%{transform:scaleX(.5);opacity:.35}}@keyframes ui-content-in{from{opacity:0}to{opacity:1}}@keyframes ui-content-out{to{opacity:0}}@media(prefers-reduced-motion:reduce){.ui-logo-mark,.ui-logo-shadow,.ui-loaded>*,.ui-crossfade-old{animation:none}}
+.ui-logo-loader{display:grid;place-items:center;padding:56px 20px;width:100%}.ui-twin{display:grid;place-items:center}.ui-twin>*{grid-area:1/1}
+.ui-arc{display:block;border-radius:50%;--w:3px;-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - var(--w)),#000 calc(100% - var(--w) + .5px));mask:radial-gradient(farthest-side,transparent calc(100% - var(--w)),#000 calc(100% - var(--w) + .5px))}
+.ui-arc-a{background:conic-gradient(from 0deg,transparent 0 70%,var(--berry) 100%);animation:ui-arc-spin 1.3s linear infinite}
+.ui-arc-b{background:conic-gradient(from 180deg,transparent 0 70%,var(--berry-light) 100%);animation:ui-arc-back 1.9s linear infinite}
+.ui-twin-page .ui-arc-a{width:108px;height:108px}.ui-twin-page .ui-arc-b{width:90px;height:90px}.ui-logo-mark{width:56px;height:56px;object-fit:contain;display:block}
+.ui-twin-mini{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;vertical-align:middle}.ui-twin-mini>*{grid-area:1/1}.ui-twin-mini .ui-arc{--w:2px}.ui-twin-mini .ui-arc-a{width:20px;height:20px}.ui-twin-mini .ui-arc-b{width:14px;height:14px}
+.ui-working{display:flex;align-items:center;gap:9px;color:var(--dim)}
+@keyframes ui-arc-spin{to{transform:rotate(360deg)}}@keyframes ui-arc-back{to{transform:rotate(-360deg)}}
+.ui-loaded{display:contents}.ui-loaded>*{animation:ui-content-in .12s ease-out}.ui-crossfade-old{pointer-events:none;animation:ui-content-out .12s ease-in}@keyframes ui-content-in{from{opacity:0}to{opacity:1}}@keyframes ui-content-out{to{opacity:0}}@media(prefers-reduced-motion:reduce){.ui-arc,.ui-loaded>*,.ui-crossfade-old{animation:none}}
 .ui-load-error{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0}.ui-load-error p{margin:0;color:var(--dim)}
 `;
 (() => { const s = document.createElement('style'); s.id = 'ui-loading-css'; s.textContent = UI_LOADING_CSS; document.head.append(s); })();
-// The loading placeholder every slow page shares: Haskap's logo (brandLogoUrl) hopping above its
-// shadow, with a caption.
+// The two arcs, outer (a) and inner (b), in a box of class cls. Returns the element.
+function uiTwinArcs(cls){
+  const box = el('span', cls); box.setAttribute('aria-hidden', 'true');
+  box.append(el('span', 'ui-arc ui-arc-a'), el('span', 'ui-arc ui-arc-b'));
+  return box;
+}
+// The loading placeholder every slow page shares: Haskap's logo (brandLogoUrl), still, inside
+// the two turning arcs; no caption, its name "Loading" for assistive technology.
 function uiLogoLoader(){
   const box = el('div', 'ui-logo-loader'); box.dataset.part = 'loading'; box.setAttribute('aria-label', 'Loading');
-  const hop = el('div', 'ui-logo-hop');
-  const mark = el('img', 'ui-logo-mark'); mark.alt = ''; mark.width = 64; mark.height = 64;
+  box.setAttribute('role', 'status');
+  const twin = uiTwinArcs('ui-twin ui-twin-page');
+  const mark = el('img', 'ui-logo-mark'); mark.alt = ''; mark.width = 56; mark.height = 56;
   mark.src = brandLogoUrl();
-  hop.append(mark, el('span', 'ui-logo-shadow'));
-  box.append(hop, el('p', 'ui-logo-cap', 'Loading…'));
+  twin.append(mark); box.append(twin);
   return box;
+}
+// Haskap working (a turn under way, a run starting, a part loading): the two arcs, small (20px
+// and 14px) and without the logo. Returns the element (hidden from assistive technology; the
+// words beside it say what is happening).
+function uiWorkingArcs(){
+  const box = uiTwinArcs('ui-twin-mini'); box.dataset.part = 'working-arcs'; return box;
+}
+// A line that says Haskap is working: the small arcs, then words. Returns the element.
+function uiWorkingLine(tag, words, cls){
+  const p = el(tag || 'p', 'ui-working' + (cls ? ' ' + cls : '')); p.append(uiWorkingArcs(), el('span', null, words)); return p;
 }
 function uiLoading(parent, skeleton){
   let shown = false, shownAt = 0, settled = false;
@@ -4979,7 +5007,7 @@ function chainPicker(cfg){
     // cannot be chosen again.
     const fill = () => {
       lb.textContent = ''; lb.removeAttribute('aria-busy');
-      if (loading) { lb.append(el('div', 'pick-note dim', 'Loading the choices…')); lb.setAttribute('aria-busy', 'true'); return; }
+      if (loading) { lb.append(uiWorkingLine('div', 'Loading the choices…', 'pick-note dim')); lb.setAttribute('aria-busy', 'true'); return; }
       if (!(options || []).length) { lb.append(el('div', 'pick-note dim', 'No models are listed for this agent.')); return; }
       const taken = new Set(slots.filter((_, j) => j !== i).map(s => pickKey(s.sel)));
       const cur = pickKey(slots[i].sel);
@@ -6474,6 +6502,7 @@ function checkProblem(p){
 function plainItem(text, cls){
   const li = el('li', 'act ' + (cls || 'done'));
   const mark = el('span', 'act-mark'); mark.setAttribute('aria-hidden', 'true');
+  if (cls === 'working') mark.append(uiWorkingArcs());
   li.append(mark, el('span', null, text)); return li;
 }
 // Where the person asked to change the proposed task: the version it replaced stays readable from
@@ -7166,7 +7195,7 @@ function dxOpenable(body, id, label, load){
   let done = false;
   d.addEventListener('toggle', async () => {
     if (!d.open || done) return; done = true;
-    const slot = el('div'); d.append(slot); slot.append(el('p', 'dim', 'Loading…'));
+    const slot = el('div'); d.append(slot); slot.append(uiWorkingLine('p', 'Loading…'));
     try { const r = await load(); slot.textContent = ''; slot.append(r instanceof Node ? r : recordBlock(r)); }
     catch (e) { slot.textContent = ''; slot.append(el('p', 'warn-note', 'Could not be shown: ' + e.message)); done = false; }
   });

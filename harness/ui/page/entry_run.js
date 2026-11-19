@@ -688,7 +688,7 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
   else if (v.state === 'stopped') lead.textContent = 'You stopped it, with its whole sandbox. Resuming runs the step it was on again.';
   else if (v.state === 'not_started') { lead.className = 'problem'; lead.textContent = 'It did not start. What it printed is in Activity.'; }
   else if (v.state === 'running' && v.pause_asked) lead.textContent = 'It pauses when the step running now ends.';
-  else if (v.state === 'starting') lead.textContent = 'Starting…';
+  else if (v.state === 'starting') lead.append(uiWorkingLine('span', 'Starting…'));
   else if (v.state === 'waiting' && v.can.decide) lead.textContent = sentence(v.question || 'Approve this work?');
   if (lead.childNodes.length) box.append(lead);
   if (c) {
@@ -696,7 +696,7 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
     if (why.length) { const ul = el('ul', 'er-why'); ul.dataset.part = 'needs-you'; for (const w of why) ul.append(el('li', null, sentence(w))); box.append(ul); }
   }
   if (v.state === 'ended' && v.applied) box.append(el('p', null, 'The change is on branch ' + v.applied.branch + ' of ' + v.applied.repo + '. Your working tree was not touched.'));
-  if (v.busy && v.state !== 'running' && v.state !== 'starting') box.append(el('p', 'dim', 'Haskap is acting on your last choice…'));
+  if (v.busy && v.state !== 'running' && v.state !== 'starting') box.append(uiWorkingLine('p', 'Haskap is acting on your last choice…'));
   if (v.refused) { const p = el('p', 'problem', 'Your last choice was refused: ' + sentence(v.refused)); p.dataset.part = 'entry-run-refused'; box.append(p); }
   const ba = v.browser_approval;
   if (ba) {

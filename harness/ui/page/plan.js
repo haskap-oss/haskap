@@ -95,7 +95,7 @@ function hostPlanCard(v, {say}){
   node.dataset.version = String(t.version || 0); node.setAttribute('aria-labelledby', 'plan-heading');
   const head = el('div', 'plan-hd'); const h = el('h2', null, 'Proposed plan'); h.id = 'plan-heading';
   head.append(h, el('span', 'dim', 'Version ' + (t.version || 1)));
-  const loading = el('div', 'plan-loading', 'Reading the plan…'); loading.setAttribute('role', 'status');
+  const loading = uiWorkingLine('div', 'Reading the plan…', 'plan-loading'); loading.setAttribute('role', 'status');
   node.append(head, loading);
   hostPlanFill(v, node, loading, {say}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
   return node;
