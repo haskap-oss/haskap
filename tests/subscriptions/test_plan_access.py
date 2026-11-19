@@ -7,8 +7,9 @@
 # The tier Kimi documents for each Kimi Code model (models.yaml plan_min) is compared
 # with the account's recorded tier (userLevelName): a model above it is Unavailable on
 # the card, in the pickers, in run setup and in a run's own checks (and its supervisor's
-# snapshot); a tier name the catalogue does not know leaves a model documented for some
-# tiers only unconfirmed (tier_unknown). A provider's refusal of one model for the
+# snapshot); with no tier reported, a model documented for some tiers only is left
+# unconfirmed (tier_unknown); a tier name the catalogue does not know is the plan as Kimi
+# names it, and includes what the account lists. A provider's refusal of one model for the
 # account's plan (Kimi Code's kimi_plan_access, Z.ai's 1311, Claude Code's
 # model_not_found) is kept for that model and account until the plan as recorded
 # changes, the account signs in again, or a person's Try again lets one real call find
@@ -90,11 +91,15 @@ def _everywhere(sel: dict, profile: str = "test-engineer") -> dict:
     ("Plus", HS, False), ("Pro", HS, True),
     ("Andante", KFC, True), ("Go", KFC, False), ("Plus", KFC, True),
     ("Andante", K3, False), ("Moderato", K3, True),
-    # Names the catalogue does not know, or none: the tier is unknown, and a
-    # model documented for some tiers only is never assumed entitled
-    # (tier_unknown); one documented for every tier stays available.
-    ("Adagio", HS, None), ("中板", HS, None), ("Plus Pro", HS, None), ("", HS, None),
-    ("", KFC, True), ("Adagio", KFC, True),
+    # No tier reported: the tier is unknown, and a model documented for some
+    # tiers only is never assumed entitled (tier_unknown); one documented for
+    # every tier stays available.
+    ("", HS, None), ("", KFC, True),
+    # A name the catalogue's ladders do not know is still the plan, exactly as
+    # Kimi names it (quota.tier): what it includes is what the account lists
+    # (here every model, HighSpeed too). One the account does not list is
+    # checked below.
+    ("Adagio", HS, True), ("中板", HS, True), ("Plus Pro", HS, True), ("Adagio", KFC, True),
 ])
 def test_a_model_above_the_accounts_documented_tier_is_unavailable_everywhere(
         monkeypatch, level, model, included):
@@ -112,6 +117,20 @@ def test_a_model_above_the_accounts_documented_tier_is_unavailable_everywhere(
         assert f"({level})" in a["reason"], "the reason names the account's tier"
         # Only that model: the connection is ready, and so is a model the tier includes.
         assert accounts.routes()["kimi-code"].state == "ready"
+
+
+# A tier name the ladders do not know never makes a model available that the account does
+# not list: HighSpeed, not in the account's list, is Unavailable in every place alike, and
+# the connection stays ready.
+@pytest.mark.parametrize("level", ["Adagio", "中板", "Plus Pro"])
+def test_an_unknown_tier_name_includes_only_what_the_account_lists(monkeypatch, level):
+    _signed_in(monkeypatch, level, models=[m for m in ALL if m != "kimi-for-coding-highspeed"])
+    seen = _everywhere({"route": "kimi-code", "model": HS})
+    assert seen == dict.fromkeys(seen, False), seen
+    assert not availability.of({"route": "kimi-code", "model": HS}, ())["available"]
+    assert accounts.plan_tier("kimi-code")["name"] == level
+    assert accounts.routes()["kimi-code"].state == "ready"
+    assert all(_everywhere({"route": "kimi-code", "model": KFC}).values())
 
 
 # Checks that a saved choice above a lowered tier stays saved but the backup is used,
