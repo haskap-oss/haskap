@@ -742,6 +742,12 @@ class Session:
             return self._remember_kimi(result, failure)
         _note_windows("chatgpt", result)
         try:
+            # The plan as Codex names it with its usage windows (``rateLimits.planType``,
+            # e.g. "pro"): Sign in with ChatGPT's ID token for third-party apps may carry
+            # none, which left the ChatGPT plan "not reported".
+            plan = str((result.rate_limits or {}).get("planType") or "")[:40]
+            if plan and plan != "unknown":
+                store.update("openai", plan=plan)
             if result.status == "completed":
                 store.update("openai", limit=None)
                 self._used("chatgpt")
