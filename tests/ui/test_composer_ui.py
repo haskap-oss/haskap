@@ -387,16 +387,16 @@ def test_the_conversation_chip_the_working_arcs_and_the_loader(world, tmp_path, 
         assert [(a["w"], a["anim"], a["dur"]) for a in working["arcs"]] == [
             (20, "ui-arc-spin", "1.3s"), (14, "ui-arc-back", "1.9s")], working
         assert working["chip"]
-        # The page loader: the still logo inside the two arcs, no caption.
+        # The page loader: the two arcs (no logo), then "Loading" with three stepping dots.
         page.js("""const p = document.createElement('div'); p.id = 'loader-shot'; document.getElementById('thread').prepend(p);
             p.append(uiLogoLoader()); return 1""")
         loader = page.js("""const l = document.querySelector('#loader-shot [data-part=loading]');
             const arcs = [...l.querySelectorAll('.ui-arc')].map(x => [x.offsetWidth, getComputedStyle(x).animationName]);
-            const img = l.querySelector('img');
-            return {label: l.getAttribute('aria-label'), text: l.innerText.trim(), arcs, img: img.offsetWidth,
-              still: getComputedStyle(img).animationName}""")
-        assert loader == {"label": "Loading", "text": "", "arcs": [[108, "ui-arc-spin"], [90, "ui-arc-back"]],
-                          "img": 56, "still": "none"}, loader
+            const dots = [...l.querySelectorAll('.ui-loading-word .ui-dot')].map(d => getComputedStyle(d).animationName);
+            return {label: l.getAttribute('aria-label'), word: l.querySelector('.ui-loading-word').firstChild.textContent,
+              arcs, img: !!l.querySelector('img'), dots}""")
+        assert loader == {"label": "Loading", "word": "Loading", "arcs": [[56, "ui-arc-spin"], [44, "ui-arc-back"]],
+                          "img": False, "dots": ["ui-dot1", "ui-dot2", "ui-dot3"]}, loader
         # An agent's turn under way (a loop run's conversation): its "working" line's mark is the
         # small arcs, not a spinner; a running step keeps its pulsing dot (its status).
         turn = page.js("""const p = document.getElementById('loader-shot');

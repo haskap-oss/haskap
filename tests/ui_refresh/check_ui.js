@@ -285,12 +285,14 @@ function drawerFixture() {
   assert.equal(box.className, 'ui-logo-loader');
   assert.equal(box.dataset.part, 'loading');
   assert.equal(box.getAttribute('aria-label'), 'Loading');
-  const img = descendants(box, x => x.className === 'ui-logo-mark')[0];
-  assert.equal(img.src, '/assets/haskap.png'); assert.equal(img.alt, '');
+  assert(!descendants(box, x => x.className === 'ui-logo-mark').length, 'the page loader has no logo');
+  const word = descendants(box, x => x.className === 'ui-loading-word')[0];
+  assert(word, 'the page loader says Loading');
+  assert.equal(descendants(word, x => x.className === 'ui-dot').length, 3, 'three stepping dots');
   assert(!/christmas|halloween|logo-default/i.test(html), 'no seasonal logo is left in the page');
   assert.equal(descendants(box, x => x.className === 'ui-arc ui-arc-a').length, 1);
   assert.equal(descendants(box, x => x.className === 'ui-arc ui-arc-b').length, 1);
-  assert(!descendants(box, x => /cap|shadow/.test(x.className || '')).length, 'no caption or shadow');
+  assert(!descendants(box, x => /cap|shadow/.test(x.className || '')).length, 'no old caption or shadow');
   const mini = context.uiWorkingArcs();
   assert.equal(mini.className, 'ui-twin-mini'); assert.equal(mini.getAttribute('aria-hidden'), 'true');
   assert(!descendants(mini, x => x.className === 'ui-logo-mark').length, 'the working arcs have no logo');

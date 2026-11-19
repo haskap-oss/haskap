@@ -3705,11 +3705,11 @@ async function render(){
 // (--berry), the inner one back in 1.9s (--berry-light). Haskap working is the same two arcs,
 // small and without the logo (uiWorkingArcs). Reduced motion stills both arcs.
 const UI_LOADING_CSS = `
-.ui-logo-loader{display:grid;place-items:center;padding:56px 20px;width:100%}.ui-twin{display:grid;place-items:center}.ui-twin>*{grid-area:1/1}
+.ui-logo-loader{display:grid;place-items:center;justify-items:center;padding:56px 20px;width:100%}.ui-twin{display:grid;place-items:center}.ui-twin>*{grid-area:1/1}
 .ui-arc{display:block;border-radius:50%;--w:3px;-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - var(--w)),#000 calc(100% - var(--w) + .5px));mask:radial-gradient(farthest-side,transparent calc(100% - var(--w)),#000 calc(100% - var(--w) + .5px))}
 .ui-arc-a{background:conic-gradient(from 0deg,transparent 0 70%,var(--berry) 100%);animation:ui-arc-spin 1.3s linear infinite}
 .ui-arc-b{background:conic-gradient(from 180deg,transparent 0 70%,var(--berry-light) 100%);animation:ui-arc-back 1.9s linear infinite}
-.ui-twin-page .ui-arc-a{width:108px;height:108px}.ui-twin-page .ui-arc-b{width:90px;height:90px}.ui-logo-mark{width:56px;height:56px;object-fit:contain;display:block}
+.ui-logo-loader{gap:14px}.ui-twin-page .ui-arc-a{width:56px;height:56px}.ui-twin-page .ui-arc-b{width:44px;height:44px}.ui-loading-word{color:var(--dim);font-size:14px;letter-spacing:.01em}.ui-loading-word .ui-dot{opacity:0}.ui-loading-word .ui-dot:nth-child(1){animation:ui-dot1 1.6s steps(1,end) infinite}.ui-loading-word .ui-dot:nth-child(2){animation:ui-dot2 1.6s steps(1,end) infinite}.ui-loading-word .ui-dot:nth-child(3){animation:ui-dot3 1.6s steps(1,end) infinite}@keyframes ui-dot1{0%,100%{opacity:1}}@keyframes ui-dot2{0%{opacity:0}33%,100%{opacity:1}}@keyframes ui-dot3{0%{opacity:0}66%,100%{opacity:1}}@media(prefers-reduced-motion:reduce){.ui-loading-word .ui-dot{animation:none;opacity:1}}
 .ui-twin-mini{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;vertical-align:middle}.ui-twin-mini>*{grid-area:1/1}.ui-twin-mini .ui-arc{--w:2px}.ui-twin-mini .ui-arc-a{width:20px;height:20px}.ui-twin-mini .ui-arc-b{width:14px;height:14px}
 .ui-working{display:flex;align-items:center;gap:9px;color:var(--dim)}
 @keyframes ui-arc-spin{to{transform:rotate(360deg)}}@keyframes ui-arc-back{to{transform:rotate(-360deg)}}
@@ -3728,10 +3728,12 @@ function uiTwinArcs(cls){
 function uiLogoLoader(){
   const box = el('div', 'ui-logo-loader'); box.dataset.part = 'loading'; box.setAttribute('aria-label', 'Loading');
   box.setAttribute('role', 'status');
+  // The twin arcs (no logo), then "Loading" with dots that step . → .. → ... and round again;
+  // the dots keep their space, so the word never moves.
   const twin = uiTwinArcs('ui-twin ui-twin-page');
-  const mark = el('img', 'ui-logo-mark'); mark.alt = ''; mark.width = 56; mark.height = 56;
-  mark.src = brandLogoUrl();
-  twin.append(mark); box.append(twin);
+  const word = el('span', 'ui-loading-word', 'Loading');
+  for (let i = 0; i < 3; i++) word.append(el('span', 'ui-dot', '.'));
+  box.append(twin, word);
   return box;
 }
 // Haskap working (a turn under way, a run starting, a part loading): the two arcs, small (20px
