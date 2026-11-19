@@ -13,6 +13,7 @@ summary: >-
 outcome: Check how my pages work for everyone (accessibility)
 kind: own-client
 shelf: quality
+group: pages
 upstream:
   repo: https://github.com/dequelabs/axe-core
   commit: e797173108eadfa4355fe06af331791734e1757f

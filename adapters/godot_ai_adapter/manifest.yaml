@@ -40,6 +40,7 @@ summary: >-
 outcome: Build Godot scenes in a live editor
 kind: skill-pack
 shelf: games
+group: games
 upstream:
   repo: https://github.com/hi-godot/godot-ai
   # A lightweight tag: the commit itself.

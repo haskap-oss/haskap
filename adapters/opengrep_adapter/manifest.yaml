@@ -10,6 +10,7 @@ summary: >-
 outcome: Check my code for security mistakes
 kind: own-client
 shelf: secure
+group: code
 upstream:
   repo: https://github.com/opengrep/opengrep
   commit: 092c80faa0817840228349f93eff12a50fb9cf6b

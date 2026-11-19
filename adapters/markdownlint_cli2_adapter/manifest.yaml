@@ -13,6 +13,7 @@ summary: >-
 outcome: Check my Markdown
 kind: own-client
 shelf: quality
+group: docs
 upstream:
   repo: https://github.com/DavidAnson/markdownlint-cli2
   commit: c01a1853c19b175aee6a09f24e2ad9b748c485ad

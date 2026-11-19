@@ -12,6 +12,7 @@ summary: >-
 outcome: Answer from my papers
 kind: own-client
 shelf: research
+group: answer
 upstream:
   repo: https://github.com/Future-House/paper-qa
   commit: 57e89f7223b0960d5ee5ea048c69e3c47e088572

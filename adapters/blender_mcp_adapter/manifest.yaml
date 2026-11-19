@@ -36,6 +36,7 @@ summary: >-
 outcome: Make 3D models and scenes
 kind: skill-pack
 shelf: games
+group: 3d
 upstream:
   repo: https://github.com/ahujasid/mcp-for-blender
   # No tags upstream; pyproject.toml says 2.2.9 at this commit.

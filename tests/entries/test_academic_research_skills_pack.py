@@ -109,7 +109,7 @@ def test_it_is_on_the_research_shelf_saying_it_is_non_free():
 def test_it_is_a_sound_pack_of_its_five_skills():
     e = _entry()
     m = e.manifest
-    assert m.kind == "skill-pack" and m.shelf == "research" and m.group is None
+    assert m.kind == "skill-pack" and m.shelf == "research" and m.group == "write"
     assert m.outcome == "Research, write and review an academic paper"
     assert packs.problems(e) == []
     assert [s.name for s in m.pack.skills] == SKILLS

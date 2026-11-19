@@ -12,6 +12,7 @@ summary: >-
 outcome: Check my documentation for broken links
 kind: own-client
 shelf: quality
+group: docs
 upstream:
   repo: https://github.com/lycheeverse/lychee
   commit: 2bba271688c1abb1503097a064e6c3bc1d1b6a9b

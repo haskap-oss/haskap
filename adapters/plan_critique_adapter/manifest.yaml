@@ -14,6 +14,7 @@ summary: >-
 outcome: Red-team my plan
 kind: skill-pack
 shelf: research
+group: plans
 upstream:
   repo: https://github.com/mohitagw15856/pm-claude-skills
   commit: e0009a385c480fb0b5687e7412df67c7c64f7cee

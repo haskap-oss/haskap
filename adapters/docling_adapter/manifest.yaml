@@ -18,6 +18,7 @@ summary: >-
 outcome: Read my documents
 kind: own-client
 shelf: docs
+group: documents
 upstream:
   repo: https://github.com/docling-project/docling
   commit: 5e600e8d37a11f70b62f795ea1e3ce3a4052e551

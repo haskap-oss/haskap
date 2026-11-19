@@ -38,6 +38,7 @@ summary: >-
 outcome: Write a paper, a grant or a survey
 kind: skill-pack
 shelf: research
+group: write
 upstream:
   repo: https://github.com/K-Dense-AI/claude-scientific-writer
   commit: a2cbb1cc004014493dfe3dcd043f8f3a18134f86

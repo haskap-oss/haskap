@@ -46,6 +46,7 @@ summary: >-
 outcome: Turn my idea into a playable game
 kind: skill-pack
 shelf: games
+group: games
 upstream:
   repo: https://github.com/htdt/godogen
   # The repository has no tags; this is its 2026-10-16 release in CHANGELOG.md.

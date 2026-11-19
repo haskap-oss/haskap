@@ -14,6 +14,7 @@ summary: >-
 outcome: Check how my site performs and looks
 kind: own-client
 shelf: quality
+group: pages
 upstream:
   repo: https://github.com/GoogleChrome/lighthouse-ci
   commit: b0c42f47e6abef0801e90e7ef54e2b22c4c1443f

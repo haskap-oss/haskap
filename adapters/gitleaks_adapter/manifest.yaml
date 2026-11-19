@@ -9,6 +9,7 @@ summary: >-
 outcome: Check my code for leaked secrets
 kind: own-client
 shelf: secure
+group: code
 upstream:
   repo: https://github.com/gitleaks/gitleaks
   commit: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e

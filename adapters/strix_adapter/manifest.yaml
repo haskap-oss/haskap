@@ -28,6 +28,7 @@ summary: >-
 outcome: Test my app for security vulnerabilities
 kind: own-client
 shelf: secure
+group: apps
 upstream:
   repo: https://github.com/usestrix/strix
   commit: 685bbc8138d35fc9fe378ac37ec0d9198b9c46a3

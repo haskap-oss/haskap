@@ -13,6 +13,7 @@ summary: >-
 outcome: Refine against a rubric
 kind: own-client
 shelf: research
+group: experiment
 upstream:
   repo: https://github.com/promptfoo/promptfoo
   commit: 8569e72ed6cf7737082a6042be8d925e40f9739d

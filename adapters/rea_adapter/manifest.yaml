@@ -30,6 +30,7 @@ summary: >-
 outcome: Reverse-engineer this binary or app
 kind: skill-pack
 shelf: secure
+group: apps
 upstream:
   repo: https://github.com/morluto/rea
   commit: d74549e495c58eb4a560279fd9f05508401ea0a0

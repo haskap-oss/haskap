@@ -15,6 +15,7 @@ summary: >-
 outcome: Check my dependencies for known vulnerabilities
 kind: own-client
 shelf: secure
+group: dependencies
 upstream:
   repo: https://github.com/google/osv-scanner
   commit: bfe2f84abd2f09fe0b83ba7f6dad40d296762f40

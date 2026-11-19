@@ -25,6 +25,7 @@ summary: >-
 outcome: Check my project's dependencies for malware
 kind: own-client
 shelf: secure
+group: dependencies
 upstream:
   repo: https://github.com/DataDog/guarddog
   commit: 3da172679cb58b1c9a780f9f5d640f855be016dc

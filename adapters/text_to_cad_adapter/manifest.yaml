@@ -36,6 +36,7 @@ summary: >-
 outcome: Design a part
 kind: skill-pack
 shelf: games
+group: 3d
 upstream:
   repo: https://github.com/earthtojake/text-to-cad
   # A lightweight tag: the commit itself.

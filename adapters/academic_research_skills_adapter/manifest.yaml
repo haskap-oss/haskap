@@ -47,6 +47,7 @@ summary: >-
 outcome: Research, write and review an academic paper
 kind: skill-pack
 shelf: research
+group: write
 upstream:
   repo: https://github.com/Imbad0202/academic-research-skills
   # The commit the annotated tag v3.24.3 points to (its latest release, 2026-11-14).

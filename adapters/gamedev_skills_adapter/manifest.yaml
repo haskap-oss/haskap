@@ -18,6 +18,7 @@ summary: >-
 outcome: Design a game and build a playable prototype
 kind: skill-pack
 shelf: games
+group: games
 upstream:
   repo: https://github.com/gamedev-skills/awesome-gamedev-agent-skills
   commit: c6ca6c41c839b68319ffc08430b99ab768debc32

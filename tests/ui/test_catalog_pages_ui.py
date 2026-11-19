@@ -130,11 +130,15 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
                                                  "Secure it", "Review docs, pages and changes"]
         assert [t[3] for t in tabs["tabs"]].count("true") == 1 and tabs["tabs"][2][3] == "true"
         assert tabs["shown"] == ["games"] and tabs["rows"] == 1 and tabs["filled"] and tabs["wide"], tabs
-        # The cards take the page's width, as the mockup has them: four a row at 1440.
-        row = page.js("""const cards = [...document.querySelectorAll('[data-part=catalog-shelf]:not([hidden]) [data-part=catalog-card]')];
+        # The cards take the page's width, as the mockup has them: four a row at 1440, or the
+        # whole first group when it has fewer (Games and 3D opens with its 3 games).
+        row, first = page.js("""const shelf = document.querySelector('[data-part=catalog-shelf]:not([hidden])');
+            const cards = [...shelf.querySelectorAll('[data-part=catalog-card]')];
+            const inFirst = [...cards[0].parentElement.children]
+                .filter(c => c.matches('[data-part=catalog-card]')).length;
             const top = Math.round(cards[0].getBoundingClientRect().top);
-            return cards.filter(c => Math.round(c.getBoundingClientRect().top) === top).length""")
-        assert row == 4, row
+            return [cards.filter(c => Math.round(c.getBoundingClientRect().top) === top).length, inFirst]""")
+        assert row == min(4, first) and first >= 1, (row, first)
         cat = page.js("""const p = document.querySelector('[data-part=catalog]');
             return {current: document.getElementById('nav-catalog').getAttribute('aria-current'),
               h2: p.querySelector('h2').textContent, text: p.innerText,
@@ -154,7 +158,7 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         assert cat["panel"][0] == ["tabpanel", "cat-tab-software"]
         assert cat["blurb"].startswith("Design and build games")
         assert cat["groups"] == ["Coding agents", "Skills for your coding agent", "Teams of agents", "Testing"]
-        assert cat["secureGroups"] == 0 and cat["cardTags"] == ["DIV"] and cat["zap"] == "secure"
+        assert cat["secureGroups"] == 3 and cat["cardTags"] == ["DIV"] and cat["zap"] == "secure"
         assert cat["godogen"] == [["View workflow", False], ["View graph", False]]
         assert cat["graphviz"] == [["View workflow", False], ["View graph", True]]
         assert cat["why"] == "Its graph is not drawn yet"

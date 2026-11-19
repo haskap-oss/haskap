@@ -28,6 +28,7 @@ BASE = {
     "outcome": "Repeat my words",
     "kind": "own-client",
     "shelf": "research",
+    "group": "answer",
     "upstream": {"repo": "https://github.com/example/echo", "commit": COMMIT,
                  "tag": "v1.0.0", "licence": "MIT"},
     "source": {"path": "catalog_upstream/echo-agent"},
@@ -50,6 +51,10 @@ BASE = {
 
 def _m(**changes) -> dict:
     data = copy.deepcopy(BASE)
+    # BASE's group belongs to its shelf: a test that names another shelf (or none) names
+    # its group too, or has none.
+    if "shelf" in changes and "group" not in changes:
+        data.pop("group", None)
     for dotted, value in changes.items():
         node, *path = dotted.split("__")
         target = data
@@ -172,7 +177,7 @@ def test_shelf_and_group_are_closed_sets():
         manifest.EntryManifest.model_validate(_m(shelf="software", group="video"))
     with pytest.raises(ValueError, match="names its group"):
         manifest.EntryManifest.model_validate(_m(shelf="software"))
-    with pytest.raises(ValueError, match="has no groups"):
+    with pytest.raises(ValueError, match="unknown group 'testing' on the shelf 'secure'"):
         manifest.EntryManifest.model_validate(_m(shelf="secure", group="testing"))
     with pytest.raises(ValueError, match="name the shelf too"):
         manifest.EntryManifest.model_validate(_m(shelf=_DELETE, group="video"))

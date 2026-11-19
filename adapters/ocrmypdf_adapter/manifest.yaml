@@ -24,6 +24,7 @@ summary: >-
 outcome: Make a scanned PDF searchable
 kind: own-client
 shelf: docs
+group: documents
 upstream:
   repo: https://github.com/ocrmypdf/OCRmyPDF
   # The commit the annotated tag v17.14.1 points to.

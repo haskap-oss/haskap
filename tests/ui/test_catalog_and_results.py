@@ -111,7 +111,12 @@ def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
     content = next(s for s in cat["shelves"] if s["id"] == "content")
     assert [g["title"] for g in content["groups"]][1] == "Voice, podcasts and music"
     secure = next(s for s in cat["shelves"] if s["id"] == "secure")
-    assert [g["id"] for g in secure["groups"]] == [""]
+    assert [g["title"] for g in secure["groups"]] == ["Your code", "Dependencies",
+                                                     "Running apps and binaries"]
+    games = next(s for s in cat["shelves"] if s["id"] == "games")
+    assert [g["title"] for g in games["groups"]] == ["Games", "3D models and parts"]
+    # Every shelf is grouped: no entry sits outside a group.
+    assert all(g["id"] for s in cat["shelves"] for g in s["groups"])
     for s in cat["shelves"]:
         assert s["entries"] == [i for g in s["groups"] for i in g["entries"]]
         assert s["count"] == len(s["entries"])
@@ -126,9 +131,9 @@ def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
              for i in g["entries"]}
     # What the keyword guess got wrong: a web scanner and a pentest agent (R3) are security
     # entries, not games or real-world actions.
-    assert where["zaproxy"] == ("secure", "") and where["strix"] == ("secure", "")
+    assert where["zaproxy"] == ("secure", "apps") and where["strix"] == ("secure", "apps")
     assert by_id["strix"]["risk"]["tier"] == "R3"
-    assert where["godogen"] == ("games", "") and where["mini-swe-agent"] == (
+    assert where["godogen"] == ("games", "games") and where["mini-swe-agent"] == (
         "software", "coding-agents")
     assert not {"knowledge-work-finance", "tradingagents", "zipline-reloaded"} & set(by_id)
     mini = by_id["mini-swe-agent"]
