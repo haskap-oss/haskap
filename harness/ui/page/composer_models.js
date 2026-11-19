@@ -89,7 +89,9 @@
 
   function label(cid) {
     const v = seen.get(cid || '');
-    if (!v) { load(cid); return ''; }
+    // Not read yet: read once (a read that failed is not asked again from here, so a label
+    // drawn again after it never starts another read; opening the picker reads anew).
+    if (!v) { if (!failed.has(cid || '')) load(cid); return ''; }
     const r = rowOf(v), e = effortOf(cid);
     // Its row's name in the client's list ("Opus 5.5"); not in the list, the name the server
     // kept for it (harness.ui.model_picker._name); never its id, which is only in modelId.
@@ -102,11 +104,17 @@
     return v && v.current && v.current.model ? String(v.current.model).split('/').pop() : '';
   }
   const loading = new Map();
+  // Conversations whose last read failed ('' is the home).
+  const failed = new Set();
   function load(cid) {
     cid = cid || '';
     if (!loading.has(cid)) {
-      loading.set(cid, call(q(cid, {cached: '1'})).then(v => { if (v && !v.error) seen.set(cid, v); })
-        .catch(() => {}).finally(() => { loading.delete(cid); const b = document.getElementById('box'); if (b && b.haskapComposer) b.haskapComposer.refresh(); }));
+      loading.set(cid, call(q(cid, {cached: '1'})).then(v => { if (v && !v.error) { seen.set(cid, v); failed.delete(cid); } else failed.add(cid); })
+        .catch(() => { failed.add(cid); }).finally(() => {
+          loading.delete(cid);
+          // Drawn again only with what was read (a failed read leaves the label as it was).
+          const b = document.getElementById('box');
+          if (seen.has(cid) && b && b.haskapComposer) b.haskapComposer.refresh(); }));
     }
     return loading.get(cid);
   }
