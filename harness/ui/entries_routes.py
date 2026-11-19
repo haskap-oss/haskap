@@ -184,8 +184,9 @@ def support_of(m) -> list[dict]:
 #   commit, licence, its licence line and what the licence allows, authors), risk tier,
 #   whether it is installed as pinned, its size once installed (harness.entries.sizes), its
 #   installation under way or failed (install: harness.entries.install_queue's job, or None), its
-#   support per connection, how many connections it works on, and whether its graph is drawn
-#   (has_graph).
+#   support per connection (kept for Haskap's own checks: every listed entry works on every
+#   connection, tests/entries/test_every_connection.py, so a card says nothing of it), and
+#   whether its graph is drawn (has_graph).
 def card(e) -> dict:
     from harness.entries import areas, install_queue
 
@@ -207,7 +208,6 @@ def card(e) -> dict:
             "installed": installed, "install_command": f"harness entries install {m.id}",
             "size": st["size"], "install": st["job"] if not installed else None,
             "support": sup, "needs_model": _protocol(m) != "none",
-            "works_on": sum(1 for s in sup if s["works"]),
             "has_graph": m.graph is not None}
 
 

@@ -69,12 +69,6 @@ async function catalogLoad(){
   return catalogData;
 }
 
-// A word for where an entry works: "Works on 6 of 7 connections", or that it needs none.
-function catalogWorksOn(e){
-  if (e.needs_model === false) return 'Calls no model: needs no connection';
-  return 'Works on ' + e.works_on + ' of ' + (e.support || []).length + ' connections';
-}
-
 // An entry's licence as its credit line says it: "MIT", "CC BY-NC 4.0 · non-free" or "MIT · needs
 // Claude Code" (its area, harness/entries/areas.py), or the licence alone from an older server.
 function catalogLicence(c){ return (c && (c.licence_line || c.licence)) || ''; }
@@ -156,8 +150,7 @@ function catalogCard(e){
   const meta = el('div', 'cat-meta');
   const inst = el('span', null, entryInstallWords(e)); inst.dataset.part = 'catalog-installed';
   meta.append(el('span', null, e.credit.version + ' · ' + catalogLicence(e.credit)),
-    el('span', null, 'Risk ' + e.risk.tier), inst,
-    el('span', null, catalogWorksOn(e)));
+    el('span', null, 'Risk ' + e.risk.tier), inst);
   const acts = el('div', 'cat-card-acts');
   const wf = el('button', 'ghost small', 'View workflow'); wf.type = 'button'; wf.dataset.view = 'workflow';
   wf.setAttribute('aria-label', 'View workflow of ' + e.name); wf.onclick = () => catalogPopOpen(e.id, 'workflow', true);
