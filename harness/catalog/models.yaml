@@ -409,9 +409,13 @@ routes:
     effort: {setting: "Copilot CLI --reasoning-effort", levels: [none, minimal, low, medium, high, xhigh, max]}
     output: {setting: "", kind: monitored, documented: false}
     # The CLI has no per-turn request limit: Haskap counts each model request as the CLI
-    # reports it (assistant.turn_start) and stops the process at the bound, before the
-    # tool results go back for the next one.
-    request_bound: {kind: best_effort, overshoot: 1, by: "Haskap ends the copilot process once a turn's requests reach its grant; the CLI has no request-limit setting (1.0.112)"}
+    # reports it (assistant.turn_start) and holds every result of its own tools at the
+    # grant (copilot_runtime.ToolGate: the result is never passed on, the process ended), so
+    # no request past the grant follows a Haskap tool. A call the CLI answers itself (a tool
+    # the model was not given, or one of its own, denied) has no hop of Haskap's: the next
+    # request can be on its way before the stop lands, so the overshoot of 1 is reserved
+    # with every turn and the run stops up to one request early, never late.
+    request_bound: {kind: best_effort, overshoot: 1, by: "Haskap holds its own tools' results at the turn's grant and ends the copilot process there; a call the CLI answers itself can send 1 more, reserved; the CLI has no request-limit setting (1.0.112)"}
     sources: [copilot-cli-docs, copilot-cli-1.0.112, copilot-policy, copilot-billing]
   glm:
     # No longer supported (harness.providers.GLM_API_UNSUPPORTED): kept for the

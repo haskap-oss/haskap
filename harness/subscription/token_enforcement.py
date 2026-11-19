@@ -59,6 +59,7 @@ TASK_LIMIT: dict[str, Holding] = {
     "glm-coding": _PLAN,
     "openai": _PLAN,
     "kimi-code-signin": _PLAN,
+    "copilot": _PLAN,
 }
 WORDS = {HARD: "Hard limit", BEST_EFFORT: "Best effort"}
 USAGE_WORDS = {REPORTED: "reported", ESTIMATED: "estimated", UNKNOWN: "unknown"}
@@ -74,7 +75,7 @@ def of(provider: str) -> Holding:
 def routes_view() -> list[dict]:
     from harness.subscription import request_enforcement as req
 
-    order = ("api", "claude-code", "glm-coding", "openai", "kimi-code-signin")
+    order = ("api", "claude-code", "glm-coding", "openai", "kimi-code-signin", "copilot")
     return [{"route": r, "name": req.NAMES.get(r, r), "enforcement": TASK_LIMIT[r].enforcement,
              "words": WORDS[TASK_LIMIT[r].enforcement],
              "usage": [USAGE_WORDS[u] for u in TASK_LIMIT[r].usage], "by": TASK_LIMIT[r].by,

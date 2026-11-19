@@ -348,18 +348,64 @@ def test_a_risky_command_through_haskaps_tool_is_refused(copilot, tools):
     assert "download_pipe_to_shell" in calls[0]["error"]["message"]
 
 
-# The CLI has no request limit of its own: at the turn's grant Haskap ends the process.
-def test_the_request_bound_ends_the_turn(copilot, tools):
+# The CLI has no request limit of its own: at the turn's grant Haskap holds its own tool's result
+# (the session's gate never passes it on) and ends the process, so the request it would have gone
+# back in is never sent. The stand-in answers at once (no model latency), so the CLI would send
+# the next request the moment a result reached it: the bound is exact only because the result
+# never does.
+@pytest.mark.parametrize("grant", [1, 2, 3])
+def test_the_request_bound_is_exact_at_the_grant(copilot, tools, monkeypatch, grant):
+    monkeypatch.setenv("HASKAP_COPILOT_STANDIN_LATENCY", "0")
     copilot.sign_in()
-    s, _ = _session(tools)
+    s, items = _session(tools)
     try:
-        out = _turn(s, "LOOP 6", max_requests=2)
+        out = _turn(s, "LOOP 6", max_requests=grant)
     finally:
         s.close()
     assert out["status"] == "failed"
     assert out["failure"]["kind"] == classify.BOUND
-    assert 2 <= out["requests"] <= 3
-    assert len(tools.calls) <= 2
+    assert out["failure"]["code"] == "haskapRequestBound"
+    # Exactly the grant: every request it allows, none past it.
+    assert out["requests"] == grant
+    # Each result that went back was within the grant; the call at the grant never reached
+    # Haskap's tool server, and nothing of it reached the model.
+    assert len(tools.calls) == grant - 1
+    done = [i for i in items if i.get("type") == "mcpToolCall"]
+    assert len(done) == grant - 1 and all(i["status"] == "completed" for i in done)
+    assert out["runtime"]["request_gate"] is True
+    assert out["runtime"]["sockets"] != [str(tools.path)]
+
+
+# Within the grant the gate passes every call: the turn completes with all its requests.
+def test_a_turn_within_its_grant_is_not_held(copilot, tools, monkeypatch):
+    monkeypatch.setenv("HASKAP_COPILOT_STANDIN_LATENCY", "0")
+    copilot.sign_in()
+    s, _ = _session(tools)
+    try:
+        out = _turn(s, "LOOP 2", max_requests=3)
+    finally:
+        s.close()
+    assert out["status"] == "completed", out["failure"]
+    assert out["requests"] == 3 and len(tools.calls) == 2
+
+
+# A call the CLI answers itself (here its own shell, denied by rule) has no hop of Haskap's to
+# hold: at the grant Haskap ends the process at once; the one request that can already be on its
+# way is the route's reserve, held in the run's ledger with every turn (request_enforcement), so
+# the run's limit is never passed.
+def test_a_call_the_cli_answers_itself_at_the_grant_ends_the_turn(copilot, tools):
+    from harness.subscription import request_enforcement
+
+    copilot.sign_in()
+    s, _ = _session(tools)
+    try:
+        out = _turn(s, "SHELL ls\nSHELL ls\nSHELL ls", max_requests=1)
+    finally:
+        s.close()
+    assert out["status"] == "failed" and out["failure"]["code"] == "haskapRequestBound"
+    assert 1 <= out["requests"] <= 1 + request_enforcement.overshoot("copilot")
+    assert request_enforcement.overshoot("copilot") == 1
+    assert request_enforcement.of("copilot").kind == request_enforcement.BEST_EFFORT
 
 
 @pytest.mark.parametrize("kind, expected", [

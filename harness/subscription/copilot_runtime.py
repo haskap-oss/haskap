@@ -20,10 +20,20 @@
 # What the turn did is read from the CLI's JSONL output (``--output-format json``): each model
 # request as it starts (``assistant.turn_start``) and its tokens (``assistant.usage``), each tool
 # call (``tool.execution_start``/``_complete``), the answer (``assistant.message``), an error
-# (``session.error``) and the end (``result``, with the premium requests it cost). The CLI has
-# no per-turn request limit: at the turn's grant Haskap ends the process once a tool call
-# completes, before its result could go back for one more request (best effort, recorded in
-# models.yaml). A tool the CLI ran that is not Haskap's ends the turn as a broken boundary.
+# (``session.error``) and the end (``result``, with the premium requests it cost).
+# The request grant: the CLI has no per-turn request limit (1.0.112), so Haskap holds it at the
+# one hop it controls. The CLI's MCP bridge reaches Haskap's tool server only through the
+# session's ``ToolGate``; a tool call's result goes on to the CLI only when the request it
+# would go back in is within the turn's grant. At the grant the call is held (never passed on,
+# never answered) and the process ended, so no request past the grant can follow a Haskap tool,
+# however fast the CLI is. What Haskap cannot hold: a round in which the model calls only tools
+# the CLI answers itself (one it was not given, or one of its own, denied by rule); the CLI
+# sends the next request at once, with no hop of Haskap's in between. Haskap ends the process
+# the moment such a call starts at the grant, which can be one request late; so each turn on
+# this route reserves one request more than its grant in the run's ledger
+# (request_enforcement ``copilot``, models.yaml overshoot 1): the run's limit is never passed,
+# at the cost of stopping up to one request early. A tool the CLI ran that is not Haskap's ends
+# the turn as a broken boundary.
 
 from __future__ import annotations
 
@@ -33,7 +43,9 @@ import os
 import queue
 import shutil
 import signal
+import socket
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -58,6 +70,9 @@ DENIED = ("shell", "write", "read", "url", "memory")
 AGENT_PROMPT_MAX = 30_000
 # A prompt longer than this is piped on standard input (one argument is limited by the kernel).
 ARG_MAX_TEXT = 100_000
+# How long the gate waits for the CLI's own report of a Haskap tool call (its
+# ``tool.execution_start``, written before the call is made) before holding the call unseen.
+GATE_WAIT_S = 20.0
 
 
 # Returns: The instruction to answer with one JSON object matching ``schema`` ("" without one):
@@ -82,6 +97,173 @@ def agent_file(name: str, instructions: str, tools: bool) -> str:
             f"{body or 'Follow the instructions in the message.'}\n")
 
 
+# The key a Haskap tool call is matched by: its tool and its arguments.
+def _call_key(tool: str, arguments) -> tuple[str, str]:
+    try:
+        args = json.dumps(arguments if arguments is not None else {}, sort_keys=True)
+    except (TypeError, ValueError):
+        args = repr(arguments)
+    return str(tool), args
+
+
+# Haskap's tool server for one session, held at each turn's request grant. The CLI's MCP bridge
+# connects to this socket (``path``, in a folder of its own) in place of Haskap's tool server;
+# every line goes on to that server and back unchanged, except a ``tools/call`` whose result would
+# go back to the model in a request past the turn's grant: that call is held (not passed on,
+# never answered), ``held`` is set and the runtime ends the process. Which request a call's
+# result would go in is read from the CLI's own report: the requests started when it reported
+# the call (``started``, after ``request``); a call the CLI did not report within GATE_WAIT_S is
+# held too (never one late).
+class ToolGate:
+    def __init__(self, upstream: Path):
+        self.upstream = Path(upstream)
+        self.dir = Path(tempfile.mkdtemp(prefix="hk-cop-"))
+        os.chmod(self.dir, 0o700)
+        self.path = self.dir / "tools.sock"
+        self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._sock.bind(str(self.path))
+        os.chmod(self.path, 0o600)
+        self._sock.listen(8)
+        self._cv = threading.Condition()
+        self._conns: list[socket.socket] = []
+        self._closed = False
+        self.held = threading.Event()
+        self.grant: int | None = None
+        self.requests = 0
+        # Haskap tool calls the CLI reported and the gate has not yet matched:
+        # (key, requests started when reported).
+        self._reported: list[tuple[tuple[str, str], int]] = []
+        self.passed = 0
+        self.held_calls = 0
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    # A new turn: ``grant`` requests (None: no bound).
+    def begin(self, grant: int | None) -> None:
+        with self._cv:
+            self.grant = None if grant is None else max(1, int(grant))
+            self.requests = 0
+            self._reported = []
+            self.held.clear()
+
+    # The CLI started a model request. Calls it reported before it are answered by now (the
+    # request carries their results), so any left unmatched were never made.
+    def request(self) -> None:
+        with self._cv:
+            self.requests += 1
+            self._reported = []
+            self._cv.notify_all()
+
+    # The CLI reported a call of Haskap's tool ``tool`` with ``arguments``.
+    def started(self, tool: str, arguments) -> None:
+        with self._cv:
+            self._reported.append((_call_key(tool, arguments), self.requests))
+            self._cv.notify_all()
+
+    # The turn ended: a call still waiting is held.
+    def end(self) -> None:
+        with self._cv:
+            self.grant = 0
+            self._cv.notify_all()
+        for c in self._take_conns():
+            with contextlib.suppress(OSError):
+                c.close()
+
+    def close(self) -> None:
+        self._closed = True
+        self.end()
+        with contextlib.suppress(OSError):
+            self._sock.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _take_conns(self) -> list[socket.socket]:
+        with self._cv:
+            out, self._conns = self._conns, []
+        return out
+
+    # Whether the call ``params`` may go on: its result would go back in the request after the
+    # one it was reported in, which must be within the grant.
+    def admit(self, params: dict) -> bool:
+        key = _call_key(params.get("name") or "", params.get("arguments"))
+        deadline = time.monotonic() + GATE_WAIT_S
+        with self._cv:
+            while True:
+                if self.held.is_set() or self.grant == 0:
+                    break
+                found = next((i for i, (k, _) in enumerate(self._reported) if k == key), None)
+                if found is None:
+                    found = next((i for i, (k, _) in enumerate(self._reported)
+                                  if k[0] == key[0]), None)
+                if found is not None:
+                    _, sent = self._reported.pop(found)
+                    if self.grant is None or sent < self.grant:
+                        self.passed += 1
+                        return True
+                    break
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                self._cv.wait(timeout=min(left, 0.5))
+            self.held_calls += 1
+            self.held.set()
+            return False
+
+    def _accept(self) -> None:
+        while not self._closed:
+            try:
+                c, _ = self._sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(c,), daemon=True).start()
+
+    # Joins one bridge connection to Haskap's tool server, line by line towards the server.
+    def _serve(self, c: socket.socket) -> None:
+        up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            up.connect(str(self.upstream))
+        except OSError:
+            with contextlib.suppress(OSError):
+                c.close()
+            return
+        with self._cv:
+            self._conns += [c, up]
+
+        def back() -> None:
+            with contextlib.suppress(OSError):
+                while True:
+                    data = up.recv(65536)
+                    if not data:
+                        break
+                    c.sendall(data)
+            with contextlib.suppress(OSError):
+                c.shutdown(socket.SHUT_WR)
+
+        threading.Thread(target=back, daemon=True).start()
+        buf = b""
+        with contextlib.suppress(OSError):
+            while True:
+                data = c.recv(65536)
+                if not data:
+                    break
+                buf += data
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    if self._passes(line):
+                        up.sendall(line + b"\n")
+        for s in (up, c):
+            with contextlib.suppress(OSError):
+                s.close()
+
+    # Whether one line from the CLI goes on: everything but a held ``tools/call``.
+    def _passes(self, line: bytes) -> bool:
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            return True
+        if not isinstance(msg, dict) or msg.get("method") != "tools/call":
+            return True
+        return self.admit(msg.get("params") if isinstance(msg.get("params"), dict) else {})
+
+
 # One role session on the GitHub Copilot CLI: ``start``, ``start_thread``/``resume_thread``,
 # ``run_turn`` (one process each), ``close``; the same calls as ``codex_runtime.AppServer``.
 class CopilotRuntime:
@@ -102,6 +284,7 @@ class CopilotRuntime:
         self.proc: subprocess.Popen | None = None
         self._plock = threading.Lock()
         self._cut = False
+        self.gate: ToolGate | None = None
         self._name = "haskap-" + uuid.uuid4().hex[:12]
         self._threads: set[str] = set()
         self._first: dict[str, bool] = {}
@@ -141,13 +324,18 @@ class CopilotRuntime:
         if not bridge.is_file() or bridge.read_text() != BRIDGE.read_text():
             bridge.write_text(BRIDGE.read_text())
         if self.tools_socket is not None:
+            # The CLI reaches Haskap's tools only through the session's gate (the request grant).
+            if self.gate is None:
+                self.gate = ToolGate(self.tools_socket)
             mcp = {"mcpServers": {MCP_SERVER: {
                 "type": "local", "command": cli.system_python(),
-                "args": ["-I", str(bridge), str(self.tools_socket)], "tools": ["*"]}}}
+                "args": ["-I", str(bridge), str(self.gate.path)], "tools": ["*"]}}}
             (d / "mcp.json").write_text(json.dumps(mcp, indent=1))
         self.boundary = {"runtime": "copilot", "cli_version": str(found.get("version") or ""),
                          "sandbox": "bwrap", "writable": str(cli.copilot_home()),
-                         "sockets": [str(self.tools_socket)] if self.tools_socket else [],
+                         "sockets": [str(self.gate.path)] if self.gate else [],
+                         "tool_server": str(self.tools_socket) if self.tools_socket else "",
+                         "request_gate": self.gate is not None,
                          "standin": bool(found.get("standin")), "native_tools": False,
                          "denied_tools": list(DENIED), "agent": self._name,
                          "working_dir": str(cli.work_dir()), "working_dir_empty": True,
@@ -225,13 +413,15 @@ class CopilotRuntime:
         try:
             argv = cli.command(*self.flags(thread_id, text, images=images, effort=effort,
                                            usage_file=usage_file),
-                               sockets=[self.tools_socket] if self.tools_socket else [])
+                               sockets=[self.gate.path] if self.gate else [])
         except cli.Unavailable as exc:
             out.status, out.error = "failed", {"code": "haskapRuntimeUnavailable",
                                                "message": str(exc)}
             return out
         extra = dict(self.context.settings) if self.context is not None else {}
         piped = len(text) > ARG_MAX_TEXT
+        if self.gate is not None:
+            self.gate.begin(max_requests)
         with self._plock:
             if self._cut:
                 out.status, out.error = "failed", {"code": "haskapTurnedOff",
@@ -258,6 +448,8 @@ class CopilotRuntime:
         try:
             return self._drive(proc, out, timeout, cancelled, max_requests, usage_file)
         finally:
+            if self.gate is not None:
+                self.gate.end()
             with self._plock:
                 if self.proc is proc:
                     self.proc = None
@@ -285,6 +477,13 @@ class CopilotRuntime:
         calls: dict[str, dict] = {}
         texts: list[str] = []
         stop: dict = {}
+        bound = {"code": "haskapRequestBound",
+                 "message": f"stopped at the request bound of {max_requests}"}
+
+        # Whether the turn's requests reached its grant (the next would be past it).
+        def at_grant() -> bool:
+            return max_requests is not None and out.requests >= max(1, int(max_requests))
+
         result: dict | None = None
         session_error: dict | None = None
         while True:
@@ -296,6 +495,9 @@ class CopilotRuntime:
                 elif time.monotonic() > deadline:
                     stop = {"code": "haskapTimeout",
                             "message": f"the turn did not end within {int(timeout)}s"}
+                elif self.gate is not None and self.gate.held.is_set():
+                    # A tool result would have gone back past the grant: held, the turn ends.
+                    stop = bound
                 if stop:
                     _end(proc)
             try:
@@ -313,6 +515,11 @@ class CopilotRuntime:
             kind, data = ev.get("type"), ev.get("data") if isinstance(ev.get("data"), dict) else {}
             if kind == "assistant.turn_start":
                 out.requests += 1
+                if self.gate is not None:
+                    self.gate.request()
+                if stop and proc.poll() is None:
+                    # A request after Haskap's stop: counted, and the process killed at once.
+                    _end(proc, hard=True)
             elif kind == "assistant.usage":
                 u = {"model": str(data.get("model") or ""),
                      "inputTokens": int(data.get("inputTokens") or 0),
@@ -330,6 +537,14 @@ class CopilotRuntime:
                 tool = str(data.get("mcpToolName") or data.get("toolName") or "")
                 calls[cid] = {"tool": tool, "server": server,
                               "arguments": data.get("arguments") or {}}
+                if server == MCP_SERVER and self.gate is not None:
+                    self.gate.started(tool, data.get("arguments") or {})
+                if server != MCP_SERVER and at_grant() and not stop:
+                    # A call the CLI answers itself, at the grant: its answer would go back in
+                    # a request past it, with no hop of Haskap's to hold. Ended now (the route's
+                    # reserve covers a request already on its way).
+                    stop = bound
+                    _end(proc)
                 if server == MCP_SERVER and self.on_started is not None:
                     self.on_started({"type": "mcpToolCall", "id": cid, "tool": tool,
                                      "arguments": data.get("arguments") or {},
@@ -361,11 +576,10 @@ class CopilotRuntime:
                 out.items.append(item)
                 if self.on_item is not None:
                     self.on_item(item)
-                if (max_requests is not None and out.requests >= max(1, int(max_requests))
-                        and not stop):
-                    # The grant is used: the next request would be past it.
-                    stop = {"code": "haskapRequestBound",
-                            "message": f"stopped at the request bound of {max_requests}"}
+                if at_grant() and not stop:
+                    # The grant is used: the next request would be past it (a call the gate
+                    # passed only within the grant; this holds a turn without one).
+                    stop = bound
                     _end(proc)
             elif kind == "session.error":
                 session_error = {
@@ -433,6 +647,9 @@ class CopilotRuntime:
     def purge(self) -> None:
         self._agent_path().unlink(missing_ok=True)
         shutil.rmtree(self._dir(), ignore_errors=True)
+        if self.gate is not None:
+            self.gate.close()
+            self.gate = None
 
     def alive(self) -> bool:
         return not self._cut

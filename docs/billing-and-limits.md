@@ -260,6 +260,16 @@ How each connection holds the limit
   limit still holds; when only that reserve is left, the run pauses before
   sending. The text under **change…** says so for a team that can use
   Codex.
+* **Best effort, never late** on the GitHub Copilot CLI: the CLI has no
+  request limit of its own. Its MCP bridge reaches Haskap's tools only through
+  a gate of the session's own: at the turn's share the gate holds the tool's
+  result (never passed on) and Haskap ends the process, so no request past the
+  share follows one of Haskap's tools. A call the CLI answers itself (a tool
+  the model was not given, or one of the CLI's own, denied) has no step of
+  Haskap's in between: Haskap ends the process as soon as such a call starts
+  at the share, and the 1 request that can already be on its way is reserved
+  with each turn. The run's limit is never passed; it can stop 1 request
+  early.
 
 **Settings → Models & usage → Usage limits** shows the same per-connection table in its **Token
 usage** card.

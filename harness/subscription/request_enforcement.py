@@ -16,7 +16,9 @@
 # with it); Claude Code and the GLM Coding Plan hard (``--max-turns``; a web search's
 # own request only within the grant); Codex best effort (Haskap interrupts the turn
 # at its bound, and a request may already be on its way, so each turn reserves its
-# grant plus ``overshoot`` in the run's ledger). Requests a runtime sends outside its
+# grant plus ``overshoot`` in the run's ledger); GitHub Copilot best effort (Haskap holds
+# its own tools' results at the grant, exactly, but a call the CLI answers itself can be one
+# request late, so each turn reserves its grant plus 1). Requests a runtime sends outside its
 # loop (a context compaction the CLI runs itself) are counted with the turn, not
 # bounded by it.
 
@@ -82,16 +84,29 @@ TABLE: dict[str, Enforcement] = {
                  "they are counted, and kept within the run's limit by reserving them",
         note="a turn can send up to 2 requests past its bound before Haskap's stop lands, so "
              "each of its turns holds 2 more in reserve"),
+    "copilot": Enforcement(
+        **_bound("copilot"),
+        by="Haskap holds each of its own tools' results at the turn's grant (the CLI's MCP "
+           "bridge reaches Haskap's tools only through the session's gate) and ends the "
+           "copilot process there; the CLI has no request limit of its own",
+        residual="a call the CLI answers itself (a tool the model was not given, or one of "
+                 "the CLI's own, denied) goes back with no hop of Haskap's: at the grant Haskap "
+                 "ends the process at once, and the one request that can already be on its way "
+                 "is reserved; a context compaction the CLI runs in the background is outside "
+                 "the turn's requests",
+        note="a turn can send 1 request past its bound when the model calls a tool the CLI "
+             "answers itself, so each of its turns holds 1 more in reserve and the run stops "
+             "up to 1 request early, never late"),
 }
 
 # How the person knows each route (the connection names on the page).
 NAMES = {"openai": "ChatGPT (Codex)", "kimi-code-signin": "Kimi Code",
          "claude-code": "Claude Code", "glm-coding": "GLM Coding Plan (Claude Code)",
-         "api": "API keys"}
+         "copilot": "GitHub Copilot", "api": "API keys"}
 
 
 # The entry for a plan provider id (``openai``, ``kimi-code-signin``, ``claude-code``,
-# ``glm-coding``); anything else is the API route, through the egress proxy.
+# ``glm-coding``, ``copilot``); anything else is the API route, through the egress proxy.
 # Inputs: ``fresh`` (first turn of a new session) is unused: every route holds a
 #   first and a later turn alike.
 def of(provider: str, fresh: bool = True) -> Enforcement:
