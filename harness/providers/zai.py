@@ -12,7 +12,7 @@
 # against ``https://api.z.ai/api/anthropic``, the endpoint Z.ai documents for Claude
 # Code ("Incorrect endpoint configuration will result in inability to use GLM Coding
 # Plan subscription quota"); the GLM API (pay-as-you-go, ``/api/paas/v4``) is billed
-# to the account balance and is no longer supported in Haskap
+# to the account balance and is not a connection Haskap offers
 # (``providers.GLM_API_UNSUPPORTED``; its entries stay for runs that used it). Z.ai's
 # quick start says plan keys and standard API keys "are now managed separately"
 # (``zai-devpack`` in harness/catalog/models.yaml), so Haskap keeps one key per

@@ -86,7 +86,8 @@ def test_every_supported_route_and_every_help_link_opens_a_section(journey, tmp_
     finally:
         page.close()
     # The GLM Coding Plan help tells the person to make a Personal Coding Plan key in the
-    # Z.ai console, not a Standard key and not a legacy Compatible key.
+    # Z.ai console, not a Standard key, and what a Compatible key does (docs.z.ai/devpack/
+    # notice/api-key-management: it "retains its existing usage and billing rules").
     assert "Coding Plan" in glm_help and "Standard" in glm_help
     assert "Compatible" in glm_help and "z.ai/manage-apikey/apikey-list" in glm_help
     # One section per supported provider route, reached at its own address.

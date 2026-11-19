@@ -5,8 +5,9 @@
 #
 # What is held, each as a person or a run meets it:
 # - it is offered nowhere: no card, no picker connection, no picker option;
-# - a saved agent choice of a GLM API model stays saved, says "GLM API is no
-#   longer supported in Haskap; choose another model", is never eligible, and
+# - a saved agent choice of a GLM API model stays saved, says that Haskap does
+#   not offer a GLM API key connection and where GLM is (the GLM Coding Plan, or
+#   OpenRouter if connected: checked below), is never eligible, and
 #   nothing is substituted for it: the agent's own next backup is used, or the
 #   agent is Unavailable with that reason (and a run's setup refuses it);
 # - a new choice of it, or a new GLM API key, is refused; a GLM API key saved
@@ -39,7 +40,8 @@ from tests.support import provider_standin, zai_standin
 
 GLM = {"route": "glm", "model": "glm/glm-5.3"}
 PLAN = {"route": "glm-coding", "model": "glm-coding/glm-5.3"}
-REASON = "GLM API is no longer supported in Haskap; choose another model."
+REASON = ("Haskap does not offer a GLM API key connection; choose GLM on the GLM Coding Plan, "
+          "or through OpenRouter if you have it connected.")
 
 
 # Provides a scratch XDG layout (config, state, data, cache) under tmp_path as
@@ -93,6 +95,18 @@ def test_the_glm_api_is_offered_nowhere_and_the_coding_plan_stays(home):
     a = availability.of(GLM, ("tool_calls",), rts=rts)
     assert (a["available"], a["kind"], a["reason"]) == (False, "unsupported", REASON)
     assert availability.of(PLAN, ("tool_calls",), rts=rts)["available"] is True
+
+
+# What the reason says is so: with an OpenRouter key saved, OpenRouter's GLM-5.3 and
+# GLM-5.3-Flash are Available (models.yaml openrouter/z-ai/...), each GLM's own model
+# (family zai, not OpenRouter's).
+def test_the_reasons_other_ways_to_glm_hold(home):
+    provider_keys.save("openrouter", "sk-or-v1-fixture-glm-0000000001")
+    for ref in ("openrouter/z-ai/glm-5.3", "openrouter/z-ai/glm-5.3-flash"):
+        a = availability.of({"route": "openrouter", "model": ref}, ("tool_calls",))
+        assert a["available"] is True, a
+        assert providers.family_of(ref) == "zai", ref
+    assert availability.of(PLAN, ("tool_calls",), rts=_ready_routes())["available"] is True
 
 
 # A GLM API choice saved while it was supported stays saved, is unavailable
@@ -207,7 +221,7 @@ def test_a_role_on_the_glm_api_is_refused_unsent_and_costs_nothing(glm_api, tmp_
     glm_api.replies = [{"finish": FINISH}]
     run = RoleRun(tmp_path, config, spec={"num_retries": 2})
     assert run.out is None and run.error is not None
-    assert "no longer supported" in str(run.error)
+    assert "does not offer a GLM API key connection" in str(run.error)
     assert glm_api.requests == [] and glm_api.posts == [], "nothing reached Z.ai"
     [row] = run.rows()      # one request, refused, not retried
     assert row["status"] == 403 and not row.get("calculated_usd"), row

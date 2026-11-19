@@ -159,7 +159,7 @@ EXPLAINED = {
         "Your GLM Coding Plan has no active package or balance for this region (Z.ai said: "
         "Insufficient balance or no resource package). Check the plan on z.ai or choose the "
         "other region, and that the key is a Personal Coding Plan key with an active package "
-        "at z.ai/manage-apikey/apikey-list, not a Standard or legacy Compatible key. The key "
+        "at z.ai/manage-apikey/apikey-list, not a Standard key. The key "
         "itself was accepted; Haskap treats this as a usage limit and moves the work to the "
         "agent's backup."),
     "zai_no_balance_api": (

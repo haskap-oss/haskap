@@ -334,7 +334,7 @@ def save(pid: str, value: str, *, region: str | None = None, ids: dict | None = 
     if a is not None and a.unsupported:
         # No new key for a connection Haskap does not support (the GLM API); one already saved
         # stays until the person deletes it.
-        raise KeyError_(a.unsupported.rstrip(".") + ", so no key is saved for it")
+        raise KeyError_(a.unsupported.rstrip(".") + "; no key is saved for it")
     value = (value or "").strip()
     if not _KEY.match(value):
         raise KeyError_("a key is 20 to 400 printable characters with no spaces")

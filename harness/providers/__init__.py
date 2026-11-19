@@ -268,10 +268,13 @@ ZAI_CODING_REGIONS = (
 )
 
 
-# The paid GLM API (Z.ai's pay-as-you-go endpoint) is no longer a connection
-# Haskap offers; the GLM Coding Plan is unaffected. A saved choice of a GLM API
-# model stays saved, says this, and is never used or replaced by another.
-GLM_API_UNSUPPORTED = "GLM API is no longer supported in Haskap; choose another model."
+# The GLM API key connection (Z.ai's pay-as-you-go endpoint) is not one Haskap offers;
+# the GLM Coding Plan is unaffected, and OpenRouter serves GLM-5.3 and GLM-5.3-Flash
+# (models.yaml openrouter/z-ai/...). Why it was dropped is recorded nowhere (it predates
+# the first commit, 0.2.0-alpha.1), so the message says only what holds. A saved choice
+# of a GLM API model stays saved, says this, and is never used or replaced by another.
+GLM_API_UNSUPPORTED = ("Haskap does not offer a GLM API key connection; choose GLM on the GLM "
+                       "Coding Plan, or through OpenRouter if you have it connected.")
 
 _ADAPTERS: tuple[Adapter, ...] = (
     Adapter(

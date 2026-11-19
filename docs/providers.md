@@ -278,8 +278,11 @@ on this release's source. It runs through the pinned Claude Code against Z.ai's 
 endpoint, as Z.ai documents it for Claude Code. Z.ai has no sign-in to run.
 
 1. Make sure Claude Code is installed: `./setup.sh install claude-code`.
-2. Create a key for your GLM Coding Plan on Z.ai. A Team Plan member uses the
-   Team Plan key from the plan page.
+2. Create a key for your GLM Coding Plan on Z.ai: a **Personal Coding Plan**
+   key at `z.ai/manage-apikey/apikey-list`. A Team Plan member uses the Team
+   Plan key from **Team Coding Plan → My Plan**. Not a **Standard** key: Z.ai
+   bills a Standard key to your balance even through Claude Code, and Haskap
+   cannot tell the two apart from the key.
 3. On the **GLM (Z.ai)** card, paste the key under
    **Subscription · GLM Coding Plan**.
 4. Choose the **Region**: **International (z.ai)** or **China
@@ -315,8 +318,9 @@ for reviewer independence.
 ## Unsupported connections
 
 * **GLM API** (Z.ai pay-as-you-go): not offered on any card, picker or setup.
-  A saved choice of a GLM API model says "GLM API is no longer supported in
-  Haskap; choose another model." and is never used; nothing is put in its place.
+  A saved choice of a GLM API model says "Haskap does not offer a GLM API key
+  connection; choose GLM on the GLM Coding Plan, or through OpenRouter if you
+  have it connected." and is never used; nothing is put in its place.
   A GLM API key saved before is kept, never sent, and the card offers
   **Delete key**. The egress proxy refuses any request on it unsent.
 * **Gemini and Vertex AI**: a model of these providers is refused with the

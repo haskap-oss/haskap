@@ -4310,7 +4310,7 @@ function keyForm(r, msg, redraw, configured, hidden){
   const lab = el('label', 'sr-only', (configured ? 'Replacement ' : 'New ') + r.name + ' key'); lab.htmlFor = inp.id;
   // GLM Coding Plan: Z.ai issues several key types; only a Personal Coding Plan key works here.
   const hint = r.id === 'glm-coding'
-    ? el('p', 'dim key-help', 'Use your Personal Coding Plan key from z.ai — not a Standard (or legacy Compatible) key.')
+    ? el('p', 'dim key-help', 'Use your Personal Coding Plan key from z.ai (Team Plan members: the Team Plan key), not a Standard key: Z.ai bills a Standard key to your balance, never to the plan.')
     : null;
   const save = el('button', 'primary', configured ? 'Save new key' : 'Save key'); save.type = 'submit'; save.id = 'save-' + r.id;
   form.onsubmit = async e => { e.preventDefault();
@@ -5906,11 +5906,11 @@ const HELP = [
     '**Catalog entries.** An entry with a model client of its own runs on Copilot re-hosted: each of its requests is answered by a turn of the GitHub Copilot CLI with that entry’s tools. Not built on a Mac yet.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-glm-coding', sub: true, q: 'GLM Coding Plan (Z.ai)', a: [
-    '**How it runs.** Through Claude Code, unmodified, against Z.ai’s coding endpoint, in a sandbox that can reach only Z.ai. Install it with `./setup.sh install claude-code`. Use a GLM Coding Plan key (Team Plan members: the Team Plan key). Create a **Personal Coding Plan** API key at `z.ai/manage-apikey/apikey-list` — not a **Standard** key, and not a legacy **Compatible** key, which Z.ai is phasing out.',
+    '**How it runs.** Through Claude Code, unmodified, against Z.ai’s coding endpoint, in a sandbox that can reach only Z.ai. Install it with `./setup.sh install claude-code`. Use a GLM Coding Plan key (Team Plan members: the Team Plan key). Create a **Personal Coding Plan** API key at `z.ai/manage-apikey/apikey-list` (Team Plan members: **Team Coding Plan → My Plan**). Not a **Standard** key: Z.ai bills a Standard key to your balance, even in Claude Code. A **Compatible** key made before 16 October 2026 uses the plan while the account has one, and stops when it ends.',
     '**Restrictions.** Z.ai allows the plan only for your own use in its supported tools; Haskap never calls it from its own client. At most 2 plan sessions run at once, a Haskap setting.',
-    '**Haskap reads** the plan, the 5-hour and weekly windows with resets, and the monthly tool calls left (Z.ai documents this read for the Personal plan). **It cannot read** your cash or bonus balance or automatic recharge. A key shows as connected until Z.ai refuses it.',
+    '**Haskap reads** the plan (Lite, Pro or Max), the 5-hour and weekly credit windows with resets, and the monthly tool calls left where Z.ai still reports them (Z.ai documents this read for the Personal plan). **It cannot read** your cash or bonus balance or automatic recharge. A key shows as connected until Z.ai refuses it.',
     '**Extra charges.** Plan use draws on plan credits only, never your balance. **Automatic recharge** tops up the cash balance from your card when it runs low (a wallet top-up, not plan renewal or overage); Haskap shows it as not verified. Settings: `z.ai/manage-apikey/billing`, or the bigmodel.cn finance center for China keys.',
-    '**Models and limits.** GLM-5.3 and GLM-5.3-Flash, on every plan. No image input. The pay-as-you-go GLM API is no longer supported; a saved GLM API key or choice is kept but not used.'],
+    '**Models and limits.** GLM-5.3 and GLM-5.3-Flash, on every plan, each with a 1M-token window. No image input. Haskap does not offer a GLM API key connection: a saved GLM API key or choice is kept but not used. GLM-5.3 and GLM-5.3-Flash are also on OpenRouter.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-anthropic', sub: true, q: 'Anthropic API', a: [
     'Billed per token to your Anthropic account; buy credits in the Claude Console before first use. Each call counts toward the run’s API spending limit.',
