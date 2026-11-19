@@ -9,6 +9,8 @@
 #   Haskap's wrapper runs (a stand-in for Claude Code's binary answers, given the controls).
 # Used by: pytest, one file at a time. Skipped where an orchestrator or Claude Code is not
 #   installed (test mode hides the toolchains folder) or bubblewrap cannot start a sandbox.
+#   Gas Town is not listed (it does not work on the ChatGPT plan): its adapter is tested as it
+#   was, the registry answering for it (tests/support/unlisted.py).
 
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ from harness.entries import broker, install, registry
 from harness.entries import run as entry_run
 from harness.entries.contract import Outcome
 from harness.runtime import proxy, risk_checker
+from tests.support.unlisted import list_for_test
 
 # A stand-in for Claude Code's binary: says it was started, with the arguments it was given.
 CLAUDE = r'''#!/usr/bin/python3 -I
@@ -82,6 +85,11 @@ class Checker:
 
     async def check(self, action, **kw):
         return risk_checker.Decision(True, "fine")
+
+
+@pytest.fixture(autouse=True)
+def _listed_here(monkeypatch):
+    list_for_test(monkeypatch, "gastown")
 
 
 def _ready(entry_id: str) -> bool:

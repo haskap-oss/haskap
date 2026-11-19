@@ -4,9 +4,11 @@
 #   for a listed entry, so its own runs, checks and launches are exercised unchanged.
 # Used by: tests/entries/test_zipline_reloaded_adapter.py,
 #   tests/entries/test_tradingagents_adapter.py, tests/entries/test_batch3_packs.py,
-#   tests/entries/test_remote_entries.py.
+#   tests/entries/test_remote_entries.py, tests/entries/test_gastown_adapter.py,
+#   tests/entries/test_meter_service.py, tests/entries/test_orchestrator_wrappers_sealed.py.
 #
-# Unlisted (adapters kept, not in the catalog): finance is not Haskap's.
+# Unlisted (adapters kept, not in the catalog): finance is not Haskap's; Gas Town does not
+# work on the ChatGPT plan (adapters/index.yaml).
 
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ import pytest
 from harness.entries import registry
 
 UNLISTED = ("knowledge-work-finance", "knowledge-work-legal", "tradingagents",
-            "zipline-reloaded")
+            "zipline-reloaded", "gastown")
 
 
 # Returns: The entry ``entry_id`` (listed or not), or None when it does not load.

@@ -1368,48 +1368,6 @@
     "People ask for this when designing choice-driven branching stories and flags."
    ]
   },
-  "gastown/convoy": {
-   "pinned": "319d33a91b2deca59bba6dd26be6b9daf8eaacf6",
-   "lines": [
-    "People ask for this when working on Gas Town convoys: batch work tracking, feeding the next ready issue and stage-launch workflow.",
-    "People ask for this when debugging stranded convoys, dispatch safety guards or functions like feedFirstReady and IsSlingableType.",
-    "People ask for this when adding or testing convoy features and asking how convoys work.",
-    "People ask for this when a convoy manager does not dispatch work after an issue closes."
-   ]
-  },
-  "gastown/crew-commit": {
-   "pinned": "319d33a91b2deca59bba6dd26be6b9daf8eaacf6",
-   "lines": [
-    "People ask for this when a Gas Town crew member is ready to commit work and send it for review using the standard workflow.",
-    "People ask for this when running pre-flight checks, creating a branch, committing with gt commit and agent identity, pushing and opening a PR.",
-    "People ask for this when making sure nobody commits directly to main.",
-    "People ask for this when submitting work in the Gas Town multi-agent system."
-   ]
-  },
-  "gastown/gas-town-cursor": {
-   "pinned": "319d33a91b2deca59bba6dd26be6b9daf8eaacf6",
-   "lines": [
-    "People ask for this when developing or running Gas Town with the Cursor agent (cursor-agent CLI) preset.",
-    "People ask for this when configuring gt flags, .cursor/hooks.json hooks and session resume for Cursor.",
-    "People ask for this when learning how this repo's behavior differs from the README description when using Cursor."
-   ]
-  },
-  "gastown/ghi-list": {
-   "pinned": "319d33a91b2deca59bba6dd26be6b9daf8eaacf6",
-   "lines": [
-    "People ask for this when listing GitHub issues as a neat ASCII table in the terminal.",
-    "People ask for this when filtering open, closed or assigned issues by label for triage.",
-    "People ask for this when tracking issues with gh issue list options like --state, --assignee, --label."
-   ]
-  },
-  "gastown/pr-list": {
-   "pinned": "319d33a91b2deca59bba6dd26be6b9daf8eaacf6",
-   "lines": [
-    "People ask for this when listing GitHub pull requests as a formatted ASCII table.",
-    "People ask for this when filtering PRs by state, author or label for review duty or sheriff rotation.",
-    "People ask for this when wanting a quick overview of open, merged or closed PRs."
-   ]
-  },
   "godogen/asset-gen": {
    "pinned": "40542b6c8efbdc40112c2b004fbaa6d67141846d",
    "lines": [

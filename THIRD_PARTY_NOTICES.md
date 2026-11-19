@@ -952,6 +952,8 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 319d33a91b2deca59bba6dd26be6b9daf8eaacf6).
 
 * MIT License, Steve Yegge and contributors. Run unmodified, as its release binary.
+  Not listed in the catalog (it does not work on the ChatGPT plan); its source is kept
+  unmodified in catalog_upstream/gastown, and its adapter in adapters/gastown_adapter.
 * **beads** v1.0.4 (https://github.com/gastownhall/beads): MIT, release binary.
 * **Dolt** v2.7.3 (https://github.com/dolthub/dolt): Apache-2.0, DoltHub. Release binary;
   its `LICENSES` file is kept in the installation.

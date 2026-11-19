@@ -40,8 +40,7 @@ def test_a_note_reaches_it_while_it_runs_or_its_exception_says_why(entry_id):
 def test_the_known_running_exceptions_are_the_deliberate_ones():
     found = {(e, x.connection) for e in LISTED
              for x in injection.of(registry.load_one(e).manifest).exceptions}
-    assert found == {("bernstein", "claude_sub"), ("gastown", "claude_sub"),
-                     ("ralph-orchestrator", "claude_sub")}
+    assert found == {("bernstein", "claude_sub"), ("ralph-orchestrator", "claude_sub")}
 
 
 def test_how_a_note_is_delivered_by_kind_of_connection():

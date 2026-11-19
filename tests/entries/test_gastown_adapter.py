@@ -11,7 +11,9 @@
 #   given, does its part, finishes with `gt done` and meters its session; both beads are
 #   closed and their merged change lands in the working copy.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed run is skipped where Gas
-#   Town or Claude Code is not installed, or bubblewrap cannot start.
+#   Town or Claude Code is not installed, or bubblewrap cannot start. Gas Town is not listed
+#   (it does not work on the ChatGPT plan): its adapter is tested as it was, the registry
+#   answering for it in each test (tests/support/unlisted.py).
 
 from __future__ import annotations
 
@@ -24,10 +26,16 @@ from pathlib import Path
 import pytest
 
 from harness.entries import broker, install, registry, support
+from tests.support.unlisted import list_for_test
 
 ROOT = Path(__file__).resolve().parents[2]
 ADAPTER = ROOT / "adapters" / "gastown_adapter"
 SHIM = ADAPTER / "shim"
+
+
+@pytest.fixture(autouse=True)
+def _listed_here(monkeypatch):
+    list_for_test(monkeypatch, "gastown")
 
 
 def _entry():

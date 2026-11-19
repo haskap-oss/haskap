@@ -23,6 +23,7 @@ from harness.entries import broker, install, meter_service, registry
 from harness.entries import run as entry_run
 from harness.entries.contract import Outcome
 from harness.runtime import proxy, risk_checker
+from tests.support.unlisted import list_for_test
 
 
 def test_a_report_only_adds_and_the_bound_holds(tmp_path):
@@ -74,10 +75,18 @@ time.sleep(60)
 '''
 
 
+# Gas Town is not listed (it does not work on the ChatGPT plan); its adapter is the meter's
+# one user, so the registry answers for it here as for a listed entry.
+@pytest.fixture(autouse=True)
+def _listed_here(monkeypatch):
+    list_for_test(monkeypatch, "gastown")
+
+
 def _ready() -> bool:
     from tests.entries.test_run_entry import _bwrap_works
+    from tests.support.unlisted import entry
 
-    e, cc = registry.get("gastown"), registry.get("claude-code")
+    e, cc = entry("gastown"), registry.get("claude-code")
     return (e is not None and cc is not None and install.installed(e) is not None
             and install.installed(cc) is not None and _bwrap_works())
 

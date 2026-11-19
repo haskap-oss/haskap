@@ -82,7 +82,7 @@ def test_what_a_licence_allows_and_how_it_is_written():
 # imply; add it here when it is not main.
 NOT_MAIN = {
     "claude-code": ("non-free", ()),
-    # Gas Town starts Claude Code as its only agent.
+    # (Not listed.) Gas Town starts Claude Code as its only agent.
     "gastown": ("contrib", ("Claude Code",)),
     # (Not listed.) AI-Scientist v3 starts Claude Code as its only agent.
     "ai-scientist-v3": ("contrib", ("Claude Code",)),
@@ -122,6 +122,10 @@ def test_an_unknown_licence_is_non_free_and_a_non_commercial_one_says_so():
         "area": "non-free", "licence": "CC-BY-NC-4.0",
         "licence_line": "CC BY-NC 4.0 · non-free",
         "allows": "Free for non-commercial use only.", "needs": []}
+    # The licence in short, as View workflow's Licence row says it: no "needs" there.
+    assert areas.licence_short(nc) == "CC BY-NC 4.0 · non-free"
+    assert areas.licence_short(m) == "MIT"
+    assert areas.licence_short(ALL["claude-code"]) == "Proprietary · non-free"
     assert areas.question(nc) == ("premortem is free for non-commercial use only. Is this "
                                   "work non-commercial?")
     # A free licence, and Claude Code's, are never asked about.
@@ -187,10 +191,11 @@ def test_the_area_is_in_entries_list(capsys):
 
     assert cli.cmd_entries(argparse.Namespace(action="list", entry=None)) == 0
     out = capsys.readouterr().out
-    assert "(proprietary · non-free)" in out and "(MIT · needs Claude Code)" in out
+    # No listed entry is contrib today (Gas Town, which was, is not listed): its line is
+    # tested from the manifests above.
+    assert "(proprietary · non-free)" in out and "needs Claude Code)" not in out
     lines = out.splitlines()
-    for entry_id, want in (("claude-code", "non-free"), ("gastown", "contrib"),
-                           ("codex", "main")):
+    for entry_id, want in (("claude-code", "non-free"), ("codex", "main")):
         at = next(k for k, line in enumerate(lines) if line.startswith(entry_id + ":"))
         assert f"  area: {want}" in lines[at + 1:at + 4], entry_id
 
@@ -201,11 +206,9 @@ def test_the_area_is_in_the_catalog_and_the_library():
     cards = {c["id"]: c for c in entries_routes.catalog()["entries"]}
     assert cards["claude-code"]["area"] == "non-free"
     assert cards["claude-code"]["credit"]["licence_line"] == "proprietary · non-free"
-    assert cards["gastown"]["credit"]["licence_line"] == "MIT · needs Claude Code"
     assert cards["codex"]["area"] == "main" and cards["codex"]["credit"]["allows"]
     lib = {e["id"]: e for e in team.entries_library()}
-    assert lib["claude-code"]["area"] == "non-free" and lib["gastown"]["area"] == "contrib"
-    assert lib["gastown"]["needs"] == ["Claude Code"]
+    assert lib["claude-code"]["area"] == "non-free" and "gastown" not in lib
     assert lib["codex"]["licence_line"] == "Apache-2.0"
 
 

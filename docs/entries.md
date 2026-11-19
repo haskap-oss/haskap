@@ -47,7 +47,6 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) v1.3.10 | Make a short video about a topic, from your images | MIT | Yes |
 | [VideoLingo](https://github.com/Huanshere/VideoLingo) v3.2.0 | Subtitle, translate and dub a video: its speech recognised on this computer (Qwen3-ASR 0.6B), translated by the run's model in several steps, cut into timed subtitles burned into the video, and dubbed by Kokoro TTS on this computer | Apache-2.0 (Qwen3-ASR Apache-2.0; spaCy's pipelines MIT, GPL-3.0, LGPL-LR and CC BY-SA; its FFmpeg build GPL-3.0) | Yes (Linux x86-64) |
 | [Ralph Orchestrator](https://github.com/mikeyobrien/ralph-orchestrator) v2.12.0 | Review this change: two reviewers review it independently (correctness; safety), then a coordinator weighs their verdicts into a report and a verdict (accept, revise or reject, with findings). Build in milestones: its own code-assist hats plan a task queue, build each milestone test-first, review each with a fresh-eyes critic and check the whole request | MIT | Yes |
-| [Gas Town](https://github.com/gastownhall/gastown) v1.2.1 | Builders collaborate: Gas Town's Mayor splits the task into beads, Claude Code polecats each take one in their own worktree, and its Refinery merges their work through its merge queue; the merged work is kept | MIT (beads MIT, Dolt Apache-2.0, tmux ISC) | Yes (Linux) |
 | [Godot AI](https://github.com/hi-godot/godot-ai) v4.4.1 (skill pack) | Build Godot scenes in a live Godot 4.7.2 editor: scenes, nodes, scripts, materials, UI, animation, screenshots | MIT (Godot MIT) | Yes |
 | [text-to-cad](https://github.com/earthtojake/text-to-cad) v0.11.10 (skill pack) | Design a part: a parametric build123d model built in its own CAD server, checked for machining, sheet metal, molding or printing when asked, exported as STEP, GLB and STL with a rendered view | MIT (build123d and OCP Apache-2.0, OpenCASCADE LGPL-2.1 with its exception) | Yes |
 | [ppt-master](https://github.com/hugohe3/ppt-master) v6.9.0 (skill pack) | Make a slide deck: a native, editable PowerPoint deck designed slide by slide as SVG and turned into PowerPoint shapes, text, charts and tables by its own scripts; each slide shown on the run page | MIT | Yes |
@@ -98,7 +97,7 @@ missing.
 | A check before every command | Haskap's safety check sees every shell command before it runs, through the entry's own hooks or the command layer it is configured to use. An entry with neither is checked at the kernel: every program it starts is checked before it runs, and a refused one fails with "Operation not permitted". A download fed straight to a shell or interpreter (`curl … | sh`, `bash <(curl …)`) is always refused, with no model asked and no approval offered: download the file, then run it as its own command, which is checked on its own. Any other risky form (running a file downloaded this run, an install from a path or URL, a host not seen before) is decided by a small model on the run's own connection, asked through Haskap's proxy, on the run's budget, and recorded with the run's requests. If no model can answer, or its answer cannot be read, the command is refused. A refused command never runs, and the entry is told why. Every decision is in the run's `risk-checks.jsonl`, with the model that made it, and every program any entry starts is recorded in its `execve-audit.jsonl`. |
 | Checks on results | The same small set of general checks for every entry. A code change is a candidate like a builder's (tests, regression check, secrets and dependencies, a review by another model family, the final decision). Every other result: the file is what it says it is; a reviewer from another model family reads it (the text, a PDF's text, pictures where its model takes them, otherwise each file's facts) with the task and the kill criteria, and gives an evidence-backed verdict, or the result fails; each quotation in a report must be in the source it cites; a result that claims a number is measured again with your own evaluator. If no model of another family is connected, the result (a code change too) is marked not reviewed and your approval says so; an unreviewed code change is applied only when you approve it yourself. Anything specialist (links, secrets, security, dependencies) is a catalog entry run as a check. |
 | Pause, resume and stop | Stop ends the whole jail. A run pauses between steps, and inside a running entry too: the way out is held first (its grant at the proxy and every gate stop admitting new requests, which wait unsent rather than being refused), then the whole jail's process tree is stopped, so nothing new reaches a model while it is paused; resuming lets both go on. For an orchestrator (Gas Town, a two-connection reviewer), every child — each polecat, tmux, the Dolt server, each agent's own jail — stops and continues together. A pause is capped (one hour by default) and its length is recorded; past the cap the entry is stopped. A resumed run takes a finished entry run up from its records instead of running it again. |
-| Approval | Your approval mode, chosen from the chip by the send button, decides: ask every time (the default), approve when Haskap's checks pass, or full auto. Real-world actions (R3) always ask. A project with a GitHub origin is never approved or published for you: publishing to GitHub (push, pull request, ready for review, merge) is each time your own step on the run page. |
+| Approval | Your approval mode, chosen from the chip by the send button, decides: ask every time (the default), approve when Haskap's checks pass, or full auto. Real-world actions (Very high risk) always ask. A project with a GitHub origin is never approved or published for you: publishing to GitHub (push, pull request, ready for review, merge) is each time your own step on the run page. |
 | Credit | The run's graph shows the project, a link to its repository, the exact pinned version and its licence, with its area when it is not main ("CC BY-NC 4.0 · non-free", "MIT · needs Claude Code"). |
 
 Everything is pinned and nothing updates itself, not even from upstream: a new version of an
@@ -120,8 +119,7 @@ Guidelines](https://www.debian.org/social_contract)):
   run needs a non-free entry (a skill pack whose only host is Claude Code, an orchestrator
   whose only agent is). *non-free*: its licence is not on the list. A manifest cannot set its
   own area. Today Claude Code ("proprietary") and Academic Research Skills (CC BY-NC 4.0)
-  are non-free and Gas Town (its polecats are Claude Code) is contrib; every other listed
-  entry is main.
+  are non-free; every other listed entry is main.
 * **The area is a label, not a shelf.** An entry stays on its shelf, in the same search. Its
   credit says the area beside the licence (`MIT`, `CC BY-NC 4.0 · non-free`, `MIT · needs
   Claude Code`), and View workflow adds what the licence allows in one sentence. `harness
@@ -211,14 +209,11 @@ in its manifest under `exceptions:` with a plain reason, which its page shows un
 does not work, on purpose". `tests/entries/test_contract.py` holds every listed entry to every
 other cell, and fails on an exception the adapter would in fact support. Today:
 
-* **Claude Code on the Claude plan, on a machine** (and Bernstein, Ralph Orchestrator
-  and Gas Town, whose Claude Code agents use the plan the same way): Claude Code's own sign-in
+* **Claude Code on the Claude plan, on a machine** (and Bernstein and Ralph Orchestrator,
+  whose Claude Code agents use the plan the same way): Claude Code's own sign-in
   never leaves this computer. The plan's rules let only that program on this computer hold
   it. Use the Claude plan here, or another connection on a machine. A skill pack on
   the Claude plan on a machine runs on Codex, re-hosted.
-* **Gas Town on the ChatGPT plan**, here and on a machine: its polecats would be
-  Codex's interactive terminal, whose built-in `!command` shell escape runs a command with no
-  check, no sandbox and no proxy, and cannot be turned off.
 
 Some refusals are not a cell, and each is declared and shown on the entry page too:
 
@@ -839,7 +834,8 @@ repository, unmodified at a pinned commit.
 * **Where it works:** wherever one of its hosts does, using the plan's own client first.
 * **Credit:** names the pack's repository and commit.
 * **Risk:** skills that need the network, accounts or keys are not offered. Each pack's
-  tier is R0 (instructions only) or R1 (it may run scripts it bundles, each one checked).
+  risk is Low (instructions only; `R0` in its manifest) or Medium (it may run scripts it
+  bundles, each one checked; `R1`).
 * **Large repositories:** one can be imported in part with
   `scripts/upstream_import.py --keep PATH`; the record lists the paths kept.
 
@@ -1176,7 +1172,7 @@ how it ended, and the first of what it found.
 **Approval.** Your approval mode applies to every decision step. You choose it from the chip
 by the send button (Ask, Checks pass, Full auto); a choice is saved at once. A change applies
 to every run whose checks finish from then on, runs under way included; a run already waiting
-for you still waits. Real-world actions, such as a live trade or a payment (risk tier R3),
+for you still waits. Real-world actions, such as a live trade or a payment (Very high risk),
 always ask, whatever the mode, and Haskap never publishes to GitHub for you: a project with a
 GitHub origin is always yours to approve. Help has the same, under Your approval mode. An approved
 change becomes the branch `haskap/<run id>` in your repository; your checked-out branch
@@ -1416,7 +1412,7 @@ one run can go differently without changing its workflow.
   request, and Codex did what it asked.
 
 Where a note cannot reach an entry while it runs, its manifest says so under
-`injection.exceptions` with a plain reason. Today these are Bernstein, Gas Town and Ralph
+`injection.exceptions` with a plain reason. Today these are Bernstein and Ralph
 Orchestrator on the Claude plan, whose Claude Code agents use their own sign-in.
 `tests/entries/test_injection.py` holds every listed entry to this both ways, as connections
 are. An entry that calls no model takes no note; it can still be held. The graph marks each
@@ -1481,7 +1477,7 @@ whole run or one step, without changing its workflow. Haskap attaches them from 
 | `spending_cap` | step | At most $N or N model requests: past it a request is refused unsent and the entry stopped (on Claude Code's own sign-in, by Haskap's meter) |
 | `time_limit` | step | The step stops after N seconds |
 | `checkpoint` | step | Asks you before the step, or holds it after one of its entry's declared own steps (`after_own`) |
-| `approval_mode` | run | This run's approval mode; real-world actions (R3), a change no other family reviewed and a GitHub project's change still always ask |
+| `approval_mode` | run | This run's approval mode; real-world actions (Very high risk), a change no other family reviewed and a GitHub project's change still always ask |
 | `tests_must_pass` | run or step | The test command and the tests that must fail before and pass after |
 | `deliverables_to` | run | A branch (its name may be given), a pull request (a branch, ready for you to open it), a folder in your home folder, or only the run |
 | `machine` | step | A slot for the machines work; not available yet |
@@ -1621,8 +1617,6 @@ These are the only features that stay out, because restoring them would break a 
   * Babylon.js's Havok physics (`@babylonjs/havok`): its engine is a binary without its
     source, so godogen's Babylon.js brief points to its open-source physics plugins.
 * **What cannot be controlled:**
-  * Gas Town on the ChatGPT plan: Codex's terminal has a `!command` escape that cannot be
-    turned off.
   * Godot AI's `client_manage`, which writes other AI clients' settings outside the sandbox.
   * self-updates (Godot AI, text-to-cad's install script, Typst's `typst update`), which
     would replace a pinned program.
