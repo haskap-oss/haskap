@@ -333,15 +333,11 @@ def test_each_glm_coding_plan_tier_runs_a_turn_under_haskaps_controls(glm, monke
 
 # Inside a run's scope (terminal_net.recording, as sdk_stages sets it around each call), a risky
 # command (a download piped to a shell) the GLM role asks Haskap's terminal for is refused by
-# Haskap's check before it runs (download_scope.check_command refuses this very command).
-# Expected to fail today: a plan role's tool calls run on ToolServer's own threads
-# (harness/subscription/tool_server.py), which do not carry the call's terminal_net.APPROVAL
-# context, so confined_terminal finds no scope and the check is not made. Reported to the
-# coordinator 2026-11-19; strict, so it says so the day it holds.
+# Haskap's check before it runs (download_scope.check_command refuses this very command). A plan
+# role's tool calls are answered on ToolServer's own threads (harness/subscription/tool_server.py),
+# which are given the call's scope explicitly (terminal_net.captured, carried).
 @pytest.mark.toolchain
 @needs_claude()
-@pytest.mark.xfail(strict=True, reason="plan-route tool calls lose the run's risky-command "
-                   "scope (ToolServer threads do not carry terminal_net.APPROVAL)")
 def test_a_risky_command_on_the_glm_coding_plan_is_refused_before_it_runs(glm):
     from harness.runtime import download_scope, terminal_net
 

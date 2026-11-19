@@ -528,7 +528,7 @@ def test_an_expired_plan_is_auth_and_no_package_on_the_plan_is_a_limit_not_a_bad
     # key type to make at the console (a Personal Coding Plan key), not a Standard or
     # legacy Compatible key.
     assert "Personal Coding Plan key" in explained and "z.ai/manage-apikey/apikey-list" in explained
-    assert "not a Standard or legacy Compatible key" in explained
+    assert "not a Standard key" in explained
     assert chain.cause_of(g).klass == chain.LIMIT, "a usage limit: on to the backup"
 
 

@@ -49,6 +49,8 @@ EFFECTS: dict[str, object] = {
     "setup install": (CONSEQUENTIAL, ("downloads and installs a runtime into Haskap's data "
                                       "folder")),
     "models status": (SAFE, "reads each connection's local records"),
+    "models list": (SAFE, ("asks each connection's own client which models it offers this "
+                           "account; never a model request")),
     "profiles apply-defaults": {"--dry-run": (SAFE, "prints the mapping and changes nothing"),
                                 None: (CONSEQUENTIAL, ("changes the saved Agent profiles (after "
                                                        "a backup)"))},
@@ -239,6 +241,11 @@ def check(argv: list[str]) -> dict:
         if f"invalid choice: '{PLACEHOLDER_WORD}'" in msg:
             return {"status": "ok", "detail": "the placeholder stands for one of"
                     + msg.split("(choose from", 1)[-1].rstrip(")")}
+        # A value an argument's own type check refused that is only a placeholder, or a
+        # prefix whose placeholder was taken out ("entry:<id>" read as "entry:").
+        if re.search(rf"argument [^:]+: '(?:{PLACEHOLDER_WORD}|[\w.-]+:)' ", msg):
+            return {"status": "ok", "detail": "the placeholder stands for a value the "
+                    "argument takes"}
         incomplete = ("arguments are required" in msg or "expected one argument" in msg
                       or "expected at least one argument" in msg)
         return {"status": "incomplete" if incomplete else "wrong", "detail": msg[:200]}
