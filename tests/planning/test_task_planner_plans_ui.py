@@ -173,10 +173,11 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         # 3. Back to a new conversation: the model, and that a plan is not billed per token.
         page.js("document.getElementById('newchat').click(); return 1")
         page.js("await until(() => document.getElementById('planner-line') && "
-                "document.getElementById('planner-line').innerText.includes('Haskap runs on'), 30000); return 1")
+                "document.getElementById('planner-line').innerText.includes('Uses your ChatGPT plan'), 30000); return 1")
         after = composer(page)
         shot(page, f"planner-plan-4-composer-{size}.png")
-        assert "Haskap runs on GPT-5.6 Terra" in after["line"] and "Uses your ChatGPT plan" in after["line"]
+        # The model is named only in the composer's picker; the line says what it is billed to.
+        assert "Haskap runs on" not in after["line"] and "Uses your ChatGPT plan" in after["line"]
         assert "Nothing is billed per token" in after["line"] and after["send"] is False
         # 4. The first message runs on the plan, in Haskap's conversation: working
         # (with Stop), then its multiple-choice question, the recommended option first.
@@ -195,7 +196,8 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         assert working["stop"] and working["name"] == "Stop generating", working
         # Where it runs: no line in the conversation says it (the mockup removed it); the
         # composer's model picker names the model, and the server's view its connection (below).
-        assert "GPT-5.6 Terra" in working["model"], working
+        # (In the client's own words: Codex names it "GPT-5.6-Terra".)
+        assert "GPT-5.6-Terra" in working["model"] or "GPT-5.6 Terra" in working["model"], working
         plan.hold(False)
         q = question_shown(page)
         shot(page, f"planner-plan-6-question-{size}.png")

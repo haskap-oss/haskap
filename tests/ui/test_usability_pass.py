@@ -199,7 +199,8 @@ def test_billing_is_said_directly_and_the_demo_says_it_is_simulated(journey, tmp
     finally:
         page.close()
         journey["state"].demo = ""
-    assert real.startswith("Haskap runs on ") and ". Billed through " in real and " API. " in real, real
+    # The model is named only in the composer's picker: the line starts with what it is billed to.
+    assert real.startswith("Billed through ") and " API. " in real, real
     assert "API spending limit for this conversation: $" in real and "may spend" not in real, real
     # The billing sentence says it is simulated; Haskap's line may follow it.
     assert "Simulated: nothing is billed." in demo and "Billed through" not in demo, demo

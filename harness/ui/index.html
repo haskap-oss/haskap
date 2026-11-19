@@ -7419,7 +7419,9 @@ function updateComposer(){
     // On a backup (the server's routing decision): which one, and the primary that is unavailable.
     const ps = po.status || {}, onBackup = pl && ps.available && ps.index > 0;
     if (pl && !metaLoaded) { /* drawn once the server's settings are read */ }
-    else if (pl) { line.append(el('span', null, 'Haskap runs on ' + pl.name + (onBackup ? ' (backup ' + ps.index + ')' : '') + '. ' + plannerBilling(pl, po.allowance_usd, po.paid_backups)));
+    // What the model is billed to, under the model picker's list (page/composer_models.js); the
+    // model itself is named and changed only in the picker.
+    else if (pl) { line.append(el('span', null, plannerBilling(pl, po.allowance_usd, po.paid_backups)));
       // The plan flow on the catalog (harness.ui.plan_runs): said once, before the first message.
       if ((po.catalog || {}).connection) { const cat = el('span', 'dim', ' It plans with the catalog’s open-source projects; a plan runs under Haskap’s controls.');
         cat.id = 'planner-catalog'; cat.dataset.part = 'planner-catalog'; line.append(cat); }
@@ -7753,6 +7755,8 @@ $('#send').onclick = async () => {
           attachments: files, acknowledge_partial: ack,
           workflow: where === 'new' && typeof wfNewInId === 'function' ? wfNewInId() : '',
           intent: where === 'new' && typeof npNewIntent !== 'undefined' ? npNewIntent : '',
+          // The effort chosen in the model picker before the conversation existed (page/composer_models.js).
+          effort: where === 'new' && window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : '',
           from_session: where === 'new' ? '' : where})
           .then(x => x.id ? {planner_id: x.id} : {error: x.error || 'Not sent.', kind: x.kind || '',
             recovery: x.recovery || 'Your text and files are still in the box. Send it again.'});
