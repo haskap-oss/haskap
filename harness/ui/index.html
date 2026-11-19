@@ -4794,10 +4794,13 @@ function copilotAttempt(a, msg, redraw, btn){
   routeStatusNow('copilot', 'Waiting for GitHub', 'signing_in');
   const old = document.getElementById('copilot-attempt'); if (old) old.remove();
   const box = el('div', 'copilot-attempt'); box.id = 'copilot-attempt';
-  const page = String(a.verification_uri || 'https://github.com/login/device');
-  const shown = page.replace(/^https?:\/\//, '');
+  // GitHub's page as the CLI gave it (copilot_signin shows only GitHub's own); without one, its
+  // address as words (the page names no address of its own).
+  const page = String(a.verification_uri || '');
+  const shown = page ? page.replace(/^https?:\/\//, '') : 'github.com/login/device';
   const line = el('div', 'pline'); line.id = 'copilot-instruction';
-  const link = el('a', null, shown); link.href = page; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.id = 'copilot-open';
+  const link = el(page ? 'a' : 'span', null, shown); link.id = 'copilot-open';
+  if (page) { link.href = page; link.target = '_blank'; link.rel = 'noopener noreferrer'; }
   line.append('Open ', link, ' and enter this code:');
   const code = el('div', 'copilot-code', a.user_code || ''); code.id = 'copilot-code';
   const exp = el('div', 'dim'); exp.textContent = 'Check that GitHub asks for this code, then approve GitHub Copilot CLI there. The code expires ' + atTime(Math.round(a.expires_at || 0)) + '.';
