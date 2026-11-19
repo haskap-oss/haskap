@@ -16,7 +16,8 @@
 #     start: Node, Codex, Kimi Code CLI, Claude Code, pnpm (the pinned
 #     toolchains), Google Chrome, the CAD tools (harness.cad.install; said
 #     ready, not installed or broken by harness.cad.runtime.preflight) and the
-#     document readers (harness.documents.install, .runtime). Setup
+#     document readers (harness.documents.install, .runtime) and tool search's model
+#     (harness.tool_search.install, .runtime; without it search matches keywords). Setup
 #     installs those through harness.runtime.toolchain_install; one that fails
 #     to install never fails the installation, and setup run again repairs it.
 #   * Configuration: the owner's sign-in steps (the email that carries sign-in
@@ -52,7 +53,7 @@ PORT_RANGE = range(8765, 8800)
 START_SECONDS = 60
 TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "pnpm")
 INSTALLABLE = (*TOOLCHAINS, "chrome", "cad", "documents", "writing", "git", "voice", "ffmpeg",
-               "incus", "ansible")
+               "incus", "ansible", "tool-search")
 
 
 # One setup component's status as setup, the CLI and the page show it.
@@ -404,10 +405,27 @@ def _writing() -> Component:
                      installable=True)
 
 
+# Returns: The tool search component (harness.tool_search.runtime.preflight), installed by
+#   ./setup.sh unless --required-only: ready, missing (search then matches keywords) or
+#   unavailable where it is not pinned for this computer.
+def _tool_search() -> Component:
+    from harness.tool_search import runtime as ts_runtime
+
+    pre = ts_runtime.preflight()
+    model = ts_runtime.declared().get("model") or {}
+    state = {"ready": "ready", "not_installed": "missing"}.get(pre["state"], "unavailable")
+    return Component("tool-search", "Tool search", False,
+                     "Finding the right skill in the catalog",
+                     state, "" if state == "ready" else pre["detail"],
+                     installable=state != "unavailable",
+                     version=f"{model.get('name', '')} {str(model.get('revision', ''))[:12]}"
+                     .strip())
+
+
 # Returns: Every component, required ones first.
 def components() -> list[Component]:
     return [_platform(), _git(), _sandbox(), _landlock(), *(_toolchain(c) for c in TOOLCHAINS),
-            _chrome(), _cad(), _documents(), _writing()]
+            _chrome(), _cad(), _documents(), _writing(), _tool_search()]
 
 
 # Returns: The required components that are not ready (from found, or from a

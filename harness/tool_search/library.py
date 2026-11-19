@@ -1,0 +1,170 @@
+# harness/tool_search/library.py
+# Purpose: Haskap's tool library: every skill (SKILL.md) of the catalog's listed entries, with its entry's pinned version, licence area and the written "People ask for this when..." lines that search reads beside it.
+# Used by: harness.haskap_agents.tool_search (what is searched), scripts/tool_search_lines.py
+#   (which skills need lines written), tests/tool_search/.
+#
+# A skill is a SKILL.md file anywhere in a listed entry's pinned upstream folder
+# (catalog_upstream/<id>/ or nonfree_upstream/<id>/), named and described by its front matter
+# (name, description; the folder's name when it names none). Its id is "<entry>/<name>". Only
+# the entries adapters/index.yaml lists are searched: an unlisted adapter's skills are not
+# offered. Each skill carries its entry's licence facts (harness.entries.areas): its area, and
+# for an entry outside main its licence line, what the licence allows and the question Haskap
+# asks before a plan uses it.
+#
+# The lines (data/tool_search/expansions.json, LINES) are written ahead of time, by a person or
+# a model, never at run time: three to five sentences, each starting "People ask for this
+# when", saying in a person's words the situations a skill is for. Each skill's lines record
+# the pinned version (the entry's upstream commit) they were written for; stale() lists the
+# skills whose entry has moved to another commit or that have no lines, so they can be
+# written again (scripts/tool_search_lines.py).
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+LINES = Path("data") / "tool_search" / "expansions.json"
+FORMAT = 1
+PREFIX = "People ask for this when"
+MIN_LINES, MAX_LINES = 3, 5
+
+
+# One skill of the library.
+@dataclass(frozen=True)
+class Skill:
+    id: str
+    entry: str
+    name: str
+    description: str
+    path: str                   # the SKILL.md, relative to the checkout
+    pinned: str                 # the entry's upstream commit
+    area: str = "main"
+    licence: str = ""
+    licence_line: str = ""
+    allows: str = ""
+    question: str = ""
+    lines: tuple[str, ...] = field(default_factory=tuple)
+
+    # Returns: The text search reads for this skill: its name (hyphens as spaces), its
+    #   description and its lines, one per line.
+    def document(self) -> str:
+        return "\n".join([self.name.replace("-", " "), self.description, *self.lines])
+
+    # Returns: The sha256 of document() and the pinned version: what an index row was built from.
+    def digest(self) -> str:
+        return hashlib.sha256(f"{self.pinned}\n{self.document()}".encode()).hexdigest()
+
+
+# Returns: (name, description) from a SKILL.md's front matter; without one, the folder's name
+#   and the body's first paragraph that is not a heading (at most 400 characters).
+def front_matter(text: str, folder: str) -> tuple[str, str]:
+    name, description, body = folder, "", text
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end > 0:
+            body = text[end + 4:]
+            try:
+                meta = yaml.safe_load(text[3:end]) or {}
+            except yaml.YAMLError:
+                meta = {}
+            if isinstance(meta, dict):
+                name = str(meta.get("name") or folder).strip()
+                description = " ".join(str(meta.get("description") or "").split())
+    if not description:
+        para = next((p for p in body.split("\n\n") if p.strip() and not p.lstrip().startswith("#")),
+                    "")
+        description = " ".join(para.split())[:400]
+    return name, description
+
+
+# Returns: The written lines file of the checkout (or of base): {"format", "about", "skills":
+#   {id: {"pinned", "lines"}}}; an empty one when it is missing or unreadable.
+def read_lines(base: Path | None = None) -> dict:
+    from harness.paths import harness_root
+
+    path = (Path(base) if base is not None else harness_root()) / LINES
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"format": FORMAT, "skills": {}}
+    if not isinstance(doc, dict) or not isinstance(doc.get("skills"), dict):
+        return {"format": FORMAT, "skills": {}}
+    return doc
+
+
+# Returns: Every skill of the listed entries (of the checkout, or of base), in catalog order,
+#   each with its lines when they were written (for any version: stale() says which are out of
+#   date). An entry that fails to load is left out (the catalog's own tests name it).
+def skills(base: Path | None = None, lines: dict | None = None) -> list[Skill]:
+    from harness.entries import areas, registry
+
+    written = (lines if lines is not None else read_lines(base)).get("skills") or {}
+    root = registry.root(base)
+    out: list[Skill] = []
+    try:
+        listed = registry.entries(base)
+    except ValueError:
+        listed = {}
+    for entry_id, e in listed.items():
+        if e.source_dir is None:
+            continue
+        m = e.manifest
+        facts = areas.facts(m)
+        outside = facts["area"] != areas.MAIN
+        seen: set[str] = set()
+        for f in sorted(e.source_dir.rglob("SKILL.md")):
+            try:
+                text = f.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            name, description = front_matter(text, f.parent.name)
+            sid = f"{entry_id}/{name}"
+            if sid in seen:
+                continue
+            seen.add(sid)
+            got = written.get(sid) or {}
+            out.append(Skill(
+                id=sid, entry=entry_id, name=name, description=description,
+                path=f.relative_to(root).as_posix(), pinned=m.upstream.commit,
+                area=facts["area"], licence=m.upstream.licence,
+                licence_line=facts["licence_line"] if outside else "",
+                allows=facts["allows"] if outside else "",
+                question=areas.question(m) if outside else "",
+                lines=tuple(str(x) for x in (got.get("lines") or []))))
+    return out
+
+
+# Returns: The skills whose lines need writing: [{"id", "path", "why"}], why "no lines" or "the
+#   entry moved from <old> to <new>"; and lines kept for skills no longer in the library
+#   (why "not in the library").
+def stale(base: Path | None = None) -> list[dict]:
+    doc = read_lines(base)
+    written = doc.get("skills") or {}
+    out = []
+    lib = skills(base, doc)
+    for s in lib:
+        got = written.get(s.id)
+        if not got or not got.get("lines"):
+            out.append({"id": s.id, "path": s.path, "why": "no lines"})
+        elif got.get("pinned") != s.pinned:
+            out.append({"id": s.id, "path": s.path,
+                        "why": f"the entry moved from {str(got.get('pinned'))[:12]} to "
+                               f"{s.pinned[:12]}"})
+    ids = {s.id for s in lib}
+    out += [{"id": k, "path": "", "why": "not in the library"} for k in sorted(written)
+            if k not in ids]
+    return out
+
+
+# Returns: What is wrong with one skill's written lines ("" when nothing): between MIN_LINES
+#   and MAX_LINES lines, each a sentence starting with PREFIX.
+def line_problem(lines) -> str:
+    if not isinstance(lines, list) or not MIN_LINES <= len(lines) <= MAX_LINES:
+        return f"it needs {MIN_LINES} to {MAX_LINES} lines"
+    bad = [x for x in lines if not isinstance(x, str) or not x.startswith(PREFIX)
+           or len(x) > 400]
+    return f"a line does not start with {PREFIX!r} or is too long" if bad else ""

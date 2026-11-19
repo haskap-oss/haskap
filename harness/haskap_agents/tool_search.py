@@ -1,0 +1,385 @@
+# harness/haskap_agents/tool_search.py
+# Purpose: Haskap's search over its tool library (the skills of the catalog's entries): the skills that best fit a request, by the pinned search model, or by keyword matching when the model is not installed.
+# Used by: harness.haskap_agents.tools (the planner's search_tools), harness.tool_search.install
+#   (the first index), tests/tool_search/.
+#
+# search(query, k) answers the k skills nearest the request: entry, skill, description, licence
+# area (and, outside main, the licence line, what it allows and the question Haskap asks
+# before a plan uses it) and score. Each skill is read as its name, description and its
+# written "People ask for this when..." lines (harness.tool_search.library).
+#
+# Semantic mode: Qwen3-Embedding-0.6B (harness.tool_search: pinned, installed by
+# `./setup.sh install tool-search`, run in its confined worker) embeds the request after its
+# query instruction; the score is the cosine similarity with each skill's vector. The vectors
+# are the index: <data>/tool-search/index.json, with the model and revision they were made by,
+# and per skill the digest of the text it was made from and its entry's pinned commit. A skill
+# whose entry moved to another commit, whose text changed or that is new is embedded again
+# before it is searched (up to SYNC_LIMIT at once; more, or another model, and the index is
+# rebuilt in the background while this search uses keywords). Nothing is downloaded or
+# written at run time beyond the index.
+#
+# Keyword mode: BM25 (k1 1.5, b 0.75) over the same text, lightly stemmed, used when the model
+# is not installed or cannot run here; the answer says that search is in its simpler mode.
+
+from __future__ import annotations
+
+import array
+import base64
+import hashlib
+import json
+import math
+import operator
+import os
+import re
+import sys
+import threading
+from collections import Counter
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from harness.tool_search import library
+
+DEFAULT_K = 20
+MAX_K = 50
+INDEX_FORMAT = 1
+SYNC_LIMIT = 48
+SEMANTIC, KEYWORD = "semantic", "keyword"
+
+# An embedder: texts -> unit vectors (array('f') each); query=True for a request. Its
+# ``name`` says which model and revision made them (the index is rebuilt when it changes).
+Embedder = Callable[..., list]
+
+
+# The search model of this installation as an embedder, or None when it is not installed.
+class ModelEmbedder:
+    # Keeps the installed runtime rt.
+    def __init__(self, rt):
+        self.rt = rt
+        self.name = f"{rt.name}@{rt.revision}"
+
+    # Returns: The unit vectors of texts (see harness.tool_search.worker.embed).
+    # Errors: harness.tool_search.worker.WorkerError.
+    def __call__(self, texts: Sequence[str], *, query: bool) -> list:
+        from harness.tool_search import worker
+
+        return worker.embed(self.rt, list(texts), query=query,
+                            seconds=60.0 if query else 600.0)
+
+
+# Returns: The installed model's embedder, or None (with why) when it is not installed or not
+#   pinned for this computer.
+def model_embedder() -> tuple[ModelEmbedder | None, str]:
+    from harness.runtime import toolchains
+    from harness.tool_search import runtime
+
+    rt = runtime.find()
+    if rt is not None:
+        return ModelEmbedder(rt), ""
+    decl = runtime.declared()
+    if not decl:
+        return None, "this Haskap pins no search model"
+    if toolchains.unavailable(decl):
+        return None, toolchains.unavailable(decl)
+    return None, f"the search model is not installed ({runtime.INSTALL_HINT} installs it)"
+
+
+# ----------------------------------------------------------------- the index
+
+# Returns: Where the index is kept: <data>/tool-search/index.json.
+def index_path() -> Path:
+    from harness import paths
+
+    return paths.data_dir() / "tool-search" / "index.json"
+
+
+# The index last read (by path, size and modification time), so a search does not read it again.
+_LOADED: dict = {}
+
+
+# Returns: The index at path ({"format", "model", "dim", "rows": {id: {"pinned", "digest",
+#   "vector": array('f')}}}), or None when it is missing, unreadable or of another format. The
+#   copy returned is shared: refresh() copies it before changing it.
+def load_index(path: Path | None = None) -> dict | None:
+    path = index_path() if path is None else path
+    try:
+        st = path.stat()
+        key = (str(path), st.st_size, st.st_mtime_ns)
+        if _LOADED.get("key") == key:
+            return _LOADED["index"]
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict) or doc.get("format") != INDEX_FORMAT:
+        return None
+    rows = {}
+    for sid, row in (doc.get("rows") or {}).items():
+        try:
+            v = array.array("f")
+            v.frombytes(base64.b64decode(row["vector"]))
+            if sys.byteorder != "little":
+                v.byteswap()
+        except (KeyError, TypeError, ValueError):
+            continue
+        rows[sid] = {"pinned": row.get("pinned"), "digest": row.get("digest"), "vector": v}
+    index = {"format": INDEX_FORMAT, "model": doc.get("model"), "dim": doc.get("dim"),
+             "rows": rows}
+    _LOADED.update(key=key, index=index)
+    return index
+
+
+# Writes index to path (a temporary file renamed into place, owner-only).
+def save_index(index: dict, path: Path | None = None) -> None:
+    path = index_path() if path is None else path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = {}
+    for sid, row in sorted(index["rows"].items()):
+        v = array.array("f", row["vector"])
+        if sys.byteorder != "little":
+            v.byteswap()
+        rows[sid] = {"pinned": row["pinned"], "digest": row["digest"],
+                     "vector": base64.b64encode(v.tobytes()).decode()}
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump({"format": INDEX_FORMAT, "model": index["model"], "dim": index["dim"],
+                   "rows": rows}, fh)
+    os.replace(tmp, path)
+
+
+# Returns: The skills of skills whose index row is missing or out of date in index (another
+#   model, another pinned commit or another text): all of them when index is None or of
+#   another model.
+def out_of_date(index: dict | None, skills: Sequence[library.Skill], model: str) -> list:
+    if index is None or index.get("model") != model:
+        return list(skills)
+    rows = index["rows"]
+    return [s for s in skills if (rows.get(s.id) or {}).get("digest") != s.digest()
+            or (rows.get(s.id) or {}).get("pinned") != s.pinned]
+
+
+# Brings the index up to date for skills with embed: embeds the out-of-date skills, drops rows
+#   of skills no longer in the library, and saves it when anything changed.
+# Inputs: limit: the most skills to embed now (None: no limit).
+# Returns: The index, or None when more than limit skills are out of date (nothing embedded).
+# Errors: Whatever embed raises (the index is left as it was).
+def refresh(skills: Sequence[library.Skill], embed: Embedder, *, limit: int | None = None,
+            path: Path | None = None) -> dict | None:
+    name = str(getattr(embed, "name", "embedder"))
+    index = load_index(path)
+    todo = out_of_date(index, skills, name)
+    if limit is not None and len(todo) > limit:
+        return None
+    if index is None or index.get("model") != name:
+        index = {"format": INDEX_FORMAT, "model": name, "dim": None, "rows": {}}
+    elif todo or any(k not in {s.id for s in skills} for k in index["rows"]):
+        index = {**index, "rows": dict(index["rows"])}
+    changed = bool(todo)
+    if todo:
+        vecs = embed([s.document() for s in todo], query=False)
+        for s, v in zip(todo, vecs):
+            index["rows"][s.id] = {"pinned": s.pinned, "digest": s.digest(), "vector": v}
+            index["dim"] = len(v)
+    ids = {s.id for s in skills}
+    for sid in [k for k in index["rows"] if k not in ids]:
+        del index["rows"][sid]
+        changed = True
+    if changed:
+        save_index(index, path)
+    return index
+
+
+_BUILD = {"thread": None, "error": ""}
+_BUILD_LOCK = threading.Lock()
+
+
+# Starts rebuilding the index in the background (once at a time).
+# Returns: Whether a rebuild is running.
+def rebuild_in_background(skills: Sequence[library.Skill], embed: Embedder,
+                          path: Path | None = None) -> bool:
+    with _BUILD_LOCK:
+        t = _BUILD["thread"]
+        if t is not None and t.is_alive():
+            return True
+
+        def work():
+            try:
+                refresh(skills, embed, path=path)
+                _BUILD["error"] = ""
+            except Exception as exc:  # noqa: BLE001 - kept for the next search's note
+                _BUILD["error"] = f"{type(exc).__name__}: {exc}"
+
+        t = threading.Thread(target=work, daemon=True, name="haskap-tool-search-index")
+        _BUILD["thread"] = t
+        t.start()
+        return True
+
+
+# Builds the whole index now with the installed model (setup's first index).
+# Returns: How many skills it holds.
+# Errors: RuntimeError when the model is not installed; WorkerError from the model.
+def build_index(path: Path | None = None) -> int:
+    embed, why = model_embedder()
+    if embed is None:
+        raise RuntimeError(why)
+    index = refresh(library_skills(), embed, path=path)
+    return len(index["rows"]) if index else 0
+
+
+# ----------------------------------------------------------------- keyword search
+
+_STOP_WORDS = """a an the and or of to in on for with my me i we our you your it is are be
+can could would should please want need help this that these those some any from by at as so
+do does did have has just like make get into about up out how what when which who people ask
+"""
+STOP = frozenset(_STOP_WORDS.split())
+_SUFFIXES = ("ization", "ational", "fulness", "iveness", "ations", "ation", "ments", "ingly",
+             "ness", "ment", "ings", "ing", "ies", "ied", "ers", "est", "ed", "er", "ly", "es",
+             "s")
+
+
+# Returns: word with a common English suffix removed (a light stemmer: "testing", "tests" and
+#   "tested" become "test"), when at least three letters stay.
+def stem(word: str) -> str:
+    for suf in _SUFFIXES:
+        if word.endswith(suf) and len(word) - len(suf) >= 3:
+            base = word[:-len(suf)]
+            if suf in ("ies", "ied"):
+                base += "y"
+            return base
+    return word
+
+
+# Returns: The stemmed words of text, lower case, without stop words.
+def tokens(text: str) -> list[str]:
+    return [stem(w) for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP]
+
+
+# BM25 (Okapi) over documents' tokens, with rank_bm25's floor for common words' idf.
+class BM25:
+    # Indexes docs (lists of tokens).
+    def __init__(self, docs: list[list[str]], k1: float = 1.5, b: float = 0.75,
+                 epsilon: float = 0.25):
+        self.k1, self.b = k1, b
+        self.tf = [Counter(d) for d in docs]
+        self.len = [len(d) for d in docs]
+        self.avg = (sum(self.len) / len(docs)) if docs else 0.0
+        df = Counter(w for d in docs for w in set(d))
+        n = len(docs)
+        idf = {w: math.log(n - c + 0.5) - math.log(c + 0.5) for w, c in df.items()}
+        floor = epsilon * (sum(idf.values()) / len(idf)) if idf else 0.0
+        self.idf = {w: (v if v >= 0 else floor) for w, v in idf.items()}
+
+    # Returns: Each document's score for query tokens q.
+    def scores(self, q: list[str]) -> list[float]:
+        out = []
+        for tf, n in zip(self.tf, self.len):
+            s = 0.0
+            for w in q:
+                f = tf.get(w)
+                if f:
+                    s += self.idf.get(w, 0.0) * f * (self.k1 + 1) / (
+                        f + self.k1 * (1 - self.b + self.b * n / (self.avg or 1)))
+            out.append(s)
+        return out
+
+
+_BM25: dict[str, BM25] = {}
+
+
+# Returns: The BM25 index of skills (kept per their texts).
+def bm25_of(skills: Sequence[library.Skill]) -> BM25:
+    key = hashlib.sha256("\0".join(s.digest() for s in skills).encode()).hexdigest()
+    if key not in _BM25:
+        _BM25.clear()
+        _BM25[key] = BM25([tokens(s.document()) for s in skills])
+    return _BM25[key]
+
+
+# ----------------------------------------------------------------- search
+
+# The answer to one search: the skills found, best first, and how they were found.
+class Results(list):
+    # mode is SEMANTIC or KEYWORD; note says why search is in its simpler mode ("" when not).
+    def __init__(self, rows, mode: str, note: str = ""):
+        super().__init__(rows)
+        self.mode, self.note = mode, note
+
+
+_LIB: dict = {}
+
+
+# Returns: The checkout's library (harness.tool_search.library.skills), read again when an
+#   entry's pinned commit or the written lines change.
+def library_skills() -> list[library.Skill]:
+    from harness.entries import registry
+    from harness.paths import harness_root
+
+    try:
+        pins = tuple((i, e.manifest.upstream.commit) for i, e in registry.entries().items())
+    except ValueError:
+        pins = ()
+    try:
+        st = (harness_root() / library.LINES).stat()
+        lines = (st.st_size, st.st_mtime_ns)
+    except OSError:
+        lines = None
+    key = (pins, lines)
+    if _LIB.get("key") != key:
+        _LIB.update(key=key, skills=library.skills())
+    return list(_LIB["skills"])
+
+
+# Returns: One skill as a search result with its score.
+def row(s: library.Skill, score: float) -> dict:
+    out = {"entry": s.entry, "skill": s.name, "description": s.description, "area": s.area,
+           "score": round(float(score), 4)}
+    if s.area != "main":
+        out["licence"] = s.licence_line
+        out["allows"] = s.allows
+        if s.question:
+            out["ask_first"] = s.question
+    return out
+
+
+# Returns: The dot product of two vectors of equal length.
+def _dot(a, b) -> float:
+    return sum(map(operator.mul, a, b))
+
+
+# Returns: The k skills that best fit query, best first (Results, with its mode and note):
+#   by the search model when it is installed and runs, else by keywords.
+# Inputs: embed: the embedder (the installed model's by default; tests pass a stand-in, or
+#   None to force keyword search); skills: the library (the checkout's by default); index:
+#   where the index is kept (index_path() by default).
+def search(query: str, k: int = DEFAULT_K, *, embed: Embedder | None | str = "model",
+           skills: Sequence[library.Skill] | None = None, index: Path | None = None) -> Results:
+    k = max(1, min(int(k or DEFAULT_K), MAX_K))
+    skills = library_skills() if skills is None else list(skills)
+    query = " ".join(str(query or "").split())
+    if not query or not skills:
+        return Results([], KEYWORD if embed is None else SEMANTIC,
+                       "" if query else "Give a request to search for.")
+    why = ""
+    if embed == "model":
+        embed, why = model_embedder()
+    if embed is not None:
+        try:
+            idx = refresh(skills, embed, limit=SYNC_LIMIT, path=index)
+            if idx is None:
+                rebuild_in_background(skills, embed, index)
+                why = ("the search model's index is being rebuilt for the catalog's current "
+                       "skills")
+            else:
+                q = embed([query], query=True)[0]
+                rows = idx["rows"]
+                scored = sorted(((_dot(q, rows[s.id]["vector"]), s) for s in skills
+                                 if s.id in rows), key=lambda t: -t[0])
+                return Results([row(s, sc) for sc, s in scored[:k]], SEMANTIC)
+        except Exception as exc:  # noqa: BLE001 - search goes on with keywords
+            why = f"the search model could not run here ({str(exc)[:200]})"
+    scores = bm25_of(skills).scores(tokens(query))
+    best = sorted(range(len(skills)), key=lambda i: -scores[i])[:k]
+    note = ("Search is in its simpler mode (keyword matching): "
+            + (why.rstrip(".") or "the search model is not installed") + ". "
+            + "Results may miss skills described in other words; read_entry tells you more.")
+    return Results([row(skills[i], scores[i]) for i in best if scores[i] > 0], KEYWORD, note)

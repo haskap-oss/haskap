@@ -1,0 +1,1502 @@
+[
+ {
+  "id": "gamedev-skills/tower-defense",
+  "kind": "direct",
+  "query": "My strategy game where you place shooters beside an enemy path has late rounds that are either impossible or a total cakewalk. How do I balance spending against enemy health?"
+ },
+ {
+  "id": "gamedev-skills/tower-defense",
+  "kind": "indirect",
+  "query": "Everyone who plays my game about stopping little invaders from reaching the exit by building gun posts ends up spamming the same cheap one."
+ },
+ {
+  "id": "gamedev-skills/threejs-gltf-loading",
+  "kind": "direct",
+  "query": "I exported a character from Blender and put it in my 3D web page, but it's invisible, and I want its walk and run animations to cross-fade."
+ },
+ {
+  "id": "gamedev-skills/threejs-gltf-loading",
+  "kind": "indirect",
+  "query": "i'm spawning dozens of the same zombie in a browser 3D scene and they all move in lockstep like they share one body"
+ },
+ {
+  "id": "gamedev-skills/shader-programming",
+  "kind": "direct",
+  "query": "Explain the maths behind an effect where an object burns away with a glowing noisy edge, and show how to port that code from the OpenGL language to the DirectX one."
+ },
+ {
+  "id": "gamedev-skills/shader-programming",
+  "kind": "indirect",
+  "query": "My glowing-edge look is smooth on my PC but on phones it flickers with random white dots. Is it my formula or the hardware?"
+ },
+ {
+  "id": "gamedev-skills/roblox-networking",
+  "kind": "direct",
+  "query": "Cheaters in my Studio game keep firing the buy-item message over and over and getting free gear. How do I make the server stop trusting the player's client?"
+ },
+ {
+  "id": "gamedev-skills/roblox-networking",
+  "kind": "indirect",
+  "query": "Some kid in my game maxed out his stats in seconds, and sword hits land on people standing across the map. Everything is decided on the player's machine right now."
+ },
+ {
+  "id": "gamedev-skills/fps-shooter",
+  "kind": "direct",
+  "query": "my rifles feel like toys and enemies take forever to go down. how should I set bullet damage, spread and fire speed?"
+ },
+ {
+  "id": "gamedev-skills/fps-shooter",
+  "kind": "indirect",
+  "query": "shots that clearly hit don't count online, and every gun feels the same"
+ },
+ {
+  "id": "bernstein/bernstein-run",
+  "kind": "direct",
+  "query": "This feature is too big for one AI coding session. Break it into tasks, run several coding bots side by side on separate branches, check their work, and combine it."
+ },
+ {
+  "id": "bernstein/bernstein-run",
+  "kind": "indirect",
+  "query": "I left a huge refactor running overnight with a bunch of AI helpers. How do I see what it cost and make sure nobody tampered with the record of what they changed?"
+ },
+ {
+  "id": "marketing-skills/seo-audit",
+  "kind": "direct",
+  "query": "Our organic traffic from Google dropped hard last month and my pricing page won't show up for anything. Can you work out what's wrong?"
+ },
+ {
+  "id": "marketing-skills/seo-audit",
+  "kind": "indirect",
+  "query": "Honestly our site is just bad at getting found. Old links that point elsewhere, the wording at the top of my pages, speed, mobile, I don't know where to even start."
+ },
+ {
+  "id": "marketing-skills/paywalls",
+  "kind": "direct",
+  "query": "why do my free users never pay? when should the pay prompt show up"
+ },
+ {
+  "id": "marketing-skills/paywalls",
+  "kind": "indirect",
+  "query": "Lots of people use my free app every day but almost nobody pays. I'm not sure when to ask for money or how pushy to be."
+ },
+ {
+  "id": "bernstein/docs",
+  "kind": "direct",
+  "query": "write a getting-started guide and function descriptions for my open source library"
+ },
+ {
+  "id": "bernstein/docs",
+  "kind": "indirect",
+  "query": "New developers keep asking the same setup questions in chat and nobody remembers why we picked Postgres. We need that written down in the repo."
+ },
+ {
+  "id": "ai-scientist-v3/edit-program",
+  "kind": "direct",
+  "query": "Copy my latest numbered attempt folder into a fresh one with the next index, leave the old one untouched, and then make changes for a new idea."
+ },
+ {
+  "id": "ai-scientist-v3/edit-program",
+  "kind": "indirect",
+  "query": "I looked at last round's scores and have a new thing to try, but I don't want to overwrite what I did before. I need a clean copy to tweak."
+ },
+ {
+  "id": "scientific-skills/consciousness-council",
+  "kind": "direct",
+  "query": "I can't decide whether to quit for a startup. Argue it out from several different mindsets, like the cautious one and the daring one, then give me a conditional recommendation."
+ },
+ {
+  "id": "scientific-skills/consciousness-council",
+  "kind": "indirect",
+  "query": "I'm paralyzed choosing between two job offers; my head, my heart and my bank balance all say different things. I wish I could hear each voice argue."
+ },
+ {
+  "id": "strix/fix-security-vulnerabilities-with-strix",
+  "kind": "direct",
+  "query": "Our scanner came back with a list of findings on the app. Work through them worst first, patch the real cause in the code, then rerun to prove each exploit is closed."
+ },
+ {
+  "id": "strix/fix-security-vulnerabilities-with-strix",
+  "kind": "indirect",
+  "query": "A tester broke into our staging site and handed us a report with working proof-of-concept attacks. My boss wants everything patched and confirmed by Friday."
+ },
+ {
+  "id": "gamedev-skills/pixijs-rendering",
+  "kind": "direct",
+  "query": "My 2D browser game shows a blank canvas after I upgraded my drawing library to its newest major version. Can you sort out the startup code?"
+ },
+ {
+  "id": "gamedev-skills/pixijs-rendering",
+  "kind": "indirect",
+  "query": "in my little browser game I can drag a card but it stops following the cursor at the card's edge, and clicks on some pieces never register"
+ },
+ {
+  "id": "scientific-skills/nwb-conversion",
+  "kind": "direct",
+  "query": "I have a grayscale multi-page image stack from our microscope with a frame timestamp sheet, plus a CSV of animal positions. Package them into the standard open neuroscience data file and validate it."
+ },
+ {
+  "id": "scientific-skills/nwb-conversion",
+  "kind": "indirect",
+  "query": "Our journal wants data shared in the standardized neuroscience format, but all I have is calcium imaging frames from a mouse session and a sheet of x,y arena positions."
+ },
+ {
+  "id": "marketing-skills/free-tools",
+  "kind": "direct",
+  "query": "Our marketing team wants a handy no-cost online utility on our site to attract sign-ups and incoming links. Which of our ideas is actually worth building?"
+ },
+ {
+  "id": "marketing-skills/free-tools",
+  "kind": "indirect",
+  "query": "competitor's page where you type some numbers and get an answer gets tons of visits. we want one"
+ },
+ {
+  "id": "claude-seo/seo-local",
+  "kind": "direct",
+  "query": "I run three dental clinics and nearby searchers never see us in the little map box. Can you check our business listing, what customers say, and our pages for each branch?"
+ },
+ {
+  "id": "claude-seo/seo-local",
+  "kind": "indirect",
+  "query": "My bakery is invisible when people in town look for fresh bread, even though the shop down the street with worse ratings pops up first."
+ },
+ {
+  "id": "claude-seo/seo-maps",
+  "kind": "direct",
+  "query": "Show me, spot by spot across the surrounding area, where my restaurant appears when people search for 'sushi', and how fast rivals within a few miles collect new customer ratings."
+ },
+ {
+  "id": "claude-seo/seo-maps",
+  "kind": "indirect",
+  "query": "My shop ranks first when I search from my own street but customers across town say they can't find us. I'd like a visual of where we're strong and weak around the city."
+ },
+ {
+  "id": "gamedev-skills/godot-signals-groups",
+  "kind": "direct",
+  "query": "How can a node announce that the player died so other parts of my game react, and tell every enemy in a category to freeze at once, without hardcoded references everywhere?"
+ },
+ {
+  "id": "gamedev-skills/godot-signals-groups",
+  "kind": "indirect",
+  "query": "my coin sound plays twice, the console complains the same hookup already exists, and my scenes know way too much about each other"
+ },
+ {
+  "id": "superpowers/requesting-code-review",
+  "kind": "direct",
+  "query": "I just finished implementing the export feature. Spin up a separate helper to look it over against what we planned before it lands on the main branch."
+ },
+ {
+  "id": "superpowers/requesting-code-review",
+  "kind": "indirect",
+  "query": "think my change is done but I don't trust myself. need an independent second look"
+ },
+ {
+  "id": "scientific-skills/bioservices",
+  "kind": "direct",
+  "query": "In Python, take a list of protein IDs, pull their annotations, find which metabolic pathways they belong to, and map the compounds across other chemical databases' identifiers."
+ },
+ {
+  "id": "scientific-skills/bioservices",
+  "kind": "indirect",
+  "query": "I've got 200 gene hits from my screen and my PI wants to know what pathways they're in and which small molecules target them. I'd rather not click through five websites."
+ },
+ {
+  "id": "gamedev-skills/unity-csharp-scripting",
+  "kind": "direct",
+  "query": "I renamed a script file in my game project's Assets folder and now the editor says the component is missing from the object. How do I fix it without opening the editor?"
+ },
+ {
+  "id": "gamedev-skills/unity-csharp-scripting",
+  "kind": "indirect",
+  "query": "A field I added to my game class doesn't show in the inspector panel, and our CI build fails at compile. I'd like to test things from the terminal."
+ },
+ {
+  "id": "scientific-skills/glycoengineering",
+  "kind": "direct",
+  "query": "Scan my antibody's amino acid sequence for places where sugars can attach to asparagine, and tell me what's known about the sugar patterns on its Fc region."
+ },
+ {
+  "id": "scientific-skills/glycoengineering",
+  "kind": "indirect",
+  "query": "My therapeutic protein has inconsistent half-life between batches and a collaborator blames the sugar decorations. Can we find likely attachment sites and see what's established?"
+ },
+ {
+  "id": "gamedev-skills/defold-core",
+  "kind": "direct",
+  "query": "My game with a game.project in the root: scripts don't receive key presses, the second level never loads, and the headless build complains about a missing resource."
+ },
+ {
+  "id": "gamedev-skills/defold-core",
+  "kind": "indirect",
+  "query": "I'm making a small 2D game with an engine that builds from the command line. Spawning enemies at runtime throws not-found errors when I send them messages."
+ },
+ {
+  "id": "text-to-cad/sendcutsend",
+  "kind": "direct",
+  "query": "Check my drawing and 3D part files before I upload them to the online metal-cutting shop to order laser-cut brackets. Will the bends and holes for flat-head screws work for my chosen material?"
+ },
+ {
+  "id": "text-to-cad/sendcutsend",
+  "kind": "indirect",
+  "query": "I'm about to order aluminum brackets from an online sheet metal fabricator, and last time they rejected my order over a file problem. I want to catch issues before paying."
+ },
+ {
+  "id": "auto-editor/auto-editor",
+  "kind": "direct",
+  "query": "Take my hour-long screen recording and chop out every stretch where nobody's talking so the video is tighter."
+ },
+ {
+  "id": "auto-editor/auto-editor",
+  "kind": "indirect",
+  "query": "I spend hours hand-deleting awkward pauses from my podcast episodes. surely there's a faster way"
+ },
+ {
+  "id": "superpowers/dispatching-parallel-agents",
+  "kind": "direct",
+  "query": "I've got five failing tests in totally unrelated modules. Can you have separate helpers each tackle one at the same time rather than going one by one?"
+ },
+ {
+  "id": "superpowers/dispatching-parallel-agents",
+  "kind": "indirect",
+  "query": "Three different bugs are blocking the release and I'm short on time. They don't touch each other. I wish I could clone myself."
+ },
+ {
+  "id": "marketing-skills/events",
+  "kind": "direct",
+  "query": "We're deciding whether to pay fifteen grand for a stand at an industry trade show. Is it worth it, and how do we turn the contacts we meet into sales conversations afterward?"
+ },
+ {
+  "id": "marketing-skills/events",
+  "kind": "indirect",
+  "query": "Hundreds of people sign up for our live online sessions but barely a tenth actually attend, and nobody follows up with the rest."
+ },
+ {
+  "id": "gamedev-skills/roblox-ui",
+  "kind": "direct",
+  "query": "My shop menu in Studio gets cut off on phones and vanishes every time the player respawns. Help me lay it out properly."
+ },
+ {
+  "id": "gamedev-skills/roblox-ui",
+  "kind": "indirect",
+  "query": "Console players can't navigate my settings screen with a controller, and on small phones the interface covers the thumbsticks."
+ },
+ {
+  "id": "scientific-skills/literature-review",
+  "kind": "direct",
+  "query": "Search the academic papers on intermittent fasting and memory, screen them, check the references, and write me a thorough summary of what's known and where the evidence is weak."
+ },
+ {
+  "id": "scientific-skills/literature-review",
+  "kind": "indirect",
+  "query": "My thesis committee wants proof I've covered everything published on soil microbes and drought, and how I searched. I've got three weeks."
+ },
+ {
+  "id": "gastown/ghi-list",
+  "kind": "direct",
+  "query": "show open tickets assigned to Maria with the bug label in a tidy terminal table"
+ },
+ {
+  "id": "gastown/ghi-list",
+  "kind": "indirect",
+  "query": "Standup is in five minutes and I need a quick text overview of who's working on what from our repo's tracker, without opening a browser."
+ },
+ {
+  "id": "scientific-skills/opentrons-integration",
+  "kind": "direct",
+  "query": "Write a Python script so my liquid-handling robot moves samples from a tube rack into a 96-well plate and shakes it on the heater-shaker, and simulate it first."
+ },
+ {
+  "id": "scientific-skills/opentrons-integration",
+  "kind": "indirect",
+  "query": "Our lab just bought a benchtop pipetting robot and my advisor wants the serial dilution automated by next week. I've never programmed it."
+ },
+ {
+  "id": "marketing-skills/marketing-plan",
+  "kind": "direct",
+  "query": "Put together a year-long roadmap for winning customers for our new accounting app: budget split, who does what, monthly targets, for a team of three and $200k."
+ },
+ {
+  "id": "marketing-skills/marketing-plan",
+  "kind": "indirect",
+  "query": "I'm advising a tiny startup that has a product and a pile of promotional ideas but no order to do them in. They want one document with the sequence and numbers for the year."
+ },
+ {
+  "id": "marketing-skills/cold-email",
+  "kind": "direct",
+  "query": "Write a short first message to a VP of operations at a company I've never contacted, pitching our fleet-tracking software, plus two follow-ups."
+ },
+ {
+  "id": "marketing-skills/cold-email",
+  "kind": "indirect",
+  "query": "300 unsolicited sales messages sent, 2 replies. are my openers bad or is it spam?"
+ },
+ {
+  "id": "marketing-skills/popups",
+  "kind": "direct",
+  "query": "show a box offering 10% off when a visitor is about to leave my store page. when should it appear?"
+ },
+ {
+  "id": "marketing-skills/popups",
+  "kind": "indirect",
+  "query": "Our newsletter signups are flat. A friend says to put something over the page that grabs attention, but I worry it'll drive people away."
+ },
+ {
+  "id": "scientific-skills/simpy",
+  "kind": "direct",
+  "query": "Model a coffee shop in Python where customers arrive at random and baristas serve them, so I can see average waits across many repeated runs."
+ },
+ {
+  "id": "scientific-skills/simpy",
+  "kind": "indirect",
+  "query": "Would hiring a second technician at our repair counter actually shorten customer waiting? I'd like to try it on a computer model before spending money."
+ },
+ {
+  "id": "codex/code-review-change-size",
+  "kind": "direct",
+  "query": "My pull request touches about 2,000 lines of logic. Is that too big for someone to go through properly, and how could I split it into smaller landing steps?"
+ },
+ {
+  "id": "codex/code-review-change-size",
+  "kind": "indirect",
+  "query": "nobody will go near my PRs and they say they're overwhelming. this one rewrites half the billing module"
+ },
+ {
+  "id": "ralph-orchestrator/code-task-generator",
+  "kind": "direct",
+  "query": "Turn this rough feature description into a formatted work-item file with acceptance criteria written as scenarios, tests included."
+ },
+ {
+  "id": "ralph-orchestrator/code-task-generator",
+  "kind": "indirect",
+  "query": "I have a step-by-step implementation plan and want each step turned into its own neat standalone ticket file that a bot can pick up one at a time."
+ },
+ {
+  "id": "marketing-skills/lead-magnets",
+  "kind": "direct",
+  "query": "what free download should our payroll startup give away for contact details?"
+ },
+ {
+  "id": "marketing-skills/lead-magnets",
+  "kind": "indirect",
+  "query": "Our blog gets decent traffic but few subscribers. I think we need something valuable to hand over for an address, but I don't know what, or how much to ask for in return."
+ },
+ {
+  "id": "gamedev-skills/godot-audio",
+  "kind": "direct",
+  "query": "In GDScript, my background music won't loop and my volume slider does nothing. Set up routing for music and sound effects."
+ },
+ {
+  "id": "gamedev-skills/godot-audio",
+  "kind": "indirect",
+  "query": "A footstep sound cuts off when another one plays, and the pause menu click is totally silent. Everything's going out the default channel."
+ },
+ {
+  "id": "knowledge-work-legal/triage-nda",
+  "kind": "direct",
+  "query": "can I sign this confidentiality agreement from a prospect as is, or does a lawyer need to see it?"
+ },
+ {
+  "id": "knowledge-work-legal/triage-nda",
+  "kind": "indirect",
+  "query": "A partner sent a two-pager to protect our shared secrets before talks start. I'm no lawyer and want to know if anything sneaky is buried in it, like a hiring ban."
+ },
+ {
+  "id": "bernstein/analyst",
+  "kind": "direct",
+  "query": "Go through these five feature ideas and tell me which we can actually build on our current setup, which are worth the effort, and which are risky. Be brutal."
+ },
+ {
+  "id": "bernstein/analyst",
+  "kind": "indirect",
+  "query": "The team brainstormed a long list and I need someone to shoot down the weak ones before we waste a sprint on them."
+ },
+ {
+  "id": "marketing-skills/community-marketing",
+  "kind": "direct",
+  "query": "Our members-only chat space has 2,000 people and almost nobody posts. How do we get people talking, and is it even worth running?"
+ },
+ {
+  "id": "marketing-skills/community-marketing",
+  "kind": "indirect",
+  "query": "My boss asked if we should start an online hangout for our customers. I have to decide where to host it and whether it'll actually grow the business."
+ },
+ {
+  "id": "scientific-skills/folklore-variant-evidence",
+  "kind": "direct",
+  "query": "Look up what public data and papers exist for this specific DNA change in BRCA1, with sources I can cite, and no patient data involved."
+ },
+ {
+  "id": "scientific-skills/folklore-variant-evidence",
+  "kind": "indirect",
+  "query": "A genetic counselor asked whether experts have established a link between one gene and a heart condition, and what the literature says about one change we found."
+ },
+ {
+  "id": "scientific-skills/cellxgene-census",
+  "kind": "direct",
+  "query": "Pull expression for T cells in lung tissue from a huge public collection of individual-cell RNA data across several diseases, without downloading everything."
+ },
+ {
+  "id": "scientific-skills/cellxgene-census",
+  "kind": "indirect",
+  "query": "I want to compare my tissue's cell types against a large public reference atlas, and count how many cells exist per tissue and disease."
+ },
+ {
+  "id": "scientific-writer/citation-management",
+  "kind": "direct",
+  "query": "turn this pile of paper links into a clean LaTeX bibliography and double-check the details"
+ },
+ {
+  "id": "scientific-writer/citation-management",
+  "kind": "indirect",
+  "query": "My reviewer says half my references have wrong years and missing authors because I typed them from memory. Help me clean them up."
+ },
+ {
+  "id": "gamedev-skills/godot-3d-essentials",
+  "kind": "direct",
+  "query": "My 3D scene in the open-source node-based engine is completely black on run. Set up the camera, sun lighting, background and ambient light."
+ },
+ {
+  "id": "gamedev-skills/godot-3d-essentials",
+  "kind": "indirect",
+  "query": "a child object spins around the wrong axis, one mesh is invisible, and the whole scene looks faded. I'm new to 3D in this engine"
+ },
+ {
+  "id": "scientific-skills/dhdna-profiler",
+  "kind": "direct",
+  "query": "Look at these three of my essays and describe the patterns in how I reason and write, like whether I lean on analogies or evidence. Just exploratory."
+ },
+ {
+  "id": "scientific-skills/dhdna-profiler",
+  "kind": "indirect",
+  "query": "I'm curious how my reasoning style shows up in my journal entries compared with my coworker's emails. Just for fun, not a personality test."
+ },
+ {
+  "id": "strix/web-app-penetration-testing",
+  "kind": "direct",
+  "query": "Try to hack my staging site: log in as a normal user and see whether you can reach other users' data or skip login, and show me working proof."
+ },
+ {
+  "id": "strix/web-app-penetration-testing",
+  "kind": "indirect",
+  "query": "We launch our customer portal next month and our insurer wants evidence that someone tried to break in and failed."
+ },
+ {
+  "id": "ui-ux-pro-max/ui-ux-pro-max",
+  "kind": "direct",
+  "query": "fix the spacing, fonts and colors on my dashboard, and make it work on phones"
+ },
+ {
+  "id": "ui-ux-pro-max/ui-ux-pro-max",
+  "kind": "indirect",
+  "query": "my app looks amateur and people say it's confusing on mobile, what should I change?"
+ },
+ {
+  "id": "scientific-skills/molfeat",
+  "kind": "direct",
+  "query": "Convert my set of drug-like molecules into numeric features so I can train a model to predict solubility, and compute how similar they are."
+ },
+ {
+  "id": "scientific-skills/molfeat",
+  "kind": "indirect",
+  "query": "I have 5,000 compounds with measured activity and want machine learning to guess which untested ones will work. How do I turn the structures into numbers?"
+ },
+ {
+  "id": "scientific-skills/scientific-writing",
+  "kind": "direct",
+  "query": "Help me write the methods and results of my paper, make sure claims match the data, each source is tracked, and the declarations journals ask for are covered."
+ },
+ {
+  "id": "scientific-skills/scientific-writing",
+  "kind": "indirect",
+  "query": "My co-authors keep changing numbers between drafts and I worry the discussion says things the tables don't support. We need this ready to submit."
+ },
+ {
+  "id": "scientific-writer/scientific-slides",
+  "kind": "direct",
+  "query": "I'm giving a fifteen-minute talk about my lab's results next week. Build me the deck with a sensible structure and timing guidance."
+ },
+ {
+  "id": "scientific-writer/scientific-slides",
+  "kind": "indirect",
+  "query": "I have to explain my research to a roomful of colleagues for twenty minutes and have no idea how to lay it out visually or pace it."
+ },
+ {
+  "id": "browser-use/browser-use",
+  "kind": "direct",
+  "query": "log into the site, click through checkout, snap pictures of each step"
+ },
+ {
+  "id": "browser-use/browser-use",
+  "kind": "indirect",
+  "query": "I need to pull prices from forty product pages that load dynamically, and doing it by hand will take all afternoon."
+ },
+ {
+  "id": "scientific-skills/gget",
+  "kind": "direct",
+  "query": "Quick command-line lookup: give me basic info on the TP53 gene and find where this short DNA sequence matches in the genome."
+ },
+ {
+  "id": "scientific-skills/gget",
+  "kind": "indirect",
+  "query": "I'm exploring a list of genes and want fast answers like what they do, which diseases they link to, and their protein shapes, without building a pipeline."
+ },
+ {
+  "id": "gamedev-skills/platformer",
+  "kind": "direct",
+  "query": "My character's jump feels floaty and unresponsive. How should I tune hang time, falling speed, and letting players jump just after stepping off a ledge?"
+ },
+ {
+  "id": "gamedev-skills/platformer",
+  "kind": "indirect",
+  "query": "Players say the controls in my side-scrolling game are sluggish and that they die to spikes they swear they cleared. I'm also unsure where to put save points."
+ },
+ {
+  "id": "scientific-skills/markitdown",
+  "kind": "direct",
+  "query": "turn a folder of Word files, PDFs and spreadsheets into plain text for a chatbot"
+ },
+ {
+  "id": "scientific-skills/markitdown",
+  "kind": "indirect",
+  "query": "I have a messy pile of company handouts in all kinds of formats and I want them all in one simple lightweight format an AI can read."
+ },
+ {
+  "id": "scientific-skills/statistical-power",
+  "kind": "direct",
+  "query": "How many mice per group do I need to reliably detect a 20% difference in tumor size, with an 80% chance of catching it, for my grant application?"
+ },
+ {
+  "id": "scientific-skills/statistical-power",
+  "kind": "indirect",
+  "query": "ethics board wants me to justify twelve participants per arm. I just picked it because it felt right"
+ },
+ {
+  "id": "auto-editor/auto-editor-transitions",
+  "kind": "direct",
+  "query": "My machine-trimmed video has abrupt jump cuts. Soften them with fades between clips and smooth the sound, then hand it to my video editing software."
+ },
+ {
+  "id": "auto-editor/auto-editor-transitions",
+  "kind": "indirect",
+  "query": "After cutting out the gaps my video jolts every time it skips ahead. I'd like it to blend nicely when I open it in my editing program."
+ },
+ {
+  "id": "codex/test-tui",
+  "kind": "direct",
+  "query": "Start our coding assistant's terminal interface, type a message into it programmatically, and read the trace logs to confirm my change works."
+ },
+ {
+  "id": "codex/test-tui",
+  "kind": "indirect",
+  "query": "I changed how the interactive text screen of our Rust CLI draws things and need to see it actually running, not just rely on automated checks."
+ },
+ {
+  "id": "codex/code-review",
+  "kind": "direct",
+  "query": "Do a final thorough check of this PR using every specialized checklist, one inspector per checklist, and list every problem with file and line number."
+ },
+ {
+  "id": "codex/code-review",
+  "kind": "indirect",
+  "query": "Before I tell my team it's ready, I want a complete numbered rundown of anything wrong in the change with exact locations."
+ },
+ {
+  "id": "scientific-skills/neuropixels-analysis",
+  "kind": "direct",
+  "query": "I have raw recordings from a high-density silicon probe in a mouse brain. Correct for drift, isolate the individual neurons, and filter out the bad ones."
+ },
+ {
+  "id": "scientific-skills/neuropixels-analysis",
+  "kind": "indirect",
+  "query": "Our lab got a big session from a 384-channel probe and nobody knows how to get from raw data to a clean list of well-isolated neurons."
+ },
+ {
+  "id": "scientific-skills/scientific-slides",
+  "kind": "direct",
+  "query": "Create the visuals and running order for my dissertation viva, and check that no page is overcrowded."
+ },
+ {
+  "id": "scientific-skills/scientific-slides",
+  "kind": "indirect",
+  "query": "My committee wants me to present my dissertation findings on Friday. My last talk ran ten minutes over and nobody could read the figures."
+ },
+ {
+  "id": "marketing-skills/site-architecture",
+  "kind": "direct",
+  "query": "We're redesigning our company's online home. Which pages do we need, how should they be organized and linked, and what should the web addresses look like?"
+ },
+ {
+  "id": "marketing-skills/site-architecture",
+  "kind": "indirect",
+  "query": "Our online home grew organically and visitors can't find anything. I'm about to move it to a new platform and want to fix the layout at the same time."
+ },
+ {
+  "id": "gamedev-skills/game-docs",
+  "kind": "direct",
+  "query": "draft a short write-up of my game's concept and features, and update it after the combat change"
+ },
+ {
+  "id": "gamedev-skills/game-docs",
+  "kind": "indirect",
+  "query": "I keep forgetting what my game is supposed to do and my teammate can't follow the code. We need something written down that stays current."
+ },
+ {
+  "id": "gamedev-skills/game-feel",
+  "kind": "direct",
+  "query": "make my attacks satisfying: camera rumble, a tiny freeze on impact, bouncy landings"
+ },
+ {
+  "id": "gamedev-skills/game-feel",
+  "kind": "indirect",
+  "query": "My combat works but playing it is dull and lifeless, like hitting pillows. What can I cheaply add to make it more fun?"
+ },
+ {
+  "id": "marketing-skills/video",
+  "kind": "direct",
+  "query": "What's the best way to make demo clips for my software every release: recording my screen, a digital presenter, or generating them with code?"
+ },
+ {
+  "id": "marketing-skills/video",
+  "kind": "indirect",
+  "query": "We ship updates every two weeks and need fresh explainer clips each time without hiring an editor. What are our options?"
+ },
+ {
+  "id": "ralph-orchestrator/complex-test-skill",
+  "kind": "direct",
+  "query": "Run the dummy nested sample to sanity-check that my agent harness discovers extensions stored in subfolders with their own definition file."
+ },
+ {
+  "id": "ralph-orchestrator/complex-test-skill",
+  "kind": "indirect",
+  "query": "I just changed how the orchestrator finds add-ons on disk and want a throwaway nested sample to confirm they still get picked up."
+ },
+ {
+  "id": "scientific-skills/medchem",
+  "kind": "direct",
+  "query": "Filter my compound library to remove molecules that break oral drug rules or contain reactive substructures that cause false positives in assays."
+ },
+ {
+  "id": "scientific-skills/medchem",
+  "kind": "indirect",
+  "query": "We got 20,000 hits from a screen and the chemists say a lot are junk. I want to narrow to ones that look like they could become real medicines."
+ },
+ {
+  "id": "gamedev-skills/threejs-materials-lighting",
+  "kind": "direct",
+  "query": "Make my browser 3D scene look realistic: glossy metal surfaces, a sunlight setup, and soft dark patches on the ground under objects."
+ },
+ {
+  "id": "gamedev-skills/threejs-materials-lighting",
+  "kind": "indirect",
+  "query": "My browser 3D model looks pitch dark even though I added a lamp, and the image gets even dimmer when I turn on the effects pipeline."
+ },
+ {
+  "id": "marketing-skills/marketing-psychology",
+  "kind": "direct",
+  "query": "Why do customers feel they got a better deal when they see a crossed-out higher price first? And is using that trick fair?"
+ },
+ {
+  "id": "marketing-skills/marketing-psychology",
+  "kind": "indirect",
+  "query": "writing our sales page, want to know what makes people decide without being manipulative"
+ },
+ {
+  "id": "scientific-skills/rdkit",
+  "kind": "direct",
+  "query": "I need fine control in Python over molecules: find compounds containing a particular ring, compute weight and oil-versus-water preference, draw the 2D structure, and handle odd valence errors with custom cleanup."
+ },
+ {
+  "id": "scientific-skills/rdkit",
+  "kind": "indirect",
+  "query": "My chemistry script chokes on odd structures from a vendor file, and I need to run a reaction transform across a set of molecules and generate 3D shapes."
+ },
+ {
+  "id": "opencode/second",
+  "kind": "direct",
+  "query": "Load the placeholder extension that comes next after the first one, just to check that multiple add-ons get registered."
+ },
+ {
+  "id": "opencode/second",
+  "kind": "indirect",
+  "query": "I'm testing whether my coding tool can see more than one add-on; I dropped a nearly empty extra one into the folder."
+ },
+ {
+  "id": "knowledge-work-finance/financial-statements",
+  "kind": "direct",
+  "query": "Prepare this month's profit and loss and the other core accounting reports, compare them to last month, and flag anything that moved a lot."
+ },
+ {
+  "id": "knowledge-work-finance/financial-statements",
+  "kind": "indirect",
+  "query": "Board meeting tomorrow, and leadership wants a summary of how the company did this quarter against budget. The books just closed."
+ },
+ {
+  "id": "ralph-orchestrator/dogfood-ralph",
+  "kind": "direct",
+  "query": "Point our own orchestrator loop at this repo to build a new spec or feature for itself, and tell me this repository's setup and test quirks."
+ },
+ {
+  "id": "ralph-orchestrator/dogfood-ralph",
+  "kind": "indirect",
+  "query": "I'm a maintainer and want to try our loop tool on its own codebase to see whether it can implement a feature end to end."
+ },
+ {
+  "id": "scientific-skills/datamol",
+  "kind": "direct",
+  "query": "Clean up a bunch of molecule text strings, cluster them, and generate 3D shapes in parallel, with simple sensible defaults."
+ },
+ {
+  "id": "scientific-skills/datamol",
+  "kind": "indirect",
+  "query": "I'm doing routine drug discovery data prep and don't want to write boilerplate: tidy the structures, group similar ones, and get 3D shapes."
+ },
+ {
+  "id": "frontend-slides/frontend-slides#1",
+  "kind": "direct",
+  "query": "Turn the slide file my designer sent into a web page I can present from any laptop, with some animation."
+ },
+ {
+  "id": "frontend-slides/frontend-slides#1",
+  "kind": "indirect",
+  "query": "I'm no designer, but I need a talk that looks striking, and I can't tell what style I like until I see some options."
+ },
+ {
+  "id": "gamedev-skills/puzzle",
+  "kind": "direct",
+  "query": "I'm building a game where players swap tiles to line up three of a kind and the chain reactions come out wrong. Also I need every level provably solvable."
+ },
+ {
+  "id": "gamedev-skills/puzzle",
+  "kind": "indirect",
+  "query": "My block-pushing levels sometimes can't be finished, and the undo button leaves boxes in the wrong place."
+ },
+ {
+  "id": "gamedev-skills/godot-resources",
+  "kind": "direct",
+  "query": "How do I define item stats and enemy configs as editable data files in my game engine, without editing one enemy changing all the others?"
+ },
+ {
+  "id": "gamedev-skills/godot-resources",
+  "kind": "indirect",
+  "query": "I changed one goblin's health in the inspector and every goblin in the level got it. Also one saved config file refuses to load."
+ },
+ {
+  "id": "codex/skill-creator",
+  "kind": "direct",
+  "query": "Help me write a new reusable instruction pack for our coding assistant, including the folder structure and any helper files it needs."
+ },
+ {
+  "id": "codex/skill-creator",
+  "kind": "indirect",
+  "query": "I keep giving my coding agent the same long instructions every session for deploying our app. I'd like to package them so they load automatically when relevant."
+ },
+ {
+  "id": "marketing-skills/referrals",
+  "kind": "direct",
+  "query": "what do we reward customers with for bringing a friend and how much can we pay per signup?"
+ },
+ {
+  "id": "marketing-skills/referrals",
+  "kind": "indirect",
+  "query": "Our best growth has come from people telling others about us. I want to make that structured, maybe with partners who get paid when they send customers."
+ },
+ {
+  "id": "marketing-skills/sales-enablement",
+  "kind": "direct",
+  "query": "Our reps keep hearing 'you're too expensive'. Write them a cheat sheet comparing us to the main rival and what to say back."
+ },
+ {
+  "id": "marketing-skills/sales-enablement",
+  "kind": "indirect",
+  "query": "The contact at our prospect has to convince their CFO and has asked for something to forward. What should I give them?"
+ },
+ {
+  "id": "gamedev-skills/physics-tuning",
+  "kind": "direct",
+  "query": "Fast bullets in my game fly through thin walls and my crates vibrate when stacked. How do I fix the simulation settings?"
+ },
+ {
+  "id": "gamedev-skills/physics-tuning",
+  "kind": "indirect",
+  "query": "Everything in my game feels like it's on the moon and objects wobble in place; I suspect something about how often the simulation updates."
+ },
+ {
+  "id": "scientific-skills/networkx",
+  "kind": "direct",
+  "query": "find the most influential people from a table of who emails whom, and draw it"
+ },
+ {
+  "id": "scientific-skills/networkx",
+  "kind": "indirect",
+  "query": "I have data on roads between cities and want the quickest route between any two, plus which cities act as key hubs."
+ },
+ {
+  "id": "scientific-skills/stable-baselines3",
+  "kind": "direct",
+  "query": "train an agent by trial and reward to balance a pole, with checkpoints"
+ },
+ {
+  "id": "scientific-skills/stable-baselines3",
+  "kind": "indirect",
+  "query": "I wrote a little simulator of a robot arm and want software to learn to control it from scores, using proven off-the-shelf algorithms."
+ },
+ {
+  "id": "marketing-skills/analytics",
+  "kind": "direct",
+  "query": "What events should we record in our app and what should I name them? Also help me set up campaign link tags so I can tell where signups come from."
+ },
+ {
+  "id": "marketing-skills/analytics",
+  "kind": "indirect",
+  "query": "Our dashboard says conversion is 12% but my gut says it's wrong. I think spend and signups cover different time periods."
+ },
+ {
+  "id": "scientific-writer/treatment-plans",
+  "kind": "direct",
+  "query": "Write a concise three-page care plan for a patient with type 2 diabetes, with goals, interventions, and follow-up."
+ },
+ {
+  "id": "scientific-writer/treatment-plans",
+  "kind": "indirect",
+  "query": "I'm a physio and need to give a patient recovering from a knee replacement a clear document of what we'll work on over twelve weeks and how we'll measure progress."
+ },
+ {
+  "id": "gamedev-skills/godot-2d-movement",
+  "kind": "direct",
+  "query": "My 2D character won't move when I press keys and falls through the ground in my open-source game engine. Show me how to write the controller."
+ },
+ {
+  "id": "gamedev-skills/godot-2d-movement",
+  "kind": "indirect",
+  "query": "I'm making a side-scroller and my character thinks it's never standing on the ground, so jumping is impossible, and it stutters on hills."
+ },
+ {
+  "id": "claude-seo/seo-sxo",
+  "kind": "direct",
+  "query": "Our page is well written but ranks poorly because search results for that query show comparison pages and ours is a blog post. Analyze what searchers actually want to see."
+ },
+ {
+  "id": "claude-seo/seo-sxo",
+  "kind": "indirect",
+  "query": "We tuned a page for one keyword for months but it sits at position fifteen while the top results look totally different from ours."
+ },
+ {
+  "id": "superpowers/receiving-code-review",
+  "kind": "direct",
+  "query": "one comment on my PR looks wrong to me. check if it's actually right before I change anything"
+ },
+ {
+  "id": "superpowers/receiving-code-review",
+  "kind": "indirect",
+  "query": "A senior dev said my approach is wrong but their reasoning made no sense to me. I'm tempted to just do what they say to keep the peace."
+ },
+ {
+  "id": "scientific-skills/anndata",
+  "kind": "direct",
+  "query": "Help me open, slice and write the data container used for cell-by-gene count matrices with attached annotations."
+ },
+ {
+  "id": "scientific-skills/anndata",
+  "kind": "indirect",
+  "query": "a collaborator sent a file of cells-by-genes counts with metadata attached, and I can't figure out how to read it in Python or save subsets"
+ },
+ {
+  "id": "scientific-skills/clinical-reports",
+  "kind": "direct",
+  "query": "Make a draft structure for a case write-up using only anonymized data, and run checks that every fact traces back to a source I've listed."
+ },
+ {
+  "id": "scientific-skills/clinical-reports",
+  "kind": "indirect",
+  "query": "I'm preparing an adverse event summary from fake sample data to test our template; every statement must match a verified fact list."
+ },
+ {
+  "id": "premortem/premortem#2",
+  "kind": "direct",
+  "query": "assume my product launch flopped, work backwards to why, and revise the plan"
+ },
+ {
+  "id": "premortem/premortem#2",
+  "kind": "indirect",
+  "query": "We're about to hire a VP and I keep having a bad feeling but can't say why. Help me find what could go wrong before I commit."
+ },
+ {
+  "id": "bernstein/security",
+  "kind": "direct",
+  "query": "Check this codebase for hardcoded passwords, weak login handling, and places where data users type isn't checked before use."
+ },
+ {
+  "id": "bernstein/security",
+  "kind": "indirect",
+  "query": "We're a week from launch and I haven't looked at whether API keys got committed or whether anyone can reach the admin pages."
+ },
+ {
+  "id": "marketing-skills/emails",
+  "kind": "direct",
+  "query": "Write the series of messages new signups automatically receive over their first two weeks, and tell me when each should go out."
+ },
+ {
+  "id": "marketing-skills/emails",
+  "kind": "indirect",
+  "query": "People start our trial and then go quiet. I'd like scheduled messages that gently bring them back, and I'm not sure mine are even working."
+ },
+ {
+  "id": "scientific-skills/relsa-severity-assessment",
+  "kind": "direct",
+  "query": "Combine body weight loss, temperature and behavior scores from my lab mice into one distress number and forecast where it's heading."
+ },
+ {
+  "id": "scientific-skills/relsa-severity-assessment",
+  "kind": "indirect",
+  "query": "The animal welfare committee wants us to track how sick the rats get across the study and predict when we should step in."
+ },
+ {
+  "id": "text-to-cad/render",
+  "kind": "direct",
+  "query": "a realistic picture of my CAD part for the project page plus a spinning video"
+ },
+ {
+  "id": "text-to-cad/render",
+  "kind": "indirect",
+  "query": "I designed an enclosure and want pictures that look like product photos for social media, plus a short film of the mechanism moving."
+ },
+ {
+  "id": "ai-scientist-v3/create-idea",
+  "kind": "direct",
+  "query": "Come up with the next single testable thing to try and write out the matching scoring criteria as JSON files in the output directory."
+ },
+ {
+  "id": "ai-scientist-v3/create-idea",
+  "kind": "indirect",
+  "query": "We're in a loop of improving a model by trial; the generation step needs to produce one concrete next hypothesis along with machine-readable checks to judge it."
+ },
+ {
+  "id": "marketing-skills/churn-prevention",
+  "kind": "direct",
+  "query": "what should I show people who click to end their subscription? discount or pause?"
+ },
+ {
+  "id": "marketing-skills/churn-prevention",
+  "kind": "indirect",
+  "query": "Every month about six percent of paying customers disappear, and a third of those are just failed credit cards. I need ways to keep them."
+ },
+ {
+  "id": "scientific-skills/depmap",
+  "kind": "direct",
+  "query": "Which genes do cancer cell lines depend on for survival, and for a given tumor type which are selectively essential? Use the big public knockout screening data."
+ },
+ {
+  "id": "scientific-skills/depmap",
+  "kind": "indirect",
+  "query": "I'm hunting for a drug target in pancreatic cancer lines and want to know which genes the cells can't live without and which compounds kill them."
+ },
+ {
+  "id": "scientific-skills/usfiscaldata",
+  "kind": "direct",
+  "query": "How much does the US federal government owe right now, and how has that changed day by day this year?"
+ },
+ {
+  "id": "scientific-skills/usfiscaldata",
+  "kind": "indirect",
+  "query": "I'm writing an article on government spending and need official numbers on what Washington took in and spent last month, plus results of its bond sales."
+ },
+ {
+  "id": "scientific-skills/polars",
+  "kind": "direct",
+  "query": "my script chokes on a 30GB CSV. rewrite it to be much faster and stream it"
+ },
+ {
+  "id": "scientific-skills/polars",
+  "kind": "indirect",
+  "query": "I've used the usual Python table library for years and jobs now take forever on bigger files. A colleague says a newer Rust-based tool is much faster; how do I switch?"
+ },
+ {
+  "id": "knowledge-work-legal/vendor-check",
+  "kind": "direct",
+  "query": "What contracts do we already have with Acme Supplies across our contract system, CRM and email, and what's missing or about to expire?"
+ },
+ {
+  "id": "knowledge-work-legal/vendor-check",
+  "kind": "indirect",
+  "query": "We're about to renew with a supplier and I have no idea what paperwork is signed. Finance thinks there's a data privacy addendum but I can't find it."
+ },
+ {
+  "id": "scientific-writer/clinical-reports",
+  "kind": "direct",
+  "query": "Write the full study report for our drug trial in the standard regulatory format, including how serious adverse events are documented."
+ },
+ {
+  "id": "scientific-writer/clinical-reports",
+  "kind": "indirect",
+  "query": "I'm a resident who saw a rare presentation and want to publish it, and my hospital also needs templates for patient chart notes that satisfy privacy rules."
+ },
+ {
+  "id": "ai-scientist-v3/retrieve-references",
+  "kind": "direct",
+  "query": "For my paper draft, find real papers on topics I list and write a bibliography file, saving where each entry came from so nothing is made up."
+ },
+ {
+  "id": "ai-scientist-v3/retrieve-references",
+  "kind": "indirect",
+  "query": "my AI-written draft has fake citations, i need genuine ones pulled from academic search databases for each claim"
+ },
+ {
+  "id": "knowledge-work-legal/meeting-briefing",
+  "kind": "direct",
+  "query": "I have a contract negotiation Thursday. Prepare me with background, what legal points to watch, and then keep track of follow-ups afterwards."
+ },
+ {
+  "id": "knowledge-work-legal/meeting-briefing",
+  "kind": "indirect",
+  "query": "I'm walking into a board session tomorrow where compliance will come up. I'd like to know the relevant context and not miss any tasks that come out of it."
+ },
+ {
+  "id": "claude-seo/seo-backlinks",
+  "kind": "direct",
+  "query": "which sites link to mine, are any spammy, and where do my competitors get links I don't?"
+ },
+ {
+  "id": "claude-seo/seo-backlinks",
+  "kind": "indirect",
+  "query": "After a traffic drop I suspect someone pointed junk links at my site; I want to see who links to us and what to do about the bad ones."
+ },
+ {
+  "id": "scientific-skills/dask",
+  "kind": "direct",
+  "query": "My dataset is bigger than my laptop's memory. Process hundreds of files in parts across several cores or a cluster with the usual Python arrays."
+ },
+ {
+  "id": "scientific-skills/dask",
+  "kind": "indirect",
+  "query": "My simulation outputs are 200 GB of array data and my analysis crashes with out-of-memory. I have access to a compute cluster."
+ },
+ {
+  "id": "scientific-skills/marine-carbonate-chemistry",
+  "kind": "direct",
+  "query": "I measured how much acid my seawater samples can neutralize and their total dissolved carbon. Work out the rest of the CO2 system and whether shells will dissolve."
+ },
+ {
+  "id": "scientific-skills/marine-carbonate-chemistry",
+  "kind": "indirect",
+  "query": "Our oyster hatchery sees larvae dying when upwelled water arrives; we have lab readings and need the water makeup at the bay's actual temperature."
+ },
+ {
+  "id": "scientific-skills/genomic-coordinates",
+  "kind": "direct",
+  "query": "My intervals are zero-based in one tool and one-based in another and positions are off by one after converting. Also check chromosome names like chr1 vs 1 don't clash."
+ },
+ {
+  "id": "scientific-skills/genomic-coordinates",
+  "kind": "indirect",
+  "query": "Variants from one pipeline don't overlap my gene annotations even though they should. I suspect an off-by-one or a genome version mix-up."
+ },
+ {
+  "id": "gamedev-skills/phaser-arcade-physics",
+  "kind": "direct",
+  "query": "In my browser game, the player sprite ignores gravity and falls through platforms, and I need enemies and bullets to hit each other with a reusable pool."
+ },
+ {
+  "id": "gamedev-skills/phaser-arcade-physics",
+  "kind": "indirect",
+  "query": "my top-down browser game's character drifts through walls and my ground check never reports true"
+ },
+ {
+  "id": "ralph-orchestrator/review-pr",
+  "kind": "direct",
+  "query": "Check out pull request #207 in a separate worktree, run the tests, go over the diff, and give me a structured report using our loop config."
+ },
+ {
+  "id": "ralph-orchestrator/review-pr",
+  "kind": "indirect",
+  "query": "A contributor opened a big change and I want an automated pass that tries it out in isolation and tells me if it's safe to accept."
+ },
+ {
+  "id": "gamedev-skills/game-ui-ux",
+  "kind": "direct",
+  "query": "The health bar and inventory screen in my game look broken on very wide monitors and on phones. What are the rules for laying out in-game interfaces?"
+ },
+ {
+  "id": "gamedev-skills/game-ui-ux",
+  "kind": "indirect",
+  "query": "Players using a controller can't tell what's selected in my game's menus, and colorblind testers can't read my status icons."
+ },
+ {
+  "id": "ralph-orchestrator/ralph-loop",
+  "kind": "direct",
+  "query": "Start my autonomous coding runs in the background, check on them, resume the one that got suspended, and merge the finished work."
+ },
+ {
+  "id": "ralph-orchestrator/ralph-loop",
+  "kind": "indirect",
+  "query": "Several automated runs are going from our orchestrator and one froze last night. How do I see which finished and fold the results back?"
+ },
+ {
+  "id": "scientific-writer/hypothesis-generation",
+  "kind": "direct",
+  "query": "I noticed my plants grow taller under blue light. Give me several possible explanations I could test, with predictions and ideas for how to check each."
+ },
+ {
+  "id": "scientific-writer/hypothesis-generation",
+  "kind": "indirect",
+  "query": "My experiment gave a weird result nobody expected and my supervisor asked what could explain it. I need candidate explanations and ways to tell them apart."
+ },
+ {
+  "id": "scientific-skills/statsmodels",
+  "kind": "direct",
+  "query": "Run a regression predicting house prices from size and age, show coefficients with confidence intervals, and check the residuals."
+ },
+ {
+  "id": "scientific-skills/statsmodels",
+  "kind": "indirect",
+  "query": "I have five years of monthly sales and want a forecast with uncertainty bands, and to know whether a promotion had a real effect."
+ },
+ {
+  "id": "bernstein/visionary",
+  "kind": "direct",
+  "query": "dream up ten wildly ambitious things our developer tool could do"
+ },
+ {
+  "id": "bernstein/visionary",
+  "kind": "indirect",
+  "query": "Our roadmap is all bug fixes and polish and it's boring. I want someone to dream big about what the product could become."
+ },
+ {
+  "id": "gamedev-skills/procedural-gen",
+  "kind": "direct",
+  "query": "Generate random hilly landscapes and room-and-corridor maps for my game that come out identical whenever I type the same number."
+ },
+ {
+  "id": "gamedev-skills/procedural-gen",
+  "kind": "indirect",
+  "query": "Every restart my world is different, but I want friends to share a world code. I also need weighted random drops from chests."
+ },
+ {
+  "id": "scientific-skills/matplotlib",
+  "kind": "direct",
+  "query": "publication-quality Python figure with custom axes and annotations, exported as vector graphics"
+ },
+ {
+  "id": "scientific-skills/matplotlib",
+  "kind": "indirect",
+  "query": "I need an unusual kind of chart that standard libraries don't offer, with precise control over every tick label and annotation."
+ },
+ {
+  "id": "gpt-researcher/gpt-researcher#2",
+  "kind": "direct",
+  "query": "Kick off an autonomous research agent from my coding assistant that browses many sources and writes a full report on a topic."
+ },
+ {
+  "id": "gpt-researcher/gpt-researcher#2",
+  "kind": "indirect",
+  "query": "I'd like my terminal assistant to investigate a question online on its own for a while and bring back a cited write-up."
+ },
+ {
+  "id": "gastown/convoy",
+  "kind": "direct",
+  "query": "I'm changing our bundled work-tracking code that automatically hands out the next item when one finishes; explain how it works and what stops bad assignments."
+ },
+ {
+  "id": "gastown/convoy",
+  "kind": "indirect",
+  "query": "Our group of tasks stopped handing out new work after the first one completed. I need to understand the mechanism that hands out new work to fix it."
+ },
+ {
+  "id": "knowledge-work-finance/variance-analysis",
+  "kind": "direct",
+  "query": "Revenue came in 8% under plan. Break down what caused the shortfall by factor and write the explanation for leadership with a bridge chart."
+ },
+ {
+  "id": "knowledge-work-finance/variance-analysis",
+  "kind": "indirect",
+  "query": "Expenses jumped between Q2 and Q3 and my CFO wants to know exactly why by Monday"
+ },
+ {
+  "id": "scientific-skills/pydicom",
+  "kind": "direct",
+  "query": "Open these medical scan files, list their header info, extract the images, and strip patient-identifying info."
+ },
+ {
+  "id": "scientific-skills/pydicom",
+  "kind": "indirect",
+  "query": "The hospital gave us a folder of CT scans from their archive export, and we need to inspect the tags and remove names before sharing with researchers."
+ },
+ {
+  "id": "claude-seo/seo-content-brief",
+  "kind": "direct",
+  "query": "Prepare instructions for a freelance writer on a blog post about standing desks: sections, target length each, which words to include where, and what top competing pages cover."
+ },
+ {
+  "id": "claude-seo/seo-content-brief",
+  "kind": "indirect",
+  "query": "My writer keeps turning in articles that don't rank. I want a detailed spec before they start, based on what's already ranking."
+ },
+ {
+  "id": "strix/api-security-testing",
+  "kind": "direct",
+  "query": "Probe my backend's routes using its spec file and show whether one user can read or change another user's records, with exploit proof."
+ },
+ {
+  "id": "strix/api-security-testing",
+  "kind": "indirect",
+  "query": "We're opening our mobile app's server interface to third parties next month; an auditor wants evidence nobody can abuse object IDs or exceed their permissions."
+ },
+ {
+  "id": "godogen/asset-gen",
+  "kind": "direct",
+  "query": "Create game art for me: sprites with transparent backgrounds, a 3D character model with a skeleton, and sound effects, using free local tools if possible."
+ },
+ {
+  "id": "godogen/asset-gen",
+  "kind": "indirect",
+  "query": "I'm a solo dev with no artist or budget. I need characters that talk and move, sound effects, and pictures for my prototype made automatically."
+ },
+ {
+  "id": "gamedev-skills/unreal-behavior-trees",
+  "kind": "direct",
+  "query": "In my game built with Epic's engine, my enemy NPC just stands there instead of chasing the player. Set up its decision-making and the data it reads."
+ },
+ {
+  "id": "gamedev-skills/unreal-behavior-trees",
+  "kind": "indirect",
+  "query": "NPCs in my C++ game react to nothing. I want them to flee when hurt, patrol otherwise, and find cover spots."
+ },
+ {
+  "id": "marketing-skills/ads",
+  "kind": "direct",
+  "query": "Is it worth paying for sponsored placements on search and social networks for my software? How should I split $5k a month across them?"
+ },
+ {
+  "id": "marketing-skills/ads",
+  "kind": "indirect",
+  "query": "Our cost per customer jumped 40% this month and I don't know whether to shut down one of the campaigns or wait."
+ },
+ {
+  "id": "ppt-master/ppt-master",
+  "kind": "direct",
+  "query": "Create an editable slide file I can open in Office from my notes, and also save the look as a reusable look-and-feel."
+ },
+ {
+  "id": "ppt-master/ppt-master",
+  "kind": "indirect",
+  "query": "My boss handed me a finished deck that looks dated and wants it redone in our new company colors without rebuilding by hand."
+ },
+ {
+  "id": "knowledge-work-finance/reconciliation",
+  "kind": "direct",
+  "query": "match our bank statement to the cash ledger and categorize what doesn't tie out"
+ },
+ {
+  "id": "knowledge-work-finance/reconciliation",
+  "kind": "indirect",
+  "query": "It's month-end and what we owe suppliers per the detail records doesn't equal what the main books show. I need to find the gap."
+ },
+ {
+  "id": "scientific-skills/scientific-brainstorming",
+  "kind": "direct",
+  "query": "My lab is deciding which of four research directions to pursue. Help me generate options, lay out what each depends on, score them transparently, and keep a log of the decision."
+ },
+ {
+  "id": "scientific-skills/scientific-brainstorming",
+  "kind": "indirect",
+  "query": "I'm a postdoc starting a new project with no clear question yet. I'd like to explore ideas systematically instead of going with whatever my advisor said first."
+ },
+ {
+  "id": "ralph-orchestrator/tui-validate",
+  "kind": "direct",
+  "query": "Capture an image of our command-line app's text-mode screen and have a language model judge whether it looks right."
+ },
+ {
+  "id": "ralph-orchestrator/tui-validate",
+  "kind": "indirect",
+  "query": "Our terminal dashboard keeps regressing visually after refactors and I want automated checking that compares what's on screen to what's expected."
+ },
+ {
+  "id": "slidev/slidev",
+  "kind": "direct",
+  "query": "I'm speaking about my open-source project next month. I want to write the talk as plain text files with live code snippets and animations, and present from the browser."
+ },
+ {
+  "id": "slidev/slidev",
+  "kind": "indirect",
+  "query": "Our engineering team runs a workshop and we want a deck where code looks great and it lives in git instead of a binary file."
+ },
+ {
+  "id": "claude-seo/seo-agentic",
+  "kind": "direct",
+  "query": "Can AI assistants that browse the web actually use my site? Check whether my pages are friendly to them and fix what's blocking them."
+ },
+ {
+  "id": "claude-seo/seo-agentic",
+  "kind": "indirect",
+  "query": "Our firewall might be blocking robots that act on behalf of users, like shopping assistants. I want to be sure they can read our pages and complete tasks."
+ },
+ {
+  "id": "bernstein/qa",
+  "kind": "direct",
+  "query": "need automated checks for my Python module's weird inputs, plus protection against old problems coming back"
+ },
+ {
+  "id": "bernstein/qa",
+  "kind": "indirect",
+  "query": "last release broke something we fixed two versions ago. never again, please"
+ },
+ {
+  "id": "ralph-orchestrator/release-bump",
+  "kind": "direct",
+  "query": "Raise the version number across all the Rust crates in our workspace, rebuild, run the tests, commit, and watch the publishing pipeline."
+ },
+ {
+  "id": "ralph-orchestrator/release-bump",
+  "kind": "indirect",
+  "query": "Fixes are all in and we're ready to ship a new tagged version of our Rust project; I always forget one of the places the number appears."
+ },
+ {
+  "id": "codex/codex-pr-body",
+  "kind": "direct",
+  "query": "rewrite the headline and description of my open change on GitHub to match what I actually did"
+ },
+ {
+  "id": "codex/codex-pr-body",
+  "kind": "indirect",
+  "query": "My teammate says the write-up on my merge proposal still describes the first draft of my work, not the final one."
+ },
+ {
+  "id": "gamedev-skills/survival-crafting",
+  "kind": "direct",
+  "query": "Design the loop for my game where you gather wood and stone, combine them into tools, build a shelter, and keep your character fed and warm."
+ },
+ {
+  "id": "gamedev-skills/survival-crafting",
+  "kind": "indirect",
+  "query": "Playtesters say making things in my game is a chore, with too many ingredients and eating every few minutes. How do I fix the pacing?"
+ },
+ {
+  "id": "ai-scientist-v3/memory-log",
+  "kind": "direct",
+  "query": "Keep a running notes file during the automated research run, adding what was found, what failed, and what to try next after every step."
+ },
+ {
+  "id": "ai-scientist-v3/memory-log",
+  "kind": "indirect",
+  "query": "My AI research agent keeps forgetting what it already tried between steps and repeats failed attempts. It needs a persistent journal."
+ },
+ {
+  "id": "superpowers/systematic-debugging",
+  "kind": "direct",
+  "query": "My function returns the wrong value only sometimes and I've tried three fixes that didn't work. What's a disciplined way to find the real cause before changing anything else?"
+ },
+ {
+  "id": "superpowers/systematic-debugging",
+  "kind": "indirect",
+  "query": "app crashes in production but not on my machine and I'm tempted to wrap everything in try/catch"
+ },
+ {
+  "id": "claude-seo/seo-audit",
+  "kind": "direct",
+  "query": "Run a whole-site check and give me a scored, prioritized to-do list for improving how we show up in search."
+ },
+ {
+  "id": "claude-seo/seo-audit",
+  "kind": "indirect",
+  "query": "Our new owner wants a report card for the entire website's search performance so she can decide what to fund first."
+ },
+ {
+  "id": "plan-critique/assumption-audit",
+  "kind": "direct",
+  "query": "what am I taking for granted in my plan to open a second store?"
+ },
+ {
+  "id": "plan-critique/assumption-audit",
+  "kind": "indirect",
+  "query": "My business case looks airtight to me, which is exactly what worries me. I want someone to poke at what it silently depends on."
+ },
+ {
+  "id": "docling/docling",
+  "kind": "direct",
+  "query": "Read this scanned PDF, a Word file and a spreadsheet and give me their content as clean structured text with tables preserved."
+ },
+ {
+  "id": "docling/docling",
+  "kind": "indirect",
+  "query": "I need one tool that can understand slides, scanned page images, web pages, even audio, and turn them all into something an AI can use."
+ },
+ {
+  "id": "gamedev-skills/roblox-datastores",
+  "kind": "direct",
+  "query": "Players are losing their progress when they leave my Studio game, and I need a persistent ranking board for top players."
+ },
+ {
+  "id": "gamedev-skills/roblox-datastores",
+  "kind": "indirect",
+  "query": "Some players duplicated items by hopping servers fast, and I'm getting throttled for saving too often."
+ },
+ {
+  "id": "scientific-skills/flowkit",
+  "kind": "direct",
+  "query": "In Python, take my FCS files, correct for fluorescence overlap between channels, select cell populations hierarchically and report each one's percentage."
+ },
+ {
+  "id": "scientific-skills/flowkit",
+  "kind": "indirect",
+  "query": "My colleague did the analysis in a point-and-click program and I need to reproduce her percentages with a script instead."
+ },
+ {
+  "id": "gamedev-skills/steam-publish",
+  "kind": "direct",
+  "query": "How do I upload my finished game to Valve's store, set up a beta channel, and push a new version live?"
+ },
+ {
+  "id": "gamedev-skills/steam-publish",
+  "kind": "indirect",
+  "query": "My game's done and I want people to buy it on the biggest PC storefront. I'm lost on build uploads and the approval process."
+ },
+ {
+  "id": "claude-seo/seo-google",
+  "kind": "direct",
+  "query": "Pull my site's real performance data from the search engine's own webmaster tools: which queries bring clicks, whether pages are indexed, and real-user speed over recent months."
+ },
+ {
+  "id": "claude-seo/seo-google",
+  "kind": "indirect",
+  "query": "I'm tired of third-party estimates. I want the actual numbers the search engine itself has on my site's visibility and unpaid visitors."
+ },
+ {
+  "id": "gamedev-skills/godot-multiplayer",
+  "kind": "direct",
+  "query": "Add online co-op to my game so one player hosts and friends join over LAN, and spawned characters show up on everyone's screen."
+ },
+ {
+  "id": "gamedev-skills/godot-multiplayer",
+  "kind": "indirect",
+  "query": "In my two-player game the second player's character never appears on the host's screen and my remote function calls get rejected."
+ },
+ {
+  "id": "claude-seo/seo-technical",
+  "kind": "direct",
+  "query": "Check whether search crawlers can reach and render my pages properly, including security headers, mobile friendliness, and site speed."
+ },
+ {
+  "id": "claude-seo/seo-technical",
+  "kind": "indirect",
+  "query": "Our developers rebuilt the site as a JavaScript app and now Google barely shows our pages. Could the problem be how it's built?"
+ },
+ {
+  "id": "superpowers/test-driven-development",
+  "kind": "direct",
+  "query": "walk me through writing the checks first, watching them fail, then the code"
+ },
+ {
+  "id": "superpowers/test-driven-development",
+  "kind": "indirect",
+  "query": "Last time I wrote the feature first and found out later it didn't do what I wanted. How can I work in an order that avoids that?"
+ },
+ {
+  "id": "scientific-skills/venue-templates",
+  "kind": "direct",
+  "query": "I need to format my paper for a specific publication's submission guidelines. Find the official template and check the page limit."
+ },
+ {
+  "id": "scientific-skills/venue-templates",
+  "kind": "indirect",
+  "query": "My poster is due at a meeting next week and I don't know the size or layout they require, and my funding proposal has strict formatting too."
+ }
+]

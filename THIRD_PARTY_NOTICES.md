@@ -24,6 +24,12 @@ upstream project's tests, examples, CI configuration and developer files are
 moved to `vendor/openhands-sdk/development/`, which is not part of the release
 archive.
 
+**models.dev**, a snapshot of its model data in `config/models-dev.json` (the providers Haskap
+connects to and some fields of each model: names, limits, prices, release dates), refreshed by
+`scripts/models_dev_snapshot.py` and never fetched at runtime. Copyright (c) 2025 models.dev. MIT
+License; the full text is in [`config/models-dev.LICENSE`](config/models-dev.LICENSE). Source:
+https://models.dev/api.json (https://github.com/sst/models.dev), on the day the file records.
+
 **Catalog entries**, each in `catalog_upstream/<id>/`, unmodified at the upstream commit its
 `.haskap-upstream.json` records (with a hash of the whole tree, checked before
 every install and by the test suite). Their dependencies are installed from the
@@ -290,6 +296,31 @@ Voice input installs, on request:
 
 The installer checks itself on a clip from LibriSpeech (CC-BY-4.0, Panayotov et al.,
 openslr.org/12), which it downloads; Haskap does not distribute it.
+
+## Tool search (installed by setup)
+
+Tool search, Haskap's search over the skills of its catalog's entries, installs (`./setup.sh`,
+or `./setup.sh install tool-search`; not with --required-only) into its own folder under the
+toolchains, each file checked by its sha256 (config/toolchains.yaml, tool_search):
+
+* Qwen3-Embedding-0.6B (Apache-2.0, Alibaba Cloud's Qwen team), at Hugging Face revision
+  97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3 (huggingface.co/Qwen/Qwen3-Embedding-0.6B), used
+  unmodified. Its repository declares the licence in its model card and carries no licence
+  file, so the installer ships the Apache License 2.0 text (Copyright 2024 Alibaba Cloud) from
+  its base model, Qwen/Qwen3-0.6B-Base, at revision da87bfb608c14b7cf20ba1ce41287e8de496c0cd,
+  beside the weights as model/LICENSE, with the model card (model/README.md). Under
+  harness/entries/areas.py the model is free (Apache-2.0, main).
+* PyTorch 2.15.0, CPU build (BSD-3-Clause; its wheel declares Apache-2.0, Apache-2.0 WITH
+  LLVM-exception, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT and Zlib for the libraries it
+  bundles), with its dependencies typing-extensions (PSF-2.0), filelock (MIT), fsspec
+  (BSD-3-Clause), Jinja2 and MarkupSafe (BSD-3-Clause), NetworkX (BSD-3-Clause), SymPy
+  (BSD-3-Clause) and mpmath (BSD-3-Clause); Hugging Face tokenizers and safetensors
+  (Apache-2.0). Each wheel's licence texts stay in its folder, listed in the folder's notices
+  file.
+
+The model runs on Haskap's own forward pass (harness/tool_search/driver.py), not on Hugging
+Face Transformers. The lines search reads beside each skill (data/tool_search/expansions.json)
+are Haskap's own, written from the skills' descriptions.
 
 ## Catalog entries: research
 

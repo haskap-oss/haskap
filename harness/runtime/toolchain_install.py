@@ -917,6 +917,15 @@ def install_voice() -> str:
     return put()
 
 
+# Installs tool search's runtime and model and builds its index (harness.tool_search.install).
+# Returns: A line for the person.
+# Errors: InstallError and the rest through harness.tool_search.install.install_tool_search.
+def install_tool_search() -> str:
+    from harness.tool_search.install import install_tool_search as put
+
+    return put()
+
+
 # The files of Haskap's own FFmpeg taken from its build archive (the wheel's member): the
 # program, its licence and where its corresponding source is.
 FFMPEG_FILES = ("ffmpeg", "FFmpeg-GPL-3.0.txt", "SOURCE.txt")
@@ -1010,4 +1019,5 @@ INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "k
               "claude-code": install_claude_code, "pnpm": install_pnpm, "chrome": install_chrome,
               "cad": install_cad, "documents": install_documents, "writing": install_writing,
               "git": install_git, "voice": install_voice, "ffmpeg": install_ffmpeg,
-              "incus": install_incus, "ansible": install_ansible}
+              "incus": install_incus, "ansible": install_ansible,
+              "tool-search": install_tool_search}

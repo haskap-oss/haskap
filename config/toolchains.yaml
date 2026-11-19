@@ -507,3 +507,69 @@ ansible:
   requirements: config/machines/ansible-requirements.txt
   licence: GPL-3.0-or-later
   checked: "2026-11-18"          # wheels against PyPI's sha256
+# Tool search (harness/tool_search, harness/haskap_agents/tool_search.py): Haskap's search over
+# the skills of its catalog's entries, its tool library, so the planner finds the right skill
+# before it builds an agent or a workflow. The model is Qwen3-Embedding-0.6B (Apache-2.0,
+# Alibaba Cloud's Qwen team; the licence text is its base model's LICENSE, Qwen/Qwen3-0.6B-Base,
+# which the model card names; the embedding repository itself carries none), each file pinned
+# by its Hugging Face revision, size and sha256 (the LFS oid for the two large files; the small
+# ones hashed here at that revision). The official repository has no ONNX file, so it runs on
+# PyTorch's CPU build in a folder of its own under the toolchains (never .venv): wheels pinned by
+# sha256 in config/tool_search/requirements.txt, with Haskap's own forward pass of the model
+# (harness/tool_search/driver.py), checked at install against vectors the reference
+# implementation gave (config/tool_search/check.json). It runs confined, without network.
+# About 0.8 GB of runtime and 1.2 GB of model on disk; about 1.5 GB of memory while loaded.
+# Installed by `./setup.sh` (not with --required-only) and `./setup.sh install tool-search`;
+# without it, search falls back to keyword matching (BM25) and says so. Linux only for now.
+tool_search:
+  requirements: config/tool_search/requirements.txt
+  check: config/tool_search/check.json
+  licence_policy: config/cad/licences.yaml
+  engine:
+    name: PyTorch (CPU)
+    version: "2.15.0"
+    licence: BSD-3-Clause
+  model:
+    name: Qwen3-Embedding-0.6B
+    licence: Apache-2.0
+    source: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B
+    revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+    # The query instruction of the model's Sentence Transformers configuration (its "query"
+    # prompt, config_sentence_transformers.json); documents are embedded without one.
+    query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+    files:
+      config:
+        path: config.json
+        size: 727
+        sha256: b5bf1f51fc45be473a54718cef92448d90a1be001bf9b9a44b8c7f10a19feaa9
+      weights:
+        path: model.safetensors
+        size: 1191586416
+        sha256: 0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd
+      tokenizer:
+        path: tokenizer.json
+        size: 11423705
+        sha256: def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a
+      prompts:
+        path: config_sentence_transformers.json
+        size: 215
+        sha256: 10667c72ddb772627bf1780cb7f86af8e2ae0032b8c243c731172064105c6961
+      pooling:
+        path: 1_Pooling/config.json
+        size: 313
+        sha256: 37bf193fa101f19101bfad9c31d3eb0f786e247b7b1e5cb7f007d730eed1ddbd
+      card:
+        path: README.md
+        size: 17237
+        sha256: c34d9b7e5a267ad3fdd13227a253686bc90844ff4744a2a6a86c7c905e3d06f3
+    licence_file:
+      source: https://huggingface.co/Qwen/Qwen3-0.6B-Base
+      revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+      path: LICENSE
+      size: 11343
+      sha256: 832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e
+  darwin-arm64:
+    unavailable: "the search model's runtime is pinned for Linux only; search uses keyword matching on this Mac"
+  darwin-x64:
+    unavailable: "the search model's runtime is pinned for Linux only; search uses keyword matching on this Mac"
+  checked: "2026-11-18"          # wheels against PyTorch's CPU index and PyPI's sha256; model files against Hugging Face's LFS sha256 and a download at the revision

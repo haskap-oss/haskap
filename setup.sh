@@ -67,6 +67,7 @@ Commands:
   install NAME...    install one part again: node, codex, kimi-code, claude-code, pnpm, chrome,
                      cad (the CAD tools), documents (the document readers),
                      git (Haskap's own git, built where this computer's is too old)
+                     tool-search (the search model for the catalog's skills)
                      (claude-code --wait SECONDS: first wait for its running sessions)
 
 Options (with no command):
