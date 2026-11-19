@@ -287,8 +287,14 @@ def _from_bundled(model: str) -> Price | None:
 # Returns: A Price labelled as the snapshot's, not checked against the provider, or None when
 #   it has no input and output rate for the model.
 def _from_models_dev(model: str) -> Price | None:
+    from harness.catalog import capabilities
     from harness.providers import models_dev
 
+    # A model on a subscription connection (glm-coding/…, kimi-code/…) is counted against the
+    # plan, never billed per token: models.dev's API price for the same model is not its price.
+    head = (model or "").partition("/")[0]
+    if head and capabilities.billing_of(head) == "subscription":
+        return None
     price = models_dev.facts(model).get("price")
     if not price:
         return None
