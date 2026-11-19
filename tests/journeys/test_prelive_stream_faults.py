@@ -482,12 +482,16 @@ def _on_claude(tmp_path):
     config = load_config(CONFIG).model_copy(update={"runs_root": tmp_path / "runs",
                                                     "repo_path": tmp_path})
     (tmp_path / "ws").mkdir(exist_ok=True)
-    return asyncio.run(plan_role.run_role_on_plan(
-        role=Role.BUILDER, message="Build it.", response_schema=schemas.BuilderOut,
-        spec=ModelSpec(model="anthropic/claude-sonnet-5", api_key_env="ANTHROPIC_API_KEY"),
-        config=config, config_path=CONFIG, workspace=tmp_path / "ws",
-        hook_log=tmp_path / "hooks.jsonl", provider="claude-code",
-        resume_dir=tmp_path / "store"))
+    from tests.support.call_scope import call_scope
+
+    # In its call's scope, as sdk_stages makes every call.
+    with call_scope(tmp_path / "call-run", "builder"):
+        return asyncio.run(plan_role.run_role_on_plan(
+            role=Role.BUILDER, message="Build it.", response_schema=schemas.BuilderOut,
+            spec=ModelSpec(model="anthropic/claude-sonnet-5", api_key_env="ANTHROPIC_API_KEY"),
+            config=config, config_path=CONFIG, workspace=tmp_path / "ws",
+            hook_log=tmp_path / "hooks.jsonl", provider="claude-code",
+            resume_dir=tmp_path / "store"))
 
 
 # Asserts that Claude Code reached only Anthropic's hosts and authenticated every model
@@ -706,11 +710,15 @@ def _on_codex(codex, config):
         note: str = ""
 
     cfg = config.model_copy(update={"repo_path": codex["repo"], "runs_root": codex["runs"]})
-    return asyncio.run(plan_role.run_role_on_plan(
-        role=Role.BUILDER, message="build it", response_schema=Out, config=cfg,
-        spec=ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY"),
-        config_path=CONFIG, workspace=codex["wt"], hook_log=codex["tmp"] / "hooks.jsonl",
-        resume_dir=codex["tmp"] / "store"))
+    from tests.support.call_scope import call_scope
+
+    # In its call's scope, as sdk_stages makes every call.
+    with call_scope(codex["tmp"] / "call-run", "builder"):
+        return asyncio.run(plan_role.run_role_on_plan(
+            role=Role.BUILDER, message="build it", response_schema=Out, config=cfg,
+            spec=ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY"),
+            config_path=CONFIG, workspace=codex["wt"], hook_log=codex["tmp"] / "hooks.jsonl",
+            resume_dir=codex["tmp"] / "store"))
 
 
 # Returns: The Responses stand-in reply for a fault kind: a response.failed event, or

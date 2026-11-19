@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import contextvars
 import os
 import signal
 import sys
@@ -86,7 +87,14 @@ def _running_tree(tmp_path: Path, mark: str):
     b64 = base64.b64encode(TREE.encode()).decode()
     action = TerminalAction(command=f"python3 -c \"import base64; exec(base64.b64decode('{b64}'))"
                                     f"\" {mark} parent", timeout=600)
-    call = threading.Thread(target=lambda: ex(action), daemon=True)
+    from harness.runtime import terminal_net
+
+    # Made in its call's scope (as sdk_stages makes every call), on a thread given a copy of
+    # it, as the SDK runs a tool call.
+    scope = terminal_net.recording(tmp_path / "call-run", "builder")
+    scope.__enter__()
+    ctx = contextvars.copy_context()
+    call = threading.Thread(target=lambda: ctx.run(ex, action), daemon=True)
     found: dict = {}
     try:
         call.start()
@@ -98,6 +106,7 @@ def _running_tree(tmp_path: Path, mark: str):
     finally:
         with contextlib.suppress(Exception):
             ex.close()
+        scope.__exit__(None, None, None)
         for pid, start in _marked(mark).values():
             with contextlib.suppress(OSError):
                 if str((run_control.proc_stat(pid) or {}).get("start")) == start:

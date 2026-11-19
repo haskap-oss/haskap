@@ -283,10 +283,14 @@ def test_a_run_agent_on_claude_code_lists_its_worktree_at_the_directory_it_is_to
 
     world.reply = answer
     spec = ModelSpec(model="anthropic/claude-sonnet-5", api_key_env="ANTHROPIC_API_KEY")
-    asyncio.run(plan_role.run_role_on_plan(
-        role=Role.BUILDER, spec=spec, message="Do the task.", response_schema=schemas.BuilderOut,
-        config=config, config_path=root / "config/pipeline.yaml", workspace=ws,
-        hook_log=tmp_path / "hooks.jsonl", provider="claude-code", resume_dir=tmp_path / "store"))
+    from tests.support.call_scope import call_scope
+
+    # In its call's scope, as sdk_stages makes every call.
+    with call_scope(tmp_path / "call-run", "builder"):
+        asyncio.run(plan_role.run_role_on_plan(
+            role=Role.BUILDER, spec=spec, message="Do the task.", response_schema=schemas.BuilderOut,
+            config=config, config_path=root / "config/pipeline.yaml", workspace=ws,
+            hook_log=tmp_path / "hooks.jsonl", provider="claude-code", resume_dir=tmp_path / "store"))
     results = _results(world.messages[-1]["body"])
     assert len(results) == 2, results
     shell, listing = results

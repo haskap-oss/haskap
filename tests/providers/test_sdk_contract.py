@@ -431,9 +431,13 @@ def test_an_agent_shell_cannot_read_a_provider_key(stub_llm, monkeypatch, role):
     )
     with tempfile.TemporaryDirectory() as d:
         conv = Conversation(agent=agent, workspace=d, max_iteration_per_run=4)
+        from harness.runtime import terminal_net
+
+        # In its call's scope, as sdk_stages makes every call.
         try:
-            conv.send_message("go")
-            conv.run()
+            with terminal_net.recording(Path(d) / "call-run", role.value):
+                conv.send_message("go")
+                conv.run()
             text = json.dumps([e.model_dump(mode="json") for e in conv.state.events])
         finally:
             conv.close()

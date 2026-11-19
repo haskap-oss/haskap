@@ -609,11 +609,14 @@ from harness.subscription import plan_role
 a = json.loads(sys.argv[1])
 config = load_config(Path(a["config"])).model_copy(update={{
     "runs_root": Path(a["runs"]), "repo_path": Path(a["repo"])}})
-asyncio.run(plan_role.run_role_on_plan(
-    role=Role.BUILDER, spec=ModelSpec(model=a["model"], api_key_env=a["key_env"]),
-    message=a["message"], response_schema=schemas.BuilderOut, config=config,
-    config_path=Path(a["config"]), workspace=Path(a["ws"]), hook_log=Path(a["hooks"]),
-    provider=a["provider"], resume_dir=Path(a["store"])))
+from harness.runtime import terminal_net
+# In its call's scope, as sdk_stages makes every call.
+with terminal_net.recording(Path(a["store"]).parent / "call-run", "builder"):
+    asyncio.run(plan_role.run_role_on_plan(
+        role=Role.BUILDER, spec=ModelSpec(model=a["model"], api_key_env=a["key_env"]),
+        message=a["message"], response_schema=schemas.BuilderOut, config=config,
+        config_path=Path(a["config"]), workspace=Path(a["ws"]), hook_log=Path(a["hooks"]),
+        provider=a["provider"], resume_dir=Path(a["store"])))
 '''
 MESSAGE = "Write step.log, then wait for the release file, then report."
 
@@ -626,12 +629,15 @@ def _role_on_plan(route: Route, tmp: Path, *, store: Path, replay_from: Path | N
     from harness.config import ModelSpec
     from harness.models import Role
     from harness.subscription import plan_role
+    from tests.support.call_scope import call_scope
 
-    return asyncio.run(plan_role.run_role_on_plan(
-        role=Role.BUILDER, spec=ModelSpec(model=route.model, api_key_env=route.key_env),
-        message=MESSAGE, response_schema=schemas.BuilderOut, config=_config(tmp),
-        config_path=CONFIG, workspace=tmp / "ws", hook_log=tmp / "hooks.jsonl",
-        provider=route.provider, resume_dir=store, replay_from=replay_from))
+    # In its call's scope, as sdk_stages makes every call.
+    with call_scope(tmp / "call-run", "builder"):
+        return asyncio.run(plan_role.run_role_on_plan(
+            role=Role.BUILDER, spec=ModelSpec(model=route.model, api_key_env=route.key_env),
+            message=MESSAGE, response_schema=schemas.BuilderOut, config=_config(tmp),
+            config_path=CONFIG, workspace=tmp / "ws", hook_log=tmp / "hooks.jsonl",
+            provider=route.provider, resume_dir=store, replay_from=replay_from))
 
 
 # Removes /tmp/haskap-tools-*.sock files not in before that nothing listens on (the

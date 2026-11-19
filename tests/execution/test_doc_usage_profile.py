@@ -203,18 +203,21 @@ def test_without_a_documentation_call_nothing_is_refused_or_shaped(tmp_path):
 # Terminal output in a documentation call loses colour sequences, states the working directory
 # and the exit code once, does not echo a multi-line command, and is capped keeping both ends.
 def test_terminal_output_loses_its_noise_and_is_capped(tmp_path):
+    from harness.runtime import terminal_net
     from harness.specialists import doc_tools
 
-    server, copy = _server(tmp_path, active=True)
     script = "python3 - <<'EOF'\nprint('first')\nprint('second')\nEOF"
-    try:
-        a = _text(server.call("terminal", {"command": "printf '\\033[32mgreen\\033[0m\\n'"}))
-        b = _text(server.call("terminal", {"command": "echo again"}))
-        c = _text(server.call("terminal", {"command": script}))
-        big = _text(server.call("terminal", {
-            "command": "python3 -c \"print('A' * 3000); print('B' * 3000)\""}))
-    finally:
-        server.close()
+    # In its call's scope, as sdk_stages makes every call.
+    with terminal_net.recording(tmp_path / "call-run", "documentation"):
+        server, copy = _server(tmp_path, active=True)
+        try:
+            a = _text(server.call("terminal", {"command": "printf '\\033[32mgreen\\033[0m\\n'"}))
+            b = _text(server.call("terminal", {"command": "echo again"}))
+            c = _text(server.call("terminal", {"command": script}))
+            big = _text(server.call("terminal", {
+                "command": "python3 -c \"print('A' * 3000); print('B' * 3000)\""}))
+        finally:
+            server.close()
     assert "\x1b" not in a and "green" in a
     # The working directory is said once, not again for the same one.
     assert f"[Current working directory: {copy}]" in a
