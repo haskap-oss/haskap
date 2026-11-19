@@ -58,15 +58,33 @@ TOOL_PREFIX = f"mcp__{MCP_SERVER}__"
 STOP_GRACE_SECONDS = 10
 # How long, once Claude Code has exited, its output has to reach its end.
 OUTPUT_AFTER_EXIT_SECONDS = 10
-# Fable requests in non-interactive mode are billed to usage credits without
-# asking (https://code.claude.com/docs/en/model-config): never on this route.
+# Fable models: on a plan whose usage does not include them, Claude Code in
+# non-interactive mode bills them to usage credits without asking
+# (https://code.claude.com/docs/en/model-config). Anthropic includes them in the plan's
+# usage on Max and Ultra and on Team and Enterprise premium seats ("Fable models are
+# included as a standard part of your plan"); Pro and standard seats pay with usage
+# credits (https://support.claude.com/en/articles/15424964, read 2026-11-18).
 CREDIT_BILLED = ("fable",)
+FABLE_INCLUDED = ("max", "ultra", "premium")
 
 
-# Whether ``model`` is one this route never runs (``CREDIT_BILLED``: billed to usage
-# credits without asking in non-interactive mode).
-def credit_billed(model: str) -> bool:
-    return any(m in (model or "").lower() for m in CREDIT_BILLED)
+# The Claude plan's tier as Claude Code reported it ("" when not read yet).
+def _claude_tier() -> str:
+    try:
+        from harness.providers import accounts
+        return str(accounts.plan_tier("claude-code").get("name") or "")
+    except Exception:  # noqa: BLE001 - an unreadable record names no plan
+        return ""
+
+
+# Whether ``model`` would be billed to usage credits without asking on the Claude plan of
+# tier ``tier`` (read from the account when None): a Fable model on a plan whose usage does
+# not include Fable, or on a plan not read yet. Max, Ultra and premium seats include it.
+def credit_billed(model: str, tier: str | None = None) -> bool:
+    if not any(m in (model or "").lower() for m in CREDIT_BILLED):
+        return False
+    t = (_claude_tier() if tier is None else tier).lower()
+    return not any(w in t for w in FABLE_INCLUDED)
 
 
 # The levels the pinned Claude Code's ``--effort`` takes (``claude --help``,

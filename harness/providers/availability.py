@@ -313,15 +313,17 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
         # this profile, as route_policy refuses it at dispatch.
         return _result(False, "restricted", why)
     if route_id == "claude-code":
-        from harness.subscription.claude_runtime import credit_billed
+        from harness.subscription.claude_runtime import _claude_tier, credit_billed
 
-        if credit_billed(model):
-            # code.claude.com/docs/en/model-config (2026-10-10): Fable "can bill
-            # to usage credits" by plan and seat, and with -p "Claude Code bills
-            # it without asking".
-            return _result(False, "credit_billed", "On a Claude subscription this model can "
-                           "be billed to usage credits without asking, so Haskap does not use it "
-                           "there.")
+        tier = _claude_tier()
+        if credit_billed(model, tier):
+            # code.claude.com/docs/en/model-config: Fable "can bill to usage credits" by
+            # plan and seat, and with -p "Claude Code bills it without asking"; Max, Ultra
+            # and premium seats include it in the plan (claude_runtime.FABLE_INCLUDED).
+            plan = f"Your Claude plan ({tier.title()})" if tier else "Your Claude plan"
+            return _result(False, "credit_billed", f"{plan} pays for this model with usage "
+                           "credits, and Claude Code would spend them without asking, so "
+                           "Haskap does not use it there. Max includes it.")
     if not listed and route.offered is not None and providers.split(model)[1] not in route.offered:
         return _result(False, "not_offered", f"{route.adapter.name} does not list this model "
                        "for your account.")

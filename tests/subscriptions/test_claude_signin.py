@@ -153,9 +153,9 @@ def test_a_limit_holds_the_route_until_claudes_reset_time(installed):
     assert _route().state == "ready", "a limit whose reset time has passed holds nothing"
 
 
-# Checks that catalogue models are Available from what is known without a call, except
-# Fable (billed to usage credits), and not on the separate API connection or when the
-# route is off.
+# Checks that catalogue models are Available from what is known without a call, Fable
+# included on Max (Anthropic includes Fable in Max) but not on Pro (billed to usage
+# credits), and not on the separate API connection or when the route is off.
 def test_a_model_on_the_route_is_available_from_what_is_known_not_from_a_call(installed):
     from harness.providers import availability
 
@@ -165,7 +165,12 @@ def test_a_model_on_the_route_is_available_from_what_is_known_not_from_a_call(in
     a = availability.of({"route": "claude-code", "model": ref})
     assert (a["available"], a["state"], a["reason"]) == (True, "Available", "")
     fable = availability.of({"route": "claude-code", "model": "anthropic/claude-fable-5-1"})
+    assert fable["kind"] != "credit_billed", fable
+    _record(subscription="pro")
+    fable = availability.of({"route": "claude-code", "model": "anthropic/claude-fable-5-1"})
     assert fable["state"] == "Unavailable" and fable["kind"] == "credit_billed"
+    assert "(Pro)" in fable["reason"] and "Max includes it" in fable["reason"]
+    _record()
     # code.claude.com: "Use v2.1.293 or later with Haiku 5.5"; the pinned
     # Claude Code (2.1.296) is: Available on the subscription like the others.
     haiku = availability.of({"route": "claude-code", "model": "anthropic/claude-haiku-5-5"})
@@ -573,12 +578,13 @@ def test_the_page_signs_in_from_another_device_and_the_code_lands_nowhere(
     status, listing2 = _call(journey, "GET", "/api/providers")
     route = next(x for c in listing2["cards"] for x in c["routes"] if x["id"] == "claude-code")
     assert (route["state"], route["usable"], route["connected"]) == ("ready", True, True)
-    # Available from what is known (nothing was called); Fable never runs on
-    # the subscription (usage credits), and says so.
+    # Available from what is known (nothing was called); Fable only where the plan pays
+    # for it with usage credits (claude_runtime.credit_billed), and says so.
     from harness.providers import availability
+    from harness.subscription.claude_runtime import credit_billed
 
     assert route["models"] and all(m["state"] == (
-        "Unavailable" if "fable" in m["id"] or availability.catalogue_refusal("claude-code", m["ref"])
+        "Unavailable" if credit_billed(m["ref"]) or availability.catalogue_refusal("claude-code", m["ref"])
         else "Available") for m in route["models"])
     assert all(m["reason"] for m in route["models"] if m["state"] == "Unavailable")
     status, st = _call(journey, "POST", "/api/providers/claude-code/signin/status")

@@ -342,10 +342,31 @@ def test_a_model_refusal_fails_the_role_and_is_not_a_limit(world):
     assert (f.kind, f.code) == (classify.REFUSED, "claude_refusal")
 
 
-# Checks that a Fable model is refused before anything is sent.
-def test_fable_is_never_run_on_the_subscription(world):
+# Checks that on a plan that pays for Fable with usage credits (Pro), a Fable model is
+# refused before anything is sent.
+def test_fable_is_refused_where_the_plan_pays_for_it_with_credits(world, monkeypatch):
+    monkeypatch.setattr(cr, "_claude_tier", lambda: "pro")
     _, _, out = _turn(model="claude-fable-5-1")
     assert cr.failure_of(out).code == "claude_credit_billed" and world.messages == []
+
+
+# Checks that on Max, which includes Fable in the plan, a Fable turn runs.
+def test_fable_runs_on_max(world, monkeypatch):
+    monkeypatch.setattr(cr, "_claude_tier", lambda: "max")
+    _, _, out = _turn(model="claude-fable-5-1")
+    f = cr.failure_of(out)
+    assert f is None or f.code != "claude_credit_billed", f
+    assert world.messages, "the turn reached Claude Code"
+
+
+# Checks which Claude plans include Fable (Anthropic: Max, Ultra, premium seats) and that
+# a plan not read yet, Pro and standard seats do not; other models are never affected.
+@pytest.mark.parametrize("tier,billed", [("max", False), ("Max", False), ("max_20x", False),
+                                         ("ultra", False), ("team_premium", False),
+                                         ("pro", True), ("team", True), ("", True)])
+def test_which_plans_include_fable(tier, billed):
+    assert cr.credit_billed("anthropic/claude-fable-5-1", tier) is billed
+    assert cr.credit_billed("anthropic/claude-opus-5-5", tier) is False
 
 
 # Checks that a request bound of 2 stops the turn after exactly 2 requests.
