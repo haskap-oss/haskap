@@ -20,7 +20,14 @@
 #                        kept as the sign-in record's ``plan`` (openai_signin); a sign-in whose
 #                        token carried none has no tier until the person chooses one on the card.
 #   Kimi Code CLI        ``/api/v1/oauth/userinfo`` ``userLevelName`` ("Allegretto", "Pro"), kept
-#                        as the sign-in record's ``level`` (kimi_signin).
+#                        as the sign-in record's ``level`` (kimi_signin). Kimi's own clients
+#                        show it as given, with no list or translation of their own (Kimi
+#                        Code 2.6.3 source, read 2026-11-19: packages/oauth/src/
+#                        managed-userinfo.ts, apps/desktop/.../UserMenu.vue); Kimi's Chinese
+#                        pages name the tiers in the same Latin words ("当前国内新会员套餐为
+#                        Go、Plus、Pro、Max、Ultra", "Andante、Moderato、Allegretto、Allegro
+#                        为旧套餐", https://www.kimi.com/help/membership/membership-overview).
+#                        A name in Chinese characters is shown as it is.
 #   GLM Coding Plan      Z.ai's quota read ``data.level`` ("lite", "pro", "max"), kept in the
 #                        quota snapshot's tier (quota_zai).
 #   GitHub Copilot CLI   ``account.getCurrentAuth``'s ``copilotUser``: ``copilot_plan``

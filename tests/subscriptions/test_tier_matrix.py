@@ -12,7 +12,10 @@
 #              Ultra; "Go does not include Kimi Code"; legacy Andante, Moderato, Allegretto,
 #              Allegro, Vivace), https://www.kimi.com/code/docs/en/kimi-code/models.html (per
 #              model: "Plus and above" / "Pro and above"; legacy "Andante", "Moderato",
-#              "Allegretto and above"; "1M context for Pro and above" / "Allegretto and above").
+#              "Allegretto and above"; "1M context for Pro and above" / "Allegretto and above";
+#              K3.1 Pro and K3.1 Pro Highspeed, live 2026-10-23). In Chinese, for mainland
+#              accounts: https://www.kimi.com/help/membership/membership-overview and
+#              /code/docs/kimi-code/models.html, the same tier words.
 #              The tier is the Kimi Code CLI's ``userLevelName`` (its user_level_name).
 #   Claude     https://claude.com/pricing, https://support.claude.com/en/articles/15424964 (Fable
 #              included on Max, Ultra and premium seats, "paid with usage credits" on Pro and
@@ -61,10 +64,13 @@ def _judge(route: str, refs) -> dict:
 
 K3, K3_256, KFC, HS = ("kimi-code/k3", "kimi-code/k3-256k", "kimi-code/kimi-for-coding",
                        "kimi-code/kimi-for-coding-highspeed")
-KIMI = (K3, K3_256, KFC, HS)
-PLUS = frozenset({K3, K3_256, KFC})
+K31, K31_HS = "kimi-code/k3.1-pro", "kimi-code/k3.1-pro-highspeed"
+KIMI = (K31, K31_HS, K3, K3_256, KFC, HS)
+# "Plus and above" (Moderato on the legacy ladder): K3.1 Pro, K3, K3 256K, Kimi for Coding;
+# the two Highspeed models "Pro and above" (Allegretto).
+PLUS = frozenset({K31, K3, K3_256, KFC})
 EVERY = frozenset(KIMI)
-# tier: (the models Kimi says it includes, k3's context window there).
+# tier: (the models Kimi says it includes, the window of K3 and K3.1 Pro there).
 KIMI_TIERS = {
     "Go": (frozenset(), None), "Plus": (PLUS, 262144), "Pro": (EVERY, 1048576),
     "Max": (EVERY, 1048576), "Ultra": (EVERY, 1048576),
@@ -74,18 +80,30 @@ KIMI_TIERS = {
     # held to no lower tier's window.
     "Presto": (EVERY, None),
 }
+# A mainland China account (userinfo region "REGION_CN", as the Kimi Code CLI reads it): Kimi's
+# Chinese pages name the tiers sold there in the same words (models.yaml kimi-code-plans: new
+# Go, Plus, Pro, Max, Ultra; legacy Andante, Moderato, Allegretto, Allegro; no Vivace), so each
+# is the same tier. Kimi documents no Chinese tier name; a name with Chinese around the tier
+# word is still that tier, and a name with no tier word in it is unknown: shown as given,
+# refused nothing.
+CN_TIERS = {t: KIMI_TIERS[t] for t in ("Go", "Plus", "Pro", "Max", "Ultra", "Andante",
+                                       "Moderato", "Allegretto", "Allegro")}
+CN_TIERS.update({"Plus会员": (PLUS, 262144), "Allegretto 会员": (EVERY, 1048576),
+                 "会员": (EVERY, None)})
 
 
 # Every Kimi Code tier, as the Kimi Code CLI reports it (userLevelName) and Continue with Kimi
-# keeps it: shown as "Kimi Code · <tier>", the connection ready, each model Available exactly
-# where Kimi documents it and otherwise not_in_plan naming the tier; k3's window by tier.
-@pytest.mark.parametrize("tier", list(KIMI_TIERS))
-def test_every_kimi_code_tier(monkeypatch, tier):
-    included, k3_window = KIMI_TIERS[tier]
+# keeps it, on an international and on a mainland China account: shown as "Kimi Code · <tier>",
+# the connection ready, each model Available exactly where Kimi documents it and otherwise
+# not_in_plan naming the tier; K3's and K3.1 Pro's window by tier.
+@pytest.mark.parametrize("tier,region", [(t, "global") for t in KIMI_TIERS]
+                         + [(t, "REGION_CN") for t in CN_TIERS])
+def test_every_kimi_code_tier(monkeypatch, tier, region):
+    included, k3_window = (KIMI_TIERS if region == "global" else CN_TIERS)[tier]
     monkeypatch.setattr(kimi_server, "installed", lambda: {"version": "t", "standin": True})
     # The CLI server's userinfo answer, as Continue with Kimi reads it.
     prof = kimi_signin._profile({"kind": "ok", "userInfo": {
-        "userId": "kimi-user-1", "nickname": "Owner", "userLevelName": tier, "region": "global"}})
+        "userId": "kimi-user-1", "nickname": "Owner", "userLevelName": tier, "region": region}})
     kimi_signin._save_account({"version": 1, "state": "connected", **prof,
                                "connected_at": time.time() - 60,
                                "models": [m.split("/", 1)[1] for m in KIMI]})
@@ -96,8 +114,9 @@ def test_every_kimi_code_tier(monkeypatch, tier):
     assert {m for m, a in got.items() if a["available"]} == included, got
     for m in set(KIMI) - included:
         assert got[m]["kind"] == "not_in_plan" and f"({tier})" in got[m]["reason"], got[m]
-    if K3 in included:
-        assert got[K3].get("context") == k3_window, got[K3]
+    for m in (K3, K31):
+        if m in included:
+            assert got[m].get("context") == k3_window, got[m]
 
 
 # Not signed in, the Kimi Code card asks for the sign-in Kimi uses for a subscription (its own CLI

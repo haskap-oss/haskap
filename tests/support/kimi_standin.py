@@ -31,7 +31,8 @@ PLATFORM_MODELS = {
     "kimi-k2.6": {"context_length": 262144, "supports_image_in": True, "supports_video_in": True,
                   "supports_reasoning": True},
 }
-CODE_MODELS = ("k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed")
+CODE_MODELS = ("k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k", "kimi-for-coding",
+               "kimi-for-coding-highspeed")
 
 # The documented Kimi Code answers for each mode: (status, message).
 CODE_MODES = {

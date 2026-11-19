@@ -179,12 +179,17 @@ def test_the_pinned_claude_code_carries_the_ids_it_is_offered_haiku_5_5_among_th
 
 
 # The pinned Kimi Code CLI's bundle carries every membership alias offered on
-# Kimi Code.
+# Kimi Code, but those Kimi released after it (K3.1 Pro), which the CLI takes from
+# Kimi's model list for the account (test_capability_registry.AFTER_THE_PIN).
 @needs_real_cli()
 def test_the_pinned_kimi_code_cli_carries_the_membership_aliases():
+    from tests.providers.test_capability_registry import AFTER_THE_PIN
+
     entry = real_cli()["entry"]
     text = entry.read_text(encoding="utf-8", errors="replace")
     for ref in availability.route_models("kimi-code"):
+        if ref in AFTER_THE_PIN:
+            continue
         alias = providers.split(ref)[1]
         assert f'\\"{alias}\\":{{\\"id\\":\\"{alias}\\"' in text or f'"{alias}":{{"id":"{alias}"' in text, alias
 

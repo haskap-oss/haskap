@@ -262,8 +262,8 @@ but not used".
 still list the computer under Device Management in your Kimi account; remove
 it there to end the sign-in on Kimi's side.
 
-Models: `k3`, `k3-256k`, `kimi-for-coding` and `kimi-for-coding-highspeed`,
-Kimi Code's own ids (not the Platform's). Some need a minimum membership tier
+Models: `k3.1-pro`, `k3.1-pro-highspeed`, `k3`, `k3-256k`, `kimi-for-coding`
+and `kimi-for-coding-highspeed`, Kimi Code's own ids (not the Platform's). Some need a minimum membership tier
 ([Usage and plan tier](#usage-and-plan-tier)).
 
 Extra Usage is a setting in your Kimi account that can charge use past the
@@ -510,11 +510,16 @@ includes:
   included in your Kimi Code plan (…)");
 * while the tier is not known, such a model is Unavailable until you choose
   the plan;
-* a window documented by tier is the tier's: Kimi Code's `k3` has 256K on Plus
-  and Moderato, 1M on Pro and Allegretto.
+* a window documented by tier is the tier's: Kimi Code's `k3` and `k3.1-pro`
+  have 256K on Plus and Moderato (Kimi states no Plus window for `k3.1-pro`;
+  Haskap holds it to `k3`'s), 1M on Pro and Allegretto.
 
-Kimi Code minimum tiers: `kimi-for-coding` Plus or Andante; `k3` and `k3-256k`
-Plus or Moderato; `kimi-for-coding-highspeed` Pro or Allegretto.
+Kimi Code minimum tiers: `kimi-for-coding` Plus or Andante; `k3.1-pro`, `k3`
+and `k3-256k` Plus or Moderato; `k3.1-pro-highspeed` and
+`kimi-for-coding-highspeed` Pro or Allegretto. Kimi's Chinese pages, for
+accounts in mainland China, name the tiers in the same words (Go, Plus, Pro,
+Max, Ultra; the older Andante, Moderato, Allegretto, Allegro), so they are the
+same tiers here.
 
 **Plan names.** The composer's model picker lists every connection's models in
 one searchable list, a section per plan, named for the provider and the tier

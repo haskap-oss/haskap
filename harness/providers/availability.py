@@ -168,7 +168,9 @@ def plan_tier(route_id: str, level: str) -> tuple[str, int] | None:
 
     from harness.catalog.enforcement import plan_ladders
 
-    words = {w.lower() for w in re.findall(r"[^\W\d_]+", level or "")}
+    # Latin words apart from other letters, so a tier word run together with Chinese ("Plus会员")
+    # is still that tier; Kimi's Chinese pages name the tiers in the Latin words themselves.
+    words = {w.lower() for w in re.findall(r"[A-Za-z]+|[^\W\dA-Za-z_]+", level or "")}
     found = [(ladder, i) for ladder, names in plan_ladders(route_id).items()
              for i, n in enumerate(names) if n.lower() in words]
     return found[0] if len(found) == 1 else None

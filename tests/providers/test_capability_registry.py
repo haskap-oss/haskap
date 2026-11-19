@@ -305,9 +305,16 @@ def test_the_pinned_codex_catalogue_agrees_with_the_registry(tmp_path):
             assert ref.split("/", 1)[1] not in known, ref
 
 
+# Kimi Code models Kimi released after the pinned CLI 2.1.1 (K3.1 Pro, 2026-10-23): not in its
+# bundled table; the CLI takes them from Kimi's model list for the account, as it does every
+# model's window (tests/subscriptions/test_kimi_runtime.py runs a turn on K3.1 Pro with it).
+# Their output limit is unknown, never a figure of the bundled table's.
+AFTER_THE_PIN = frozenset({"kimi-code/k3.1-pro", "kimi-code/k3.1-pro-highspeed"})
+
+
 # The pinned Kimi Code CLI's bundled kimi-code-plan table holds every model the
-# registry serves on Kimi Code with the same maximum context (and output, where
-# provisional).
+# registry serves on Kimi Code (but those released after it) with the same maximum
+# context (and output, where provisional).
 @pin
 @needs_real_cli()
 def test_the_pinned_kimi_code_cli_catalogue_agrees_with_the_registry():
@@ -326,6 +333,9 @@ def test_the_pinned_kimi_code_cli_catalogue_agrees_with_the_registry():
     for ref in cap.models_on("kimi-code"):
         c = cap.capability("kimi-code", ref)
         b = bundled.get(ref.split("/", 1)[1])
+        if ref in AFTER_THE_PIN:
+            assert b is None and c.standing("max_output") != cap.PROVISIONAL, ref
+            continue
         assert b is not None, f"{ref} is not bundled in the pinned Kimi Code CLI"
         assert b["limit"]["context"] == c.context_max, ref
         if c.standing("max_output") == cap.PROVISIONAL:

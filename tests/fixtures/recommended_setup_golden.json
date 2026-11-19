@@ -68,7 +68,7 @@
    "visual-inspector": "claude-code anthropic/claude-sonnet-5-5 | claude-code anthropic/claude-opus-5-5 | kimi-code kimi-code/k3 | claude-code anthropic/claude-haiku-5-5 | kimi-code kimi-code/k3-256k | openai openai/gpt-6.1-sol"
   },
   "chatgpt-off no-api": {
-   "browser-acceptance": "claude-code anthropic/claude-sonnet-5-5 | claude-code anthropic/claude-opus-5-5 | kimi-code kimi-code/k3 | claude-code anthropic/claude-haiku-5-5 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding",
+   "browser-acceptance": "claude-code anthropic/claude-sonnet-5-5 | claude-code anthropic/claude-opus-5-5 | kimi-code kimi-code/k3 | claude-code anthropic/claude-haiku-5-5 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/k3.1-pro",
    "builder": "claude-code anthropic/claude-sonnet-5-5 | kimi-code kimi-code/k3 | claude-code anthropic/claude-opus-5-5 | kimi-code kimi-code/kimi-for-coding | claude-code anthropic/claude-haiku-5-5 | kimi-code kimi-code/k3-256k",
    "builder-helper": "claude-code anthropic/claude-haiku-5-5 | kimi-code kimi-code/kimi-for-coding | claude-code anthropic/claude-sonnet-5-5 | claude-code anthropic/claude-opus-5-5 | kimi-code kimi-code/k3 | kimi-code kimi-code/k3-256k",
    "coordinator": "glm-coding glm-coding/glm-5.3-flash | claude-code anthropic/claude-haiku-5-5 | kimi-code kimi-code/kimi-for-coding | claude-code anthropic/claude-sonnet-5-5 | glm-coding glm-coding/glm-5.3 | claude-code anthropic/claude-opus-5-5",
@@ -87,7 +87,7 @@
    "reviewer-security": "glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3 | claude-code anthropic/claude-opus-5-5 | glm-coding glm-coding/glm-5.3-flash | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding",
    "spec": "claude-code anthropic/claude-opus-5-5 | kimi-code kimi-code/k3 | claude-code anthropic/claude-sonnet-5-5 | kimi-code kimi-code/k3-256k | claude-code anthropic/claude-haiku-5-5 | kimi-code kimi-code/kimi-for-coding",
    "test-engineer": "claude-code anthropic/claude-sonnet-5-5 | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3 | claude-code anthropic/claude-opus-5-5 | kimi-code kimi-code/kimi-for-coding | glm-coding glm-coding/glm-5.3-flash",
-   "visual-inspector": "claude-code anthropic/claude-sonnet-5-5 | claude-code anthropic/claude-opus-5-5 | kimi-code kimi-code/k3 | claude-code anthropic/claude-haiku-5-5 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding"
+   "visual-inspector": "claude-code anthropic/claude-sonnet-5-5 | claude-code anthropic/claude-opus-5-5 | kimi-code kimi-code/k3 | claude-code anthropic/claude-haiku-5-5 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/k3.1-pro"
   },
   "claude-at-limit": {
    "browser-acceptance": "chatgpt openai/gpt-6.1-sol | claude-code anthropic/claude-sonnet-5-5 | kimi-code kimi-code/k3 | chatgpt openai/gpt-6-sol | chatgpt openai/gpt-6-astra | openai openai/gpt-6.1-sol",
@@ -251,16 +251,16 @@
    "dependency-check": "glm-coding glm-coding/glm-5.3-flash | chatgpt openai/gpt-6-luna | kimi-code kimi-code/kimi-for-coding | glm-coding glm-coding/glm-5.3 | chatgpt openai/gpt-6-sol | chatgpt openai/gpt-6.1-sol",
    "documentation": "glm-coding glm-coding/glm-5.3 | chatgpt openai/gpt-6.1-sol | chatgpt openai/gpt-6-sol | chatgpt openai/gpt-6-astra | glm-coding glm-coding/glm-5.3-flash | chatgpt openai/gpt-6-luna",
    "escalation": "glm-coding glm-coding/glm-5.3-flash | chatgpt openai/gpt-6-luna | kimi-code kimi-code/kimi-for-coding | glm-coding glm-coding/glm-5.3 | chatgpt openai/gpt-6-sol | chatgpt openai/gpt-6.1-sol",
-   "evaluator": "kimi-code kimi-code/k3 | chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding | chatgpt openai/gpt-6-astra",
+   "evaluator": "kimi-code kimi-code/k3 | chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding | kimi-code kimi-code/k3.1-pro",
    "lead-builder": "chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | chatgpt openai/gpt-6-astra | chatgpt openai/gpt-6-sol | chatgpt openai/gpt-5.6-sol | glm-coding glm-coding/glm-5.3-flash",
    "lead-researcher": "chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | chatgpt openai/gpt-6-astra | chatgpt openai/gpt-6-sol | chatgpt openai/gpt-5.6-sol | glm-coding glm-coding/glm-5.3-flash",
-   "lead-reviewer": "kimi-code kimi-code/k3 | chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding | chatgpt openai/gpt-6-astra",
+   "lead-reviewer": "kimi-code kimi-code/k3 | chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding | kimi-code kimi-code/k3.1-pro",
    "planner": "chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3 | chatgpt openai/gpt-6-sol | chatgpt openai/gpt-6-astra | glm-coding glm-coding/glm-5.3-flash",
    "research": "chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3 | chatgpt openai/gpt-6-astra | chatgpt openai/gpt-6-sol | chatgpt openai/gpt-5.6-sol",
    "research-helper": "glm-coding glm-coding/glm-5.3-flash | chatgpt openai/gpt-6-luna | kimi-code kimi-code/kimi-for-coding | glm-coding glm-coding/glm-5.3 | chatgpt openai/gpt-6-sol | chatgpt openai/gpt-6.1-sol",
-   "reviewer-architecture": "kimi-code kimi-code/k3 | chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding | chatgpt openai/gpt-6-astra",
-   "reviewer-helper": "kimi-code kimi-code/kimi-for-coding | glm-coding glm-coding/glm-5.3-flash | chatgpt openai/gpt-6-luna | kimi-code kimi-code/k3 | kimi-code kimi-code/k3-256k | glm-coding glm-coding/glm-5.3",
-   "reviewer-security": "kimi-code kimi-code/k3 | chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding | chatgpt openai/gpt-6-astra",
+   "reviewer-architecture": "kimi-code kimi-code/k3 | chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding | kimi-code kimi-code/k3.1-pro",
+   "reviewer-helper": "kimi-code kimi-code/kimi-for-coding | glm-coding glm-coding/glm-5.3-flash | chatgpt openai/gpt-6-luna | kimi-code kimi-code/k3 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/k3.1-pro",
+   "reviewer-security": "kimi-code kimi-code/k3 | chatgpt openai/gpt-6.1-sol | glm-coding glm-coding/glm-5.3 | kimi-code kimi-code/k3-256k | kimi-code kimi-code/kimi-for-coding | kimi-code kimi-code/k3.1-pro",
    "spec": "chatgpt openai/gpt-6.1-sol | kimi-code kimi-code/k3 | chatgpt openai/gpt-6-astra | kimi-code kimi-code/k3-256k | chatgpt openai/gpt-6-sol | kimi-code kimi-code/kimi-for-coding",
    "test-engineer": "glm-coding glm-coding/glm-5.3 | chatgpt openai/gpt-6.1-sol | kimi-code kimi-code/k3 | chatgpt openai/gpt-6-sol | kimi-code kimi-code/kimi-for-coding | chatgpt openai/gpt-6-astra",
    "visual-inspector": "chatgpt openai/gpt-6.1-sol | kimi-code kimi-code/k3 | chatgpt openai/gpt-6-sol | chatgpt openai/gpt-6-astra | chatgpt openai/gpt-6-luna | kimi-code kimi-code/k3-256k"

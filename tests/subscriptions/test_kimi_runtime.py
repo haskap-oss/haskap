@@ -485,6 +485,43 @@ def test_the_pinned_cli_signs_in_and_runs_a_turn_with_haskaps_tools_only(kimi, t
                      "/coding/v1/me", "/coding/v1/usages", "/coding/v1/chat/completions"}
 
 
+# K3.1 Pro as Kimi's model list gives it to the CLI (models.yaml kimi-code/k3.1-pro: "only
+# supports thinking mode", effort low / high / max, default high, 1M window).
+K31_ROW = {"id": "k3.1-pro", "context_length": 1048576, "display_name": "K3.1 Pro",
+           "supports_reasoning": True, "supports_image_in": True, "supports_video_in": True,
+           "supports_tool_use": True, "supports_thinking_type": "only",
+           "think_efforts": {"support": True, "valid_efforts": ["low", "high", "max"],
+                             "default_effort": "high"}}
+
+
+# Checks that the pinned Kimi Code CLI 2.1.1 runs a turn on K3.1 Pro once Kimi lists it for the
+# account (Kimi names no minimum CLI version): the model is offered, every request names
+# k3.1-pro, and none turns thinking off (Kimi refuses that with a 400).
+@needs_real_cli()
+@pytest.mark.toolchain
+def test_the_pinned_cli_runs_a_turn_on_k3_1_pro_with_thinking_on(kimi, tools):
+    kimi.real()
+    kimi.world.models = [dict(m) for m in kimi.world.models] + [dict(K31_ROW)]
+    kimi.world.script = _role_script
+    kimi.sign_in()
+    assert "k3.1-pro" in si.public()["models"]
+    s = broker.Session(provider=broker.KIMI, model="kimi-code/k3.1-pro", instructions=ROLE,
+                       tools_socket=tools.path)
+    try:
+        s.open()
+        out = _turn(s)
+    finally:
+        s.close()
+    assert out["status"] == "completed" and json.loads(out["text"]) == {"answer": "CODE-XYZ"}
+    reqs = kimi.world.chat_requests()
+    assert reqs and all(r["body"]["model"] == "k3.1-pro" for r in reqs), [
+        r["body"].get("model") for r in reqs]
+    # 2.1.1 sends thinking on at the list's default effort (seen: {"type": "enabled",
+    # "effort": "high", "keep": "all"}).
+    for r in reqs:
+        assert (r["body"].get("thinking") or {}).get("type") == "enabled", r["body"].get("thinking")
+
+
 # Checks with the pinned CLI that turning Kimi Code off mid-turn leaves no ACP process
 # by the time the switch returns, sends nothing after it, ends both turns as turned off,
 # and ran the tool once.
