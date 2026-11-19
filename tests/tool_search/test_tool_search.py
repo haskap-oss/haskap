@@ -255,3 +255,73 @@ def test_the_planner_is_told_to_search_first():
     assert re.search(r"Search before you build a custom agent or a\s+workflow", text)
     assert "choose from the results yourself" in text
     assert "`search_tools` for the skills that already do that job" in text
+
+
+# The shipped skills file is what the pinned sources give: each listed entry with a source has
+# its row, made for the commit its upstream record pins (and its manifest), with its licence
+# area; where the sources are fetched here, making it again changes nothing.
+def test_the_shipped_skills_match_the_upstream_records():
+    from harness.entries import registry, upstream
+
+    shipped = library.read_skills()["entries"]
+    for entry_id, e in registry.entries().items():
+        if e.source_dir is None:
+            assert entry_id not in shipped
+            continue
+        row = shipped[entry_id]
+        assert row["pinned"] == upstream.read_record(e.source_dir)["commit"] \
+            == e.manifest.upstream.commit, entry_id
+        assert row["area"] == areas.area(e.manifest), entry_id
+        assert all(s["path"].startswith(e.source_dir.relative_to(registry.root()).as_posix())
+                   for s in row["skills"]), entry_id
+    doc, behind = library.generate()
+    assert behind == []
+    assert doc["entries"] == shipped
+    import scripts.tool_search_skills as script
+
+    assert script.main(["--check"]) == 0
+
+
+# The library comes from the shipped file, never the sources: with no source fetched it has
+# every skill. Making the file where a source is missing keeps that entry's rows, and names it
+# when they were made for another commit.
+def test_the_library_needs_no_sources(monkeypatch):
+    def no_source(e, root):
+        return None
+
+    monkeypatch.setattr(library, "from_source", no_source)
+    assert len(library.skills()) == sum(
+        len(r["skills"]) for r in library.read_skills()["entries"].values())
+    current = library.read_skills()
+    doc, behind = library.generate(current=current)
+    assert behind == [] and doc["entries"] == current["entries"]
+    moved = {**current, "entries": {**current["entries"],
+                                    "strix": {**current["entries"]["strix"], "pinned": "0" * 40}}}
+    _doc, behind = library.generate(current=moved)
+    assert behind == ["strix"]
+
+
+# A skill of an entry that is not installed (its source not fetched) is found, and search_tools
+# marks it not installed with its measured size, so Haskap can ask before planning with it.
+def test_a_skill_of_an_entry_not_installed_is_found_with_its_size(monkeypatch):
+    from harness.entries import sizes, upstream
+
+    real = upstream.missing_source
+    monkeypatch.setattr(upstream, "missing_source",
+                        lambda root: root.name == "academic-research-skills" or real(root))
+
+    def no_source(e, root):
+        raise AssertionError("search read a source")
+
+    monkeypatch.setattr(library, "from_source", no_source)
+    monkeypatch.setattr(ts, "model_embedder", lambda: (None, "no model in this test"))
+    monkeypatch.setattr(ts, "_LIB", {})
+    text, error = tools.search_tool().handler(
+        {"query": "screen titles and abstracts for my systematic review with PRISMA counts"})
+    out = json.loads(text)
+    assert not error and out["mode"] == "keyword"
+    hit = next(r for r in out["results"] if r["skill"] == "sr-screener")
+    assert hit["entry"] == "academic-research-skills" and hit["installed"] is False
+    assert hit["size"] == sizes.estimate("academic-research-skills")["words"]
+    assert hit["size"].startswith("about ")
+    assert "sets: install" in out["install"]

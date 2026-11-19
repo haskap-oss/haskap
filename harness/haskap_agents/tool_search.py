@@ -308,8 +308,9 @@ class Results(list):
 _LIB: dict = {}
 
 
-# Returns: The checkout's library (harness.tool_search.library.skills), read again when an
-#   entry's pinned commit or the written lines change.
+# Returns: The checkout's library (harness.tool_search.library.skills, from the shipped skills
+#   file, so entries not installed here are searched too), read again when an entry's pinned
+#   commit, the skills file or the written lines change.
 def library_skills() -> list[library.Skill]:
     from harness.entries import registry
     from harness.paths import harness_root
@@ -318,12 +319,14 @@ def library_skills() -> list[library.Skill]:
         pins = tuple((i, e.manifest.upstream.commit) for i, e in registry.entries().items())
     except ValueError:
         pins = ()
-    try:
-        st = (harness_root() / library.LINES).stat()
-        lines = (st.st_size, st.st_mtime_ns)
-    except OSError:
-        lines = None
-    key = (pins, lines)
+    files = []
+    for rel in (library.LINES, library.SKILLS):
+        try:
+            st = (harness_root() / rel).stat()
+            files.append((st.st_size, st.st_mtime_ns))
+        except OSError:
+            files.append(None)
+    key = (pins, tuple(files))
     if _LIB.get("key") != key:
         _LIB.update(key=key, skills=library.skills())
     return list(_LIB["skills"])

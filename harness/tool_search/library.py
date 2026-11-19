@@ -1,11 +1,15 @@
 # harness/tool_search/library.py
 # Purpose: Haskap's tool library: every skill (SKILL.md) of the catalog's listed entries, with its entry's pinned version, licence area and the written "People ask for this when..." lines that search reads beside it.
 # Used by: harness.haskap_agents.tool_search (what is searched), scripts/tool_search_lines.py
-#   (which skills need lines written), tests/tool_search/.
+#   (which skills need lines written), scripts/tool_search_skills.py (the shipped skills),
+#   tests/tool_search/.
 #
 # A skill is a SKILL.md file anywhere in a listed entry's pinned upstream folder
 # (catalog_upstream/<id>/ or nonfree_upstream/<id>/), named and described by its front matter
-# (name, description; the folder's name when it names none). Its id is "<entry>/<name>". Only
+# (name, description; the folder's name when it names none). Its id is "<entry>/<name>". Those
+# sources are fetched only when an entry is installed, so what search reads of each skill is
+# shipped as data (data/tool_search/skills.json, SKILLS), made from the sources by
+# scripts/tool_search_skills.py and keyed to the entry's pinned commit. Only
 # the entries adapters/index.yaml lists are searched: an unlisted adapter's skills are not
 # offered. Each skill carries its entry's licence facts (harness.entries.areas): its area, and
 # for an entry outside main its licence line, what the licence allows and the question Haskap
@@ -28,6 +32,11 @@ from pathlib import Path
 import yaml
 
 LINES = Path("data") / "tool_search" / "expansions.json"
+SKILLS = Path("data") / "tool_search" / "skills.json"
+SKILLS_ABOUT = ("Each listed catalog entry's skills (SKILL.md) as tool search reads them: name, "
+                "description and file, with the entry's pinned upstream commit and licence area. "
+                "Made from the pinned sources by scripts/tool_search_skills.py, so entries whose "
+                "source is not fetched (not installed) are searched too.")
 FORMAT = 1
 PREFIX = "People ask for this when"
 MIN_LINES, MAX_LINES = 3, 5
@@ -96,46 +105,105 @@ def read_lines(base: Path | None = None) -> dict:
     return doc
 
 
+# Returns: The shipped skills file of the checkout (or of base): {"format", "about", "entries":
+#   {entry id: {"pinned", "area", "skills": [{"name", "description", "path"}]}}}; an empty one
+#   when it is missing or unreadable.
+def read_skills(base: Path | None = None) -> dict:
+    from harness.paths import harness_root
+
+    path = (Path(base) if base is not None else harness_root()) / SKILLS
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"format": FORMAT, "entries": {}}
+    if not isinstance(doc, dict) or not isinstance(doc.get("entries"), dict):
+        return {"format": FORMAT, "entries": {}}
+    return doc
+
+
+# Returns: What the pinned upstream folder of entry e holds: [{"name", "description", "path"}]
+#   for each SKILL.md (the first of two with the same name), path relative to the checkout
+#   (root); None when its source is not fetched here (only its pin record is).
+def from_source(e, root: Path) -> list[dict] | None:
+    from harness.entries import upstream
+
+    if e.source_dir is None:
+        return []
+    if not e.source_dir.is_dir() or upstream.missing_source(e.source_dir):
+        return None
+    out, seen = [], set()
+    for f in sorted(e.source_dir.rglob("SKILL.md")):
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        name, description = front_matter(text, f.parent.name)
+        if name in seen:
+            continue
+        seen.add(name)
+        out.append({"name": name, "description": description,
+                    "path": f.relative_to(root).as_posix()})
+    return out
+
+
 # Returns: Every skill of the listed entries (of the checkout, or of base), in catalog order,
-#   each with its lines when they were written (for any version: stale() says which are out of
-#   date). An entry that fails to load is left out (the catalog's own tests name it).
-def skills(base: Path | None = None, lines: dict | None = None) -> list[Skill]:
+#   from the shipped skills file (SKILLS), so an entry whose source is not fetched here (not
+#   installed) is searched too; each with its lines when they were written (for any version:
+#   stale() says which are out of date) and its entry's licence facts from its manifest. An
+#   entry that fails to load is left out (the catalog's own tests name it).
+def skills(base: Path | None = None, lines: dict | None = None,
+           shipped: dict | None = None) -> list[Skill]:
     from harness.entries import areas, registry
 
     written = (lines if lines is not None else read_lines(base)).get("skills") or {}
-    root = registry.root(base)
+    known = (shipped if shipped is not None else read_skills(base)).get("entries") or {}
     out: list[Skill] = []
     try:
         listed = registry.entries(base)
     except ValueError:
         listed = {}
     for entry_id, e in listed.items():
-        if e.source_dir is None:
-            continue
         m = e.manifest
         facts = areas.facts(m)
         outside = facts["area"] != areas.MAIN
-        seen: set[str] = set()
-        for f in sorted(e.source_dir.rglob("SKILL.md")):
-            try:
-                text = f.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            name, description = front_matter(text, f.parent.name)
-            sid = f"{entry_id}/{name}"
-            if sid in seen:
-                continue
-            seen.add(sid)
+        for row in (known.get(entry_id) or {}).get("skills") or []:
+            sid = f"{entry_id}/{row['name']}"
             got = written.get(sid) or {}
             out.append(Skill(
-                id=sid, entry=entry_id, name=name, description=description,
-                path=f.relative_to(root).as_posix(), pinned=m.upstream.commit,
-                area=facts["area"], licence=m.upstream.licence,
+                id=sid, entry=entry_id, name=str(row["name"]),
+                description=str(row.get("description") or ""), path=str(row.get("path") or ""),
+                pinned=m.upstream.commit, area=facts["area"], licence=m.upstream.licence,
                 licence_line=facts["licence_line"] if outside else "",
                 allows=facts["allows"] if outside else "",
                 question=areas.question(m) if outside else "",
                 lines=tuple(str(x) for x in (got.get("lines") or []))))
     return out
+
+
+# Returns: The skills file as the sources fetched here give it: each listed entry's pinned
+#   commit, area and skills (from_source); an entry whose source is not fetched keeps what
+#   current (the shipped file) says of it. And the entries whose shipped skills were made for
+#   another commit than their pin but whose source is not here to make them again.
+def generate(base: Path | None = None, current: dict | None = None) -> tuple[dict, list[str]]:
+    from harness.entries import areas, registry
+
+    current = (current if current is not None else read_skills(base)).get("entries") or {}
+    root = registry.root(base)
+    entries, behind = {}, []
+    for entry_id, e in registry.entries(base).items():
+        if e.source_dir is None:
+            continue
+        rows = from_source(e, root)
+        pin = e.manifest.upstream.commit
+        if rows is None:
+            old = current.get(entry_id)
+            if old is None or old.get("pinned") != pin:
+                behind.append(entry_id)
+            if old is None:
+                continue
+            rows = old.get("skills") or []
+        entries[entry_id] = {"pinned": pin, "area": areas.area(e.manifest), "skills": rows}
+    return {"format": FORMAT, "about": SKILLS_ABOUT, "entries": entries}, behind
 
 
 # Returns: The skills whose lines need writing: [{"id", "path", "why"}], why "no lines" or "the
