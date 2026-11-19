@@ -241,23 +241,82 @@ def test_choosing_sets_haskaps_model_and_keeps_its_controls(clients, monkeypatch
     assert status == 400 and "usage credits" in got["error"], got
     assert ap.get("spec").primary["model"] == "anthropic/claude-zephyr-9"
     view = model_picker.models("claude-code")
-    by = {r["id"]: r for r in view["listing"]["models"]}
-    assert by["claude-fable-5-1[1m]"]["available"] is False and by["zephyr"]["available"] is True
+    sec = next(p for p in view["plans"] if p["route"] == "claude-code")
+    by = {r["id"]: r for r in sec["listing"]["models"]}
+    assert by["zephyr"]["available"] is True
+    fab = by["claude-fable-5-1[1m]"]
+    # A blocked model carries a short tag for its row; the full reason is kept for its title.
+    assert fab["available"] is False and fab["tag"] == "Needs usage credits" and "usage credits" in fab["reason"]
 
 
 # The plan is what the client reports, on Haskap's ladders or not: Claude Code's "max", a tier
-# never heard of, and a Codex plan type Haskap does not list are each shown exactly as reported,
-# signed in, with every model the client lists available; never "unknown plan" or refused.
-@pytest.mark.parametrize("route,tier", [("claude-code", "max"), ("claude-code", "max_50x_ultra"),
-                                        ("chatgpt", "enterprise_galaxy")])
-def test_a_reported_tier_is_shown_as_reported_and_refuses_nothing(clients, monkeypatch, route, tier):
+# never heard of, and a Codex plan type Haskap does not list are each kept exactly as reported,
+# signed in, with every model the client lists available; never "unknown plan" or refused. The
+# picker names it provider plus tier, title-cased, never the raw lowercase word.
+@pytest.mark.parametrize("route,tier,name", [
+    ("claude-code", "max", "Claude Max"), ("claude-code", "max_50x_ultra", "Claude Max 50x Ultra"),
+    ("chatgpt", "enterprise_galaxy", "ChatGPT Enterprise Galaxy")])
+def test_a_reported_tier_is_shown_as_reported_and_refuses_nothing(clients, monkeypatch, route, tier, name):
+    from harness.providers import plan_names
     from harness.ui import model_picker
 
     monkeypatch.setattr(accounts, "_recorded_level", lambda rid, key_mode=None: tier if rid == route else "")
+    monkeypatch.setattr(plan_names, "facts", lambda rid: {"tier": tier} if rid == route else {})
     t = accounts.plan_tier(route)
     assert t["name"] == tier and t["source"] == "provider", t
     assert accounts.plan_limits(route) == {}
     view = model_picker.models(route)
-    assert view["listing"]["plan"] == tier
-    rows = view["listing"]["models"]
+    sec = next(p for p in view["plans"] if p["route"] == route)
+    assert sec["name"] == name and tier not in sec["name"], sec["name"]
+    rows = sec["listing"]["models"]
     assert rows and all(r["available"] for r in rows if "fable" not in r["model"]), rows
+
+
+# Each model once: Claude Code's "Default (recommended)" row is folded into the row of the model
+# it resolves to, which carries the Default mark; the client's "Opus" row is named "Opus 5.5" with
+# the rest of its line as the description (never "Opus Opus 5.5").
+def test_the_default_is_marked_on_its_own_row_not_listed_twice():
+    from harness.ui import model_picker
+
+    rows = model_picker.rows_of([
+        {"id": "default", "model": "anthropic/claude-opus-5-5", "name": "Default (recommended)",
+         "description": "Opus 5.5 · Best for everyday, complex tasks", "default": True},
+        {"id": "opus", "model": "anthropic/claude-opus-5-5", "name": "Opus",
+         "description": "Opus 5.5 · Best for everyday, complex tasks", "default": False},
+        {"id": "sonnet", "model": "anthropic/claude-sonnet-5-5", "name": "Sonnet",
+         "description": "Sonnet 5.5 · Efficient for routine tasks", "default": False}])
+    assert [(r["id"], r["name"], r["description"], r["default"]) for r in rows] == [
+        ("opus", "Opus 5.5", "Best for everyday, complex tasks", True),
+        ("sonnet", "Sonnet 5.5", "Efficient for routine tasks", False)]
+    # A default that resolves to a model no other row lists stays, named for that model.
+    alone = model_picker.rows_of([{"id": "default", "model": "anthropic/claude-x-1",
+                                   "name": "Default (recommended)", "description": "X 1 · New", "default": True}])
+    assert [(r["name"], r["default"]) for r in alone] == [("X 1", True)]
+
+
+# Every connection Haskap can run on is its own section in one answer, plans first, each named for
+# its plan; the models chosen last are Recent, newest first, at most three, the one in use left out.
+def test_every_connection_is_a_section_and_recent_is_the_last_three_chosen(clients, monkeypatch):
+    from harness.providers import plan_names
+    from harness.ui import model_picker
+
+    monkeypatch.setattr(plan_names, "facts", lambda rid: {"claude-code": {"tier": "max", "plan_tier": "max_20x"},
+                                                          "chatgpt": {"tier": "pro"}}.get(rid, {}))
+    view = model_picker.models()
+    assert [(p["route"], p["name"], p["short"]) for p in view["plans"]] == [
+        ("claude-code", "Claude Max 20x", "Max"), ("chatgpt", "ChatGPT Pro", "Pro")]
+    assert view["several"] is True and view["recent"] == []
+    for route, model in (("claude-code", "anthropic/claude-haiku-5-5"), ("chatgpt", "openai/gpt-7-nova"),
+                         ("claude-code", "anthropic/claude-zephyr-9"), ("chatgpt", "openai/gpt-5.6-terra")):
+        status, got = model_picker.choose({"route": route, "model": model})
+        assert status == 200, got
+    view = model_picker.models()
+    # (The model in use, GPT-5.6-Terra, is not repeated under Recent.)
+    assert view["recent"] == [{"route": "claude-code", "model": "anthropic/claude-zephyr-9"},
+                              {"route": "chatgpt", "model": "openai/gpt-7-nova"},
+                              {"route": "claude-code", "model": "anthropic/claude-haiku-5-5"}]
+    assert view["current"]["plan"] == "ChatGPT Pro" and view["current"]["plan_short"] == "Pro"
+    # No section lists a model twice.
+    for p in view["plans"]:
+        ms = [r["model"] for r in p["listing"]["models"]]
+        assert len(ms) == len(set(ms)), ms

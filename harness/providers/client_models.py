@@ -5,8 +5,8 @@
 #   /api/v1/models), with what models.dev's pinned snapshot says of each. Kept per sign-in with a
 #   short expiry; when the client cannot be asked, the last list it gave, "as of" when it gave it.
 # Used by: harness.ui.server (GET /api/models), harness.ui.model_picker (the names kept for
-#   chosen models: kept_name, keep_name), harness.catalog.capabilities (a listed model is a
-#   catalogue model on that connection), harness.providers.availability (a listed model is
+#   chosen models: kept_name, keep_name; the picker's Recent: recent),
+#   harness.catalog.capabilities (a listed model is a catalogue model on that connection), harness.providers.availability (a listed model is
 #   available: no Haskap list second-guesses it), harness.providers.models_command (`harness
 #   models`), tests/providers/test_client_models.py.
 #
@@ -17,8 +17,8 @@
 # started with no token and asked model/list only).
 #
 # Cache: <state>/client-models.json (0600): {"version": 1, "routes": {route: {"key", "at",
-# "models": [row], "subscription"?}}}. ``key`` is the client's pinned version and the route's
-# connection generation: a new sign-in (after a Disconnect) or a new client reads again.
+# "models": [row], "subscription"?, "plan_tier"? (Claude Code's planTier)}}}. ``key`` is the
+# client's pinned version and the route's connection generation: a new sign-in (after a Disconnect) or a new client reads again.
 
 from __future__ import annotations
 
@@ -67,6 +67,17 @@ def _names() -> dict:
 # Returns: The name kept for ``model`` on ``route``, or "".
 def kept_name(route: str, model: str) -> str:
     return _names().get(f"{route}|{model}", "")
+
+
+# Returns: The models chosen in the picker, newest first: [(route, model)] (the names file keeps
+#   them in the order they were last chosen).
+def recent() -> list[tuple[str, str]]:
+    out = []
+    for k in reversed(list(_names())):
+        route, sep, model = k.partition("|")
+        if sep and route and model:
+            out.append((route, model))
+    return out
 
 
 # Keeps ``name`` as the client's name for ``model`` on ``route`` (at most NAMES_KEPT, newest).
@@ -164,7 +175,12 @@ def _claude_rows() -> tuple[list[dict], dict]:
                      "name": str(m.get("displayName") or value),
                      "description": str(m.get("description") or ""),
                      "default": value == "default", "efforts": efforts, "default_effort": ""})
-    return rows, {"subscription": got.get("subscription") or ""}
+    # The plan's tier with its multiplier ("max_20x"), which initialize does not give: Claude
+    # Code's own `claude auth status --json` ``planTier`` (a status read; never a credential).
+    plan_tier = ""
+    with contextlib.suppress(Exception):
+        plan_tier = str(claude_code.auth_status().get("planTier") or "")[:40]
+    return rows, {"subscription": got.get("subscription") or "", "plan_tier": plan_tier}
 
 
 # Returns: Codex's model/list as rows (models it marks hidden left out).
@@ -298,7 +314,7 @@ def _view(route_id: str, entry: dict | None, *, fresh: bool, error: str = "") ->
             "client": ASKED.get(route_id, a.name if a else route_id),
             "models": rows, "at": (entry or {}).get("at"), "fresh": fresh, "error": error,
             "effort": any(r.get("efforts") for r in rows),
-            **({"subscription": entry["subscription"]} if (entry or {}).get("subscription") else {}),
+            **({k: entry[k] for k in ("subscription", "plan_tier") if (entry or {}).get(k)}),
             **({"catalogue": True} if (entry or {}).get("catalogue") else {})}
 
 

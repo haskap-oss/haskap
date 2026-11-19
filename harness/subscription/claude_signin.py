@@ -497,6 +497,9 @@ def _record_status(*, signed_in: bool = False) -> dict:
                "state": "connected" if method == cc.SUBSCRIPTION_METHOD else "other_method",
                "auth_method": method, "email": str(st.get("email") or "")[:200], "org": org,
                "subscription": str(st.get("subscriptionType") or "")[:40],
+               # The plan's rate-limit tier as Claude Code reports it beside the subscription
+               # type ("max_5x", "max_20x"): its multiplier names the plan (Claude Max 5x).
+               "plan_tier": str(st.get("planTier") or "")[:40],
                "api_key_source": str(st.get("apiKeySource") or "")[:40],
                "connected_at": prior.get("connected_at") if same else time.time(),
                "limit": prior.get("limit") if same else None,

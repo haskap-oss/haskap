@@ -1,15 +1,19 @@
 # harness/ui/model_picker.py
 # Purpose: The composer's model picker: the models each connection's own client lists
-#   (harness.providers.client_models), the one in use, and choosing one, which sets this
-#   conversation's model and Haskap's model for new conversations (its agent profile's primary).
+#   (harness.providers.client_models), every connection at once, each under its plan's own name
+#   (harness.providers.plan_names), the one in use, the ones chosen last, and choosing one, which
+#   sets this conversation's model and Haskap's model for new conversations (its agent
+#   profile's primary).
 # Used by: harness.ui.agents_routes (get, post: after the owner's session and the same-site rule
 #   were checked); harness/ui/page/composer_models.js; tests/ui/test_model_picker.py.
 #
-# GET  /api/composer/models?route=<route>&conversation=<id>&refresh=1&cached=1 (cached: the last
-#        list only, no client asked; for the picker's label)
-#        {"current": {route, model, effort, name}, "routes": [{route, route_name, kind}],
-#         "listing": client_models.listing of ``route`` (the current one when not given), each row
-#         with "available" and "reason" (availability.of for Haskap), "route"}
+# GET  /api/composer/models?conversation=<id>&refresh=1&route=<route>&cached=1 (cached: the last
+#        lists only, no client asked; for the picker's label; refresh with route: that one only)
+#        {"current": {route, model, effort, name, plan, plan_short}, "plans": [one section per
+#         connection Haskap can run on, plans first: {route, kind, name ("Claude Max 20x"),
+#         short ("Max"), tier, provider, listing: client_models.listing with each model once
+#         (rows_of), each row with "available", "reason", "kind", "tag" and "route"}],
+#         "recent": [{route, model}], "several"}
 # POST /api/composer/model {route, model, effort, conversation}
 #        200 {"ok", "current"}: Haskap's primary is that model (its backups kept as saved), and
 #        conversation ``conversation`` (when given) moves to it; 400 {"error"} when the model is
@@ -31,16 +35,61 @@ import contextlib
 from harness import providers
 
 PROFILE = "spec"
+# How many models chosen last the picker shows under Recent.
+RECENT = 3
 
 
-# Returns: A listed row's short name as the picker shows it: the model it stands for ("Opus 5.5"
-#   from "Opus 5.5 · Best for ...") for the default row or a short lead, else the client's name.
+# A blocked model's tag in the list, by availability's kind; its full reason is in the row's
+# title and the picker's Help.
+TAGS = {"credit_billed": "Needs usage credits", "not_in_plan": "Not in your plan",
+        "tier_unknown": "Choose your plan", "limited": "At its limit",
+        "not_offered": "Not offered to you", "capability": "Can’t use tools",
+        "context_limited": "Window too small", "retired": "Retired",
+        "runtime_version": "Needs a newer client", "restricted": "Not allowed here",
+        "unsupported": "No longer supported", "unknown_model": "Not known to Haskap",
+        "route_mismatch": "Not served here", "expired": "Sign in again",
+        "not_connected": "Not connected", "not_installed": "Client not installed",
+        "rejected": "Sign in again", "not_permitted": "Not allowed here",
+        "other_method": "Signed in another way"}
+
+
+# Returns: (name, line): a listed row as the picker shows it. Where the client's line leads with
+#   the model it stands for ("Opus 5.5 · Best for ..." of the row "Opus", or of the client's
+#   default row), that is the name and the rest the line; else the client's name and line.
+def _display(row: dict) -> tuple[str, str]:
+    name, d = str(row.get("name") or ""), str(row.get("description") or "")
+    lead, sep, rest = d.partition(" · ")
+    if sep and lead and (row.get("default") or lead.lower().startswith(name.lower())):
+        return lead, rest
+    return name, d
+
+
+# Returns: A listing's rows as the picker shows them, each model once: the client's default row
+#   ("Default (recommended)") folded into the row of the model it resolves to, which is marked
+#   ``default``; a default with no such row stays, named for its model. Each row keeps the
+#   client's own name as ``client_name``; the default first, then the client's order.
+def rows_of(models: list[dict]) -> list[dict]:
+    rows = []
+    for r in models or []:
+        name, line = _display(r)
+        rows.append({**r, "client_name": r.get("name") or "", "name": name, "description": line})
+    drop = set()
+    for i, d in enumerate(rows):
+        if not d.get("default"):
+            continue
+        for j, r in enumerate(rows):
+            if j != i and j not in drop and r.get("model") == d.get("model") and not r.get("default"):
+                r["default"] = True
+                drop.add(i)
+                break
+    out = [r for i, r in enumerate(rows) if i not in drop]
+    out.sort(key=lambda r: not r.get("default"))
+    return out
+
+
+# Returns: A listed row's short name as the picker shows it ("Opus 5.5").
 def _short(row: dict) -> str:
-    d = str(row.get("description") or "")
-    k = d.find(" · ")
-    if k > 0 and (row.get("default") or k < 24):
-        return d[:k]
-    return str(row.get("name") or "")
+    return _display(row)[0]
 
 
 # Returns: What ``model`` on ``route`` is called (module comment), never its id; "" unknown.
@@ -50,9 +99,9 @@ def _name(route: str, model: str) -> str:
     if not route or not model:
         return ""
     with contextlib.suppress(Exception):
-        for row in client_models.last(route).get("models") or []:
-            if row.get("model") == model and _short(row):
-                return _short(row)
+        for row in rows_of(client_models.last(route).get("models") or []):
+            if row.get("model") == model and row.get("name"):
+                return row["name"]
     kept = client_models.kept_name(route, model)
     if kept:
         return kept
@@ -104,29 +153,70 @@ def _current(cid: str) -> dict:
     return {"route": route, "model": model, "effort": "", "name": _name(route, model)}
 
 
-# Returns: GET /api/composer/models's answer.
-def models(route: str = "", cid: str = "", refresh: bool = False, cached: bool = False) -> dict:
-    from harness.providers import accounts, availability, client_models
+# Returns: route_id's section of the picker: its plan's name (plan_names.plan), its kind, and
+#   its listing (client_models.listing, or ``last`` when ``cached``) with the rows as the picker
+#   shows them (rows_of), each with "available", "reason", "kind" and "tag" (TAGS) and "route".
+def _section(rid: str, kind: str, rts, *, cached: bool, refresh: bool) -> dict:
+    from harness.providers import availability, client_models, plan_names
     from harness.runtime import agent_profiles as ap
 
-    rts = accounts.routes()
-    routes = _routes(rts)
-    current = _current(cid)
-    rid = route or current.get("route") or (routes[0]["route"] if routes else "")
-    listing = (None if not rid else client_models.last(rid) if cached
+    listing = (client_models.last(rid) if cached
                else client_models.listing(rid, refresh=refresh, rts=rts))
-    if listing is not None:
-        # The account's plan exactly as its provider or client names it ("" when not reported).
-        with contextlib.suppress(Exception):
-            t = accounts.plan_tier(rid)
-            listing["plan"] = str(t.get("name") or t.get("provider_name") or "") \
-                if t.get("source") == "provider" else ""
-        needs = ap.BY_ID[PROFILE].needs
-        for row in listing["models"]:
-            a = availability.of({"route": rid, "model": row["model"]}, needs, profile=PROFILE,
-                                rts=rts)
-            row.update(route=rid, available=a["available"], reason=a["reason"])
-    return {"current": current, "routes": routes, "listing": listing}
+    needs = ap.BY_ID[PROFILE].needs
+    rows = []
+    for row in rows_of(listing.get("models") or []):
+        a = availability.of({"route": rid, "model": row["model"]}, needs, profile=PROFILE,
+                            rts=rts)
+        rows.append({**row, "route": rid, "available": a["available"], "reason": a["reason"],
+                     "kind": a["kind"], "tag": "" if a["available"] else
+                     TAGS.get(a["kind"], "Unavailable")})
+    p = plan_names.plan(rid)
+    return {"route": rid, "kind": kind, "name": p["name"], "short": p["short"],
+            "tier": p["tier"], "provider": p["provider"], "listing": {**listing, "models": rows}}
+
+
+# Returns: GET /api/composer/models's answer: every connection Haskap can run on, plans first,
+#   each its own section (``_section``), read from the clients at once (``cached``: the last
+#   lists only, no client asked; ``refresh``: asked again, only ``route`` when given), and the
+#   models chosen last that are still listed, the one in use left out (``recent``, newest first,
+#   at most RECENT).
+#   {"current": {route, model, effort, name, plan, plan_short}, "plans": [section], "recent":
+#   [{route, model}], "several": more than one section}.
+def models(route: str = "", cid: str = "", refresh: bool = False, cached: bool = False) -> dict:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from harness.providers import accounts, client_models
+
+    rts = accounts.routes()
+    want = [(r["route"], r["kind"]) for r in _routes(rts)]
+    current = _current(cid)
+    cur = current.get("route") or ""
+    if cur and cur not in [w[0] for w in want] and client_models.last(cur).get("models"):
+        # The model in use is on a connection Haskap cannot run on now: its last list is shown,
+        # its rows saying why they cannot be chosen.
+        want.append((cur, "plan" if cur in providers.sessions().values() else "api"))
+
+    def one(w):
+        try:
+            return _section(w[0], w[1], rts, cached=cached,
+                            refresh=refresh and (not route or route == w[0]))
+        except Exception:  # noqa: BLE001 - one connection that cannot be shown leaves the others
+            return None
+
+    with ThreadPoolExecutor(max_workers=max(1, min(8, len(want)))) as pool:
+        plans = [p for p in pool.map(one, want) if p is not None]
+    by = {p["route"]: p for p in plans}
+    if cur in by:
+        current = {**current, "plan": by[cur]["name"], "plan_short": by[cur]["short"]}
+    listed = {(p["route"], r["model"]) for p in plans for r in p["listing"]["models"]}
+    # (The model in use is ticked in its own section, not repeated under Recent.)
+    here = (cur, current.get("model") or "")
+    recent = [{"route": r, "model": m} for r, m in client_models.recent()
+              if (r, m) in listed and (r, m) != here]
+    # (A key whose provider has listed nothing yet has no section on the page.)
+    shown = [p for p in plans if p["kind"] == "plan" or p["listing"]["models"]]
+    return {"current": current, "plans": plans, "recent": recent[:RECENT],
+            "several": len(shown) > 1}
 
 
 # Returns: (status, POST /api/composer/model's answer).

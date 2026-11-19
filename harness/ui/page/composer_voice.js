@@ -49,8 +49,8 @@ function composerVoiceAttach(){
     model: {
       // The client's name for the model ("Opus 5.5"), never its id: 'Model' until it is read.
       label: () => (window.HaskapModelPicker ? window.HaskapModelPicker.label(convId()) : '') || 'Model',
-      // The model's id only here, in the chip's tooltip.
-      title: () => (window.HaskapModelPicker ? window.HaskapModelPicker.modelId(convId()) : '') || 'Select a model',
+      // The plan's full name and the model's id, only here, in the chip's tooltip.
+      title: () => (window.HaskapModelPicker ? window.HaskapModelPicker.title(convId()) : '') || 'Select a model',
       menu: (holder, close) => {
         if (!window.HaskapModelPicker) return null;
         const [x, undo] = extra();

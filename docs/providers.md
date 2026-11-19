@@ -516,6 +516,26 @@ includes:
 Kimi Code minimum tiers: `kimi-for-coding` Plus or Andante; `k3` and `k3-256k`
 Plus or Moderato; `kimi-for-coding-highspeed` Pro or Allegretto.
 
+**Plan names.** The composer's model picker lists every connection's models in
+one searchable list, a section per plan, named for the provider and the tier
+the plan's own client reports (`harness/providers/plan_names.py`). These are
+the fields each client gives, read with sign-in and status reads only:
+
+| Connection | Field | Example | Shown as |
+|---|---|---|---|
+| Claude subscription | `claude auth status --json` `subscriptionType` and `planTier`; Claude Code's `initialize` `account.subscriptionType` | `max`, `max_5x`; `Claude Max` | Claude Max 5x |
+| ChatGPT plan | the Sign in with ChatGPT ID token's `chatgpt_plan_type`. Codex's `account/read` answers `{"account": null}`, because Haskap's Codex holds no ChatGPT login of its own | `pro` | ChatGPT Pro |
+| Kimi Code | `userLevelName` | `Allegretto` | Kimi Code · Allegretto |
+| GLM Coding Plan | Z.ai's quota read `data.level` | `max` | GLM Coding Max |
+| GitHub Copilot | `copilot_plan` and `access_type_sku` | `individual`, `plus_monthly_subscriber_quota` | GitHub Copilot Pro+ |
+| API keys, OpenRouter | none | | Anthropic API, OpenRouter |
+
+A tier word Haskap has not seen is shown title-cased as it is
+(`enterprise_gold_2027` is "Enterprise Gold 2027"). It is a name only: an
+unknown tier never makes a model Unavailable. With no tier reported (a ChatGPT
+sign-in whose token named none), the section is the provider's name alone
+until you choose the plan on the connection's card.
+
 ## Model registry
 
 `harness/catalog/models.yaml` is the model registry: the one record of what
