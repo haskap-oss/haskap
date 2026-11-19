@@ -179,9 +179,14 @@ def view() -> dict:
 
 # Starts the login process for attempt ``aid`` and watches it (``_watch``) on this thread.
 def _spawn_and_watch(aid: str, argv: list[str]) -> None:
+    from harness.runtime.run_env import subprocess_env
+
     try:
+        # (cli.env is built by subprocess_env already; passed through it here too, so this
+        # spawn is seen to strip every credential.)
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, env=cli.env(),
+                                stderr=subprocess.STDOUT,
+                                env=subprocess_env(cli.env(), harness_tools=False),
                                 cwd=str(cli.work_dir()), start_new_session=True)
     except OSError as exc:
         with _lock:

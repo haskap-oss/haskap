@@ -418,6 +418,9 @@ class CopilotRuntime:
             out.status, out.error = "failed", {"code": "haskapRuntimeUnavailable",
                                                "message": str(exc)}
             return out
+        from harness.runtime.run_env import subprocess_env
+
+        # (cli.env is built by subprocess_env already; passed through it at the spawn too.)
         extra = dict(self.context.settings) if self.context is not None else {}
         piped = len(text) > ARG_MAX_TEXT
         if self.gate is not None:
@@ -430,7 +433,8 @@ class CopilotRuntime:
             try:
                 self.proc = subprocess.Popen(
                     argv, stdin=subprocess.PIPE if piped else subprocess.DEVNULL,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=cli.env(**extra),
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    env=subprocess_env(cli.env(**extra), harness_tools=False),
                     cwd=str(cli.work_dir()), start_new_session=True)
             except OSError as exc:
                 out.status, out.error = "failed", {"code": "haskapRuntimeUnavailable",

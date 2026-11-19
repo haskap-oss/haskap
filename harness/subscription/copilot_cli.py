@@ -278,11 +278,14 @@ class Headless:
     # Starts the server and checks its protocol version (``connect``, as the SDK does).
     # Errors: Unavailable when it cannot start or speaks another protocol.
     def start(self) -> Headless:
+        from harness.runtime.run_env import subprocess_env
+
         prepare_home()
         argv = command("--headless", "--stdio", "--no-auto-update", "--log-level", "error")
         try:
             self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.DEVNULL, env=env(),
+                                         stderr=subprocess.DEVNULL,
+                                         env=subprocess_env(env(), harness_tools=False),
                                          cwd=str(work_dir()), start_new_session=True)
         except OSError as exc:
             raise Unavailable(f"the GitHub Copilot CLI did not start: {exc}") from exc
