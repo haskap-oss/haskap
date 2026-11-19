@@ -23,7 +23,6 @@ const CATALOG_CSS = `
 .cat-card-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;align-self:end;padding-top:4px}
 .cat-card-acts .dim{font-size:12px}
 .cat-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--dim)}
-.cat-runs{display:grid;gap:6px;margin:0;padding:0;list-style:none}.cat-runs li{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;align-items:baseline}
 .modal.cat-pop .sheet{width:min(820px,100%);max-height:min(86vh,860px);max-height:min(86dvh,860px);border-radius:18px}
 .modal.cat-pop.cat-pop-wide .sheet{width:min(1240px,100%)}
 .cat-pop-head{display:flex;align-items:flex-start;gap:12px;padding:18px 20px 0}
@@ -161,7 +160,6 @@ async function renderCatalog(entryId, tab){
     ev.preventDefault(); catalogSelect(all[to].dataset.tab, true);
   });
   for (const u of data.unreadable || []) page.append(el('div', 'problem', 'The entry ' + u.id + ' could not be read: ' + u.why));
-  page.append(catalogRunsOf());
   const asked = catalogShelf; catalogShelf = '';
   const start = [asked, catalogTab].find(id => full.some(s => s.id === id)) || (full[0] || {}).id;
   if (start) catalogSelect(start, !!asked);
@@ -336,23 +334,4 @@ function catalogKeep(was, now){
   }
   if (catalogPop) catalogPop.dismiss(false);
   return false;
-}
-
-// The latest runs of catalog entries (GET /api/entry-runs), newest first, each opening its page;
-// nothing is shown when there are none.
-function catalogRunsOf(){
-  const sec = el('section'); sec.dataset.part = 'entry-runs'; sec.hidden = true;
-  sec.append(el('h3', null, 'Your recent runs'));
-  const list = el('ul', 'cat-runs'); sec.append(list);
-  api('/api/entry-runs').then(out => {
-    const runs = (out.runs || []).slice(0, 5);
-    for (const r of runs) {
-      const li = el('li'); li.dataset.run = r.run_id;
-      const a = el('button', 'link', (r.entry || r.workflow) + ': ' + (r.goal || r.workflow || r.run_id)); a.type = 'button'; a.onclick = () => open('entryrun', r.run_id);
-      li.append(a, el('span', 'dim', entryRunStateWords(r.state, r.outcome)), el('span', 'dim', r.started ? whenText(r.started) : ''));
-      list.append(li);
-    }
-    sec.hidden = !runs.length;
-  }).catch(() => {});
-  return sec;
 }
