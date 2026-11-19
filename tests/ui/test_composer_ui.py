@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -66,7 +67,8 @@ def test_the_composer(world, tmp_path, width, height):  # noqa: F811
         at = page.js("""const i = document.getElementById('input'); i.focus();
             i.value = '@'; i.selectionStart = i.selectionEnd = 1;
             i.dispatchEvent(new Event('input', {bubbles: true}));
-            await until(() => document.querySelector('[data-part=composer-mentions] [role=option]'), 10000);
+            // Measured once it has opened (its motion ended).
+            await until(() => document.querySelector('[data-part=composer-mentions][data-ui-menu=open] [role=option]'), 10000);
             const list = document.querySelector('[data-part=composer-mentions]'), box = document.getElementById('box');
             const l = list.getBoundingClientRect(), b = box.getBoundingClientRect();
             const rows = [...list.querySelectorAll('[role=option]')].map(o => o.innerText.replace(/\\s+/g, ' ').trim());
@@ -78,7 +80,8 @@ def test_the_composer(world, tmp_path, width, height):  # noqa: F811
         picked = page.js("""const i = document.getElementById('input');
             i.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
             i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-            await new Promise(r => setTimeout(r, 50));
+            // Gone once its close has faded (about 100ms).
+            await until(() => !document.querySelector('[data-part=composer-mentions]'), 1000).catch(() => 0);
             return {value: i.value, open: !!document.querySelector('[data-part=composer-mentions]'),
               mode: document.getElementById('send').dataset.mode}""")
         assert picked["value"].startswith("@") and picked["value"].endswith(" ")
@@ -89,7 +92,7 @@ def test_the_composer(world, tmp_path, width, height):  # noqa: F811
             await until(() => document.querySelector('[data-part=composer-mentions] [role=option]'), 10000);
             const n = document.querySelectorAll('[data-part=composer-mentions] [role=option]').length;
             i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-            await new Promise(r => setTimeout(r, 50));
+            await until(() => !document.querySelector('[data-part=composer-mentions]'), 1000).catch(() => 0);
             const open = !!document.querySelector('[data-part=composer-mentions]');
             i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true}));
             return {n, open}""")
@@ -249,6 +252,11 @@ def _media(page, **features):
         {"name": k.replace("_", "-"), "value": v} for k, v in features.items()])
 
 
+# Waits, at most about the close's fade and then some (1s), until nothing matches selector.
+def _gone(page, selector):
+    page.js(f"await until(() => !document.querySelector({json.dumps(selector)}), 1000).catch(() => 0); return 1")
+
+
 # Saves a screenshot when HASKAP_TEST_SHOTS is set.
 def _shot(page, name):
     if SHOTS.name:
@@ -288,7 +296,7 @@ def test_the_approval_chip(world, tmp_path, width, height):  # noqa: F811
         assert own == ["composer-model", "composer-approval", "send"], own
         # The pop-up, opened by a click: the three modes, Ask chosen and the default, focus on it.
         page.click("#box [data-part=composer-approval]")
-        page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready]'), 15000);"
+        page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready][data-ui-menu=open]'), 15000);"
                 " await new Promise(r => setTimeout(r, 50)); return 1")
         menu = page.js(MENU)
         assert menu["role"] == "dialog" and menu["label"] == "Approval mode"
@@ -326,13 +334,14 @@ def test_the_approval_chip(world, tmp_path, width, height):  # noqa: F811
         assert menu["lines"][-1] == "Saved: Approve when Haskap's checks pass."
         chip = page.js(CHIP)
         assert chip["word"] == "Checks pass" and chip["label"] == "Approval mode: Approve when Haskap's checks pass"
-        # Escape closes it and gives focus back to the chip.
+        # Escape closes it and gives focus back to the chip; the pop-up is gone once its close has faded.
         page.press("Escape")
         chip = page.js(CHIP)
+        _gone(page, "[data-part=composer-approval-menu]")
         assert page.js(MENU) is None and chip["expanded"] == "false" and chip["focused"], chip
         # The chip by keyboard: Enter opens it on the current mode; a click on another chooses.
         page.press("Enter")
-        page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready]'), 15000);"
+        page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready][data-ui-menu=open]'), 15000);"
                 " await new Promise(r => setTimeout(r, 50)); return 1")
         assert page.js(MENU)["focus"] == "auto_checks"
         page.click("[data-part=composer-approval-menu] [data-mode=full_auto]")
@@ -341,6 +350,7 @@ def test_the_approval_chip(world, tmp_path, width, height):  # noqa: F811
         assert page.js(CHIP)["word"] == "Full auto"
         # A click outside closes it.
         page.click("#input")
+        _gone(page, "[data-part=composer-approval-menu]")
         assert page.js(MENU) is None
         assert page.js("return document.documentElement.scrollWidth - innerWidth") <= 1
         assert not page.errors, page.errors
@@ -405,7 +415,7 @@ def test_the_conversation_chip_the_working_arcs_and_the_loader(world, tmp_path, 
                 page.js("document.getElementById('chat').scrollTop = 0; return 1")
                 _shot(page, f"loader-and-working-{w}-{scheme}.png")
                 page.click("#box [data-part=composer-approval]")
-                page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready]'), 15000); return 1")
+                page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready][data-ui-menu=open]'), 15000); return 1")
                 m = page.js(MENU)
                 assert m["left"] >= 0 and m["right"] <= m["iw"] and m["top"] >= 0, (w, m)
                 _placed(m, w)
@@ -421,4 +431,109 @@ def test_the_conversation_chip_the_working_arcs_and_the_loader(world, tmp_path, 
         assert not page.errors, page.errors
     finally:
         standin.holding.clear()
+        page.close()
+
+
+# The approval pop-up's motion as shown: its state (page/00_menu_motion.js), opacity, transform and
+# its origin against its size, and how many there are.
+MOTION = """
+const all = document.querySelectorAll(SEL), m = all[0];
+if (!m) return {count: 0};
+const s = getComputedStyle(m);
+return {count: all.length, state: m.dataset.uiMenu || '', opacity: Number(s.opacity), transform: s.transform,
+        origin: s.transformOrigin, w: m.offsetWidth, h: m.offsetHeight, out: document.querySelectorAll('.ui-menu-out').length};
+"""
+
+
+def _motion(page, sel="[data-part=composer-approval-menu]"):
+    return page.js(f"const SEL = {json.dumps(sel)};" + MOTION)
+
+
+# A real double-click (two presses, the second a double-click's) in the middle of selector.
+def _double_click(page, selector):
+    x, y = page.js(f"const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect();"
+                   " return [r.left + r.width / 2, r.top + r.height / 2]")
+    page.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+    for n in (1, 2):
+        for kind in ("mousePressed", "mouseReleased"):
+            page.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=n)
+
+
+# The menus' motion (page/00_menu_motion.js), on the approval chip's pop-up: seen mid-way with the
+# page slowed down tenfold, it opens partly faded, moved and scaled from the chip's corner (its
+# origin bottom right), and is at rest once open; Escape fades it out and it is gone once its close
+# has ended. At full speed a menu closed with Escape is gone within its fade (and a second); a
+# double-click on the chip leaves exactly one pop-up, open and at rest, and so do three fast
+# clicks (open, close, open); the model picker's pop-up too. The slowed frames are saved.
+def test_the_menus_open_and_close_with_motion(world, tmp_path):  # noqa: F811
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    frames = SHOTS if SHOTS.name else tmp_path
+    try:
+        signin.open_signed_in(page, world, "/")
+        page.js("await until(() => document.querySelector('#box [data-part=composer-approval]:not([hidden])'), 30000); return 1")
+        page.call("Animation.enable")
+        page.call("Animation.setPlaybackRate", playbackRate=0.1)
+        page.js("document.querySelector('#box [data-part=composer-approval]').click(); return 1")
+        opening = []
+        for n in range(14):
+            opening.append(_motion(page))
+            page.shot(frames / f"motion-open-{n:02d}.png")
+            if opening[-1].get("state") == "open":
+                break
+            page.js("await new Promise(r => setTimeout(r, 120)); return 1")
+        mid = [f for f in opening if f.get("state") == "opening" and 0 < f["opacity"] < 1]
+        assert mid and all(f["transform"] != "none" for f in mid), opening
+        # From the chip's corner: the pop-up's bottom right.
+        for f in mid:
+            ox, oy = (float(v.rstrip("px")) for v in f["origin"].split())
+            assert abs(ox - f["w"]) <= 1 and abs(oy - f["h"]) <= 1, f
+        assert opening[-1]["state"] == "open" and opening[-1]["opacity"] == 1, opening
+        assert opening[-1]["transform"] == "none" and opening[-1]["count"] == 1, opening
+        page.press("Escape")
+        closing = []
+        for n in range(12):
+            closing.append(_motion(page))
+            page.shot(frames / f"motion-close-{n:02d}.png")
+            if not closing[-1]["count"]:
+                break
+            page.js("await new Promise(r => setTimeout(r, 100)); return 1")
+        assert any(f.get("state") == "closing" and 0 < f["opacity"] < 1 for f in closing), closing
+        assert closing[-1]["count"] == 0, closing
+        page.call("Animation.setPlaybackRate", playbackRate=1)
+
+        # Full speed: Escape, then gone after the fade.
+        page.click("#box [data-part=composer-approval]")
+        page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready][data-ui-menu=open]'), 15000); return 1")
+        page.press("Escape")
+        assert page.js("return document.querySelector('#box [data-part=composer-approval]').getAttribute('aria-expanded')") == "false"
+        page.js("await until(() => !document.querySelector('[data-part=composer-approval-menu]'), 1000); return 1")
+        # A double-click: exactly one, open and at rest, nothing half faded.
+        _double_click(page, "#box [data-part=composer-approval]")
+        page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ui-menu=open]'), 2000);"
+                " await new Promise(r => setTimeout(r, 300)); return 1")
+        got = _motion(page)
+        assert got["count"] == 1 and got["state"] == "open" and got["opacity"] == 1 and got["out"] == 0, got
+        assert page.js("return document.querySelector('#box [data-part=composer-approval]').getAttribute('aria-expanded')") == "true"
+        page.press("Escape")
+        page.js("await until(() => !document.querySelector('[data-part=composer-approval-menu]'), 1000); return 1")
+        # Three fast clicks: open, close, open: never two, and one at rest at the end.
+        fast = page.js("""const c = document.querySelector('#box [data-part=composer-approval]');
+            c.click(); c.click(); c.click();
+            const right = document.querySelectorAll('[data-part=composer-approval-menu]').length;
+            await until(() => document.querySelector('[data-part=composer-approval-menu][data-ui-menu=open]'), 2000);
+            await new Promise(r => setTimeout(r, 300)); return right""")
+        got = _motion(page)
+        assert fast == 1 and got["count"] == 1 and got["state"] == "open" and got["opacity"] == 1 and got["out"] == 0, (fast, got)
+        page.press("Escape")
+        page.js("await until(() => !document.querySelector('[data-part=composer-approval-menu]'), 1000); return 1")
+        # The model picker's pop-up: a double-click leaves one, from its bottom left.
+        _double_click(page, "#box [data-part=composer-model]")
+        page.js("await until(() => document.querySelector('[data-part=composer-model-menu][data-ui-menu=open]'), 2000);"
+                " await new Promise(r => setTimeout(r, 300)); return 1")
+        got = _motion(page, "[data-part=composer-model-menu]")
+        assert got["count"] == 1 and got["opacity"] == 1 and got["out"] == 0, got
+        assert page.js("return getComputedStyle(document.querySelector('[data-part=composer-model-menu]'))"
+                       ".getPropertyValue('--ui-menu-origin').trim()") == "left bottom"
+        assert not page.errors, page.errors
+    finally:
         page.close()

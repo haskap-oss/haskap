@@ -208,7 +208,7 @@
 
     // The @ list.
     let mention = null;
-    function closeMention() { if (mention) { mention.bar.remove(); mention = null; } }
+    function closeMention() { if (mention) { uiMenuClose(mention.bar); mention = null; } }
     async function openMention() {
       const m = /(^|\s)@([\w-]*)$/.exec(input.value.slice(0, input.selectionStart));
       if (!m) { closeMention(); return; }
@@ -224,6 +224,7 @@
         lb.setAttribute('aria-label', 'Agents that join conversations'); lb.id = 'cmp-mention-' + Math.random().toString(36).slice(2, 8);
         inner.prepend(lb); mention = {bar: lb, i: 0};
         input.setAttribute('aria-controls', lb.id);
+        uiMenuOpen(lb, input, {from: 'bottom'});
       }
       mention.hits = hits; mention.i = Math.min(mention.i, Math.max(0, hits.length - 1));
       const lb = mention.bar; lb.textContent = '';
@@ -279,20 +280,22 @@
     function closeMenu() {
       if (!menu) return;
       if (typeof menuDone === 'function') menuDone(menu);
-      menu.remove(); menu = menuDone = null; if (picker) picker.setAttribute('aria-expanded', 'false');
+      uiMenuClose(menu); menu = menuDone = null; if (picker) picker.setAttribute('aria-expanded', 'false');
     }
     function drawModel() {
       if (!opts.model) { if (picker) picker.remove(); picker = null; return; }
       if (!picker) {
         picker = make('button', 'ghost small cmp-model'); picker.type = 'button'; picker.dataset.part = 'composer-model';
         picker.setAttribute('aria-haspopup', 'dialog'); picker.setAttribute('aria-expanded', 'false');
-        picker.onclick = () => {
+        picker.onclick = e => {
+          if (uiMenuRepeat(e)) return;          // a double-click keeps it open
           if (menu) { closeMenu(); return; }
           closeApproval();
           menu = make('div', 'cmp-model-menu'); menu.dataset.part = 'composer-model-menu'; menu.setAttribute('role', 'dialog');
           menu.setAttribute('aria-label', 'The model');
           if (opts.model.menu) menuDone = opts.model.menu(menu, closeMenu);
           inner.append(menu); picker.setAttribute('aria-expanded', 'true');
+          uiMenuOpen(menu, picker, {from: 'bottom', side: 'left'});
           menu.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); picker.focus(); } });
         };
         // On the left, right after Attach (first in the bar when there is no Attach).
@@ -320,7 +323,7 @@
     function closeApproval(back) {
       if (!apMenu) return;
       removeEventListener('resize', placeApproval);
-      apMenu.remove(); apMenu = null; if (chip) { chip.setAttribute('aria-expanded', 'false'); if (back) chip.focus(); }
+      uiMenuClose(apMenu); apMenu = null; if (chip) { chip.setAttribute('aria-expanded', 'false'); if (back) chip.focus(); }
     }
     async function openApproval() {
       if (apMenu) { closeApproval(); return; }
@@ -332,6 +335,7 @@
       const mine = apMenu, before = AP().now() || {};
       AP().fill(mine, icon); inner.append(mine); chip.setAttribute('aria-expanded', 'true');
       placeApproval(); addEventListener('resize', placeApproval);
+      uiMenuOpen(mine, chip, {from: 'bottom', side: 'right'});
       // Read again (another tab may have changed it); drawn again only when it differs.
       const now = await AP().read(true) || {};
       if (apMenu !== mine) return;
@@ -344,7 +348,7 @@
       if (!chip) {
         chip = make('button', 'ghost small cmp-approval'); chip.type = 'button'; chip.dataset.part = 'composer-approval';
         chip.setAttribute('aria-haspopup', 'dialog'); chip.setAttribute('aria-expanded', 'false'); chip.hidden = true;
-        chip.onclick = () => openApproval();
+        chip.onclick = e => { if (!uiMenuRepeat(e)) openApproval(); };   // a double-click keeps it open
         chip.addEventListener('keydown', e => {
           if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !apMenu) { e.preventDefault(); openApproval(); }
           if (e.key === 'Escape' && apMenu) { e.preventDefault(); closeApproval(true); }

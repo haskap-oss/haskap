@@ -111,12 +111,15 @@ function openConvMenu(row, it, x, y){
     b.onclick = e => { e.preventDefault(); e.stopPropagation(); closeConvMenu(false); m.run(); };
     li.append(b); menu.append(li);
   });
+  // A menu still closing goes at once: one #conv-menu on the page.
+  document.querySelectorAll('.convmenu').forEach(m => uiMenuClose(m, {now: true}));
   document.body.append(menu);
   row.classList.add('menu-open');
   const r = row.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
   const px = x == null ? r.right - w : x, py = y == null ? r.bottom + 2 : y;
   menu.style.left = Math.max(8, Math.min(px, innerWidth - w - 8)) + 'px';
   menu.style.top = Math.max(8, py + h > innerHeight - 8 ? py - h : py) + 'px';
+  uiMenuOpen(menu, row);
   const buttons = () => [...menu.querySelectorAll('button')];
   menu.addEventListener('keydown', e => {
     const bs = buttons(), i = bs.indexOf(document.activeElement);
@@ -140,7 +143,7 @@ let convMenuState = null;
 function closeConvMenu(refocus){
   const st = convMenuState; if (!st) return;
   convMenuState = null;
-  st.menu.remove(); st.row.classList.remove('menu-open');
+  uiMenuClose(st.menu); st.row.classList.remove('menu-open');
   document.removeEventListener('pointerdown', st.away, true);
   if (refocus && document.contains(st.row)) st.row.focus();
 }

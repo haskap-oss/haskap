@@ -2711,7 +2711,8 @@ function place(pop, anchor){
 }
 // A small panel under the control that opened it, for secondary facts. Not a dialog: it closes on
 // Escape, on a click elsewhere, or from its button, and focus returns to the anchor. Any other open
-// popover is removed first. Placed (place) once its content is in. Returns {body, close}.
+// popover is removed first. Placed (place) once its content is in. It opens and closes with the
+// menus' motion (page/00_menu_motion.js). Returns {body, close}.
 function popover(anchor, title){
   document.querySelectorAll('.popover').forEach(x => x.remove());
   const pop = el('div', 'popover'); pop.setAttribute('role', 'region'); pop.setAttribute('aria-label', title);
@@ -2722,8 +2723,10 @@ function popover(anchor, title){
   // Placed now and again once the caller has filled it (its size is known only then).
   place(pop, anchor); setTimeout(() => { if (document.contains(pop)) place(pop, anchor); }, 0);
   anchor.setAttribute('aria-expanded', 'true');
+  // Shown once the caller has filled it (this task), from the side of the anchor it is on.
+  queueMicrotask(() => { if (pop.isConnected) { place(pop, anchor); uiMenuOpen(pop, anchor); } });
   // Removes the popover, stops listening for outside clicks and gives focus back to the anchor.
-  const close = () => { pop.remove(); anchor.setAttribute('aria-expanded', 'false');
+  const close = () => { uiMenuClose(pop); anchor.setAttribute('aria-expanded', 'false');
     document.removeEventListener('mousedown', away, true); if (document.contains(anchor)) anchor.focus(); };
   // Closes the popover on a press outside it and its anchor.
   const away = e => { if (!pop.contains(e.target) && e.target !== anchor) close(); };
@@ -7123,7 +7126,8 @@ function actionMenu(anchor, items, title = 'More'){
 function moreButton(id, label, items){
   const b = el('button', 'icon', '⋯'); b.id = id; b.type = 'button'; b.title = label;
   b.setAttribute('aria-label', label); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
-  b.onclick = () => actionMenu(b, items());
+  // The second click of a double-click keeps the menu the first opened.
+  b.onclick = e => { if (!uiMenuRepeat(e)) actionMenu(b, items()); };
   return b;
 }
 // Where the work is: the project checkout on the execution computer, and a run's own working copy

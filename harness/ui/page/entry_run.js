@@ -435,7 +435,7 @@ function erShowMenu(choices, switches, onChange, part){
   let value = choices[0][0]; const sw = Object.fromEntries(switches.map(([k, , on]) => [k, on]));
   for (const [k, t] of choices) {
     const b = el('button', 'er-dd-opt', t); b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(k === value)); b.dataset.value = k;
-    b.onclick = () => { value = k; lab.textContent = 'Show: ' + t; for (const x of menu.querySelectorAll('[role=menuitemradio]')) x.setAttribute('aria-checked', String(x === b)); d.open = false; onChange(value, sw); };
+    b.onclick = () => { value = k; lab.textContent = 'Show: ' + t; for (const x of menu.querySelectorAll('[role=menuitemradio]')) x.setAttribute('aria-checked', String(x === b)); shut(); onChange(value, sw); };
     menu.append(b);
   }
   for (const [k, t] of switches) {
@@ -444,6 +444,17 @@ function erShowMenu(choices, switches, onChange, part){
     menu.append(b);
   }
   d.append(menu);
+  // It opens and closes with the menus' motion (page/00_menu_motion.js): closing fades it, then
+  // folds the <details>; a press on the button while it fades opens it again; the second click of
+  // a double-click keeps it open.
+  function shut() { if (d.open) uiMenuClose(menu, {done: () => { d.open = false; }}); }
+  sm.addEventListener('click', e => {
+    e.preventDefault();
+    if (uiMenuRepeat(e)) return;
+    if (!d.open) { d.open = true; uiMenuOpen(menu, sm); }
+    else if (menu.dataset.uiMenu === 'closing') uiMenuOpen(menu, sm); else shut();
+  });
+  d.addEventListener('toggle', () => { if (d.open && !menu.dataset.uiMenu) uiMenuOpen(menu, sm); });
   return d;
 }
 

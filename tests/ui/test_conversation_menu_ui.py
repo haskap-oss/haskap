@@ -108,7 +108,9 @@ def test_the_menu_opens_on_the_targeted_row(ui, tmp_path, size):
             _key(page, "End", "End", 35)
             assert page.js("return document.activeElement.textContent") == "Delete conversation"
             _key(page, "Escape", "Escape", 27)
-            assert page.js("return !document.getElementById('conv-menu') && document.activeElement.getAttribute('href')") == f"#session/{a}"
+            # Gone once its close has faded (page/00_menu_motion.js, about 100ms).
+            assert page.js("await until(() => !document.getElementById('conv-menu'), 1000).catch(() => 0);"
+                           " return !document.getElementById('conv-menu') && document.activeElement.getAttribute('href')") == f"#session/{a}"
             # Shift+F10 on another focused row opens that row's menu.
             page.js(f"document.querySelector({json.dumps(ROW.format(b))}).focus(); return 1")
             _key(page, "F10", "F10", 121, modifiers=8)
@@ -122,7 +124,8 @@ def test_the_menu_opens_on_the_targeted_row(ui, tmp_path, size):
             assert page.js("return location.hash") in ("", "#"), "the button does not open the row"
             _shot(page, "1-menu", size)
             _key(page, "Escape", "Escape", 27)
-            assert page.js("return !document.getElementById('conv-menu') && document.body.classList.contains('nav-open')"), \
+            assert page.js("await until(() => !document.getElementById('conv-menu'), 1000).catch(() => 0);"
+                           " return !document.getElementById('conv-menu') && document.body.classList.contains('nav-open')"), \
                 "Escape closes the menu, not the list"
             page.click(ROW.format(a) + " .conv-more")
             m = page.js("await until(() => document.getElementById('conv-menu'), 3000); " + MENU)

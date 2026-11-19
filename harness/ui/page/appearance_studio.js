@@ -254,7 +254,7 @@
     if(!current.moved&&current.corner)openVisibilityMenu(current.id||current.shell,current.handle);
   }
   function closeVisibilityMenu(restore=true){
-    visibilityMenu?.remove();visibilityMenu=null;menuOpener?.setAttribute('aria-expanded','false');if(restore)menuOpener?.focus();menuOpener=null;
+    if(visibilityMenu)uiMenuClose(visibilityMenu);visibilityMenu=null;menuOpener?.setAttribute('aria-expanded','false');if(restore)menuOpener?.focus();menuOpener=null;
   }
   function setHidden(id,hidden){
     if(id==='sidebar'&&hidden&&document.body.classList.contains('nav-open'))document.querySelector('#scrim')?.click?.();
@@ -263,7 +263,7 @@
     document.querySelector('.as-hidden-button')?.focus();
   }
   function openVisibilityMenu(id,opener){
-    closeVisibilityMenu(false);menuOpener=opener;opener?.setAttribute('aria-expanded','true');
+    closeVisibilityMenu(false);document.querySelectorAll('.as-visibility-menu').forEach(m=>uiMenuClose(m,{now:true}));menuOpener=opener;opener?.setAttribute('aria-expanded','true');
     const menu=make('div','as-visibility-menu');menu.setAttribute('role','menu');menu.setAttribute('aria-label','Workspace visibility');visibilityMenu=menu;
     const item=(text,action)=>{const button=make('button',null,text);button.type='button';button.setAttribute('role','menuitem');button.onclick=action;menu.append(button);return button;};
     if(id&&editing)item('Hide '+labelOf[id],()=>setHidden(id,true));
@@ -271,7 +271,7 @@
     if(prefs.hidden.length>1)item('Show all hidden sections',()=>{closeVisibilityMenu(false);prefs.hidden=[];persist('All workspace sections shown.');const announcement=document.querySelector('#announce');if(announcement)announcement.textContent='All workspace sections shown.';focusWorkspaceHeader();});
     if(!menu.children.length){closeVisibilityMenu();return;}
     menu.onkeydown=event=>{const buttons=Array.from(menu.children),index=buttons.indexOf(document.activeElement),next=event.key==='ArrowDown'?(index+1)%buttons.length:event.key==='ArrowUp'?(index+buttons.length-1)%buttons.length:event.key==='Home'?0:event.key==='End'?buttons.length-1:null;if(next!==null){event.preventDefault();buttons[next].focus();}else if(event.key==='Tab')closeVisibilityMenu();};
-    document.body.append(menu);const rect=opener.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(rect.left,(window.innerWidth||1000)-260))+'px';menu.style.top=Math.max(8,Math.min(rect.bottom+8,(window.innerHeight||800)-menu.getBoundingClientRect().height-8))+'px';menu.children[0].focus();
+    document.body.append(menu);const rect=opener.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(rect.left,(window.innerWidth||1000)-260))+'px';menu.style.top=Math.max(8,Math.min(rect.bottom+8,(window.innerHeight||800)-menu.getBoundingClientRect().height-8))+'px';uiMenuOpen(menu,opener);menu.children[0].focus();
   }
   function decorate(){
     apply();

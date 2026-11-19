@@ -844,8 +844,10 @@ function awSplit(page, rerender){
   const hidden = el('div'); hidden.hidden = true; page.append(hidden);
   if (typeof defaultsControl === 'function') defaultsControl(page, hidden, rerender);
   let menu = null;
-  const shut = () => { if (menu) { menu.remove(); menu = null; more.setAttribute('aria-expanded', 'false'); } };
-  more.onclick = () => {
+  // It opens and closes with the menus' motion (page/00_menu_motion.js).
+  const shut = () => { if (menu) { uiMenuClose(menu); menu = null; more.setAttribute('aria-expanded', 'false'); } };
+  more.onclick = e => {
+    if (uiMenuRepeat(e)) return;          // a double-click keeps it open
     if (menu) { shut(); return; }
     menu = el('div', 'aw-menu'); menu.setAttribute('role', 'menu'); menu.dataset.part = 'agents-menu';
     const item = (key, text, go, off) => { const b = el('button', null, text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.action = key;
@@ -860,7 +862,7 @@ function awSplit(page, rerender){
       item('import-workflow', 'Import a workflow', () => awImportWorkflows(rerender));
       item('export-workflows', 'Export all workflows', awExportWorkflows);
     }
-    wrap.append(menu); more.setAttribute('aria-expanded', 'true');
+    wrap.append(menu); more.setAttribute('aria-expanded', 'true'); uiMenuOpen(menu, more);
     const first = menu.querySelector('button:not(:disabled)'); if (first) first.focus();
     menu.addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); more.focus(); } });
   };
