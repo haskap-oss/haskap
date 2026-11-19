@@ -4,7 +4,12 @@
 //   voice mode ("Listening…" with a small wave above the box, and two round buttons: mute, and
 //   end voice), an @ list above the box of the agents that join conversations, with their maker
 //   (arrows, Enter or Tab pick one; Escape closes it), and the model as a small picker inside the
-//   box. Nothing is drawn under the composer.
+//   box, on the left after Attach, and the owner's approval mode as a chip by the round button
+//   (a small icon and a short label: Ask, Checks pass, Full auto; the icon alone on a narrow
+//   screen), whose pop-up lists the three modes and saves a choice at once
+//   (page/approval_modes.js, the one place the mode is chosen). Nothing is drawn under the
+//   composer. In the bar, left to right: Attach, the model, the box's note, the approval mode,
+//   the round button.
 // Used by: index.html (the page's own composer: HaskapComposer.attach on #box), and any page that
 //   needs a box of its own (HaskapComposer.create; the run page's steering box).
 //
@@ -21,6 +26,7 @@
 //     mentions() -> Promise<[{name, handle, by, does}]>   the agents that join conversations
 //                                   (default: GET /api/agents/joiners),
 //     voice: bool (default true)    the round button talks while the box is empty,
+//     approval: bool (default true) the approval mode chip by the round button,
 //   }
 //   handle: {refresh(), setBusy(bool), focus(), value(), clear(), endVoice(), destroy()}
 // Talking puts the words in the box at the cursor (page/voice.js, on this computer); nothing is
@@ -62,15 +68,33 @@
 .cmp-mention-name{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cmp-mention-by{justify-self:end;color:var(--link);font-size:12.5px;font-weight:500;white-space:nowrap}
 .cmp-mention-none{padding:8px 10px;color:var(--ink);font-size:13px}
-.box-bar .cmp-model{margin-left:auto;margin-right:6px;font-weight:500;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* The round button (or voice mode's two) is always at the right end of the box: the picker, when
-   it is shown, is what takes the free space before it; hidden or not there, the button does. */
+.box-bar .cmp-model{font-weight:500;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The round button (or voice mode's two) is always at the right end of the box: the approval chip,
+   when it is shown, is what takes the free space before it; hidden or not there, the button does. */
 .box-bar .send{margin-left:auto}
-.box-bar .cmp-model[hidden]{display:none}
-.box-bar .cmp-model:not([hidden]) + .send,.box-bar .cmp-model:not([hidden]) ~ .cmp-voice-ctl{margin-left:0}
-.cmp-model-menu{position:absolute;right:0;bottom:calc(100% + 8px);z-index:41;min-width:min(340px,100%);max-width:100%;padding:10px 12px;display:grid;gap:8px;
+.box-bar .cmp-model[hidden],.box-bar .cmp-approval[hidden]{display:none}
+.box-bar .cmp-approval{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-weight:500;white-space:nowrap;flex:none}
+.box-bar .cmp-approval svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.box-bar .cmp-approval:not([hidden]) ~ .send,.box-bar .cmp-approval:not([hidden]) ~ .cmp-voice-ctl{margin-left:0}
+@media (max-width:420px){.box-bar .cmp-approval .cmp-approval-word{display:none}.box-bar .cmp-approval{padding-left:8px;padding-right:8px}}
+.cmp-model-menu{position:absolute;left:0;bottom:calc(100% + 8px);z-index:41;min-width:min(340px,100%);max-width:100%;padding:10px 12px;display:grid;gap:8px;
   background:var(--raised);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-md);font-size:13px;color:var(--ink)}
 .cmp-model-menu:empty{display:none}
+.cmp-approval-menu{left:auto;right:0;width:min(400px,100%);gap:6px}
+.cmp-apm-list{display:grid;gap:2px}
+.cmp-apm-opt{display:grid;grid-template-columns:18px minmax(0,1fr) 16px;align-items:start;gap:10px;padding:8px 10px;border:0;border-radius:8px;
+  background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:13px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0}
+.cmp-apm-opt:hover,.cmp-apm-opt:focus-visible{background:var(--accent-soft)}
+.cmp-apm-opt:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
+.cmp-apm-opt[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
+.cmp-apm-opt svg{width:16px;height:16px;margin-top:1px;fill:none;stroke:var(--accent);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.cmp-apm-opt .cmp-apm-tick{visibility:hidden;stroke-width:2.4}.cmp-apm-opt[aria-selected=true] .cmp-apm-tick{visibility:visible}
+.cmp-apm-words{min-width:0;overflow-wrap:anywhere}.cmp-apm-words b{font-weight:600}.cmp-apm-default{color:var(--dim)}
+.cmp-apm-words small{display:block;color:var(--dim);font-size:12.5px;line-height:1.4;margin-top:1px}
+.cmp-apm-when{margin:4px 2px 0;font-size:12.5px;color:var(--ink)}
+.cmp-apm-small{margin:0 2px;font-size:12px;color:var(--dim);line-height:1.4}.cmp-apm-small:empty{display:none}
+.cmp-apm-said{margin:0 2px;font-size:12px;color:var(--dim)}.cmp-apm-said:empty{display:none}
+.cmp-approval-menu .problem{margin:0}
 `;
   function addStyle() {
     if (document.getElementById('composer-css')) return;
@@ -243,6 +267,7 @@
       if (o && mention && o.closest('.cmp-mention') === mention.bar) { e.preventDefault(); pickMention(mention.hits[Number(o.dataset.mention)]); }
       else if (mention && !(e.target.closest && e.target.closest('.cmp-mention'))) closeMention();
       if (menu && !(e.target.closest && (e.target.closest('.cmp-model-menu') || e.target.closest('.cmp-model')))) closeMenu();
+      if (apMenu && !(e.target.closest && (e.target.closest('.cmp-approval-menu') || e.target.closest('.cmp-approval')))) closeApproval();
     };
     document.addEventListener('mousedown', onDown, true);
 
@@ -261,14 +286,16 @@
         picker.setAttribute('aria-haspopup', 'dialog'); picker.setAttribute('aria-expanded', 'false');
         picker.onclick = () => {
           if (menu) { closeMenu(); return; }
+          closeApproval();
           menu = make('div', 'cmp-model-menu'); menu.dataset.part = 'composer-model-menu'; menu.setAttribute('role', 'dialog');
           menu.setAttribute('aria-label', 'The model');
           if (opts.model.menu) menuDone = opts.model.menu(menu, closeMenu);
           inner.append(menu); picker.setAttribute('aria-expanded', 'true');
           menu.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); picker.focus(); } });
         };
-        const where = box.querySelector('.box-bar .send') || send;
-        where.before(picker);
+        // On the left, right after Attach (first in the bar when there is no Attach).
+        const attachBtn = bar.querySelector('#attach, .cmp-attach');
+        if (attachBtn) attachBtn.after(picker); else bar.prepend(picker);
       }
       const label = opts.model.label() || '';
       picker.hidden = !label;
@@ -276,16 +303,60 @@
       picker.title = (opts.model.title && opts.model.title()) || label;
     }
 
+    // The owner's approval mode, a chip by the round button (page/approval_modes.js).
+    let chip = null, apMenu = null, unwatch = null;
+    const AP = () => window.HaskapApprovalMode;
+    function closeApproval(back) {
+      if (!apMenu) return;
+      apMenu.remove(); apMenu = null; if (chip) { chip.setAttribute('aria-expanded', 'false'); if (back) chip.focus(); }
+    }
+    async function openApproval() {
+      if (apMenu) { closeApproval(); return; }
+      closeMenu();
+      apMenu = make('div', 'cmp-model-menu cmp-approval-menu'); apMenu.dataset.part = 'composer-approval-menu';
+      apMenu.setAttribute('role', 'dialog'); apMenu.setAttribute('aria-label', 'Approval mode');
+      apMenu.id = 'cmp-approval-' + Math.random().toString(36).slice(2, 8); chip.setAttribute('aria-controls', apMenu.id);
+      apMenu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeApproval(true); } });
+      const mine = apMenu, before = AP().now() || {};
+      AP().fill(mine, icon); inner.append(mine); chip.setAttribute('aria-expanded', 'true');
+      // Read again (another tab may have changed it); drawn again only when it differs.
+      const now = await AP().read(true) || {};
+      if (apMenu !== mine) return;
+      if (now.mode !== before.mode || now.problem !== before.problem) AP().fill(mine, icon);
+      mine.dataset.ready = 'true';
+    }
+    function drawApproval(v) {
+      if (opts.approval === false || !AP()) return;
+      v = v || AP().now();
+      if (!chip) {
+        chip = make('button', 'ghost small cmp-approval'); chip.type = 'button'; chip.dataset.part = 'composer-approval';
+        chip.setAttribute('aria-haspopup', 'dialog'); chip.setAttribute('aria-expanded', 'false'); chip.hidden = true;
+        chip.onclick = () => openApproval();
+        chip.addEventListener('keydown', e => {
+          if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !apMenu) { e.preventDefault(); openApproval(); }
+          if (e.key === 'Escape' && apMenu) { e.preventDefault(); closeApproval(true); }
+        });
+        send.before(chip);
+        unwatch = AP().watch(x => drawApproval(x));
+      }
+      if (!v) { chip.hidden = true; AP().read(); return; }
+      const id = v.mode, name = AP().nameOf(v, id);
+      chip.hidden = false; chip.dataset.mode = id; chip.textContent = '';
+      chip.append(icon(AP().ICON[id] || AP().ICON.ask), make('span', 'cmp-approval-word', AP().SHORT[id] || name));
+      chip.setAttribute('aria-label', 'Approval mode: ' + name);
+      chip.title = 'Approval mode: ' + name + '. Choose what happens when a run’s checks finish';
+    }
+
     const handle = {
       box, input, send,
-      refresh() { refresh(); drawModel(); },
+      refresh() { refresh(); drawModel(); drawApproval(); },
       setBusy(b) { busy = !!b; refresh(); },
       focus() { input.focus(); },
       value() { return input.value; },
       clear() { input.value = ''; input.dispatchEvent(new Event('input', {bubbles: true})); },
       endVoice, startVoice, closeMention,
       destroy() {
-        endVoice(); closeMention(); closeMenu();
+        endVoice(); closeMention(); closeMenu(); closeApproval(); if (unwatch) unwatch(); if (chip) chip.remove();
         send.removeEventListener('click', onSendClick, true); box.removeEventListener('keydown', onKey, true);
         input.removeEventListener('input', onInput); input.removeEventListener('click', openMention);
         document.removeEventListener('mousedown', onDown, true);
@@ -293,7 +364,7 @@
       },
     };
     box.haskapComposer = handle;
-    refresh(); drawModel();
+    refresh(); drawModel(); drawApproval();
     return handle;
   }
 

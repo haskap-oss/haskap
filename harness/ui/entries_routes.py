@@ -63,8 +63,8 @@ CONTROL_WORDS = {
     "result_checks": ("Checks on results", {
         "by-output-kind": "What it made is checked by what kind of result it is."}),
     "approval": ("Your approval", {
-        "settings-mode": "Your approval mode in Settings decides; real-world actions always "
-                         "ask."}),
+        "settings-mode": "Your approval mode, chosen by the send button, decides; real-world "
+                         "actions always ask."}),
     "credit": ("Credit", {"graph-node": "The project, its pinned version and licence are shown "
                                         "on the run's graph."}),
 }

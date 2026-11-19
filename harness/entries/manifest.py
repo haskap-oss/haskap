@@ -47,7 +47,7 @@ DELIVERY: dict[str, frozenset[str]] = {
     # Results are checked by their output kind (harness.entries.kinds), the same
     # for every entry.
     "result_checks": frozenset({"by-output-kind"}),
-    # The approval mode chosen in Settings decides; real-world actions always ask.
+    # The approval mode (chosen by the composer's send button) decides; real-world actions always ask.
     "approval": frozenset({"settings-mode"}),
     # Repository link, licence and pinned version on the run graph.
     "credit": frozenset({"graph-node"}),

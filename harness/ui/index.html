@@ -3769,7 +3769,7 @@ function uiLoadError(message, retry){
 const SETTINGS = {
   models: {title: 'Models & usage', lead: 'Connect model providers, choose web search and set usage limits.'},
   running: {title: 'Machines', lead: 'This PC and the other computers steps can run on.'},
-  approval: {title: 'Approval', lead: 'What happens when a run finishes and Haskap\u2019s checks on its result are done.'},
+  approval: {title: 'Approval', lead: 'Cost estimates before a run starts, and help when a run needs you. Your approval mode is chosen from the chip by the send button.'},
   memory: {title: 'Memory', lead: 'What Haskap remembers about each project, and who it tells.'},
   access: {title: 'Access & devices', lead: 'Who is signed in, and opening Haskap from another device.'},
   appearance: {title: 'Appearance', lead: 'How Haskap looks, and how it keeps your conversations.'},
@@ -3852,8 +3852,8 @@ async function renderSettings(section, tab){
   wrap.append(nav, body); $('#thread').append(wrap); $('#chat').scrollTop = 0;
   plannerAt = 0;       // a profile or a connection may change here: the composer asks again
   const draw = {models: drawModelsSettings, running: drawRunningSettings, access: drawAccess, appearance: drawAppearance,
-    approval: async (pg, m, t) => { if (typeof drawApprovalSettings === 'function') await drawApprovalSettings(pg, m, t);
-      if (typeof drawRunHelpSettings === 'function' && m === renderSeq) await drawRunHelpSettings(pg, m); },
+    // (The approval mode itself is the composer's chip, page/approval_modes.js: not kept here too.)
+    approval: async (pg, m) => { if (typeof drawRunHelpSettings === 'function') await drawRunHelpSettings(pg, m); },
     memory: typeof drawMemorySettings === 'function' ? drawMemorySettings : () => {},
     system: typeof drawSystemSettings === 'function' ? drawSystemSettings : () => {}}[section];
   const loading = uiLoading(body, settingsLoader(section)), loaded = el('div', 'ui-loaded');

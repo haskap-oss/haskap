@@ -403,8 +403,8 @@ def graph_object(m, point_id: str = "") -> dict:
                            row="row:checks", order=100 + i, assignment=does))
     nodes.append(_node(
         id="haskap:approve", kind="human", label="Your approval", row="row:approve", order=200,
-        conditional=True, assignment=("Your approval mode in Settings decides whether you are "
-                                      "asked; real-world actions always ask."),
+        conditional=True, assignment=("Your approval mode, chosen by the send button, decides "
+                                      "whether you are asked; real-world actions always ask."),
         condition={"rule": "When Haskap's checks pass.", "short": "If the checks pass",
                    "tag": "If the checks pass", "required": True,
                    "rounds": {"0": {"occurred": None, "reason": "Not decided yet."}}}))

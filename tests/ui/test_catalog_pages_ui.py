@@ -497,23 +497,23 @@ def test_a_non_free_entry_says_so_on_its_card_and_its_view_workflow(journey, tmp
         page.close()
 
 
-# Settings > Approval: Ask every time is chosen by default; choosing another mode saves it on the
-# server and says so.
-def test_settings_approval_saves_the_mode_on_the_server(journey, tmp_path):
-    from harness.runtime import approval_settings
-
+# Settings > Approval keeps no copy of the approval mode (it is the composer's chip,
+# tests/ui/test_composer_ui.py): no modes and no "When a run finishes" card, a lead that says
+# where the mode is chosen, and its other card, "Before and after a run", still there; it fits a
+# phone.
+def test_settings_approval_has_no_second_copy_of_the_mode(journey, tmp_path):
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#settings/approval';"
-                " await until(() => document.getElementById('approval-mode-ask'), 15000); return 1")
-        first = page.js("""return {checked: document.querySelector('[data-part=approval-modes] input:checked').value,
-            text: document.querySelector('[data-part=approval-modes]').innerText,
-            heading: document.getElementById('settings-heading').innerText}""")
-        assert first["checked"] == "ask" and first["heading"] == "Approval"
-        assert "R3" in first["text"] and "always ask" in first["text"]
-        page.js("document.getElementById('approval-mode-auto_checks').click();"
-                " await until(() => /Saved/.test(document.querySelector('[data-part=approval-status]').innerText), 15000); return 1")
-        assert approval_settings.current()["mode"] == "auto_checks"
+                " await until(() => document.querySelector('[data-part=run-help-settings]'), 15000); return 1")
+        got = page.js("""const b = document.querySelector('[data-part=settings-body]');
+            return {heading: document.getElementById('settings-heading').innerText,
+              lead: b.querySelector('[data-part=settings-lead]').innerText,
+              modes: !!b.querySelector('[data-part=approval-modes], input[name=approval-mode]'),
+              cards: [...b.querySelectorAll('h3')].map(h => h.innerText)}""")
+        assert got["heading"] == "Approval" and not got["modes"], got
+        assert got["cards"] == ["Before and after a run"], got
+        assert "chip by the send button" in got["lead"], got
         page.size(390, 844)
         assert not _overflows(page)
         assert not page.errors, page.errors

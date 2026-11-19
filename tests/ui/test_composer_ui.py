@@ -7,7 +7,14 @@
 #   a small picker inside the box and nothing under the composer; the page title in the left
 #   gutter, ending before the content column; no sideways scroll. The round button stays at the
 #   right end of the box with the model picker shown, hidden, or not there at all.
-# Used by: pytest browser runs; no model or provider is contacted.
+#   The bar, left to right: Attach, the model, the approval mode chip, the round button, on one
+#   row (the chip's label hidden under 420px, named in its title and aria-label); the chip's
+#   pop-up lists the three modes in the owner's words, the current one marked and the default
+#   noted, says when a change applies and the rules no mode changes; arrows move, Enter chooses
+#   (saved on the server, read back), Escape closes. Haskap working is the two small arcs; the
+#   page loader the logo inside the two arcs, still under reduced motion.
+# Used by: pytest browser runs; no model or provider is contacted (Haskap is the stand-in of
+#   tests/support/planner_standin.py).
 
 from __future__ import annotations
 
@@ -16,11 +23,14 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import confine
+from harness.runtime import approval_settings, confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.planning.test_team_tree_ui import world  # noqa: F401
-from tests.support import signin
+from tests.support import planner_standin, signin
 from tests.support.browser import Page
+from tests.support.shots import shots_folder
+
+SHOTS = shots_folder("composer-approval")
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here"),
@@ -171,4 +181,217 @@ def test_the_round_button_is_at_the_right_end_with_or_without_the_model(
         assert got["overflow"] <= 1
         assert not page.errors, page.errors
     finally:
+        page.close()
+
+
+# Where each control of a bar is, left to right as shown: [{part, left, right, mid}].
+BAR = """
+const bar = box => [...box.querySelector('.box-bar').children].filter(c => c.offsetWidth > 0).map(c => {
+  const r = c.getBoundingClientRect();
+  return {part: c.id === 'attach' ? 'attach' : c.classList.contains('send') ? 'send' : c.dataset.part || c.className,
+          left: Math.round(r.left), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2)}; });
+"""
+
+# The approval chip's pop-up as shown: its modes, its lines, where it is and what has focus.
+MENU = """
+const m = document.querySelector('[data-part=composer-approval-menu]');
+if (!m) return null;
+const r = m.getBoundingClientRect();
+return {modes: [...m.querySelectorAll('[role=option]')].map(o => ({id: o.dataset.mode, name: o.querySelector('b').innerText,
+          more: (o.querySelector('.cmp-apm-default') || {}).innerText || '', text: o.querySelector('small').innerText,
+          selected: o.getAttribute('aria-selected'), tick: getComputedStyle(o.querySelector('.cmp-apm-tick')).visibility})),
+        lines: [...m.querySelectorAll('p')].filter(p => p.offsetHeight).map(p => p.innerText),
+        focus: document.activeElement.dataset.mode || '', left: r.left, right: r.right, top: r.top, iw: innerWidth,
+        role: m.getAttribute('role'), label: m.getAttribute('aria-label')};
+"""
+
+CHIP = """const c = document.querySelector('#box [data-part=composer-approval]'), w = c.querySelector('.cmp-approval-word');
+return {label: c.getAttribute('aria-label'), title: c.title, word: w.innerText, shown: getComputedStyle(w).display !== 'none',
+        expanded: c.getAttribute('aria-expanded'), focused: document.activeElement === c, mode: c.dataset.mode,
+        width: c.offsetWidth};"""
+
+WORDS = {
+    "ask": ("Ask every time", "Nothing is approved until you approve it."),
+    "auto_checks": ("Approve when Haskap's checks pass",
+                    "A result is approved for you when every one of Haskap's checks on it passed. "
+                    "If any check failed or did not finish, Haskap asks you."),
+    "full_auto": ("Full auto", "Every result is approved for you, whatever the checks found. What the "
+                               "checks found and the approval are still recorded with the run."),
+}
+
+
+# Sets the page's colour scheme and motion preference.
+def _media(page, **features):
+    page.call("Emulation.setEmulatedMedia", features=[
+        {"name": k.replace("_", "-"), "value": v} for k, v in features.items()])
+
+
+# Saves a screenshot when HASKAP_TEST_SHOTS is set.
+def _shot(page, name):
+    if SHOTS.name:
+        page.js("await document.fonts.ready; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return 1")
+        page.shot(SHOTS / name)
+
+
+# The bar: Attach, the model, the approval chip, the round button, on one row, at desktop and
+# phone widths; the chip's pop-up in the owner's words; arrows move, Enter chooses (saved on the
+# server and read back), Escape closes and gives focus back; a click chooses too; the run page's
+# own composer (create) has the chip by its round button as well.
+@pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
+def test_the_approval_chip(world, tmp_path, width, height):  # noqa: F811
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        signin.open_signed_in(page, world, "/")
+        page.js("await until(() => document.querySelector('#box [data-part=composer-approval]:not([hidden])'), 30000); return 1")
+        bar = page.js(BAR + "return bar(document.getElementById('box'))")
+        parts = [b["part"] for b in bar if b["part"] in ("attach", "composer-model", "composer-approval", "send")]
+        assert parts == ["attach", "composer-model", "composer-approval", "send"], bar
+        at = {b["part"]: b for b in bar}
+        assert at["composer-model"]["left"] - at["attach"]["right"] <= 12, bar        # right after Attach
+        assert at["send"]["left"] - at["composer-approval"]["right"] <= 12, bar       # right before the button
+        assert at["composer-approval"]["left"] - at["composer-model"]["right"] > 20, bar
+        assert max(b["mid"] for b in bar) - min(b["mid"] for b in bar) <= 3, bar     # one row: nothing wraps
+        chip = page.js(CHIP)
+        assert chip["label"] == "Approval mode: Ask every time" and "Ask every time" in chip["title"]
+        assert chip["word"] == "Ask" and chip["mode"] == "ask" and chip["expanded"] == "false"
+        assert chip["shown"] is (width > 420), chip                                   # icon only on a phone
+        # A composer of its own (the run page's): the model, then the chip, then the button.
+        own = page.js(BAR + """const host = document.createElement('div'); document.body.append(host);
+            host.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:999';
+            const c = HaskapComposer.create({placeholder: 'Say', onSend() {}, model: {label: () => 'GPT-6 Luna'}});
+            host.append(c.el);
+            await until(() => c.box.querySelector('[data-part=composer-approval]:not([hidden])'), 10000);
+            const got = bar(c.box).map(b => b.part); c.destroy(); host.remove(); return got""")
+        assert own == ["composer-model", "composer-approval", "send"], own
+        # The pop-up, opened by a click: the three modes, Ask chosen and the default, focus on it.
+        page.click("#box [data-part=composer-approval]")
+        page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready]'), 15000);"
+                " await new Promise(r => setTimeout(r, 50)); return 1")
+        menu = page.js(MENU)
+        assert menu["role"] == "dialog" and menu["label"] == "Approval mode"
+        assert [(m["id"], m["name"], m["text"]) for m in menu["modes"]] == [(k, *v) for k, v in WORDS.items()]
+        assert [m["more"].strip() for m in menu["modes"]] == ["(default)", "", ""]
+        assert [m["selected"] for m in menu["modes"]] == ["true", "false", "false"]
+        assert [m["tick"] for m in menu["modes"]] == ["visible", "hidden", "hidden"]
+        assert menu["lines"] == [
+            "A change applies to every run whose checks finish from now on, runs under way included; "
+            "a run already waiting for you still waits.",
+            "Real-world actions, such as a live trade or a payment (risk tier R3), always ask, whatever the mode.",
+            "Haskap never publishes to GitHub for you: a project with a GitHub origin is always yours to approve."], menu
+        assert menu["focus"] == "ask" and menu["left"] >= 0 and menu["right"] <= menu["iw"], menu
+        assert page.js(CHIP)["expanded"] == "true"
+        assert page.js("return document.documentElement.scrollWidth - innerWidth") <= 1
+        _shot(page, f"approval-menu-home-{width}-light.png")
+        # The keyboard: arrows move (wrapping), Enter chooses; the server has it.
+        page.press("ArrowDown")
+        page.press("ArrowDown")
+        assert page.js(MENU)["focus"] == "full_auto"
+        page.press("ArrowDown")
+        assert page.js(MENU)["focus"] == "ask"
+        page.press("ArrowUp")
+        page.press("ArrowUp")
+        assert page.js(MENU)["focus"] == "auto_checks"
+        page.press("Enter")
+        page.js("await until(() => /Saved/.test(document.querySelector('[data-part=composer-approval-said]').innerText), 15000); return 1")
+        assert approval_settings.current()["mode"] == "auto_checks"
+        assert page.js("return (await api('/api/approval-mode')).mode") == "auto_checks"
+        menu = page.js(MENU)
+        assert [m["selected"] for m in menu["modes"]] == ["false", "true", "false"]
+        assert menu["lines"][-1] == "Saved: Approve when Haskap's checks pass."
+        chip = page.js(CHIP)
+        assert chip["word"] == "Checks pass" and chip["label"] == "Approval mode: Approve when Haskap's checks pass"
+        # Escape closes it and gives focus back to the chip.
+        page.press("Escape")
+        chip = page.js(CHIP)
+        assert page.js(MENU) is None and chip["expanded"] == "false" and chip["focused"], chip
+        # The chip by keyboard: Enter opens it on the current mode; a click on another chooses.
+        page.press("Enter")
+        page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready]'), 15000);"
+                " await new Promise(r => setTimeout(r, 50)); return 1")
+        assert page.js(MENU)["focus"] == "auto_checks"
+        page.click("[data-part=composer-approval-menu] [data-mode=full_auto]")
+        page.js("await until(() => /Saved/.test(document.querySelector('[data-part=composer-approval-said]').innerText), 15000); return 1")
+        assert approval_settings.current()["mode"] == "full_auto"
+        assert page.js(CHIP)["word"] == "Full auto"
+        # A click outside closes it.
+        page.click("#input")
+        assert page.js(MENU) is None
+        assert page.js("return document.documentElement.scrollWidth - innerWidth") <= 1
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# Haskap's conversation: the chip in its composer, its pop-up at desktop and phone widths in light
+# and dark; Haskap working is the two small arcs (no logo) beside "Working…", the page loader the
+# logo inside the two arcs, both still under reduced motion.
+def test_the_conversation_chip_the_working_arcs_and_the_loader(world, tmp_path, monkeypatch):  # noqa: F811
+    standin = planner_standin.install(monkeypatch)
+    standin.holding.set()
+    page = Page(tmp_path / "chrome", width=1440, height=900)
+    try:
+        signin.open_signed_in(page, world, "/")
+        page.js("await until(() => document.querySelector('#box [data-part=composer-approval]:not([hidden])'), 30000); return 1")
+        for scheme in ("light", "dark"):
+            _media(page, prefers_color_scheme=scheme)
+            for w, h in ((1440, 900), (390, 844)):
+                page.size(w, h)
+                _shot(page, f"home-composer-{w}-{scheme}.png")
+        _media(page, prefers_color_scheme="light")
+        page.size(1440, 900)
+        page.js("const r = await post('/api/agents/planner', {request: 'Check for secrets', connection: '"
+                + planner_standin.CONNECTION + "'}); location.hash = '#planner/' + r.id;"
+                " await until(() => document.querySelector('[data-part=np-working]'), 30000); return 1")
+        working = page.js("""const w = document.querySelector('[data-part=np-working]'), a = w.querySelector('[data-part=working-arcs]');
+            const arcs = [...a.querySelectorAll('.ui-arc')].map(x => { const s = getComputedStyle(x);
+              return {w: x.offsetWidth, anim: s.animationName, dur: s.animationDuration, bg: s.backgroundImage}; });
+            return {text: w.innerText, arcs, logo: !!a.querySelector('img'), hidden: a.getAttribute('aria-hidden'),
+              chip: !!document.querySelector('#box [data-part=composer-approval]:not([hidden])')}""")
+        assert working["text"] == "Working…" and not working["logo"] and working["hidden"] == "true", working
+        assert [(a["w"], a["anim"], a["dur"]) for a in working["arcs"]] == [
+            (20, "ui-arc-spin", "1.3s"), (14, "ui-arc-back", "1.9s")], working
+        assert working["chip"]
+        # The page loader: the still logo inside the two arcs, no caption.
+        page.js("""const p = document.createElement('div'); p.id = 'loader-shot'; document.getElementById('thread').prepend(p);
+            p.append(uiLogoLoader()); return 1""")
+        loader = page.js("""const l = document.querySelector('#loader-shot [data-part=loading]');
+            const arcs = [...l.querySelectorAll('.ui-arc')].map(x => [x.offsetWidth, getComputedStyle(x).animationName]);
+            const img = l.querySelector('img');
+            return {label: l.getAttribute('aria-label'), text: l.innerText.trim(), arcs, img: img.offsetWidth,
+              still: getComputedStyle(img).animationName}""")
+        assert loader == {"label": "Loading", "text": "", "arcs": [[108, "ui-arc-spin"], [90, "ui-arc-back"]],
+                          "img": 56, "still": "none"}, loader
+        # An agent's turn under way (a loop run's conversation): its "working" line's mark is the
+        # small arcs, not a spinner; a running step keeps its pulsing dot (its status).
+        turn = page.js("""const p = document.getElementById('loader-shot');
+            p.append(agentTurn('', {working: true, started: new Date().toISOString(),
+              steps: [{op: 'read', target: 'app.py', done: false, ts: new Date().toISOString()}]}));
+            p.append(agentTurn('', {working: true, started: new Date().toISOString(), steps: []}));
+            const w = p.querySelector('.act.working .act-mark'), arcs = w.querySelectorAll('.ui-arc');
+            return {arcs: [...arcs].map(x => x.offsetWidth), mark: w.offsetWidth,
+              going: [...p.querySelectorAll('.act.going .act-mark')].map(x => getComputedStyle(x).animationName)}""")
+        assert turn["arcs"] == [20, 14] and turn["mark"] == 20, turn
+        assert all(a == "act-going" for a in turn["going"]), turn
+        for scheme in ("light", "dark"):
+            _media(page, prefers_color_scheme=scheme)
+            for w, h in ((1440, 900), (390, 844)):
+                page.size(w, h)
+                page.js("document.getElementById('chat').scrollTop = 0; return 1")
+                _shot(page, f"loader-and-working-{w}-{scheme}.png")
+                page.click("#box [data-part=composer-approval]")
+                page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready]'), 15000); return 1")
+                m = page.js(MENU)
+                assert m["left"] >= 0 and m["right"] <= m["iw"] and m["top"] >= 0, (w, m)
+                assert page.js("return document.documentElement.scrollWidth - innerWidth") <= 1
+                _shot(page, f"conversation-approval-menu-{w}-{scheme}.png")
+                page.press("Escape")
+        # Reduced motion: both arcs still, both shown.
+        _media(page, prefers_color_scheme="light", prefers_reduced_motion="reduce")
+        still = page.js("""return [...document.querySelectorAll('#loader-shot .ui-arc, [data-part=np-working] .ui-arc')]
+            .map(x => [getComputedStyle(x).animationName, x.offsetWidth > 0])""")
+        assert len(still) == 6 and all(x == ["none", True] for x in still), still
+        page.js("document.getElementById('loader-shot').remove(); return 1")
+        assert not page.errors, page.errors
+    finally:
+        standin.holding.clear()
         page.close()

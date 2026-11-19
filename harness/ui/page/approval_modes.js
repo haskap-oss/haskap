@@ -1,52 +1,109 @@
 // harness/ui/page/approval_modes.js
-// Purpose: Settings > Approval (the three approval modes, saved for the owner) and the run page's
-//   line saying which mode applied to the run and what it decided.
-// Used by: index.html renderSettings (drawApprovalSettings) and runTabs (approvalModeNote); reads
-//   GET /api/approval-mode and saves with POST /api/approval-mode {mode}
-//   (harness.ui.entries_routes, harness.runtime.approval_settings). The mode is enforced by the
-//   server when a run's checks finish (harness.ui.approval_mode), never by this page.
+// Purpose: The owner's approval mode, one setting for every run, as the composer's approval chip
+//   shows it (page/composer.js draws the chip by the send button): reads and saves the mode, tells
+//   every chip on the page when it changes, and fills the chip's pop-up (the three modes with
+//   their words, the current one marked and the default noted, when a change applies, the rules
+//   no mode changes). Settings no longer keeps a copy: this is the one place it is chosen.
+// Used by: page/composer.js (window.HaskapApprovalMode); reads GET /api/approval-mode and saves
+//   with POST /api/approval-mode {mode} (harness.ui.entries_routes,
+//   harness.runtime.approval_settings). The mode is applied by the server when a run's person
+//   step is reached, after the checks it follows have finished (harness.host.apply
+//   mode_decision: the mode in force then, once per visit), never by this page.
 
-const APPROVAL_CSS = `
-.apm-modes{display:grid;gap:8px;border:0;margin:0;padding:0}
-.apm-modes label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:var(--r-box);padding:10px 12px;background:var(--raised)}
-.apm-modes label:has(input:checked){border-color:var(--link)}
-.apm-modes small{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
-.apm-note{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;font-size:12.5px;color:var(--dim);margin:6px 0 0}
-.apm-note b{color:var(--ink)}
-`;
-(() => { const s = document.createElement('style'); s.id = 'approval-css'; s.textContent = APPROVAL_CSS; document.head.append(s); })();
+window.HaskapApprovalMode = (() => {
+  // Each mode's short label on the chip, and its icon (24-unit paths, drawn as strokes).
+  const SHORT = {ask: 'Ask', auto_checks: 'Checks pass', full_auto: 'Full auto'};
+  const ICON = {
+    // A speech bubble with a question: Haskap asks you.
+    ask: ['M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z',
+      'M10 8.3a2 2 0 1 1 2.9 1.8c-.6.3-.9.7-.9 1.3', 'M12 13.6v.1'],
+    // A shield with a tick: approved when the checks pass.
+    auto_checks: ['M12 3l7 3v5c0 4.4-2.9 8.1-7 10-4.1-1.9-7-5.6-7-10V6l7-3Z', 'M9 12l2 2 4-4'],
+    // A lightning bolt: approved for you.
+    full_auto: ['M13 3L5 13.5h6L10 21l8-10.5h-6L13 3Z'],
+  };
+  // When a change applies (harness.host.apply mode_decision reads the mode when a run's checks
+  // finish and keeps that decision).
+  const WHEN = 'A change applies to every run whose checks finish from now on, runs under way included; a run already waiting for you still waits.';
+  const GITHUB = 'Haskap never publishes to GitHub for you: a project with a GitHub origin is always yours to approve.';
+  let view = null, reading = null;
+  const watchers = new Set();
+  const tell = () => { for (const f of watchers) { try { f(view); } catch (e) { console.error(e); } } };
+  const get = p => (typeof api === 'function' ? api(p)
+    : fetch(p, {credentials: 'same-origin'}).then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))));
+  const put = (p, b) => (typeof post === 'function' ? post(p, b)
+    : fetch(p, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)})
+      .then(r => r.json()));
 
-// Settings > Approval: the three modes as one choice, the rule that real-world actions always
-// ask, and a status line; a choice is saved at once and said.
-async function drawApprovalSettings(page, mine){
-  const v = await api('/api/approval-mode');
-  if (mine !== renderSeq) return;
-  const card = el('section', 'pcard'); card.id = 'approval-modes'; card.dataset.part = 'approval-modes';
-  card.append(el('h3', null, 'When a run finishes'),
-    el('p', 'pnote', 'Haskap checks what every run made. Choose what happens when those checks finish.'));
-  const fs = el('fieldset', 'apm-modes'); fs.append(el('legend', 'sr-only', 'Approval mode'));
-  const status = el('p', 'dim'); status.dataset.part = 'approval-status'; status.setAttribute('role', 'status');
-  for (const m of v.modes || []) {
-    const lab = el('label'); lab.dataset.mode = m.id;
-    const r = el('input'); r.type = 'radio'; r.name = 'approval-mode'; r.value = m.id; r.id = 'approval-mode-' + m.id;
-    r.checked = m.id === v.mode;
-    const words = el('span'); words.append(el('b', null, m.name + (m.id === v.default ? ' (default)' : '')), el('small', null, m.text));
-    lab.append(r, words); fs.append(lab);
-    r.onchange = async () => {
-      if (!r.checked) return;
-      for (const x of fs.querySelectorAll('input')) x.disabled = true;
-      status.textContent = 'Saving…';
-      const out = await post('/api/approval-mode', {mode: m.id}).catch(e => reachError(e));
-      for (const x of fs.querySelectorAll('input')) x.disabled = false;
-      if (out && out.ok) status.textContent = 'Saved: ' + m.name + '. It applies to runs whose checks finish from now on.';
-      else { status.textContent = (out && out.error) || 'Not saved.';
-        const was = fs.querySelector('input[value="' + v.mode + '"]'); if (was) was.checked = true; }
-      if (out && out.ok) v.mode = m.id;
-    };
+  // Reads the mode (once, unless force), and tells the watchers. Returns the view or null.
+  // A read that failed is not tried again for a while, unless forced.
+  let failedAt = 0;
+  function read(force) {
+    if (view && !force) return Promise.resolve(view);
+    if (!force && Date.now() - failedAt < 15000) return Promise.resolve(view);
+    if (!reading) {
+      reading = get('/api/approval-mode').then(v => { if (v && v.mode) { view = v; tell(); } else failedAt = Date.now(); return view; })
+        .catch(() => { failedAt = Date.now(); return view; }).finally(() => { reading = null; });
+    }
+    return reading;
   }
-  card.append(fs, el('p', 'pnote', v.always_ask || ''), status);
-  if (v.problem) card.append(el('div', 'problem', v.problem));
-  card.append(el('p', 'dim', 'Haskap never publishes to GitHub for you: a project with a GitHub origin is always yours to approve.'));
-  page.append(card);
-}
+  // Saves mode. Returns the server's answer ({ok, settings} or {error}).
+  async function save(mode) {
+    const out = await put('/api/approval-mode', {mode}).catch(e => ({error: typeof reachError === 'function' ? reachError(e).error : 'Not saved.'}));
+    if (out && out.ok && out.settings) { view = out.settings; tell(); }
+    return out || {error: 'Not saved.'};
+  }
+  // The mode's name, from the view.
+  const nameOf = (v, id) => ((v && v.modes || []).find(m => m.id === id) || {}).name || SHORT[id] || id;
 
+  // Fills holder (the chip's pop-up) with the modes; choosing one saves it at once. icon(paths)
+  // draws an icon; focus is put on the current mode. Returns nothing.
+  function fill(holder, icon) {
+    const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+    const v = view || {modes: []};
+    holder.textContent = '';
+    if (v.problem) holder.append(make('p', 'problem', v.problem));
+    const list = make('div', 'cmp-apm-list'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Approval mode');
+    list.dataset.part = 'composer-approval-modes';
+    const said = make('p', 'cmp-apm-said'); said.setAttribute('role', 'status'); said.dataset.part = 'composer-approval-said';
+    const opts = [];
+    const mark = id => { for (const o of opts) { const on = o.dataset.mode === id; o.setAttribute('aria-selected', String(on)); } };
+    for (const m of v.modes || []) {
+      const o = make('button', 'cmp-apm-opt'); o.type = 'button'; o.setAttribute('role', 'option'); o.dataset.mode = m.id;
+      o.tabIndex = m.id === v.mode ? 0 : -1;
+      const words = make('span', 'cmp-apm-words');
+      const name = make('b', null, m.name); words.append(name);
+      if (m.id === v.default) words.append(make('span', 'cmp-apm-default', ' (default)'));
+      words.append(make('small', null, m.text));
+      const tick = icon(['M5 12.5l4.5 4.5L19 7.5'], 'cmp-apm-tick');
+      o.append(icon(ICON[m.id] || ICON.ask, 'cmp-apm-icon'), words, tick);
+      o.onclick = async () => {
+        if (o.getAttribute('aria-selected') === 'true') { said.textContent = 'Already chosen: ' + m.name + '.'; return; }
+        for (const x of opts) x.disabled = true;
+        said.textContent = 'Saving…';
+        const out = await save(m.id);
+        for (const x of opts) x.disabled = false;
+        if (out.ok) { mark(m.id); said.textContent = 'Saved: ' + m.name + '.'; }
+        else said.textContent = out.error || 'Not saved.';
+        o.focus();
+      };
+      opts.push(o); list.append(o);
+    }
+    mark(v.mode);
+    // Arrows, Home and End move between the modes; Enter or Space chooses (the button's own).
+    list.addEventListener('keydown', e => {
+      const i = opts.indexOf(document.activeElement); if (i < 0) return;
+      const to = e.key === 'ArrowDown' ? (i + 1) % opts.length : e.key === 'ArrowUp' ? (i - 1 + opts.length) % opts.length
+        : e.key === 'Home' ? 0 : e.key === 'End' ? opts.length - 1 : -1;
+      if (to < 0) return;
+      e.preventDefault(); for (const o of opts) o.tabIndex = -1; opts[to].tabIndex = 0; opts[to].focus();
+    });
+    const when = make('p', 'cmp-apm-when', WHEN); when.dataset.part = 'composer-approval-when';
+    holder.append(list, when, make('p', 'cmp-apm-small', v.always_ask || ''), make('p', 'cmp-apm-small', GITHUB), said);
+    const first = opts.find(o => o.tabIndex === 0) || opts[0];
+    if (first) setTimeout(() => first.focus(), 0);
+  }
+
+  return {SHORT, ICON, WHEN, read, save, fill, nameOf, now: () => view,
+    watch(f) { watchers.add(f); return () => watchers.delete(f); }};
+})();
