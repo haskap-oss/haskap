@@ -420,7 +420,7 @@ function projRelatedNote(cid){
   }
   return box.childNodes.length ? box : null;
 }
-// Settings, Appearance: the switch for automatic grouping (POST /api/projects/settings).
+// Settings, System, Appearance: the switch for automatic grouping (POST /api/projects/settings).
 function projSettingsCard(){
   const f = el('fieldset', 'pcard'); f.append(el('legend', null, 'Projects'));
   const lab = el('label', 'check'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'auto-group';

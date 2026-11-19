@@ -1,5 +1,5 @@
 // harness/ui/page/storage_settings.js
-// Purpose: Show Library storage use and edit its optional limit on System & storage.
+// Purpose: Show Library storage use and edit its optional limit in Settings, System.
 // Used by: page/system_settings.js drawSystemSettings.
 
 const STORAGE_SETTINGS_CSS = `

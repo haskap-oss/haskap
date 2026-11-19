@@ -74,7 +74,7 @@ def test_the_tab_title_names_each_view_and_an_unknown_address_says_so(ui, tmp_pa
 
         doc = page.js(f"open('session', {c!r}); await until(() => document.title.startsWith('Add a word'), 10000); return document.title")
         assert doc == "Add a word counter to the text tools · Haskap"
-        st = page.js("open('settings', 'appearance'); await until(() => /Settings|Appearance/.test(document.getElementById('title').textContent), 10000);"
+        st = page.js("open('settings', 'system'); await until(() => /Settings|System/.test(document.getElementById('title').textContent), 10000);"
                      " return [document.title, document.getElementById('title').textContent.trim()]")
         assert st[0] == st[1] + " · Haskap", st
         assert not page.errors, page.errors

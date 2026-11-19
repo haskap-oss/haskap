@@ -1,7 +1,7 @@
 // harness/ui/page/system_settings.js
 // Purpose: Expose Library storage, offline checks and confirmed removal-helper downloads in Settings.
 // Used by: renderSettings in index.html; production page assembly.
-// System & storage: the Library limit and summary, fixed offline checks and a confirmed removal helper.
+// Settings, System (after Appearance): the Library limit and summary, fixed offline checks and a confirmed removal helper.
 function requestDesktopAction(address) {
   // The workspace's historical global `open(kind, id)` shadows window.open.
   // A native anchor requests a new window without calling that router function.
@@ -36,7 +36,7 @@ async function drawSystemSettings(page) {
   };
   const read = async () => {
     try { paint(await api('/api/system/checks')); }
-    catch (_) { quick.disabled = false; full.disabled = true; result.textContent = 'Could not read check status. Reopen System & storage to try again.'; }
+    catch (_) { quick.disabled = false; full.disabled = true; result.textContent = 'Could not read check status. Reopen Settings, System to try again.'; }
   };
   const start = async kind => {
     quick.disabled = full.disabled = true; result.textContent = 'Starting checks…';

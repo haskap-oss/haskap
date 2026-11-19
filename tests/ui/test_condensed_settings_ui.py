@@ -31,7 +31,8 @@ def test_merged_pages_keep_former_cards_and_save_new_controls(journey, tmp_path,
             tokens: !!document.querySelector('[data-part=token-limits]'),
             searchVisible: !!document.getElementById('ws-fallback').offsetParent}""")
         assert models["hash"] == "#settings/models" and models["providers"]
-        assert models["groups"] == [["providers", True], ["search", True], ["usage", True], ["checker", True]]
+        assert models["groups"] == [["providers", True], ["search", True], ["usage", True], ["checker", True],
+                                    ["run-help", True]]
         assert models["searchVisible"] and models["requests"] and models["tokens"]
         checker = page.js("""const box = document.getElementById('risk-checker-enabled'); box.click();
           await until(() => document.getElementById('risk-checker-status').textContent.includes('are off'));
@@ -53,22 +54,26 @@ def test_merged_pages_keep_former_cards_and_save_new_controls(journey, tmp_path,
         storage = page.js("""location.hash = '#settings/system';
           await until(() => document.getElementById('storage-settings') && document.getElementById('system-checks')
             && document.getElementById('system-removal'), 15000);
+          const groups = [...document.querySelectorAll('[data-part=settings-fold]')].map(x => [x.dataset.group, x.open]);
           const input = document.getElementById('storage-limit-gb'); input.value = '2';
           document.getElementById('storage-save').click();
           await until(() => document.getElementById('storage-status').textContent === 'Storage limit saved.');
           const saved = await api('/api/library/storage'); input.value = '';
           document.getElementById('storage-save').click();
           await until(() => document.getElementById('storage-status').textContent === 'Storage limit saved.');
-          return {limit: saved.limit_gb, used: Number.isFinite(saved.used), other: Number.isFinite(saved.other_haskap_data),
+          return {groups, limit: saved.limit_gb, used: Number.isFinite(saved.used), other: Number.isFinite(saved.other_haskap_data),
             summary: document.getElementById('storage-summary').textContent}""")
+        # System: Appearance first, then storage and this installation.
+        assert storage["groups"] == [["appearance", True], ["storage", True]], storage
         assert storage["limit"] == 2 and storage["used"] and storage["other"]
         assert "no limit" in storage["summary"]
 
         page.js("location.hash = '#settings/access'; await until(() => document.getElementById('access-devices')); return 1")
         assert page.js("return !!document.getElementById('access-signin')")
-        # Appearance: its conversation settings (the old runs list's History choice went with it).
-        page.js("location.hash = '#settings/appearance'; await until(() => document.querySelector('[data-part=settings-body]')"
-                " && document.querySelector('[data-part=settings-body]').innerText.includes('Appearance')); return 1")
+        # Appearance (in System; its old address opens System): its conversation settings (the old
+        # runs list's History choice went with it).
+        page.js("location.hash = '#settings/appearance'; await until(() => location.hash === '#settings/system'"
+                " && document.querySelector('#settings-group-appearance [data-part=conversation-settings]')); return 1")
         overflow = page.js("return {width: document.documentElement.scrollWidth, viewport: innerWidth}")
         assert overflow["width"] <= overflow["viewport"]
         assert not page.errors, page.errors

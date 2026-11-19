@@ -1652,7 +1652,7 @@ a.aprow:hover,a.aprow:focus-visible{background:color-mix(in srgb,var(--ink) 6%,v
     <div class="scroll" id="sidescroll">
       <div id="jobs"></div>
       <div class="list" id="list"></div>
-      <a href="#settings/appearance/trash" class="trash-link" id="nav-trash" data-part="trash-link" hidden>Trash</a>
+      <a href="#settings/system/trash" class="trash-link" id="nav-trash" data-part="trash-link" hidden>Trash</a>
     </div>
     <div class="foot" data-part="side-foot">
       <button type="button" class="ghost repo-switch" id="target" aria-haspopup="dialog">
@@ -2803,7 +2803,7 @@ function goHash(anchor){ if (!PAGE_KINDS.includes(view.kind)) workView = view; l
 // ------------------------------------------------------------------ theme
 // Three states, because "follow the system" is a real preference and not the
 // absence of one: unset means follow, and the two explicit values win.
-// Chosen in Settings, Appearance.
+// Chosen in Settings, System, Appearance.
 const THEMES = ['system', 'light', 'dark'];
 const THEME_LABEL = {system: 'Match the system', light: 'Light', dark: 'Dark'};
 // Sets the page's data-theme ('light' or 'dark'), or removes it to follow the system.
@@ -3459,8 +3459,9 @@ async function openGithub(opts){
 // Three places, one per state of the work: a conversation (session), the
 // task and team before anything runs (setup), and a run with its review.
 // Pages that are not a record, by name alone: Settings, Workflows, Agent
-// profiles, Library, the Catalog and Help. Settings has seven sections: Models & usage,
-// Compute, Approval, Memory (page/memory.js), Access & devices, Appearance and System & storage.
+// profiles, Library, the Catalog and Help. Settings has five sections: Models & usage (with
+// "Before and after a run"), Machines, Memory (page/memory.js), Access & devices, and System
+// (Appearance, then storage and this installation).
 // The Catalog (#catalog; an entry's workflow in a pop-up over it at #catalog/<entry id>, its
 // graph at #catalog/<entry id>/graph: page/catalog.js)
 // lists the open-source projects Haskap runs, by what people want to do.
@@ -3470,11 +3471,13 @@ async function openGithub(opts){
 // (#workflows, one workflow at #workflows/<id>) is opened from the sidebar
 // too; a task's setup opens it for that task (#workflows?task=<id>), and only
 // then can it change it.
-const SETTINGS_SECTIONS = ['models', 'running', 'approval', 'memory', 'access', 'appearance', 'system'];
-// Retired hashes open their new section and, where useful, its expanded card.
+const SETTINGS_SECTIONS = ['models', 'running', 'memory', 'access', 'system'];
+// Retired hashes open their new section and, where useful, its expanded card (a tab after the
+// old hash is kept: #settings/appearance/trash opens #settings/system/trash).
 const LEGACY_SETTINGS_REDIRECTS = {
   sources: ['models', ''], providers: ['models', ''], search: ['models', 'search'],
   execution: ['models', 'usage'], compute: ['running', ''], machines: ['running', ''],
+  approval: ['models', 'run-help'], appearance: ['system', ''],
 };
 const PAGE_KINDS = ['settings', 'help', 'profiles', 'library', 'catalog', 'planner', 'entryrun'];
 // Where Settings, Workflows, Agent profiles and Help return to: the last conversation, task or run.
@@ -3764,16 +3767,14 @@ function uiLoadError(message, retry){
 }
 
 // ---------------------------------------------------------------- settings
-// Six sections, with collapsible cards inside the merged pages so every former
+// Five sections, with collapsible cards inside the merged pages so every former
 // setting remains reachable without one long scroll.
 const SETTINGS = {
-  models: {title: 'Models & usage', lead: 'Connect model providers, choose web search and set usage limits.'},
+  models: {title: 'Models & usage', lead: 'Connect model providers, choose web search, set usage limits, and choose what Haskap tells you before a run starts and when a run needs you.'},
   running: {title: 'Machines', lead: 'This PC and the other computers steps can run on.'},
-  approval: {title: 'Approval', lead: 'Cost estimates before a run starts, and help when a run needs you. Your approval mode is chosen from the chip by the send button.'},
   memory: {title: 'Memory', lead: 'What Haskap remembers about each project, and who it tells.'},
   access: {title: 'Access & devices', lead: 'Who is signed in, and opening Haskap from another device.'},
-  appearance: {title: 'Appearance', lead: 'How Haskap looks, and how it keeps your conversations.'},
-  system: {title: 'System & storage', lead: 'Check this installation, manage Haskap and set Library storage.'},
+  system: {title: 'System', lead: 'How Haskap looks and keeps your conversations, how much the Library may store, and checking or removing this installation.'},
 };
 // The execution computer's name from meta, or a generic phrase.
 const hostName = () => meta.host_name || (nativeMac() ? 'this Mac' : 'the execution computer');
@@ -3804,11 +3805,31 @@ async function drawModelsSettings(page, mine, tab){
   const [searchFold, search] = settingsFold('search', 'Web search');
   const [usageFold, usage] = settingsFold('usage', 'Usage limits');
   const [checkerFold, checker] = settingsFold('checker', 'Safety checks');
-  page.append(providerFold, searchFold, usageFold, checkerFold);
+  // Cost estimates before Start, and Explain this when a run needs you (page/run_help.js).
+  const [helpFold, help] = settingsFold('run-help', 'Before and after a run');
+  page.append(providerFold, searchFold, usageFold, checkerFold, helpFold);
   await drawProviders(providers, mine, tab === 'search' ? '' : tab);
   await drawWebSearchSettings(search);
   usage.append(await requestCeilingCard(), await tokenLimitsCard());
   await drawRiskCheckerSettings(checker);
+  if (typeof drawRunHelpSettings === 'function') await drawRunHelpSettings(help, mine);
+}
+// Settings, System: Appearance first, then storage and this installation (page/system_settings.js).
+// The tab "trash" (#settings/system/trash) draws Trash instead.
+async function drawSystemSection(page, mine, tab){
+  if (tab === 'trash') return drawTrash(page);
+  const [lookFold, look] = settingsFold('appearance', 'Appearance');
+  const [storeFold, store] = settingsFold('storage', 'Storage and installation');
+  page.append(lookFold, storeFold);
+  drawAppearance(look, mine, '');
+  if (typeof drawSystemSettings === 'function') await drawSystemSettings(store);
+}
+// Scrolls a merged Settings page to its card group id (the address's tab), when there is one.
+function focusFold(page, id){
+  const fold = id && page.querySelector('#settings-group-' + CSS.escape(id));
+  if (!fold) return;
+  const sc = $('#chat');
+  sc.scrollTop += fold.getBoundingClientRect().top - sc.getBoundingClientRect().top - 16;
 }
 async function drawRunningSettings(page, mine, tab){
   await drawMachinesSettings(page, mine);
@@ -3851,11 +3872,10 @@ async function renderSettings(section, tab){
   body.append(h, el('p', 'lead', SETTINGS[section].lead)); body.lastChild.dataset.part = 'settings-lead';
   wrap.append(nav, body); $('#thread').append(wrap); $('#chat').scrollTop = 0;
   plannerAt = 0;       // a profile or a connection may change here: the composer asks again
-  const draw = {models: drawModelsSettings, running: drawRunningSettings, access: drawAccess, appearance: drawAppearance,
-    // (The approval mode itself is the composer's chip, page/approval_modes.js: not kept here too.)
-    approval: async (pg, m) => { if (typeof drawRunHelpSettings === 'function') await drawRunHelpSettings(pg, m); },
+  // (The approval mode itself is the composer's chip, page/approval_modes.js: not kept here too.)
+  const draw = {models: drawModelsSettings, running: drawRunningSettings, access: drawAccess,
     memory: typeof drawMemorySettings === 'function' ? drawMemorySettings : () => {},
-    system: typeof drawSystemSettings === 'function' ? drawSystemSettings : () => {}}[section];
+    system: drawSystemSection}[section];
   const loading = uiLoading(body, settingsLoader(section)), loaded = el('div', 'ui-loaded');
   try { await draw(loaded, mine, tab); }
   catch (e) { await loading.error('Could not load this Settings section. ' + e, () => render()); return; }
@@ -3863,15 +3883,15 @@ async function renderSettings(section, tab){
     if (!problem.querySelector('button')) problem.append(' ', uiLoadError('', () => render()));
   }
   await loading.swap(loaded, () => {
-    if (mine === renderSeq && loaded.isConnected && section === 'models') focusProvider(loaded, tab);
+    if (mine !== renderSeq || !loaded.isConnected) return;
+    if (section === 'models') focusProvider(loaded, tab);
+    focusFold(loaded, tab);
   });
 }
-// Settings, Appearance: the theme choice, kept in this browser's localStorage only; the
+// Settings, System, Appearance: the theme choice, kept in this browser's localStorage only; the
 // conversation settings (deleting, automatic cleanup, Trash:
-// page/trash.js) and automatic grouping (page/projects.js), kept on the server. The tab "trash"
-// (#settings/appearance/trash) draws Trash instead.
-function drawAppearance(page, _seq, tab){
-  if (tab === 'trash') return drawTrash(page);
+// page/trash.js) and automatic grouping (page/projects.js), kept on the server.
+function drawAppearance(page, _seq, _tab){
   if (window.HaskapAppearance) window.HaskapAppearance.mount(page);
   page.append(convSettingsCard(), projSettingsCard());
 }
@@ -5631,20 +5651,20 @@ const HELP = [
    links: []},
   {id: 'deleting', sub: true, q: 'Deleting conversations and Trash', a: [
     'Use the **⋯** button of a conversation or run in the list (it appears when you point at the row; always shown on a phone) for Open, Rename, Pin, Move to project and **Delete conversation**. A run’s menu acts on its conversation. In a project, the menu says **Move to another project** and **Remove from** the project’s name; removing puts the conversation in **Ungrouped**. From the keyboard: Shift+F10 or the context menu key on a conversation.',
-    '**Delete** moves the conversation to **Trash** at once; **Undo** brings it back. Haskap asks first unless you chose **Don’t ask me again**. Turn asking back on in Settings, Appearance.',
+    '**Delete** moves the conversation to **Trash** at once; **Undo** brings it back. Haskap asks first unless you chose **Don’t ask me again**. Turn asking back on in Settings, System, Appearance.',
     'Trash keeps a conversation for 30 days; **Restore** puts it back in its project. Then Haskap deletes it permanently, or earlier when you choose **Delete permanently** (always confirmed). That removes its messages and attached files. Its runs, their evidence, Git records, approvals and revision history are kept; its runs no longer show in the list.',
     'A conversation with unfinished work cannot be deleted: a running run or an answer from Haskap, a paused run, a publication, a revision or a clarification in progress. Haskap says what to finish first. Deleting never approves, publishes or stops anything. A change that waits for your approval does not stop a deletion: it stays unapproved in its run, and nothing of it is published.',
-    '**Automatic deletion** (off by default, Settings, Appearance) moves conversations to Trash after the number of days you choose without activity: a message, a task, a run, a decision or another action of yours. Reading a conversation is not activity. Pinned conversations, conversations with unfinished work and conversations with a change that waits for your approval are never moved. Before you turn it on, Haskap shows how many conversations it would move.'],
-   links: [['Appearance', 'settings', 'appearance']]},
+    '**Automatic deletion** (off by default, Settings, System, Appearance) moves conversations to Trash after the number of days you choose without activity: a message, a task, a run, a decision or another action of yours. Reading a conversation is not activity. Pinned conversations, conversations with unfinished work and conversations with a change that waits for your approval are never moved. Before you turn it on, Haskap shows how many conversations it would move.'],
+   links: [['Appearance', 'settings', 'system']]},
   {id: 'projects', q: 'Projects and search', a: [
     'A **project** groups conversations in the sidebar. Choose **＋** beside Projects to make one. A conversation’s **⋯** menu renames it or moves it to a project. A project’s **⋯** menu starts a new conversation in it, opens its **Project context**, renames it or deletes it. Deleting a project moves its conversations to **Ungrouped**. No conversation is deleted, and Haskap does not make the project again for its repository or folder. To group them again, move one of them into a project you made: later conversations of that repository then go there too.',
-    '**Automatic grouping.** Haskap puts a conversation in a project only on a clear sign: the same GitHub repository (all its clones count as one), the same local folder, or a revision or clarification of a conversation in the project. A conversation you moved or took out stays where you put it. With no clear sign, it stays in Ungrouped. When you move a conversation into a project you made, that project takes its repository or folder, unless another project you made has it, and later conversations of it go there. A project Haskap made is removed when it has no conversations left. Turn automatic grouping off in Settings, Appearance.',
+    '**Automatic grouping.** Haskap puts a conversation in a project only on a clear sign: the same GitHub repository (all its clones count as one), the same local folder, or a revision or clarification of a conversation in the project. A conversation you moved or took out stays where you put it. With no clear sign, it stays in Ungrouped. When you move a conversation into a project you made, that project takes its repository or folder, unless another project you made has it, and later conversations of it go there. A project Haskap made is removed when it has no conversations left. Turn automatic grouping off in Settings, System, Appearance.',
     '**Titles and search.** A title comes from your first request: its first sentence, made short. Point at a row to see the whole title and state. If there is no request, it comes from the task. Rename a conversation to give it your own title; Haskap never replaces it. The search box finds projects by name, conversations by title or project, and runs by their number and state ("Run 2", "ready for review"), in sections, the best match first. Choose a project to show it in the list; choose a conversation or a run to open it. Up and Down choose a result, Enter opens it and Escape ends the search. **By date** shows the whole list by day.',
     '**Runs.** Each run is listed under its conversation, also when it failed or did not start. Runs are numbered in the order they started: **Run 1**, **Run 2**. The name says how a run relates to the earlier runs: **Revision 1** (the first revision you asked for with Request changes), **Continued from Run 2** (a new run that continues earlier work) or **New attempt** (the task started again). A run taken over again after a restart is the same run and keeps its name. A run whose work continues in a later run shows **Continued in Run 4** and waits for nothing; a run you asked to change shows **Revised in Run 3**. A run started from a terminal shows its task and date. A clarification is listed under the conversation it is about. A damaged record stays under its conversation; records an unsupported version made, and damaged records from a terminal, are in their own group at the end. At the top of a run page, choose the conversation title to open the conversation, or the project name to show the project in the list.',
     '**Needs your attention** and **running.** Above the list are shortcuts to the conversations and runs that wait for a decision of yours (a change to approve, a question to answer, or a budget or request limit to allow) and to the runs that are running. A shortcut shows the conversation title, then the run and its state, for example **Run 3 · Revision 2 · Ready for review**. It opens the same record as its row in the list, and has the same menu. One that only waits to be tried again is not listed there. When you decide, it leaves this box.',
     'A revision says which run it revises (**Revision 1 of Run 1**). A clarification shows **Related to** with a link to the work it came from. That work links back.',
     'Projects give no access to files, GitHub or models. When **Share context between conversations** is on, Haskap can use relevant information from the other conversations in the project (see Project context).'],
-   links: [['Appearance', 'settings', 'appearance']]},
+   links: [['Appearance', 'settings', 'system']]},
   {id: 'project-context', sub: true, q: 'Project context', a: [
     'In a project, Haskap can use relevant information from the other conversations in the project: your instructions and decisions, accepted tasks and their acceptance criteria, test and measurement results, research findings, known issues and completed work. Haskap searches the project’s records on this computer and gives Haskap only a few short items that match the task, each with its source. This search sends no request to a model. The agents of a run get only the items that Haskap put in the task, each for the roles that need it.',
     '**What is not shared.** Ungrouped conversations, other projects, conversations in Trash and conversations deleted permanently. The text of attached files, keys, tokens, passwords and sign-in records are never used. Project context gives no access to files, GitHub, providers, web search or spending: those settings stay as they are.',
@@ -5656,14 +5676,14 @@ const HELP = [
   {id: 'library', q: 'Library and storage', a: [
     'The **Library** lists recorded run outputs, your uploads and recorded downloads, including known-source caches. Items with the same SHA-256 appear once with every use. Search by name, run, conversation or project; sort Recent or Biggest; switch between grid and list. Image cards use the run’s Preview content.',
     'Select items to **Delete** them permanently, with the total space stated first. An item used by an active run cannot be deleted. Old runs and citations remain and Preview says **File deleted**. Journals, toolchains and per-run environments are counted separately as **Other Haskap data**.',
-    'The optional storage limit is in **Settings → System & storage**, in GB, and counts Library items only. Haskap checks before outputs, downloads, uploads and hand-offs. An approval-capable step pauses so you can raise the limit or free space and retry; other steps end with **Storage limit reached** and can resume later. One large command write can briefly overshoot the boundary checks.'],
-   links: [['Library', 'library', ''], ['System & storage', 'settings', 'system']]},
+    'The optional storage limit is in **Settings → System**, in GB, and counts Library items only. Haskap checks before outputs, downloads, uploads and hand-offs. An approval-capable step pauses so you can raise the limit or free space and retry; other steps end with **Storage limit reached** and can resume later. One large command write can briefly overshoot the boundary checks.'],
+   links: [['Library', 'library', ''], ['System', 'settings', 'system']]},
   {id: 'settings', q: 'Settings', a: [
-    '**Models & usage** holds Model providers, Web search, usage limits and the Safety checker, which is on by default for risky actions only. **Machines** lists this PC and the other computers steps can run on, and adds new ones.',
-    '**Access & devices** and **Appearance** keep their existing controls. **System & storage** holds Library storage use and its optional limit, installation checks and removal.',
-    'Card groups start expanded and can be collapsed. Addresses from earlier versions redirect to the new section and card.'],
+    'Settings has five sections.',
+    '- **Models & usage** holds Model providers, Web search, usage limits, the Safety checker (on by default, for risky actions only) and **Before and after a run**: cost estimates before a run starts, and **Explain this** when a run needs you.\n- **Machines** lists this PC and the other computers steps can run on, and adds new ones.\n- **Memory** is what Haskap remembers about each project, and who it tells.\n- **Access & devices** is who is signed in, and opening Haskap from another device.\n- **System** holds **Appearance** (themes, deleting and Trash, automatic grouping) and then Library storage and its optional limit, installation checks and removal.',
+    'Your approval mode is not in Settings: choose it from the chip by the send button (see Your approval mode). Card groups start expanded and can be collapsed. Addresses from earlier versions open the new section and card: Approval opens Models & usage, Appearance and System & storage open System.'],
    links: [['Models & usage', 'settings', 'models'], ['Machines', 'settings', 'running'],
-     ['System & storage', 'settings', 'system']]},
+     ['System', 'settings', 'system']]},
   {id: 'terms', sub: true, q: 'Tools, agents, roles, steps, workflows and artifacts', a: [
     '**Tool**: one operation an agent can use, for example **Edit files**, **Run commands** or **Web search**.',
     '**Agent**: a purpose, instructions, tools, models and limits. Built-in agents come with Haskap. **My agents** are the agents you make.',

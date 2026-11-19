@@ -139,7 +139,7 @@ def explain(state, run_id: str, body) -> tuple[int, dict]:
         return 404, {"error": "There is no such run."}
     chosen = run_help_settings.current()["explain"]
     if not chosen["enabled"]:
-        return 400, {"error": "Explain this is off in Settings, Approval."}
+        return 400, {"error": "Explain this is off in Settings, Models & usage."}
     level = str((body or {}).get("level") or chosen["level"]) if isinstance(body, dict) \
         else chosen["level"]
     if level not in run_help_settings.LEVELS:

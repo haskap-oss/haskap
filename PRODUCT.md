@@ -17,7 +17,7 @@ One cohesive minimal glass UI is carried across three requested branches. The us
 Retain Haskap's existing symbol. Default to locally bundled Geist interface text and Instrument Serif Italic for the wordmark and editorial welcome. The wordmark navigates home while preserving the existing draft behavior. Graphite material supports dark appearances; light defaults remain cool and mineral. Working content and semantic statuses stay legible.
 
 ## Local Appearance Preferences
-Settings → Appearance uses a scrollable Visual style carousel and compact Accent, Background, Text and Font rows. Twelve named themes and a universal custom palette apply across the workspace. Legacy split palettes migrate from the active saved appearance; there is no separate palette-mode editor. The authoritative fourteen-choice font catalog is harness/ui/page/00_font_catalog.js, with bundled font files and licenses or explicit system stacks.
+Settings → System → Appearance uses a scrollable Visual style carousel and compact Accent, Background, Text and Font rows. Twelve named themes and a universal custom palette apply across the workspace. Legacy split palettes migrate from the active saved appearance; there is no separate palette-mode editor. The authoritative fourteen-choice font catalog is harness/ui/page/00_font_catalog.js, with bundled font files and licenses or explicit system stacks.
 
 Collapsed Advanced contains surface colors, heading typography, reading scale, density, glass/shape controls and optional Aurora/Silk background effects. Custom background brightness selects appropriate material edges and ambient lighting without changing the user's hex values. Preferences save locally in this browser; reset restores source defaults.
 

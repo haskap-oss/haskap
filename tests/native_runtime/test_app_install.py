@@ -233,7 +233,7 @@ class NativeComponents(_Env):
                                   "Not installed yet: ./setup.sh installs it (a run that failed is retried).",
                                   installable=True)
             self.assertEqual(c.view()["detail"], "Not installed yet; choose Install for it in "
-                                                 "Settings > System & storage > Tools on this Mac.")
+                                                 "Settings > System > Tools on this Mac.")
 
     def test_install_component_routes_claude_and_codex_to_the_native_installers(self):
         with patch.object(sys, "platform", "darwin"), \

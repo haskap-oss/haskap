@@ -674,7 +674,7 @@ async function entryRunAct(v, action, body, say, again){
 // and Approve, Ask for changes, Reject; a browser stopped before a login: Approve or Decline;
 // paused or stopped: why, a new spending limit when it ran out, where the rest runs, Resume; ended:
 // how, with Look at what it made and, for a plan, Start it again with changes. Haskap's "needs you"
-// reasons (harness.host.needs_you) and Explain this (its level from Settings > Approval) go with it.
+// reasons (harness.host.needs_you) and Explain this (its level from Settings > Models & usage) go with it.
 // Returns: the message's body (data-part entry-run-state), or null while nothing is to be said.
 function entryRunStateMsg(v, getNote, setNote, say, again, select){
   const box = el('div', 'er-state'); box.dataset.part = 'entry-run-state'; box.dataset.state = v.state;
@@ -767,7 +767,7 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
   const ex = v.explain || {};
   if (c && ex.enabled) {
     const b = el('button', 'link small', 'Explain this'); b.type = 'button'; b.dataset.part = 'needs-you-ask';
-    b.title = 'Asks a small model on this run’s connection, on its spending limit (how much it says: Settings > Approval)';
+    b.title = 'Asks a small model on this run’s connection, on its spending limit (how much it says: Settings > Models & usage)';
     b.disabled = !!v.busy;
     b.onclick = async () => { b.disabled = true; say.textContent = 'Asking…';
       const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/explain', {level: ex.level || 'short'}).catch(e => reachError(e));

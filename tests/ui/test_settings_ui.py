@@ -5,7 +5,8 @@
 #
 # The sidebar keeps to the history, the Catalog, Agents and workflows, Library and Help pages,
 # a compact repository switcher and one Settings entry.
-# Settings has seven sections; merged pages use collapsible card groups.
+# Settings has five sections (Models & usage, Machines, Memory, Access & devices, System); merged
+# pages use collapsible card groups, Appearance first in System.
 # Agents and workflows is a page of its own, never inside the Settings layout,
 # and the bare #settings address opens Models & usage.
 # Gemini appears nowhere. Keyboard focus moves to the section that opened.
@@ -111,6 +112,8 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
                     routes: Object.fromEntries([...document.querySelectorAll('[data-part=provider-card]')].map(c =>
                         [c.id, [...c.querySelectorAll('[data-part=provider-route] h4')].map(h => h.innerText)])),
                     disclosures: document.querySelectorAll('[data-part=settings] details').length,
+                    groups: [...document.querySelectorAll('[data-part=settings-fold]')].map(f => [f.dataset.group, f.querySelector('summary').innerText]),
+                    runHelp: !!document.querySelector('#settings-group-run-help [data-part=run-help-settings]'),
                     text: document.querySelector('[data-part=settings]').innerText}""")
         if SHOTS.name:
             SHOTS.mkdir(parents=True, exist_ok=True)
@@ -131,10 +134,20 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
             local: !!document.getElementById('machine-this-pc'),
             add: !!document.getElementById('machine-add'),
             disclosures: document.querySelectorAll('[data-part=settings] details').length}""")
+        # System: Appearance first, then storage and this installation.
+        page.js("document.getElementById('settings-nav-system').click();"
+                " await until(() => document.querySelector('[aria-label=\"Apply Smoke theme\"]') && document.getElementById('system-checks'), 15000); return 1")
+        system = page.js("""return {hash: location.hash, title: document.getElementById('settings-heading').innerText,
+            lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
+            groups: [...document.querySelectorAll('[data-part=settings-fold]')].map(f => [f.dataset.group, f.querySelector('summary').innerText]),
+            look: !!document.querySelector('#settings-group-appearance [aria-label="Apply Smoke theme"]')
+              && !!document.querySelector('#settings-group-appearance [data-part=conversation-settings]'),
+            store: !!document.querySelector('#settings-group-storage #system-checks')}""")
+        if SHOTS.name:
+            page.size(1280, 1000)
+            page.shot(SHOTS / "system.png")
         # A dark look is a theme of Appearance's own (Smoke, Midnight, ...), kept in this browser.
-        page.js("document.getElementById('settings-nav-appearance').click();"
-                " await until(() => document.querySelector('[aria-label=\"Apply Smoke theme\"]')); "
-                " document.querySelector('[aria-label=\"Apply Smoke theme\"]').click(); return 1")
+        page.js("document.querySelector('[aria-label=\"Apply Smoke theme\"]').click(); return 1")
         appearance = page.js("""const bg = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number);
             return {dark: bg.reduce((a, b) => a + b, 0) < 3 * 96,
             stored: JSON.parse(localStorage.getItem('haskap.appearance.v1') || '{}').theme || '',
@@ -151,13 +164,17 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     # The section opens on the provider cards, each with its routes (which cards and routes,
     # in which order, is test_provider_cards_ui's).
     assert ai["routes"] and all(ai["routes"].values()), ai["routes"]
-    # Provider, search, usage and checker groups keep the merged page scannable.
-    assert ai["disclosures"] == 4
+    # Provider, search, usage, checker and "Before and after a run" groups keep the merged page
+    # scannable; the last holds what was Approval's card.
+    assert ai["disclosures"] == 5
+    assert ai["groups"] == [["providers", "Model providers"], ["search", "Web search"], ["usage", "Usage limits"],
+                            ["checker", "Safety checks"], ["run-help", "Before and after a run"]], ai["groups"]
+    assert ai["runHelp"]
     for gone in ("Technical information", "Check model", "Check connection", "Not checked"):
         assert gone not in ai["text"], gone
     # Settings holds settings only: no Library in its section list.
-    assert ai["nav"] == ai["titles"] and len(ai["nav"]) == 7
-    assert "Approval" in ai["nav"]
+    assert ai["nav"] == ai["titles"] == ["Models & usage", "Machines", "Memory", "Access & devices", "System"]
+    assert "Approval" not in ai["nav"] and "Appearance" not in ai["nav"]
     assert "Sources" not in ai["nav"]
     assert ai["current"] == "Models & usage"
     assert ai["cards"] and set(ai["cards"]) == set(ai["routes"]), ai["cards"]
@@ -171,6 +188,9 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert "owner@example.org" in access["text"]
     assert execution["lead"] == ai["leads"]["running"]
     assert execution["local"] and execution["add"] and execution["disclosures"] == 0
+    assert system["hash"] == "#settings/system" and system["title"] == "System" and system["lead"] == ai["leads"]["system"]
+    assert system["groups"] == [["appearance", "Appearance"], ["storage", "Storage and installation"]], system
+    assert system["look"] and system["store"], system
     assert appearance["dark"] and appearance["stored"] == "smoke" and appearance["hide"], appearance
     assert back == "", "back to the new conversation it was opened from"
 
@@ -185,6 +205,9 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     ("#settings/execution", "#settings/models/usage"),
     ("#settings/compute", "#settings/running"),
     ("#settings/machines", "#settings/running"),
+    ("#settings/approval", "#settings/models/run-help"),
+    ("#settings/appearance", "#settings/system"),
+    ("#settings/appearance/trash", "#settings/system/trash"),
 ])
 def test_an_address_an_earlier_version_used_opens_its_section(journey, tmp_path, old, new):
     page = _page(journey, tmp_path)

@@ -232,7 +232,7 @@ def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monk
     assert "xcode-select --install" in git and "choose Install" not in git
     for m in ("node", "cad", "documents"):
         if m in capabilities.SETUP and m in app_install.APP_COMPONENTS:
-            assert "choose Install for it in Settings > System & storage > Tools on this Mac" in \
+            assert "choose Install for it in Settings > System > Tools on this Mac" in \
                 capabilities.setup_hint(m)
     assert "choose Install" not in capabilities.setup_hint("playwright")
     # Linux keeps its text.

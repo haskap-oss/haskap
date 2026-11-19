@@ -34,7 +34,7 @@ NO_RECOVERY = ("owner recovery is not available in the Mac app yet (your data an
 CANNOT_INSTALL = "the Mac app cannot install or repair this yet"
 # Where the Mac app installs Haskap's pinned components itself (harness.runtime.app_install,
 # harness/ui/page/app_install.js), into its own data folder.
-TOOLS_PAGE = "Settings > System & storage > Tools on this Mac"
+TOOLS_PAGE = "Settings > System > Tools on this Mac"
 IN_APP_INSTALL = f"install it in {TOOLS_PAGE}"
 
 

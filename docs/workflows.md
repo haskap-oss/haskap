@@ -781,7 +781,7 @@ conversations in the project ([Project context](#project-context)).
   its repository or folder (unless another project you made has it), and
   later conversations of it go there. A project Haskap made is removed when
   no conversation is left in it; a project you made stays when empty.
-  **Settings > Appearance** turns automatic grouping off.
+  **Settings > System > Appearance** turns automatic grouping off.
 * **Titles.** A title comes from your first request: its first sentence
   that is more than background, without Markdown. A sentence longer than about
   60 characters ends at a clause (a comma, semicolon or colon), else at a word
@@ -928,10 +928,10 @@ in `<tickets>/project_knowledge.json`.
 * **Delete.** The conversation moves to **Trash** at once and leaves the
   list; a toast offers **Undo**. Haskap asks first, unless you choose
   **Don't ask me again when deleting conversations**. That choice is kept on
-  the server; **Settings > Appearance > Ask before deleting conversations**
+  the server; **Settings > System > Appearance > Ask before deleting conversations**
   turns asking on again.
-* **Trash.** The **Trash** link under the list (or **Settings > Appearance >
-  Open Trash**) shows each conversation in Trash. **Restore** puts it back,
+* **Trash.** The **Trash** link under the list (or **Settings > System >
+  Appearance > Open Trash**) shows each conversation in Trash. **Restore** puts it back,
   in its project and with its pin. 30 days after it went to Trash, Haskap
   deletes it permanently: when the server starts and every hour after. **Delete
   permanently** does it earlier and always asks first.
@@ -962,7 +962,7 @@ in `<tickets>/project_knowledge.json`.
   for your approval does not stop your deletion: the dialog says so, the
   change stays unapproved in its run, and nothing of it is published until
   you restore the conversation and approve it.
-* **Automatic deletion.** Off by default. In **Settings > Appearance**, turn
+* **Automatic deletion.** Off by default. In **Settings > System > Appearance**, turn
   on **Automatically delete inactive conversations** and choose 7, 30, 60, 90
   or 180 days, or a whole number from 1 to 3650. Before you turn it on,
   Haskap shows how many conversations it would move to Trash now. A

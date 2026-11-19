@@ -55,7 +55,7 @@ function appInstallControl(c, done){
   return box;
 }
 
-// Settings > System & storage: the components on this Mac, each with its state and, where the
+// Settings > System: the components on this Mac, each with its state and, where the
 // app can install it, an Install control, plus the running install's output.
 async function drawAppInstall(page){
   let inst;

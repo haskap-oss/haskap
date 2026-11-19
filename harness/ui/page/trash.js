@@ -1,6 +1,6 @@
 // harness/ui/page/trash.js
 // Purpose: The sidebar conversations' ⋯ menu, deleting a conversation (its confirmation, Undo and
-//   the refusal of unfinished work), Pin, Trash, and the conversation settings in Settings, Appearance.
+//   the refusal of unfinished work), Pin, Trash, and the conversation settings in Settings, System, Appearance.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html rowFor (convMenuFor),
 //   paintSidebar (paintTrashLink), drawSession (trashNote, goneConversation), runHeader (runHoldNote),
 //   conversationMenu (convMenuExtra) and drawAppearance (convSettingsCard, drawTrash).
@@ -209,7 +209,7 @@ async function deleteConversation(cid, run){
   if (convHasUnapproved(cid)) { const n = el('p', 'del-why', NOT_APPROVED); n.dataset.part = 'delete-unapproved'; body.append(n); }
   const lab = el('label', 'del-check'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'delete-dont-ask';
   lab.append(cb, ' Don’t ask me again when deleting conversations.'); body.append(lab);
-  body.append(el('p', 'dim', 'You can turn asking back on in Settings, Appearance.'));
+  body.append(el('p', 'dim', 'You can turn asking back on in Settings, System, Appearance.'));
   const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'delete-cancel'; cancel.onclick = close;
   const del = el('button', 'primary danger', 'Delete'); del.type = 'button'; del.id = 'delete-confirm';
   del.onclick = async () => { del.disabled = true; cancel.disabled = true; del.textContent = 'Deleting…';
@@ -271,8 +271,8 @@ function paintTrashLink(){
   a.setAttribute('aria-label', 'Trash: ' + n + (n === 1 ? ' conversation' : ' conversations'));
   if (view.kind === 'settings' && view.tab === 'trash') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
 }
-// Opens Trash (Settings, Appearance, Trash).
-function openTrash(){ open('settings', 'appearance', 'trash'); }
+// Opens Trash (Settings, System, Trash).
+function openTrash(){ open('settings', 'system', 'trash'); }
 // A note at the top of a conversation in Trash, with Restore. Returns the element, or null.
 function trashNote(cid){
   const c = convRec(cid); if (!c.trashed_at) return null;
@@ -301,8 +301,8 @@ function trashDay(ts){ const d = new Date(ts); return isNaN(d) ? '' : d.getDate(
 // Draws Trash into page (GET /api/trash): each conversation with when it was deleted, by whom, when it
 // is deleted permanently, Restore and Delete permanently; or "Trash is empty".
 async function drawTrash(page){
-  const back = el('button', 'ghost back', '← Appearance'); back.type = 'button'; back.id = 'trash-back';
-  back.onclick = () => open('settings', 'appearance');
+  const back = el('button', 'ghost back', '← System'); back.type = 'button'; back.id = 'trash-back';
+  back.onclick = () => open('settings', 'system');
   const h = el('h3', null, 'Trash'); h.id = 'trash-heading'; h.tabIndex = -1;
   const box = el('section', 'pcard'); box.setAttribute('aria-labelledby', 'trash-heading'); box.dataset.part = 'trash';
   box.append(h);
@@ -352,7 +352,7 @@ function purgeDialog(it){
 }
 
 // ------------------------------------------------------------------ settings
-// Settings, Appearance: "Ask before deleting conversations", "Automatically delete inactive
+// Settings, System, Appearance: "Ask before deleting conversations", "Automatically delete inactive
 // conversations" with its number of days (a choice or a custom number, checked by the server), the
 // server's preview of what it would move now, and the link to Trash. Kept on the server for the owner.
 function convSettingsCard(){
@@ -370,7 +370,7 @@ function convSettingsCard(){
   const err = el('div', 'problem'); err.id = 'cleanup-error'; err.setAttribute('role', 'alert'); err.hidden = true;
   const prev = el('div', 'cleanup-preview'); prev.id = 'cleanup-preview'; prev.setAttribute('role', 'status');
   const note = el('div', 'dim', 'Activity is a message, a task, a run, a decision or another action of yours. Pinned conversations and conversations with unfinished work or a change waiting for your approval are never deleted automatically. Deleted conversations stay in Trash for 30 days.');
-  const link = el('a', 'small', 'Open Trash'); link.href = '#settings/appearance/trash'; link.id = 'open-trash';
+  const link = el('a', 'small', 'Open Trash'); link.href = '#settings/system/trash'; link.id = 'open-trash';
   link.onclick = e => { e.preventDefault(); openTrash(); };
   f.append(askLab, autoLab, row, err, prev, note, link);
   let conf = null, seq = 0;

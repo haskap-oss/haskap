@@ -165,7 +165,7 @@ repositories. Export a portable copy with
 `python3 scripts/ui_preview.py --export preview/Preview-Haskap.html`;
 keep its generated `assets/` directory beside the HTML file.
 
-In **Settings → Appearance**, choose from a grid of twelve themes; every theme shows
+In **Settings → System → Appearance**, choose from a grid of twelve themes; every theme shows
 the same Haskap logo. The font picker shows searchable
 samples of fourteen local fonts. **Advanced** contains custom colors,
 heading fonts, reading size, density, glass, corners, sidebar width,

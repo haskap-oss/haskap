@@ -4,7 +4,7 @@
 //   run's page: the "needs you" card of a run that stopped and needs you (what happened, why,
 //   the options; written by Haskap from the run's records), "Explain this" at a level you
 //   choose, and the estimate against what the run used. And their Settings card
-//   (Settings > Approval: "Before and after a run").
+//   (Settings > Models & usage: "Before and after a run").
 // Used by: page/plan.js (the plan's Start run form),
 //   page/entry_run.js (renderEntryRun), index.html renderSettings (Approval); reads POST
 //   /api/estimate, GET/POST /api/run-help and POST /api/entry-runs/<id>/explain
@@ -87,7 +87,7 @@ function entryRunHelp(box, v, again){
   box.hidden = !box.childElementCount;
 }
 
-// Settings > Approval, "Before and after a run": estimates shown or not and their basis; the
+// Settings > Models & usage, "Before and after a run": estimates shown or not and their basis; the
 // card is always shown; Explain this on or off and its default level. Each choice is saved at once.
 async function drawRunHelpSettings(page, mine){
   const v = await api('/api/run-help');

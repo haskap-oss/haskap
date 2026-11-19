@@ -2,8 +2,8 @@
 # Purpose: Checks in a real Chrome the pages built around catalog entries: the home's shelf
 #   buttons, the Catalog page with its shelves as tabs, its View workflow and View graph pop-ups
 #   over it (light and dark, wide and on a phone), a non-free entry's word on its card and in
-#   its View workflow (harness.entries.areas), Settings > Approval
-#   saving the mode on the server, the run page's Results tab with each viewer (report, image,
+#   its View workflow (harness.entries.areas), Settings (no copy of the approval
+#   mode; its old Approval address opens Models & usage), the run page's Results tab with each viewer (report, image,
 #   findings table, a web build in a sandboxed frame, a changed file refused), and the
 #   conversation box taking voice. Nothing scrolls sideways on a phone.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -497,25 +497,34 @@ def test_a_non_free_entry_says_so_on_its_card_and_its_view_workflow(journey, tmp
         page.close()
 
 
-# Settings > Approval keeps no copy of the approval mode (it is the composer's chip,
-# tests/ui/test_composer_ui.py): no modes and no "When a run finishes" card, a lead that says
-# where the mode is chosen, and its other card, "Before and after a run", still there; it fits a
-# phone.
+# Settings keeps no copy of the approval mode (it is the composer's chip,
+# tests/ui/test_composer_ui.py): the old Approval address opens Models & usage at its "Before and
+# after a run" group, the old Approval card, scrolled to it; no modes and no "When a run
+# finishes" card; it fits a phone.
 def test_settings_approval_has_no_second_copy_of_the_mode(journey, tmp_path):
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#settings/approval';"
-                " await until(() => document.querySelector('[data-part=run-help-settings]'), 15000); return 1")
+                " await until(() => document.querySelector('[data-part=run-help-settings]'), 15000);"
+                " await new Promise(r => setTimeout(r, 300)); return 1")
         got = page.js("""const b = document.querySelector('[data-part=settings-body]');
-            return {heading: document.getElementById('settings-heading').innerText,
-              lead: b.querySelector('[data-part=settings-lead]').innerText,
+            const g = document.getElementById('settings-group-run-help'), c = document.getElementById('chat').getBoundingClientRect();
+            const top = g.getBoundingClientRect().top;
+            return {hash: location.hash, heading: document.getElementById('settings-heading').innerText,
               modes: !!b.querySelector('[data-part=approval-modes], input[name=approval-mode]'),
-              cards: [...b.querySelectorAll('h3')].map(h => h.innerText)}""")
-        assert got["heading"] == "Approval" and not got["modes"], got
-        assert got["cards"] == ["Before and after a run"], got
-        assert "chip by the send button" in got["lead"], got
+              nav: [...document.querySelectorAll('[data-part=settings-nav] a')].map(a => a.innerText),
+              card: !!g.querySelector('[data-part=run-help-settings]'), inView: top >= c.top && top < c.bottom,
+              finishes: b.innerText.includes('When a run finishes')}""")
+        assert got["hash"] == "#settings/models/run-help" and got["heading"] == "Models & usage", got
+        assert not got["modes"] and not got["finishes"] and "Approval" not in got["nav"], got
+        assert got["card"] and got["inView"], got
+        if SHOTS.name:
+            page.size(1440, 900)
+            page.shot(SHOTS / "settings-run-help-1440.png")
         page.size(390, 844)
         assert not _overflows(page)
+        if SHOTS.name:
+            page.shot(SHOTS / "settings-run-help-390.png")
         assert not page.errors, page.errors
     finally:
         page.close()

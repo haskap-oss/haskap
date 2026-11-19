@@ -3,7 +3,7 @@
 #   (the "..." button, Shift+F10 and the arrow keys), deleting with its
 #   confirmation, "Don't ask me again", the toast's Undo, Pin, Trash with Restore and Delete
 #   permanently, the refusal of a conversation with unfinished work, and the conversation settings
-#   in Settings, Appearance (asking again, automatic deletion with its days and the preview).
+#   in Settings, System, Appearance (asking again, automatic deletion with its days and the preview).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real UI server runs over tests/support/github_world.py's world (signed in, GitHub stood in,
@@ -211,7 +211,7 @@ def test_delete_undo_dont_ask_again_and_trash(ui, tmp_path, size):
         t = page.js("await until(() => document.querySelectorAll('[data-part=trash-item]').length === 2);"
                     " return {ids: [...document.querySelectorAll('[data-part=trash-item]')].map(x => x.dataset.id),"
                     "  text: document.querySelector('[data-part=trash]').innerText, hash: location.hash}")
-        assert t["hash"] == "#settings/appearance/trash" and t["ids"] == [b, a], t
+        assert t["hash"] == "#settings/system/trash" and t["ids"] == [b, a], t
         assert "Deleted permanently in 30 days" in t["text"] and "Project Text tools" in t["text"]
         _shot(page, "4-trash", size)
         page.click(f"[data-part=trash-item][data-id='{b}'] [data-part=trash-restore]")
@@ -232,7 +232,7 @@ def test_delete_undo_dont_ask_again_and_trash(ui, tmp_path, size):
         page.close()
 
 
-# Settings, Appearance: asking again is reversible; automatic deletion offers 7 to 180 days or a custom
+# Settings, System, Appearance: asking again is reversible; automatic deletion offers 7 to 180 days or a custom
 # number, refuses 0 and 3651 in words, shows the server's preview before it is turned on, and saves.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_appearance_conversation_settings(ui, tmp_path, size):
@@ -241,7 +241,7 @@ def test_appearance_conversation_settings(ui, tmp_path, size):
     conv.save_settings(root, ask_before_delete=False)
     page = _open(ui, tmp_path, size)
     try:
-        page.js("open('settings', 'appearance'); await until(() => document.getElementById('cleanup-preview')"
+        page.js("open('settings', 'system'); await until(() => document.getElementById('cleanup-preview')"
                 " && document.getElementById('cleanup-preview').textContent); return 1")
         s = page.js("""return {ask: document.getElementById('ask-before-delete').checked,
             auto: document.getElementById('auto-cleanup').checked,

@@ -248,7 +248,7 @@ def native_mac() -> bool:
 
 
 # What the native Mac app's page says a missing component needs: its in-app install.
-_APP_INSTALL = "choose Install for it in Settings > System & storage > Tools on this Mac"
+_APP_INSTALL = "choose Install for it in Settings > System > Tools on this Mac"
 
 
 # Returns: The Claude Code component of the native Mac app: native_claude's pinned version

@@ -14,7 +14,7 @@
 #   * "native-macos": the no-VM local Mac API (desktop/native-macos/runtime/launcher.py),
 #     which sets HASKAP_NATIVE_DESKTOP=1 and runs on darwin. HASKAP_NATIVE_WORKFLOWS is the
 #     launcher's verified capability decision (forced to "0" when its OS probe fails). Its
-#     page installs the pinned tools itself (Settings > System & storage > Tools on this Mac,
+#     page installs the pinned tools itself (Settings > System > Tools on this Mac,
 #     harness.runtime.app_install, into the app's own data folder); it has no rebuild and no
 #     owner recovery yet.
 #   * "native-linux": the Linux desktop package's native backend. The shared host
@@ -56,7 +56,7 @@ ACTIONS: dict[str, dict[str, str]] = {
         "stop": f"choose Stop backend… in {_MENU}",
     },
     NATIVE_MACOS: {
-        "install": "choose Install for it in Settings > System & storage > Tools on this Mac",
+        "install": "choose Install for it in Settings > System > Tools on this Mac",
         "rebuild": "the no-VM Mac app cannot repair this yet; quit and reopen the Haskap app",
         "link": f"choose Start / reconnect in {_ELECTRON_MENU} for a fresh setup link",
         "recover": "owner recovery is not available in the no-VM Mac app yet",
@@ -86,7 +86,7 @@ NAMES: dict[str, dict[str, str]] = {
         "stop": "the app’s Stop backend… menu command",
     },
     NATIVE_MACOS: {
-        "install": "the Install button in Settings > System & storage > Tools on this Mac",
+        "install": "the Install button in Settings > System > Tools on this Mac",
         "rebuild": "a later Haskap app update (the no-VM Mac app cannot repair it yet)",
         "link": "the app’s Start / reconnect menu command",
         "recover": "a later Haskap app update (owner recovery is not available in the no-VM "

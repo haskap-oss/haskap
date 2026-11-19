@@ -1,5 +1,5 @@
 # tests/ui/test_approval_modes.py
-# Purpose: Checks the approval modes (Settings > Approval): the saved mode and its history
+# Purpose: Checks the approval modes (chosen from the composer's chip): the saved mode and its history
 #   (harness.runtime.approval_settings), the decision for each mode, risk tier and check result,
 #   and that the real UI server enforces it when a finished run's page is read
 #   (harness.ui.approval_mode): approving exactly through the Approve button's path when the
