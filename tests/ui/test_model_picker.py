@@ -458,13 +458,13 @@ def test_one_plan_and_effort(plan, tmp_path, width, height):
     try:
         _start(page, plan)
         got = _open(page)
-        assert [s["name"] for s in got["secs"]] == ["Claude Max 20x"], got["secs"]
+        assert [s["name"] for s in got["secs"]] == ["Claude Ultra"], got["secs"]
         assert [r["id"] for r in got["rows"]] == ["opus", "zephyr", "sonnet", "haiku"], got["rows"]
         assert got["rows"][0]["def"] and got["rows"][0]["name"] == "Opus 5.5"
         zephyr = got["rows"][1]
         assert zephyr["model"] == "anthropic/claude-zephyr-9" and not zephyr["off"], got
         assert [r["id"] for r in got["rows"] if r["on"]] == ["haiku"], got
-        assert got["chip"] == "Haiku 5.5" and got["chipTitle"] == "Claude Max 20x · claude-haiku-5-5", got
+        assert got["chip"] == "Haiku 5.5" and got["chipTitle"] == "Claude Ultra · claude-haiku-5-5", got
         # Haiku takes no effort from Claude Code: no Effort control.
         assert got["effort"] is None, got
         for word in ("Haskap runs on", "Change models", "Agent profile", "backup", "Backup", "chain",
@@ -542,7 +542,7 @@ def test_the_chip_shows_the_client_s_name_and_the_id_only_in_its_tooltip(plan, t
     try:
         signin.open_signed_in(page, plan, "/")
         got = page.js(CHIP)
-        assert got == {"text": "Opus 5.5", "title": "Claude Max 20x · claude-opus-5-5"}, got
+        assert got == {"text": "Opus 5.5", "title": "Claude Ultra · claude-opus-5-5"}, got
         # Choose Zephyr (its name is kept), then the client stops listing it.
         page.click("#box [data-part=composer-model]")
         page.js(MENU)

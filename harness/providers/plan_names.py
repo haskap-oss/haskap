@@ -77,6 +77,13 @@ def title(raw) -> str:
 def claude_tier(subscription: str, plan_tier: str = "") -> str:
     base = re.sub(r"(?i)^claude\s+", "", str(subscription or "").strip())
     pt = str(plan_tier or "").strip()
+    # Max 20x is sold as Ultra now ("Max 20x is now called Ultra",
+    # support.claude.com/en/articles/17728952); Claude Code 2.1.328 still reports max_20x.
+    if re.search(r"(?i)(?:^|_)max_20x$", pt) and base.lower() in ("", "max", "ultra"):
+        return "Ultra"
+    # Claude Code's planTier placeholders "other" and "max_other" name no tier of their own.
+    if pt.lower() == "other" or pt.lower().endswith("_other"):
+        pt = ""
     mult = re.search(r"(?i)(?:^|[_\s-])(\d+x)$", pt)
     if not base and pt:
         base = re.sub(r"(?i)^default_claude_|[_\s-]?\d+x$", "", pt)

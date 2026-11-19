@@ -209,7 +209,7 @@ CLAUDE_TIERS = {
     "max-5x": ("max", "default_claude_max_5x", "max", "max_5x", {"Claude Max 5x", "Claude Max"},
                True),
     "ultra": ("max", "default_claude_max_20x", "max", "max_20x",
-              {"Claude Max 20x", "Claude Ultra"}, True),
+              {"Claude Ultra"}, True),
     "team-standard": ("team", "default_claude_team", "team", "other", {"Claude Team"}, False),
     "team-premium": ("team", "default_claude_max_5x", "team", "other", {"Claude Team"}, False),
     "enterprise": ("enterprise", "default_claude_enterprise", "enterprise", "other",
@@ -226,10 +226,7 @@ CLAUDE_TIERS = {
 @pytest.mark.toolchain
 @needs_claude()
 @pytest.mark.parametrize("tier", [
-    pytest.param(t, marks=pytest.mark.xfail(strict=True, reason=(
-        "plan_names.claude_tier shows Claude Code's planTier placeholder \"other\" as a tier "
-        "(\"Claude Other\"); fixed with the plan names")))
-    if t == "future" else t for t in CLAUDE_TIERS])
+    t for t in CLAUDE_TIERS])
 def test_every_claude_plan(claude, tier):
     from harness.subscription import claude_code as cc
     from harness.subscription import claude_signin as si

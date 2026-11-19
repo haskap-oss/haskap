@@ -214,11 +214,14 @@ def test_a_listed_model_is_priced_from_the_snapshot(monkeypatch):
 
 # Choosing in the picker (harness.ui.model_picker.choose): a model the client lists becomes
 # Haskap's model (its saved backups kept); one it does not list, or an effort the client does not
-# take for it, is refused with nothing saved; Fable on the Claude plan stays refused, because
-# Claude Code bills it to usage credits without asking in non-interactive mode.
+# take for it, is refused with nothing saved; Fable on a Claude Pro plan stays refused, because
+# Claude Code bills it to usage credits without asking in non-interactive mode (Max includes it).
 def test_choosing_sets_haskaps_model_and_keeps_its_controls(clients, monkeypatch):
     from harness.runtime import agent_profiles as ap
+    from harness.subscription import claude_runtime
     from harness.ui import model_picker
+
+    monkeypatch.setattr(claude_runtime, "_claude_tier", lambda: "pro")
 
     monkeypatch.setattr(models_dev, "snapshot", lambda: SNAPSHOT)
     fable = {"value": "claude-fable-5-1[1m]", "resolvedModel": "claude-fable-5-1", "displayName": "Fable",
@@ -304,7 +307,7 @@ def test_every_connection_is_a_section_and_recent_is_the_last_three_chosen(clien
                                                           "chatgpt": {"tier": "pro"}}.get(rid, {}))
     view = model_picker.models()
     assert [(p["route"], p["name"], p["short"]) for p in view["plans"]] == [
-        ("claude-code", "Claude Max 20x", "Max"), ("chatgpt", "ChatGPT Pro", "Pro")]
+        ("claude-code", "Claude Ultra", "Ultra"), ("chatgpt", "ChatGPT Pro", "Pro")]
     assert view["several"] is True and view["recent"] == []
     for route, model in (("claude-code", "anthropic/claude-haiku-5-5"), ("chatgpt", "openai/gpt-7-nova"),
                          ("claude-code", "anthropic/claude-zephyr-9"), ("chatgpt", "openai/gpt-5.6-terra")):

@@ -18,11 +18,13 @@ from harness.providers import plan_names
 @pytest.mark.parametrize("route,facts,name,short", [
     # Claude Code 2.1.328 on the owner's account: subscriptionType "max", planTier "max_5x".
     ("claude-code", {"tier": "max", "plan_tier": "max_5x"}, "Claude Max 5x", "Max"),
-    ("claude-code", {"tier": "max", "plan_tier": "max_20x"}, "Claude Max 20x", "Max"),
+    ("claude-code", {"tier": "max", "plan_tier": "max_20x"}, "Claude Ultra", "Ultra"),
+    ("claude-code", {"tier": "max", "plan_tier": "max_other"}, "Claude Max", "Max"),
+    ("claude-code", {"tier": "team", "plan_tier": "other"}, "Claude Team", "Team"),
     # initialize's account.subscriptionType, before a status read kept planTier.
     ("claude-code", {"tier": "Claude Max", "plan_tier": ""}, "Claude Max", "Max"),
     ("claude-code", {"tier": "pro", "plan_tier": "pro"}, "Claude Pro", "Pro"),
-    ("claude-code", {"tier": "", "plan_tier": "default_claude_max_20x"}, "Claude Max 20x", "Max"),
+    ("claude-code", {"tier": "", "plan_tier": "default_claude_max_20x"}, "Claude Ultra", "Ultra"),
     ("claude-code", {"tier": "team", "plan_tier": "team_premium"}, "Claude Team", "Team"),
     ("chatgpt", {"tier": "pro"}, "ChatGPT Pro", "Pro"),
     ("chatgpt", {"tier": "plus"}, "ChatGPT Plus", "Plus"),
