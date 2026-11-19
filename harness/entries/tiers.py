@@ -14,6 +14,21 @@ from __future__ import annotations
 # The risk tiers, lowest first.
 _TIERS = ("R0", "R1", "R2", "R3")
 
+# Each tier as a person reads it: the codes stay in manifests, records and code only; every
+# page, message and help text says the word (risk_name) or the sentence (RISK_WORDS).
+RISK_NAMES = {"R0": "Low", "R1": "Medium", "R2": "High", "R3": "Very high"}
+RISK_WORDS = {"R0": "Low: it works only in its sandbox on your files.",
+              "R1": "Medium: it can change things outside its sandbox that you can undo.",
+              "R2": "High: it can change things that are hard to undo.",
+              "R3": "Very high: real-world actions such as trades or payments; it always "
+                    "asks you."}
+
+
+# Returns: Tier ``tier`` as a word ("Low" ... "Very high"); "Very high" for one not known (it
+#   is treated as R3, so the run always asks).
+def risk_name(tier: str) -> str:
+    return RISK_NAMES.get(str(tier), RISK_NAMES["R3"])
+
 
 # Returns: The risk tier of manifest m: its own, or for a skill pack the highest of its own and
 #   its skills'.

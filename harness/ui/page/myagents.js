@@ -665,10 +665,10 @@ function customChips(id, label, artifacts, chosen, onPick){
 // ------------------------------------------------------------------ Agents and workflows
 // The page the sidebar's "Agents and workflows" opens: tabs Agents (N) · Workflows (N), each a
 //   grid of cards (its name, "By @haskap-oss" or "By @<your GitHub user>", what it does and its
-//   model line); View agent (a centred pop-up laid out as a document: what it does, its
-//   instructions folded, the catalog entries it runs, its tools, what it may do, where it fits in
-//   a workflow, its model and backups with Change models, limits, where it is used, "@ Joins
-//   conversations" for an agent that does, Duplicate and Export); a workflow's View workflow (its
+//   model line); View agent (the mockup's A1: a centred pop-up with its name, its @handle under it
+//   for one that joins conversations, what it does, then rows Runs (each catalog entry or skill
+//   it runs, linked to its project), Model, Made by and Joins; a quiet footer with Change models
+//   and, for an agent of the person's, Duplicate and Export); a workflow's View workflow (its
 //   steps in order, Haskap's checks, what it delivers) and View graph (a wide pop-up, drawn by
 //   page/graph.js); one split button at the top right: New agent ▾ (New workflow ▾ on the
 //   Workflows tab), whose ▾ holds Import an agent, Export all agents, Apply recommended setup and
@@ -720,6 +720,22 @@ const AW_CSS = `
 .modal.aw-pop .aw-pop-head h3{flex:1;min-width:0;padding:0;border:0;font-size:20px;overflow-wrap:anywhere}
 .aw-pop-by{margin:0;padding:6px 20px 0;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
 .modal.aw-pop .sheet>.body{padding:12px 20px 18px;gap:10px;min-height:0}
+/* View agent (the mockup's A1): name with its @handle under it, what it does, rows; sized to them. */
+.modal.aw-pop.aw-agent .sheet{width:min(560px,100%)}
+.aw-agent .aw-pop-head{align-items:flex-start}
+.aw-agent .aw-pop-title{flex:1;min-width:0;display:grid;gap:2px}
+.modal.aw-pop.aw-agent .aw-pop-title h3{flex:none}
+.aw-agent .aw-handle{font-family:var(--mono);font-size:13px;color:var(--dim)}
+.modal.aw-pop.aw-agent .sheet>.body{padding-top:8px;gap:0}
+.aw-agent .aw-desc{margin:0;font-size:15px;color:var(--ink);text-wrap:pretty}
+.aw-agent .aw-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 22px;margin:18px 0 0;font-size:14px}
+.aw-agent .aw-facts dt{color:var(--dim)}.aw-agent .aw-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.aw-agent .aw-run{display:block}.aw-agent .aw-run+.aw-run{margin-top:4px}
+.aw-agent .aw-run .gh-mark{vertical-align:-2px;margin-right:7px}
+.aw-agent .aw-run .dim{color:var(--dim);font-size:inherit}
+.aw-agent .mono{font-family:var(--mono);font-size:13px}
+.aw-agent .aw-acts2{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
+@media(max-width:620px){.aw-agent .aw-facts{gap:9px 16px}}
 .modal.aw-pop .foot2:empty{display:none}
 .aw-pop .aw-joins{margin:0;padding:0;background:none;border-radius:0;font-size:13px;color:var(--link)}
 .aw-pop .aw-lead{margin:0;font-size:15.5px;color:var(--ink)}
@@ -760,36 +776,57 @@ function awPop(title, by, cls){
   return s;
 }
 
-// View agent: the centred document pop-up of agent a.
+// View agent (the mockup's A1): the centred pop-up of agent a: its name with its @handle under
+// it (an agent that joins conversations), what it does, then rows: Runs (each catalog entry or
+// skill it runs, with the GitHub mark and its name linked to its project at the pinned version,
+// then what of it and its licence, dimmed; one line each), Model, Made by (" · version N" for an
+// agent of the person's) and Joins (one that joins conversations). A quiet footer holds Change
+// models (an agent whose models are set here) and, for an agent of the person's, Duplicate and
+// Export.
 function awViewAgent(a){
-  const s = awPop(a.name, 'By ' + awBy(a.by) + ' · ' + a.made); s.body.dataset.part = 'agent-doc';
-  if (a.joins) { const j = el('p', 'aw-joins', '@ Joins conversations: mention it with @' + a.handle + ' and it answers in the chat'); j.dataset.part = 'agent-joins'; s.body.append(j); }
-  const does = el('p', 'aw-lead', a.does || 'Not said.'); does.dataset.part = 'agent-does'; s.body.append(does);
-  if (a.instructions) { const d = el('details', 'aw-instr'); d.dataset.part = 'agent-instructions'; d.append(el('summary', null, 'Its instructions'), el('p', null, a.instructions)); s.body.append(d); }
-  s.body.append(awRow('Catalog entries it runs', a.entries.length ? awList(a.entries.map(([n, w]) => [el('b', null, n), el('span', 'aw-tag', 'run unmodified'), el('span', 'aw-what', w)])) : el('p', 'dim', 'None.')));
-  s.body.append(awRow('Tools from the tool library', a.tools.length ? awList(a.tools.map(([n, w, tag]) => [el('b', null, n), tag ? el('span', 'aw-tag', tag) : '', w ? el('span', 'aw-what', w) : ''])) : el('p', 'dim', 'None.')));
-  if (a.can.length) { const dl = el('dl', 'aw-kv'); for (const [k, v] of a.can) dl.append(el('dt', null, k), el('dd', null, v)); s.body.append(awRow('What it may do', dl)); }
-  const fit = el('dl', 'aw-kv'); fit.append(el('dt', null, 'Goes'), el('dd', null, a.fits || '—'));
-  if (a.there) fit.append(el('dt', null, 'There it'), el('dd', null, a.there));
-  s.body.append(awRow('Where it fits in a workflow', fit));
-  const models = el('div'); models.append(awList(a.chain.length ? a.chain : [a.model], true));
+  const s = sheet(a.name, 'aw-doc aw-pop aw-agent');
+  const h = s.wrap.querySelector('.sheet > h3'), head = el('div', 'aw-pop-head'), title = el('div', 'aw-pop-title');
+  h.replaceWith(head); title.append(h);
+  if (a.joins && a.handle) { const hd = el('span', 'aw-handle', '@' + a.handle); hd.dataset.part = 'agent-handle'; title.append(hd); }
+  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
+  head.append(title, close);
+  s.body.dataset.part = 'agent-doc';
+  const does = el('p', 'aw-desc', a.does || 'Not said.'); does.dataset.part = 'agent-does'; s.body.append(does);
+  const dl = el('dl', 'aw-facts'); dl.dataset.part = 'agent-facts';
+  const row = (name, ...kids) => { dl.append(el('dt', null, name)); const dd = el('dd'); dd.append(...kids); dl.append(dd); return dd; };
+  // Runs: one line per catalog entry or skill.
+  const runs = (a.runs || []).map(r => {
+    const line = el('span', 'aw-run');
+    if (r.name) {
+      const gh = typeof repoParts === 'function' && repoParts(r.repo).host === 'github.com';
+      const link = el('a', null, r.name); link.href = r.pinned_url || r.repo; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      if (gh && typeof ghMark === 'function') line.append(ghMark('sm'));
+      line.append(link);
+    } else line.append(el('span', null, r.text || ''));
+    if (r.detail) line.append(' ', el('span', 'dim', '· ' + r.detail));
+    return line;
+  });
+  if (runs.length) row('Runs', ...runs).dataset.part = 'agent-runs';
+  if (a.model) row('Model', a.model).dataset.part = 'agent-model';
+  row('Made by', awBy(a.by) + (a.own && a.version ? ' · version ' + a.version : '')).dataset.part = 'agent-by';
+  if (a.joins && a.handle) {
+    const dd = row('Joins', 'Type ', el('span', 'mono', '@' + a.handle), ' in any conversation'); dd.dataset.part = 'agent-joins';
+  }
+  s.body.append(dl);
+  // The actions it already had, in a quiet footer.
+  const acts = el('div', 'aw-acts2'); acts.dataset.part = 'agent-actions';
   if (a.change) { const ch = el('button', 'ghost small', 'Change models'); ch.type = 'button'; ch.id = 'agent-change-models';
-    ch.onclick = () => { s.close(); goHash(a.change); }; models.append(ch); }
-  s.body.append(awRow('Model and backups', models));
-  if (a.limits) s.body.append(awRow('Limits', el('p', null, a.limits)));
-  s.body.append(awRow('Used in', a.used.length ? el('p', null, a.used.join(', ')) : el('p', 'dim', 'No saved workflow yet.')));
-  const dup = el('button', 'ghost small', 'Duplicate'); dup.type = 'button'; dup.id = 'agent-duplicate';
-  const exp = el('button', 'ghost small', 'Export'); exp.type = 'button'; exp.id = 'agent-export';
+    ch.onclick = () => { s.close(); goHash(a.change); }; acts.append(ch); }
   if (a.own) {
+    const dup = el('button', 'ghost small', 'Duplicate'); dup.type = 'button'; dup.id = 'agent-duplicate';
+    const exp = el('button', 'ghost small', 'Export'); exp.type = 'button'; exp.id = 'agent-export';
     dup.onclick = async () => { dup.disabled = true; const r = await customSend('/api/custom/agents/' + encodeURIComponent(a.id) + '/duplicate', 'POST', {});
       dup.disabled = false; if (!r || r.ok === false) { customNote('Not duplicated: ' + (customWhy(r) || 'try again.')); return; } s.close(); render(); };
     exp.onclick = () => customExport({agent: a.id}, a.name);
-  } else {
-    dup.onclick = () => { s.close(); if (typeof npStartAgent === 'function') npStartAgent(); };
-    dup.title = 'Make an agent of your own like this one, with Haskap';
-    exp.disabled = true; exp.title = 'Built into Haskap OSS: the same for everyone';
+    acts.append(dup, exp);
   }
-  const acts = el('div', 'aw-acts2'); acts.dataset.part = 'agent-actions'; acts.append(dup, exp); s.body.append(acts);
+  if (acts.children.length) s.body.append(acts);
+  setTimeout(() => { if (s.wrap.isConnected) close.focus(); }, 0);
 }
 
 // "N entries and N agents" of workflow w's steps, or ''.

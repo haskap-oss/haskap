@@ -29,55 +29,53 @@ def joiners() -> dict:
                         "does": g.does} for g in groupchat.GUESTS.values()]}
 
 
-# The words of what an agent may do: [(what, how far)].
-_CAN_GUEST = [("Read files", "only what it is shown: the task, its plan and the alternatives"),
-              ("Change files", "no"), ("Run commands", "no"), ("Web", "no"),
-              ("Web search", "no")]
-_CAN_HASKAP = [("Read files", "your project, read only"), ("Change files", "no"),
-               ("Run commands", "no"), ("Web", "through Haskap only"),
-               ("Web search", "yes, within your limit")]
-
-
 # Haskap's checks on every workflow, when it names none of its own.
 DEFAULT_CHECKS = ("Every step runs in its own sandbox, with Haskap's command check and limits",
                   "What each step made is checked before the next one starts",
                   "You approve the result")
 
 
-# Returns: Guest ``g``'s frame as its session is given it (harness.haskap_agents.groupchat.frame);
-#   "" when it cannot be read.
-def _guest_frame(g) -> str:
-    from harness.haskap_agents import groupchat
-
-    try:
-        return groupchat.frame(g).strip()
-    except OSError:
-        return ""
-
-
-def _skill_text(name: str) -> str:
-    from harness.paths import harness_root
-
-    p = harness_root() / "harness" / "haskap_agents" / "skills" / name
-    try:
-        text = p.read_text(encoding="utf-8")
-    except OSError:
-        return ""
-    # The file's own header comment is not its instructions.
-    if text.startswith("<!--"):
-        text = text.split("-->", 1)[-1]
-    return text.strip()
-
-
-# Returns: An agent's model line and chain from its profile view (``v``, agent_profiles.view):
-#   ("Claude Opus 5.5 on your Claude plan", [each entry in words]).
-def _chain(v: dict | None) -> tuple[str, list[str]]:
-    rows = [f"{c.get('name') or c.get('model')} on {c.get('route_name') or c.get('route')}"
+# Returns: An agent's model line from its profile view (``v``, agent_profiles.view): its first
+#   model and where it runs ("Claude Opus 5.5 · Claude plan"), "; then N backups" when it has
+#   them; "No model chosen yet" when none is saved.
+def _model_line(v: dict | None) -> str:
+    rows = [f"{c.get('name') or c.get('model')} · {c.get('route_name') or c.get('route')}"
             for c in ((v or {}).get("chain") or [])]
     if not rows:
-        return "No model chosen yet", []
-    return rows[0] + (f"; then {len(rows) - 1} backup" + ("s" if len(rows) > 2 else "")
-                      if len(rows) > 1 else ""), rows
+        return "No model chosen yet"
+    more = len(rows) - 1
+    return rows[0] + (f"; then {more} backup" + ("s" if more > 1 else "") if more else "")
+
+
+# A guest's model, in words: it is chosen in the conversation it joins.
+GUEST_MODEL = "Another model family than Haskap's, chosen when you invite it"
+
+
+# Returns: What guest ``g`` runs, as View agent's Runs row says it: [{"name", "repo",
+#   "pinned_url", "detail"}] for the catalog skill it runs ("its premortem skill · MIT"), or
+#   [{"text", "detail"}] for a placeholder of Haskap's or an entry this build does not list.
+def _guest_runs(g) -> list[dict]:
+    from harness.haskap_agents import groupchat
+
+    src = groupchat.source_of(g)
+    if src.get("placeholder"):
+        return [{"text": "Haskap's own placeholder instructions",
+                 "detail": "no catalog entry offers this yet"}]
+    if src.get("missing"):
+        return [{"text": g.entry, "detail": "not listed in this catalog"}]
+    return [{"name": str(src.get("name") or g.entry), "repo": str(src.get("repo") or ""),
+             "pinned_url": str(src.get("pinned_url") or src.get("repo") or ""),
+             "detail": f"its {g.skill} skill · {src.get('licence_short') or src.get('licence')}"}]
+
+
+# Returns: What custom agent ``a`` runs: its own instructions, with the tools its capabilities
+#   give it in words ("with Read files, Edit files").
+def _custom_runs(a) -> list[dict]:
+    from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
+
+    names = [caps[c].label if c in caps else str(c) for c in a.capabilities]
+    return [{"text": "Its own instructions",
+             "detail": ("with " + ", ".join(names)) if names else "with no tools"}]
 
 
 # The maker of the person's own agents and workflows as the server says it; the page puts in
@@ -85,13 +83,13 @@ def _chain(v: dict | None) -> tuple[str, list[str]]:
 YOU = "@you"
 
 
-# Returns: Agents and workflows' data: {"agents": [...], "workflows": [...]}. An agent:
-#   {"id", "name", "by", "made", "does", "model", "chain", "instructions", "entries": [[name,
-#   what]], "tools": [[name, what, tag]], "can": [[what, how]], "fits", "there", "limits",
-#   "used", "joins", "handle", "change" (where its models are changed: a profile's page), "own"
-#   (a custom agent, which Duplicate and Export work on)}. A workflow: {"id", "name", "by",
-#   "does", "model", "steps": [{"name", "does"}], "checks": [str], "delivers": [str],
-#   "graph"}.
+# Returns: Agents and workflows' data: {"agents": [...], "workflows": [...]}. An agent, as its
+#   card and View agent (the mockup's A1) show it: {"id", "name", "by", "version" (a custom
+#   agent's, else 0), "does", "model" (its model line), "runs": [{"name", "repo", "pinned_url",
+#   "detail"} | {"text", "detail"}], "joins", "handle", "change" (where its models are changed:
+#   a profile's page, or ""), "own" (a custom agent, which Duplicate and Export work on)}. A
+#   workflow: {"id", "name", "by", "does", "model", "steps": [{"name", "does"}], "checks":
+#   [str], "delivers": [str], "graph"}.
 def library(state) -> dict:
     from harness.haskap_agents import groupchat
     from harness.runtime import agent_profiles
@@ -101,36 +99,19 @@ def library(state) -> dict:
         views = {v["id"]: v for v in agent_profiles.views()}
     except Exception:  # noqa: BLE001 - a broken profile file: the agents are still listed
         views = {}
-    agents = []
-    line, chain = _chain(views.get("spec"))
-    agents.append({
-        "id": "haskap", "name": "Haskap", "by": MAKER, "made": "Built into Haskap OSS",
+    agents = [{
+        "id": "haskap", "name": "Haskap", "by": MAKER, "version": 0,
         "does": ("Talks with you about what you want, then makes the plan and the workflow that "
                  "runs it, from the catalog's open-source projects; nothing starts until you "
                  "say so."),
-        "model": line, "chain": chain, "instructions": _skill_text("task_planner.md"),
-        "entries": [], "tools": [["The catalog", "finds the projects a plan is made of",
-                                  "read only"],
-                                 ["Project memory", "what you decided before", "read only"]],
-        "can": [list(x) for x in _CAN_HASKAP], "fits": "Every conversation",
-        "there": "Proposes the task, the plan and its workflow for you to start",
-        "limits": "Within each conversation's spending limit", "used": ["Every conversation"],
-        "joins": False, "handle": "", "change": "#agent-profiles/spec", "own": False})
+        "model": _model_line(views.get("spec")),
+        "runs": [{"text": "Plans with every catalog entry"}],
+        "joins": False, "handle": "", "change": "#agent-profiles/spec", "own": False}]
     for g in groupchat.GUESTS.values():
-        src = groupchat.source_of(g)
-        entries = ([] if g.is_placeholder else
-                   [[str(src.get("name") or g.entry), f"its {g.skill} skill, run unmodified"]])
         agents.append({
-            "id": g.id, "name": g.name, "by": MAKER, "made": "Built into Haskap OSS",
-            "does": g.does,
-            "model": "Another model family than Haskap's, when one is connected",
-            "chain": ["Another model family than Haskap's, when one is connected",
-                      "Chosen in the conversation it is invited to"],
-            "instructions": _guest_frame(g),
-            "entries": entries, "tools": [], "can": [list(x) for x in _CAN_GUEST],
-            "fits": "In a conversation", "there": "Gives a verdict: agrees, concerns or "
-            "disagrees, with its reasons", "limits": "One verdict each time it is asked",
-            "used": [], "joins": True, "handle": handle_of(g), "change": "", "own": False})
+            "id": g.id, "name": g.name, "by": MAKER, "version": 0, "does": g.does,
+            "model": GUEST_MODEL, "runs": _guest_runs(g),
+            "joins": True, "handle": handle_of(g), "change": "", "own": False})
     you = YOU
     try:
         from harness.catalog import custom
@@ -139,13 +120,10 @@ def library(state) -> dict:
     except Exception:  # noqa: BLE001 - an unreadable store: the built-in agents still show
         mine = []
     for a in mine:
-        line, chain = _chain(views.get(a.id))
         agents.append({
-            "id": a.id, "name": a.name, "by": you, "made": f"Made with Haskap · version {a.version}",
-            "does": a.purpose or a.description, "model": line, "chain": chain,
-            "instructions": a.instructions, "entries": [],
-            "tools": [[str(c), "", ""] for c in a.capabilities], "can": [],
-            "fits": "Where a workflow puts it", "there": "", "limits": "", "used": [],
+            "id": a.id, "name": a.name, "by": you, "version": a.version,
+            "does": a.purpose or a.description, "model": _model_line(views.get(a.id)),
+            "runs": _custom_runs(a),
             "joins": False, "handle": "", "change": f"#agent-profiles/{a.id}", "own": True})
     return {"agents": agents, "workflows": workflows(state, you)}
 

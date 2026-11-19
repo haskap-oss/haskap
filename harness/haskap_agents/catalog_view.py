@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from harness.entries import areas, registry, support
+from harness.entries import areas, registry, support, tiers
 
 
 # Returns: A port as "name (kind)", marking an optional one.
@@ -28,16 +28,37 @@ def _entry_points(m) -> list[dict]:
              "acts_as_check": ep.check is not None} for ep in m.entry_points]
 
 
+# Returns: The address of upstream ``up``'s repository at its pinned tag or commit, where its
+#   host's addresses can say one (GitHub's /tree/<ref>, GitLab's /-/tree/<ref>, Codeberg's
+#   /src/tag/<tag> or /src/commit/<commit>); the repository's own address otherwise, and for a
+#   binary pinned by its hash (no commit: its version need not be a tag of the repository).
+def pinned_url(up) -> str:
+    repo = str(up.repo or "").rstrip("/")
+    repo = repo[:-4] if repo.endswith(".git") else repo
+    if not up.commit:
+        return repo
+    host = repo.split("/")[2] if repo.count("/") >= 4 else ""
+    if host == "github.com":
+        return f"{repo}/tree/{up.tag or up.commit}"
+    if host == "gitlab.com":
+        return f"{repo}/-/tree/{up.tag or up.commit}"
+    if host == "codeberg.org":
+        return f"{repo}/src/tag/{up.tag}" if up.tag else f"{repo}/src/commit/{up.commit}"
+    return repo
+
+
 # Returns: The credit an entry is shown with: its name, repository, pinned version
 #   (tag, else the commit's first 12 characters), licence, its area, its licence line ("CC
-#   BY-NC 4.0 · non-free") and what the licence allows (harness.entries.areas).
+#   BY-NC 4.0 · non-free"), the licence in short ("MIT", "Proprietary · non-free"), what the
+#   licence allows (harness.entries.areas), and the repository at that version (pinned_url).
 def credit(entry) -> dict:
     m = entry.manifest
     lic = areas.facts(m)
     return {"entry": m.id, "name": m.name, "repo": m.upstream.repo,
             "version": m.upstream.tag or m.upstream.commit[:12],
             "commit": m.upstream.commit, "licence": m.upstream.licence,
-            "area": lic["area"], "licence_line": lic["licence_line"], "allows": lic["allows"]}
+            "area": lic["area"], "licence_line": lic["licence_line"], "allows": lic["allows"],
+            "licence_short": areas.licence_short(m), "pinned_url": pinned_url(m.upstream)}
 
 
 # Returns: Whether ``entry`` is installed on this computer, as Haskap is told it:
@@ -104,13 +125,15 @@ def page(entry_id: str, base: Path | None = None) -> dict | None:
     m = e.manifest
     out = {"id": m.id, "name": m.name, "kind": m.kind, "outcome": m.outcome,
            "summary": " ".join(m.summary.split()), "credit": credit(e),
-           "entry_points": _entry_points(m), "risk": m.risk.tier,
+           # Its risk as a person is told it (never the tier's code: Haskap's words reach
+           # the person).
+           "entry_points": _entry_points(m), "risk": tiers.RISK_WORDS[m.risk.tier],
            "risk_reasons": list(m.risk.reasons),
            "works_on": {c: works_on(m, c) for c in support.AVAILABLE_CONNECTIONS},
            **install_state(e)}
     if m.pack is not None:
         out["hosts"] = list(m.pack.hosts)
-        out["skills"] = [{"name": s.name, "risk": s.risk, **({"note": s.note} if s.note else {})}
+        out["skills"] = [{"name": s.name, "risk": tiers.risk_name(s.risk), **({"note": s.note} if s.note else {})}
                          for s in m.pack.skills]
     return out
 

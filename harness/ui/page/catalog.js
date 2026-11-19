@@ -6,11 +6,11 @@
 //   at a time, its progress on the card (a thin bar with its percent or phase), an error in plain
 //   words with Try again (entryInstall*, also used by the plan card, page/plan.js). Each "View …" opens
 //   a pop-up over the Catalog: View graph (#catalog/<id>/graph) draws the entry's own steps with
-//   Haskap's ring around them; View workflow (#catalog/<id>) says what it is for, its credit,
-//   pinned version, licence, risk tier and whether it is installed, what it does and where it
-//   works per connection (and, for an entry that searches the web, where it can search and how).
+//   Haskap's ring around them; View workflow (#catalog/<id>) is the entry's project on GitHub (its
+//   mark, owner / repo, linked at the pinned version), what it does, and four rows: pinned
+//   version, licence, who made it and its risk in a word (never the tier's code).
 // Used by: index.html (render, the popstate handler: catalogKeep); reads GET
-//   /api/catalog, /api/catalog/<id>, /api/catalog/<id>/graph and /api/catalog/installs, and posts
+//   /api/catalog, /api/catalog/<id>/graph and /api/catalog/installs, and posts
 //   /api/catalog/<id>/install (harness.ui.entries_routes, harness.entries.install_queue), and
 //   GET /api/entry-runs (harness.ui.host_runs). Graphs are drawn by page/graph.js
 //   (window.HaskapGraph.mountGraph); pop-ups are index.html's sheet().
@@ -36,13 +36,21 @@ const CATALOG_CSS = `
 .modal.cat-pop .foot2{display:none}
 .cat-pop-graph{display:flex;flex-direction:column;height:min(68vh,720px);height:min(68dvh,720px);min-height:300px}
 .cat-graph-point{display:grid;gap:4px;font-size:13.5px}.cat-graph-point select{width:100%;max-width:100%;font:inherit}
-.cat-entry{display:grid;gap:18px}.cat-entry>p{margin:0}.cat-entry h4{margin:0 0 8px;font-size:16px}
-.cat-entry section>p{margin:0 0 6px}
-.cat-facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;font-size:13.5px;margin:0}.cat-facts dt{color:var(--dim)}.cat-facts dd{margin:0;overflow-wrap:anywhere}
-.cat-support{width:100%;border-collapse:collapse;font-size:13px}.cat-support th,.cat-support td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
-.cat-support th{color:var(--dim);font-weight:600;font-size:12px}
-/* Headings and the connection's name wrap between words only: never "Connecti / on". */
-.cat-support th,.cat-support td:first-child{overflow-wrap:break-word}
+/* View workflow (the mockup's W2): the project as GitHub titles it, the description, a thin
+   line, then four rows; sized to them, no boxes inside. */
+.modal.cat-pop.cat-pop-doc .sheet{width:min(560px,100%)}
+.modal.cat-pop.cat-pop-doc .sheet>.body{padding-top:8px}
+.cat-entry{display:grid;min-width:0}
+.gh-mark{width:18px;height:18px;flex:none;fill:currentColor}
+.gh-mark.sm{width:15px;height:15px}
+.cat-repo{display:inline-flex;align-items:center;gap:8px;justify-self:start;max-width:100%;font-size:15px;color:var(--ink);text-decoration:none}
+.cat-repo>span{min-width:0;overflow-wrap:anywhere}
+.cat-repo b{font-weight:600}.cat-repo:hover b,.cat-repo:focus-visible b{text-decoration:underline}
+.cat-repo-owner{color:var(--dim)}.cat-repo-slash,.cat-repo-go,.cat-repo-host{color:var(--faint)}
+.cat-entry>p.cat-desc{margin:12px 0 0;font-size:15px;text-wrap:pretty}
+.cat-sep{height:1px;background:var(--line-soft);margin:18px 0 0}
+.cat-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 22px;font-size:14px;margin:16px 0 0}.cat-facts dt{color:var(--dim)}.cat-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.cat-facts .mono{font-family:var(--mono);font-size:13px}
 .entry-install{display:grid;gap:5px;font-size:12.5px;min-width:0}.entry-install:empty{display:none}
 .entry-install-bar{height:4px;border-radius:2px;background:var(--line-soft);overflow:hidden}
 .entry-install-bar>span{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .4s ease}
@@ -51,7 +59,7 @@ const CATALOG_CSS = `
 .entry-install-said{color:var(--dim);overflow-wrap:anywhere}
 .entry-install .problem{margin:0}.entry-install-retry{justify-self:start}
 @media(max-width:620px){.modal.cat-pop{padding:12px}.cat-pop-head{padding:14px 14px 0}.cat-pop-credit{padding:4px 14px 0}
-  .modal.cat-pop .sheet>.body{padding:10px 14px 14px}.cat-facts{grid-template-columns:1fr}.cat-facts dd{margin-bottom:4px}.cat-support .cat-how{display:none}}
+  .modal.cat-pop .sheet>.body{padding:10px 14px 14px}.cat-facts{gap:9px 16px}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'catalog-css'; s.textContent = CATALOG_CSS; document.head.append(s); })();
 
@@ -67,6 +75,48 @@ let catalogPop = null;
 async function catalogLoad(){
   catalogData = await api('/api/catalog');
   return catalogData;
+}
+
+// A word for where an entry works: "Works on 6 of 7 connections", or that it needs none.
+function catalogWorksOn(e){
+  if (e.needs_model === false) return 'Calls no model: needs no connection';
+  return 'Works on ' + e.works_on + ' of ' + (e.support || []).length + ' connections';
+}
+
+// An entry's risk as a person reads it: "Low", "Medium", "High" or "Very high" (never its tier's
+// code: harness.entries.tiers.RISK_NAMES, sent as risk.name).
+function catalogRisk(r){ return (r && r.name) || ''; }
+
+// The GitHub mark, drawn inline (nothing is loaded from GitHub). cls: more classes ('sm').
+const GH_MARK = 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z';
+function ghMark(cls){
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('class', 'gh-mark' + (cls ? ' ' + cls : ''));
+  svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+  p.setAttribute('d', GH_MARK); svg.append(p); return svg;
+}
+// Returns: repository address url as {host, owner, name} ("github.com", "htdt", "godogen").
+function repoParts(url){
+  try {
+    const u = new URL(url), bits = u.pathname.replace(/\.git$/, '').split('/').filter(Boolean);
+    return {host: u.hostname, owner: bits[0] || '', name: bits.slice(1).join('/')};
+  } catch (err) { return {host: '', owner: '', name: String(url || '')}; }
+}
+// The project's line, as GitHub titles a repository: its mark (or the host's name, off GitHub),
+// "owner / repo" with the repo bold and the owner dimmed, and ↗; it links to credit's repository
+// at the pinned version (credit.pinned_url), in a new tab.
+function catalogRepoLine(credit){
+  const c = credit || {}, p = repoParts(c.repo), a = el('a', 'cat-repo');
+  a.href = c.pinned_url || c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.dataset.part = 'entry-repo';
+  const gh = p.host === 'github.com';
+  a.append(gh ? ghMark() : el('span', 'cat-repo-host', p.host));
+  const slug = el('span');
+  if (p.owner && p.name) slug.append(el('span', 'cat-repo-owner', p.owner), el('span', 'cat-repo-slash', ' / '), el('b', null, p.name));
+  else slug.append(el('b', null, p.name || p.owner || c.repo || ''));
+  a.append(slug, el('span', 'cat-repo-go', '↗'));
+  a.setAttribute('aria-label', (p.owner && p.name ? p.owner + '/' + p.name : c.repo) + (gh ? ' on GitHub' : ' on ' + p.host)
+    + (c.version ? ', at ' + c.version : '') + ' (opens in a new tab)');
+  return a;
 }
 
 // An entry's licence as its credit line says it: "MIT", "CC BY-NC 4.0 · non-free" or "MIT · needs
@@ -140,7 +190,7 @@ function entryInstallWords(e){
   return 'Not installed · ' + (s.words || 'size not known');
 }
 
-// One entry's card on a shelf: name, what it does, credit, risk tier and whether installed (with
+// One entry's card on a shelf: name, what it does, credit, its risk ("Risk: Low") and whether installed (with
 // its size when not), with View workflow and View graph (each a pop-up; View graph disabled, said
 // why, when it is not drawn), and Install for one not installed, its progress under them.
 function catalogCard(e){
@@ -150,7 +200,8 @@ function catalogCard(e){
   const meta = el('div', 'cat-meta');
   const inst = el('span', null, entryInstallWords(e)); inst.dataset.part = 'catalog-installed';
   meta.append(el('span', null, e.credit.version + ' · ' + catalogLicence(e.credit)),
-    el('span', null, 'Risk ' + e.risk.tier), inst);
+    el('span', null, 'Risk: ' + catalogRisk(e.risk)), inst,
+    el('span', null, catalogWorksOn(e)));
   const acts = el('div', 'cat-card-acts');
   const wf = el('button', 'ghost small', 'View workflow'); wf.type = 'button'; wf.dataset.view = 'workflow';
   wf.setAttribute('aria-label', 'View workflow of ' + e.name); wf.onclick = () => catalogPopOpen(e.id, 'workflow', true);
@@ -273,8 +324,8 @@ async function renderCatalog(entryId, tab){
 }
 
 // The pop-up of entry id over the Catalog page: kind 'graph' (View graph, #catalog/<id>/graph) or
-// 'workflow' (View workflow, #catalog/<id>). Its name, its credit line (pinned version, licence,
-// run unmodified, its repository) and Close, then what it shows; the entry's shelf is the one
+// 'workflow' (View workflow, #catalog/<id>). Its name and Close (View graph: its credit line too:
+// pinned version, licence, run unmodified, its repository), then what it shows; the entry's shelf is the one
 // shown behind it. pushed: opened from its card (its address is pushed, so Back closes it); else
 // opened from its address. Escape, Close or a click outside close it, and focus goes back to the
 // card's button. An entry the catalog does not list (or, for its graph, has none drawn) leaves
@@ -290,23 +341,24 @@ function catalogPopOpen(id, kind, pushed){
   const want = '#catalog/' + id + (kind === 'graph' ? '/graph' : '');
   if (pushed) { history.pushState(null, '', want); view = {kind: 'catalog', id, tab: kind === 'graph' ? 'graph' : '', task: ''}; }
   if (e.shelf) catalogSelect(e.shelf, false);
-  const s = sheet(e.name, 'cat-pop' + (kind === 'graph' ? ' cat-pop-wide' : ''));
+  const s = sheet(e.name, 'cat-pop' + (kind === 'graph' ? ' cat-pop-wide' : ' cat-pop-doc'));
   const sh = s.wrap.querySelector('.sheet'); sh.dataset.entry = id;
   sh.dataset.part = kind === 'graph' ? 'entry-graph-sheet' : 'entry-workflow-sheet';
   const title = sh.querySelector('h3'), head = el('div', 'cat-pop-head');
   title.replaceWith(head);
   const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'catalog-pop-close';
   head.append(title, close);
-  const credit = el('p', 'cat-pop-credit'); credit.dataset.part = 'entry-credit-line';
-  const repo = el('a', null, e.credit.repo); repo.href = e.credit.repo; repo.target = '_blank'; repo.rel = 'noopener noreferrer';
-  credit.append(e.credit.version + ' · ' + catalogLicence(e.credit) + ' · run unmodified · ', repo);
-  head.after(credit);
   let handle = null, gone = false;
   if (kind === 'graph') {
+    // View graph keeps its credit line (version · licence · run unmodified · repository).
+    const credit = el('p', 'cat-pop-credit'); credit.dataset.part = 'entry-credit-line';
+    const repo = el('a', null, e.credit.repo); repo.href = e.credit.repo; repo.target = '_blank'; repo.rel = 'noopener noreferrer';
+    credit.append(e.credit.version + ' · ' + catalogLicence(e.credit) + ' · run unmodified · ', repo);
+    head.after(credit);
     const pick = el('div'), box = el('div', 'cat-pop-graph'); box.dataset.part = 'entry-graph-box';
     s.body.append(pick, box);
     catalogGraphMount(box, id, pick).then(r => { if (r && gone) r.destroy(); else if (r) handle = r; });
-  } else catalogWorkflow(s.body, id, () => gone);
+  } else catalogWorkflow(s.body, e);
   // Removes the pop-up (its address already left); unless back is false, focus goes back to the
   // card's button.
   const dismiss = back => {
@@ -367,66 +419,25 @@ async function catalogGraphMount(box, id, pick){
   return {destroy: () => now.destroy()};
 }
 
-// A row of facts (dt/dd) in list dl.
-function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd = el('dd'); dd.append(value); dl.append(dd); }
+// A row of facts (dt/dd) in list dl; returns its dd.
+function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd = el('dd'); dd.append(value); dl.append(dd); return dd; }
 
-// View workflow's pop-up body (into body): entry id's own details, read from GET
-// /api/catalog/<id>: what it does, what it is for, its project, pinned version, licence (with its
-// area and what the licence allows), who
-// made it, its risk tier and whether it is installed here; each entry point, what it takes and
-// makes; and where it works per connection (with where it can search the web, for an entry that
-// searches). gone(): whether the pop-up was closed meanwhile.
-async function catalogWorkflow(body, id, gone){
-  const page = el('div', 'cat-entry'); page.dataset.part = 'catalog-entry'; page.dataset.entry = id;
-  body.append(page);
-  let e;
-  try { e = await api('/api/catalog/' + encodeURIComponent(id)); }
-  catch (err) { if (err.message !== 'locked') page.append(el('div', 'problem', 'Could not load this entry: ' + err.message)); return; }
-  if (gone()) return;
-  if (e.error) { page.append(el('div', 'problem', e.error)); return; }
-  page.append(el('p', null, e.summary));
+// View workflow's pop-up body (into body), the mockup's W2, from entry e's card (GET
+// /api/catalog): the project's line (catalogRepoLine), what it does, a thin line, then Pinned
+// version (its tag, else its commit's first 7 characters), Licence (its name, " · non-free" when it is not
+// free), Made by and Risk (its word). Nothing else: how it runs and where it works are its graph's
+// and the start form's.
+function catalogWorkflow(body, e){
+  const page = el('div', 'cat-entry'); page.dataset.part = 'catalog-entry'; page.dataset.entry = e.id;
+  const c = e.credit || {};
+  const desc = el('p', 'cat-desc', e.summary); desc.dataset.part = 'entry-summary';
   const dl = el('dl', 'cat-facts'); dl.dataset.part = 'catalog-credit';
-  const repo = el('a', null, e.credit.repo); repo.href = e.credit.repo; repo.target = '_blank'; repo.rel = 'noopener noreferrer';
-  catalogFact(dl, 'What it is for', e.outcome);
-  catalogFact(dl, 'Project', repo);
-  catalogFact(dl, 'Pinned version', e.credit.version + (e.credit.commit ? ' (commit ' + e.credit.commit.slice(0, 12) + ')' : ''));
-  // Its licence with its area, and in one sentence what the licence allows.
-  const lic = el('span', null, catalogLicence(e.credit)); lic.dataset.part = 'catalog-licence';
-  if (e.credit.allows) lic.append(el('br'), el('span', 'dim', e.credit.allows));
-  catalogFact(dl, 'Licence', lic);
-  if (e.credit.authors) catalogFact(dl, 'Made by', e.credit.authors);
-  catalogFact(dl, 'Risk tier', e.risk.tier + ': ' + e.risk.words);
-  const inst = el('span', null, e.installed ? 'Installed, exactly as pinned.'
-    : 'Not installed (' + ((e.size || {}).words || 'size not known') + '). Install it with Install on its card, or with ');
-  if (!e.installed) inst.append(el('code', null, './setup.sh install entry:' + e.id), '.');
-  catalogFact(dl, 'On this computer', inst);
-  page.append(dl);
-  // What it does: each entry point, what it takes and makes.
-  const eps = el('section'); eps.dataset.part = 'catalog-does'; eps.append(el('h4', null, 'What it does'));
-  const words = xs => xs.map(x => x.kind_name + (x.required ? '' : ' (optional)')).join(', ') || 'nothing';
-  for (const p of e.entry_points || [])
-    eps.append(el('p', null, p.summary || p.id), el('p', 'dim', 'Takes: ' + words(p.inputs) + '. Makes: ' + words(p.outputs) + '.'));
-  page.append(eps);
-  // Where it works, per connection.
-  const sup = el('section'); sup.dataset.part = 'catalog-support'; sup.append(el('h4', null, 'Where it works'));
-  if (e.needs_model === false) sup.append(el('p', null, 'It calls no model, so it needs no connection.'));
-  else {
-    const t = el('table', 'cat-support'), head = el('tr');
-    // An entry that searches the web also says where it can search, and how.
-    const searches = (e.support || []).some(s => s.search);
-    for (const h of ['Connection', 'Works here', ...(searches ? ['Web search'] : []), 'How']) head.append(el('th', h === 'How' ? 'cat-how' : null, h));
-    t.append(head);
-    for (const s of e.support || []) {
-      const tr = el('tr'); tr.dataset.connection = s.id;
-      tr.append(el('td', null, s.name), el('td', null, s.works ? 'Yes' : sentence(s.why)));
-      if (searches) { const td = el('td', null, s.search ? (s.search.works ? 'Yes' : 'No') : ''); td.dataset.part = 'catalog-support-search';
-        if (s.search) td.title = sentence(s.search.how); if (s.search && s.works) td.append(el('span', 'dim', ' — ' + sentence(s.search.how))); tr.append(td); }
-      tr.append(el('td', 'cat-how', s.works ? s.how : ''));
-      t.append(tr);
-    }
-    sup.append(t);
-  }
-  page.append(sup);
+  catalogFact(dl, 'Pinned version', el('span', 'mono', c.tag || (c.commit || '').slice(0, 7) || c.version || ''));
+  catalogFact(dl, 'Licence', c.licence_short || catalogLicence(c)).dataset.part = 'catalog-licence';
+  if (c.authors) catalogFact(dl, 'Made by', c.authors);
+  catalogFact(dl, 'Risk', catalogRisk(e.risk)).dataset.part = 'catalog-risk';
+  page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
+  body.append(page);
 }
 
 // The popstate handler's question (index.html): moving between the Catalog page and one of its

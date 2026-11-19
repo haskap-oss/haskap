@@ -2,9 +2,10 @@
 # Purpose: Agents and workflows (page/myagents.js) on the real page, at desktop and phone widths:
 #   the sidebar's one link (no "Back to" above the heading, the mockup's lead), tabs Agents (N) ·
 #   Workflows (N), cards with their name, maker, what they do and their model line (no tools line);
-#   View agent as a centred document pop-up laid out as the Catalog's (name and Close in one row,
-#   who made it, what it does first, its instructions folded, Duplicate and Export at its end, no
-#   foot) with "@ Joins conversations" (no box) only for an agent that joins; a workflow's View
+#   View agent as the mockup's A1 (name with its @handle under it and Close in one row, what it
+#   does, then the rows Runs, Model, Made by and Joins, Joins only for an agent that joins; the
+#   entry it runs linked to its project with the GitHub mark; no instructions, chains or used-in
+#   lists; Change models in a quiet footer for Haskap, no footer for a guest); a workflow's View
 #   workflow (steps in
 #   order, Haskap's checks, what it delivers) and View graph (a wide pop-up with its graph); the
 #   split button (New agent ▾, New workflow ▾ on the Workflows tab) with Import an agent, Export
@@ -74,40 +75,53 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
         assert got["names"][0] == "Haskap" and "Critic" in got["names"]
         assert all(b.startswith("By @") for b in got["by"]) and got["overflow"] <= 1
         page.shot(shots / f"agents-{width}.png")
-        # View agent: a document pop-up, centred, "@ Joins conversations" for the Critic only.
+        # View agent: the mockup's A1, centred; Joins for the Critic, who joins conversations.
         doc = page.js("""document.querySelector('#agent-card-critic [data-part=view-agent]').click();
             await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 10000);
-            const sh = document.querySelector('.modal.aw-doc .sheet').getBoundingClientRect();
-            const rows = [...document.querySelectorAll('.modal.aw-doc .aw-row > h4')].map(h => h.innerText);
-            return {rows, joins: !!document.querySelector('.modal.aw-doc [data-part=agent-joins]'),
+            const m = document.querySelector('.modal.aw-doc'), sh = m.querySelector('.sheet').getBoundingClientRect();
+            const runs = m.querySelector('[data-part=agent-runs]');
+            return {rows: [...m.querySelectorAll('[data-part=agent-facts] dt')].map(d => d.innerText),
               left: sh.left, right: innerWidth - sh.right, w: sh.width,
-              acts: [...document.querySelectorAll('.modal.aw-doc [data-part=agent-actions] button')].map(b => b.innerText),
-              head: [...document.querySelector('.modal.aw-doc .aw-pop-head').children].map(x => x.innerText),
-              by: document.querySelector('.modal.aw-doc [data-part=pop-by]').innerText,
-              does: !!document.querySelector('.modal.aw-doc [data-part=agent-does]'),
-              instructions: !!document.querySelector('.modal.aw-doc details[data-part=agent-instructions]'),
-              joinsBg: getComputedStyle(document.querySelector('.modal.aw-doc [data-part=agent-joins]')).backgroundColor,
-              foot: [...document.querySelectorAll('.modal.aw-doc .foot2 button')].length,
+              title: m.querySelector('.aw-pop-head h3').innerText,
+              handle: (m.querySelector('[data-part=agent-handle]') || {}).innerText,
+              close: m.querySelector('.aw-pop-head [data-part=pop-close]').innerText,
+              does: (m.querySelector('[data-part=agent-does]') || {}).innerText,
+              runs: runs.innerText, link: runs.querySelector('a').href, mark: !!runs.querySelector('svg.gh-mark'),
+              model: m.querySelector('[data-part=agent-model]').innerText,
+              by: m.querySelector('[data-part=agent-by]').innerText,
+              joins: m.querySelector('[data-part=agent-joins]').innerText,
+              acts: !!m.querySelector('[data-part=agent-actions]'),
+              gone: ['agent-instructions', 'pop-by'].filter(p => m.querySelector('[data-part=' + p + ']')),
+              text: m.innerText,
+              foot: [...m.querySelectorAll('.foot2 button')].length,
               overflow: document.documentElement.scrollWidth - innerWidth}""")
-        for row in ("Catalog entries it runs",
-                    "Tools from the tool library", "What it may do", "Where it fits in a workflow",
-                    "Model and backups", "Limits", "Used in"):
-            assert row in doc["rows"], (row, doc["rows"])
-        assert doc["joins"] and "Duplicate" in doc["acts"] and "Export" in doc["acts"]
-        # As the Catalog's pop-ups: the name and Close in one row, who made it under it, what it does
-        # as its first paragraph and its instructions folded, no box round the "Joins" line, no foot.
-        assert doc["head"] == ["Critic", "Close"] and doc["by"].startswith("By @haskap-oss"), doc
-        assert doc["does"] and doc["instructions"] and doc["foot"] == 0, doc
-        assert doc["joinsBg"] in ("rgba(0, 0, 0, 0)", "transparent"), doc["joinsBg"]
-        assert abs(doc["left"] - doc["right"]) <= 2 and doc["w"] <= width and doc["overflow"] <= 1
+        assert doc["rows"] == ["Runs", "Model", "Made by", "Joins"], doc
+        assert doc["title"] == "Critic" and doc["handle"] == "@Critic" and doc["close"] == "Close", doc
+        assert doc["does"].startswith("Assumes the plan already failed"), doc
+        assert doc["runs"].startswith("Premortem") and "its premortem skill · MIT" in doc["runs"], doc
+        assert doc["link"].startswith("https://github.com/") and doc["mark"], doc
+        assert doc["model"] == "Another model family than Haskap's, chosen when you invite it", doc
+        assert doc["by"] == "@haskap-oss" and doc["joins"] == "Type @Critic in any conversation", doc
+        assert not doc["acts"] and not doc["gone"] and doc["foot"] == 0, doc
+        for gone in ("Its instructions", "Tools from the tool library", "What it may do",
+                     "Where it fits in a workflow", "Model and backups", "Limits", "Used in"):
+            assert gone not in doc["text"], gone
+        assert abs(doc["left"] - doc["right"]) <= 2 and doc["w"] <= min(width, 561) and doc["overflow"] <= 1
         page.shot(shots / f"agent-doc-{width}.png")
         haskap = page.js("""document.querySelector('.modal.aw-doc [data-part=pop-close]').click();
             document.querySelector('#agent-card-haskap [data-part=view-agent]').click();
             await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 10000);
-            const r = {joins: !!document.querySelector('.modal.aw-doc [data-part=agent-joins]'),
+            const m = document.querySelector('.modal.aw-doc');
+            const r = {joins: !!m.querySelector('[data-part=agent-joins]'), handle: !!m.querySelector('[data-part=agent-handle]'),
+              rows: [...m.querySelectorAll('[data-part=agent-facts] dt')].map(d => d.innerText),
+              runs: m.querySelector('[data-part=agent-runs]').innerText,
+              acts: [...m.querySelectorAll('[data-part=agent-actions] button')].map(b => b.innerText),
               change: !!document.getElementById('agent-change-models')};
             document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return r""")
-        assert haskap == {"joins": False, "change": True}
+        assert haskap["rows"] == ["Runs", "Model", "Made by"], haskap
+        assert haskap["runs"].startswith("Plans with every catalog entry"), haskap
+        assert not haskap["joins"] and not haskap["handle"], haskap
+        assert haskap["acts"] == ["Change models"] and haskap["change"], haskap
         # The Workflows tab: the split button follows; View workflow and View graph.
         wf = page.js("""document.getElementById('aw-tab-workflows').click();
             const main = document.getElementById('agents-new-main').innerText;
@@ -138,6 +152,57 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
         assert [x[0] for x in menus["agents"]] == ["Import an agent", "Export all agents",
                                                    "Apply recommended setup", "Restore previous models"], menus
         assert menus["label"] == "More agent actions", menus
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# View agent for an agent of the person's (the mockup's A1, as its A4 draws one): Runs says its
+# own instructions with its tools, Made by its maker and version, no Joins; its footer keeps
+# Change models, Duplicate and Export. Critic, Haskap and it at 1440 and 390, light and dark,
+# centred and inside the window; with HASKAP_TEST_SHOTS set, each is saved.
+def test_view_agent_for_each_kind_in_light_and_dark(world, tmp_path, monkeypatch):  # noqa: F811
+    from harness.catalog import custom
+    from tests.planning.test_custom_agents import EXPERIMENTER
+
+    monkeypatch.setattr(agents_page, "workflows", _workflows)
+    mine = custom.create({**EXPERIMENTER, "name": "Experiment runner"})
+    shots = Path(os.environ["HASKAP_TEST_SHOTS"]) / "view-agent" if os.environ.get("HASKAP_TEST_SHOTS") else None
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+    page = Page(tmp_path / "chrome", width=1440, height=900)
+    try:
+        signin.open_signed_in(page, world, "/#agent-profiles")
+        page.js("await until(() => document.getElementById('aw-tab-agents'), 30000); return 1")
+        own = page.js(f"""document.querySelector('#agent-card-{mine.id} [data-part=view-agent]').click();
+            await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 10000);
+            const m = document.querySelector('.modal.aw-doc');
+            const r = {{rows: [...m.querySelectorAll('[data-part=agent-facts] dt')].map(d => d.innerText),
+              runs: m.querySelector('[data-part=agent-runs]').innerText,
+              by: m.querySelector('[data-part=agent-by]').innerText,
+              handle: !!m.querySelector('[data-part=agent-handle]'),
+              acts: [...m.querySelectorAll('[data-part=agent-actions] button')].map(b => b.innerText)}};
+            m.querySelector('[data-part=pop-close]').click(); return r""")
+        assert own["rows"] == ["Runs", "Model", "Made by"], own
+        assert own["runs"].startswith("Its own instructions · with "), own
+        assert own["by"].endswith(" · version 1") and not own["handle"], own
+        assert own["acts"] == ["Change models", "Duplicate", "Export"], own
+        for scheme in ("light", "dark"):
+            page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+            for width, height in ((1440, 900), (390, 844)):
+                page.size(width, height)
+                for card in ("critic", "haskap", mine.id):
+                    box = page.js(f"""document.querySelector('#agent-card-{card} [data-part=view-agent]').click();
+                        await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 10000);
+                        await new Promise(r => setTimeout(r, 250));
+                        const r = document.querySelector('.modal.aw-doc .sheet').getBoundingClientRect();
+                        return {{left: r.left, right: innerWidth - r.right, top: r.top, bottom: innerHeight - r.bottom,
+                          overflow: document.documentElement.scrollWidth - innerWidth}}""")
+                    assert abs(box["left"] - box["right"]) <= 2 and box["left"] >= 8, (card, box)
+                    assert box["top"] >= 8 and box["bottom"] >= 8 and box["overflow"] <= 1, (card, box)
+                    if shots:
+                        page.shot(shots / f"{'custom' if card == mine.id else card}-{width}-{scheme}.png")
+                    page.js("document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()

@@ -99,8 +99,8 @@ def view() -> dict:
     now = current()
     return {**now, "default": DEFAULT,
             "modes": [{"id": k, "name": v[0], "text": v[1]} for k, v in MODES.items()],
-            "always_ask": ("Real-world actions, such as a live trade or a payment (risk tier "
-                           "R3), always ask, whatever the mode.")}
+            "always_ask": ("Real-world actions, such as a live trade or a payment (Very high "
+                           "risk), always ask, whatever the mode.")}
 
 
 # Saves the approval mode.
@@ -130,7 +130,7 @@ def save(mode) -> dict:
 def decide(mode: str, *, checks_passed: bool, risk: str) -> dict:
     if risk in ALWAYS_ASK_TIERS:
         return {"approve": False,
-                "why": "This run can act in the real world (risk tier R3), so Haskap asks you "
+                "why": "This run can act in the real world (Very high risk), so Haskap asks you "
                        "whatever the approval mode."}
     if mode == "full_auto":
         return {"approve": True,

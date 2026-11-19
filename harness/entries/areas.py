@@ -317,6 +317,15 @@ def licence_line(m, lookup=None) -> str:
     return lic
 
 
+# Returns: The licence in one short line, as a pop-up's Licence row shows it: its name, with
+#   " · non-free" when it is not free ("MIT"; "Proprietary · non-free"). What it needs (a
+#   contrib entry's) is not said here.
+def licence_short(m, lookup=None) -> str:
+    lic = shown(m.upstream.licence)
+    lic = lic[:1].upper() + lic[1:]
+    return f"{lic} · non-free" if area(m, lookup) == NON_FREE else lic
+
+
 # Returns: What Haskap asks before a plan uses ``m``, or "" when it asks nothing (a free
 #   licence, or a non-free program used on the person's own subscription's terms).
 def question(m) -> str:

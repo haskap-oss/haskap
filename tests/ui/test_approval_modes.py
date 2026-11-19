@@ -83,7 +83,7 @@ def test_the_mode_defaults_to_ask_is_saved_and_has_a_history(monkeypatch):
     assert aps.mode_at(time.time() + 1) == "full_auto"
     v = aps.view()
     assert [m["id"] for m in v["modes"]] == ["ask", "auto_checks", "full_auto"]
-    assert v["default"] == "ask" and "R3" in v["always_ask"]
+    assert v["default"] == "ask" and "Very high risk" in v["always_ask"]
 
 
 # Checks every mode against passed and failed checks and each risk tier: Ask never approves,
@@ -99,7 +99,7 @@ def test_each_mode_decides_and_real_world_actions_always_ask(mode, passed, risk,
     d = aps.decide(mode, checks_passed=passed, risk=risk)
     assert d["approve"] is approve and d["why"]
     if risk == "R3":
-        assert "R3" in d["why"]
+        assert "Very high risk" in d["why"] and "R3" not in d["why"]
 
 
 # Checks the Settings API: read without a session is locked, a cross-site write and an unknown

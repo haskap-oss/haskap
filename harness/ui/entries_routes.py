@@ -35,6 +35,7 @@ from __future__ import annotations
 import re
 from urllib.parse import unquote
 
+from harness.entries import tiers
 from harness.entries.tiers import risk_tier
 
 # Each kind of connection, in the person's words.
@@ -73,11 +74,8 @@ CONTROL_WORDS = {
     "credit": ("Credit", {"graph-node": "The project, its pinned version and licence are shown "
                                         "on the run's graph."}),
 }
-# Risk tiers in words.
-RISK_WORDS = {"R0": "Low: it works only in its sandbox on your files.",
-              "R1": "Some: it can change things outside its sandbox that you can undo.",
-              "R2": "High: it can change things that are hard to undo.",
-              "R3": "Real-world actions (such as trades or payments): it always asks you."}
+# Risk tiers in words (harness.entries.tiers: the word first, "Low" ... "Very high").
+RISK_WORDS = tiers.RISK_WORDS
 
 _ENTRY = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _RUN = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
@@ -181,14 +179,16 @@ def support_of(m) -> list[dict]:
 
 # Returns: The catalog card of entry e: name, what it does, its outcome, its shelf and group
 #   (its manifest's), its area (harness.entries.areas), credit (repository, pinned version,
-#   commit, licence, its licence line and what the licence allows, authors), risk tier,
-#   whether it is installed as pinned, its size once installed (harness.entries.sizes), its
-#   installation under way or failed (install: harness.entries.install_queue's job, or None), its
-#   support per connection (kept for Haskap's own checks: every listed entry works on every
-#   connection, tests/entries/test_every_connection.py, so a card says nothing of it), and
-#   whether its graph is drawn (has_graph).
+#   commit, tag, licence, its licence line, the licence in short and what the licence allows,
+#   authors, the repository at its pinned version), risk (its tier's code, kept for code; its
+#   word, name, and its sentence, words: the page shows only those), whether it is installed
+#   as pinned, its size once installed (harness.entries.sizes), its installation under way or
+#   failed (install: harness.entries.install_queue's job, or None), its
+#   support per connection, how many connections it works on, and whether its graph is drawn
+#   (has_graph).
 def card(e) -> dict:
     from harness.entries import areas, install_queue
+    from harness.haskap_agents.catalog_view import pinned_url
 
     m = e.manifest
     st = install_queue.state_of(e)
@@ -202,12 +202,16 @@ def card(e) -> dict:
             "credit": {"repo": m.upstream.repo, "version": m.upstream.tag or m.upstream.commit[:12],
                        "commit": m.upstream.commit, "licence": m.upstream.licence,
                        "licence_line": lic["licence_line"], "allows": lic["allows"],
-                       "area": lic["area"], "authors": m.upstream.authors},
-            "risk": {"tier": tier, "words": RISK_WORDS.get(tier, ""),
+                       "area": lic["area"], "authors": m.upstream.authors,
+                       "tag": m.upstream.tag, "licence_short": areas.licence_short(m),
+                       "pinned_url": pinned_url(m.upstream)},
+            "risk": {"tier": tier, "name": tiers.risk_name(tier),
+                     "words": RISK_WORDS.get(tier, ""),
                      "reasons": list(m.risk.reasons)},
             "installed": installed, "install_command": f"harness entries install {m.id}",
             "size": st["size"], "install": st["job"] if not installed else None,
             "support": sup, "needs_model": _protocol(m) != "none",
+            "works_on": sum(1 for s in sup if s["works"]),
             "has_graph": m.graph is not None}
 
 

@@ -141,12 +141,25 @@ def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
     assert mini["credit"]["repo"] == "https://github.com/SWE-agent/mini-swe-agent"
     assert mini["credit"]["version"] == "v2.4.6" and mini["credit"]["licence"] == "MIT"
     assert mini["risk"]["tier"] == "R0" and isinstance(mini["installed"], bool)
+    # The page says the risk in a word and a sentence that starts with it, never the code.
+    assert mini["risk"]["name"] == "Low" and mini["risk"]["words"].startswith("Low: ")
+    assert by_id["strix"]["risk"]["name"] == "Very high"
+    assert by_id["strix"]["risk"]["words"].startswith("Very high: real-world actions")
+    # Its View workflow's GitHub line links to the repository at the pinned tag, its Licence
+    # row says the licence in short.
+    assert mini["credit"]["pinned_url"] == "https://github.com/SWE-agent/mini-swe-agent/tree/v2.4.6"
+    assert mini["credit"]["tag"] == "v2.4.6" and mini["credit"]["licence_short"] == "MIT"
+    cc = by_id["claude-code"]["credit"]
+    # Claude Code is a binary pinned by its hash: its version is not a tag of the repository.
+    assert cc["pinned_url"] == "https://github.com/anthropics/claude-code"
+    assert cc["licence_short"] == "Proprietary · non-free"
+    gg = by_id["godogen"]["credit"]
+    assert gg["pinned_url"] == "https://github.com/htdt/godogen/tree/" + gg["commit"]
     assert [s["id"] for s in mini["support"]][:2] == ["api_key", "openrouter"]
     # A local model is a connection it works on (through Haskap's proxy).
     local = next(s for s in mini["support"] if s["id"] == "local")
     assert local["works"] and not local["why"] and local["name"] == "Local model"
-    # Every listed entry works on every connection: the card no longer counts them.
-    assert "works_on" not in mini
+    assert mini["works_on"] == sum(s["works"] for s in mini["support"])
     assert by_id["godogen"]["has_graph"] is True
 
 
