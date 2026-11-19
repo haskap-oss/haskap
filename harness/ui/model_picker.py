@@ -22,7 +22,7 @@
 #
 # The model in use is named as its client names it (``name``: "Opus 5.5", the picker's own row
 # name), never by its id: from the client's last list, else the name kept when it was chosen
-# (<state>/composer-model-names.json, {"route|model": name}), else models.yaml's name, else "".
+# (client_models.keep_name: the UI writes no file itself), else models.yaml's name, else "".
 
 from __future__ import annotations
 
@@ -31,8 +31,6 @@ import contextlib
 from harness import providers
 
 PROFILE = "spec"
-NAMES = "composer-model-names.json"
-_NAMES_KEPT = 200
 
 
 # Returns: A listed row's short name as the picker shows it: the model it stands for ("Opus 5.5"
@@ -45,40 +43,6 @@ def _short(row: dict) -> str:
     return str(row.get("name") or "")
 
 
-# Returns: The names kept for chosen models ({} when missing or unreadable).
-def _names() -> dict:
-    import json
-
-    from harness.paths import state_dir
-
-    with contextlib.suppress(OSError, ValueError):
-        got = json.loads((state_dir() / NAMES).read_text())
-        if isinstance(got, dict):
-            return {str(k): str(v) for k, v in got.items() if isinstance(v, str)}
-    return {}
-
-
-# Keeps ``name`` as the client's name for ``model`` on ``route`` (at most _NAMES_KEPT, newest).
-def _keep_name(route: str, model: str, name: str) -> None:
-    import json
-    import os
-
-    from harness.paths import state_dir
-
-    if not name:
-        return
-    names = _names()
-    names.pop(f"{route}|{model}", None)
-    names[f"{route}|{model}"] = name
-    names = dict(list(names.items())[-_NAMES_KEPT:])
-    path = state_dir() / NAMES
-    with contextlib.suppress(OSError):
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(names))
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-
-
 # Returns: What ``model`` on ``route`` is called (module comment), never its id; "" unknown.
 def _name(route: str, model: str) -> str:
     from harness.providers import client_models
@@ -89,7 +53,7 @@ def _name(route: str, model: str) -> str:
         for row in client_models.last(route).get("models") or []:
             if row.get("model") == model and _short(row):
                 return _short(row)
-    kept = _names().get(f"{route}|{model}")
+    kept = client_models.kept_name(route, model)
     if kept:
         return kept
     with contextlib.suppress(Exception):
@@ -196,7 +160,7 @@ def choose(body: dict) -> tuple[int, dict]:
             ap.save(PROFILE, {"route": rid, "model": model}, [], rts=rts)
         except ap.SelectionRefused:
             return 400, {"error": str(exc)}
-    _keep_name(rid, model, _short(rows[0]))
+    client_models.keep_name(rid, model, _short(rows[0]))
     if cid:
         bare = providers.split(model)[1] or model
         try:

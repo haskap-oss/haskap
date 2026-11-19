@@ -4,7 +4,8 @@
 #   Kimi Code's CLI and an API key's provider already return (GET /v1/models, OpenRouter's
 #   /api/v1/models), with what models.dev's pinned snapshot says of each. Kept per sign-in with a
 #   short expiry; when the client cannot be asked, the last list it gave, "as of" when it gave it.
-# Used by: harness.ui.server (GET /api/models), harness.catalog.capabilities (a listed model is a
+# Used by: harness.ui.server (GET /api/models), harness.ui.model_picker (the names kept for
+#   chosen models: kept_name, keep_name), harness.catalog.capabilities (a listed model is a
 #   catalogue model on that connection), harness.providers.availability (a listed model is
 #   available: no Haskap list second-guesses it), harness.providers.models_command (`harness
 #   models`), tests/providers/test_client_models.py.
@@ -43,6 +44,48 @@ NOT_ASKED = frozenset({"not_connected", "expired", "rejected", "not_installed", 
 _MU = threading.Lock()
 _ADDED: dict = {"token": None, "models": {}}
 _PARSED: dict = {}
+
+
+# The names kept for chosen models (the composer's model picker names the model in use as its
+# client named it when it was chosen, once the client's list no longer has it):
+# <state>/composer-model-names.json (0600), {"route|model": name}, the newest NAMES_KEPT.
+NAMES = "composer-model-names.json"
+NAMES_KEPT = 200
+
+
+# Returns: The names kept for chosen models ({} when missing or unreadable).
+def _names() -> dict:
+    from harness.paths import state_dir
+
+    with contextlib.suppress(OSError, ValueError):
+        got = json.loads((state_dir() / NAMES).read_text())
+        if isinstance(got, dict):
+            return {str(k): str(v) for k, v in got.items() if isinstance(v, str)}
+    return {}
+
+
+# Returns: The name kept for ``model`` on ``route``, or "".
+def kept_name(route: str, model: str) -> str:
+    return _names().get(f"{route}|{model}", "")
+
+
+# Keeps ``name`` as the client's name for ``model`` on ``route`` (at most NAMES_KEPT, newest).
+# Side effects: Writes <state>/composer-model-names.json (0600); a failed write keeps nothing.
+def keep_name(route: str, model: str, name: str) -> None:
+    from harness.paths import state_dir
+
+    if not name:
+        return
+    names = _names()
+    names.pop(f"{route}|{model}", None)
+    names[f"{route}|{model}"] = name
+    names = dict(list(names.items())[-NAMES_KEPT:])
+    path = state_dir() / NAMES
+    with contextlib.suppress(OSError):
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(names))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
 
 
 # Returns: The cache file's path.
