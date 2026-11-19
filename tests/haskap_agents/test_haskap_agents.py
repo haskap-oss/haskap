@@ -128,9 +128,9 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
     assert s.kw["provider"] == "claude-code" and s.kw["model"] == "claude-haiku-5-5"
     assert "# Haskap" in s.kw["instructions"] and "<!--" not in s.kw["instructions"]
     assert "Task Planner" not in s.kw["instructions"] and "Designer" not in s.kw["instructions"]
-    assert set(s.names()) == {"list_entries", "read_entry", "list_agents", "ask_questions",
-                              "propose_task", "propose_workflow", "propose_agent",
-                              "invite_guest"}
+    assert set(s.names()) == {"list_entries", "read_entry", "list_agents", "search_tools",
+                              "ask_questions", "propose_task", "propose_workflow",
+                              "propose_agent", "invite_guest"}
     assert "Fix my login bug" in s.texts[0] and "typed" in s.texts[0]
     assert view["host"]["entry"]["entry"] == "claude-code"
     assert view["host"]["family"] == "anthropic"

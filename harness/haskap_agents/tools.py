@@ -1,7 +1,7 @@
 # harness/haskap_agents/tools.py
 # Purpose: Haskap's MCP tools for its own agents, served to the host agent's session (the
 #   plan's own client) as its only tools: reading the catalog (list_entries, read_entry,
-#   list_agents) and the few actions each role may take: Haskap's planner asks one
+#   list_agents, search_tools over the entries' skills) and the few actions each role may take: Haskap's planner asks one
 #   clarifying question, proposes a task with its plan, proposes a host workflow of its own
 #   for that plan, proposes an agent of the person's own (agent_tool), suggests a guest, or keeps what the person asked it to remember
 #   (remember_tool, when it uses project memory); a guest gives its verdict card. Each action
@@ -106,6 +106,44 @@ def agents_tool() -> Spec:
                 "loops, as Agent Spec files), by entry.", _obj({}), list_agents)
 
 
+SEARCH_SCHEMA = _obj({
+    "query": {**_STR, "description": "What the person needs, in their words: the situation or "
+              "the job, not an entry's name"},
+    "k": {"type": "integer", "minimum": 1, "maximum": 50,
+          "description": "How many skills to return (default 20)"}}, ["query"])
+
+
+# Returns: The tool that searches Haskap's tool library, the skills of the catalog's entries
+#   (harness.haskap_agents.tool_search), by meaning when the search model is installed, else
+#   by keywords (the answer's mode and note say so).
+def search_tool() -> Spec:
+    def search_tools(a: dict) -> tuple[str, bool]:
+        from harness.haskap_agents import tool_search
+
+        query = str(a.get("query") or "").strip()
+        if not query:
+            return "Give a query: what the person needs, in their words.", True
+        try:
+            k = int(a.get("k") or tool_search.DEFAULT_K)
+        except (TypeError, ValueError):
+            k = tool_search.DEFAULT_K
+        found = tool_search.search(query, k)
+        out = {"mode": found.mode, "results": list(found)}
+        if found.note:
+            out["note"] = found.note
+        if any(r.get("area") != "main" for r in found):
+            out["licence"] = ("A result outside main is under a licence that limits its use "
+                              "(its licence and allows say how); before a plan uses it, ask the "
+                              "person with ask_questions (sets: licence, entry: its entry).")
+        return json.dumps(out, indent=1), False
+
+    return Spec("search_tools", "Search Haskap's tool library, the skills of the catalog's "
+                "entries, for the ones that fit what the person needs: the best 20 (or k), "
+                "each with its entry, skill, description, licence area and score. Search before "
+                "you build an agent or a workflow, then choose from the results yourself, "
+                "reading the entries with read_entry.", SEARCH_SCHEMA, search_tools)
+
+
 # ----------------------------------------------------------------- the roles' actions
 
 QUESTION_SCHEMA = _obj({
@@ -194,6 +232,7 @@ VERDICT_SCHEMA = _obj({
 def planner_tools(conv, connection: str | None) -> list[Spec]:
     return catalog_tools(connection) + [
         agents_tool(),
+        search_tool(),
         Spec("ask_questions", "Ask the person your questions before you propose the plan, "
              "together, as numbered choices (your recommended one first; they can always type "
              "their own answer). Ask here what the run needs: the model and connection, where "

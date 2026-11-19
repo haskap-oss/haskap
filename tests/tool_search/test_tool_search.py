@@ -1,0 +1,257 @@
+# tests/tool_search/test_tool_search.py
+# Purpose: Checks tool search offline with a tiny stand-in embedder: ranking, the index rebuilt when a skill's pinned version, text or the model changes, the keyword fallback, licence-area labels, the written lines and the planner's search_tools tool.
+# Used by: pytest (scripts/run_tests.py collects it).
+#
+# Nothing here runs the real model: the stand-in hashes words into a small vector, so a skill
+# sharing a request's words is nearest it. The index is written in the test's own folder.
+
+from __future__ import annotations
+
+import array
+import hashlib
+import json
+import math
+import re
+
+from harness.entries import areas
+from harness.haskap_agents import tool_search as ts
+from harness.haskap_agents import tools
+from harness.tool_search import library
+
+DIM = 64
+
+
+# A stand-in embedder: each word (lightly stemmed) adds 1 to a hashed bucket; unit length.
+# It counts the texts it embedded, by kind.
+class StandIn:
+    def __init__(self, name: str = "stand-in@1"):
+        self.name = name
+        self.docs: list[str] = []
+        self.queries: list[str] = []
+
+    def __call__(self, texts, *, query: bool):
+        (self.queries if query else self.docs).extend(texts)
+        out = []
+        for t in texts:
+            v = [0.0] * DIM
+            for w in ts.tokens(t):
+                v[int(hashlib.sha256(w.encode()).hexdigest(), 16) % DIM] += 1.0
+            n = math.sqrt(sum(x * x for x in v)) or 1.0
+            out.append(array.array("f", [x / n for x in v]))
+        return out
+
+
+def skill(sid: str, description: str, lines=(), pinned: str = "a" * 40, **kw) -> library.Skill:
+    entry, name = sid.split("/")
+    return library.Skill(id=sid, entry=entry, name=name, description=description,
+                         path=f"catalog_upstream/{entry}/{name}/SKILL.md", pinned=pinned,
+                         lines=tuple(lines), **kw)
+
+
+LIB = [
+    skill("games/tower-defense", "Designs tower defense games: waves, gold economy, towers.",
+          ["People ask for this when late waves of their tower game are impossible."]),
+    skill("docs/markdown-lint", "Checks Markdown files for heading and list style problems.",
+          ["People ask for this when their README fails a style check."]),
+    skill("sec/secret-scan", "Finds leaked passwords, API keys and tokens in a repository.",
+          ["People ask for this when they fear a credential was committed."]),
+    skill("papers/paper-review", "Reviews an academic manuscript as a journal referee would.",
+          ["People ask for this when a manuscript needs a referee report."],
+          area=areas.NON_FREE, licence="CC-BY-NC-4.0", licence_line="CC BY-NC 4.0 · non-free",
+          allows="Free for non-commercial use only",
+          question="Is your work non-commercial?"),
+]
+
+
+# The request's own words bring its skill first; each result has the fields the planner reads,
+# best first, at most k.
+def test_the_nearest_skill_comes_first_with_its_fields(tmp_path):
+    e = StandIn()
+    got = ts.search("my tower defense waves are impossible", 2, embed=e, skills=LIB,
+                    index=tmp_path / "index.json")
+    assert got.mode == ts.SEMANTIC and got.note == ""
+    assert len(got) == 2 and got[0]["entry"] == "games" and got[0]["skill"] == "tower-defense"
+    assert set(got[0]) == {"entry", "skill", "description", "area", "score"}
+    assert got[0]["area"] == "main" and got[0]["score"] >= got[1]["score"]
+    assert e.queries == ["my tower defense waves are impossible"]
+
+
+# The index is built once, then only what changed is embedded again: a skill whose entry moved
+# to another commit, a skill whose text changed, a new skill; a removed skill's row goes; another
+# model rebuilds it all.
+def test_the_index_is_rebuilt_only_for_what_changed(tmp_path):
+    where = tmp_path / "index.json"
+    e = StandIn()
+    ts.search("secrets", embed=e, skills=LIB, index=where)
+    assert len(e.docs) == len(LIB) and where.is_file()
+    stored = json.loads(where.read_text())
+    assert stored["model"] == "stand-in@1" and set(stored["rows"]) == {s.id for s in LIB}
+    assert stored["rows"]["games/tower-defense"]["pinned"] == "a" * 40
+
+    e.docs.clear()
+    ts.search("secrets", embed=e, skills=LIB, index=where)
+    assert e.docs == []
+
+    moved = [skill("games/tower-defense", LIB[0].description, LIB[0].lines, pinned="b" * 40),
+             skill("docs/markdown-lint", "Checks Markdown files and fixes them.", LIB[1].lines),
+             LIB[3], skill("new/thing", "Something new.", ["People ask for this when new."])]
+    ts.search("secrets", embed=e, skills=moved, index=where)
+    assert sorted(e.docs) == sorted(s.document() for s in (moved[0], moved[1], moved[3]))
+    rows = json.loads(where.read_text())["rows"]
+    assert set(rows) == {s.id for s in moved} and rows["games/tower-defense"]["pinned"] == "b" * 40
+
+    other = StandIn("another-model@2")
+    ts.search("secrets", embed=other, skills=moved, index=where)
+    assert len(other.docs) == len(moved)
+    assert json.loads(where.read_text())["model"] == "another-model@2"
+
+
+# More out-of-date skills than one search embeds: this search uses keywords and says why, and the
+# index is rebuilt in the background.
+def test_a_large_rebuild_runs_in_the_background(tmp_path, monkeypatch):
+    monkeypatch.setattr(ts, "SYNC_LIMIT", 2)
+    where = tmp_path / "index.json"
+    e = StandIn()
+    got = ts.search("leaked API keys", embed=e, skills=LIB, index=where)
+    assert got.mode == ts.KEYWORD and "rebuilt" in got.note
+    assert got[0]["skill"] == "secret-scan"
+    ts._BUILD["thread"].join(timeout=30)
+    assert len(e.docs) == len(LIB) and ts._BUILD["error"] == ""
+    assert ts.search("leaked API keys", embed=e, skills=LIB, index=where).mode == ts.SEMANTIC
+
+
+# Without the model, or when it cannot run, search matches keywords (BM25 over name,
+# description and lines) and says it is in its simpler mode.
+def test_without_the_model_search_matches_keywords_and_says_so(tmp_path, monkeypatch):
+    got = ts.search("credential committed to the repository", embed=None, skills=LIB)
+    assert got.mode == ts.KEYWORD and got[0]["skill"] == "secret-scan"
+    assert got.note.startswith("Search is in its simpler mode (keyword matching)")
+
+    def broken(texts, *, query):
+        raise RuntimeError("no confinement here")
+
+    got = ts.search("referee report", embed=broken, skills=LIB, index=tmp_path / "i.json")
+    assert got.mode == ts.KEYWORD and "could not run here (no confinement here)" in got.note
+    assert got[0]["skill"] == "paper-review"
+
+    from harness.tool_search import runtime
+
+    monkeypatch.setattr(runtime, "find", lambda: None)
+    embed, why = ts.model_embedder()
+    assert embed is None and "./setup.sh install tool-search" in why
+    got = ts.search("referee report", skills=LIB)
+    assert got.mode == ts.KEYWORD and "not installed" in got.note
+
+
+# A non-free skill shows its licence, what it allows and the question asked before a plan uses
+# it; a free one shows none of these.
+def test_a_non_free_skill_shows_its_licence_and_question(tmp_path):
+    got = ts.search("manuscript referee report", 4, embed=StandIn(), skills=LIB,
+                    index=tmp_path / "index.json")
+    nf = next(r for r in got if r["skill"] == "paper-review")
+    assert nf["area"] == "non-free" and nf["licence"] == "CC BY-NC 4.0 · non-free"
+    assert nf["allows"] == "Free for non-commercial use only"
+    assert nf["ask_first"] == "Is your work non-commercial?"
+    free = next(r for r in got if r["skill"] == "tower-defense")
+    assert "licence" not in free and "ask_first" not in free
+
+
+# The checkout's library: the listed entries' skills only, Academic Research Skills among them
+# as non-free with its licence question; every skill has well-formed lines written for its
+# entry's pinned commit.
+def test_the_library_and_its_written_lines():
+    lib = library.skills()
+    ids = {s.id for s in lib}
+    assert len(lib) > 400 and len(ids) == len(lib)
+    ars = [s for s in lib if s.entry == "academic-research-skills"]
+    assert {s.name for s in ars} >= {"academic-paper", "deep-research", "sr-screener"}
+    assert all(s.area == areas.NON_FREE and "non-free" in s.licence_line and s.question
+               for s in ars)
+    assert not any(s.entry == "ai-scientist-v3" for s in lib)     # unlisted: not offered
+    assert library.stale() == []
+    written = library.read_lines()["skills"]
+    assert set(written) == ids
+    assert all(not library.line_problem(v["lines"]) for v in written.values())
+    assert all(s.lines and s.document().count("\n") >= 4 for s in lib)
+
+
+# stale() names a skill whose entry moved to another commit, a skill with no lines, and lines
+# for a skill no longer in the library; the script lists them and exits 1.
+def test_stale_lines_are_listed(monkeypatch, capsys):
+    real = library.read_lines()
+    doc = {**real, "skills": dict(real["skills"])}
+    first, second = sorted(doc["skills"])[:2]
+    doc["skills"][first] = {**doc["skills"][first], "pinned": "0" * 40}
+    del doc["skills"][second]
+    doc["skills"]["gone/skill"] = {"pinned": "1" * 40, "lines": []}
+    monkeypatch.setattr(library, "read_lines", lambda base=None: doc)
+    got = {r["id"]: r["why"] for r in library.stale()}
+    assert got[first].startswith("the entry moved from 000000000000 to ")
+    assert got[second] == "no lines" and got["gone/skill"] == "not in the library"
+    import scripts.tool_search_lines as script
+
+    assert script.main([]) == 1
+    out = capsys.readouterr().out
+    assert f"{second}: no lines" in out and "3 skill(s) need lines" in out
+
+
+# A line must start "People ask for this when"; three to five per skill.
+def test_line_rules():
+    good = ["People ask for this when a."] * 3
+    assert library.line_problem(good) == ""
+    assert "3 to 5" in library.line_problem(good[:2])
+    assert "start with" in library.line_problem(good[:2] + ["Use it for b."])
+
+
+# The SKILL.md front matter gives a skill's name and description; without it, the folder's
+# name and the first paragraph that is not a heading.
+def test_front_matter():
+    assert library.front_matter("---\nname: x\ndescription: >\n  Does\n  things.\n---\nBody", "f") \
+        == ("x", "Does things.")
+    assert library.front_matter("# Title\n\n## Overview\n\nApply the  framework.\n\nMore", "f") \
+        == ("f", "Apply the framework.")
+
+
+# The light stemmer joins forms of a word.
+def test_keyword_tokens():
+    assert ts.tokens("Testing tests tested") == ["test", "test", "test"]
+    assert ts.tokens("the policies of my app") == ["policy", "app"]
+
+
+# The planner has search_tools beside list_agents; its answer carries the mode, the results and,
+# with a non-free result, the reminder that the licence question comes first.
+def test_search_tools_is_one_of_the_planners_tools(monkeypatch):
+    from types import SimpleNamespace
+
+    conv = SimpleNamespace(ask=None, propose_task=None, propose_workflow=None, invite_guest=None)
+    names = [s.name for s in tools.planner_tools(conv, None)]
+    assert names.index("search_tools") == names.index("list_agents") + 1
+    spec = tools.search_tool()
+    assert spec.schema["required"] == ["query"]
+    seen = {}
+
+    def fake(query, k=20):
+        seen.update(query=query, k=k)
+        return ts.Results([ts.row(LIB[3], 0.5), ts.row(LIB[0], 0.2)], ts.KEYWORD,
+                          "Search is in its simpler mode (keyword matching): x.")
+
+    monkeypatch.setattr(ts, "search", fake)
+    text, error = spec.handler({"query": "review my paper", "k": 5})
+    out = json.loads(text)
+    assert not error and seen == {"query": "review my paper", "k": 5}
+    assert out["mode"] == "keyword" and out["note"].startswith("Search is in its simpler mode")
+    assert [r["skill"] for r in out["results"]] == ["paper-review", "tower-defense"]
+    assert "ask_questions (sets: licence" in out["licence"]
+    text, error = spec.handler({"query": "  "})
+    assert error and "Give a query" in text
+
+
+# The planner's instructions tell it to search before it builds an agent or a workflow, and to
+# choose from the results itself.
+def test_the_planner_is_told_to_search_first():
+    from harness.paths import harness_root
+
+    text = (harness_root() / "harness/haskap_agents/skills/task_planner.md").read_text()
+    assert re.search(r"Search before you build a custom agent or a\s+workflow", text)
+    assert "choose from the results yourself" in text
+    assert "`search_tools` for the skills that already do that job" in text
