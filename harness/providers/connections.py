@@ -64,13 +64,30 @@ def help_id(route_id: str) -> str:
 
 
 # Whether the account's plan tier changes which models it may use here: some model on
-# this connection has a ``plan_min`` or ``plan_context`` in models.yaml. Only then does
-# the card offer a plan choice.
+# this connection has a ``plan_min`` or ``plan_context`` in models.yaml.
 def plan_matters(route_id: str) -> bool:
     from harness.catalog import enforcement
 
     return any(route_id in (info.get("plan_min") or {}) or route_id in (info.get("plan_context") or {})
                for info in map(enforcement.model_info, enforcement.known_models()))
+
+
+# Subscriptions whose provider gives Haskap no documented way to read the plan, so the
+# person's choice is the only thing that names it (the picker's section, the card),
+# though no model's eligibility depends on it. ChatGPT (read 2026-11-19): Sign in with
+# ChatGPT documents the ID token's ``https://api.openai.com/auth`` only as "A container
+# for OpenAI-specific fields" holding ``per_user_salt`` (developers.openai.com/siwc/website),
+# the access token's as "Opaque encrypted authentication metadata" to "Treat ... as
+# opaque" (…/token-sharing-open-source/token-reference), no scope beyond identity and
+# plan usage (…/sign-in), and no userinfo, account or usage read (the published
+# ``claims_supported`` names no plan; apps are to link to ChatGPT Settings, Usage).
+NAMED_BY_CHOICE = frozenset({"chatgpt"})
+
+
+# Whether the card offers a plan choice: where the plan changes eligibility
+# (``plan_matters``) or only the choice can name it (``NAMED_BY_CHOICE``).
+def plan_choice_offered(route_id: str) -> bool:
+    return route_id in NAMED_BY_CHOICE or plan_matters(route_id)
 
 
 # A subscription whose provider offers no usage reading Haskap may make: the
@@ -517,8 +534,10 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
         out["quota"] = quota.view(a.id, cwd=cwd) if r.connected else None
         out["tier"] = accounts.plan_tier(a.id, cwd=cwd) if r.connected else None
         if out["tier"] is not None:
-            # A plan choice is offered only where the plan changes eligibility.
+            # Whether the plan changes eligibility, and whether the card offers a choice
+            # (also where only the choice can name the plan: ``plan_choice_offered``).
             out["tier"]["choice_matters"] = plan_matters(a.id)
+            out["tier"]["choice_offered"] = plan_choice_offered(a.id)
         if a.id in USAGE_PAGE_ONLY:
             label, url = USAGE_PAGE_ONLY[a.id]
             out["usage_page"] = {"label": label, "url": url}

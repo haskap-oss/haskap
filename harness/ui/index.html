@@ -3942,7 +3942,8 @@ async function refreshRoutes(id, note, onlyIfChanged){
 }
 // Settings, Model providers: one card per provider with its routes, from GET /api/providers.
 // Inputs: mine is the render number (a later render wins); focusId scrolls to that route (or
-//   provider) and focuses its switch when off, else opens and focuses its key field.
+//   provider) and focuses its switch when off, else its plan choice when no plan is named, else
+//   opens and focuses its key field.
 async function drawProviders(page, mine, focusId){
   if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) {
     await window.HaskapNativeMac.providers(page, mine, focusId);
@@ -3977,6 +3978,9 @@ function focusProvider(page, focusId){
     // Opened for a connection that is turned off: its switch.
     const sw = find('use-' + focusId);
     if (sw && sw.getAttribute('aria-checked') === 'false') { sw.focus({preventScroll: true}); return; }
+    // Opened for a plan nobody has named yet (the picker's "Which ChatGPT plan?"): its plan choice.
+    const tc = find('tier-choice-' + focusId);
+    if (tc && !tc.value) { tc.focus({preventScroll: true}); return; }
     const form = find('keyform-' + focusId), rep = find('replace-' + focusId);
     if (form && form.hidden) { form.hidden = false; if (rep) rep.setAttribute('aria-expanded', 'true'); }
     const inp = find('key-' + focusId); if (inp) inp.focus({preventScroll: true}); }
@@ -4206,16 +4210,18 @@ function quotaBlock(r, redraw){
   box.append(el('h5', null, 'Usage'));
   const msg = el('div', 'pmsg'); msg.setAttribute('role', 'status'); msg.id = 'usage-msg-' + r.id;
   // The plan tier: the provider's word, else the owner's choice for this account, else not known.
-  // The choice is offered (and a saved one shown) only where the plan changes which models may be used.
-  const t0 = r.tier || {}, t = t0.source === 'owner' && !t0.choice_matters ? {...t0, source: '', name: ''} : t0;
+  // The choice is offered (and a saved one shown) where the plan changes which models may be used,
+  // or where only the choice can name it (ChatGPT: choice_offered, harness.providers.connections).
+  const t0 = r.tier || {}, offered = t0.choice_offered != null ? !!t0.choice_offered : !!t0.choice_matters;
+  const t = t0.source === 'owner' && !offered ? {...t0, source: '', name: ''} : t0;
   const tl = el('p', 'pline'); tl.id = 'tier-' + r.id; tl.dataset.source = t.source || 'none';
   // The provider's word is the one saved with the sign-in (Claude Code keeps the plan it signed in
   // with), so a plan changed since then shows only after signing in again.
   if (t.source === 'provider') tl.append('Plan: ' + capWord(t.name), el('span', 'dim', ' (as ' + by + ' reports it; changed your plan since signing in? Sign in again to update it)'));
   else if (t.source === 'owner') tl.append('Plan: ' + capWord(t.name), el('span', 'dim', ' (your choice' + (t.provider_name ? '; ' + by + ' says “' + t.provider_name + '”' : '') + ')'));
   // Not reported, and no choice that would matter: no plan line at all.
-  else if (t.choice_matters) tl.append('Plan: not reported' + (t.provider_name ? ' (' + by + ' says “' + t.provider_name + '”)' : ''));
-  if (t.source !== 'provider' && t.choice_matters && (t.choices || []).length) {
+  else if (offered) tl.append('Plan: not reported' + (t.provider_name ? ' (' + by + ' says “' + t.provider_name + '”)' : ''));
+  if (t.source !== 'provider' && offered && (t.choices || []).length) {
     const sel = el('select'); sel.id = 'tier-choice-' + r.id; sel.setAttribute('aria-label', r.name + ' plan');
     sel.style.cssText = 'width:auto;margin-left:.5em';
     const none = el('option', null, t.source === 'owner' ? 'Not known' : 'Choose your plan…'); none.value = ''; sel.append(none);

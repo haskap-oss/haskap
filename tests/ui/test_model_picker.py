@@ -6,7 +6,8 @@
 #   (the last three chosen), sections that fold (the model in use's stays open), each model once
 #   (the client's default marked on its own row, never a "Default (recommended)" row), no
 #   numbering, a blocked model dimmed with a short tag and its reason in its title and Help, an
-#   unknown tier title-cased, Effort as one segmented control, the keyboard (arrows, Enter,
+#   unknown tier title-cased, an unnamed ChatGPT plan's "Which ChatGPT plan?" link to its card's
+#   plan choice, Effort as one segmented control, the keyboard (arrows, Enter,
 #   typing into search, Escape), the chip ("Opus 5.5 · Pro", the plan's full name in its
 #   tooltip) and the 390px fit. Also: choosing in a conversation moves it, the chip's kept name,
 #   the last list "as of" its time, a list that cannot be read. Screenshots at 1440 and 390,
@@ -445,6 +446,32 @@ def test_an_unknown_tier_is_title_cased(six, tmp_path, monkeypatch):
         assert cop["name"] == "GitHub Copilot Enterprise Gold 2027", cop
         assert cop["rows"] and not any(r["off"] for r in cop["rows"]), cop
         assert "enterprise_gold" not in got["text"]
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# A ChatGPT plan nobody has named (its sign-in names none): its section is "ChatGPT" with a small
+# "Which ChatGPT plan?" link, the only one in the list; the link closes the picker and opens the
+# ChatGPT card with its plan choice focused.
+def test_an_unnamed_chatgpt_plan_links_to_the_card_s_plan_choice(six, tmp_path, monkeypatch):
+    monkeypatch.setattr(plan_names, "facts", lambda rid: {**FACTS, "chatgpt": {"tier": ""}}.get(rid, {}))
+    page = Page(tmp_path / "chrome", width=1440, height=900)
+    try:
+        _start(page, six)
+        got = _open(page)
+        assert [s["name"] for s in got["secs"] if s["route"] == "chatgpt"] == ["ChatGPT"], got["secs"]
+        links = page.js("""return [...document.querySelectorAll('[data-part=composer-model-plan-choice] a')].map(a =>
+          ({route: a.closest('[data-part=composer-model-section]').dataset.route, text: a.textContent,
+            href: a.getAttribute('href')}))""")
+        assert links == [{"route": "chatgpt", "text": "Which ChatGPT plan?",
+                          "href": "#settings/models/chatgpt"}], links
+        _shot(page, "unnamed-chatgpt-1440-light.png")
+        page.click("[data-part=composer-model-plan-choice] a")
+        _closed(page)
+        focused = page.js("await until(() => document.activeElement && document.activeElement.id === 'tier-choice-chatgpt', 30000);"
+                          " return {hash: location.hash, options: [...document.activeElement.options].map(o => o.value)}")
+        assert focused["hash"] == "#settings/models/chatgpt" and "plus" in focused["options"], focused
         assert not page.errors, page.errors
     finally:
         page.close()

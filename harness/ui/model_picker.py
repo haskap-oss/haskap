@@ -12,7 +12,9 @@
 #        {"current": {route, model, effort, name, plan, plan_short}, "plans": [one section per
 #         connection Haskap can run on, plans first: {route, kind, name ("Claude Max 20x"),
 #         short ("Max"), tier, provider, listing: client_models.listing with each model once
-#         (rows_of), each row with "available", "reason", "kind", "tag" and "route"}],
+#         (rows_of), each row with "available", "reason", "kind", "tag" and "route"; and,
+#         where no plan is named and the card offers the choice, plan_choice: {label
+#         ("Which ChatGPT plan?"), href (the card)}}],
 #         "recent": [{route, model}], "several"}
 # POST /api/composer/model {route, model, effort, conversation}
 #        200 {"ok", "current"}: Haskap's primary is that model (its backups kept as saved), and
@@ -171,8 +173,24 @@ def _section(rid: str, kind: str, rts, *, cached: bool, refresh: bool) -> dict:
                      "kind": a["kind"], "tag": "" if a["available"] else
                      TAGS.get(a["kind"], "Unavailable")})
     p = plan_names.plan(rid)
-    return {"route": rid, "kind": kind, "name": p["name"], "short": p["short"],
-            "tier": p["tier"], "provider": p["provider"], "listing": {**listing, "models": rows}}
+    out = {"route": rid, "kind": kind, "name": p["name"], "short": p["short"],
+           "tier": p["tier"], "provider": p["provider"], "listing": {**listing, "models": rows}}
+    choice = _plan_choice(rid, p)
+    if choice:
+        out["plan_choice"] = choice
+    return out
+
+
+# Returns: {"label": "Which ChatGPT plan?", "href": the card's address} when route_id's plan is
+#   not named (no tier reported or chosen) and its card offers the choice
+#   (connections.plan_choice_offered); else None. Nothing is read from the provider.
+def _plan_choice(rid: str, p: dict) -> dict | None:
+    from harness.providers import connections, plan_names, quota
+
+    if (p.get("tier") or rid not in plan_names.PROVIDER or not quota.tier_choices(rid)
+            or not connections.plan_choice_offered(rid)):
+        return None
+    return {"label": f"Which {p['provider']} plan?", "href": f"#settings/models/{rid}"}
 
 
 # Returns: GET /api/composer/models's answer: every connection Haskap can run on, plans first,

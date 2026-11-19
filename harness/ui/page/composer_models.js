@@ -4,7 +4,8 @@
 //   open; typing filters every model by its name, its plan or its provider), "Recent" (the last
 //   three models chosen before the one in use), then one section per connected plan or key under the plan's own name ("Claude
 //   Max 20x", "ChatGPT Pro", "OpenRouter"), each able to fold (the one holding the model in use
-//   opens). Each model once: its name, one dim line of the client's own description, a small
+//   opens; a plan nobody has named, a small "Which ChatGPT plan?" link to its card's choice).
+//   Each model once: its name, one dim line of the client's own description, a small
 //   "Default" tag on the client's default, a tick on the one in use; a model Haskap cannot use is
 //   dimmed with a short tag, its full reason in its title and in Help. Under the list, Effort as
 //   one segmented control with the client's own levels, only for a model that takes one.
@@ -52,6 +53,7 @@
 .cmp-mm-count{margin-left:auto;font-weight:500;font-variant-numeric:tabular-nums;flex:none}
 .cmp-mm-note{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:0 8px 4px 24px;font-size:12px;color:var(--dim)}
 .cmp-mm-note button{min-height:0;padding:0;border:0;background:none;color:var(--link);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline}
+.cmp-mm-note a{color:var(--link);font-size:12px}
 .cmp-mm-opt{display:grid;grid-template-columns:minmax(0,1fr) 16px;align-items:center;gap:8px;width:100%;margin:0;padding:6px 8px 6px 24px;border:0;border-radius:8px;
   background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0;transition:none}
 .cmp-models .cmp-mm-opt:hover:not(:disabled){background:transparent}
@@ -318,6 +320,14 @@
         h.onclick = () => { if (want.length) return; here[sec.route] = folds[sec.route] = h.getAttribute('aria-expanded') === 'true';
           keepFolds(); drawList(); focusHead(sec.route); };
         s.append(h);
+        // A plan nobody has named (ChatGPT's sign-in names none): a small link to the card's plan
+        // choice, folded or not (not while searching).
+        if (sec.plan_choice && !want.length) {
+          const pc = make('div', 'cmp-mm-note'); pc.dataset.part = 'composer-model-plan-choice';
+          const a = make('a', null, sec.plan_choice.label); a.href = sec.plan_choice.href;
+          a.onclick = () => { if (typeof o.close === 'function') o.close(); };
+          pc.append(a); s.append(pc);
+        }
         // Where the list came from, when it is not the client's answer now.
         const note = make('div', 'cmp-mm-note'); note.dataset.part = 'composer-model-source';
         const stale = (failedRead || (live && !L.fresh));

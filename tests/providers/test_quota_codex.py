@@ -27,16 +27,15 @@ from harness.subscription import store
 from tests.support.plan_standin import needs_codex
 
 
-# Provides a ChatGPT "plus" sign-in completed against the OpenAI sign-in and
-# Responses stand-ins in a local-only process; yields (auth, api) and closes
-# both afterwards. Function scope.
-@pytest.fixture
-def chatgpt(tmp_path, monkeypatch):
+# Signs in against the OpenAI sign-in and Responses stand-ins in a local-only
+# process, the ID token carrying ``plan`` as chatgpt_plan_type ("" for none).
+# Returns: (auth, api); the caller closes both.
+def _sign_in(tmp_path, monkeypatch, plan):
     from harness.subscription import openai_signin
     from tests.support.standin_openai_auth import OpenAIAuth
     from tests.support.standin_responses import Responses, text
 
-    auth = OpenAIAuth(plan="plus")
+    auth = OpenAIAuth(plan=plan)
     api = Responses(lambda body, n: text('{"answer": "ok"}'))
     monkeypatch.setenv("HASKAP_SUBSCRIPTIONS", str(tmp_path / "subs"))
     monkeypatch.setenv("HASKAP_OPENAI_AUTH_BASE", auth.base)
@@ -45,9 +44,71 @@ def chatgpt(tmp_path, monkeypatch):
     a = openai_signin.Attempt()
     urllib.request.urlopen(a.authorize_url, timeout=10).read()
     assert a.status == "done", a.message
+    return auth, api
+
+
+# Provides a ChatGPT "plus" sign-in (``_sign_in``); yields (auth, api) and
+# closes both afterwards. Function scope.
+@pytest.fixture
+def chatgpt(tmp_path, monkeypatch):
+    auth, api = _sign_in(tmp_path, monkeypatch, "plus")
     yield auth, api
     api.close()
     auth.close()
+
+
+# The same with an ID token that names no plan, as the owner's live sign-in's
+# did (2026-11-19).
+@pytest.fixture
+def chatgpt_unnamed(tmp_path, monkeypatch):
+    auth, api = _sign_in(tmp_path, monkeypatch, "")
+    yield auth, api
+    api.close()
+    auth.close()
+
+
+# The picker's ChatGPT section (harness.ui.model_picker), from the last lists only.
+def _picker_section():
+    from harness.ui import model_picker
+
+    return model_picker._section("chatgpt", "plan", accounts.routes(), cached=True, refresh=False)
+
+
+# OpenAI documents no plan claim, userinfo field or account read for Sign in
+# with ChatGPT, so a token that names no plan leaves the plan unnamed after a
+# Refresh (nothing invented); the card offers the choice though no model
+# depends on it, the picker's section says "Which ChatGPT plan?" pointing at
+# the card, and the owner's choice names the plan ("ChatGPT Plus") and outlasts
+# a Refresh that still names none. No model request is sent.
+def test_a_sign_in_that_names_no_plan_is_named_by_the_owner_s_choice(chatgpt_unnamed):
+    from harness.providers import connections, plan_names
+
+    _, api = chatgpt_unnamed
+    before = len(api.requests)
+    assert (store.load("openai") or {}).get("plan") == ""
+    v = quota.refresh("chatgpt")
+    assert v["tier"] is None and v["windows"] == []
+    t = accounts.plan_tier("chatgpt")
+    assert (t["name"], t["source"]) == ("", "") and "plus" in t["choices"], t
+    assert connections.plan_choice_offered("chatgpt") and not connections.plan_matters("chatgpt")
+    sec = _picker_section()
+    assert sec["name"] == "ChatGPT" and sec["plan_choice"] == {
+        "label": "Which ChatGPT plan?", "href": "#settings/models/chatgpt"}, sec
+    quota.set_tier("chatgpt", "plus")
+    assert plan_names.plan("chatgpt")["name"] == "ChatGPT Plus"
+    assert "plan_choice" not in _picker_section()
+    quota.refresh("chatgpt")
+    assert accounts.plan_tier("chatgpt")["source"] == "owner"
+    assert plan_names.plan("chatgpt")["name"] == "ChatGPT Plus"
+    assert len(api.requests) == before, "nothing reached the Responses API"
+
+
+# A token that names the plan: the provider's word, no choice and no link.
+def test_a_named_plan_needs_no_choice_in_the_picker(chatgpt):
+    from harness.providers import plan_names
+
+    assert plan_names.plan("chatgpt")["name"] == "ChatGPT Plus"
+    assert "plan_choice" not in _picker_section()
 
 
 # After the plan changes to "pro" at the provider, quota.refresh renews the

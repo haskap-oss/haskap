@@ -2,15 +2,22 @@
 # Purpose: The ChatGPT plan's tier (from a renewed Sign in with ChatGPT token) for the shared quota snapshot; no usage read.
 # Used by: harness.providers.quota (``_reader`` for route chatgpt).
 # What OpenAI documents for an app that uses Sign in with ChatGPT
-# (developers.openai.com/siwc, read 2026-10-11): the plan tier is the ID token's
-# ``https://api.openai.com/auth`` claim ``chatgpt_plan_type``, verified against
-# OpenAI's keys at sign-in and at each renewal (``openai_signin``); renewal is a
-# token request to OpenAI's sign-in service, never a model request. OpenAI
-# documents no usage read for these tokens and asks apps to link to ChatGPT
-# Settings, Usage. Codex reports the windows (and the plan, ``planType``) with an answer
-# when OpenAI sends them (``account/rateLimits/updated``); Haskap keeps those
-# (``usage_windows``, ``broker``). Seen live (2026-11-19, the owner's sign-in): OpenAI sent
-# neither, and the renewed ID token named no plan, so the plan is the one a person chooses.
+# (developers.openai.com/siwc, re-read 2026-11-19): no way to read the plan. The ID
+# token's ``https://api.openai.com/auth`` is "A container for OpenAI-specific fields"
+# holding ``per_user_salt`` (/siwc/website); the access token's holds "Opaque encrypted
+# authentication metadata for OpenAI services", to "Treat ... as opaque"
+# (/siwc/token-sharing-open-source/token-reference); the scopes are identity and plan
+# usage only, which Haskap requests (/sign-in); no page names a userinfo, account or usage
+# read, and the published OpenID configuration's ``claims_supported`` names no plan. Apps
+# are to "Link from your tool's usage-tracking pages to ChatGPT Settings → Usage"
+# (/profiles-and-sessions). An undocumented ``chatgpt_plan_type`` in the verified ID
+# token is still kept when present (``openai_signin``, at sign-in and each renewal: a
+# token request to OpenAI's sign-in service, never a model request). Codex reports the
+# windows (and the plan, ``planType``) with an answer when OpenAI sends them
+# (``account/rateLimits/updated``); Haskap keeps those (``usage_windows``, ``broker``).
+# Seen live (2026-11-19, the owner's sign-in): OpenAI sent neither, and the renewed ID
+# token named no plan, so the plan is the one a person chooses on the card
+# (``connections.NAMED_BY_CHOICE``; the picker links to it).
 # Not used on purpose: the pinned Codex 0.160.0's ``account/rateLimits/read``
 # needs a ChatGPT login inside Codex (observed: "codex account authentication
 # required to read rate limits"), and the only way to give it one from these
