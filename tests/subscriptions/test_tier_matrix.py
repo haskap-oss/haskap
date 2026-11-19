@@ -36,6 +36,7 @@
 #              GitHub Copilot CLI's account.getCurrentAuth (copilot_plan, access_type_sku) and
 #              models.list. The plan strings are GitHub's VS Code client's (plan_names.SKU_TIERS):
 #              GitHub's docs and OpenAPI description name none of them.
+# Each string's sources, dates and confidence: docs/plan-evidence.md.
 # Nothing leaves 127.0.0.1; no model turn is run.
 
 from __future__ import annotations
@@ -92,7 +93,11 @@ KIMI_TIERS = {
 # word is still that tier, and a name with no tier word in it is unknown: shown as given,
 # refused nothing.
 CN_TIERS = {t: KIMI_TIERS[t] for t in ("Go", "Plus", "Pro", "Max", "Ultra", "Andante",
-                                       "Moderato", "Allegretto", "Allegro")}
+                                       "Moderato", "Allegretto", "Allegro",
+                                       # Kimi's own fixture for a REGION_CN account (+86 phone)
+                                       # gives "Vivace" (MoonshotAI/kimi-code 08c5413f,
+                                       # packages/oauth/test/managed-userinfo.test.ts).
+                                       "Vivace")}
 CN_TIERS.update({"Plus会员": (PLUS, 262144), "Allegretto 会员": (EVERY, 1048576),
                  "会员": (EVERY, None)})
 
@@ -107,8 +112,11 @@ def test_every_kimi_code_tier(monkeypatch, tier, region):
     included, k3_window = (KIMI_TIERS if region == "global" else CN_TIERS)[tier]
     monkeypatch.setattr(kimi_server, "installed", lambda: {"version": "t", "standin": True})
     # The CLI server's userinfo answer, as Continue with Kimi reads it.
+    # The fields Kimi's own userinfo fixture has beside the name (a numeric userLevel and the
+    # goods version) change nothing: the tier is the name.
     prof = kimi_signin._profile({"kind": "ok", "userInfo": {
-        "userId": "kimi-user-1", "nickname": "Owner", "userLevelName": tier, "region": region}})
+        "userId": "kimi-user-1", "nickname": "Owner", "userLevelName": tier, "region": region,
+        "userLevel": 30, "goodsVersion": 2}})
     kimi_signin._save_account({"version": 1, "state": "connected", **prof,
                                "connected_at": time.time() - 60,
                                "models": [m.split("/", 1)[1] for m in KIMI]})
@@ -426,22 +434,37 @@ INCLUDED = ("claude-haiku-5.5", "gpt-6-luna", "claude-sonnet-5.5")
 PREMIUM = ("claude-opus-5.5", "claude-fable-5.1")
 # (copilot_plan, access_type_sku) as the CLI reports them, the name shown, and the models the
 # plan includes (the rest listed as turned off).
+# The strings are GitHub's VS Code client's (microsoft/vscode 2e46dbd1 chatEntitlementService.ts
+# getChatEntitlement and its simulated plans), read the same way by heikopanjas/token-torch
+# (PlanBranding.swift, with the annual SKUs), and seen in people's own reads of the endpoint
+# (Free: "individual" + "free_limited_copilot", anomalyco/opencode#56355; Student: "individual"
+# + "free_educational_quota", github community discussion 208758). docs/plan-evidence.md.
 COPILOT_TIERS = {
     "free": ("free", "free_limited_copilot", "GitHub Copilot Free", ("auto",)),
+    "free-individual": ("individual", "free_limited_copilot", "GitHub Copilot Free", ("auto",)),
     "pro": ("individual", "monthly_subscriber_quota", "GitHub Copilot Pro", INCLUDED),
     "pro-annual": ("individual", "yearly_subscriber_quota", "GitHub Copilot Pro", INCLUDED),
     "pro-plus": ("individual_pro", "plus_monthly_subscriber_quota", "GitHub Copilot Pro+",
                  INCLUDED + PREMIUM),
+    "pro-plus-annual": ("individual_pro", "plus_yearly_subscriber_quota", "GitHub Copilot Pro+",
+                        INCLUDED + PREMIUM),
     "max": ("individual_max", "max_monthly_subscriber_quota", "GitHub Copilot Max",
             INCLUDED + PREMIUM),
     # Copilot Student: "auto model selection only", like Free. Told by its SKU even on a plan
     # reported as "individual" (as GitHub's VS Code client reads it), or by its plan.
     "student": ("individual", "free_educational_quota", "GitHub Copilot Student", ("auto",)),
     "student-plan": ("individual_edu", "", "GitHub Copilot Student", ("auto",)),
-    "business": ("business", "copilot_for_business_seat", "GitHub Copilot Business",
+    "business": ("business", "copilot_for_business_seat_quota", "GitHub Copilot Business",
                  INCLUDED + ("claude-opus-5.5",)),
-    "enterprise": ("enterprise", "copilot_enterprise_seat", "GitHub Copilot Enterprise",
+    "enterprise": ("enterprise", "copilot_enterprise_seat_quota", "GitHub Copilot Enterprise",
                    INCLUDED + ("claude-opus-5.5",)),
+    # LiteLLM's fixture spells the Enterprise seat without "_quota" (BerriAI/litellm 245c3176,
+    # tests/unit/llms/github_copilot/test_per_user_auth.py): the plan word decides.
+    "enterprise-seat": ("enterprise", "copilot_enterprise_seat", "GitHub Copilot Enterprise",
+                        INCLUDED + ("claude-opus-5.5",)),
+    # Copilot access (docs.github.com/en/copilot/get-started/plans; the seat API's plan_type
+    # "access"): no client names its copilot_plan, so it is shown as reported if it says so.
+    "access": ("access", "", "GitHub Copilot Access", INCLUDED),
     "future": ("enterprise_gold_2027", "copilot_mystery_seat", "", INCLUDED + PREMIUM),
 }
 
@@ -462,3 +485,50 @@ def test_every_copilot_plan(copilot, tier):
     assert accounts.routes()["copilot"].state == "ready", accounts.routes()["copilot"].reason
     got = _judge("copilot", [f"copilot/{m}" for m in every])
     assert {m for m, a in got.items() if a["available"]} == {f"copilot/{m}" for m in on}, got
+
+
+# An account GitHub reports without Copilot ("no_access", the state GitHub's VS Code client calls
+# Available: signed in, not signed up) names no plan, so it is never shown as Pro, whatever plan
+# word comes with it; every other confirmed (copilot_plan, access_type_sku) pair is the plan its
+# sources name, and a word no source names is shown as reported.
+@pytest.mark.parametrize("plan,sku,tier", [
+    ("individual", "no_access", ""), ("", "no_access", ""),
+    ("individual", "free_limited_copilot", "Free"), ("free", "free_limited_copilot", "Free"),
+    ("individual", "free_educational_quota", "Student"), ("individual_edu", "", "Student"),
+    ("individual", "monthly_subscriber_quota", "Pro"), ("individual", "yearly_subscriber_quota", "Pro"),
+    ("individual_pro", "plus_monthly_subscriber_quota", "Pro+"),
+    ("individual_pro", "plus_yearly_subscriber_quota", "Pro+"),
+    ("individual", "plus_monthly_subscriber_quota", "Pro+"),
+    ("individual_max", "max_monthly_subscriber_quota", "Max"),
+    ("individual", "max_monthly_subscriber_quota", "Max"),
+    ("business", "copilot_for_business_seat_quota", "Business"),
+    ("enterprise", "copilot_enterprise_seat_quota", "Enterprise"),
+    ("access", "", "Access"),
+])
+def test_copilot_plan_words(plan, sku, tier):
+    assert plan_names.copilot_tier(plan, sku) == tier
+    got = plan_names.plan("copilot", {"plan": plan, "sku": sku})
+    assert got["name"] == (f"GitHub Copilot {tier}" if tier else "GitHub Copilot")
+
+
+# ------------------------------------------------------------------------------ K3.1 Pro limits
+
+# K3.1 Pro's limits as Kimi documents them (docs/plan-evidence.md): on the Kimi Platform a 1M
+# window and "max_completion_tokens ... can be set up to 1048576" (the quickstart, in English and
+# Chinese); on Kimi Code 1048576 from Pro / Allegretto up, no Plus / Moderato window stated (held
+# to 256K, provisional) and no output limit stated or declared by either CLI (none recorded). A
+# tier Kimi has not named is held to no lower tier's window; no tier read yet gets the smallest.
+def test_k31_pro_limits_by_tier():
+    from harness.catalog.enforcement import model_info
+
+    plat = model_info("kimi/kimi-k3.1-pro")
+    assert (plat["context"], plat["max_output"]) == (1048576, 1048576)
+    assert model_info("kimi/kimi-k3.1-pro-highspeed")["max_output"] is None
+    code = model_info("kimi-code/k3.1-pro")
+    assert code["max_output"] is None and code["status"]["max_output"] == "unknown"
+    assert code["status"]["context"] == "provisional"
+    for tier, window in (("Plus", 262144), ("Moderato", 262144), ("Pro", 1048576),
+                         ("Max", 1048576), ("Ultra", 1048576), ("Allegretto", 1048576),
+                         ("Allegro", 1048576), ("Vivace", 1048576), ("Plus会员", 262144),
+                         ("Presto", None), ("", 262144)):
+        assert availability.plan_context("kimi-code", K31, tier) == window, tier

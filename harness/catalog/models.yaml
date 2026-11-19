@@ -121,7 +121,13 @@ sources:
 # unknown here. Claude (claude-plans): `claude auth status --json`
 # subscriptionType of Claude Code 2.1.285 and the pinned 2.1.296, personal plans in price
 # order. GLM Coding Plan (zai-plans): "Lite", "Pro", "Max"; the quota read's
-# `data.level` ("lite", "pro", "max"). No model on these three has a
+# `data.level` ("lite", "pro", "max"). Each is sold monthly, quarterly and
+# yearly (包月, 包季, 包年 on bigmodel.cn) under the same name; Z.ai and Zhipu
+# also sell Team seats, "Standard Seat" and "Premium Seat" (团队标准版,
+# 团队高级版; docs.z.ai/devpack/teamplan, docs.bigmodel.cn/cn/coding-plan/team,
+# read 2026-11-19), with their own key and console and a level nobody
+# documents: on no ladder, so shown as named and never refused (Z.ai's usage
+# plugin reads the quota "only ... for the Personal plan"). No model on these three has a
 # documented minimum tier (plan_min) today: the ladders let a tier be shown,
 # chosen and matched, and a kept refusal recorded under it.
 #
@@ -566,9 +572,13 @@ models:
   # /docs/pricing/chat, read 2026-11-19): "native visual understanding and a 1M-token
   # context window", "All K3 series models support a 1,048,576-token context window",
   # "K3.1 Pro always has thinking mode enabled"; its highspeed variant "same intelligence,
-  # about 2-3x the speed". No Kimi page gives an output limit for either.
-  kimi/kimi-k3.1-pro: {name: "Kimi K3.1 Pro", caps: [tool_calls, vision], context: 1048576, max_output: null,
-                       reasoning: in_output, status: {max_output: unknown}, source: kimi-platform,
+  # about 2-3x the speed". Output (the quickstart's "Important limits", re-read 2026-11-19 in
+  # English and in Chinese at platform.kimi.com/docs/guide/kimi-k3-1-pro-quickstart.md):
+  # "`max_completion_tokens` defaults to 131072 and can be set up to 1048576" ("默认 131072，
+  # 最大可设置为 1048576"), stated for K3.1 Pro; no page states it for the highspeed variant,
+  # whose output limit stays unknown (docs/plan-evidence.md).
+  kimi/kimi-k3.1-pro: {name: "Kimi K3.1 Pro", caps: [tool_calls, vision], context: 1048576, max_output: 1048576,
+                       reasoning: in_output, source: kimi-platform,
                        served_on: {kimi: {}}}
   kimi/kimi-k3.1-pro-highspeed: {name: "Kimi K3.1 Pro Highspeed", caps: [tool_calls, vision], context: 1048576,
                                  max_output: null, reasoning: in_output, status: {max_output: unknown},
@@ -583,7 +593,12 @@ models:
   # Allegretto / Pro or above to call kimi-for-coding-highspeed".
   # `plan_context`: "No 1M access: on a Moderato / Plus plan, k3 supports up
   # to 256K context; up to 1M context is available on Allegretto / Pro or
-  # above" (models.html). Kimi documents no output limit for the aliases: the
+  # above" (models.html, read 2026-10-16). Re-read 2026-11-19 in English and
+  # Chinese, models.html and membership.html say only "1M context for Pro and
+  # above" / "Allegretto and above" and "Up to 1048576 (for higher-tier
+  # members)": the 256K line is gone and no Plus or Moderato window is stated,
+  # so 256K there is provisional (the CLI takes the real one from the account's
+  # model list). Kimi documents no output limit for the aliases: the
   # figures are the CLI's bundled third-party table's (provisional). They think
   # by default (models.html); how that is counted on the plan is not stated.
   kimi-code/k3: {name: "K3 (Kimi Code)", caps: [tool_calls, vision], context: 262144, max_output: 131072,
@@ -617,7 +632,13 @@ models:
   # Kimi says more. Kimi names no minimum CLI version: the CLI takes its models from Kimi's
   # list for the account ("/logout and sign in again with /login" when a new one is missing),
   # and the pinned 2.1.1 reads that list's supports_thinking_type "only" as a model that
-  # always thinks (dist/main.mjs capabilitiesForModel). Kimi documents no output limit.
+  # always thinks (dist/main.mjs capabilitiesForModel). Kimi documents no output limit on Kimi
+  # Code (the Platform's 1048576 for kimi-k3.1-pro is the API's, not the plan's), and neither
+  # CLI declares one: 2.1.1 (dist/main.mjs toManagedModelAlias) and Kimi Code 2.6
+  # (MoonshotAI/kimi-code 08c5413f, packages/oauth/src/managed-kimi-code.ts toModelInfo) keep
+  # only the list's window (context_length; limit.context) and no output size, which is set
+  # only by the person's own config. k3.1-pro is not in 2.1.1's bundled table. Per tier: Plus /
+  # Moderato unstated (256K here, provisional), Pro / Allegretto and above 1048576.
   kimi-code/k3.1-pro: {name: "K3.1 Pro (Kimi Code)", caps: [tool_calls, vision], context: 262144, max_output: null,
                        reasoning: reasons, status: {max_output: unknown, context: provisional},
                        source: kimi-code, underlying: K3.1 Pro,

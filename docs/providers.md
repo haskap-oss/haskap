@@ -515,8 +515,10 @@ includes:
 * while the tier is not known, such a model is Unavailable until you choose
   the plan;
 * a window documented by tier is the tier's: Kimi Code's `k3` and `k3.1-pro`
-  have 256K on Plus and Moderato (Kimi states no Plus window for `k3.1-pro`;
-  Haskap holds it to `k3`'s), 1M on Pro and Allegretto.
+  have 1M on Pro and Allegretto. Kimi no longer states a Plus or Moderato
+  window for either, so Haskap holds both to 256K there. That figure is
+  provisional, and the CLI takes the real one from the account's model list.
+  Each source is in [plan-evidence.md](plan-evidence.md).
 
 Kimi Code minimum tiers: `kimi-for-coding` Plus or Andante; `k3.1-pro`, `k3`
 and `k3-256k` Plus or Moderato; `k3.1-pro-highspeed` and
@@ -539,8 +541,11 @@ the fields each client gives, read with sign-in and status reads only:
 | GitHub Copilot | `copilot_plan` and `access_type_sku` | `individual`, `plus_monthly_subscriber_quota`; `individual_max`; `individual`, `free_educational_quota` | GitHub Copilot Pro+; GitHub Copilot Max; GitHub Copilot Student |
 | API keys, OpenRouter | none | | Anthropic API, OpenRouter |
 
-GitHub documents none of the Copilot strings: they are the ones GitHub's VS
-Code client reads (Free, Student, Pro, Pro+, Max, Business, Enterprise). A tier
+GitHub documents none of the Copilot strings. They are the ones GitHub's VS
+Code client reads (Free, Student, Pro, Pro+, Max, Business, Enterprise), and
+independent clients and people's own reads agree with them
+([plan-evidence.md](plan-evidence.md)). The SKU `no_access` (an account without
+Copilot) names no plan. A tier
 word Haskap has not seen is shown title-cased as it is
 (`enterprise_gold_2027` is "Enterprise Gold 2027"). It is a name only: an
 unknown tier never makes a model Unavailable. With no tier reported (a ChatGPT

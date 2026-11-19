@@ -27,9 +27,16 @@
 #                        pages name the tiers in the same Latin words ("当前国内新会员套餐为
 #                        Go、Plus、Pro、Max、Ultra", "Andante、Moderato、Allegretto、Allegro
 #                        为旧套餐", https://www.kimi.com/help/membership/membership-overview).
-#                        A name in Chinese characters is shown as it is.
+#                        Kimi's own userinfo fixture for a mainland account (MoonshotAI/kimi-code
+#                        08c5413f, packages/oauth/test/managed-userinfo.test.ts: region
+#                        "REGION_CN", phone country code "86") carries the Latin word too
+#                        (user_level_name "Vivace", beside a numeric user_level 30 and
+#                        goods_version 2). A name in Chinese characters is shown as it is.
+#                        (docs/plan-evidence.md)
 #   GLM Coding Plan      Z.ai's quota read ``data.level`` ("lite", "pro", "max"), kept in the
-#                        quota snapshot's tier (quota_zai).
+#                        quota snapshot's tier (quota_zai). Z.ai also sells Team plan seats
+#                        (Standard, Premium; 团队标准版, 团队高级版), whose level, if the quota
+#                        read gives one, is documented nowhere: shown as named.
 #   GitHub Copilot CLI   ``account.getCurrentAuth``'s ``copilotUser``: ``copilot_plan``
 #                        ("individual", "individual_pro", "individual_max", "individual_edu",
 #                        "business", "enterprise", "free") and ``access_type_sku``
@@ -103,17 +110,27 @@ def claude_tier(subscription: str, plan_tier: str = "") -> str:
 
 
 # GitHub's own docs and its public OpenAPI description name none of these strings (they give
-# only a seat's ``plan_type``: business, enterprise, unknown, access). They are GitHub's VS Code
-# client's, read 2026-11-19 (microsoft/vscode 22d53a1f,
+# only a seat's ``plan_type``: business, enterprise, unknown, access; github/rest-api-description
+# c9c95fe3). They are GitHub's VS Code client's, re-read 2026-11-19 (microsoft/vscode 2e46dbd1,
 # src/vs/workbench/services/chat/common/chatEntitlementService.ts ``getChatEntitlement``):
 # ``access_type_sku`` "free_limited_copilot" is Free and "free_educational_quota" is Student
-# (whatever ``copilot_plan`` says: VS Code's own Student test account reports "individual");
-# ``copilot_plan`` "individual_edu" is Student, "individual" Pro, "individual_pro" Pro+,
-# "individual_max" Max, "business" and "enterprise" those plans. Its test accounts' SKUs
-# ("plus_monthly_subscriber_quota", "max_monthly_subscriber_quota") name the same plans. GitHub
-# sells Copilot Student and Max (https://docs.github.com/en/copilot/get-started/plans). Any
-# other word is shown title-cased as reported, and refuses nothing.
-SKU_TIERS = {"free_limited_copilot": "Free", "free_educational_quota": "Student"}
+# (whatever ``copilot_plan`` says: accounts report "individual" with both, as people's own
+# reads show: anomalyco/opencode#56355 for Free, github community discussion 208758 for
+# Student); ``copilot_plan`` "individual_edu" is Student, "individual" Pro, "individual_pro"
+# Pro+, "individual_max" Max, "business" and "enterprise" those plans. Its simulated accounts'
+# SKUs ("monthly_subscriber_quota", "plus_monthly_subscriber_quota",
+# "max_monthly_subscriber_quota", "copilot_for_business_seat_quota",
+# "copilot_enterprise_seat_quota") name the same plans, and an independent client
+# (heikopanjas/token-torch bc7cf44d, token-torch/Core/Utilities/PlanBranding.swift) reads them
+# the same way, with the annual SKUs "yearly_subscriber_quota" (Pro) and
+# "plus_yearly_subscriber_quota" (Pro+). "no_access" is an account without Copilot (VS Code's
+# "Available" state; BerriAI/litellm's github_copilot per_user_auth refuses it): it names no
+# plan, so it is never shown as Pro. GitHub sells Copilot Free, Student, Pro, Pro+, Max,
+# Business, Enterprise and Copilot access (https://docs.github.com/en/copilot/get-started/plans);
+# no client names Copilot access's ``copilot_plan`` (the seat API calls it "access"). Any other
+# word is shown title-cased as reported, and refuses nothing. (docs/plan-evidence.md)
+SKU_TIERS = {"free_limited_copilot": "Free", "free_educational_quota": "Student",
+             "no_access": ""}
 PLAN_TIERS = {"free": "Free", "individual_edu": "Student", "individual": "Pro",
               "individual_pro": "Pro+", "individual_max": "Max", "business": "Business",
               "enterprise": "Enterprise"}
@@ -125,6 +142,7 @@ PLAN_TIERS = {"free": "Free", "individual_edu": "Student", "individual": "Pro",
 def copilot_tier(plan: str, sku: str = "") -> str:
     p, s = str(plan or "").strip().lower(), str(sku or "").strip().lower()
     if s in SKU_TIERS:
+        # "no_access" names no plan: no tier, whatever plan word comes with it.
         return SKU_TIERS[s]
     if p in ("individual", ""):
         # A Pro+ or Max SKU on a plan reported only as "individual".

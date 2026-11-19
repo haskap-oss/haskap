@@ -12,6 +12,8 @@ defined in the [glossary](glossary.md).
   signed-in browsers.
 - [Model providers](providers.md): connecting each provider, availability,
   usage reads, the model registry and provider restrictions.
+- [Plan evidence](plan-evidence.md): the public sources for each plan tier
+  string and per-tier limit Haskap reads, with their dates and confidence.
 - [Billing and limits](billing-and-limits.md): subscription and API billing,
   the API spending limit, request, token and time limits, plan-limit pauses.
 - [Agents](agents.md): roles, agent profiles, the recommended setup, backups,
