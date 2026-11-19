@@ -404,8 +404,9 @@ routes:
     sources: [kimi-code, kimi-cli-docs, kimi-cli-2.1.1, kimi-code-policy]
   copilot:
     # A GitHub Copilot plan through the pinned GitHub Copilot CLI, one `copilot -p` process
-    # per turn (harness.subscription.copilot_runtime). Its plan (Free, Pro, Pro+, Business,
-    # Enterprise) is the one the client reports; no ladder is kept here.
+    # per turn (harness.subscription.copilot_runtime). Its plan (Free, Student, Pro, Pro+,
+    # Max, Business, Enterprise: harness.providers.plan_names.SKU_TIERS) is the one the client
+    # reports; no ladder is kept here: each plan's models are the ones the CLI lists for it.
     billing: subscription
     overage: "additional premium requests or AI credits, where the account or its organization allowed paid usage past the plan (github.com/settings/copilot); Haskap's API spending limit does not cover them"
     # A plan of several families (Anthropic's, OpenAI's, Google's models): each model's

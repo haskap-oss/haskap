@@ -532,10 +532,12 @@ the fields each client gives, read with sign-in and status reads only:
 | ChatGPT plan | the Sign in with ChatGPT ID token's `chatgpt_plan_type`. Codex's `account/read` answers `{"account": null}`, because Haskap's Codex holds no ChatGPT login of its own | `pro` | ChatGPT Pro |
 | Kimi Code | `userLevelName` | `Allegretto` | Kimi Code · Allegretto |
 | GLM Coding Plan | Z.ai's quota read `data.level` | `max` | GLM Coding Max |
-| GitHub Copilot | `copilot_plan` and `access_type_sku` | `individual`, `plus_monthly_subscriber_quota` | GitHub Copilot Pro+ |
+| GitHub Copilot | `copilot_plan` and `access_type_sku` | `individual`, `plus_monthly_subscriber_quota`; `individual_max`; `individual`, `free_educational_quota` | GitHub Copilot Pro+; GitHub Copilot Max; GitHub Copilot Student |
 | API keys, OpenRouter | none | | Anthropic API, OpenRouter |
 
-A tier word Haskap has not seen is shown title-cased as it is
+GitHub documents none of the Copilot strings: they are the ones GitHub's VS
+Code client reads (Free, Student, Pro, Pro+, Max, Business, Enterprise). A tier
+word Haskap has not seen is shown title-cased as it is
 (`enterprise_gold_2027` is "Enterprise Gold 2027"). It is a name only: an
 unknown tier never makes a model Unavailable. With no tier reported (a ChatGPT
 sign-in whose token named none), the section is the provider's name alone

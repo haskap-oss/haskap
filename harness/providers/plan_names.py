@@ -31,10 +31,12 @@
 #   GLM Coding Plan      Z.ai's quota read ``data.level`` ("lite", "pro", "max"), kept in the
 #                        quota snapshot's tier (quota_zai).
 #   GitHub Copilot CLI   ``account.getCurrentAuth``'s ``copilotUser``: ``copilot_plan``
-#                        ("individual", "individual_pro", "business", "enterprise", "free") and
-#                        ``access_type_sku`` ("monthly_subscriber_quota",
-#                        "plus_monthly_subscriber_quota", "free_limited_copilot"), kept as the
-#                        sign-in record's ``plan`` and ``sku`` (copilot_signin).
+#                        ("individual", "individual_pro", "individual_max", "individual_edu",
+#                        "business", "enterprise", "free") and ``access_type_sku``
+#                        ("monthly_subscriber_quota", "plus_monthly_subscriber_quota",
+#                        "free_educational_quota", "free_limited_copilot"), kept as the
+#                        sign-in record's ``plan`` and ``sku`` (copilot_signin; the strings'
+#                        source is at ``SKU_TIERS``).
 # A tier word never seen here is shown title-cased as it is ("enterprise_gold_2027" is
 # "Enterprise Gold 2027"); it is a name only and changes nothing about which models can be used
 # (an unknown tier is never taken as a lower one: accounts.plan_limits).
@@ -100,19 +102,38 @@ def claude_tier(subscription: str, plan_tier: str = "") -> str:
     return tier
 
 
+# GitHub's own docs and its public OpenAPI description name none of these strings (they give
+# only a seat's ``plan_type``: business, enterprise, unknown, access). They are GitHub's VS Code
+# client's, read 2026-11-19 (microsoft/vscode 22d53a1f,
+# src/vs/workbench/services/chat/common/chatEntitlementService.ts ``getChatEntitlement``):
+# ``access_type_sku`` "free_limited_copilot" is Free and "free_educational_quota" is Student
+# (whatever ``copilot_plan`` says: VS Code's own Student test account reports "individual");
+# ``copilot_plan`` "individual_edu" is Student, "individual" Pro, "individual_pro" Pro+,
+# "individual_max" Max, "business" and "enterprise" those plans. Its test accounts' SKUs
+# ("plus_monthly_subscriber_quota", "max_monthly_subscriber_quota") name the same plans. GitHub
+# sells Copilot Student and Max (https://docs.github.com/en/copilot/get-started/plans). Any
+# other word is shown title-cased as reported, and refuses nothing.
+SKU_TIERS = {"free_limited_copilot": "Free", "free_educational_quota": "Student"}
+PLAN_TIERS = {"free": "Free", "individual_edu": "Student", "individual": "Pro",
+              "individual_pro": "Pro+", "individual_max": "Max", "business": "Business",
+              "enterprise": "Enterprise"}
+
+
 # Returns: GitHub Copilot's tier from what the client reports (``copilot_plan``,
-#   ``access_type_sku``): Free, Pro, Pro+, Business or Enterprise; another word title-cased.
+#   ``access_type_sku``): Free, Student, Pro, Pro+, Max, Business or Enterprise; another word
+#   title-cased.
 def copilot_tier(plan: str, sku: str = "") -> str:
     p, s = str(plan or "").strip().lower(), str(sku or "").strip().lower()
-    if p in ("individual_pro", "pro_plus", "pro+", "individual_plus") or (
-            p in ("individual", "") and s.startswith("plus_")):
-        return "Pro+"
-    if p == "individual":
-        return "Pro"
-    if p in ("free", "free_limited", "free_limited_copilot") or (not p and s.startswith("free_limited")):
-        return "Free"
-    if p in ("business", "enterprise"):
-        return p.capitalize()
+    if s in SKU_TIERS:
+        return SKU_TIERS[s]
+    if p in ("individual", ""):
+        # A Pro+ or Max SKU on a plan reported only as "individual".
+        if s.startswith("plus_"):
+            return "Pro+"
+        if s.startswith("max_"):
+            return "Max"
+    if p in PLAN_TIERS:
+        return PLAN_TIERS[p]
     return title(p or s)
 
 

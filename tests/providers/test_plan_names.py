@@ -37,6 +37,17 @@ from harness.providers import plan_names
     ("copilot", {"plan": "individual", "sku": "monthly_subscriber_quota"}, "GitHub Copilot Pro", "Pro"),
     ("copilot", {"plan": "", "sku": "free_limited_copilot"}, "GitHub Copilot Free", "Free"),
     ("copilot", {"plan": "business", "sku": "copilot_for_business_seat_quota"}, "GitHub Copilot Business", "Business"),
+    # GitHub's VS Code client's strings (plan_names.SKU_TIERS): Max, and Student by its SKU
+    # (on a plan reported as "individual") or by its plan.
+    ("copilot", {"plan": "individual_max", "sku": "max_monthly_subscriber_quota"}, "GitHub Copilot Max", "Max"),
+    ("copilot", {"plan": "individual", "sku": "max_monthly_subscriber_quota"}, "GitHub Copilot Max", "Max"),
+    ("copilot", {"plan": "individual", "sku": "free_educational_quota"}, "GitHub Copilot Student", "Student"),
+    ("copilot", {"plan": "individual_edu", "sku": ""}, "GitHub Copilot Student", "Student"),
+    ("copilot", {"plan": "free", "sku": "free_limited_copilot"}, "GitHub Copilot Free", "Free"),
+    ("copilot", {"plan": "enterprise", "sku": "copilot_enterprise_seat_quota"}, "GitHub Copilot Enterprise", "Enterprise"),
+    # Kimi's Chinese pages use the same tier words; a name in Chinese characters is kept.
+    ("kimi-code", {"tier": "Moderato"}, "Kimi Code · Moderato", "Moderato"),
+    ("kimi-code", {"tier": "Plus 会员"}, "Kimi Code · Plus 会员", "Plus 会员"),
 ])
 def test_each_plan_is_named_provider_and_tier(route, facts, name, short):
     got = plan_names.plan(route, facts)
@@ -56,6 +67,9 @@ def test_a_key_is_named_for_its_provider(route, name):
     ("chatgpt", {"tier": "enterprise_galaxy"}, "ChatGPT Enterprise Galaxy"),
     ("kimi-code", {"tier": "vivace_plus"}, "Kimi Code · Vivace Plus"),
     ("copilot", {"plan": "enterprise_gold_2027", "sku": "copilot_mystery_seat"}, "GitHub Copilot Enterprise Gold 2027"),
+    # No official source names these; each is shown as reported, never mapped on a guess.
+    ("copilot", {"plan": "individual_pro_plus", "sku": ""}, "GitHub Copilot Individual Pro Plus"),
+    ("copilot", {"plan": "access", "sku": ""}, "GitHub Copilot Access"),
 ])
 def test_an_unknown_tier_is_title_cased_as_it_is(route, facts, name):
     got = plan_names.plan(route, facts)

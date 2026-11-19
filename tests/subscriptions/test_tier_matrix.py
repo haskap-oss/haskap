@@ -30,10 +30,12 @@
 #              default").
 #   GLM        https://docs.z.ai/devpack/overview ("All plans support GLM-5.3, GLM-5.3-Flash"),
 #              Z.ai's quota read ``data.level`` (tests/support/zai_quota_standin.py).
-#   Copilot    https://docs.github.com/en/copilot/reference/ai-models/supported-models (Free:
-#              "auto model selection only"; Pro without Opus 5.5 and Fable; Pro+ and Max every
-#              model; Business and Enterprise Fable once an admin enables it), the stand-in GitHub
-#              Copilot CLI's account.getCurrentAuth (copilot_plan, access_type_sku) and models.list.
+#   Copilot    https://docs.github.com/en/copilot/reference/ai-models/supported-models (Free and
+#              Student: "auto model selection only"; Pro without Opus 5.5 and Fable; Pro+ and Max
+#              every model; Business and Enterprise Fable once an admin enables it), the stand-in
+#              GitHub Copilot CLI's account.getCurrentAuth (copilot_plan, access_type_sku) and
+#              models.list. The plan strings are GitHub's VS Code client's (plan_names.SKU_TIERS):
+#              GitHub's docs and OpenAPI description name none of them.
 # Nothing leaves 127.0.0.1; no model turn is run.
 
 from __future__ import annotations
@@ -292,6 +294,12 @@ COPILOT_TIERS = {
     "pro-annual": ("individual", "yearly_subscriber_quota", "GitHub Copilot Pro", INCLUDED),
     "pro-plus": ("individual_pro", "plus_monthly_subscriber_quota", "GitHub Copilot Pro+",
                  INCLUDED + PREMIUM),
+    "max": ("individual_max", "max_monthly_subscriber_quota", "GitHub Copilot Max",
+            INCLUDED + PREMIUM),
+    # Copilot Student: "auto model selection only", like Free. Told by its SKU even on a plan
+    # reported as "individual" (as GitHub's VS Code client reads it), or by its plan.
+    "student": ("individual", "free_educational_quota", "GitHub Copilot Student", ("auto",)),
+    "student-plan": ("individual_edu", "", "GitHub Copilot Student", ("auto",)),
     "business": ("business", "copilot_for_business_seat", "GitHub Copilot Business",
                  INCLUDED + ("claude-opus-5.5",)),
     "enterprise": ("enterprise", "copilot_enterprise_seat", "GitHub Copilot Enterprise",
