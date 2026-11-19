@@ -367,7 +367,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                          "chdir": str(plan.chdir), "ro": [str(p) for p in plan.ro],
                          "rw": [str(p) for p in plan.rw],
                          "hidden": [str(p) for p in plan.hidden],
-                         "sealed": [str(p) for p in plan.sealed]},
+                         "sealed": [str(p) for p in plan.sealed],
+                         **({"login_shell": str(plan.login_shell)} if plan.login_shell else {})},
                 # Its one way out ("" for no network at all: the broker decides which from
                 # the manifest), or none even so when its agents each have their own.
                 "proxy_socket": _as_tmp(relay, tmp) if relay else "",

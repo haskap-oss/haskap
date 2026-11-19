@@ -345,23 +345,27 @@ def seal(v: View) -> list[str]:
 
 # Writes a passwd and a group naming only root, this user and nobody (and their groups):
 # what getpwuid and git need, without the host's other accounts.
-# Inputs: prefix; the files are <prefix>.passwd and <prefix>.group.
+# Inputs: prefix; the files are <prefix>.passwd and <prefix>.group. shell, when given, is
+#   this user's login shell there instead of the host's (a jail's checked shell:
+#   harness.entries.broker, LaunchPlan.login_shell).
 # Returns: {"passwd": path, "group": path}.
 # Errors: OSError from writing.
 # Side effects: Replaces any existing file at those paths; makes them mode 0444. A user or
 #   group this host cannot name is written as "haskap" for this user's own ids and left out
 #   for root and nobody.
-def identity_files(prefix: Path) -> dict[str, Path]:
+def identity_files(prefix: Path, shell: str | None = None) -> dict[str, Path]:
     uid, gid = os.getuid(), os.getgid()
     users: dict[int, str] = {}
     for u in (0, uid, 65534):
         try:
             e = pwd.getpwuid(u)
             users[u] = ":".join([e.pw_name, "x", str(e.pw_uid), str(e.pw_gid),
-                                 e.pw_gecos.split(",")[0], e.pw_dir, e.pw_shell])
+                                 e.pw_gecos.split(",")[0], e.pw_dir,
+                                 shell if shell and u == uid else e.pw_shell])
         except KeyError:
             if u == uid:
-                users[u] = f"haskap:x:{uid}:{gid}::{os.path.expanduser('~')}:/bin/sh"
+                users[u] = (f"haskap:x:{uid}:{gid}::{os.path.expanduser('~')}:"
+                            f"{shell or '/bin/sh'}")
     groups: dict[int, str] = {}
     for g in (0, gid, 65534):
         try:

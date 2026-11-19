@@ -109,7 +109,7 @@ def _real(raw: str) -> Path:
 #   can be covered, and removed after the run if still empty (_Launch.unmake). Inside a
 #   read-only bind nothing can be made or moved, so a hidden folder that is not there is
 #   left as it is, and a sealed one is already read-only. A folder inside another one
-#   covered is covered by it.
+#   covered is covered by it. A sealed path may also be a single regular file.
 # Errors: Refused for a folder outside its binds, not absolute or normal, or reached
 #   through a link or a file; or a sealed folder that is not there.
 def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named
@@ -147,7 +147,10 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named
                 if host not in make:
                     make.append(host)
             else:
-                if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                # A sealed path may be one file (an interactive Codex's configuration file,
+                # adapters/_shared/host_agents.py); every other is a folder, none a link.
+                file_ok = last and kind == "sealed" and stat.S_ISREG(st.st_mode)
+                if stat.S_ISLNK(st.st_mode) or not (stat.S_ISDIR(st.st_mode) or file_ok):
                     raise Refused(f"{inside} is a link or not a folder, so Haskap cannot keep "
                                   f"{named} as it must be")
             if not last and writable and inside not in rebound:
@@ -382,6 +385,42 @@ class Broker:
             raise Refused(f"a socket must be in the run's private /tmp: {raw}")
         return p
 
+    # Returns: The mounts that make ``login`` (a launch's LaunchPlan.login_shell) this user's
+    #   login shell in its jail: Haskap's in-jail helpers read-only, and a passwd of the run's
+    #   own (host_view.identity_files) naming it, bound over /etc/passwd.
+    # Errors: Refused on a machine (given only on this computer so far), and unless ``login`` is
+    #   exactly Haskap's checked shell (adapters/_shared/host_agents.checked_shell_text),
+    #   named "bash", in a folder the launch seals read-only, so nothing in the jail can
+    #   change what it runs.
+    def _login_shell(self, name: str, login: str, shared: Path, plan: dict,
+                     remote: bool) -> list[tuple[str, str, str]]:
+        import secrets
+
+        from adapters._shared import host_agents
+        from harness.runtime import host_view
+
+        if remote:
+            raise Refused(f"{name}'s interactive Codex needs Haskap's checked shell as its "
+                          "login shell, which Haskap gives only on this computer so far")
+        named = Path(login)
+        if not named.is_absolute() or named.name != "bash" or any(c in login for c in ":\n"):
+            raise Refused(f"{name}'s login shell {login!r} is not Haskap's checked shell")
+        real = _real(login)
+        sealed = [_real(str(s)) for s in plan.get("sealed") or []]
+        if not any(real == s or s in real.parents for s in sealed):
+            raise Refused(f"{name}'s login shell must be in a folder it seals read-only")
+        try:
+            text = real.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            raise Refused(f"{name}'s login shell {login} cannot be read") from None
+        if text not in (host_agents.checked_shell_text(shared), host_agents.checked_shell_text()):
+            raise Refused(f"{name}'s login shell {login} is not Haskap's checked shell")
+        files = host_view.identity_files(self.private_tmp.with_name(
+            f"{self.private_tmp.name}.login-{secrets.token_hex(4)}"), shell=login)
+        helpers = shared.resolve()
+        return [("--ro-bind", str(helpers), str(helpers)),
+                ("--ro-bind", str(files["passwd"]), "/etc/passwd")]
+
     # Returns: The jail command, the environment it was asked for (credentials still to be
     #   stripped by the caller, subprocess_env) and the grant tokens in it that pass. An
     #   entry that needs a display is given ``display`` (made by ``display_for``, started by
@@ -477,6 +516,12 @@ class Broker:
                       else self._tmp_path(str(req.get("proxy_socket") or "")))
         mounts = ([("--ro-bind", str(real), str(named)) for named, real in ro_named]
                   + [("--bind", str(real), str(named)) for named, real in rw_named])
+        login = str(plan.get("login_shell") or "")
+        if login:
+            # Its login shell (LaunchPlan.login_shell): Haskap's checked shell, named in a
+            # passwd of its own bound over the jail's /etc/passwd, so the interactive Codex it
+            # runs has every command line checked before it runs.
+            mounts += self._login_shell(entry.manifest.name, login, shared, plan, remote)
         # What its manifest needs beyond every entry's jail (harness.entries.needs), named
         # here from the manifest, never by the run: its image as the root, the GPU, a
         # display, a way out to its own hosts.

@@ -117,6 +117,13 @@ class LaunchPlan:
     # report to (harness.entries.meter_service): the most model requests it may make, past
     # which Haskap stops it. 0 for most.
     meter_bound: int = 0
+    # For an orchestrator whose Codex agents run interactively (host_agents ``interactive``:
+    # Codex's terminal, whose "!command" escape has no hook): Haskap's checked shell
+    # (Hosted.login_shell, in one of its ``sealed`` folders), which the broker names as this
+    # user's login shell in the jail's /etc/passwd, so every command line Codex runs is checked
+    # first (adapters/_shared/injail/checked_shell.py). Only that exact program is taken, and
+    # only on this computer so far (a run on a machine is refused). None for most.
+    login_shell: Path | None = None
 
 
 # One agent an orchestrator starts that runs in a jail of its own (a run with two

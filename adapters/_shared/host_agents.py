@@ -22,10 +22,19 @@
 #   configuration (adapters/ralph_orchestrator_adapter/runner.py, ``backend``).
 #   Two per-orchestrator options, given by the orchestrator's ADAPTER (never by the
 #   orchestrator, whose arguments only reach the agent through the wrapper):
-#   * ``interactive``: the orchestrator also runs Claude Code as an interactive session (Gas
+#   * ``interactive``: the orchestrator also runs its agent as an interactive session (Gas
 #     Town drives each of its agents in a tmux pane); such a session gets exactly the
-#     flags and environment of a headless one, and Claude Code's maintenance subcommands
-#     (update, mcp, config...) are refused;
+#     flags and environment of a headless one, and the agent's maintenance subcommands
+#     (update, mcp, config, login...) are refused. For Codex, the interactive terminal (its
+#     TUI) is offered only in a jail whose login shell is Haskap's checked shell
+#     (``Hosted.login_shell``, which the orchestrator's adapter gives as its LaunchPlan's
+#     ``login_shell``): the TUI's "!command" escape runs a command with no hook, through
+#     that login shell, so there every command line is checked before it runs
+#     (injail/checked_shell.py). Its wrapper starts the TUI only when the jail's
+#     /etc/passwd names that shell, and with what `codex exec`'s exec-only controls do
+#     made another way: its configuration file read-only (only the folders it works in,
+#     trusted, so it asks nothing) and its rules folder empty and read-only, each folder it
+#     works in without a .codex of its own (so trust loads nothing), its shell snapshot off;
 #   * ``workdirs``: the folders of its own the orchestrator starts Codex in (Bernstein's
 #     attempt worktrees, Ralph's review folder), beside the working copy. Codex reads the
 #     repository skills of the folder it works in (adapters/codex_adapter/runner.py,
@@ -138,6 +147,9 @@ class Hosted:
     # Haskap for the plan's sign-in (injail/signin_hold.py, harness.entries.signin_hold), so
     # one Claude Code of the account at a time is where it may renew the stored sign-in.
     signin: bool = False
+    # An interactive Codex: Haskap's checked shell (write_checked_shell), which the
+    # orchestrator's LaunchPlan must give as its ``login_shell``; its folder is in ``sealed``.
+    login_shell: Path | None = None
 
 
 # Returns: The host agent among ``offered`` that serves ``ctx``'s connection: the plan's own
@@ -205,8 +217,9 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
         ctx, entry=entry, entry_point=point, install_dir=installed, scratch=scratch,
         inputs={"task": placeholder}, skills=(), pack="")
     plan = entry_run.load_runner(entry).prepare(host_ctx)
-    if (interactive or hooks or pin_model or rendered_skills) and host != "claude-code":
-        raise ValueError(f"interactive sessions and added hooks are for Claude Code, not {host}")
+    if (hooks or pin_model or rendered_skills) and host != "claude-code":
+        raise ValueError(f"added hooks, a pinned model and rendered skills are for Claude "
+                         f"Code, not {host}")
     if rendered_skills and (interactive or own_jail):
         raise ValueError("rendered skills are offered to headless calls in the orchestrator's "
                          "jail")
@@ -237,9 +250,30 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                                                  for f in repo_skill_folders(d)))))
     elif workdirs:
         raise ValueError(f"the folders an agent is started in are given for Codex, not {host}")
+    sealed, login_shell = tuple(plan.sealed), None
+    if host == "codex" and interactive:
+        # Its terminal's commands go through Haskap's checked shell, the jail's login shell;
+        # what --ignore-user-config and --ignore-rules do for `codex exec` (which the TUI
+        # does not take), its empty, read-only configuration file and rules folder do; each
+        # folder it works in has no .codex of its own (project configuration, hooks, rules).
+        login_shell = write_checked_shell(bin_dir.parent / "checked-shell")
+        codex_home = Path(env["CODEX_HOME"])
+        config = codex_home / "config.toml"
+        config.unlink(missing_ok=True)
+        # Each folder it works in trusted, so it opens there with no question; trust loads
+        # nothing from it, whose .codex (project configuration, hooks, rules) is hidden.
+        trusted = dict.fromkeys(g for d in dirs for g in (os.path.abspath(d),
+                                                          os.path.realpath(d)))
+        config.write_text("# Haskap: Codex's settings are its command line's (read-only).\n" + "".join(
+            f"[projects.{json.dumps(d)}]\ntrust_level = \"trusted\"\n" for d in trusted),
+            encoding="utf-8")
+        sealed = (*sealed, login_shell.parent, config)
+        hidden = tuple(dict.fromkeys((*hidden, codex_home / "rules",
+                                      *(Path(d) / ".codex" for d in dirs))))
     hosted = Hosted(host=host, command=COMMANDS[host], binary=Path(binary), flags=flags,
                     env=env, bin_dir=bin_dir, ro=tuple(plan.ro), rw=tuple(plan.rw),
-                    interactive=interactive, hidden=hidden, sealed=tuple(plan.sealed),
+                    interactive=interactive, hidden=hidden, sealed=sealed,
+                    login_shell=login_shell,
                     workdirs=dirs, own_jail=own_jail, pin_model=pin_model,
                     rendered_skills=rendered_skills,
                     signin=host == "claude-code" and ctx.connection == "claude_sub"
@@ -437,11 +471,13 @@ _OVERRIDES = {
 }
 
 
-# Returns: The sh lines that rebuild "$@" without ``host``'s _OVERRIDES (each valued option
-#   with its value, written apart or as --opt=value).
-def _drop_overrides(host: str, more: tuple[str, ...] = ()) -> list[str]:
+# Returns: The sh lines that rebuild "$@" without ``host``'s _OVERRIDES and the valued
+#   ``more`` and lone ``more_alone`` (each valued option with its value, written apart or as
+#   --opt=value).
+def _drop_overrides(host: str, more: tuple[str, ...] = (),
+                    more_alone: tuple[str, ...] = ()) -> list[str]:
     valued, alone = _OVERRIDES[host]
-    valued = (*valued, *more)
+    valued, alone = (*valued, *more), (*alone, *more_alone)
     joined = "|".join(valued)
     eq = "|".join(f"{v}=*" for v in valued)
     return ["skip=0",
@@ -519,19 +555,21 @@ def wrapper_text(h: Hosted) -> str:
                   f'  exec {binary} {flags}{plugin} "$@"',
                   "fi"]
     else:
-        # `codex exec` (or its alias `codex e`), only in one of its folders. The interactive
-        # Codex TUI is never offered, even inside an orchestrator's session (Gas Town's
-        # Codex polecats): the pinned Codex 0.160.0 TUI has a `!command` shell escape
-        # (codex-rs/tui/src/bottom_pane/chat_composer.rs, input_submission.rs ->
-        # core/src/tasks/user_shell.rs) that runs a shell command with no PreToolUse hook, no
-        # sandbox and the run's proxy stripped, and it cannot be turned off by configuration;
-        # `codex exec` has no such path. So the command check Haskap relies on cannot be
-        # proven to cover every command in the TUI, and the TUI is refused.
+        # `codex exec` (or its alias `codex e`), only in one of its folders. The pinned Codex
+        # 0.160.0 TUI has a `!command` shell escape (codex-rs/tui/src/bottom_pane/
+        # chat_composer.rs, input_submission.rs -> core/src/tasks/user_shell.rs) that runs a
+        # shell command with no PreToolUse hook, and it cannot be turned off by configuration.
+        # It runs that command through the user's login shell, so the TUI is offered only to
+        # an interactive Hosted, whose jail's login shell is Haskap's checked shell: the
+        # wrapper reads the jail's /etc/passwd and refuses the TUI unless it names exactly
+        # that shell. Elsewhere the TUI is refused, as before.
         lines += ['if [ "$1" = exec ] || [ "$1" = e ]; then shift',
                   *("  " + x for x in _drop_overrides("codex")),
                   *("  " + x for x in _codex_workdir(h.workdirs)),
                   f'  exec {binary} exec {flags} "$@"',
                   "fi"]
+        if h.interactive and h.login_shell is not None:
+            lines += _codex_tui(h, binary)
     # Any other use runs without the controls, so only a version or help check is offered.
     name = "claude" if h.host == "claude-code" else "codex"
     run_as = "claude -p" if h.host == "claude-code" else "codex exec"
@@ -541,6 +579,66 @@ def wrapper_text(h: Hosted) -> str:
               f'echo "{name} ${{1:-(interactive)}} is not offered in this sandbox: only {run_as}" >&2',
               "exit 64"]
     return "\n".join(lines) + "\n"
+
+
+# Codex's subcommands: none is its terminal, so an interactive Hosted refuses each (any
+# argument that is one: the TUI's only positional argument is its prompt).
+_CODEX_SUBCOMMANDS = ("agents", "tcp-tunnel", "exec", "e", "review", "login", "logout", "mcp",
+                      "mcp-server", "plugin", "app-server", "remote-control", "app",
+                      "completion", "update", "doctor", "sandbox", "debug", "execpolicy",
+                      "apply", "a", "resume", "queue", "archive", "delete", "migrate-rollouts",
+                      "unarchive", "fork", "cloud", "cloud-tasks", "responses-api-proxy",
+                      "stdio-to-uds", "exec-server", "features", "help")
+# Flags of Codex's `exec` that its TUI does not take: left out of the TUI's controls, each
+# made another way (Hosted.login_shell's comment): (valued, alone).
+_EXEC_ONLY = (("--color", "-o"),
+              ("--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+               "--skip-git-repo-check"))
+# The TUI's own options an orchestrator's arguments may not give: its provider's web search
+# (--search, which Haskap's web_search="disabled" keeps off), another provider (--oss,
+# --local-provider) or a remote app server (--remote, --remote-auth-token-env).
+_TUI_OVERRIDES = (("--local-provider", "--remote", "--remote-auth-token-env"),
+                  ("--search", "--oss"))
+# What the TUI is given beside its exec controls: in-process (no app-server daemon of its
+# own), and no shell snapshot, so each command reaches the checked shell as the line itself.
+_TUI_MORE = ("--no-daemon", "-c", "features.shell_snapshot=false")
+
+
+# Returns: The sh lines that start Codex's terminal (its TUI) for interactive ``h``: a version
+#   or help check as asked; a subcommand refused; refused unless the jail's /etc/passwd names
+#   ``h.login_shell`` (Haskap's checked shell) as this user's shell; the orchestrator's
+#   arguments that would replace a control dropped; only in one of its folders; then the
+#   pinned binary with its controls (its exec controls less the exec-only ones, _TUI_MORE).
+def _codex_tui(h: Hosted, binary: str) -> list[str]:
+    valued, alone = _EXEC_ONLY
+    kept, i = [], 0
+    while i < len(h.flags):
+        a = h.flags[i]
+        takes = a in _VALUED["codex"]
+        if a not in valued and a not in alone:
+            kept += [a, h.flags[i + 1]] if takes else [a]
+        i += 2 if takes else 1
+    flags = " ".join(shlex.quote(f) for f in (*kept, *_TUI_MORE))
+    shell = shlex.quote(str(h.login_shell))
+    return [
+        "# Its terminal, only where Haskap's checked shell is the jail's login shell.",
+        'case "$1" in',
+        f'  --version|-v|-V|-h|--help) exec {binary} "$1";;',
+        "esac",
+        'for a do case "$a" in',
+        f'  {"|".join(_CODEX_SUBCOMMANDS)})',
+        '    echo "codex $a is not offered in this sandbox: only codex exec and its terminal" >&2',
+        "    exit 64;;",
+        "esac; done",
+        "login=$(awk -F: -v u=\"$(id -u)\" '$3 == u { print $7; exit }' /etc/passwd)",
+        f'if [ "$login" != {shell} ]; then',
+        ('  echo "the codex terminal is offered only where Haskap checks every command it'
+         ' runs: the login shell of this sandbox is not the checked shell of Haskap" >&2'),
+        "  exit 64",
+        "fi",
+        *_drop_overrides("codex", _TUI_OVERRIDES[0], _TUI_OVERRIDES[1]),
+        *_codex_workdir(h.workdirs),
+        f'exec {binary} {flags} "$@"']
 
 
 # Returns: The sh lines that refuse a `codex exec` whose folder (its last -C/--cd, else the
@@ -600,6 +698,31 @@ def safe_write_program(path: Path, text: str) -> Path:
         f.write(text)
     os.replace(tmp, path)
     return path
+
+
+# The first line after "#!/bin/sh" of Haskap's checked shell: what the broker reads it by.
+CHECKED_SHELL_MARK = "# Haskap's checked shell"
+
+
+# Returns: The text of Haskap's checked shell program: it runs injail/checked_shell.py (in
+#   ``shared``, Haskap's in-jail helpers; this checkout's by default), which checks the
+#   command line it is given and runs it only when allowed. The broker binds a passwd naming
+#   it only when a launch's login shell is exactly this text (harness.entries.broker).
+def checked_shell_text(shared: Path | None = None) -> str:
+    shared = Path(shared) if shared is not None else Path(__file__).resolve().parent / "injail"
+    return "\n".join([
+        "#!/bin/sh",
+        f"{CHECKED_SHELL_MARK} (adapters/_shared/host_agents.py): each command line is",
+        "# checked by Haskap's safety check before it runs (injail/checked_shell.py).",
+        f'exec /usr/bin/python3 -I {shlex.quote(str(shared / "checked_shell.py"))} "$@"']) + "\n"
+
+
+# Returns: Haskap's checked shell written as ``folder``/bash (named so the pinned Codex takes
+#   it for bash: codex-rs/shell-command/src/shell_detect.rs), as safe_write_program. The
+#   orchestrator's adapter seals ``folder`` and names the program as its LaunchPlan's
+#   ``login_shell``.
+def write_checked_shell(folder: Path) -> Path:
+    return safe_write_program(Path(folder) / "bash", checked_shell_text())
 
 
 # Writes ``h``'s wrapper (readable and runnable only by its owner), as safe_write_program.

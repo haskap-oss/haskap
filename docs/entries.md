@@ -613,9 +613,18 @@ interactive session then gets the same controls as a headless one:
   work through Gas Town's merge queue.
 * **Limits:** the whole town runs in a scope of its own held to its memory and to 512
   processes and threads.
-* **Codex is not offered inside Gas Town:** its interactive terminal UI has a `!command`
-  shell escape that runs a command with none of Haskap's checks, and it cannot be turned
-  off; only `codex exec`, which is checked, is ever started.
+* **Codex's terminal, only with a checked shell:** Codex's interactive terminal has a
+  `!command` shell escape with no hook, which cannot be turned off. It runs that command, and
+  every other, through the user's login shell from `/etc/passwd`. So an orchestrator's
+  interactive Codex runs only in a jail whose login shell is Haskap's checked shell
+  (`LaunchPlan.login_shell`; the broker binds a passwd naming it, only that exact program,
+  sealed, and only on this computer so far). Each command line is checked by the run's
+  safety check before it runs, and refused with none to ask (no socket). An allowed line
+  runs in bash with no profile, rc file or `BASH_ENV`. The terminal gets `codex exec`'s
+  controls, less the exec-only ones, made another way: its configuration file read-only,
+  its rules folder empty, each folder it works in without a `.codex` of its own, its shell
+  snapshot off. The model's tool commands are then checked twice (by the hook, then the
+  shell). Anywhere else only `codex exec` is started.
 
 **Media entries run on this computer.**
 

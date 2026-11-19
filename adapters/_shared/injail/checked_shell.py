@@ -1,0 +1,92 @@
+# adapters/_shared/injail/checked_shell.py
+# Purpose: Haskap's checked shell: the login shell of a jail in which an interactive Codex
+#   session runs (LaunchPlan.login_shell, adapters/_shared/host_agents.py). The pinned Codex
+#   0.160.0 runs every shell command, its terminal's "!command" escape and its model's tool
+#   commands alike, as `<the user's login shell> -lc <command line>`, the login shell read from
+#   /etc/passwd (codex-rs/shell-command/src/shell_detect.rs, get_user_shell_path), not from
+#   $SHELL. The broker binds a passwd naming this program (through its two-line "bash"
+#   script, named so Codex takes it for bash) as the user's shell, so each command line is
+#   checked here, by the same check every agent's tool commands go through (the run's risk
+#   service, harness.entries.risk_service, through risk_client.py), before it runs.
+#   Fails closed: no risk socket (no scope), no answer, a refusal, or a use of the shell that
+#   gives no command line to check (an interactive shell, a script file) runs nothing.
+#   An allowed line runs in the real bash with --noprofile --norc and no BASH_ENV or ENV, so
+#   nothing but the checked line runs: no profile or rc file an agent wrote is read first.
+#   In an interactive session the model's tool commands are checked twice, by its PreToolUse
+#   hook and then here; that is accepted (the escape has no hook).
+# Used by: the "bash" script host_agents.write_checked_shell writes, inside an entry's jail.
+#   Standard library only; imports nothing from Haskap but risk_client beside it.
+
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import risk_client  # noqa: E402
+
+# The real shell an allowed line runs in, the first that exists.
+BASH = ("/usr/bin/bash", "/bin/bash")
+# The status a refused line exits with (a shell's "found but cannot run").
+REFUSED = 126
+
+
+# Returns: Where in a shell invocation ``args`` (its arguments, without argv[0]) the command
+#   line it runs is: the operand of -c (given as -c, -lc, -cl or with -l apart), or None when
+#   it runs none this can check (no -c: an interactive shell or a script file; another option).
+def line_at(args: list[str]) -> int | None:
+    i, command = 0, False
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            i += 1
+            break
+        if not a.startswith("-") or a == "-":
+            break
+        if a in ("--login", "--noprofile", "--norc"):
+            i += 1
+            continue
+        if a.startswith("--") or not set(a[1:]) <= {"l", "c"}:
+            return None
+        command = command or "c" in a
+        i += 1
+        if command:
+            break
+    if not command or i >= len(args):
+        return None
+    return i
+
+
+# Returns: The command line ``args`` runs (line_at), or None.
+def command_line(args: list[str]) -> str | None:
+    at = line_at(args)
+    return None if at is None else args[at]
+
+
+# Returns: The exit status of running ``args`` (a shell invocation) when its command line is
+#   allowed; REFUSED, saying why on stderr, when it is not or there is none.
+def main(args: list[str]) -> int:
+    at = line_at(args)
+    if at is None:
+        sys.stderr.write("Haskap's checked shell runs only a command line given with -c; "
+                         "nothing was run.\n")
+        return REFUSED
+    line = args[at]
+    allowed, reason = risk_client.ask(line, os.getcwd())
+    if not allowed:
+        sys.stderr.write(f"Haskap's safety check refused this command: "
+                         f"{reason or 'no reason given'}\n")
+        return REFUSED
+    bash = next((b for b in BASH if os.path.isfile(b) and os.access(b, os.X_OK)), None)
+    if bash is None:
+        sys.stderr.write("Haskap's checked shell found no bash to run the command in.\n")
+        return REFUSED
+    env = {k: v for k, v in os.environ.items() if k not in ("BASH_ENV", "ENV")}
+    # The line and the positional arguments after it ($0, $1...), exactly as given.
+    os.execve(bash, [bash, "--noprofile", "--norc", "-c", line, *args[at + 1:]], env)
+    return REFUSED  # not reached
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
