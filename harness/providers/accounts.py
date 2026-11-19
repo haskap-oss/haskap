@@ -1515,6 +1515,13 @@ def _kimi_code_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> 
     acc = kimi_signin.account()
     if acc is None:
         route = _key_route(a, allowed, cwd)
+        if not route.connected and not route.disconnected:
+            # A Kimi Code subscription connects by signing in to Kimi (Kimi's own CLI
+            # signs in with OAuth: "/login"); Settings asks for no key.
+            import dataclasses
+
+            return dataclasses.replace(route, reason="Choose Continue with Kimi in Settings, "
+                                                     "Model providers.")
         if route.connected and (why := route_policy.reason(a.id, "client")):
             # The membership key alone: kept, never used (route_policy).
             return _restricted(a, why, route.offered)

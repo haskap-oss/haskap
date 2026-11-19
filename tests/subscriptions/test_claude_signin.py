@@ -169,7 +169,7 @@ def test_a_model_on_the_route_is_available_from_what_is_known_not_from_a_call(in
     _record(subscription="pro")
     fable = availability.of({"route": "claude-code", "model": "anthropic/claude-fable-5-1"})
     assert fable["state"] == "Unavailable" and fable["kind"] == "credit_billed"
-    assert "(Pro)" in fable["reason"] and "Max includes it" in fable["reason"]
+    assert "(Pro)" in fable["reason"] and "Max and Ultra include it" in fable["reason"]
     _record()
     # code.claude.com: "Use v2.1.293 or later with Haiku 5.5"; the pinned
     # Claude Code (2.1.296) is: Available on the subscription like the others.

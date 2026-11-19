@@ -109,9 +109,9 @@ sources:
 # legacy ones, in price order on Kimi's membership pages (Andante ¥49,
 # Moderato ¥99, Allegretto ¥199, Allegro ¥699; Moderato $19, Allegretto $39,
 # Allegro $99, Vivace $199). Kimi gives no equivalence between the two
-# ladders and no tier above Pro, so each model names its minimum on both, and
-# any other name (a free tier, a tier above Pro) is unknown: never Unavailable
-# on a guess.
+# ladders, so each model names its minimum on both, and any other name (a
+# free tier, a tier named after these) is unknown: never Unavailable on a
+# guess, and given no window of a tier it may be above.
 #
 # ChatGPT (chatgpt-plans): the plan types the pinned Codex 0.160.0 reports for
 # a ChatGPT account (`account/read` planType, its app-server schema's
@@ -124,14 +124,29 @@ sources:
 # `data.level` ("lite", "pro", "max"). No model on these three has a
 # documented minimum tier (plan_min) today: the ladders let a tier be shown,
 # chosen and matched, and a kept refusal recorded under it.
+#
+# Re-read 2026-11-19. Kimi sells two tiers above Pro: "Max" (¥699, $99) and "Ultra"
+# (¥1,399, $199), "All four new international plans include Kimi Code"
+# (https://www.kimi.com/en/help/membership/membership-overview,
+# https://www.kimi.ai/help/membership/membership-overview); a model "Pro and above"
+# (models.html) is theirs too. Codex 0.160.0's PlanType also names "prolite" and
+# "promax" (ChatGPT Pro "Plans at $100, $200, or $500 USD per month",
+# https://learn.chatgpt.com/docs/pricing), and workspace plans (team,
+# self_serve_business_*, business, ent26, enterprise_cbp_*, enterprise, edu, edu_plus,
+# edu_pro) on no ladder. Claude Code 2.1.328 reports subscriptionType "pro", "max",
+# "team" or "enterprise" (its organization_type map) and planTier "pro", "max_5x",
+# "max_20x", "max_other" or "other"; Anthropic's Ultra plan ("The Max 20x plan is now
+# called the Ultra plan", https://support.claude.com/en/articles/17728952) is "max" with
+# "max_20x". "ultra" is kept on the ladder for a client that names it.
 plans:
   kimi-code:
-    new: [Go, Plus, Pro]
+    new: [Go, Plus, Pro, Max, Ultra]
     legacy: [Andante, Moderato, Allegretto, Allegro, Vivace]
   chatgpt:
-    personal: [free, go, plus, pro]
+    personal: [free, go, plus, prolite, pro, promax]
   claude-code:
-    personal: [pro, max]
+    personal: [pro, max, ultra]
+    work: [team, enterprise]
   glm-coding:
     personal: [Lite, Pro, Max]
 # The lowest tier on each ladder that has the connection at all, where lower

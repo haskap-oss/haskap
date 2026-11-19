@@ -198,8 +198,11 @@ def plan_refusal(route_id: str, model: str, level: str) -> str:
 
 
 # The context window ``model`` has on ``route_id`` for tier ``level`` where the
-# provider documents it by tier (``plan_context``), else None. An unknown tier gets
-# the smallest documented window, never the largest.
+# provider documents it by tier (``plan_context``), else None. No tier known yet gets
+# the smallest documented window, never the largest. A tier the provider names that
+# is on no ladder (a new one: Kimi added Max and Ultra above Pro) gets None, as the
+# model's own window: it may be above every documented tier, so it is never held to
+# a lower tier's window or refused for one.
 def plan_context(route_id: str, model: str, level: str) -> int | None:
     from harness.catalog.enforcement import model_info, plan_ladders
 
@@ -212,7 +215,7 @@ def plan_context(route_id: str, model: str, level: str) -> int | None:
         return None
     tier = plan_tier(route_id, level) if level else None
     if tier is None:
-        return min(sizes)
+        return None if str(level or "").strip() else min(sizes)
     ladder, rank = tier
     names = [n.lower() for n in plan_ladders(route_id).get(ladder, [])]
     got = None
@@ -321,9 +324,16 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
             # plan and seat, and with -p "Claude Code bills it without asking"; Max, Ultra
             # and premium seats include it in the plan (claude_runtime.FABLE_INCLUDED).
             plan = f"Your Claude plan ({tier.title()})" if tier else "Your Claude plan"
+            if any(w in tier.lower() for w in ("team", "enterprise")):
+                # Claude Code reports the plan but not the seat: a premium seat includes
+                # Fable, a standard one pays for it with usage credits.
+                return _result(False, "credit_billed", f"{plan} includes this model on premium "
+                               "seats only, and Claude Code does not report the seat; on a "
+                               "standard seat it would spend usage credits without asking, so "
+                               "Haskap does not use it there.")
             return _result(False, "credit_billed", f"{plan} pays for this model with usage "
                            "credits, and Claude Code would spend them without asking, so "
-                           "Haskap does not use it there. Max includes it.")
+                           "Haskap does not use it there. Max and Ultra include it.")
     if not listed and route.offered is not None and providers.split(model)[1] not in route.offered:
         return _result(False, "not_offered", f"{route.adapter.name} does not list this model "
                        "for your account.")

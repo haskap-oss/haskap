@@ -256,13 +256,17 @@ def _faulty(events: list[dict], fault: str, headers: dict) -> tuple[int, dict, b
 class ClaudeWorld:
     # Makes the authority, binds the proxy socket (in a short private directory when the path would be
     # too long for a Unix socket) and starts the proxy and the sign-in page server.
-    # Inputs: email and subscription ("max" or "pro") shape the account; answer is the reply function.
+    # Inputs: email and subscription ("max" or "pro"; "team", "enterprise" or any other word as
+    #   the organization's type, claude_<word>) shape the account; rate_limit_tier is the
+    #   organization's rate-limit tier (default_claude_<subscription>_5x when not given:
+    #   "default_claude_max_20x" is Max 20x, now Ultra); answer is the reply function.
     def __init__(self, root: Path, *, email: str = "owner@example.org",
-                 subscription: str = "max", answer=None):
+                 subscription: str = "max", answer=None, rate_limit_tier: str | None = None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.authority = _Authority(self.root)
         self.email, self.subscription = email, subscription
+        self.rate_limit_tier = rate_limit_tier or f"default_claude_{subscription}_5x"
         self.reply = answer
         self.requests: list[dict] = []
         self.messages: list[dict] = []
@@ -599,7 +603,7 @@ class ClaudeWorld:
                             "has_claude_pro": self.subscription == "pro"},
                 "organization": {"uuid": self.account["org"], "name": "Stand-in",
                                  "organization_type": f"claude_{self.subscription}",
-                                 "rate_limit_tier": f"default_claude_{self.subscription}_5x",
+                                 "rate_limit_tier": self.rate_limit_tier,
                                  "has_extra_usage_enabled": False}}
 
     # Issues and remembers a new access and refresh token for the account.
