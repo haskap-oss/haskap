@@ -1294,3 +1294,28 @@ def fresh_workdir(root: Path) -> Path:
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     return d
+
+
+# The models the pinned Codex lists through its app-server's ``model/list``, every page:
+# [{"id", "model", "displayName", "description", "isDefault", "hidden",
+# "supportedReasoningEfforts", "defaultReasoningEffort"}] as it answers them. Codex is started
+# in its sandbox in ``home`` (a home of its own for listing, apart from the sessions'), with no
+# token and no tools: a listing sends no model request.
+# Errors: RuntimeUnavailable or RpcError when it does not start or answer.
+def list_models(home: Path, *, base_url: str, timeout: float = 60) -> list[dict]:
+    server = AppServer(token="", base_url=base_url, home=home, workdir=fresh_workdir(home))
+    try:
+        server.start()
+        out: list[dict] = []
+        cursor = None
+        for _ in range(20):
+            res = server.request("model/list", {"cursor": cursor} if cursor else {},
+                                 timeout=timeout) or {}
+            out += [m for m in res.get("data") or [] if isinstance(m, dict)]
+            cursor = res.get("nextCursor")
+            if not cursor:
+                break
+        return out
+    finally:
+        server.close()
+        shutil.rmtree(home / "work", ignore_errors=True)

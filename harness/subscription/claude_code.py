@@ -628,3 +628,51 @@ def auth_status() -> dict:
 def version() -> str:
     proc = run(["--version"], timeout=60)
     return (proc.stdout.strip().split() or [""])[0]
+
+
+# The control request Haskap sends to read the models (the Agent SDK's initialize, which
+# answers with supportedModels), and the flags it is sent with: stream-json in and out, so the
+# answer is the control protocol's. Standard input ends after it, so no user message is sent and
+# no model turn runs.
+MODELS_REQUEST = {"type": "control_request", "request_id": "haskap-models",
+                  "request": {"subtype": "initialize"}}
+MODELS_ARGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json",
+               "--verbose"]
+
+
+# The models this sign-in may use, as Claude Code answers ``initialize``: {"models": [{"value",
+# "displayName", "description", "resolvedModel"?, "supportsEffort"?, "supportedEffortLevels"?}],
+# "subscription": the account's subscription type as it reports it ("" when it does not)}. Only
+# those fields are kept; nothing of the account but its subscription type.
+# Errors: Unavailable when it does not answer in time or answers with an error or no list;
+#   through ``run``.
+def supported_models(timeout: float = 90) -> dict:
+    try:
+        proc = run(MODELS_ARGS, timeout=timeout, input=json.dumps(MODELS_REQUEST) + "\n")
+    except subprocess.TimeoutExpired as exc:
+        raise Unavailable("Claude Code did not list its models in time") from exc
+    keep = ("value", "displayName", "description", "resolvedModel", "supportsEffort",
+            "supportedEffortLevels")
+    for line in (proc.stdout or "").splitlines():
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(msg, dict) or msg.get("type") != "control_response":
+            continue
+        resp = msg.get("response") if isinstance(msg.get("response"), dict) else {}
+        if resp.get("request_id") != MODELS_REQUEST["request_id"]:
+            continue
+        if resp.get("subtype") != "success":
+            raise Unavailable("Claude Code refused to list its models: "
+                              + str(resp.get("error") or "no detail")[:200])
+        body = resp.get("response") if isinstance(resp.get("response"), dict) else {}
+        models = body.get("models")
+        if not isinstance(models, list):
+            break
+        acct = body.get("account") if isinstance(body.get("account"), dict) else {}
+        return {"models": [{k: m[k] for k in keep if k in m} for m in models
+                           if isinstance(m, dict) and str(m.get("value") or "").strip()],
+                "subscription": str(acct.get("subscriptionType") or "")}
+    raise Unavailable("Claude Code did not answer with its models: "
+                      + ((proc.stderr or "").strip().splitlines() or ["no detail"])[-1][:200])

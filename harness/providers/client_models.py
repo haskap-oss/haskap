@@ -1,0 +1,328 @@
+# harness/providers/client_models.py
+# Purpose: The models each connection offers, as its own client or provider lists them: Claude
+#   Code's initialize (the Claude plan), Codex's app-server model/list (the ChatGPT plan), the list
+#   Kimi Code's CLI and an API key's provider already return (GET /v1/models, OpenRouter's
+#   /api/v1/models), with what models.dev's pinned snapshot says of each. Kept per sign-in with a
+#   short expiry; when the client cannot be asked, the last list it gave, "as of" when it gave it.
+# Used by: harness.ui.server (GET /api/models), harness.catalog.capabilities (a listed model is a
+#   catalogue model on that connection), harness.providers.availability (a listed model is
+#   available: no Haskap list second-guesses it), harness.providers.models_command (`harness
+#   models`), tests/providers/test_client_models.py.
+#
+# What models.yaml keeps is Haskap's own: billing, the controls, the evidence notes. Whether a
+# model can be chosen is the client's answer here. Nothing is invented: a connection that was
+# never listed has no models here, and a list that could not be read again keeps its time.
+# A listing sends no model request (Claude Code's stream-json ends after initialize; Codex is
+# started with no token and asked model/list only).
+#
+# Cache: <state>/client-models.json (0600): {"version": 1, "routes": {route: {"key", "at",
+# "models": [row], "subscription"?}}}. ``key`` is the client's pinned version and the route's
+# connection generation: a new sign-in (after a Disconnect) or a new client reads again.
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import threading
+import time
+from pathlib import Path
+
+from harness import providers
+
+FILE = "client-models.json"
+# How long a list is used before the client is asked again (while it can be asked).
+TTL_S = 15 * 60
+# Routes whose list is read by asking the official client itself.
+ASKED = {"claude-code": "Claude Code", "chatgpt": "Codex"}
+# Routes whose client lists no models: Haskap's own entries for them are kept (said as such).
+OWN_LIST = ("kimi-code", "glm-coding")
+# Route states in which the client is not asked (nothing would answer for this account).
+NOT_ASKED = frozenset({"not_connected", "expired", "rejected", "not_installed", "not_permitted",
+                       "restricted", "unsupported", "other_method"})
+_MU = threading.Lock()
+_ADDED: dict = {"token": None, "models": {}}
+_PARSED: dict = {}
+
+
+# Returns: The cache file's path.
+def _path() -> Path:
+    from harness.paths import state_dir
+
+    return state_dir() / FILE
+
+
+# Returns: The cache document ({"version": 1, "routes": {}} when missing or not this shape),
+#   parsed again only when the file changed (availability asks for every model it checks).
+def _read() -> dict:
+    tok = token()
+    if tok is not None and _PARSED.get("token") == tok:
+        return _PARSED["doc"]
+    doc = _parse()
+    if tok is not None:
+        _PARSED.update(token=tok, doc=doc)
+    return doc
+
+
+def _parse() -> dict:
+    try:
+        doc = json.loads(_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"version": 1, "routes": {}}
+    if not isinstance(doc, dict) or not isinstance(doc.get("routes"), dict):
+        return {"version": 1, "routes": {}}
+    return doc
+
+
+# Writes route_id's entry into the cache (0600, atomically).
+def _store(route_id: str, entry: dict) -> None:
+    from harness.runtime import private_json
+
+    with _MU:
+        doc = _parse()
+        doc["routes"][route_id] = entry
+        private_json.write_json(_path(), doc)
+
+
+# Returns: What makes a list stale besides its age: the pinned client's version and the route's
+#   connection generation ("" parts when they cannot be read).
+def _key(route_id: str) -> str:
+    from harness.providers import accounts
+    from harness.runtime import toolchains
+
+    name = {"claude-code": "claude_code", "chatgpt": "codex", "kimi-code": "kimi_code"}.get(route_id)
+    version = ""
+    if name:
+        with contextlib.suppress(Exception):
+            version = str((toolchains.declared().get(name) or {}).get("version") or "")
+    gen = 0
+    with contextlib.suppress(Exception):
+        gen = accounts.generation(route_id)
+    return f"{version}|{gen}"
+
+
+# ---- reading each client's list
+
+
+# Returns: Claude Code's initialize models as rows. The "default" row stands for the model it
+#   resolves to (``resolvedModel``), so choosing it picks that model.
+def _claude_rows() -> tuple[list[dict], dict]:
+    from harness.subscription import claude_code
+
+    got = claude_code.supported_models()
+    rows = []
+    for m in got["models"]:
+        value = str(m["value"])
+        bare = str(m.get("resolvedModel") or value)
+        efforts = [str(e) for e in m.get("supportedEffortLevels") or []] \
+            if m.get("supportsEffort") else []
+        rows.append({"id": value, "model": f"anthropic/{bare}",
+                     "name": str(m.get("displayName") or value),
+                     "description": str(m.get("description") or ""),
+                     "default": value == "default", "efforts": efforts, "default_effort": ""})
+    return rows, {"subscription": got.get("subscription") or ""}
+
+
+# Returns: Codex's model/list as rows (models it marks hidden left out).
+def _codex_rows() -> tuple[list[dict], dict]:
+    from harness.paths import codex_home
+    from harness.subscription import codex_runtime, openai_signin
+
+    got = codex_runtime.list_models(codex_home() / "models", base_url=openai_signin.api_base())
+    rows = []
+    for m in got:
+        slug = str(m.get("model") or m.get("id") or "")
+        if not slug or m.get("hidden"):
+            continue
+        efforts = [str(e.get("reasoningEffort")) for e in m.get("supportedReasoningEfforts") or []
+                   if isinstance(e, dict) and e.get("reasoningEffort")]
+        rows.append({"id": str(m.get("id") or slug), "model": f"openai/{slug}",
+                     "name": str(m.get("displayName") or slug),
+                     "description": str(m.get("description") or ""),
+                     "default": bool(m.get("isDefault")), "efforts": efforts,
+                     "default_effort": str(m.get("defaultReasoningEffort") or "")})
+    return rows, {}
+
+
+# Returns: The list the provider gave for an API key, OpenRouter or Kimi Code (``offered``, read
+#   by Haskap's key check or Kimi Code's CLI), as rows; None when none was read.
+def _offered_rows(route_id: str, route) -> list[dict] | None:
+    offered = getattr(route, "offered", None)
+    a = providers.adapter(route_id)
+    if offered is None or a is None:
+        return None
+    from harness.providers import models_dev
+
+    rows = []
+    for mid in sorted(offered):
+        ref = mid if route_id == "kimi-code" and mid.startswith("kimi-code/") else f"{a.serves}/{mid}"
+        known = _yaml_models().get(ref) or {}
+        md = models_dev.record(ref) or {}
+        rows.append({"id": mid, "model": ref, "name": str(known.get("name") or md.get("name") or mid),
+                     "description": str(md.get("description") or ""), "default": False,
+                     "efforts": [], "default_effort": ""})
+    return rows
+
+
+# Returns: The rows a client gave, read now (Errors: whatever the client raised).
+def _ask(route_id: str, route) -> tuple[list[dict], dict]:
+    if route_id == "claude-code":
+        return _claude_rows()
+    if route_id == "chatgpt":
+        return _codex_rows()
+    rows = _offered_rows(route_id, route)
+    if rows is None and route_id in OWN_LIST:
+        # Its client lists none: the entries Haskap already had for it, said as Haskap's.
+        from harness.catalog import capabilities
+
+        known = _yaml_models()
+        return [{"id": providers.split(ref)[1] or ref, "model": ref,
+                 "name": str((known.get(ref) or {}).get("name") or ref), "description": "",
+                 "default": False, "efforts": [], "default_effort": ""}
+                for ref in capabilities.models_on(route_id) if ref in known], {"catalogue": True}
+    if rows is None:
+        raise LookupError("no list was read for this connection yet")
+    return rows, {}
+
+
+# Returns: The facts shown beside a row: the snapshot's context, prices and release day, and
+#   whether models.yaml has Haskap's own notes on it.
+def _facts(row: dict) -> dict:
+    from harness.providers import models_dev
+
+    f = models_dev.facts(row["model"])
+    return {**{k: f[k] for k in ("context", "max_output", "released", "price", "source") if f.get(k)},
+            "known": row["model"] in _yaml_models()}
+
+
+# Returns: A listing as callers see it.
+def _view(route_id: str, entry: dict | None, *, fresh: bool, error: str = "") -> dict:
+    a = providers.adapter(route_id)
+    rows = [dict(r, **_facts(r)) for r in (entry or {}).get("models") or []]
+    rows.sort(key=lambda r: not r.get("default"))
+    return {"route": route_id, "route_name": a.name if a else route_id,
+            "client": ASKED.get(route_id, a.name if a else route_id),
+            "models": rows, "at": (entry or {}).get("at"), "fresh": fresh, "error": error,
+            "effort": any(r.get("efforts") for r in rows),
+            **({"subscription": entry["subscription"]} if (entry or {}).get("subscription") else {}),
+            **({"catalogue": True} if (entry or {}).get("catalogue") else {})}
+
+
+# Returns: route_id's models: read from its client when the last list is older than TTL_S, from
+#   another sign-in or client version, or ``refresh``; else the last list. When the client
+#   cannot be asked (signed out, not installed, offline, an error), the last list it gave with
+#   "fresh": False, its "at" and the "error"; no models at all when it never gave one.
+#   {"route", "route_name", "client", "models": [{"id" (what the client calls it), "model"
+#   (Haskap's reference), "name", "description", "default", "efforts", "default_effort",
+#   "context"?, "price"?, "released"?, "known"}], "at", "fresh", "error", "effort"}.
+def listing(route_id: str, *, refresh: bool = False, rts=None) -> dict:
+    from harness.providers import accounts
+
+    if rts is None:
+        rts = accounts.routes()
+    route = rts.get(route_id)
+    entry = _read()["routes"].get(route_id)
+    key = _key(route_id)
+    if not isinstance(entry, dict):
+        entry = None
+    if (entry and not refresh and entry.get("key") == key
+            and time.time() - float(entry.get("at") or 0) < TTL_S):
+        return _view(route_id, entry, fresh=True)
+    if route is None or not route.connected or route.state in NOT_ASKED:
+        why = (route.reason if route is not None and route.reason else "not connected")
+        return _view(route_id, entry, fresh=False, error=why)
+    try:
+        rows, extra = _ask(route_id, route)
+    except Exception as exc:  # noqa: BLE001 - said, and the last list shown with its time
+        return _view(route_id, entry, fresh=False, error=str(exc)[:300] or type(exc).__name__)
+    new = {"key": key, "at": time.time(), "models": rows, **{k: v for k, v in extra.items() if v}}
+    with contextlib.suppress(OSError):
+        _store(route_id, new)
+    return _view(route_id, new, fresh=True)
+
+
+# Returns: The last list route_id's client gave (no client is asked), as ``listing`` shapes it.
+def last(route_id: str) -> dict:
+    entry = _read()["routes"].get(route_id)
+    return _view(route_id, entry if isinstance(entry, dict) else None, fresh=False)
+
+
+# Returns: Whether the last list route_id's client gave names ``model`` (a reference, or the
+#   client's own id). No client is asked.
+def listed(route_id: str, model: str) -> bool:
+    entry = _read()["routes"].get(route_id)
+    if not isinstance(entry, dict) or entry.get("catalogue"):
+        # (Haskap's own entries, where the client lists none, are not the client's answer.)
+        return False
+    bare = providers.split(model)[1] or model
+    for r in entry.get("models") or []:
+        if not isinstance(r, dict):
+            continue
+        if model in (r.get("model"), r.get("id")) or bare in (
+                providers.split(str(r.get("model") or ""))[1], r.get("id")):
+            return True
+    return False
+
+
+# ---- the catalogue's view of listed models
+
+
+# Returns: models.yaml's models (no listed ones), read once.
+def _yaml_models() -> dict:
+    from harness.catalog import capabilities
+
+    return capabilities.raw().get("models") or {}
+
+
+# Returns: A value that changes when the cache file does (its size and time), or None without one.
+def token():
+    try:
+        st = os.stat(_path())
+    except OSError:
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+# Returns: What the catalogue adds for listed models: {ref: record} for each model a client
+#   listed that models.yaml does not have (its name from the client, what it takes in, context
+#   and output limit from the models.dev snapshot, served on that connection; on a connection
+#   billed per token only one the snapshot prices, so the spending limit can price it), and
+#   {ref: {"served_on": {route: {}}}} for one models.yaml has but not on that connection.
+#   Recomputed only when the cache file changes.
+def additions() -> dict:
+    tok = token()
+    if tok == _ADDED["token"]:
+        return _ADDED["models"]
+    from harness.providers import models_dev
+
+    out: dict = {}
+    yaml_models = _yaml_models()
+    if tok is not None:
+        for rid, entry in _read()["routes"].items():
+            a = providers.adapter(rid)
+            if not isinstance(entry, dict) or a is None:
+                continue
+            # Billed per token: a model is added only with a price (the snapshot's), which the
+            # spending limit is enforced with; one without stays "no record" (never unpriced).
+            paid = a.route != providers.SUBSCRIPTION
+            for r in entry.get("models") or []:
+                ref = str((r or {}).get("model") or "")
+                if "/" not in ref:
+                    continue
+                known = yaml_models.get(ref)
+                if isinstance(known, dict):
+                    if rid not in (known.get("served_on") or {}):
+                        out.setdefault(ref, {"served_on": {}})["served_on"][rid] = {}
+                    continue
+                f = models_dev.facts(ref)
+                if paid and not f.get("price"):
+                    continue
+                rec = out.setdefault(ref, {
+                    "name": str(r.get("name") or ref), "caps": list(f.get("caps") or []),
+                    "source": "client-list", "listed": True, "served_on": {}})
+                for k in ("context", "max_output"):
+                    if f.get(k):
+                        rec[k] = f[k]
+                rec["served_on"][rid] = {}
+    _ADDED.update(token=tok, models=out)
+    return out

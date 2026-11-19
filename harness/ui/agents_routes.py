@@ -18,7 +18,8 @@
 #
 # GET  /api/agents                          conversations, connections, guests
 # POST /api/agents/planner {request, connection, spoken, request_id, attachments,
-#                           acknowledge_partial, workflow, from_session, edit_of, intent}
+#                           acknowledge_partial, workflow, from_session, edit_of, intent,
+#                           effort}
 #                                           start (202 {job, id}: the conversation is made at
 #                                           once, its first turn runs in the background); the
 #                                           files attached (checked as the earlier planner
@@ -56,6 +57,8 @@
 #                                           save
 # GET  /api/memory, POST /api/memory/..., POST /api/agents/c/<id>/memory   project memory
 #                                           (harness.ui.memory_routes)
+# GET  /api/composer/models, POST /api/composer/model   the composer's model picker
+#                                           (harness.ui.model_picker)
 
 from __future__ import annotations
 
@@ -343,9 +346,10 @@ def _busy(cid: str):
 
 # Answers the GETs this module owns. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
-    from harness.ui import memory_routes, plan_runs
+    from harness.ui import memory_routes, model_picker, plan_runs
 
-    if plan_runs.get(handler, path, query) or memory_routes.get(handler, path, query):
+    if plan_runs.get(handler, path, query) or memory_routes.get(handler, path, query) \
+            or model_picker.get(handler, path, query):
         return True
     if path == "/api/agents":
         handler._json(200, overview())
@@ -383,10 +387,11 @@ def get(handler, path: str, query: dict) -> bool:
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
     from harness.haskap_agents import groupchat, planner
-    from harness.ui import memory_routes, plan_runs
+    from harness.ui import memory_routes, model_picker, plan_runs
 
     body = body if isinstance(body, dict) else {}
-    if plan_runs.post(handler, path, body) or memory_routes.post(handler, path, body):
+    if plan_runs.post(handler, path, body) or memory_routes.post(handler, path, body) \
+            or model_picker.post(handler, path, body):
         return True
     text = lambda k: str(body.get(k) or "").strip()  # one field as text
     if path == "/api/agents/planner":
@@ -432,7 +437,8 @@ def post(handler, path: str, body: dict) -> bool:
 
                 memory.sync(project["path"], host_runs.root_of(handler.state))
             conv = planner.create(req, conn, spoken=spoken, files=files, workflow=workflow,
-                                  continues=continues, project=project, intent=text("intent"))
+                                  continues=continues, project=project, intent=text("intent"),
+                                  effort=text("effort"))
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
             return True

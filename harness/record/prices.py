@@ -4,10 +4,11 @@
 #   harness.github.drafts, harness.record.{budget,resume_preview}, harness.runtime.proxy,
 #   harness.subscription.{claude_runtime,kimi_runtime}, harness.workflow.{agents,v4},
 #   scripts.live_check.
-# Two price sources, in order: config/prices.yaml (prices a person configured and checked
+# Three price sources, in order: config/prices.yaml (prices a person configured and checked
 # against the providers' pages, with its version and sources), then the litellm table
 # installed with the harness (read from its backup file beside the package, never
-# downloaded, and labelled as not checked). A model in neither has no known price;
+# downloaded, and labelled as not checked), then the pinned models.dev snapshot
+# (config/models-dev.json, labelled the same way). A model in none has no known price;
 # it is never priced at zero by omission.
 # A run pins the table it starts with (`pin`): every model it can route to, written once
 # to runs/<run>/prices.json. Admission, reservations and each calculated cost in the run
@@ -281,16 +282,33 @@ def _from_bundled(model: str) -> Price | None:
                               "harness, not checked against the provider")
 
 
+# Looks up `model` in the pinned models.dev snapshot (config/models-dev.json, read by
+#   harness.providers.models_dev; never downloaded at runtime), its rates already per million.
+# Returns: A Price labelled as the snapshot's, not checked against the provider, or None when
+#   it has no input and output rate for the model.
+def _from_models_dev(model: str) -> Price | None:
+    from harness.providers import models_dev
+
+    price = models_dev.facts(model).get("price")
+    if not price:
+        return None
+    d = {"input": price["input"], "output": price["output"],
+         **({"cache_read": price["cache_read"]} if "cache_read" in price else {}),
+         **({"cache_write_5m": price["cache_write"]} if "cache_write" in price else {})}
+    return Price.from_dict(d, f"models.dev snapshot {models_dev.fetched()}, not checked against "
+                              "the provider")
+
+
 # The price of a model on the person's own server (the Local model connection): nothing a
 # token. Never stored in a price table (a stored price is above $0); the proxy prices a
 # local model's requests with it.
 OWN_SERVER = Price(Rates(0.0, 0.0, 0.0, 0.0, 0.0), "your own server: no charge")
 
 
-# Returns: The price for a model from today's tables (configured first, then litellm), or
-#   None when unknown. A run charges from its pinned Snapshot instead.
+# Returns: The price for a model from today's tables (configured first, then litellm, then the
+#   models.dev snapshot), or None when unknown. A run charges from its pinned Snapshot instead.
 def price_of(model: str) -> Price | None:
-    return configured().models.get(model) or _from_bundled(model)
+    return configured().models.get(model) or _from_bundled(model) or _from_models_dev(model)
 
 
 # ------------------------------------------------------------------ the snapshot
@@ -365,12 +383,12 @@ class Snapshot:
 
 
 # Returns: Today's prices for `models`: the configured table first, then the installed
-#   litellm table; a model in neither is listed in `unpriced`.
+#   litellm table, then the models.dev snapshot; a model in none is listed in `unpriced`.
 def snapshot_for(models) -> Snapshot:
     t = configured()
     found, missing = {}, []
     for m in sorted(set(models)):
-        p = t.models.get(m) or _from_bundled(m)
+        p = t.models.get(m) or _from_bundled(m) or _from_models_dev(m)
         if p is None:
             missing.append(m)
         else:

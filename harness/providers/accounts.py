@@ -1111,9 +1111,15 @@ def plan_limits(route_id: str, *, key_mode: bool | None = None, cwd: Path | None
         st = limit_state(raw)
         if st["limited"] or st["unknown_reset"]:
             out[str(mid)] = {**st, "reason": limit_reason(a, st) if st["limited"] else ""}
+    from harness.providers import client_models
+
     for ref in availability.route_models(route_id):
         mid = providers.split(ref)[1]
         if mid in out or (offered is not None and mid not in offered):
+            continue
+        if client_models.listed(route_id, ref):
+            # The account's own client lists it: the plan includes it, whatever tier Haskap's
+            # ladders know (client_models).
             continue
         if not level:
             # The tier is not known, and the provider documents this model for

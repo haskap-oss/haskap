@@ -22,6 +22,10 @@ def register(subparsers) -> None:
                                                "kimi-code, claude-code, glm, glm-coding")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_status)
+    # `harness models list`: what each connection's own client lists (a model-list request only).
+    from harness.providers import models_command
+
+    models_command.register(sub)
 
 
 # Builds each connection's state from local records, optionally for one route.

@@ -346,12 +346,14 @@ def tier(route: str, cwd: Path | None = None, *, recorded: str = "") -> dict:
     from harness.providers import availability
 
     name = recorded or reported_tier(route, cwd)
-    known = bool(name) and (availability.plan_tier(route, name) is not None
-                            or not tier_choices(route))
-    if known:
-        return {"name": name, "source": "provider", "choices": []}
-    # Not reported, or reported as a name the catalogue's tiers do not include
-    # (then which models it includes is not known): the person's choice.
+    if name:
+        # What the provider (its client) reports is the plan, exactly as it names it, on the
+        # catalogue's ladders or not (a new tier, a team or enterprise plan): never refused or
+        # replaced because Haskap's list lacks it. The ladders only order the tiers they know
+        # (``known``).
+        known = availability.plan_tier(route, name) is not None or not tier_choices(route)
+        return {"name": name, "source": "provider", "choices": [], **({} if known else {"known": False})}
+    # Not reported: the person's choice.
     mine = chosen_tier(route, cwd)
     if mine:
         return {"name": mine["tier"], "source": "owner", "at": mine.get("at"),

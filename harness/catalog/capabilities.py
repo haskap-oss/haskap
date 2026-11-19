@@ -237,7 +237,9 @@ def sources() -> dict[str, str]:
     return {str(k): str(v) for k, v in (raw().get("sources") or {}).items()}
 
 
-# Returns: Every model's own record, by reference.
+# Returns: Every model's own record, by reference: models.yaml's, and each model a
+#   connection's own client listed (harness.providers.client_models.additions: a model
+#   models.yaml never heard of, or one it has but not on that connection, is served there).
 # Errors: Raises ValueError when a record is not a mapping (never read as a
 #   list of capabilities).
 def models() -> dict[str, dict]:
@@ -248,6 +250,13 @@ def models() -> dict[str, dict]:
                 f"harness/catalog/models.yaml: models.{k} must be a mapping "
                 f"(caps, max_output, ...), not {type(v).__name__}")
         out[str(k)] = dict(v)
+    from harness.providers import client_models
+
+    for k, v in client_models.additions().items():
+        if k in out:
+            out[k]["served_on"] = {**(out[k].get("served_on") or {}), **v["served_on"]}
+        else:
+            out[k] = {**v, "served_on": dict(v["served_on"])}
     return out
 
 

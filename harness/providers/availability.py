@@ -292,7 +292,12 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
     if route.adapter.serves != head or capabilities.capability(route_id, model) is None:
         return _result(False, "route_mismatch",
                        f"{route.adapter.name} does not serve this model.")
-    if refusal := catalogue_refusal(route_id, model):
+    from harness.providers import client_models
+
+    # A model the connection's own client (or provider) lists for this account is available
+    # there: no list of Haskap's second-guesses it (client_models).
+    listed = client_models.listed(route_id, model)
+    if not listed and (refusal := catalogue_refusal(route_id, model)):
         # What the provider documents for the model on this connection: retired
         # there, or newer than the runtime Haskap pins for it.
         return _result(False, *refusal)
@@ -316,7 +321,7 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
             return _result(False, "credit_billed", "On a Claude subscription this model can "
                            "be billed to usage credits without asking, so Haskap does not use it "
                            "there.")
-    if route.offered is not None and providers.split(model)[1] not in route.offered:
+    if not listed and route.offered is not None and providers.split(model)[1] not in route.offered:
         return _result(False, "not_offered", f"{route.adapter.name} does not list this model "
                        "for your account.")
     if route.state == "limited":

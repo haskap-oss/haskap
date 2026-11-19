@@ -1,0 +1,263 @@
+# tests/providers/test_client_models.py
+# Purpose: Checks that the models a connection offers come from its own client
+#   (harness.providers.client_models): Claude Code's initialize answer and Codex's app-server
+#   model/list, read through stand-ins of the official clients (nothing reaches a provider);
+#   a model the client lists is available, models.yaml or not; when the client cannot be asked
+#   the last list it gave is shown "as of" its time, and never one Haskap made up; Effort is
+#   offered only for the models the client takes one for; a listed model gets its facts and,
+#   where it is billed per token, its price from the pinned models.dev snapshot.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import subprocess
+
+import pytest
+
+from harness import providers
+from harness.catalog import capabilities
+from harness.providers import accounts, availability, client_models, models_dev
+from harness.record import prices
+from harness.subscription import claude_code, codex_runtime
+
+# What a stand-in Claude Code answers initialize with: Claude Code's own rows, one a model
+# models.yaml never heard of (Claude Zephyr 9), one without effort levels.
+CLAUDE_MODELS = [
+    {"value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default (recommended)",
+     "description": "Opus 5.5 · Best for everyday, complex tasks", "supportsEffort": True,
+     "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"]},
+    {"value": "zephyr", "resolvedModel": "claude-zephyr-9", "displayName": "Zephyr",
+     "description": "Zephyr 9 · A model Haskap has no notes on", "supportsEffort": True,
+     "supportedEffortLevels": ["low", "high"]},
+    {"value": "haiku", "resolvedModel": "claude-haiku-5-5", "displayName": "Haiku",
+     "description": "Haiku 5.5 · Fastest for quick answers"},
+]
+# What a stand-in Codex answers model/list with (one page, a hidden model among them).
+CODEX_MODELS = [
+    {"id": "gpt-5.6-terra", "model": "gpt-5.6-terra", "displayName": "GPT-5.6-Terra",
+     "description": "Balanced model.", "isDefault": False,
+     "supportedReasoningEfforts": [{"reasoningEffort": "low"}, {"reasoningEffort": "high"}],
+     "defaultReasoningEffort": "low"},
+    {"id": "gpt-7-nova", "model": "gpt-7-nova", "displayName": "GPT-7 Nova",
+     "description": "A model models.yaml never heard of.", "isDefault": True,
+     "supportedReasoningEfforts": [{"reasoningEffort": "medium"}], "defaultReasoningEffort": "medium"},
+    {"id": "gpt-hidden", "model": "gpt-hidden", "displayName": "Hidden", "hidden": True},
+]
+# The models.dev snapshot the tests read: Claude Zephyr 9 and GPT-7 Nova with what they take in.
+SNAPSHOT = {"fetched": "2026-11-18", "providers": {
+    "anthropic": {"models": {"claude-zephyr-9": {
+        "name": "Claude Zephyr 9", "release_date": "2026-11-01", "tool_call": True,
+        "input": ["text", "image"], "limit": {"context": 1000000, "output": 128000},
+        "cost": {"input": 4, "output": 20, "cache_read": 0.1}}}},
+    "openai": {"models": {"gpt-7-nova": {
+        "name": "GPT-7 Nova", "tool_call": True, "input": ["text", "image"],
+        "limit": {"context": 400000, "output": 128000}, "cost": {"input": 2, "output": 8}}}}}}
+
+
+# A connected route of adapter rid (state "ready" unless given).
+def _route(rid, state="ready", connected=True):
+    return accounts.Route(providers.adapter(rid), connected, True, state, "" if connected else "Sign in.")
+
+
+@pytest.fixture
+def clients(monkeypatch):
+    calls = {"claude": [], "codex": 0}
+
+    # The stand-in Claude Code: stream-json lines as the real one writes them for an initialize.
+    def run(args, *, timeout=60, input=None):
+        calls["claude"].append((list(args), json.loads(input)))
+        req = json.loads(input)
+        out = [{"type": "system", "subtype": "hook_started"},
+               {"type": "control_response", "response": {
+                   "subtype": "success", "request_id": req["request_id"],
+                   "response": {"models": CLAUDE_MODELS, "commands": [],
+                                "account": {"subscriptionType": "Claude Max", "email": "x@example.com"}}}}]
+        return subprocess.CompletedProcess(args, 0, "\n".join(json.dumps(x) for x in out) + "\n", "")
+
+    def list_models(home, *, base_url, timeout=60):
+        calls["codex"] += 1
+        return [dict(m) for m in CODEX_MODELS]
+
+    monkeypatch.setattr(claude_code, "run", run)
+    monkeypatch.setattr(codex_runtime, "list_models", list_models)
+    monkeypatch.setattr(models_dev, "snapshot", lambda: SNAPSHOT)
+    rts = {"claude-code": _route("claude-code"), "chatgpt": _route("chatgpt")}
+    monkeypatch.setattr(accounts, "routes", lambda *a, **k: rts)
+    return {"calls": calls, "rts": rts}
+
+
+# Claude Code is asked with initialize only (stream-json in and out, nothing after it: no user
+# message, no model turn), and its rows are the list: the default first, standing for the model it
+# resolves to; nothing of the account is kept but its subscription type.
+def test_the_claude_list_is_claude_codes_initialize_answer(clients):
+    got = client_models.listing("claude-code")
+    (args, req), = clients["calls"]["claude"]
+    assert req == {"type": "control_request", "request_id": "haskap-models",
+                   "request": {"subtype": "initialize"}}
+    assert args[:1] == ["-p"] and "stream-json" in args
+    assert got["fresh"] and got["client"] == "Claude Code" and got["subscription"] == "Claude Max"
+    assert [m["id"] for m in got["models"]] == ["default", "zephyr", "haiku"]
+    assert got["models"][0] == {**got["models"][0], "model": "anthropic/claude-opus-5-5",
+                                "name": "Default (recommended)", "default": True}
+    assert "x@example.com" not in json.dumps(client_models._read())
+    # Read once: a second look within the expiry asks nothing.
+    client_models.listing("claude-code")
+    assert len(clients["calls"]["claude"]) == 1
+
+
+# A model the client lists is available on that connection, models.yaml or not: Claude Zephyr 9
+# (never heard of) becomes a catalogue model served there, with the snapshot's facts.
+def test_a_model_the_client_lists_is_available_though_models_yaml_never_heard_of_it(clients):
+    assert "anthropic/claude-zephyr-9" not in capabilities.raw()["models"]
+    before = availability.of({"route": "claude-code", "model": "anthropic/claude-zephyr-9"},
+                             ("tool_calls", "vision"), profile="spec", rts=clients["rts"])
+    assert not before["available"] and before["kind"] == "unknown_model"
+    got = client_models.listing("claude-code")
+    zephyr = next(m for m in got["models"] if m["id"] == "zephyr")
+    assert zephyr["known"] is False and zephyr["context"] == 1000000 and zephyr["released"] == "2026-11-01"
+    assert client_models.listed("claude-code", "anthropic/claude-zephyr-9")
+    cap = capabilities.capability("claude-code", "anthropic/claude-zephyr-9")
+    assert cap is not None and cap.name == "Zephyr" and {"tool_calls", "vision"} <= cap.caps
+    a = availability.of({"route": "claude-code", "model": "anthropic/claude-zephyr-9"},
+                        ("tool_calls", "vision"), profile="spec", rts=clients["rts"])
+    assert a["available"], a
+
+
+# The ChatGPT plan's list is Codex's model/list: its default first, hidden ones left out, its
+# reasoning efforts kept; GPT-7 Nova, which models.yaml lacks, is available on the plan.
+def test_the_chatgpt_list_is_codexs_model_list(clients):
+    got = client_models.listing("chatgpt")
+    assert clients["calls"]["codex"] == 1 and got["client"] == "Codex"
+    assert [m["model"] for m in got["models"]] == ["openai/gpt-7-nova", "openai/gpt-5.6-terra"]
+    nova = got["models"][0]
+    assert nova["default"] and nova["efforts"] == ["medium"] and nova["default_effort"] == "medium"
+    a = availability.of({"route": "chatgpt", "model": "openai/gpt-7-nova"}, ("tool_calls",),
+                        profile="spec", rts=clients["rts"])
+    assert a["available"], a
+
+
+# Effort is offered only for a model the client takes one for: Haiku (no effort levels from
+# Claude Code) has none; a connection whose rows have none says so.
+def test_effort_is_offered_only_where_the_client_takes_one(clients):
+    got = client_models.listing("claude-code")
+    by = {m["id"]: m for m in got["models"]}
+    assert by["haiku"]["efforts"] == [] and by["zephyr"]["efforts"] == ["low", "high"]
+    assert got["effort"] is True
+    CLAUDE_ONLY_HAIKU = [CLAUDE_MODELS[2]]
+    clients["calls"]["claude"].clear()
+
+    def run(args, *, timeout=60, input=None):
+        req = json.loads(input)
+        out = {"type": "control_response", "response": {"subtype": "success", "request_id": req["request_id"],
+                                                         "response": {"models": CLAUDE_ONLY_HAIKU}}}
+        return subprocess.CompletedProcess(args, 0, json.dumps(out) + "\n", "")
+
+    claude_code_run = claude_code.run
+    try:
+        claude_code.run = run
+        again = client_models.listing("claude-code", refresh=True)
+    finally:
+        claude_code.run = claude_code_run
+    assert again["effort"] is False and [m["id"] for m in again["models"]] == ["haiku"]
+
+
+# When the client cannot be asked (signed out, or it fails), the last list it gave is shown with
+# its time and the reason; a connection never listed shows no models at all, never an invented
+# list.
+def test_the_last_list_as_of_its_time_when_the_client_cannot_be_asked(clients, monkeypatch):
+    first = client_models.listing("claude-code")
+    at = first["at"]
+    monkeypatch.setattr(client_models, "TTL_S", 0)
+    clients["rts"]["claude-code"] = _route("claude-code", "not_connected", connected=False)
+    off = client_models.listing("claude-code")
+    assert not off["fresh"] and off["at"] == at and off["error"] == "Sign in."
+    assert [m["id"] for m in off["models"]] == ["default", "zephyr", "haiku"]
+
+    clients["rts"]["claude-code"] = _route("claude-code")
+
+    def broken(*a, **k):
+        raise claude_code.Unavailable("Claude Code did not list its models in time")
+
+    monkeypatch.setattr(claude_code, "run", broken)
+    failed = client_models.listing("claude-code")
+    assert not failed["fresh"] and failed["at"] == at and "in time" in failed["error"]
+    assert len(failed["models"]) == 3
+    # Never listed: nothing.
+    never = client_models.last("kimi-code")
+    assert never["models"] == [] and never["at"] is None
+
+
+# Claude Code's answer to another request, or an error answer, is not a list.
+def test_only_claude_codes_answer_to_this_request_is_read(monkeypatch):
+    def run(args, *, timeout=60, input=None):
+        out = [{"type": "control_response", "response": {"subtype": "success", "request_id": "other",
+                                                         "response": {"models": CLAUDE_MODELS}}},
+               {"type": "control_response", "response": {"subtype": "error", "request_id": "haskap-models",
+                                                         "error": "not signed in"}}]
+        return subprocess.CompletedProcess(args, 0, "\n".join(json.dumps(x) for x in out), "")
+
+    monkeypatch.setattr(claude_code, "run", run)
+    with pytest.raises(claude_code.Unavailable, match="not signed in"):
+        claude_code.supported_models()
+
+
+# A model the snapshot prices but prices.yaml and litellm do not: priced from the snapshot,
+# labelled as such (the spending limit is enforced with it).
+def test_a_listed_model_is_priced_from_the_snapshot(monkeypatch):
+    monkeypatch.setattr(models_dev, "snapshot", lambda: SNAPSHOT)
+    monkeypatch.setattr(prices, "_from_bundled", lambda m: None)
+    p = prices.price_of("openai/gpt-7-nova")
+    assert p is not None and p.rates.input == 2 and p.rates.output == 8
+    assert "models.dev snapshot 2026-11-18" in p.source
+
+
+# Choosing in the picker (harness.ui.model_picker.choose): a model the client lists becomes
+# Haskap's model (its saved backups kept); one it does not list, or an effort the client does not
+# take for it, is refused with nothing saved; Fable on the Claude plan stays refused, because
+# Claude Code bills it to usage credits without asking in non-interactive mode.
+def test_choosing_sets_haskaps_model_and_keeps_its_controls(clients, monkeypatch):
+    from harness.runtime import agent_profiles as ap
+    from harness.ui import model_picker
+
+    monkeypatch.setattr(models_dev, "snapshot", lambda: SNAPSHOT)
+    fable = {"value": "claude-fable-5-1[1m]", "resolvedModel": "claude-fable-5-1", "displayName": "Fable",
+             "description": "Fable 5.1 · Most capable for your hardest and longest-running tasks"}
+    CLAUDE_MODELS.append(fable)
+    try:
+        client_models.listing("claude-code", refresh=True)
+    finally:
+        CLAUDE_MODELS.remove(fable)
+    ok, got = model_picker.choose({"route": "claude-code", "model": "anthropic/claude-zephyr-9",
+                                   "effort": "high"})
+    assert ok == 200 and got["current"]["effort"] == "high", got
+    assert ap.get("spec").primary == {"route": "claude-code", "model": "anthropic/claude-zephyr-9"}
+    status, got = model_picker.choose({"route": "claude-code", "model": "anthropic/claude-opus-4-1"})
+    assert status == 400 and "does not list this model" in got["error"]
+    status, got = model_picker.choose({"route": "claude-code", "model": "anthropic/claude-haiku-5-5",
+                                       "effort": "max"})
+    assert status == 400 and "effort" in got["error"]
+    status, got = model_picker.choose({"route": "claude-code", "model": "anthropic/claude-fable-5-1"})
+    assert status == 400 and "usage credits" in got["error"], got
+    assert ap.get("spec").primary["model"] == "anthropic/claude-zephyr-9"
+    view = model_picker.models("claude-code")
+    by = {r["id"]: r for r in view["listing"]["models"]}
+    assert by["claude-fable-5-1[1m]"]["available"] is False and by["zephyr"]["available"] is True
+
+
+# The plan is what the client reports, on Haskap's ladders or not: Claude Code's "max", a tier
+# never heard of, and a Codex plan type Haskap does not list are each shown exactly as reported,
+# signed in, with every model the client lists available; never "unknown plan" or refused.
+@pytest.mark.parametrize("route,tier", [("claude-code", "max"), ("claude-code", "max_50x_ultra"),
+                                        ("chatgpt", "enterprise_galaxy")])
+def test_a_reported_tier_is_shown_as_reported_and_refuses_nothing(clients, monkeypatch, route, tier):
+    from harness.ui import model_picker
+
+    monkeypatch.setattr(accounts, "_recorded_level", lambda rid, key_mode=None: tier if rid == route else "")
+    t = accounts.plan_tier(route)
+    assert t["name"] == tier and t["source"] == "provider", t
+    assert accounts.plan_limits(route) == {}
+    view = model_picker.models(route)
+    assert view["listing"]["plan"] == tier
+    rows = view["listing"]["models"]
+    assert rows and all(r["available"] for r in rows if "fable" not in r["model"]), rows

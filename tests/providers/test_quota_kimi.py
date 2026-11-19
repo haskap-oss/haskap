@@ -262,7 +262,7 @@ def test_a_membership_key_has_no_usage_read_and_the_owner_may_choose_the_tier(he
 
 # A tier name the catalogue does not know (Adagio) is shown as the provider's
 # and leaves HighSpeed's tier unknown until the person chooses one.
-def test_a_tier_name_the_catalogue_does_not_know_is_the_owner_s_to_choose(here, kimi):
+def test_a_tier_name_the_catalogue_does_not_know_is_the_plan_as_kimi_names_it(here, kimi):
     # An account that lists HighSpeed (documented for Pro and above only).
     kimi.world.models.append({"id": "kimi-for-coding-highspeed", "context_length": 262144,
                               "display_name": "Kimi for Coding HighSpeed",
@@ -272,11 +272,10 @@ def test_a_tier_name_the_catalogue_does_not_know_is_the_owner_s_to_choose(here, 
     kimi.world.level = "Adagio"
     v = quota.refresh(ROUTE, min_interval=0)
     assert v["tier"]["name"] == "Adagio"
+    # A tier Haskap's ladders do not have is still the plan, exactly as Kimi names it: signed
+    # in, nothing refused because the list lacks it (the ladders only order known tiers).
     t = quota.tier(ROUTE, recorded=accounts._recorded_level(ROUTE))
-    assert (t["name"], t["source"], t["provider_name"]) == ("", "", "Adagio")
-    assert availability.of(HS, ())["kind"] == "tier_unknown"
-    quota.set_tier(ROUTE, "Pro")
-    assert accounts.plan_tier(ROUTE)["source"] == "owner"
+    assert (t["name"], t["source"], t.get("known")) == ("Adagio", "provider", False)
     assert availability.of(HS, ())["available"]
 
 

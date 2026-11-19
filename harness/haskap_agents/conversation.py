@@ -298,6 +298,23 @@ class Conversation:
         _LIVE[self.id] = self
         return True
 
+    # Moves the conversation to another model, ``connection`` ("route/model"), with the
+    #   client's reasoning ``effort`` ("" for its default): its next turn opens a session there
+    #   and is given the conversation so far. The record keeps its messages.
+    # Errors: hosting.HostUnavailable when ``connection`` cannot host the agent.
+    def set_model(self, connection: str, effort: str = "") -> None:
+        why = hosting.refusal(connection)
+        if why:
+            raise hosting.HostUnavailable(why)
+        with self.mu:
+            moved = connection != self.doc.get("connection")
+            self.doc["connection"] = connection
+            self.doc["host"] = hosting.host_of(connection)
+            self.doc["effort"] = str(effort or "") or None
+        if moved:
+            self.close()
+        self.save()
+
     # Ends the session (the record stays).
     def close(self) -> None:
         s, srv, self.session, self.server = self.session, self.server, None, None
@@ -490,7 +507,7 @@ class Conversation:
                              name=f"stop-{self.id}").start()
             try:
                 r = self.session.turn(text=prompt, images=list(images or []),
-                                      output_schema=None,
+                                      output_schema=None, effort=self.doc.get("effort") or None,
                                       timeout=TURN_SECONDS, cancelled=stop_ev.is_set,
                                       max_requests=left)
             except Exception as exc:  # noqa: BLE001 - every failure is recorded and said

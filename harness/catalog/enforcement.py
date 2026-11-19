@@ -699,17 +699,37 @@ _INFO: dict[str, dict] = {}
 SOURCES: dict[str, str] = {}
 PLANS: dict[str, dict[str, tuple[str, ...]]] = {}
 PLAN_ENTRY: dict[str, dict[str, str]] = {}
+# The client listing the tables were filled with (client_models.token).
+_LISTED: dict = {}
 
 
 # Fills the module's model tables from models.yaml once (capabilities.raw()):
 # _TABLE, _INFO, SOURCES, PLANS and PLAN_ENTRY.
 # Returns: {model: caps}.
 def _capability_table() -> dict[str, tuple[str, ...]]:
+    from harness.providers import client_models
+
+    if _TABLE and _LISTED.get("token") != client_models.token():
+        # The models a connection's client lists changed (client_models.additions):
+        # read again, so a listed model is a known one.
+        _TABLE.clear()
+        _INFO.clear()
     if not _TABLE:
-        # The provider capability registry's one reading of models.yaml.
+        # The provider capability registry's one reading of models.yaml, with the
+        # models the connections' clients list.
         from harness.catalog import capabilities
 
+        _LISTED["token"] = client_models.token()
         raw = capabilities.raw()
+        added = client_models.additions()
+        if added:
+            merged = dict(raw.get("models") or {})
+            for k, v in added.items():
+                had = merged.get(k)
+                merged[k] = ({**had, "served_on": {**(had.get("served_on") or {}),
+                                                   **v["served_on"]}}
+                             if isinstance(had, dict) else v)
+            raw = {**raw, "models": merged}
         SOURCES.update({str(k): str(v) for k, v in (raw.get("sources") or {}).items()})
         for route, ladders in (raw.get("plans") or {}).items():
             if isinstance(ladders, dict):
