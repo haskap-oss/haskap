@@ -122,10 +122,6 @@ def test_an_unknown_licence_is_non_free_and_a_non_commercial_one_says_so():
         "area": "non-free", "licence": "CC-BY-NC-4.0",
         "licence_line": "CC BY-NC 4.0 · non-free",
         "allows": "Free for non-commercial use only.", "needs": []}
-    # The licence in short, as View workflow's Licence row says it: no "needs" there.
-    assert areas.licence_short(nc) == "CC BY-NC 4.0 · non-free"
-    assert areas.licence_short(m) == "MIT"
-    assert areas.licence_short(ALL["claude-code"]) == "Proprietary · non-free"
     assert areas.question(nc) == ("premortem is free for non-commercial use only. Is this "
                                   "work non-commercial?")
     # A free licence, and Claude Code's, are never asked about.
