@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -1285,6 +1286,16 @@ def test_claude_is_reached_by_api_key_or_the_unmodified_claude_code_never_by_has
                ".credentials.json", "claude_agent_sdk", "claude-agent-sdk")
     found = [(str(f.relative_to(ROOT)), n) for f in (ROOT / "harness").rglob("*.py")
              for n in needles if n in f.read_text()]
+    # One reference is allowed: claude_code.SignInWatch names Claude Code's stored sign-in only to
+    # stat it (inode, size, time) to see that a sandboxed Claude Code renewed it; it is never
+    # opened or read. Held here: the name is assigned once, and that attribute is only stat'ed.
+    cc_src = (ROOT / "harness/subscription/claude_code.py").read_text()
+    assert cc_src.count(".credentials.json") == 1
+    assert 'self._cred = config_dir(profile) / ".credentials.json"' in cc_src
+    uses = [ln.strip() for ln in cc_src.splitlines() if re.search(r"self\._cred\b", ln)]
+    assert all(u.startswith("self._cred = ") or "self._stat(self._cred)" in u for u in uses), uses
+    assert not re.search(r"(open|read_text|read_bytes|json\.load)\(\s*self\._cred", cc_src)
+    found = [x for x in found if x != ("harness/subscription/claude_code.py", ".credentials.json")]
     assert found == []
     # The long-lived token variable is named only to keep it from every child.
     named = [str(f.relative_to(ROOT)) for f in (ROOT / "harness").rglob("*.py")

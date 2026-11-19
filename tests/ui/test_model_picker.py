@@ -76,7 +76,7 @@ SNAPSHOT = {"fetched": "2026-11-18", "providers": {"anthropic": {"models": {"cla
 # Fable on Claude Pro, which pays for it with usage credits (availability.of's own reason; Max and
 # Ultra include it, claude_runtime.FABLE_INCLUDED).
 CREDITS = ("Your Claude plan (Pro) pays for this model with usage credits, and Claude Code would "
-           "spend them without asking, so Haskap does not use it there. Max and Ultra include it.")
+           "spend them without asking, so Haskap does not use it there; Max and Ultra include it.")
 
 
 # A row of a stand-in client's list.

@@ -335,7 +335,7 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
                                "Haskap does not use it there.")
             return _result(False, "credit_billed", f"{plan} pays for this model with usage "
                            "credits, and Claude Code would spend them without asking, so "
-                           "Haskap does not use it there. Max and Ultra include it.")
+                           "Haskap does not use it there; Max and Ultra include it.")
     if not listed and route.offered is not None and providers.split(model)[1] not in route.offered:
         return _result(False, "not_offered", f"{route.adapter.name} does not list this model "
                        "for your account.")
