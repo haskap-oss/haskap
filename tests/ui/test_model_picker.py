@@ -1,13 +1,13 @@
 # tests/ui/test_model_picker.py
 # Purpose: The composer's model picker on the real page: one searchable list grouped by plan, no
-#   tabs. A stand-in world with six connections at once (Claude Max 20x, ChatGPT Pro, Kimi Code ·
+#   tabs. A stand-in world with six connections at once (Claude Pro, ChatGPT Pro, Kimi Code ·
 #   Allegretto, GLM Coding Max, GitHub Copilot Pro+, OpenRouter) and many models: focus in the
 #   search on open, the search filtering across every plan (by model, plan or provider), Recent
 #   (the last three chosen), sections that fold (the model in use's stays open), each model once
 #   (the client's default marked on its own row, never a "Default (recommended)" row), no
 #   numbering, a blocked model dimmed with a short tag and its reason in its title and Help, an
 #   unknown tier title-cased, Effort as one segmented control, the keyboard (arrows, Enter,
-#   typing into search, Escape), the chip ("Opus 5.5 · Max", the plan's full name in its
+#   typing into search, Escape), the chip ("Opus 5.5 · Pro", the plan's full name in its
 #   tooltip) and the 390px fit. Also: choosing in a conversation moves it, the chip's kept name,
 #   the last list "as of" its time, a list that cannot be read. Screenshots at 1440 and 390,
 #   light and dark (HASKAP_TEST_SHOTS).
@@ -33,7 +33,7 @@ from harness.providers import (
 )
 from harness.runtime import agent_profiles as ap
 from harness.runtime import confine
-from harness.subscription import claude_code
+from harness.subscription import claude_code, claude_runtime
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.planning.test_team_tree_ui import world  # noqa: F401
 from tests.support import planner_standin, signin
@@ -72,8 +72,10 @@ FABLE = {"value": "claude-fable-5-1[1m]", "resolvedModel": "claude-fable-5-1", "
 SNAPSHOT = {"fetched": "2026-11-18", "providers": {"anthropic": {"models": {"claude-zephyr-9": {
     "name": "Claude Zephyr 9", "tool_call": True, "input": ["text", "image"],
     "limit": {"context": 1000000, "output": 128000}, "cost": {"input": 4, "output": 20}}}}}}
-CREDITS = ("On a Claude subscription this model can be billed to usage credits without asking, "
-           "so Haskap does not use it there.")
+# Fable on Claude Pro, which pays for it with usage credits (availability.of's own reason; Max and
+# Ultra include it, claude_runtime.FABLE_INCLUDED).
+CREDITS = ("Your Claude plan (Pro) pays for this model with usage credits, and Claude Code would "
+           "spend them without asking, so Haskap does not use it there. Max and Ultra include it.")
 
 
 # A row of a stand-in client's list.
@@ -124,12 +126,12 @@ LISTS = {
         ("meta-llama", "llama-5-maverick", "Meta: Llama 5 Maverick", "Open-weight generalist"),
     ] + [("vendor", f"model-{i}", f"Vendor: Model {i}", "A stand-in model") for i in range(1, 27)]],
 }
-# The plan each stand-in client reports (plan_names.facts).
-FACTS = {"claude-code": {"tier": "max", "plan_tier": "max_20x"}, "chatgpt": {"tier": "pro"},
+# The plan each stand-in client reports (plan_names.facts): Claude Pro, where Fable is blocked.
+FACTS = {"claude-code": {"tier": "pro", "plan_tier": "pro"}, "chatgpt": {"tier": "pro"},
          "kimi-code": {"tier": "Allegretto"}, "glm-coding": {"tier": "max"},
          "copilot": {"plan": "individual", "sku": "plus_monthly_subscriber_quota"}}
 SIX = ["claude-code", "chatgpt", "kimi-code", "glm-coding", "copilot", "openrouter"]
-NAMES = ["Claude Max 20x", "ChatGPT Pro", "Kimi Code · Allegretto", "GLM Coding Max",
+NAMES = ["Claude Pro", "ChatGPT Pro", "Kimi Code · Allegretto", "GLM Coding Max",
          "GitHub Copilot Pro+", "OpenRouter"]
 
 
@@ -160,14 +162,16 @@ def plan(world, monkeypatch):  # noqa: F811
 
 
 # Six connections at once, each client's list a stand-in (Claude Code's initialize, the others'
-# lists kept as just read), each plan as its client reports it, Fable blocked (usage credits);
-# Haskap's model Opus 5.5 on Claude, and three models chosen before (Recent).
+# lists kept as just read), each plan as its client reports it, the Claude plan Pro, so Fable is
+# blocked by availability's own rule (Pro pays for it with usage credits); Haskap's model Opus 5.5
+# on Claude, and three models chosen before (Recent).
 @pytest.fixture
 def six(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(claude_code, "supported_models",
                         lambda timeout=90: {"models": [dict(m) for m in MODELS[:2] + [FABLE] + MODELS[2:]],
-                                            "subscription": "Claude Max"})
-    monkeypatch.setattr(claude_code, "auth_status", lambda: {"loggedIn": True, "planTier": "max_20x"})
+                                            "subscription": "Claude Pro"})
+    monkeypatch.setattr(claude_code, "auth_status", lambda: {"loggedIn": True, "planTier": "pro"})
+    monkeypatch.setattr(claude_runtime, "_claude_tier", lambda: "pro")
     monkeypatch.setattr(models_dev, "snapshot", lambda: SNAPSHOT)
     monkeypatch.setattr(plan_names, "facts", lambda rid: dict(FACTS.get(rid, {})))
     monkeypatch.setattr(hosting, "refusal", lambda ref: "")
@@ -187,8 +191,6 @@ def six(world, monkeypatch):  # noqa: F811
     real_of = availability.of
 
     def of(selection, needs=("tool_calls",), *, profile="", rts=None):
-        if selection.get("model") == "anthropic/claude-fable-5-1":
-            return availability._result(False, "credit_billed", CREDITS)
         if selection.get("route") == "claude-code":
             return real_of(selection, needs, profile=profile, rts=rts)
         return availability._result(True)
@@ -277,13 +279,14 @@ def _start(page, w):
 # model once (Opus marked Default on its own row, no "Default (recommended)"); Fable dimmed with a
 # short tag, its reason in its title and in Help, and not chosen when clicked; the long OpenRouter
 # list folded; the list scrolls inside a capped height; the chip names the plan ("Opus 5.5 ·
-# Max"), its tooltip the plan's full name; it fits at 390 with no sideways scroll.
+# Pro"), its tooltip the plan's full name; it fits at 390 with no sideways scroll. No Max plan is
+# ever drawn with Fable blocked: Max and Ultra include it.
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 def test_six_connections_are_one_list_grouped_by_plan(six, tmp_path, width, height):
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         _start(page, six)
-        page.js("await until(() => /Opus 5\\.5 · Max/.test(document.querySelector('#box [data-part=composer-model]').textContent), 20000); return 1")
+        page.js("await until(() => /Opus 5\\.5 · Pro/.test(document.querySelector('#box [data-part=composer-model]').textContent), 20000); return 1")
         got = _open(page)
         assert got["label"] == "Select a model" and got["focus"], got
         assert [s["route"] for s in got["secs"]] == SIX and [s["name"] for s in got["secs"]] == NAMES, got["secs"]
@@ -308,11 +311,13 @@ def test_six_connections_are_one_list_grouped_by_plan(six, tmp_path, width, heig
         assert not openrouter["open"] and openrouter["count"] == "40" and not openrouter["rows"], openrouter
         assert got["effort"] == [""] + EFFORTS and got["effortOn"] == "", got
         assert got["scrolls"] and not got["sideScroll"] and not got["pageSide"], got
-        assert got["chip"] == "Opus 5.5 · Max" and got["chipTitle"] == "Claude Max 20x · claude-opus-5-5", got
+        assert got["chip"] == "Opus 5.5 · Pro" and got["chipTitle"] == "Claude Pro · claude-opus-5-5", got
         assert got["left"] >= 0 and got["right"] <= got["width"] + 1 and got["top"] >= 0, got
         # A raw lowercase plan word is never shown.
         for raw in ("max_20x", "individual", "plus_monthly", " max ", "allegretto"):
             assert raw not in got["text"], raw
+        assert not [s["name"] for s in got["secs"] if s["name"].startswith("Claude Max") and any(
+            r["tag"] == "Needs usage credits" for r in s["rows"])], "Max includes Fable"
         for scheme in ("light", "dark"):
             _media(page, scheme)
             _shot(page, f"six-{width}-{scheme}.png")
@@ -408,7 +413,7 @@ def test_the_keyboard_moves_picks_types_and_closes(six, tmp_path):
         assert [r["name"] for r in got["rows"] if r["active"]] == ["Sonnet 5.5"], got["rows"]
         page.press("Enter")
         _closed(page)
-        page.js("await until(() => /Sonnet 5\\.5 · Max/.test(document.querySelector('#box [data-part=composer-model]').textContent), 15000); return 1")
+        page.js("await until(() => /Sonnet 5\\.5 · Pro/.test(document.querySelector('#box [data-part=composer-model]').textContent), 15000); return 1")
         assert ap.get("spec").primary == {"route": "claude-code", "model": "anthropic/claude-sonnet-5-5"}
         got = _open(page)
         # Opus, in use before, is now the newest of Recent; Sonnet is ticked in its section.
