@@ -192,7 +192,7 @@ def entries_note() -> str:
     for e in listed.values():
         try:
             have += entry_install.installed(e) is not None
-        except Exception:  # noqa: BLE001 - one that cannot be read is not installed
+        except Exception:  # noqa: BLE001, S110 - one that cannot be read is not installed
             pass
     total = sizes.data().get("total_bytes")
     every = f" ({sizes.words(int(total))})" if isinstance(total, int) else ""

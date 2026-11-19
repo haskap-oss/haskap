@@ -1,9 +1,10 @@
 # harness/haskap_agents/catalog_view.py
 # Purpose: What Haskap's own agents (Haskap's planner, guests) may know about the
 #   catalog, in plain data: the listed entries with where each works, one entry's page
-#   (credit, pinned version, entry points, skills), the extracted agents, and the checks a
-#   proposed plan or workflow must pass (every step names a listed entry and one of its
-#   entry points). Read-only: nothing here installs, runs or changes anything.
+#   (credit, pinned version, entry points, skills), the extracted agents, whether each entry
+#   is installed on this computer (and its size when it is not), and the checks a proposed plan
+#   or workflow must pass (every step names a listed entry and one of its entry points).
+#   Read-only: nothing here installs, runs or changes anything.
 # Used by: harness.haskap_agents.tools (the MCP tools), harness.haskap_agents.conversation
 #   and harness.haskap_agents.groupchat, tests/haskap_agents.
 
@@ -39,6 +40,24 @@ def credit(entry) -> dict:
             "area": lic["area"], "licence_line": lic["licence_line"], "allows": lic["allows"]}
 
 
+# Returns: Whether ``entry`` is installed on this computer, as Haskap is told it:
+#   {"installed": True}, or {"installed": False, "size": its size in words ("about 2.1 GB", or
+#   "size not known"), "installing": its install's state when one is under way or failed
+#   ("queued", "installing" with its percent, "failed")} (harness.entries.install_queue).
+def install_state(entry) -> dict:
+    from harness.entries import install_queue
+
+    st = install_queue.state_of(entry)
+    if st["installed"]:
+        return {"installed": True}
+    out = {"installed": False, "size": st["size"]["words"] or "size not known"}
+    job = st["job"]
+    if job and job["state"] != "installed":
+        out["installing"] = job["state"] + (f" {job['percent']}%" if job["state"] == "installing"
+                                            and job.get("percent") is not None else "")
+    return out
+
+
 # Returns: Whether entry ``m`` works on ``connection`` (a support.CONNECTIONS kind) on
 #   this computer: "yes", or the reason it does not.
 def works_on(m, connection: str) -> str:
@@ -50,9 +69,9 @@ def works_on(m, connection: str) -> str:
 
 
 # Returns: Every listed entry, short: id, name, kind, what it is for, its entry points, its
-#   licence line and what it allows when it is not in main (harness.entries.areas), and
-#   whether it works on ``connection`` (omitted when None). An entry that fails to load is
-#   left out (the catalog's own tests name it).
+#   licence line and what it allows when it is not in main (harness.entries.areas), whether it
+#   is installed here (install_state), and whether it works on ``connection`` (omitted when
+#   None). An entry that fails to load is left out (the catalog's own tests name it).
 def listing(connection: str | None = None, base: Path | None = None) -> list[dict]:
     out = []
     for e in registry.entries(base).values():
@@ -67,6 +86,8 @@ def listing(connection: str | None = None, base: Path | None = None) -> list[dic
             # Non-free, or needing a non-free entry: its licence line and what it allows
             # (Haskap asks before a plan uses an entry whose licence limits its use).
             row.update(licence_line=lic["licence_line"], allows=lic["allows"])
+        # Installed here or not, with its size (Haskap asks before a plan uses one that is not).
+        row.update(install_state(e))
         if connection:
             row["works_here"] = works_on(m, connection)
         out.append(row)
@@ -74,8 +95,8 @@ def listing(connection: str | None = None, base: Path | None = None) -> list[dic
 
 
 # Returns: One entry's page: everything in its listing row, plus credit, its entry points'
-#   inputs and outputs, a skill pack's hosts and skills, its risk tier and where it works
-#   on every connection; None when it is not listed.
+#   inputs and outputs, a skill pack's hosts and skills, its risk tier, whether it is installed
+#   here (install_state) and where it works on every connection; None when it is not listed.
 def page(entry_id: str, base: Path | None = None) -> dict | None:
     e = registry.get(entry_id, base)
     if e is None:
@@ -85,7 +106,8 @@ def page(entry_id: str, base: Path | None = None) -> dict | None:
            "summary": " ".join(m.summary.split()), "credit": credit(e),
            "entry_points": _entry_points(m), "risk": m.risk.tier,
            "risk_reasons": list(m.risk.reasons),
-           "works_on": {c: works_on(m, c) for c in support.AVAILABLE_CONNECTIONS}}
+           "works_on": {c: works_on(m, c) for c in support.AVAILABLE_CONNECTIONS},
+           **install_state(e)}
     if m.pack is not None:
         out["hosts"] = list(m.pack.hosts)
         out["skills"] = [{"name": s.name, "risk": s.risk, **({"note": s.note} if s.note else {})}
@@ -95,17 +117,19 @@ def page(entry_id: str, base: Path | None = None) -> dict | None:
 
 # Returns: The agents extracted from listed entries (adapters/<id>_adapter/extraction/
 #   *.agentspec.json): entry, id (what an extracted node's `agent` names), file name, name
-#   and description of each, and whether the host runs it ("yes", or why not:
-#   harness.host.extracted.problem).
+#   and description of each, whether the host runs it ("yes", or why not:
+#   harness.host.extracted.problem), and whether its entry is installed here (install_state).
 def extracted_agents(base: Path | None = None) -> list[dict]:
     from harness.host import extracted as hx
 
     out = []
     for e in registry.entries(base).values():
-        for a in hx.agents_of(e):
+        found = hx.agents_of(e)
+        state = install_state(e) if found else {}
+        for a in found:
             out.append({"entry": e.id, "id": a.id, "file": a.path.name, "name": a.name,
                         "description": str(a.doc.get("description") or ""),
-                        "runs_on_host": hx.problem(a) or "yes"})
+                        "runs_on_host": hx.problem(a) or "yes", **state})
     return out
 
 

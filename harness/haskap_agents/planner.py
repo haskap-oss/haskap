@@ -11,7 +11,11 @@
 #   measured claim), it proposes a workflow of its own for that plan (propose_workflow), checked
 #   the same way. A plan that uses an entry whose licence limits its use (free for
 #   non-commercial use only: harness.entries.areas) is recorded only once the person said, in
-#   the questions panel, that the work is within it (licence_question, licence_problems).
+#   the questions panel, that the work is within it (licence_question, licence_problems). A plan
+#   that uses an entry not installed on this computer is recorded only once the person chose, in
+#   the questions panel, to install it ("Install it" starts the same install the Catalog's
+#   Install does: harness.entries.install_queue), and the plan's Start waits for it; "Plan with
+#   what's installed" has Haskap plan again without it (install_question, install_problems).
 #   This module is its Python API and the checks on what it proposes.
 # Used by: the UI (harness.ui.agents_routes, harness.ui.plan_runs: the conversation box's plan
 #   flow), harness.haskap_agents.groupchat, tests/haskap_agents, tests/host,
@@ -48,6 +52,9 @@ from harness.haskap_agents.conversation import load as _load
 
 # The most questions Haskap may ask in one conversation, across its surveys.
 MAX_SURVEY_QUESTIONS = 16
+# The questions Haskap words itself, about a fact it must check before a plan (an entry's
+# licence, an entry not installed): they do not count toward the most questions.
+CHECKED = ("licence", "install")
 # The system line a rejected survey leaves in the conversation.
 REJECTED = "User rejected the survey"
 
@@ -305,6 +312,14 @@ class Planner(Conversation):
                     return f"Question {k}: {why}", True
                 qs.append({"n": k, **got})
                 continue
+            if sets == "install":
+                # Haskap writes an install question itself: the entry's name, its size, and the
+                # same two choices every time (with the typed Other).
+                got, why = install_question(str(q.get("entry") or ""))
+                if why:
+                    return f"Question {k}: {why}", True
+                qs.append({"n": k, **got})
+                continue
             if not text or not 2 <= len(opts) <= 6 or not all(o["label"] for o in opts):
                 return (f"Question {k} needs its text and two to six options, each with a label, "
                         "your recommended one first."), True
@@ -326,10 +341,10 @@ class Planner(Conversation):
             surveys = self.doc.setdefault("surveys", [])
             if self._this_turn.get("asked"):
                 return "One set of questions per turn: end your turn now.", True
-            # A licence question is a fact Haskap must check, not a clarifying one: it does not
-            # count toward the most questions.
-            if sum(1 for s in surveys for q in s["questions"] if q.get("sets") != "licence") \
-                    + sum(1 for q in qs if q.get("sets") != "licence") > MAX_SURVEY_QUESTIONS:
+            # A licence or install question is a fact Haskap must check, not a clarifying one:
+            # it does not count toward the most questions.
+            if sum(1 for s in surveys for q in s["questions"] if q.get("sets") not in CHECKED) \
+                    + sum(1 for q in qs if q.get("sets") not in CHECKED) > MAX_SURVEY_QUESTIONS:
                 return (f"You may ask at most {MAX_SURVEY_QUESTIONS} questions in a "
                         "conversation. Decide the rest yourself, say so as assumptions, and "
                         "call propose_task."), True
@@ -391,6 +406,7 @@ class Planner(Conversation):
         problems += self._step_memory(a.get("plan"), steps)
         with self.mu:
             problems += licence_problems(self.doc, steps)
+            problems += install_problems(self.doc, steps)
         alternatives = []
         for k, alt in enumerate(a.get("alternatives") or [], 1):
             if not isinstance(alt, dict) or not str(alt.get("summary") or "").strip():
@@ -957,6 +973,112 @@ def licence_blockers(v: dict) -> list[str]:
     return out
 
 
+# ---- entries not installed on this computer (harness.entries.install_queue)
+#
+# Setup installs no catalog entry: each is installed when the person wants it, from the
+# Catalog's Install or when Haskap asks. A plan that uses an entry not installed here is
+# recorded only once the person answered an install question about it (sets "install", the
+# entry's id), worded here: "Godogen isn't installed yet (about 2.1 GB). Install it?" with
+# "Install it" (the same install as the Catalog's, started at once; the plan's Start waits for
+# it) and "Plan with what's installed" (Haskap plans again without it), and the typed Other.
+# An entry whose install is queued or under way needs no question.
+
+# The values of an install question's two choices.
+INSTALL_IT, WITHOUT_IT = "install", "without"
+
+
+# Returns: The listed entry ``entry_id`` (registry.Entry), or None.
+def _entry(entry_id: str):
+    from harness.entries import registry
+
+    try:
+        return registry.get(entry_id)
+    except ValueError:
+        return None
+
+
+# Returns: (the install question about listed entry ``entry_id`` ({"question", "sets":
+#   "install", "entry", "options"}), ""), or (None, why it cannot be asked: no such entry, or it
+#   is installed or being installed already).
+def install_question(entry_id: str) -> tuple[dict | None, str]:
+    from harness.entries import install_queue
+
+    e = _entry(entry_id)
+    if e is None:
+        return None, f"an install question names a listed entry ('entry'), not {entry_id!r}"
+    st = install_queue.state_of(e)
+    name = e.manifest.name
+    if st["installed"]:
+        return None, f"{e.id} is installed already: there is nothing to ask"
+    if st["state"] in install_queue.ACTIVE:
+        return None, (f"{e.id} is being installed already ({st['state']}): there is nothing to "
+                      "ask; the plan's Start waits for it")
+    size = st["size"]["words"]
+    said = f"{name} isn't installed yet ({size or 'its size is not known'}). Install it?"
+    opts = [{"label": "Install it",
+             "detail": (f"Haskap installs {name} now, exactly as pinned"
+                        + (f" ({size})" if size else "") + "; you can start the plan once it "
+                        "is installed."), "value": INSTALL_IT},
+            {"label": "Plan with what's installed",
+             "detail": f"Haskap plans again without {name}.", "value": WITHOUT_IT}]
+    return {"question": said, "sets": "install", "entry": e.id, "options": opts}, ""
+
+
+# Returns: Why the plan ``steps`` of conversation ``doc`` may not be used as it is: for each
+#   entry it names that is not installed here (nor being installed), that the person has not
+#   been asked (with the question to ask), or that they chose to plan without it. [] when none.
+def install_problems(doc: dict, steps: list[dict]) -> list[str]:
+    from harness.entries import install_queue
+
+    answers = (doc.get("setup") or {}).get("install_choice") or {}
+    out = []
+    for eid in dict.fromkeys(str(s.get("entry") or "") for s in steps):
+        e = _entry(eid)
+        if e is None:
+            continue
+        st = install_queue.state_of(e)
+        if st["installed"] or st["state"] in install_queue.ACTIVE:
+            continue
+        got = answers.get(eid)
+        if got is not None and got.get("answer") == INSTALL_IT:
+            # Chosen, and its install failed since: the plan's card says so, with Try again.
+            continue
+        size = st["size"]["words"] or "size not known"
+        if got is None:
+            out.append(f"{eid} is not installed on this computer ({size}): ask the person "
+                       f'first, with ask_questions and a question {{"sets": "install", "entry": '
+                       f'"{eid}"}} (Haskap words it), or plan with entries that are installed')
+        else:
+            said = (f'the person answered "{got.get("label")}" about installing {eid}, which '
+                    "does not say to install it" if got.get("other")
+                    else f'the person chose "{got.get("label")}"')
+            out.append(f"{said}, so the plan may not use {eid}: plan with entries that are "
+                       "installed (list_entries says which)")
+    return out
+
+
+# Starts the install the person chose (``entry_id``) in conversation ``conv``: the same install
+#   as the Catalog's (install_queue.request). Says so in the conversation as a system line.
+# Returns: A line for Haskap's turn: that it is being installed, or why it could not be (no room
+#   on this computer, said with the numbers).
+def _install_chosen(conv, entry_id: str) -> str:
+    from harness.entries import install_queue
+
+    status, job = install_queue.request(entry_id)
+    name = job.get("name") or entry_id
+    if status >= 400:
+        why = str(job.get("error") or "it could not be installed")
+        conv.add("system", f"{name} could not be installed: {why}" if not why.startswith(
+            "Not enough") else why)
+        return (f"{entry_id} could not be installed: {why} Tell the person, and plan with "
+                "entries that are installed.")
+    if job.get("state") == "installed":
+        return f"{entry_id} is installed: the plan may use it."
+    conv.add("system", f"Installing {name}")
+    return (f"Haskap is installing {entry_id} now (the same install as the Catalog's); propose "
+            "the plan with it: the plan's Start waits until it is installed.")
+
+
 # Answers the open survey of ``cid``: one answer per question, each {"choice": i} (an option)
 #   or {"other": text} (the person's own words). Each answer sets what its question says of
 #   the run's setup (setup_of); the answers are posted as the person's message (each
@@ -992,13 +1114,30 @@ def answer_survey(cid: str, answers, *, root: Path | None = None, opener=None) -
                 setup.setdefault("licence_use", {})[q["entry"]] = {
                     "answer": a["value"], "label": a["label"], "other": bool(a.get("other"))}
                 continue
+            if q.get("sets") == "install":
+                # Whether to install an entry not installed here: kept by the entry (the latest
+                # answer counts), read by propose_task; "Install it" starts its install below.
+                setup.setdefault("install_choice", {})[q["entry"]] = {
+                    "answer": a["value"] if not a.get("other") else "other",
+                    "label": a["label"], "other": bool(a.get("other"))}
+                continue
             _set(setup, q.get("sets") or "other", a["value"], q["question"], a["label"])
     said = " · ".join(a["label"] for a in got)
     conv.person_says(said)
+    notes = []
+    for q, a in zip(s["questions"], got, strict=True):
+        if q.get("sets") != "install":
+            continue
+        if a.get("value") == INSTALL_IT and not a.get("other"):
+            notes.append(_install_chosen(conv, q["entry"]))
+        elif a.get("value") == WITHOUT_IT and not a.get("other"):
+            notes.append(f"Plan again without {q['entry']}, with entries that are installed "
+                         "(list_entries says which).")
     conv.save()
     lines = "\n".join(f"{q['n']}. {q['question']} {a['label']}"
                       for q, a in zip(s["questions"], got, strict=True))
-    return conv.run(f"The person answered your questions:\n{lines}", opener)
+    return conv.run(f"The person answered your questions:\n{lines}"
+                    + ("\n\n" + "\n".join(notes) if notes else ""), opener)
 
 
 # Rejects the open survey of ``cid``: a system line says so ("User rejected the survey") and

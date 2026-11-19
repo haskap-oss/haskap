@@ -52,8 +52,12 @@ download is checked against a pinned digest or signature:
 6. It starts Haskap in the background on port 8765 (or the port used before)
    and opens it in the browser. Without a browser, it prints the address.
 
-Nothing more is downloaded later: every workflow, Design a CAD part included, uses
-what `./setup.sh` installed. `./setup.sh status` shows each part as ready,
+It installs no catalog entry (the open-source projects Haskap plans with): install
+one from the Catalog's **Install**, say **Install it** when Haskap asks to install one a
+plan needs, or run `./setup.sh install entry:<id>` (`./setup.sh install entries:all` for
+every one, about 58 GB). Each is checked against its pinned hashes and installed only when
+there is room for it ([Installing entries](entries.md#installing-entries)).
+`./setup.sh status` shows each part as ready,
 missing or broken, and why. When a part is missing or broken, the workflows
 that use it say so and do not start: run `./setup.sh` again to repair the
 installation. Other workflows are not affected.
@@ -65,6 +69,7 @@ run continues where it stopped. Other commands:
 ./setup.sh status      # what is installed and set up, and whether Haskap runs
 ./setup.sh stop        # stop Haskap (runs keep going)
 ./setup.sh --restart   # after an update: restart Haskap when it is idle
+./setup.sh install entry:<id>   # install one catalog entry (entries:all: every one)
 ./setup.sh --help      # every command and option
 ```
 

@@ -86,9 +86,29 @@ def own_workflow(v: dict) -> dict | None:
     return wf if v.get("workflow_from") == "haskap" and isinstance(wf, dict) else None
 
 
+# Returns: Why a plan cannot start while step entry ``name`` is not installed, in the person's
+#   words: its install under way ("Installing Godogen… 40%. Start run waits for it."), waiting,
+#   failed (its error), or not asked for (its size, and that its step offers Install).
+def install_blocker(name: str, job: dict | None, size: dict) -> str:
+    state = (job or {}).get("state")
+    if state == "installing":
+        pct = job.get("percent")
+        return (f"Installing {name}…" + (f" {pct}%" if pct is not None else "")
+                + ". Start run waits for it.")
+    if state == "queued":
+        return f"Waiting to install {name}. Start run waits for it."
+    if state == "failed":
+        said = str(job.get("error") or f"{name} could not be installed.").strip()
+        return said + ("" if said.endswith(".") else ".") + " Try again on its step."
+    words = (size or {}).get("words") or "size not known"
+    return f"{name} isn't installed yet ({words}). Install it on its step to start."
+
+
 # Returns: (status, GET /api/agents/c/<id>/plan): {"conversation", "task_version", "title",
 #   "goal", "steps": [{"n", "entry", "entry_point", "agent", "name", "does", "credit",
-#   "installed", "install_command", "needs_model", "code", "documents"}], "needs_model",
+#   "installed", "install_command", "size" (its size once installed, harness.entries.sizes),
+#   "install" (its install's job when one is queued, under way or failed:
+#   harness.entries.install_queue), "needs_model", "code", "documents"}], "needs_model",
 #   "connections": [{"ref", "route", "route_name", "model", "connection_name", "works",
 #   "why"}] (works: every step that calls a model works on it), "second_connection" (whether a
 #   step's entry takes a second connection), "second_connections" (the refs offered as the
@@ -100,7 +120,8 @@ def own_workflow(v: dict) -> dict | None:
 #   "workflow" (the haskap-host/1 document, as it would run), "graph" (it drawn: harness.ui.
 #   plan_graph)}], "project", "max_usd",
 #   "max_usd_limit", "approval" (the mode
-#   in words), "blockers" (why it cannot start now), "runs" (started from it, newest last)};
+#   in words), "blockers" (why it cannot start now), "install_blockers" ({entry: the place in
+#   blockers of the one saying its install}), "runs" (started from it, newest last)};
 #   (404 | 409, {"error"}) for no such conversation or no plan yet.
 def plan_form(state, cid: str) -> tuple[int, dict]:
     from harness.haskap_agents import conversation, planner
@@ -115,6 +136,7 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
         return 409, {"error": "Haskap has not proposed a plan yet."}
     good, bad = entries_routes._entries()
     steps, blockers, models, manifests = [], [], [], []
+    installing: dict[str, int] = {}     # entry -> its install's place among the blockers
     for s in plan:
         e = good.get(s["entry"])
         if e is None:
@@ -129,13 +151,16 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                       "agent": s.get("agent") or "", "name": m.name, "does": s.get("does") or "",
                       "credit": s.get("credit") or card["credit"],
                       "installed": card["installed"], "install_command": card["install_command"],
+                      "size": card["size"], "install": card["install"],
                       "needs_model": card["needs_model"],
                       "code": bool(p is not None and host_runs._code(p)),
                       "documents": host_runs._documents_input(p) if p is not None else "",
                       "workspace": m.sandbox.workspace})
-        if not card["installed"]:
-            blockers.append(f"{m.name} (step {s['n']}) is not installed on this computer: run "
-                            f"{card['install_command']}.")
+        if not card["installed"] and m.id not in installing:
+            # Never a silent failure: Start waits, and the step offers its install (the
+            # Catalog's: harness.entries.install_queue), with its progress or its error.
+            installing[m.id] = len(blockers)
+            blockers.append(install_blocker(m.name, card["install"], card["size"]))
         if card["needs_model"]:
             models.append((m, host_runs.connections_for(m)))
     needs_model = bool(models)
@@ -254,7 +279,8 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                  "model": default_model,
                  "works_on": works_on, "workflows": workflows, "project": project,
                  "max_usd": host_runs.DEFAULT_USD, "max_usd_limit": host_runs.MAX_USD,
-                 "approval": approval, "blockers": blockers, "runs": v.get("runs") or [],
+                 "approval": approval, "blockers": blockers,
+                 "install_blockers": installing, "runs": v.get("runs") or [],
                  "memory": memory_of_plan(v)}
 
 

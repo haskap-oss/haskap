@@ -99,7 +99,7 @@ def test_a_failure_is_said_in_plain_words_and_try_again_queues_it_anew(tmp_path,
     assert v["error"] == ("Godogen could not be installed: https://example.org/godot.zip could "
                           "not be downloaded: timed out.")
     assert install_queue.state_of(registry.get(GODOGEN))["state"] == "failed"
-    st, again = install_queue.request(GODOGEN)
+    st, _again = install_queue.request(GODOGEN)
     assert st == 202
     assert install_queue.INSTALLS.wait(20)
     assert install_queue.view(GODOGEN)["state"] == "installed" and s.started == [GODOGEN] * 2

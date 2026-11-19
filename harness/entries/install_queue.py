@@ -198,7 +198,7 @@ class Installs:
 
             # Its skills (its source is fetched now) join Haskap's tool library.
             tool_search._LIB.clear()
-        except Exception:  # noqa: BLE001 - search reads the library afresh anyway
+        except Exception:  # noqa: BLE001, S110 - search reads the library afresh anyway
             pass
 
     # Waits until no entry is queued or installing, at most ``timeout`` seconds (tests).

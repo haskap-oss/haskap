@@ -137,11 +137,34 @@ been verified end to end. In the Haskap folder, run:
 ./setup.sh
 ```
 
-This is the only installation step. It installs what is missing, checks each
-download, builds the CAD tools (a few minutes the first time), and starts
-Haskap in your browser. Nothing else is downloaded later. Run it again at any
+It installs what is missing, checks each download, builds the CAD tools (a few
+minutes the first time), and starts Haskap in your browser. Run it again at any
 time to continue or repair an installation. The full list of requirements and
 steps is in [Getting started](docs/getting-started.md).
+
+Setup installs Haskap and the parts it needs: its Python environment, git where
+this computer's is too old, the subscription clients (Claude Code, Codex and the
+Kimi Code CLI, with the Node they run on), Google Chrome, pnpm, the document readers,
+the CAD and writing tools, and tool search's model. It installs no catalog entry
+(the open-source projects Haskap plans with; all of them take about 58 GB). Add
+them while you use Haskap:
+
+* **From the Catalog:** a card for an entry that is not installed says so, with
+  its size ("Not installed · about 2.1 GB") and **Install**. The install runs in
+  the background, one at a time, with its progress on the card; it starts only
+  when the computer has room for it.
+* **When Haskap asks:** when the plan that works best uses an entry that is not
+  installed, Haskap asks in its questions panel ("Godogen isn't installed yet
+  (about 2.1 GB). Install it?"). **Install it** installs it, and the plan's Start
+  run waits until it is installed; **Plan with what's installed** has Haskap plan
+  without it.
+* **In a terminal:** `./setup.sh install entry:<id>` installs one entry
+  (`harness entries list` names them), and `./setup.sh install entries:all`
+  installs every entry not installed yet.
+
+Each way runs the same installer: exactly the pinned version, every download
+checked against its pinned hash. Entries already installed stay installed, and
+nothing is removed. Removing an entry is not offered yet.
 
 ## First start
 

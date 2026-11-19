@@ -194,6 +194,13 @@ def nc_entry(monkeypatch):
     listed = {**real, NC: fake}
     monkeypatch.setattr(registry, "entries", lambda base=None: dict(listed))
     monkeypatch.setattr(registry, "get", lambda i, base=None: listed.get(i))
+    # Installed here, as if its source were fetched (a plan may use it without asking to
+    # install it).
+    from harness.entries import install
+
+    real_installed = install.installed
+    monkeypatch.setattr(install, "installed",
+                        lambda e: base.adapter_dir if e.id == NC else real_installed(e))
     return m
 
 

@@ -378,6 +378,49 @@ page is refused. Each page counts against the run's fetch limit (`harness host r
 folder (`pages/<sha256>.txt`) and recorded in `searches.jsonl` with its link, the link it
 ended at, when, and the sha256 of the page and of its text.
 
+## Installing entries
+
+`./setup.sh` installs Haskap and the parts it needs, but no catalog entry: a new
+installation is light, and each entry is installed when you want it. Three ways, one
+installer (`harness/entries/install.py`: the pinned version only, its source checked against
+its tree hash, every dependency and download against its pinned hash):
+
+* **The Catalog.** A card for an entry that is not installed says "Not installed · about
+  2.1 GB" and has **Install** beside View workflow and View graph. The install runs in the
+  background (`POST /api/catalog/<id>/install`, `harness/entries/install_queue.py`), one at a
+  time and queued in the order asked, with a thin bar and its percent or phase on the card
+  ("Installing Godogen… 40% · Installing its Python packages"). An install that fails says
+  why in plain words, with **Try again**. Before an entry is queued, and again when its turn
+  comes, the free space where entries are installed is checked against its size (and those
+  waiting before it), with room to unpack and 1 GB to spare; without room it is refused with
+  the numbers.
+* **Haskap's question.** `list_entries`, `read_entry`, `list_agents` and `search_tools` tell
+  Haskap whether each entry is installed and, when not, its size. A plan that uses an entry
+  that is not installed is recorded only after the person answered Haskap's install question
+  in the questions panel: "Godogen isn't installed yet (about 2.1 GB). Install it?", with
+  **Install it**, **Plan with what's installed** and a typed answer (no skipping; × rejects
+  the questions). **Install it** starts the same install as the Catalog's, and the plan card's
+  step shows its progress ("Installing Godogen… 40%"); Start run waits until it is installed,
+  and starting it before then is refused with that reason. **Plan with what's installed** has
+  Haskap plan again with entries that are installed. An entry whose install is already under
+  way needs no question.
+* **A terminal.** `./setup.sh install entry:<id>` installs one entry; `./setup.sh install
+  entries:all` installs every entry not installed yet, one after another, each only when there
+  is room. `harness entries install <id>` installs one too.
+
+Entries already installed stay as they are, and nothing is ever removed (there is no Remove
+yet). A skill pack has nothing to install beyond its pinned source; until that is fetched it
+is not installed either.
+
+**Sizes.** `config/entry-sizes.json` holds each entry's size once installed: its
+installation, its pinned source and its pinned container images, a file shared between them
+counted once. It is measured from the copies installed on a computer, with the date measured,
+by `scripts/entry_sizes.py`; an entry not installed there is measured from an earlier pin of
+it when one is, else its size is unknown and the file says why (a lockfile pins hashes, not
+sizes, and an image's size is known only once it is pulled). On 18 November 2026, 71 of the
+73 entries were measured (about 58 GB in all); codex-security and zaproxy are unknown. Run
+the script again after installing them, or after a pin changes.
+
 ## Using an entry
 
 Start one from its catalog page: say what you want, attach documents or use your project,
@@ -399,6 +442,8 @@ checked by their kind.
 harness entries list               # every entry, where it works, whether installed
 harness entries check              # every pinned source unchanged?
 harness entries install <entry>    # install one exactly as pinned
+./setup.sh install entry:<entry>   # the same, after checking there is room
+./setup.sh install entries:all     # every entry not installed yet
 ```
 
 **Docling calls no hosted model.** It reads PDFs through its standard pipeline with its

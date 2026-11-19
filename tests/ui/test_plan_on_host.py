@@ -154,14 +154,16 @@ def test_the_start_form_names_the_plans_entries_and_controls(ui, world):  # noqa
     assert f["task_version"] == 1 and f["runs"] == []
     from harness.entries import install
 
-    # A step not installed blocks Start and says how to install it.
+    # A step not installed blocks Start and offers its install, with its size.
     install_was = install.installed
     try:
         install.installed = lambda entry: None
         status, f2 = call(ui, "GET", f"/api/agents/c/{cid}/plan")
     finally:
         install.installed = install_was
-    assert "harness entries install superpowers" in f2["blockers"][0]
+    assert f2["blockers"][0].startswith("Superpowers isn't installed yet (")
+    assert f2["blockers"][0].endswith("Install it on its step to start.")
+    assert f2["install_blockers"] == {"superpowers": 0, "gitleaks": 1}
     assert call(ui, "GET", "/api/agents/c/planner-0000000000000000/plan")[0] == 404
 
 

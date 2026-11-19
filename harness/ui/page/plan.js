@@ -5,7 +5,9 @@
 //   graph (page/graph.js, harness.ui.plan_graph; the same in words, to download), one line of
 //   how it runs (model and connection, where, what it works on, the limit: from Haskap's
 //   questions), the modifiers for this run, and Start run (on the LangGraph host, opening the
-//   run's page); then the runs started from it. Nothing here starts or answers a loop run any
+//   run's page); then the runs started from it. A step whose entry is not installed offers its
+//   install (the Catalog's: page/catalog.js entryInstall*) with its progress ("Installing
+//   Godogen… 40%"), and Start run waits until it is installed. Nothing here starts or answers a loop run any
 //   more (the removal of the old system: S3, and the run page with S4).
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/new_planner.js
 //   (renderAgentConversation: hostPlanCard).
@@ -72,7 +74,10 @@ const PLAN_CSS = `
 .plan-card .plan-setup{margin:0;font-size:13.5px}
 .plan-card .plan-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .plan-card .plan-tags-label{color:var(--dim);font-size:12.5px;margin-right:2px}
-.plan-card .plan-tag{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12.5px;background:var(--panel)}`;
+.plan-card .plan-tag{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12.5px;background:var(--panel)}
+.plan-card .plan-install{display:grid;gap:5px;margin-top:4px;max-width:440px}
+.plan-card .plan-install-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12.5px}
+.plan-card .plan-install-row .warn-note{margin:0}`;
 (() => { const s = document.createElement('style'); s.id = 'plan-css'; s.textContent = PLAN_CSS; document.head.append(s); })();
 
 // ---- The Proposed plan of a conversation with Haskap: the plan flow on the LangGraph host ----
@@ -169,6 +174,8 @@ async function hostPlanFill(v, node, loading, {say}){
   goal.append(full);
   const stepsDd = fact(facts, 'Steps'); stepsDd.dataset.part = 'plan-steps';
   const ol = el('ol', 'plan-steps');
+  // Why it cannot start (filled below); an entry's install is offered once, on its first step.
+  const why = el('div', 'warn-note'), installsShown = new Set();
   for (const st of f.steps || []) {
     const li = el('li'); li.dataset.entry = st.entry;
     li.append(el('b', null, st.name), ' ' + (st.does || st.entry_point));
@@ -176,7 +183,10 @@ async function hostPlanFill(v, node, loading, {say}){
     if (c.repo) { const a = el('a', null, c.repo); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; cr.append(a); }
     cr.append([c.version, c.licence_line || c.licence, st.agent ? 'its extracted agent ' + st.agent : 'run unmodified'].filter(Boolean).map(x => ' · ' + x).join(''));
     li.append(cr);
-    if (!st.installed) li.append(el('div', 'warn-note', 'Not installed here: run ' + st.install_command + '.'));
+    if (!st.installed && !installsShown.has(st.entry)) {
+      installsShown.add(st.entry);
+      li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say})));
+    }
     ol.append(li);
   }
   stepsDd.append(ol, el('div', 'plan-checks', 'Then Haskap checks what they made, and your decision.'));
@@ -231,7 +241,7 @@ async function hostPlanFill(v, node, loading, {say}){
     for (const c of f.chips) tags.append(el('span', 'plan-tag', c));
     node.append(tags);
   }
-  const why = el('div', 'warn-note'); why.id = 'plan-blocked'; why.dataset.part = 'plan-blocked'; why.setAttribute('role', 'status');
+  why.id = 'plan-blocked'; why.dataset.part = 'plan-blocked'; why.setAttribute('role', 'status');
   why.hidden = !(f.blockers || []).length; why.textContent = (f.blockers || []).join(' ');
   const acts = el('div', 'plan-acts');
   const go = el('button', 'primary', 'Start run'); go.type = 'button'; go.id = 'plan-start'; go.dataset.part = 'plan-start';
@@ -262,6 +272,68 @@ async function hostPlanFill(v, node, loading, {say}){
     for (const r of runs) box.append(hostPlanStarted(r));
     node.append(box);
   }
+}
+
+// A step's install, for step st whose entry is not installed: "Not installed yet · about 2.1 GB"
+// with Install, then its progress (a thin bar with "Installing Godogen… 40%"), or its error with
+// Try again; the Catalog's install (entryInstallStart), followed as the Catalog's cards follow it.
+// said(job) is told each change (the card's reasons to wait); installed() once it is installed.
+// Returns the element.
+function hostPlanInstall(st, said, installed){
+  const box = el('div', 'plan-install'); box.dataset.part = 'plan-step-install'; box.dataset.entry = st.entry;
+  const row = el('div', 'plan-install-row');
+  const words = el('span', 'warn-note', 'Not installed yet · ' + ((st.size || {}).words || 'size not known'));
+  const ins = el('button', 'small', 'Install ' + st.name); ins.type = 'button'; ins.dataset.part = 'plan-step-install-button';
+  row.append(words, ins);
+  const prog = el('div', 'entry-install'); prog.dataset.part = 'plan-step-install-progress';
+  box.append(row, prog);
+  let following = false;
+  const show = job => {
+    if (job && job.state === 'installed') { if (box.isConnected) installed(); return false; }
+    const going = entryInstallGoing(job);
+    row.hidden = going; ins.disabled = going;
+    entryInstallShow(prog, job, st.name, go);
+    said(job);
+    return going;
+  };
+  const follow = job => {
+    if (show(job) && !following) { following = true; entryInstallsOn(jobs => { const k = box.isConnected && show(jobs[st.entry]); following = !!k; return k; }); }
+  };
+  // Starts its install (or Try again's).
+  const go = async () => {
+    ins.disabled = true;
+    const j = await entryInstallStart(st.entry);
+    if (j.error) { ins.disabled = false; show({state: 'failed', error: j.error}); return; }
+    follow(j);
+  };
+  ins.onclick = go;
+  if (st.install) setTimeout(() => follow(st.install), 0);
+  return box;
+}
+
+// The card's reason to wait for step st's install (its form f's blockers, the one the server gave
+// for that entry: f.install_blockers), said again from its job: "Installing Godogen… 40%. Start
+// run waits for it."; the other reasons stay as they are. why: the card's reasons element.
+function hostPlanInstallSaid(f, st, job, why){
+  const at = (f.install_blockers || {})[st.entry];
+  if (at == null || !job) return;
+  const pct = job.state === 'installing' && job.percent != null ? ' ' + job.percent + '%' : '';
+  f.blockers[at] = job.state === 'installing' ? 'Installing ' + st.name + '…' + pct + '. Start run waits for it.'
+    : job.state === 'queued' ? 'Waiting to install ' + st.name + '. Start run waits for it.'
+    : job.state === 'failed' ? sentence(job.error || st.name + ' could not be installed') + ' Try again on its step.'
+    : f.blockers[at];
+  why.textContent = f.blockers.join(' '); why.hidden = !f.blockers.length;
+}
+
+// Draws card node of conversation v again from its start form (an entry it uses is installed now,
+// so what stops it from starting is read again).
+function hostPlanRefill(v, node, {say}){
+  if (!node.isConnected) return;
+  const head = node.querySelector('.plan-hd');
+  node.textContent = ''; if (head) node.append(head);
+  const loading = uiWorkingLine('div', 'Reading the plan…', 'plan-loading'); loading.setAttribute('role', 'status');
+  node.append(loading);
+  hostPlanFill(v, node, loading, {say}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
 }
 
 // One run started from the plan, compact: "Started <run>: <workflow> (version N) · on <model> ·

@@ -100,7 +100,7 @@ def _say(phase: str = "", done: int = 0, total: int = 0) -> None:
     if fn is not None:
         try:
             fn(phase, done, total)
-        except Exception:  # noqa: BLE001 - progress is shown, never needed
+        except Exception:  # noqa: BLE001, S110 - progress is shown, never needed
             pass
 
 

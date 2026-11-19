@@ -89,11 +89,13 @@ def catalog_tools(connection: str | None) -> list[Spec]:
 
     return [
         Spec("list_entries", "List every catalog entry: id, name, what it is for, its entry "
-             "points, and whether it works on this conversation's connection.",
+             "points, whether it is installed on this computer (with its size when not), and "
+             "whether it works on this conversation's connection.",
              _obj({}), list_entries),
         Spec("read_entry", "Read one catalog entry's page: credit (repository, pinned version, "
-             "licence), entry points with their inputs and outputs, skills, risk, and where it "
-             "works.", _obj({"id": _STR}, ["id"]), read_entry),
+             "licence), entry points with their inputs and outputs, skills, risk, whether it is "
+             "installed here (and its size when not), and where it works.",
+             _obj({"id": _STR}, ["id"]), read_entry),
     ]
 
 
@@ -103,7 +105,8 @@ def agents_tool() -> Spec:
         return json.dumps(catalog_view.extracted_agents(), indent=1), False
 
     return Spec("list_agents", "List the agents extracted from catalog entries (their exact "
-                "loops, as Agent Spec files), by entry.", _obj({}), list_agents)
+                "loops, as Agent Spec files), by entry, with whether each entry is installed on "
+                "this computer (and its size when not).", _obj({}), list_agents)
 
 
 SEARCH_SCHEMA = _obj({
@@ -128,9 +131,13 @@ def search_tool() -> Spec:
         except (TypeError, ValueError):
             k = tool_search.DEFAULT_K
         found = tool_search.search(query, k)
-        out = {"mode": found.mode, "results": list(found)}
+        out = {"mode": found.mode, "results": _with_install(list(found))}
         if found.note:
             out["note"] = found.note
+        if any(r.get("installed") is False for r in out["results"]):
+            out["install"] = ("A result whose entry is not installed here says its size; before "
+                              "a plan uses it, ask the person with ask_questions (sets: install, "
+                              "entry: its entry): Haskap words the question.")
         if any(r.get("area") != "main" for r in found):
             out["licence"] = ("A result outside main is under a licence that limits its use "
                               "(its licence and allows say how); before a plan uses it, ask the "
@@ -139,9 +146,29 @@ def search_tool() -> Spec:
 
     return Spec("search_tools", "Search Haskap's tool library, the skills of the catalog's "
                 "entries, for the ones that fit what the person needs: the best 20 (or k), "
-                "each with its entry, skill, description, licence area and score. Search before "
+                "each with its entry, skill, description, licence area, whether its entry is "
+                "installed here (with its size when not) and score. Search before "
                 "you build an agent or a workflow, then choose from the results yourself, "
                 "reading the entries with read_entry.", SEARCH_SCHEMA, search_tools)
+
+
+# Returns: Search results ``rows`` with whether each one's entry is installed here, and its size
+#   when it is not (catalog_view.install_state), each entry read once.
+def _with_install(rows: list[dict]) -> list[dict]:
+    from harness.entries import registry
+
+    seen: dict[str, dict] = {}
+    out = []
+    for r in rows:
+        eid = str(r.get("entry") or "")
+        if eid not in seen:
+            try:
+                e = registry.get(eid)
+            except ValueError:
+                e = None
+            seen[eid] = catalog_view.install_state(e) if e is not None else {}
+        out.append({**r, **seen[eid]})
+    return out
 
 
 # ----------------------------------------------------------------- the roles' actions
@@ -189,7 +216,7 @@ GUEST_SCHEMA = _obj({"guest": _STR, "why": _STR}, ["guest", "why"])
 # What one survey question sets of the run's setup (harness.haskap_agents.planner.SETS): its
 # answer's option value (or the person's own words, under Other) becomes that setting.
 SETS = ("model", "second_model", "machine", "works_on", "memory", "guests",
-        "spread_reviewers", "max_usd", "licence", "other")
+        "spread_reviewers", "max_usd", "licence", "install", "other")
 SURVEY_SCHEMA = _obj({
     "questions": {"type": "array", "minItems": 1, "maxItems": 8, "items": _obj({
         "question": _STR,
@@ -203,16 +230,19 @@ SURVEY_SCHEMA = _obj({
                                  "number of US dollars), licence (whether the person's work "
                                  "is within the licence of `entry`, an entry whose licence "
                                  "limits its use: Haskap words the question and its options), "
-                                 "other (nothing: you read the answer)")},
+                                 "install (whether to install `entry`, an entry not installed "
+                                 "here, so the plan can use it: Haskap words the question and "
+                                 "its options), other (nothing: you read the answer)")},
         "entry": {**_STR, "description": ("For sets licence: the id of the entry whose licence "
-                                          "limits its use")},
+                                          "limits its use; for sets install: the id of the entry "
+                                          "not installed here")},
         "alternative": {**_STR, "description": ("For sets licence, optional: the id of a free "
                                                 "entry to offer instead")},
         "options": {"type": "array", "minItems": 2, "maxItems": 6, "items": _obj(
             {"label": _STR, "detail": _STR, "value": _STR}, ["label"]),
             "description": "The choices, your recommended one first; the person can always "
                            "type an answer of their own instead (Other). Not for sets "
-                           "licence: Haskap gives its options."}},
+                           "licence or install: Haskap gives their options."}},
         ["question"])}}, ["questions"])
 
 WORKFLOW_SCHEMA = _obj({

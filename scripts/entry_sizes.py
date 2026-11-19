@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from harness.entries import install, registry, sizes  # noqa: E402
+from harness.entries import install, registry, sizes
 
 NOTE = ("Each catalog entry's disk space once installed (its installation, its pinned source and "
         "its pinned container images, a shared file counted once), measured from the copies "
@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=sizes.DATA)
     args = ap.parse_args(argv)
     before = (sizes.data(args.out).get("entries") or {}) if args.keep else {}
-    today = dt.date.today().isoformat()
+    today = dt.datetime.now(dt.UTC).date().isoformat()
     rows: dict[str, dict] = {}
     for e in registry.entries().values():
         r = row(e)
