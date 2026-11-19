@@ -212,8 +212,8 @@ def test_every_subscription_card_has_one_warning_and_nothing_to_acknowledge(card
 
 
 # An unreported window is said as not reported, a failed refresh marks the earlier
-# reading stale, ChatGPT points to its usage page, and Kimi's unknown tier offers a plan
-# choice that is saved.
+# reading stale, ChatGPT points to its usage page, Kimi's tier name the catalogue does not
+# know is shown as Kimi's, and a Kimi tier not reported offers a plan choice that is saved.
 def test_unknown_stale_and_tier_choice_are_said_as_such(cards, tmp_path):
     page = _open(cards, tmp_path, "desktop", "claude-code", "states")
     try:
@@ -230,10 +230,19 @@ def test_unknown_stale_and_tier_choice_are_said_as_such(cards, tmp_path):
         assert g["usagePage"] == "https://chatgpt.com/settings/usage" and not g["refresh"]
         assert "offers no usage reading" not in g["text"]
         assert g["tierSource"] == "provider" and "Plus" in g["tier"] and not g["tierChoice"]
-        # Kimi: its tier name is not on the catalogue's ladders, so the plan is
-        # chosen on the card.
+        # Kimi: its tier name is not on the catalogue's ladders, and it is still the plan,
+        # exactly as Kimi names it (quota.tier): said as the provider's, with no choice.
         k = _card(page, "kimi-code")
-        assert k["tierSource"] == "none" and k["tierChoice"] and "Adagio" in k["tier"]
+        assert k["tierSource"] == "provider" and not k["tierChoice"] and "Adagio" in k["tier"]
+        # A Kimi account whose tier is not reported at all: the plan is chosen on the card,
+        # and the choice is saved.
+        from harness.subscription import kimi_signin
+
+        kimi_signin.update_account(level="")
+        page.goto(page.js("return location.href"))
+        page.js("await until(() => document.getElementById('tier-choice-kimi-code'), 30000); return 1")
+        k = _card(page, "kimi-code")
+        assert k["tierSource"] == "none" and k["tierChoice"] and "Adagio" not in k["tier"]
         page.js("""const s = document.getElementById('tier-choice-kimi-code'); s.value = 'Pro';
                    s.dispatchEvent(new Event('change')); return 1""")
         page.js("await until(() => (document.getElementById('tier-kimi-code') || {dataset: {}}).dataset.source === 'owner', 30000); return 1")

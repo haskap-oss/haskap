@@ -200,7 +200,10 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
                                   "Risk tier", "On this computer"]
         assert entry["heads"] == ["What it does", "Where it works"]
         assert "R0" in entry["text"]
-        assert entry["rows"][0] == "api_key" and len(entry["rows"]) == 7
+        # One row per kind of connection (harness.entries.manifest.CONNECTIONS), GitHub
+        # Copilot's plan too.
+        assert entry["rows"][0] == "api_key" and len(entry["rows"]) == 8
+        assert "copilot_sub" in entry["rows"], entry["rows"]
         for gone in ("How a run of it goes", "Where it runs", "Where it does not work, on purpose",
                      "Run for real on", "Haskap’s controls", "Haskap's controls", "Start it",
                      "Its runs", "Inside mini-swe-agent", "Back to the catalog"):
