@@ -159,7 +159,8 @@ def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
     # A local model is a connection it works on (through Haskap's proxy).
     local = next(s for s in mini["support"] if s["id"] == "local")
     assert local["works"] and not local["why"] and local["name"] == "Local model"
-    assert mini["works_on"] == sum(s["works"] for s in mini["support"])
+    # Every listed entry works on every connection: the card no longer counts them.
+    assert "works_on" not in mini
     assert by_id["godogen"]["has_graph"] is True
 
 

@@ -77,12 +77,6 @@ async function catalogLoad(){
   return catalogData;
 }
 
-// A word for where an entry works: "Works on 6 of 7 connections", or that it needs none.
-function catalogWorksOn(e){
-  if (e.needs_model === false) return 'Calls no model: needs no connection';
-  return 'Works on ' + e.works_on + ' of ' + (e.support || []).length + ' connections';
-}
-
 // An entry's risk as a person reads it: "Low", "Medium", "High" or "Very high" (never its tier's
 // code: harness.entries.tiers.RISK_NAMES, sent as risk.name).
 function catalogRisk(r){ return (r && r.name) || ''; }
@@ -200,8 +194,7 @@ function catalogCard(e){
   const meta = el('div', 'cat-meta');
   const inst = el('span', null, entryInstallWords(e)); inst.dataset.part = 'catalog-installed';
   meta.append(el('span', null, e.credit.version + ' · ' + catalogLicence(e.credit)),
-    el('span', null, 'Risk: ' + catalogRisk(e.risk)), inst,
-    el('span', null, catalogWorksOn(e)));
+    el('span', null, 'Risk: ' + catalogRisk(e.risk)), inst);
   const acts = el('div', 'cat-card-acts');
   const wf = el('button', 'ghost small', 'View workflow'); wf.type = 'button'; wf.dataset.view = 'workflow';
   wf.setAttribute('aria-label', 'View workflow of ' + e.name); wf.onclick = () => catalogPopOpen(e.id, 'workflow', true);
