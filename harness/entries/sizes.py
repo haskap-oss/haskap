@@ -1,0 +1,204 @@
+# harness/entries/sizes.py
+# Purpose: How much disk space each catalog entry takes once installed: the estimates kept in
+#   config/entry-sizes.json (measured from installed copies, with the date they were measured),
+#   in words ("about 2.1 GB"), measuring an installation on this computer, and whether this
+#   computer has room for one before it is installed.
+# Used by: harness.entries.install_queue (the room check), harness.setup_cli (`./setup.sh
+#   install entry:<id>` and entries:all), harness.ui.entries_routes (the Catalog's cards),
+#   harness.haskap_agents.catalog_view (what Haskap knows), scripts/entry_sizes.py (which writes
+#   the estimates), tests/entries/test_install_queue.py.
+#
+# An entry takes: its installation (toolchains/entries/<id>/<pin>/, or the pinned binary's
+# folder), its pinned source (catalog_upstream/<id>/, fetched when it is installed) and its
+# pinned container images (toolchains/images/<digest>/). A file linked from two of them (a data
+# file kept once in the shared data store) is counted once. An entry not installed where the
+# estimates were measured is estimated from an earlier pin of it there when one is, else its
+# size is unknown, and said so: its lockfile pins hashes, not sizes.
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from pathlib import Path
+
+from harness.paths import harness_root
+
+# The estimates, written by scripts/entry_sizes.py.
+DATA = harness_root() / "config" / "entry-sizes.json"
+# The space an installation needs beyond its size while it is made: its downloads and caches
+# (removed afterwards), as a share of its size, and at least this much free besides.
+WORKING_SHARE = 0.25
+MARGIN = 1 << 30
+# What an installation of unknown size is let start with: this much free.
+UNKNOWN_NEEDS = 4 << 30
+
+_cache: dict = {"mtime": None, "data": {}}
+
+
+# Returns: The estimates file as data ({"measured", "entries": {id: {...}}}), read again when it
+#   changed; {} when it is missing or cannot be read.
+def data(path: Path | None = None) -> dict:
+    p = Path(path or DATA)
+    try:
+        mtime = p.stat().st_mtime
+    except OSError:
+        return {}
+    if path is None and _cache["mtime"] == mtime:
+        return _cache["data"]
+    try:
+        got = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        got = {}
+    got = got if isinstance(got, dict) else {}
+    if path is None:
+        _cache.update(mtime=mtime, data=got)
+    return got
+
+
+# Returns: ``n`` bytes in words, rounded as a person reads a size: "about 2.1 GB",
+#   "about 340 MB", "under 1 MB".
+def words(n: int | None) -> str:
+    if n is None:
+        return ""
+    if n < 1_000_000:
+        return "under 1 MB"
+    if n < 1_000_000_000:
+        return f"about {round(n / 1_000_000):,} MB"
+    gb = n / 1_000_000_000
+    return f"about {gb:.1f} GB" if gb < 100 else f"about {round(gb)} GB"
+
+
+# Returns: ``n`` bytes exactly enough for a refusal: "1.24 GB", "512 MB".
+def amount(n: int) -> str:
+    return f"{n / 1_000_000_000:.2f} GB" if n >= 1_000_000_000 else f"{round(n / 1_000_000)} MB"
+
+
+# Returns: Entry ``entry_id``'s size as the Catalog and Haskap say it: {"bytes" (None when not
+#   known), "words" ("about 2.1 GB", or "" when not known), "known", "measured" (the date),
+#   "basis" ("measured": an installed copy; "earlier-pin": an earlier pin of it; "unknown"),
+#   "why" (when it is not known)}.
+def estimate(entry_id: str) -> dict:
+    d = data()
+    row = (d.get("entries") or {}).get(entry_id) or {}
+    n = row.get("bytes")
+    n = int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) and n >= 0 else None
+    out = {"bytes": n, "words": words(n), "known": n is not None,
+           "measured": str(d.get("measured") or ""), "basis": str(row.get("basis") or "unknown")}
+    if n is None:
+        out["why"] = str(row.get("why") or "Its size has not been measured yet.")
+    return out
+
+
+# Returns: The disk space files under ``paths`` take (allocated blocks), each file counted once
+#   however many of the paths, or links within them, reach it. Links are not followed.
+def usage(paths) -> int:
+    seen: set[tuple[int, int]] = set()
+    total = 0
+    stack = [Path(p) for p in paths]
+    while stack:
+        p = stack.pop()
+        try:
+            st = p.lstat()
+        except OSError:
+            continue
+        key = (st.st_dev, st.st_ino)
+        if key in seen:
+            continue
+        seen.add(key)
+        total += st.st_blocks * 512
+        if os.path.isdir(p) and not os.path.islink(p):
+            try:
+                with os.scandir(p) as it:
+                    stack.extend(Path(e.path) for e in it)
+            except OSError:
+                continue
+    return total
+
+
+# Returns: The folders entry ``entry`` takes on this computer, by part: {"install": [...],
+#   "source": [...], "images": [...]}, each only when it is there as pinned (an image not pulled,
+#   an installation not made, are left out).
+def parts(entry) -> dict[str, list[Path]]:
+    from harness.entries import install, upstream
+    from harness.runtime import container
+
+    m = entry.manifest
+    out: dict[str, list[Path]] = {"install": [], "source": [], "images": []}
+    try:
+        here = install.installed(entry)
+    except Exception:  # noqa: BLE001 - an installation that cannot be read is not counted
+        here = None
+    if here is not None and m.install.method != "none":
+        out["install"].append(Path(here))
+    if entry.source_dir is not None and Path(entry.source_dir).is_dir() \
+            and not upstream.missing_source(entry.source_dir):
+        out["source"].append(Path(entry.source_dir))
+    for img in images_of(m):
+        pin = container.pin_of(img)
+        if container.installed(pin) is not None:
+            out["images"].append(container.image_dir(pin))
+    return out
+
+
+# Returns: The pinned container images manifest ``m`` names (its sandbox image, the images its
+#   container engine starts, its service stack's).
+def images_of(m) -> list:
+    s = m.sandbox
+    out = [s.image] if s.image is not None else []
+    out += list(s.engine_images)
+    if s.stack is not None:
+        out += list(s.stack.images)
+    return out
+
+
+# Returns: What ``entry`` takes on this computer: {"bytes", "install", "source", "images"}, each
+#   part on its own and the whole with a file shared between parts counted once.
+def measure(entry) -> dict:
+    p = parts(entry)
+    return {"bytes": usage([x for v in p.values() for x in v]),
+            **{k: usage(v) for k, v in p.items()}}
+
+
+# Returns: This computer's free disk space where entries are installed (the toolchains' root,
+#   or the nearest folder above it that exists), in bytes.
+def free_space() -> int:
+    from harness.runtime import toolchains
+
+    p = Path(toolchains.install_root())
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    return shutil.disk_usage(p).free
+
+
+# Returns: The free space installing entries ``ids`` needs, all together: each one's size with
+#   room for its downloads and caches (WORKING_SHARE), plus MARGIN; an entry of unknown size
+#   counts as UNKNOWN_NEEDS.
+def needed(ids) -> int:
+    total = 0
+    for i in ids:
+        n = estimate(i)["bytes"]
+        total += UNKNOWN_NEEDS if n is None else int(n * (1 + WORKING_SHARE))
+    return total + MARGIN
+
+
+# Returns: Why this computer has no room to install entries ``ids`` (``names``: their names, in
+#   the same order, for the message), in plain words with the numbers; "" when it has room.
+#   ``ahead``: entries waiting to be installed before them, whose space is counted first.
+def room_problem(ids, names=None, ahead=()) -> str:
+    ids = list(ids)
+    names = list(names or ids)
+    try:
+        free = free_space()
+    except OSError:
+        return ""
+    need = needed([*ahead, *ids])
+    if free >= need:
+        return ""
+    sizes = [estimate(i) for i in ids]
+    what = ", ".join(f"{n} ({s['words'] or 'size not known'})" for n, s in zip(names, sizes))
+    queued = (f", with the {len(ahead)} entr{'y' if len(ahead) == 1 else 'ies'} waiting before "
+              "it" if ahead else "")
+    return (f"Not enough free disk space to install {what}: it needs {amount(need)} free"
+            f"{queued} (its size, room to unpack, and 1 GB to spare), and this computer has "
+            f"{amount(free)} free. Free some space, then try again.")

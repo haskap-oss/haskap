@@ -12,6 +12,7 @@
 #   ./setup.sh                 install what is missing, start Haskap, open it in the browser
 #   ./setup.sh status          what is installed and set up, and whether Haskap runs
 #   ./setup.sh stop            stop the Haskap this script started (runs keep going)
+#   ./setup.sh install entry:<id>   install one catalog entry (entries:all: every one)
 #   ./setup.sh link            a new setup link (the owner's setup) for the running Haskap
 #   ./setup.sh recover-owner   a link that sets a new password for the owner
 #   ./setup.sh --help          every option
@@ -55,6 +56,10 @@ installed with sudo, which asks for your password once. The
 first run also downloads the pinned CAD wheels and viewer, which takes a few
 minutes. Run it again at any time: finished steps are kept, and a part that is
 missing or damaged is installed again.
+Catalog entries (the open-source projects Haskap plans with) are not installed
+by setup: install one from the Catalog's Install button, say yes when Haskap asks
+to install one a plan needs, or run ./setup.sh install entry:<id>;
+./setup.sh install entries:all installs every one.
 
 Commands:
   (none)             install what is missing, start Haskap, open it in the browser
@@ -69,6 +74,8 @@ Commands:
                      git (Haskap's own git, built where this computer's is too old)
                      tool-search (the search model for the catalog's skills)
                      (claude-code --wait SECONDS: first wait for its running sessions)
+                     entry:<id> (one catalog entry, exactly as pinned; harness entries list
+                     names them), entries:all (every catalog entry not installed yet)
 
 Options (with no command):
   --port N           serve on port N (default: the one used before, else 8765)

@@ -6,17 +6,21 @@
 # Used by: harness.ui.server (Handler.do_GET and _do_post hand these paths here first, after
 #   the owner's session was checked).
 #
-# Read only, except one write a person asks for, made by the module that owns it: the
-# approval mode (harness.runtime.approval_settings.save). Everything about an entry comes from its
+# Read only, except two writes a person asks for, each made by the module that owns it: the
+# approval mode (harness.runtime.approval_settings.save) and installing an entry (Install on its
+# card: harness.entries.install_queue, one at a time, with the one installer, after this
+# computer's free space was checked against its size). Everything about an entry comes from its
 # checked, pinned manifest (harness.entries.registry) and the support rules
 # (harness.entries.support), the same ones a run is refused by, so the page never says an
-# entry works where a run would be refused. Nothing here starts a run, installs anything or
-# calls a model: starting an entry from its page, and that run's page, are
+# entry works where a run would be refused. Nothing here starts a run or calls a model, and an
+# installation is never removed: starting an entry from its page, and that run's page, are
 # harness.ui.host_runs (its paths are handed there first).
 #
 # GET  /api/catalog                    the shelves and every entry, with its support
 # GET  /api/catalog/<entry id>         one entry's page
 # GET  /api/catalog/<entry id>/graph[?entry_point=<id>]   its graph (its own steps, drawn)
+# GET  /api/catalog/installs           the installs asked for in this process, by entry
+# POST /api/catalog/<entry id>/install  queues its installation (202 its job; 409 no room)
 # GET  /api/approval-mode              Settings > Approval
 # POST /api/approval-mode {mode}       saves it
 # GET  /api/run/<id>/results           what the run's entries produced, with each viewer
@@ -177,16 +181,16 @@ def support_of(m) -> list[dict]:
 # Returns: The catalog card of entry e: name, what it does, its outcome, its shelf and group
 #   (its manifest's), its area (harness.entries.areas), credit (repository, pinned version,
 #   commit, licence, its licence line and what the licence allows, authors), risk tier,
-#   whether it is installed as pinned, its support per connection, how many connections it
-#   works on, and whether its graph is drawn (has_graph).
+#   whether it is installed as pinned, its size once installed (harness.entries.sizes), its
+#   installation under way or failed (install: harness.entries.install_queue's job, or None), its
+#   support per connection, how many connections it works on, and whether its graph is drawn
+#   (has_graph).
 def card(e) -> dict:
-    from harness.entries import areas, install
+    from harness.entries import areas, install_queue
 
     m = e.manifest
-    try:
-        installed = install.installed(e) is not None
-    except Exception:  # noqa: BLE001 - an install that cannot be read is not installed
-        installed = False
+    st = install_queue.state_of(e)
+    installed = st["installed"]
     sup = support_of(m)
     tier = risk_tier(m)
     lic = areas.facts(m)
@@ -200,6 +204,7 @@ def card(e) -> dict:
             "risk": {"tier": tier, "words": RISK_WORDS.get(tier, ""),
                      "reasons": list(m.risk.reasons)},
             "installed": installed, "install_command": f"harness entries install {m.id}",
+            "size": st["size"], "install": st["job"] if not installed else None,
             "support": sup, "needs_model": _protocol(m) != "none",
             "works_on": sum(1 for s in sup if s["works"]),
             "has_graph": m.graph is not None}
@@ -422,6 +427,11 @@ def get(handler, path: str, query: dict) -> bool:
     if path == "/api/catalog":
         handler._json(200, catalog())
         return True
+    if path == "/api/catalog/installs":
+        from harness.entries import install_queue
+
+        handler._json(200, {"installs": install_queue.views()})
+        return True
     m = re.match(r"^/api/catalog/([^/]+)/graph$", path)
     if m:
         eid = unquote(m.group(1))
@@ -496,6 +506,16 @@ def post(handler, path: str, body: dict) -> bool:
     from harness.ui import host_runs, run_help
 
     if host_runs.post(handler, path, body) or run_help.post(handler, path, body):
+        return True
+    m = re.match(r"^/api/catalog/([^/]+)/install$", path)
+    if m:
+        from harness.entries import install_queue
+
+        eid = unquote(m.group(1))
+        if not _ENTRY.match(eid):
+            handler._json(404, {"error": "There is no such entry in the catalog."})
+            return True
+        handler._json(*install_queue.request(eid))
         return True
     if path == "/api/approval-mode":
         from harness.runtime import approval_settings

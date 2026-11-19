@@ -1,0 +1,212 @@
+# tests/entries/test_install_queue.py
+# Purpose: Checks installing catalog entries after setup: each entry's size in words from the
+#   measured estimates (config/entry-sizes.json, with the day it was measured; unknown said so);
+#   the Catalog's install queue (harness.entries.install_queue): one install at a time in the
+#   order asked, its phase and percent, an error in plain words that Try again queues anew, and no
+#   install without room on this computer (refused with the numbers); the installer's own progress
+#   (install.reporting); a skill pack whose source is not fetched is not installed; and
+#   `./setup.sh install entry:<id>` / `entries:all`, which keep what is installed.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+
+from harness.entries import install, install_queue, registry, sizes
+from tests.support.install_standin import InstallStandIn
+
+GODOGEN, TYPST = "godogen", "typst"
+
+
+# Waits until ``check()`` is true (at most ``timeout`` seconds). Returns: its last value.
+def _until(check, timeout: float = 20):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        got = check()
+        if got:
+            return got
+        time.sleep(0.02)
+    return check()
+
+
+def test_sizes_are_said_as_a_person_reads_them():
+    assert sizes.words(2_134_000_000) == "about 2.1 GB"
+    assert sizes.words(340_200_000) == "about 340 MB"
+    assert sizes.words(12_000) == "under 1 MB"
+    assert sizes.words(None) == ""
+    assert sizes.amount(1_240_000_000) == "1.24 GB"
+
+
+def test_the_checkout_s_estimates_cover_every_entry_with_the_day_measured():
+    d = json.loads(sizes.DATA.read_text())
+    assert d["measured"] and d["entries"]
+    listed = set(registry.entries())
+    assert listed <= set(d["entries"]), listed - set(d["entries"])
+    for i, row in d["entries"].items():
+        if row["bytes"] is None:
+            # Unknown is said, with why.
+            assert row["basis"] == "unknown" and row["why"], i
+        else:
+            assert row["basis"] in ("measured", "earlier-pin") and row["measured"], i
+    assert sizes.estimate("godogen")["words"] == "about 2.1 GB"
+
+
+def test_an_unknown_size_says_why(tmp_path, monkeypatch):
+    InstallStandIn(monkeypatch, tmp_path, [], sizes_of={"zaproxy": {
+        "bytes": None, "basis": "unknown", "why": "Its lockfile pins hashes, not sizes."}})
+    got = sizes.estimate("zaproxy")
+    assert got["bytes"] is None and not got["known"] and got["words"] == ""
+    assert got["why"] == "Its lockfile pins hashes, not sizes."
+
+
+def test_one_install_at_a_time_in_order_with_its_progress(tmp_path, monkeypatch):
+    s = InstallStandIn(monkeypatch, tmp_path, [GODOGEN, TYPST])
+    st, first = install_queue.request(GODOGEN)
+    assert st == 202 and first["state"] in ("queued", "installing")
+    assert first["size"] == "about 2.1 GB"
+    st, second = install_queue.request(TYPST)
+    assert st == 202 and second["state"] == "queued" and second["position"] == 1
+    # Asking again for one under way queues nothing new.
+    assert install_queue.request(GODOGEN)[0] == 200
+    going = _until(lambda: (v := install_queue.view(GODOGEN)) and v["percent"] == 40 and v)
+    assert going["state"] == "installing" and going["phase"] == "Installing its Python packages"
+    assert install_queue.view(TYPST)["state"] == "queued"
+    assert install_queue.view(TYPST)["phase"] == "Waiting for the install before it"
+    assert s.started == [GODOGEN]
+    s.release(GODOGEN)
+    assert _until(lambda: install_queue.view(GODOGEN)["state"] == "installed")
+    assert _until(lambda: s.started == [GODOGEN, TYPST])
+    s.release(TYPST)
+    assert install_queue.INSTALLS.wait(20)
+    assert install_queue.view(TYPST)["state"] == "installed"
+    e = registry.get(GODOGEN)
+    assert install_queue.state_of(e)["installed"] is True
+    # Installed: there is nothing to queue.
+    assert install_queue.request(GODOGEN) == (200, {"entry": GODOGEN, "name": "Godogen",
+                                                   "state": "installed"})
+
+
+def test_a_failure_is_said_in_plain_words_and_try_again_queues_it_anew(tmp_path, monkeypatch):
+    s = InstallStandIn(monkeypatch, tmp_path, [GODOGEN])
+    install_queue.request(GODOGEN)
+    _until(lambda: s.started)
+    s.fail(GODOGEN, "refused: https://example.org/godot.zip could not be downloaded: timed out")
+    assert _until(lambda: install_queue.view(GODOGEN)["state"] == "failed")
+    v = install_queue.view(GODOGEN)
+    assert v["error"] == ("Godogen could not be installed: https://example.org/godot.zip could "
+                          "not be downloaded: timed out.")
+    assert install_queue.state_of(registry.get(GODOGEN))["state"] == "failed"
+    st, again = install_queue.request(GODOGEN)
+    assert st == 202
+    assert install_queue.INSTALLS.wait(20)
+    assert install_queue.view(GODOGEN)["state"] == "installed" and s.started == [GODOGEN] * 2
+
+
+def test_no_install_without_room_said_with_the_numbers(tmp_path, monkeypatch):
+    s = InstallStandIn(monkeypatch, tmp_path, [GODOGEN], free=1_200_000_000)
+    st, body = install_queue.request(GODOGEN)
+    assert st == 409 and not s.started and install_queue.view(GODOGEN) is None
+    assert body["error"] == ("Not enough free disk space to install Godogen (about 2.1 GB): it "
+                             "needs 3.70 GB free (its size, room to unpack, and 1 GB to spare), "
+                             "and this computer has 1.20 GB free. Free some space, then try "
+                             "again.")
+
+
+def test_the_room_check_counts_the_installs_waiting_first(tmp_path, monkeypatch):
+    s = InstallStandIn(monkeypatch, tmp_path, [GODOGEN, TYPST], free=5_000_000_000)
+    assert install_queue.request(GODOGEN)[0] == 202
+    st, body = install_queue.request(TYPST)
+    assert st == 409 and "with the 1 entry waiting before it" in body["error"]
+    s.release_all()
+    assert install_queue.INSTALLS.wait(20)
+
+
+def test_the_installer_says_its_phase_and_a_download_s_bytes(tmp_path, monkeypatch):
+    # A pip-venv installation, its methods replaced so nothing is downloaded or run.
+    e = registry.get("bandit")
+    monkeypatch.setattr(install, "installed", lambda entry: None)
+    monkeypatch.setattr(registry.Entry, "source_refusal", lambda self: "")
+    monkeypatch.setattr(install, "METHODS", {**install.METHODS, "pip-venv": lambda entry, **kw:
+                                             (install._say("", 50, 100), "made")[1]})
+    told = []
+    with install.reporting(lambda *a: told.append(a)):
+        assert install.install(e).startswith("made")
+    assert ("Installing its Python packages", 0, 0) in told and ("", 50, 100) in told
+    # Outside reporting, nothing is told and nothing fails.
+    install._say("Building it")
+
+
+def test_a_skill_pack_whose_source_is_not_fetched_is_not_installed(tmp_path):
+    e = registry.get("superpowers")
+    folder = tmp_path / "superpowers"
+    folder.mkdir()
+    from harness.entries import upstream
+
+    (folder / upstream.RECORD).write_text("{}")
+    fake = registry.Entry(manifest=e.manifest, adapter_dir=e.adapter_dir, source_dir=folder)
+    assert install.installed(fake) is None
+    (folder / "SKILL.md").write_text("# a skill\n")
+    assert install.installed(fake) == folder
+
+
+# ----------------------------------------------------------------- ./setup.sh install entry:<id>
+
+def _setup(*names, capsys):
+    from harness import setup_cli
+
+    args = type("A", (), {"names": list(names), "wait": 0})()
+    status = setup_cli.cmd_install(args)
+    return status, capsys.readouterr().out
+
+
+def test_setup_installs_one_entry_and_keeps_an_installed_one(tmp_path, monkeypatch, capsys):
+    s = InstallStandIn(monkeypatch, tmp_path, [GODOGEN])
+    s.release(GODOGEN)
+    status, out = _setup("entry:godogen", "entry:typst", capsys=capsys)
+    assert status == 0 and s.started == [GODOGEN], out
+    assert "Godogen (about 2.1 GB) ..." in out and "Godogen installed (stand-in)" in out
+    assert "Typst: installed as pinned" in out
+
+
+def test_setup_installs_every_entry_not_installed_yet(tmp_path, monkeypatch, capsys):
+    s = InstallStandIn(monkeypatch, tmp_path, [GODOGEN, TYPST])
+    s.release_all()
+    status, out = _setup("entries:all", capsys=capsys)
+    assert status == 0 and sorted(s.started) == sorted([GODOGEN, TYPST]), out
+    kept = len(registry.entries()) - 2
+    assert f"Installing 2 catalog entries not installed yet (about 4.2 GB in all; {kept} " \
+           "already installed are kept):" in out
+    assert "Installed 2 of 2." in out
+
+
+def test_setup_refuses_an_entry_without_room_and_an_unknown_one(tmp_path, monkeypatch, capsys):
+    s = InstallStandIn(monkeypatch, tmp_path, [GODOGEN], free=10 << 20)
+    status, out = _setup("entry:godogen", "entry:no-such", capsys=capsys)
+    assert status == 1 and not s.started
+    assert "Not enough free disk space to install Godogen" in out
+    assert "no-such: there is no such catalog entry" in out
+
+
+def test_setup_names_are_checked(capsys):
+    from harness import setup_cli
+
+    assert setup_cli._install_name("entry:godogen") == "entry:godogen"
+    assert setup_cli._install_name("entries:all") == "entries:all"
+    assert setup_cli._install_name("chrome") == "chrome"
+    import argparse
+
+    with pytest.raises(argparse.ArgumentTypeError, match="entry:<id>"):
+        setup_cli._install_name("entry:")
+
+
+def test_setup_says_it_installs_no_entry_and_how_to_add_them(tmp_path, monkeypatch):
+    from harness import setup_cli
+
+    InstallStandIn(monkeypatch, tmp_path, [GODOGEN])
+    said = setup_cli.entries_note()
+    n = len(registry.entries())
+    assert said.startswith(f"Catalog entries: {n - 1} of {n} installed. Setup installs none")
+    assert "./setup.sh install entry:<id>" in said and "entries:all for every one (about 58" in said

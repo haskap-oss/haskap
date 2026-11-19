@@ -22,6 +22,10 @@
 # when one is set (harness.runtime.mirror), and checked against the same sha256 and size.
 # The marker records which served each (``fetched_from``), and where the source came from
 # when it was fetched.
+#
+# What an installation is doing can be followed (reporting): the phase it is in and, for a
+# download, its bytes so far and its size. The Catalog's Install (harness.entries.
+# install_queue) shows it on the entry's card; the installation itself is the same.
 
 from __future__ import annotations
 
@@ -34,9 +38,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import urllib.parse
 import urllib.request
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 from harness.entries.registry import Entry
@@ -68,6 +74,39 @@ def declared_version(toolchain: str) -> str:
 
 def _refuse(message: str):
     raise InstallError(message)
+
+
+# The progress function of the installation running in this thread (reporting), if any.
+_REPORT = threading.local()
+
+
+# Within it, the installations this thread runs tell ``fn(phase, done, total)`` what they are
+#   doing: phase in words ("" while a download goes on in the phase already said), and for a
+#   download its bytes so far and its size (0 when not known).
+@contextmanager
+def reporting(fn):
+    was = getattr(_REPORT, "fn", None)
+    _REPORT.fn = fn
+    try:
+        yield
+    finally:
+        _REPORT.fn = was
+
+
+# Tells this thread's progress function (reporting) what the installation is doing; a failing
+#   one never stops the installation.
+def _say(phase: str = "", done: int = 0, total: int = 0) -> None:
+    fn = getattr(_REPORT, "fn", None)
+    if fn is not None:
+        try:
+            fn(phase, done, total)
+        except Exception:  # noqa: BLE001 - progress is shown, never needed
+            pass
+
+
+# The phase each method's installation starts in, in words.
+_PHASES = {"pip-venv": "Installing its Python packages", "npm-ci": "Installing its Node packages",
+           "release": "Downloading it", "binary": "Installing it", "none": "Checking it"}
 
 
 # Returns: The sha256 of what pins the entry's installation beyond its commit: its
@@ -167,7 +206,12 @@ def installed(entry: Entry) -> Path | None:
     m = entry.manifest.install
     if m.method == "none":
         # A skill pack: nothing to install; it is its pinned source (checked unchanged when
-        # it is installed or run), on its host's installation.
+        # it is installed or run), on its host's installation. Where the checkout keeps only
+        # its pin record (its source not fetched yet), it is not installed.
+        from harness.entries import upstream
+
+        if entry.source_dir is not None and upstream.missing_source(entry.source_dir):
+            return None
         return entry.source_dir
     if m.method == "binary":
         found = BINARIES[m.toolchain]()
@@ -237,6 +281,7 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     if entry.source_dir is not None and upstream.missing_source(entry.source_dir):
         # The repository keeps only the entry's pin record: its source is fetched at the
         # pinned commit first, and kept only when its tree hash is the record's.
+        _say("Fetching its pinned source")
         try:
             source_from = upstream.restore_from(entry.source_dir)[1]
         except (ValueError, subprocess.CalledProcessError) as exc:
@@ -252,6 +297,7 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     if installed(entry) is not None:
         done = f"{entry.manifest.name} is installed as pinned"
     else:
+        _say(_PHASES.get(m.method, "Installing it"))
         done = METHODS[m.method](entry, index_url=index_url, **data)
         if source_from and m.method in ("pip-venv", "npm-ci", "release"):
             _note_source(install_dir(entry), source_from)
@@ -264,6 +310,11 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     from harness.runtime.container import ImageError
     from harness.runtime.display import DisplayError
 
+    wants = set(entry.manifest.sandbox.needs)
+    if wants & {"container", "container-engine", "service-stack"}:
+        _say("Fetching its container image")
+    elif "display" in wants:
+        _say("Setting up its display")
     try:
         return "\n".join([done, *needs.install_for(entry)])
     except (ImageError, DisplayError) as exc:
@@ -414,10 +465,12 @@ def _npm_build_into(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path,
     shutil.copyfile(lock, work / "package-lock.json")
     _fetch_data(entry, work, tmp, data_url, fetched)
     node_bin = _build_node_bin(entry, work, tmp, toolchain_bin)
+    _say("Installing its Node packages")
     proc = npm_ci(work, node_bin, tmp, optional=True)
     if proc.returncode != 0:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+    _say("Building it")
     for script in m.build:
         proc = npm_run(work, node_bin, tmp, script)
         if proc.returncode != 0:
@@ -509,8 +562,13 @@ def _fetch_one(url: str, sha256: str, dest: Path, size_pin: int = 0) -> None:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=300) as resp, dest.open("wb") as out:
+            try:
+                total = size_pin or int(resp.headers.get("Content-Length") or 0)
+            except (TypeError, ValueError):
+                total = size_pin
             for chunk in iter(lambda: resp.read(1 << 20), b""):
                 size += len(chunk)
+                _say("", size, total)
                 if size_pin and size > size_pin:
                     _refuse(f"refused: {url} is larger than its pinned {size_pin} bytes")
                 if size > (size_pin or MAX_DOWNLOAD) or size > MAX_PINNED_DOWNLOAD:
@@ -702,6 +760,8 @@ def _sha256_of(path: Path) -> str:
 # ``fetched`` (when given) records where each came from (_stored).
 def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
                 fetched: dict[str, str] | None = None) -> None:
+    if entry.manifest.install.data:
+        _say("Downloading its data files")
     for d in entry.manifest.install.data:
         kept = _stored(d, tmp, data_url, fetched)
         if d.unpack != "file":
@@ -811,10 +871,12 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             if tool.is_file() and not tool.is_symlink():
                 tool.chmod(tool.stat().st_mode | 0o555)
         if m.node_lockfile:
+            _say("Installing its Node packages")
             _node_packages(entry, work / "node", Path(tmp))
         if m.lockfile:
             # Its own Python environment beside the downloads (its python links to the
             # interpreter it was made from; the broker lets the jail read that).
+            _say("Installing its Python packages")
             uv = toolchains.uv()
             if uv is None:
                 _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")

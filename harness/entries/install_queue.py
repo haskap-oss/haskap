@@ -1,0 +1,253 @@
+# harness/entries/install_queue.py
+# Purpose: Installing catalog entries while Haskap runs, one at a time, in the order asked: the
+#   Catalog's Install and Haskap's "Install it" answer queue an entry here, and one worker thread
+#   installs each with the one installer (harness.entries.install.install: pinned, every download
+#   hash-checked), saying its phase and how far it is, and, when it fails, why in plain words.
+# Used by: harness.ui.entries_routes (POST /api/catalog/<id>/install, GET /api/catalog/installs,
+#   each card's install state), harness.haskap_agents.planner (the install question's answer),
+#   harness.ui.plan_runs (the plan card's steps), tests/entries/test_install_queue.py,
+#   tests/support/install_standin.py.
+#
+# Before an entry is queued, and again when its turn comes, this computer's free space is checked
+# against its size (harness.entries.sizes; the entries waiting before it counted first): without
+# room it is refused with the numbers. How far it is comes from the size of the installation
+# being made (its temporary folder under toolchains/entries/<id>/) against its measured size, and
+# from a download's own bytes when its size is known; the phase from the installer
+# (install.reporting). A finished job is kept for this process's life, so a card can say
+# "Installed" or show its error with Try again; asking again after a failure queues it anew.
+# Nothing here removes an installation.
+
+from __future__ import annotations
+
+import threading
+import time
+import urllib.error
+
+QUEUED, INSTALLING, INSTALLED, FAILED = "queued", "installing", "installed", "failed"
+ACTIVE = (QUEUED, INSTALLING)
+# How often the worker measures the installation being made, in seconds.
+POLL = 1.5
+
+
+# Returns: Why ``exc`` stopped the installation of ``name``, in plain words.
+def plain_error(name: str, exc: BaseException) -> str:
+    from harness.runtime.toolchain_install import InstallError
+
+    if isinstance(exc, InstallError):
+        text = str(exc).strip().removeprefix("refused: ").strip()
+        return f"{name} could not be installed: {text[:1].lower()}{text[1:]}".rstrip(".") + "."
+    if isinstance(exc, (OSError, urllib.error.URLError)):
+        return (f"{name} could not be installed: the download or installation was interrupted "
+                f"({str(exc)[:200] or type(exc).__name__}). Check the connection and free space, "
+                "then try again.")
+    return f"{name} could not be installed: {type(exc).__name__}: {str(exc)[:200]}."
+
+
+class Installs:
+    # An empty queue; its worker starts with the first entry queued.
+    def __init__(self):
+        self.mu = threading.Lock()
+        self.wake = threading.Condition(self.mu)
+        self.jobs: dict[str, dict] = {}
+        self.order: list[str] = []
+        self.worker: threading.Thread | None = None
+
+    # Returns: The job of ``entry_id`` as the page shows it, or None: {"entry", "name", "state"
+    #   (queued, installing, installed, failed), "phase", "percent" (None when not known),
+    #   "error", "position" (its place in the queue, 1 next), "size" (sizes.estimate's words)}.
+    def view(self, entry_id: str) -> dict | None:
+        with self.mu:
+            j = self.jobs.get(entry_id)
+            if j is None:
+                return None
+            out = {k: j[k] for k in ("entry", "name", "state", "phase", "percent", "error",
+                                     "size", "line")}
+            waiting = [i for i in self.order if self.jobs[i]["state"] == QUEUED]
+            out["position"] = waiting.index(entry_id) + 1 if entry_id in waiting else 0
+            return out
+
+    # Returns: Every job, by entry.
+    def views(self) -> dict[str, dict]:
+        with self.mu:
+            ids = list(self.jobs)
+        return {i: v for i in ids if (v := self.view(i)) is not None}
+
+    # Returns: Whether any entry is queued or installing.
+    def busy(self) -> bool:
+        with self.mu:
+            return any(j["state"] in ACTIVE for j in self.jobs.values())
+
+    # Queues ``entry_id`` for installation, unless it is installed, queued or installing.
+    # Returns: (status, body): 202 and its job when queued; 200 and its job (or {"entry", "state":
+    #   "installed"}) when there is nothing to queue; 404 for an entry not in the catalog; 409
+    #   {"error"} when this computer has no room for it (said with the numbers).
+    def request(self, entry_id: str) -> tuple[int, dict]:
+        from harness.entries import install, registry, sizes
+
+        try:
+            e = registry.get(entry_id)
+        except ValueError as exc:
+            return 409, {"error": f"The catalog could not be read: {str(exc)[:300]}"}
+        if e is None:
+            return 404, {"error": "There is no such entry in the catalog."}
+        with self.mu:
+            active = (self.jobs.get(entry_id) or {}).get("state") in ACTIVE
+        if active:
+            return 200, self.view(entry_id)
+        try:
+            done = install.installed(e) is not None
+        except Exception:  # noqa: BLE001 - an installation that cannot be read is not one
+            done = False
+        if done:
+            return 200, {"entry": entry_id, "name": e.manifest.name, "state": INSTALLED}
+        with self.mu:
+            ahead = [i for i in self.order if self.jobs[i]["state"] in ACTIVE]
+        why = sizes.room_problem([entry_id], [e.manifest.name], ahead=ahead)
+        if why:
+            return 409, {"error": why, "entry": entry_id}
+        with self.mu:
+            self.jobs[entry_id] = {"entry": entry_id, "name": e.manifest.name, "state": QUEUED,
+                                   "phase": "Waiting for the install before it"
+                                   if ahead else "Starting", "percent": None, "error": "",
+                                   "size": sizes.estimate(entry_id)["words"], "line": "",
+                                   "at": time.time()}
+            if entry_id in self.order:
+                self.order.remove(entry_id)
+            self.order.append(entry_id)
+            if self.worker is None or not self.worker.is_alive():
+                self.worker = threading.Thread(target=self._work, name="entry-installs",
+                                               daemon=True)
+                self.worker.start()
+            self.wake.notify_all()
+        return 202, self.view(entry_id)
+
+    # The worker: installs each queued entry in turn, then waits for more.
+    def _work(self) -> None:
+        while True:
+            with self.mu:
+                nxt = next((i for i in self.order if self.jobs[i]["state"] == QUEUED), None)
+                if nxt is None:
+                    self.worker = None
+                    return
+                self.jobs[nxt].update(state=INSTALLING, phase="Starting", percent=0)
+                for i in self.order:
+                    if self.jobs[i]["state"] == QUEUED:
+                        self.jobs[i]["phase"] = "Waiting for the install before it"
+            self._install(nxt)
+
+    # Sets the job of ``entry_id`` (fields), under the lock.
+    def _set(self, entry_id: str, **fields) -> None:
+        with self.mu:
+            self.jobs[entry_id].update(fields)
+
+    # Installs ``entry_id`` (its turn has come): its room checked again, then the installer run,
+    #   its progress followed; the job ends installed or failed.
+    def _install(self, entry_id: str) -> None:
+        from harness.entries import install, registry, sizes
+
+        e = registry.get(entry_id)
+        name = e.manifest.name if e is not None else entry_id
+        if e is None:
+            self._set(entry_id, state=FAILED, error=f"{name} is no longer in the catalog.")
+            return
+        why = sizes.room_problem([entry_id], [name])
+        if why:
+            self._set(entry_id, state=FAILED, error=why, phase="")
+            return
+        expect = (sizes.data().get("entries") or {}).get(entry_id, {}).get("install") or 0
+        folder = install.install_dir(e).parent
+        before = {p.name for p in folder.iterdir()} if folder.is_dir() else set()
+        stop = threading.Event()
+        seen = {"download": 0.0}
+
+        # The installer's progress: its phase, and a download's share when its size is known.
+        def told(phase: str, done: int, total: int) -> None:
+            if phase:
+                self._set(entry_id, phase=phase)
+            if total:
+                seen["download"] = min(1.0, done / total)
+
+        # Measures the installation being made against its measured size, until stopped.
+        def follow() -> None:
+            while not stop.wait(POLL):
+                made = [p / "env" for p in (folder.iterdir() if folder.is_dir() else ())
+                        if p.name not in before and p.name.startswith("tmp")]
+                share = (sizes.usage(made) / expect) if expect and made else 0.0
+                share = max(share, seen["download"] if not expect else 0.0)
+                pct = int(min(share, 0.99) * 100)
+                with self.mu:
+                    j = self.jobs[entry_id]
+                    if j["state"] == INSTALLING and pct > (j["percent"] or 0):
+                        j["percent"] = pct
+
+        watcher = threading.Thread(target=follow, name=f"install-{entry_id}", daemon=True)
+        watcher.start()
+        try:
+            with install.reporting(told):
+                line = install.install(e)
+        except Exception as exc:  # noqa: BLE001 - any failure is said on the card
+            stop.set()
+            self._set(entry_id, state=FAILED, error=plain_error(name, exc), phase="")
+            return
+        finally:
+            stop.set()
+            watcher.join(timeout=5)
+        self._set(entry_id, state=INSTALLED, percent=100, phase="", line=str(line)[:2000])
+        try:
+            from harness.haskap_agents import tool_search
+
+            # Its skills (its source is fetched now) join Haskap's tool library.
+            tool_search._LIB.clear()
+        except Exception:  # noqa: BLE001 - search reads the library afresh anyway
+            pass
+
+    # Waits until no entry is queued or installing, at most ``timeout`` seconds (tests).
+    # Returns: Whether it is idle.
+    def wait(self, timeout: float = 30) -> bool:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if not self.busy():
+                return True
+            time.sleep(0.05)
+        return not self.busy()
+
+
+# This process's queue.
+INSTALLS = Installs()
+
+
+# Returns: INSTALLS.request(entry_id).
+def request(entry_id: str) -> tuple[int, dict]:
+    return INSTALLS.request(entry_id)
+
+
+# Returns: INSTALLS.view(entry_id).
+def view(entry_id: str) -> dict | None:
+    return INSTALLS.view(entry_id)
+
+
+# Returns: INSTALLS.views().
+def views() -> dict[str, dict]:
+    return INSTALLS.views()
+
+
+# Returns: Entry ``e``'s state on this computer as the Catalog and Haskap say it: {"installed",
+#   "state" ("installed", "not_installed", or its job's: queued, installing, failed), "size"
+#   (sizes.estimate), "job" (its job, or None)}.
+def state_of(e) -> dict:
+    from harness.entries import install, sizes
+
+    try:
+        done = install.installed(e) is not None
+    except Exception:  # noqa: BLE001 - an installation that cannot be read is not one
+        done = False
+    job = INSTALLS.view(e.id)
+    state = "installed" if done else (job["state"] if job and job["state"] != INSTALLED
+                                      else "not_installed")
+    return {"installed": done, "state": state, "size": sizes.estimate(e.id), "job": job}
+
+
+# Clears the queue (tests): no job is kept.
+def reset() -> None:
+    global INSTALLS
+    INSTALLS = Installs()

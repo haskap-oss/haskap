@@ -1,13 +1,17 @@
 // harness/ui/page/catalog.js
 // Purpose: The Catalog page (#catalog; the home has no shelf buttons, as the mockup has it): its
 //   shelves as tabs, one shelf shown at a time with its blurb and (on a shelf that
-//   has them) its groups, each entry a card with View workflow and View graph. Each "View …" opens
+//   has them) its groups, each entry a card with View workflow and View graph, and, for an entry
+//   not installed on this computer, its size and Install: the install runs in the background, one
+//   at a time, its progress on the card (a thin bar with its percent or phase), an error in plain
+//   words with Try again (entryInstall*, also used by the plan card, page/plan.js). Each "View …" opens
 //   a pop-up over the Catalog: View graph (#catalog/<id>/graph) draws the entry's own steps with
 //   Haskap's ring around them; View workflow (#catalog/<id>) says what it is for, its credit,
 //   pinned version, licence, risk tier and whether it is installed, what it does and where it
 //   works per connection (and, for an entry that searches the web, where it can search and how).
 // Used by: index.html (render, the popstate handler: catalogKeep); reads GET
-//   /api/catalog, /api/catalog/<id> and /api/catalog/<id>/graph (harness.ui.entries_routes) and
+//   /api/catalog, /api/catalog/<id>, /api/catalog/<id>/graph and /api/catalog/installs, and posts
+//   /api/catalog/<id>/install (harness.ui.entries_routes, harness.entries.install_queue), and
 //   GET /api/entry-runs (harness.ui.host_runs). Graphs are drawn by page/graph.js
 //   (window.HaskapGraph.mountGraph); pop-ups are index.html's sheet().
 
@@ -39,6 +43,13 @@ const CATALOG_CSS = `
 .cat-support th{color:var(--dim);font-weight:600;font-size:12px}
 /* Headings and the connection's name wrap between words only: never "Connecti / on". */
 .cat-support th,.cat-support td:first-child{overflow-wrap:break-word}
+.entry-install{display:grid;gap:5px;font-size:12.5px;min-width:0}.entry-install:empty{display:none}
+.entry-install-bar{height:4px;border-radius:2px;background:var(--line-soft);overflow:hidden}
+.entry-install-bar>span{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .4s ease}
+.entry-install-bar.waiting>span{width:30%;opacity:.45;animation:entry-install-wait 1.4s ease-in-out infinite alternate}
+@keyframes entry-install-wait{from{transform:translateX(0)}to{transform:translateX(233%)}}
+.entry-install-said{color:var(--dim);overflow-wrap:anywhere}
+.entry-install .problem{margin:0}.entry-install-retry{justify-self:start}
 @media(max-width:620px){.modal.cat-pop{padding:12px}.cat-pop-head{padding:14px 14px 0}.cat-pop-credit{padding:4px 14px 0}
   .modal.cat-pop .sheet>.body{padding:10px 14px 14px}.cat-facts{grid-template-columns:1fr}.cat-facts dd{margin-bottom:4px}.cat-support .cat-how{display:none}}
 `;
@@ -68,15 +79,84 @@ function catalogWorksOn(e){
 // Claude Code" (its area, harness/entries/areas.py), or the licence alone from an older server.
 function catalogLicence(c){ return (c && (c.licence_line || c.licence)) || ''; }
 
-// One entry's card on a shelf: name, what it does, credit, risk tier and whether installed, with
-// View workflow and View graph (each a pop-up; View graph disabled, said why, when it is not drawn).
+// ---- Installing an entry (POST /api/catalog/<id>/install: harness.entries.install_queue) ----
+
+// The installs asked for in this Haskap (GET /api/catalog/installs, by entry), and who follows them:
+// each listener fn(jobs) is called after each read, and is dropped when it returns false. Read every
+// 1.5 s while one is queued or installing and someone follows.
+const entryInstalls = {jobs: {}, fns: new Set(), timer: null};
+// Adds listener fn and reads the installs soon. Returns nothing.
+function entryInstallsOn(fn){ entryInstalls.fns.add(fn); entryInstallsTick(200); }
+// Reads the installs after delay ms (once at a time), tells each listener, and reads again while
+// one is under way.
+function entryInstallsTick(delay){
+  if (entryInstalls.timer) return;
+  entryInstalls.timer = setTimeout(async () => {
+    entryInstalls.timer = null;
+    let r = null;
+    try { r = await api('/api/catalog/installs'); } catch (e) { r = null; }
+    if (r && r.installs) entryInstalls.jobs = r.installs;
+    for (const fn of [...entryInstalls.fns]) {
+      let keep = false; try { keep = fn(entryInstalls.jobs) !== false; } catch (e) { console.error(e); }
+      if (!keep) entryInstalls.fns.delete(fn);
+    }
+    const going = Object.values(entryInstalls.jobs).some(j => j.state === 'queued' || j.state === 'installing');
+    if (entryInstalls.fns.size && (going || !r)) entryInstallsTick(1500);
+  }, delay);
+}
+// Asks Haskap to install entry id. Returns its job ({entry, state, ...}) or {error} (no room: said with
+// the numbers; or it could not be reached).
+async function entryInstallStart(id){
+  const r = await post('/api/catalog/' + encodeURIComponent(id) + '/install', {}).catch(e => reachError(e));
+  if (r && r.state) entryInstalls.jobs[id] = r;
+  return r || {error: 'It could not be installed.'};
+}
+// Whether job j is queued or installing.
+const entryInstallGoing = j => !!j && (j.state === 'queued' || j.state === 'installing');
+// Fills box with job j of the entry named name: a thin bar with its percent (or a moving one while
+// it waits or its share is not known) and what it is doing ("Installing Godogen… 40% · Downloading
+// it"), or its error with Try again (retry()). An installed or absent job leaves box empty.
+function entryInstallShow(box, j, name, retry){
+  box.textContent = '';
+  if (!j || j.state === 'installed') return;
+  if (j.state === 'failed') {
+    const p = el('div', 'problem', sentence(j.error || 'It could not be installed.')); p.dataset.part = 'entry-install-error';
+    p.setAttribute('role', 'alert');
+    const again = el('button', 'ghost small entry-install-retry', 'Try again'); again.type = 'button'; again.dataset.part = 'entry-install-retry';
+    again.onclick = () => { again.disabled = true; retry(); };
+    box.append(p, again); return;
+  }
+  const pct = j.state === 'installing' && j.percent != null ? Math.max(0, Math.min(100, j.percent)) : null;
+  const bar = el('div', 'entry-install-bar' + (pct == null ? ' waiting' : '')); bar.dataset.part = 'entry-install-bar';
+  bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', 'Installing ' + name);
+  bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100');
+  if (pct != null) bar.setAttribute('aria-valuenow', String(pct));
+  const fill = el('span'); if (pct != null) fill.style.width = pct + '%'; bar.append(fill);
+  const said = j.state === 'queued'
+    ? 'Waiting to install ' + name + (j.position > 1 ? ' (' + j.position + ' in line)' : '') + '…'
+    : 'Installing ' + name + '…' + (pct != null ? ' ' + pct + '%' : '') + (j.phase && j.phase !== 'Starting' ? ' · ' + j.phase : '');
+  const line = el('div', 'entry-install-said', said); line.dataset.part = 'entry-install-said'; line.setAttribute('role', 'status');
+  box.append(bar, line);
+}
+// The words of an entry's state on this computer: "Installed", or "Not installed · about 2.1 GB"
+// ("· size not known" when it was never measured).
+function entryInstallWords(e){
+  if (e.installed) return 'Installed';
+  const s = e.size || {};
+  return 'Not installed · ' + (s.words || 'size not known');
+}
+
+// One entry's card on a shelf: name, what it does, credit, risk tier and whether installed (with
+// its size when not), with View workflow and View graph (each a pop-up; View graph disabled, said
+// why, when it is not drawn), and Install for one not installed, its progress under them.
 function catalogCard(e){
   const c = el('div', 'cat-card'); c.dataset.entry = e.id; c.dataset.part = 'catalog-card';
+  c.dataset.installed = String(!!e.installed);
   c.append(el('h4', null, e.name), el('p', null, e.summary));
   const meta = el('div', 'cat-meta');
+  const inst = el('span', null, entryInstallWords(e)); inst.dataset.part = 'catalog-installed';
   meta.append(el('span', null, e.credit.version + ' · ' + catalogLicence(e.credit)),
-    el('span', null, 'Risk ' + e.risk.tier),
-    el('span', null, e.installed ? 'Installed' : 'Not installed'),
+    el('span', null, 'Risk ' + e.risk.tier), inst,
     el('span', null, catalogWorksOn(e)));
   const acts = el('div', 'cat-card-acts');
   const wf = el('button', 'ghost small', 'View workflow'); wf.type = 'button'; wf.dataset.view = 'workflow';
@@ -84,14 +164,47 @@ function catalogCard(e){
   const gr = el('button', 'ghost small', 'View graph'); gr.type = 'button'; gr.dataset.view = 'graph';
   gr.setAttribute('aria-label', 'View graph of ' + e.name);
   acts.append(wf, gr);
+  const box = el('div', 'entry-install'); box.dataset.part = 'catalog-install';
+  if (!e.installed) {
+    const ins = el('button', 'small', 'Install'); ins.type = 'button'; ins.dataset.part = 'catalog-install-button';
+    ins.setAttribute('aria-label', 'Install ' + e.name + ((e.size || {}).words ? ', ' + e.size.words : ''));
+    // Starts its install (or Try again's), then follows it on the card.
+    const go = async () => {
+      ins.disabled = true;
+      const j = await entryInstallStart(e.id);
+      if (j.error) { ins.disabled = false; entryInstallShow(box, {state: 'failed', error: j.error}, e.name, go); return; }
+      catalogFollow(c, e, ins, box, go, j);
+    };
+    ins.onclick = go;
+    acts.append(ins);
+    if (e.install) catalogFollow(c, e, ins, box, go, e.install);
+  }
   if (e.has_graph) gr.onclick = () => catalogPopOpen(e.id, 'graph', true);
   else {
     gr.disabled = true;
     const why = el('span', 'dim', 'Its graph is not drawn yet'); why.id = 'cat-nograph-' + e.id; why.dataset.part = 'catalog-no-graph';
     gr.setAttribute('aria-describedby', why.id); acts.append(why);
   }
-  c.append(meta, acts);
+  c.append(meta, acts, box);
   return c;
+}
+
+// Shows job j of entry e on its card c (Install hidden while it is queued or installing), and
+// follows it there until it ends: installed, the card is drawn again as installed; failed, its error
+// with Try again (go). Stops once the card is no longer on the page.
+function catalogFollow(c, e, ins, box, go, j){
+  const show = job => {
+    if (job && job.state === 'installed') {
+      e.installed = true; e.install = null; e.size = e.size || {};
+      if (c.isConnected) c.replaceWith(catalogCard(e));
+      return false;
+    }
+    ins.hidden = entryInstallGoing(job); ins.disabled = entryInstallGoing(job);
+    entryInstallShow(box, job, e.name, go);
+    return entryInstallGoing(job);
+  };
+  // Drawn now (the card may not be on the page yet); then followed while it is.
+  if (show(j)) entryInstallsOn(jobs => c.isConnected ? show(jobs[e.id]) : false);
 }
 
 // Shows shelf id on the Catalog page drawn: its tab chosen, the other shelves hidden. focus: the
@@ -290,8 +403,9 @@ async function catalogWorkflow(body, id, gone){
   catalogFact(dl, 'Licence', lic);
   if (e.credit.authors) catalogFact(dl, 'Made by', e.credit.authors);
   catalogFact(dl, 'Risk tier', e.risk.tier + ': ' + e.risk.words);
-  const inst = el('span', null, e.installed ? 'Installed, exactly as pinned.' : 'Not installed. ');
-  if (!e.installed) inst.append('Install it on this computer with ', el('code', null, e.install_command), '.');
+  const inst = el('span', null, e.installed ? 'Installed, exactly as pinned.'
+    : 'Not installed (' + ((e.size || {}).words || 'size not known') + '). Install it with Install on its card, or with ');
+  if (!e.installed) inst.append(el('code', null, './setup.sh install entry:' + e.id), '.');
   catalogFact(dl, 'On this computer', inst);
   page.append(dl);
   // What it does: each entry point, what it takes and makes.

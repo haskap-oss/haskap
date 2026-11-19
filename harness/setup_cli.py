@@ -11,12 +11,15 @@
 #     harness setup recover-owner   a recovery link: a new password for the existing owner
 #     harness setup stop
 #     harness setup install NAME... (node, codex, kimi-code, claude-code, pnpm, chrome, cad,
-#                                     documents, git)
+#                                     documents, git; a catalog entry as entry:<id>, or
+#                                     every entry: entries:all)
 #
 # `run` first builds Haskap's own git when this computer's is too old (harness.runtime.own_git),
 # stops, saying what to do, when something required is missing; installs
 # the runtimes, Google Chrome, the CAD tools and the document readers (harness.install), unless
-# --required-only (Haskap starts without them); starts Haskap in
+# --required-only (Haskap starts without them), but no catalog entry: each is installed later, from
+# the Catalog, when Haskap asks to, or with `install entry:<id>` (`install entries:all` for every
+# one); starts Haskap in
 # the background or finds the one already running for this checkout; and opens
 # the browser at the owner's setup link (printed only in this terminal) while
 # no owner exists, else at the sign-in page. Repeating it is safe: finished
@@ -27,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -77,12 +81,125 @@ def register(subparsers) -> None:
     t.set_defaults(func=cmd_stop)
 
     i = sub.add_parser("install", help="install one part again: "
-                                       + ", ".join(install.INSTALLABLE))
-    i.add_argument("names", nargs="+", choices=install.INSTALLABLE)
+                                       + ", ".join(install.INSTALLABLE)
+                                       + "; or a catalog entry: entry:<id>, or every entry: "
+                                         "entries:all")
+    i.add_argument("names", nargs="+", type=_install_name, metavar="NAME")
     i.add_argument("--wait", type=float, default=0, metavar="SECONDS",
                    help="claude-code: first wait up to SECONDS for the Claude Code sessions "
                         "Haskap started to finish (refused, nothing changed, if one still runs)")
     i.set_defaults(func=cmd_install)
+
+
+# Returns: ``text`` when it is something `harness setup install` installs: a part
+#   (install.INSTALLABLE), a catalog entry (entry:<id>), or every entry (entries:all).
+# Errors: argparse.ArgumentTypeError naming what can be installed.
+def _install_name(text: str) -> str:
+    if text in install.INSTALLABLE or text == ENTRIES_ALL or (
+            text.startswith(ENTRY) and len(text) > len(ENTRY)):
+        return text
+    raise argparse.ArgumentTypeError(
+        f"{text!r} is not something setup installs: one of {', '.join(install.INSTALLABLE)}, "
+        f"a catalog entry as {ENTRY}<id> (harness entries list names them), or {ENTRIES_ALL}")
+
+
+# How a catalog entry, and every entry, is named to `harness setup install`.
+ENTRY, ENTRIES_ALL = "entry:", "entries:all"
+
+
+# Installs catalog entries with the one installer (harness.entries.install.install: exactly as
+#   pinned, every download checked), each only when this computer has room for it
+#   (harness.entries.sizes). ``names``: entry:<id> names, or entries:all for every entry not
+#   installed yet. Entries already installed are left as they are; nothing is removed.
+# Returns: How many failed or were refused.
+# Side effects: Prints one line per entry and, for several, a summary.
+def install_entries(names: list[str]) -> int:
+    from harness.entries import install as entry_install
+    from harness.entries import registry, sizes
+    from harness.runtime.toolchain_install import InstallError
+
+    try:
+        listed = registry.entries()
+    except ValueError as exc:
+        _say(f"  !! the catalog cannot be read: {exc}")
+        return 1
+    every = ENTRIES_ALL in names
+    wanted = list(listed) if every else list(dict.fromkeys(
+        n.removeprefix(ENTRY) for n in names if n.startswith(ENTRY)))
+    unknown = [i for i in wanted if i not in listed]
+    for i in unknown:
+        _say(f"  !! {i}: there is no such catalog entry (harness entries list names them)")
+    todo = []
+    for i in wanted:
+        if i in unknown:
+            continue
+        try:
+            here = entry_install.installed(listed[i]) is not None
+        except Exception:  # noqa: BLE001 - an installation that cannot be read is made again
+            here = False
+        if here:
+            if not every:
+                _say(f"  {listed[i].manifest.name}: installed as pinned")
+            continue
+        todo.append(i)
+    if every:
+        need = sum(sizes.estimate(i)["bytes"] or 0 for i in todo)
+        _say(f"Installing {len(todo)} catalog entr{'y' if len(todo) == 1 else 'ies'} not "
+             f"installed yet ({sizes.words(need) or 'size not known'} in all; "
+             f"{len(listed) - len(todo)} already installed are kept):")
+    failed = len(unknown)
+    done = 0
+    for i in todo:
+        e = listed[i]
+        why = sizes.room_problem([i], [e.manifest.name])
+        if why:
+            _say(f"  !! {why}")
+            failed += 1
+            continue
+        size = sizes.estimate(i)["words"]
+        _say(f"  {e.manifest.name}{f' ({size})' if size else ''} ...")
+        started = time.monotonic()
+        try:
+            line = entry_install.install(e)
+        except (InstallError, OSError, subprocess.SubprocessError) as exc:
+            from harness.entries.install_queue import plain_error
+
+            _say("    !! " + plain_error(e.manifest.name, exc))
+            failed += 1
+            continue
+        done += 1
+        _say("    " + str(line).replace("\n", "\n    "))
+        _say(f"    {e.manifest.name}: completed in {time.monotonic() - started:.1f}s")
+    if every or len(todo) > 1:
+        _say(f"Installed {done} of {len(todo)}" + (f"; {failed} did not install: run the same "
+                                                  "command again to retry them" if failed else "")
+             + ".")
+    return failed
+
+
+# Returns: What setup says of the catalog's entries: how many are installed, that setup installs
+#   none, and how to add them (the Catalog's Install, Haskap's question, entry:<id>, entries:all
+#   with the space every one takes).
+def entries_note() -> str:
+    from harness.entries import install as entry_install
+    from harness.entries import registry, sizes
+
+    try:
+        listed = registry.entries()
+    except ValueError as exc:
+        return f"Catalog entries: the catalog cannot be read ({exc})."
+    have = 0
+    for e in listed.values():
+        try:
+            have += entry_install.installed(e) is not None
+        except Exception:  # noqa: BLE001 - one that cannot be read is not installed
+            pass
+    total = sizes.data().get("total_bytes")
+    every = f" ({sizes.words(int(total))})" if isinstance(total, int) else ""
+    return (f"Catalog entries: {have} of {len(listed)} installed. Setup installs none of them: "
+            "install one from the Catalog (Install on its card), or say yes when Haskap asks to "
+            f"install one a plan needs; or run ./setup.sh install {ENTRY}<id>, and ./setup.sh "
+            f"install {ENTRIES_ALL} for every one{every}.")
 
 
 # Returns: The --port value, else install.default_port().
@@ -95,16 +212,22 @@ def _say(text: str = "") -> None:
     print(text, flush=True)
 
 
-# Installs each named component again (passing --wait to claude-code).
+# Installs each named component again (passing --wait to claude-code), then each named catalog
+# entry (entry:<id>, or entries:all: install_entries).
 # Returns: Exit status 1 when any installation fails, else 0.
 # Side effects: Prints one line per component.
 def cmd_install(args: argparse.Namespace) -> int:
     failed = 0
     for name in args.names:
+        if name == ENTRIES_ALL or name.startswith(ENTRY):
+            continue
         ok, line = (install.install_component(name, wait=args.wait) if name == "claude-code"
                     else install.install_component(name))
         _say(("  " if ok else "  !! ") + line)
         failed += not ok
+    entries = [n for n in args.names if n == ENTRIES_ALL or n.startswith(ENTRY)]
+    if entries:
+        failed += install_entries(entries)
     return 1 if failed else 0
 
 
@@ -284,6 +407,8 @@ def _run(args: argparse.Namespace) -> int:
     _say("")
     _say("This computer:")
     _say(install.report(found))
+    _say("")
+    _say(entries_note())
     if failed:
         _say("")
         _say(desktop_host.replace("Not installed: " + ", ".join(name for name, _ in failed)
