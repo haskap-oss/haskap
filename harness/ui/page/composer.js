@@ -6,8 +6,9 @@
 //   (arrows, Enter or Tab pick one; Escape closes it), and the model as a small picker inside the
 //   box, on the left after Attach, and the owner's approval mode as a chip by the round button
 //   (a small icon and a short label: Ask, Checks pass, Full auto; the icon alone on a narrow
-//   screen), whose pop-up lists the three modes and saves a choice at once
-//   (page/approval_modes.js, the one place the mode is chosen). Nothing is drawn under the
+//   screen), whose pop-up opens upward from it, right-aligned to it, about 420px wide: a small
+//   "Approval" heading and one row per mode (icon, name, a line under it, a tick on the current
+//   one), saving a choice at once (page/approval_modes.js, the one place the mode is chosen). Nothing is drawn under the
 //   composer. In the bar, left to right: Attach, the model, the box's note, the approval mode,
 //   the round button.
 // Used by: index.html (the page's own composer: HaskapComposer.attach on #box), and any page that
@@ -80,21 +81,22 @@
 .cmp-model-menu{position:absolute;left:0;bottom:calc(100% + 8px);z-index:41;min-width:min(340px,100%);max-width:100%;padding:10px 12px;display:grid;gap:8px;
   background:var(--raised);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-md);font-size:13px;color:var(--ink)}
 .cmp-model-menu:empty{display:none}
-.cmp-approval-menu{left:auto;right:0;width:min(400px,100%);gap:6px}
+.cmp-approval-menu{left:auto;right:0;width:min(420px,calc(100vw - 16px));min-width:0;max-width:none;padding:6px;gap:2px;
+  max-height:min(72vh,560px);overflow:auto}
+.cmp-apm-head{padding:6px 10px 4px;font-size:12px;font-weight:500;color:var(--dim)}
 .cmp-apm-list{display:grid;gap:2px}
-.cmp-apm-opt{display:grid;grid-template-columns:18px minmax(0,1fr) 16px;align-items:start;gap:10px;padding:8px 10px;border:0;border-radius:8px;
-  background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:13px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0}
-.cmp-apm-opt:hover,.cmp-apm-opt:focus-visible{background:var(--accent-soft)}
+.cmp-apm-opt{display:grid;grid-template-columns:18px minmax(0,1fr) 16px;align-items:start;gap:12px;padding:9px 10px;border:0;border-radius:9px;
+  background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0}
+.cmp-apm-opt:hover{background:color-mix(in srgb,var(--accent-soft) 55%,transparent)}
 .cmp-apm-opt:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
-.cmp-apm-opt[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
-.cmp-apm-opt svg{width:16px;height:16px;margin-top:1px;fill:none;stroke:var(--accent);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.cmp-apm-opt .cmp-apm-tick{visibility:hidden;stroke-width:2.4}.cmp-apm-opt[aria-selected=true] .cmp-apm-tick{visibility:visible}
-.cmp-apm-words{min-width:0;overflow-wrap:anywhere}.cmp-apm-words b{font-weight:600}.cmp-apm-default{color:var(--dim)}
-.cmp-apm-words small{display:block;color:var(--dim);font-size:12.5px;line-height:1.4;margin-top:1px}
-.cmp-apm-when{margin:4px 2px 0;font-size:12.5px;color:var(--ink)}
-.cmp-apm-small{margin:0 2px;font-size:12px;color:var(--dim);line-height:1.4}.cmp-apm-small:empty{display:none}
-.cmp-apm-said{margin:0 2px;font-size:12px;color:var(--dim)}.cmp-apm-said:empty{display:none}
-.cmp-approval-menu .problem{margin:0}
+.cmp-apm-opt[aria-selected=true]{background:var(--accent-soft)}
+.cmp-apm-opt svg{width:16px;height:16px;margin-top:2px;fill:none;stroke:var(--dim);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.cmp-apm-opt[aria-selected=true] .cmp-apm-icon{stroke:var(--ink)}
+.cmp-apm-opt .cmp-apm-tick{visibility:hidden;stroke:var(--accent);stroke-width:2.4}.cmp-apm-opt[aria-selected=true] .cmp-apm-tick{visibility:visible}
+.cmp-apm-words{min-width:0;overflow-wrap:anywhere}.cmp-apm-words b{font-weight:600}.cmp-apm-default{color:var(--dim);font-weight:400}
+.cmp-apm-words small{display:block;color:var(--dim);font-size:12.5px;line-height:1.4;margin-top:2px}
+.cmp-apm-said{margin:2px 10px 4px;font-size:12px;color:var(--dim)}.cmp-apm-said:empty{display:none}
+.cmp-approval-menu .problem{margin:2px 10px}
 `;
   function addStyle() {
     if (document.getElementById('composer-css')) return;
@@ -306,8 +308,18 @@
     // The owner's approval mode, a chip by the round button (page/approval_modes.js).
     let chip = null, apMenu = null, unwatch = null;
     const AP = () => window.HaskapApprovalMode;
+    // The pop-up opens upward from the chip, its right edge on the chip's (moved left no further
+    // than keeps it 8px inside the window on a narrow screen), about 420px wide.
+    function placeApproval() {
+      if (!apMenu || !chip) return;
+      const box = inner.getBoundingClientRect(), c = chip.getBoundingClientRect(), w = apMenu.offsetWidth;
+      let right = c.right;
+      if (right - w < 8) right = Math.min(innerWidth - 8, w + 8);
+      apMenu.style.right = Math.round(box.right - right) + 'px';
+    }
     function closeApproval(back) {
       if (!apMenu) return;
+      removeEventListener('resize', placeApproval);
       apMenu.remove(); apMenu = null; if (chip) { chip.setAttribute('aria-expanded', 'false'); if (back) chip.focus(); }
     }
     async function openApproval() {
@@ -319,10 +331,11 @@
       apMenu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeApproval(true); } });
       const mine = apMenu, before = AP().now() || {};
       AP().fill(mine, icon); inner.append(mine); chip.setAttribute('aria-expanded', 'true');
+      placeApproval(); addEventListener('resize', placeApproval);
       // Read again (another tab may have changed it); drawn again only when it differs.
       const now = await AP().read(true) || {};
       if (apMenu !== mine) return;
-      if (now.mode !== before.mode || now.problem !== before.problem) AP().fill(mine, icon);
+      if (now.mode !== before.mode || now.problem !== before.problem) { AP().fill(mine, icon); placeApproval(); }
       mine.dataset.ready = 'true';
     }
     function drawApproval(v) {

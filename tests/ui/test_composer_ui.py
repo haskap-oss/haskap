@@ -9,9 +9,12 @@
 #   right end of the box with the model picker shown, hidden, or not there at all.
 #   The bar, left to right: Attach, the model, the approval mode chip, the round button, on one
 #   row (the chip's label hidden under 420px, named in its title and aria-label); the chip's
-#   pop-up lists the three modes in the owner's words, the current one marked and the default
-#   noted, says when a change applies and the rules no mode changes; arrows move, Enter chooses
-#   (saved on the server, read back), Escape closes. Haskap working is the two small arcs; the
+#   pop-up, like Claude Code's Modes menu, opens upward from the chip, right-aligned to it and
+#   about 420px wide (8px inside the window on a phone), above the box: a small "Approval"
+#   heading, then the three modes in the owner's words in order, each with its icon, the default
+#   noted and a tick on the current one, and nothing else (when a change applies and the rules no
+#   mode changes are in Help); arrows move, Enter chooses (saved on the server, read back),
+#   Escape closes and gives focus back to the chip. Haskap working is the two small arcs; the
 #   page loader the logo inside the two arcs, still under reduced motion.
 # Used by: pytest browser runs; no model or provider is contacted (Haskap is the stand-in of
 #   tests/support/planner_standin.py).
@@ -192,16 +195,24 @@ const bar = box => [...box.querySelector('.box-bar').children].filter(c => c.off
           left: Math.round(r.left), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2)}; });
 """
 
-# The approval chip's pop-up as shown: its modes, its lines, where it is and what has focus.
+# The approval chip's pop-up as shown: its heading, its modes, its lines, where it is (and its
+# chip and box) and what has focus.
 MENU = """
 const m = document.querySelector('[data-part=composer-approval-menu]');
 if (!m) return null;
-const r = m.getBoundingClientRect();
-return {modes: [...m.querySelectorAll('[role=option]')].map(o => ({id: o.dataset.mode, name: o.querySelector('b').innerText,
+const r = m.getBoundingClientRect(), chip = document.querySelector('[aria-controls="' + m.id + '"]');
+const cr = chip.getBoundingClientRect(), br = chip.closest('.box').getBoundingClientRect();
+const head = m.querySelector('[data-part=composer-approval-head]');
+return {head: head ? head.innerText : '', headFirst: m.firstElementChild === head,
+        headDim: head ? getComputedStyle(head).color !== getComputedStyle(m.querySelector('b')).color : false,
+        icons: [...m.querySelectorAll('[role=option]')].map(o => !!o.firstElementChild.matches('svg.cmp-apm-icon')),
+        modes: [...m.querySelectorAll('[role=option]')].map(o => ({id: o.dataset.mode, name: o.querySelector('b').innerText,
           more: (o.querySelector('.cmp-apm-default') || {}).innerText || '', text: o.querySelector('small').innerText,
           selected: o.getAttribute('aria-selected'), tick: getComputedStyle(o.querySelector('.cmp-apm-tick')).visibility})),
         lines: [...m.querySelectorAll('p')].filter(p => p.offsetHeight).map(p => p.innerText),
-        focus: document.activeElement.dataset.mode || '', left: r.left, right: r.right, top: r.top, iw: innerWidth,
+        fills: [...m.querySelectorAll('[role=option]')].map(o => getComputedStyle(o).backgroundColor),
+        focus: document.activeElement.dataset.mode || '', left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+        width: r.width, chipRight: cr.right, boxTop: br.top, boxWidth: br.width, iw: innerWidth,
         role: m.getAttribute('role'), label: m.getAttribute('aria-label')};
 """
 
@@ -218,6 +229,18 @@ WORDS = {
     "full_auto": ("Full auto", "Every result is approved for you, whatever the checks found. What the "
                                "checks found and the approval are still recorded with the run."),
 }
+
+
+# The pop-up opens upward from the chip, above the box (never over it): right-aligned to the chip
+# and about 420px wide where there is room; on a phone as wide as the window allows, 8px inside it.
+def _placed(menu, width):
+    assert menu["bottom"] <= menu["boxTop"] + 1, menu
+    if width > 600:
+        assert abs(menu["right"] - menu["chipRight"]) <= 1 and 400 <= menu["width"] <= 421, menu
+        assert menu["width"] < menu["boxWidth"], menu
+    else:
+        assert menu["left"] >= 7.5 and menu["right"] <= menu["iw"] - 7.5, menu
+        assert menu["right"] >= menu["chipRight"] - 1, menu
 
 
 # Sets the page's colour scheme and motion preference.
@@ -273,12 +296,15 @@ def test_the_approval_chip(world, tmp_path, width, height):  # noqa: F811
         assert [m["more"].strip() for m in menu["modes"]] == ["(default)", "", ""]
         assert [m["selected"] for m in menu["modes"]] == ["true", "false", "false"]
         assert [m["tick"] for m in menu["modes"]] == ["visible", "hidden", "hidden"]
-        assert menu["lines"] == [
-            "A change applies to every run whose checks finish from now on, runs under way included; "
-            "a run already waiting for you still waits.",
-            "Real-world actions, such as a live trade or a payment (risk tier R3), always ask, whatever the mode.",
-            "Haskap never publishes to GitHub for you: a project with a GitHub origin is always yours to approve."], menu
+        assert menu["head"] == "Approval" and menu["headFirst"] and menu["headDim"], menu
+        assert menu["icons"] == [True, True, True], menu
+        # The current row alone has a filled highlight.
+        assert menu["fills"][0] not in ("rgba(0, 0, 0, 0)", "transparent"), menu
+        assert menu["fills"][1] == menu["fills"][2] == "rgba(0, 0, 0, 0)", menu
+        # Nothing but the heading and the rows: when a change applies, R3 and GitHub are in Help.
+        assert menu["lines"] == [], menu
         assert menu["focus"] == "ask" and menu["left"] >= 0 and menu["right"] <= menu["iw"], menu
+        _placed(menu, width)
         assert page.js(CHIP)["expanded"] == "true"
         assert page.js("return document.documentElement.scrollWidth - innerWidth") <= 1
         _shot(page, f"approval-menu-home-{width}-light.png")
@@ -382,6 +408,7 @@ def test_the_conversation_chip_the_working_arcs_and_the_loader(world, tmp_path, 
                 page.js("await until(() => document.querySelector('[data-part=composer-approval-menu][data-ready]'), 15000); return 1")
                 m = page.js(MENU)
                 assert m["left"] >= 0 and m["right"] <= m["iw"] and m["top"] >= 0, (w, m)
+                _placed(m, w)
                 assert page.js("return document.documentElement.scrollWidth - innerWidth") <= 1
                 _shot(page, f"conversation-approval-menu-{w}-{scheme}.png")
                 page.press("Escape")

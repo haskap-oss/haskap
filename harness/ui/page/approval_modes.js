@@ -1,9 +1,12 @@
 // harness/ui/page/approval_modes.js
 // Purpose: The owner's approval mode, one setting for every run, as the composer's approval chip
 //   shows it (page/composer.js draws the chip by the send button): reads and saves the mode, tells
-//   every chip on the page when it changes, and fills the chip's pop-up (the three modes with
-//   their words, the current one marked and the default noted, when a change applies, the rules
-//   no mode changes). Settings no longer keeps a copy: this is the one place it is chosen.
+//   every chip on the page when it changes, and fills the chip's pop-up (a small "Approval"
+//   heading, then one row per mode: its icon, its name and one line under it, the default noted,
+//   a tick on the current one). When a change applies and the rules no mode changes (R3 always
+//   asks; a GitHub project is always yours to approve) are in Help (#help/approval-mode) and
+//   docs/entries.md, not in the pop-up. Settings no longer keeps a copy: this is the one place
+//   the mode is chosen.
 // Used by: page/composer.js (window.HaskapApprovalMode); reads GET /api/approval-mode and saves
 //   with POST /api/approval-mode {mode} (harness.ui.entries_routes,
 //   harness.runtime.approval_settings). The mode is applied by the server when a run's person
@@ -22,10 +25,6 @@ window.HaskapApprovalMode = (() => {
     // A lightning bolt: approved for you.
     full_auto: ['M13 3L5 13.5h6L10 21l8-10.5h-6L13 3Z'],
   };
-  // When a change applies (harness.host.apply mode_decision reads the mode when a run's checks
-  // finish and keeps that decision).
-  const WHEN = 'A change applies to every run whose checks finish from now on, runs under way included; a run already waiting for you still waits.';
-  const GITHUB = 'Haskap never publishes to GitHub for you: a project with a GitHub origin is always yours to approve.';
   let view = null, reading = null;
   const watchers = new Set();
   const tell = () => { for (const f of watchers) { try { f(view); } catch (e) { console.error(e); } } };
@@ -56,12 +55,14 @@ window.HaskapApprovalMode = (() => {
   // The mode's name, from the view.
   const nameOf = (v, id) => ((v && v.modes || []).find(m => m.id === id) || {}).name || SHORT[id] || id;
 
-  // Fills holder (the chip's pop-up) with the modes; choosing one saves it at once. icon(paths)
-  // draws an icon; focus is put on the current mode. Returns nothing.
+  // Fills holder (the chip's pop-up): the heading, then one row per mode; choosing one saves it at
+  // once. icon(paths) draws an icon; focus is put on the current mode. Returns nothing.
   function fill(holder, icon) {
     const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
     const v = view || {modes: []};
     holder.textContent = '';
+    const head = make('div', 'cmp-apm-head', 'Approval'); head.dataset.part = 'composer-approval-head';
+    holder.append(head);
     if (v.problem) holder.append(make('p', 'problem', v.problem));
     const list = make('div', 'cmp-apm-list'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Approval mode');
     list.dataset.part = 'composer-approval-modes';
@@ -90,7 +91,8 @@ window.HaskapApprovalMode = (() => {
       opts.push(o); list.append(o);
     }
     mark(v.mode);
-    // Arrows, Home and End move between the modes; Enter or Space chooses (the button's own).
+    // Arrows, Home and End move between the modes; Enter or Space chooses (the button's own);
+    // Escape closes (page/composer.js).
     list.addEventListener('keydown', e => {
       const i = opts.indexOf(document.activeElement); if (i < 0) return;
       const to = e.key === 'ArrowDown' ? (i + 1) % opts.length : e.key === 'ArrowUp' ? (i - 1 + opts.length) % opts.length
@@ -98,12 +100,11 @@ window.HaskapApprovalMode = (() => {
       if (to < 0) return;
       e.preventDefault(); for (const o of opts) o.tabIndex = -1; opts[to].tabIndex = 0; opts[to].focus();
     });
-    const when = make('p', 'cmp-apm-when', WHEN); when.dataset.part = 'composer-approval-when';
-    holder.append(list, when, make('p', 'cmp-apm-small', v.always_ask || ''), make('p', 'cmp-apm-small', GITHUB), said);
+    holder.append(list, said);
     const first = opts.find(o => o.tabIndex === 0) || opts[0];
     if (first) setTimeout(() => first.focus(), 0);
   }
 
-  return {SHORT, ICON, WHEN, read, save, fill, nameOf, now: () => view,
+  return {SHORT, ICON, read, save, fill, nameOf, now: () => view,
     watch(f) { watchers.add(f); return () => watchers.delete(f); }};
 })();

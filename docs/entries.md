@@ -98,7 +98,7 @@ missing.
 | A check before every command | Haskap's safety check sees every shell command before it runs, through the entry's own hooks or the command layer it is configured to use. An entry with neither is checked at the kernel: every program it starts is checked before it runs, and a refused one fails with "Operation not permitted". A download fed straight to a shell or interpreter (`curl … | sh`, `bash <(curl …)`) is always refused, with no model asked and no approval offered: download the file, then run it as its own command, which is checked on its own. Any other risky form (running a file downloaded this run, an install from a path or URL, a host not seen before) is decided by a small model on the run's own connection, asked through Haskap's proxy, on the run's budget, and recorded with the run's requests. If no model can answer, or its answer cannot be read, the command is refused. A refused command never runs, and the entry is told why. Every decision is in the run's `risk-checks.jsonl`, with the model that made it, and every program any entry starts is recorded in its `execve-audit.jsonl`. |
 | Checks on results | The same small set of general checks for every entry. A code change is a candidate like a builder's (tests, regression check, secrets and dependencies, a review by another model family, the final decision). Every other result: the file is what it says it is; a reviewer from another model family reads it (the text, a PDF's text, pictures where its model takes them, otherwise each file's facts) with the task and the kill criteria, and gives an evidence-backed verdict, or the result fails; each quotation in a report must be in the source it cites; a result that claims a number is measured again with your own evaluator. If no model of another family is connected, the result (a code change too) is marked not reviewed and your approval says so; an unreviewed code change is applied only when you approve it yourself. Anything specialist (links, secrets, security, dependencies) is a catalog entry run as a check. |
 | Pause, resume and stop | Stop ends the whole jail. A run pauses between steps, and inside a running entry too: the way out is held first (its grant at the proxy and every gate stop admitting new requests, which wait unsent rather than being refused), then the whole jail's process tree is stopped, so nothing new reaches a model while it is paused; resuming lets both go on. For an orchestrator (Gas Town, a two-connection reviewer), every child — each polecat, tmux, the Dolt server, each agent's own jail — stops and continues together. A pause is capped (one hour by default) and its length is recorded; past the cap the entry is stopped. A resumed run takes a finished entry run up from its records instead of running it again. |
-| Approval | Your approval mode in Settings → Approval decides: ask every time (the default), approve when Haskap's checks pass, or full auto. Real-world actions (R3) always ask. A project with a GitHub origin is never approved or published for you: publishing to GitHub (push, pull request, ready for review, merge) is each time your own step on the run page. |
+| Approval | Your approval mode, chosen from the chip by the send button, decides: ask every time (the default), approve when Haskap's checks pass, or full auto. Real-world actions (R3) always ask. A project with a GitHub origin is never approved or published for you: publishing to GitHub (push, pull request, ready for review, merge) is each time your own step on the run page. |
 | Credit | The run's graph shows the project, a link to its repository, the exact pinned version and its licence, with its area when it is not main ("CC BY-NC 4.0 · non-free", "MIT · needs Claude Code"). |
 
 Everything is pinned and nothing updates itself, not even from upstream: a new version of an
@@ -1125,11 +1125,15 @@ are on the run page. Haskap can add such a step to a plan or to a workflow of it
 The run page lists Haskap's checks of its results in a section of their own: each check,
 how it ended, and the first of what it found.
 
-**Approval.** Your approval mode in Settings applies to every decision step. An approved
+**Approval.** Your approval mode applies to every decision step. You choose it from the chip
+by the send button (Ask, Checks pass, Full auto); a choice is saved at once. A change applies
+to every run whose checks finish from then on, runs under way included; a run already waiting
+for you still waits. Real-world actions, such as a live trade or a payment (risk tier R3),
+always ask, whatever the mode, and Haskap never publishes to GitHub for you: a project with a
+GitHub origin is always yours to approve. Help has the same, under Your approval mode. An approved
 change becomes the branch `haskap/<run id>` in your repository; your checked-out branch
 and files are not touched. An approval never stands in for a failed check, or for a
-change made after the check. Under an automatic mode, a change to a project with a GitHub
-origin is still left for you to approve, and R3 runs always ask.
+change made after the check.
 
 **Publishing to GitHub.** For a project with a GitHub origin, the run page (Publish to
 GitHub) and `harness host publish <id> status|push|open_pr|mark_ready|merge` publish the
@@ -1174,7 +1178,7 @@ event, and a retry reuses what exists. The approval mode never publishes.
     choose (short, detailed, for a beginner). It counts against the run's spending limit and
     goes through Haskap's proxy, on a grant of its own (`harness host explain <id>`). If it
     cannot answer, it says so.
-* **Settings, Approval, "Before and after a run":** estimates on or off and their basis (your
+* **Settings, Models & usage, "Before and after a run":** estimates on or off and their basis (your
   runs first, or Haskap's tests only); Explain this on or off and its default level.
 
 **Budget.** A step your allowance can't cover pauses the run:
