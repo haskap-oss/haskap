@@ -42,8 +42,12 @@ CLAUDE_WINDOWS = {"five_hour": "5-hour window", "seven_day": "Weekly window",
 # What each subscription says when its provider reports nothing Haskap may show.
 UNKNOWN = {
     "claude-code": "Refresh reads the plan's usage through Claude Code.",
-    "chatgpt": ("OpenAI offers no usage reading for apps that use Sign in with ChatGPT; Codex "
-                "reports the windows with each answer."),
+    # Shown only while no reading is kept for the account. Seen live (2026-11-19): OpenAI's
+    # answers to the pinned Codex on Sign in with ChatGPT carried no windows (Codex's
+    # snapshot null in every field), so "with each answer" would promise what is not there.
+    "chatgpt": ("OpenAI offers no usage reading for apps that use Sign in with ChatGPT. Codex "
+                "shows the windows only when OpenAI sends them with an answer, and none came "
+                "for this sign-in. ChatGPT shows them in Settings, Usage."),
     "glm-coding": "Refresh reads the plan's quota from Z.ai.",
     "kimi-code": "Refresh reads usage for the Kimi sign-in (Continue with Kimi).",
     "copilot": "Refresh reads the plan's premium requests or AI credits through the GitHub Copilot CLI.",

@@ -743,8 +743,10 @@ class Session:
         _note_windows("chatgpt", result)
         try:
             # The plan as Codex names it with its usage windows (``rateLimits.planType``,
-            # e.g. "pro"): Sign in with ChatGPT's ID token for third-party apps may carry
-            # none, which left the ChatGPT plan "not reported".
+            # e.g. "pro"), when it names one: Sign in with ChatGPT's ID token for third-party
+            # apps may carry none. Seen live (2026-11-19, the pinned Codex against
+            # api.openai.com on the owner's sign-in): every field of Codex's snapshot was null,
+            # planType too, so nothing is kept and the plan stays unnamed.
             plan = str((result.rate_limits or {}).get("planType") or "")[:40]
             if plan and plan != "unknown":
                 store.update("openai", plan=plan)

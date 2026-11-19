@@ -10,6 +10,13 @@ from types import SimpleNamespace
 
 from harness.subscription import broker as broker_mod
 
+# Codex's account/rateLimits/updated as the pinned Codex sent it live against api.openai.com
+# on the owner's Sign in with ChatGPT (2026-11-19).
+LIVE_NULL_SNAPSHOT = {"limitId": "codex", "limitName": None, "normalModelSlug": None,
+                      "primary": None, "secondary": None, "credits": None,
+                      "individualLimit": None, "spendControlReached": None, "planType": None,
+                      "rateLimitReachedType": None}
+
 
 # A Session with only what ``_remember`` reads, and the store updates it makes.
 def _session(monkeypatch):
@@ -37,4 +44,7 @@ def test_no_plan_is_written_when_codex_names_none(monkeypatch):
     s._remember(SimpleNamespace(status="completed", rate_limits={"planType": None}), None)
     s._remember(SimpleNamespace(status="completed", rate_limits={"planType": "unknown"}), None)
     s._remember(SimpleNamespace(status="completed", rate_limits={}), None)
+    # Exactly what the pinned Codex reported live on the owner's Sign in with ChatGPT
+    # (2026-11-19): every field null.
+    s._remember(SimpleNamespace(status="completed", rate_limits=LIVE_NULL_SNAPSHOT), None)
     assert not any("plan" in u.get("openai", {}) for u in updates)

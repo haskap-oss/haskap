@@ -7,8 +7,10 @@
 # OpenAI's keys at sign-in and at each renewal (``openai_signin``); renewal is a
 # token request to OpenAI's sign-in service, never a model request. OpenAI
 # documents no usage read for these tokens and asks apps to link to ChatGPT
-# Settings, Usage. Codex reports the windows with each answer
-# (``account/rateLimits/updated``); Haskap keeps those (``usage_windows``).
+# Settings, Usage. Codex reports the windows (and the plan, ``planType``) with an answer
+# when OpenAI sends them (``account/rateLimits/updated``); Haskap keeps those
+# (``usage_windows``, ``broker``). Seen live (2026-11-19, the owner's sign-in): OpenAI sent
+# neither, and the renewed ID token named no plan, so the plan is the one a person chooses.
 # Not used on purpose: the pinned Codex 0.160.0's ``account/rateLimits/read``
 # needs a ChatGPT login inside Codex (observed: "codex account authentication
 # required to read rate limits"), and the only way to give it one from these
@@ -28,8 +30,9 @@ ENDPOINTS = (
      "these tokens, so windows are only those Codex reported with Haskap's last request"),
 )
 LIMITATION = {
-    "text": ("OpenAI offers no usage reading for apps that use Sign in with ChatGPT. Codex reports "
-             "the windows with each answer; ChatGPT shows them in Settings, Usage."),
+    "text": ("OpenAI offers no usage reading for apps that use Sign in with ChatGPT. Codex shows "
+             "the windows only when OpenAI sends them with an answer; ChatGPT shows them in "
+             "Settings, Usage."),
     "url": "https://chatgpt.com/settings/usage",
 }
 

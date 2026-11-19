@@ -272,3 +272,39 @@ def test_chatgpt_s_reported_windows_come_from_codex_and_nothing_else_is_asked(ch
     assert {w["id"]: w["requests"] for w in uw["local"]["windows"]}["5h"] == conv.usage["requests"] >= 1
     assert all("usage" not in p and "rate" not in p.lower() for p in asked), (
         "only the turn's own requests reached the provider", asked)
+
+
+# Checks the ChatGPT card when OpenAI sends Codex no rate-limit headers, as it did live on the
+# owner's Sign in with ChatGPT (2026-11-19: Codex's snapshot null in every field, planType too):
+# no reading is shown and none is made up, the plan stays the sign-in's (the null planType
+# changes nothing), the card's sentence promises no windows "with each answer", and Haskap's
+# own count still holds the turn's requests.
+@pytest.mark.toolchain
+@needs_codex()
+def test_chatgpt_with_no_windows_from_openai_shows_none_and_keeps_no_plan(chatgpt, tmp_path):
+    from harness.providers import plan_names
+    from harness.runtime import confine
+    from harness.subscription import store
+
+    if confine.abi() < 1:
+        pytest.skip("no Landlock on this kernel")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    plan_before, name_before = store.public("openai").get("plan"), plan_names.plan("chatgpt")["name"]
+    cfg = load_config(CONFIG).model_copy(update={"repo_path": repo, "runs_root": tmp_path / "runs"})
+    result, conv = asyncio.run(plan_role.run_role_on_plan(
+        role=Role.BUILDER, spec=ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY"),
+        message="say ok", response_schema=Out, config=cfg, config_path=CONFIG, workspace=repo,
+        hook_log=tmp_path / "hooks.jsonl"))
+    # The fixture's script answers with no headers of its own: no x-codex-* rate-limit headers.
+    assert result is not None
+    uw = _card("chatgpt")["usage_windows"]
+    rep = uw["reported"]
+    assert rep["source"] == "none" and rep["windows"] == []
+    assert rep["unknown"] == usage_windows.UNKNOWN["chatgpt"]
+    assert "with each answer" not in rep["unknown"] and "none came" in rep["unknown"]
+    assert store.public("openai").get("plan") == plan_before, "a null planType changes no plan"
+    assert plan_names.plan("chatgpt")["name"] == name_before
+    assert {w["id"]: w["requests"] for w in uw["local"]["windows"]}["5h"] \
+        == conv.usage["requests"] >= 1
