@@ -11,11 +11,15 @@
 //   reads GET /api/composer/models and writes POST /api/composer/model (harness.ui.model_picker).
 //
 // API (window.HaskapModelPicker):
-//   label(cid) -> string          the model in use, short ("Opus 5.5", "Opus 5.5 · high"), or ''
-//                                 until the last list was read (load(cid) reads it, cheaply)
+//   label(cid) -> string          the model in use, short ("Opus 5.5", "Opus 5.5 · high"), as the
+//                                 list names it (else the name Haskap kept for it; never its id),
+//                                 or '' until the last list was read (load(cid) reads it, cheaply)
+//   modelId(cid) -> string        the model's id ("claude-opus-5-5"), for the chip's tooltip only
 //   load(cid) -> Promise          reads the last list (no client asked) for the label
-//   fill(holder, {cid, close, billing, onChange})   draws the pop-up into holder; billing is an
-//                                 element shown under it (what the model is billed to)
+//   fill(holder, {cid, close, extra, onChange})   draws the pop-up into holder: the heading, the
+//                                 tabs, the list and Effort; extra, when given, is an element
+//                                 shown under them (only what the person can act on: a setup
+//                                 link, Try again; never what the model is billed to)
 //   effort(cid) -> string         the effort chosen for cid ('' for the client's default; on the
 //                                 home, sent with the first message)
 
@@ -48,8 +52,8 @@
 .cmp-mm-levels{display:flex;flex-wrap:wrap;gap:4px}
 .cmp-mm-level{min-height:28px;padding:0 10px;border-radius:999px;font-size:12.5px;font-weight:500}
 .cmp-mm-level[aria-pressed=true]{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}
-.cmp-mm-bill{margin:4px 10px 4px;font-size:12px;color:var(--dim);overflow-wrap:anywhere}.cmp-mm-bill:empty{display:none}
-.cmp-mm-bill a{display:inline-block}
+.cmp-mm-extra{margin:4px 10px 4px;font-size:12px;color:var(--dim);overflow-wrap:anywhere}.cmp-mm-extra:empty{display:none}
+.cmp-mm-extra a{display:inline-block}
 .cmp-mm-said{margin:2px 10px 4px;font-size:12px;color:var(--st-failed)}.cmp-mm-said:empty{display:none}
 `;
   const SVG = 'http://www.w3.org/2000/svg';
@@ -87,9 +91,15 @@
     const v = seen.get(cid || '');
     if (!v) { load(cid); return ''; }
     const r = rowOf(v), e = effortOf(cid);
-    // Not in a list read yet: the page's own name for Haskap's model on the home, else its id.
-    const base = r ? shortName(r) : (cid && v.current && v.current.model ? String(v.current.model).split('/').pop() : '');
+    // Its row's name in the client's list ("Opus 5.5"); not in the list, the name the server
+    // kept for it (harness.ui.model_picker._name); never its id, which is only in modelId.
+    const base = r ? shortName(r) : String(((v.current || {}).name) || '');
     return base && e ? base + ' · ' + e : base;
+  }
+  // The model's own id ("claude-opus-5-5"), for the chip's tooltip only; '' until read.
+  function modelId(cid) {
+    const v = seen.get(cid || '');
+    return v && v.current && v.current.model ? String(v.current.model).split('/').pop() : '';
   }
   const loading = new Map();
   function load(cid) {
@@ -232,7 +242,7 @@
         }
         box.append(head, lv); holder.append(box);
       }
-      if (o.billing) { o.billing.classList.add('cmp-mm-bill'); holder.append(o.billing); }
+      if (o.extra) { o.extra.classList.add('cmp-mm-extra'); holder.append(o.extra); }
       holder.append(said);
       const first = holder.querySelector('.cmp-mm-opt[aria-selected=true]') || holder.querySelector('.cmp-mm-opt');
       if (first && holder.contains(document.activeElement) === false && o.focus !== false) first.focus({preventScroll: true});
@@ -242,5 +252,5 @@
     read(false);
   }
 
-  window.HaskapModelPicker = {label, load, fill, effort: cid => effortOf(cid || '')};
+  window.HaskapModelPicker = {label, modelId, load, fill, effort: cid => effortOf(cid || '')};
 })();

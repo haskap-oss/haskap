@@ -7,7 +7,7 @@
 #
 # GET  /api/composer/models?route=<route>&conversation=<id>&refresh=1&cached=1 (cached: the last
 #        list only, no client asked; for the picker's label)
-#        {"current": {route, model, effort}, "routes": [{route, route_name, kind}],
+#        {"current": {route, model, effort, name}, "routes": [{route, route_name, kind}],
 #         "listing": client_models.listing of ``route`` (the current one when not given), each row
 #         with "available" and "reason" (availability.of for Haskap), "route"}
 # POST /api/composer/model {route, model, effort, conversation}
@@ -19,6 +19,10 @@
 # The picker picks the model, nothing else: no agent profiles, backups or chains are shown.
 # The one source of truth for new conversations stays the profile ("spec"); a conversation keeps
 # its own model in its record.
+#
+# The model in use is named as its client names it (``name``: "Opus 5.5", the picker's own row
+# name), never by its id: from the client's last list, else the name kept when it was chosen
+# (<state>/composer-model-names.json, {"route|model": name}), else models.yaml's name, else "".
 
 from __future__ import annotations
 
@@ -27,6 +31,74 @@ import contextlib
 from harness import providers
 
 PROFILE = "spec"
+NAMES = "composer-model-names.json"
+_NAMES_KEPT = 200
+
+
+# Returns: A listed row's short name as the picker shows it: the model it stands for ("Opus 5.5"
+#   from "Opus 5.5 · Best for ...") for the default row or a short lead, else the client's name.
+def _short(row: dict) -> str:
+    d = str(row.get("description") or "")
+    k = d.find(" · ")
+    if k > 0 and (row.get("default") or k < 24):
+        return d[:k]
+    return str(row.get("name") or "")
+
+
+# Returns: The names kept for chosen models ({} when missing or unreadable).
+def _names() -> dict:
+    import json
+
+    from harness.paths import state_dir
+
+    with contextlib.suppress(OSError, ValueError):
+        got = json.loads((state_dir() / NAMES).read_text())
+        if isinstance(got, dict):
+            return {str(k): str(v) for k, v in got.items() if isinstance(v, str)}
+    return {}
+
+
+# Keeps ``name`` as the client's name for ``model`` on ``route`` (at most _NAMES_KEPT, newest).
+def _keep_name(route: str, model: str, name: str) -> None:
+    import json
+    import os
+
+    from harness.paths import state_dir
+
+    if not name:
+        return
+    names = _names()
+    names.pop(f"{route}|{model}", None)
+    names[f"{route}|{model}"] = name
+    names = dict(list(names.items())[-_NAMES_KEPT:])
+    path = state_dir() / NAMES
+    with contextlib.suppress(OSError):
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(names))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+
+
+# Returns: What ``model`` on ``route`` is called (module comment), never its id; "" unknown.
+def _name(route: str, model: str) -> str:
+    from harness.providers import client_models
+
+    if not route or not model:
+        return ""
+    with contextlib.suppress(Exception):
+        for row in client_models.last(route).get("models") or []:
+            if row.get("model") == model and _short(row):
+                return _short(row)
+    kept = _names().get(f"{route}|{model}")
+    if kept:
+        return kept
+    with contextlib.suppress(Exception):
+        from harness.catalog.enforcement import model_info
+
+        named = str(model_info(model).get("name") or "")
+        if named and named not in (model, providers.split(model)[1]):
+            return named
+    return ""
 
 
 # Returns: The connections Haskap can run on now, plans first: [{route, route_name, kind}].
@@ -57,11 +129,15 @@ def _current(cid: str) -> dict:
             route, model = hosting.split(str(v.get("connection") or ""))
             a = providers.adapter(route)
             ref = model if "/" in model or a is None else f"{a.serves}/{model}"
-            return {"route": route, "model": ref, "effort": str(v.get("effort") or "")}
+            return {"route": route, "model": ref, "effort": str(v.get("effort") or ""),
+                    "name": _name(route, ref)}
     from harness.runtime import agent_profiles as ap
 
     cfg = ap.get(PROFILE)
-    return {"route": cfg.primary["route"], "model": cfg.primary["model"], "effort": ""} if cfg else {}
+    if not cfg:
+        return {}
+    route, model = cfg.primary["route"], cfg.primary["model"]
+    return {"route": route, "model": model, "effort": "", "name": _name(route, model)}
 
 
 # Returns: GET /api/composer/models's answer.
@@ -120,6 +196,7 @@ def choose(body: dict) -> tuple[int, dict]:
             ap.save(PROFILE, {"route": rid, "model": model}, [], rts=rts)
         except ap.SelectionRefused:
             return 400, {"error": str(exc)}
+    _keep_name(rid, model, _short(rows[0]))
     if cid:
         bare = providers.split(model)[1] or model
         try:
@@ -127,7 +204,7 @@ def choose(body: dict) -> tuple[int, dict]:
         except Exception as exc:  # noqa: BLE001 - said; the default above is already saved
             return 400, {"error": str(exc)}
     return 200, {"ok": True, "current": _current(cid) if cid else
-                 {"route": rid, "model": model, "effort": effort}}
+                 {"route": rid, "model": model, "effort": effort, "name": _name(rid, model)}}
 
 
 # Answers GET /api/composer/models. Returns: True when it answered.

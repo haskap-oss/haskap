@@ -89,6 +89,8 @@ return {head: m.querySelector('.cmp-mm-head').textContent, label: m.getAttribute
   stale: m.querySelector('[data-part=composer-model-source]').dataset.stale === 'true',
   rows, effort: eff ? [...eff.querySelectorAll('[data-effort]')].map(x => x.dataset.effort) : null,
   text: m.innerText, change: !!document.getElementById('composer-change-models'),
+  billing: !!m.querySelector('#planner-line, .cmp-mm-extra'),
+  last: ([...m.children].filter(x => x.textContent.trim()).pop() || {}).className || '',
   above: b.top - r.bottom, left: r.left, right: r.right, width: innerWidth,
   picker: document.querySelector('[data-part=composer-model]').textContent.trim()}
 """
@@ -112,7 +114,8 @@ def _shot(page, name):
 
 # The picker lists what the client listed, default first, with the client's own lines, Zephyr
 # (which models.yaml never heard of) available, the one in use ticked; nothing of Haskap's models
-# card; Effort only for a model the client takes one for; choosing sets Haskap's model.
+# card and no paragraph under the list (billing, the catalog line); Effort only for a model the
+# client takes one for, and last; choosing sets Haskap's model.
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 def test_the_picker_lists_what_the_client_lists(plan, tmp_path, width, height):
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
@@ -133,6 +136,10 @@ def test_the_picker_lists_what_the_client_lists(plan, tmp_path, width, height):
         for word in ("Haskap runs on", "Change models", "Agent profile", "backup", "Backup", "chain"):
             assert word not in got["text"], (word, got["text"])
         assert not got["change"]
+        # No paragraph under the list: not what the model is billed to, not the catalog line.
+        for word in ("Uses your", "billed per token", "It plans with", "Haskap’s controls"):
+            assert word not in got["text"], (word, got["text"])
+        assert not got["billing"], got
         assert 4 <= got["above"] <= 12 and got["left"] >= 0 and got["right"] <= got["width"] + 1, got
         for scheme in ("light", "dark"):
             _media(page, scheme)
@@ -147,6 +154,8 @@ def test_the_picker_lists_what_the_client_lists(plan, tmp_path, width, height):
         assert [r["id"] for r in again["rows"] if r["on"]] == ["zephyr"], again
         # Zephyr takes low and high: Effort is at the bottom, with the client's default first.
         assert again["effort"] == ["", "low", "high"], again
+        # Effort is the last thing in the pop-up: nothing under it.
+        assert again["last"] == "cmp-mm-effort" and not again["billing"], again
         if width == 1440:
             for scheme in ("light", "dark"):
                 _media(page, scheme)
@@ -183,6 +192,47 @@ def test_choosing_in_a_conversation_moves_it(plan, tmp_path, monkeypatch):
                     " return await api('/api/agents/c/" + cid + "')")
         assert v["connection"] == "claude-code/claude-sonnet-5-5" and v["effort"] == "low", v
         assert ap.get("spec").primary == {"route": "claude-code", "model": "anthropic/claude-sonnet-5-5"}
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# The chip names the model as the client's list does ("Opus 5.5"), the raw id only in its
+# tooltip; a kept model the client no longer lists is named by the name kept when it was
+# chosen, never by its id.
+CHIP = """
+const c = await until(() => { const x = document.querySelector('#box [data-part=composer-model]:not([hidden])');
+  return x && !/^Model\\b/.test(x.textContent.trim()) && x; }, 30000);
+return {text: c.textContent.replace('\u25be', '').trim(), title: c.title}
+"""
+
+
+def test_the_chip_shows_the_client_s_name_and_the_id_only_in_its_tooltip(plan, tmp_path, monkeypatch):
+    from harness.ui import model_picker
+
+    ap.save("spec", {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}, [])
+    client_models.listing("claude-code")
+    page = Page(tmp_path / "chrome", width=1440, height=900)
+    try:
+        signin.open_signed_in(page, plan, "/")
+        got = page.js(CHIP)
+        assert got == {"text": "Opus 5.5", "title": "claude-opus-5-5"}, got
+        # Choose Zephyr (its name is kept), then the client stops listing it.
+        page.click("#box [data-part=composer-model]")
+        page.js(MENU)
+        page.click("[data-part=composer-model-row][data-id=zephyr]")
+        page.js("await until(() => /Zephyr 9/.test(document.querySelector('#box [data-part=composer-model]').textContent), 15000); return 1")
+        assert ap.get("spec").primary["model"] == "anthropic/claude-zephyr-9"
+        monkeypatch.setattr(claude_code, "supported_models",
+                            lambda timeout=90: {"models": [dict(m) for m in MODELS if m["value"] != "zephyr"],
+                                                "subscription": "Claude Max"})
+        assert "zephyr" not in [r["id"] for r in client_models.listing("claude-code", refresh=True)["models"]]
+        cur = model_picker.models(cached=True)["current"]
+        assert cur["model"] == "anthropic/claude-zephyr-9" and cur["name"] == "Zephyr 9", cur
+        signin.open_signed_in(page, plan, "/")
+        got = page.js(CHIP)
+        assert got == {"text": "Zephyr 9", "title": "claude-zephyr-9"}, got
+        assert "claude-" not in got["text"]
         assert not page.errors, page.errors
     finally:
         page.close()
