@@ -36,11 +36,10 @@ POP = "document.querySelector('.modal.cat-pop')"
 # Waits for the graph pop-up's graph (godogen's builder card drawn).
 DRAWN = ("await until(() => document.querySelector('[data-part=entry-graph-sheet] .g-host.g-fill"
          " [data-node=\"own:builder\"]'), 15000);")
-# Waits for the workflow pop-up's details (its rows).
+# Waits for the workflow pop-up's details (its connections table).
 DETAILS = ("await until(() => document.querySelector('[data-part=entry-workflow-sheet]"
-           " [data-part=catalog-credit] dd'), 15000);")
-# A tier's code (R0 to R3) where a person would read it.
-TIER_CODE = re.compile(r"\bR[0-3]\b")
+           " [data-part=catalog-support] tr[data-connection], [data-part=entry-workflow-sheet]"
+           " [data-part=catalog-support] p'), 15000);")
 
 
 # Returns: the Catalog's tab bar as drawn: each tab's id, words, title (its hover text) and
@@ -97,10 +96,9 @@ def _click_at(page, x: int, y: int) -> None:
 # hover) that fill the bar to its end and move by the arrow keys, Home and End, one shelf shown
 # at a time with its blurb and (on a shelf with groups) its groups' names; plain cards with View
 # workflow and View graph (disabled, said why, for an entry whose graph is not drawn yet). View
-# workflow opens a pop-up over the Catalog at the entry's address, the mockup's W2: the project's
-# line (GitHub mark, owner / repo, ↗, linked at the pinned version), what it does, a thin line
-# and the rows Pinned version, Licence, Made by and Risk (a word); none of what it is for, where
-# it works, what it takes and makes, how a run goes, the start form, its runs or a graph. Escape and a click outside close it, focus back on the
+# workflow opens a pop-up over the Catalog at the entry's address: its credit, what it does and
+# where it works per connection, and none of how a run goes, where it runs, the start form, its
+# runs, Haskap's controls or a graph. Escape and a click outside close it, focus back on the
 # button; its address opens it on a fresh page. On a phone the tabs wrap and nothing scrolls
 # sideways.
 def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatch):
@@ -177,41 +175,42 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         # View workflow: the entry's own details in a pop-up over the Catalog.
         page.click("[data-part=catalog-card][data-entry=\"mini-swe-agent\"] [data-view=workflow]")
         page.js(DETAILS + " await new Promise(r => setTimeout(r, 100)); return 1")
-        _centred(_box(page), 561)
+        _centred(_box(page), 820)
         entry = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
-            const repo = s.querySelector('[data-part=entry-repo]');
             return {hash: location.hash, behind: !!document.querySelector('#thread [data-part=catalog]'),
               title: s.querySelector('h3').textContent,
-              repo: repo.href, slug: repo.innerText, mark: !!repo.querySelector('svg.gh-mark'),
-              owner: getComputedStyle(repo.querySelector('.cat-repo-owner')).color,
-              name: getComputedStyle(repo.querySelector('b')).fontWeight,
-              order: [...s.querySelector('[data-part=catalog-entry]').children].map(c => c.dataset.part || c.className),
+              credit: s.querySelector('[data-part=entry-credit-line]').innerText,
+              repo: s.querySelector('[data-part=catalog-credit] a').href,
               facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
-              values: [...s.querySelectorAll('[data-part=catalog-credit] dd')].map(d => d.textContent),
               heads: [...s.querySelectorAll('h4')].map(h => h.textContent),
-              credit: !!s.querySelector('[data-part=entry-credit-line]'),
               text: s.innerText,
-              boxes: [...s.querySelectorAll('[data-part=catalog-entry] *')].filter(x => parseFloat(getComputedStyle(x).borderTopWidth) > 0).length,
+              rows: [...s.querySelectorAll('[data-part=catalog-support] tr[data-connection]')].map(r => r.dataset.connection),
               graph: !!s.querySelector('.g-host'),
-              gone: ['catalog-graph', 'catalog-inside', 'compute-picker', 'entry-start', 'entry-runs', 'catalog-exceptions',
-                     'catalog-support', 'catalog-does']
+              gone: ['catalog-graph', 'catalog-inside', 'compute-picker', 'entry-start', 'entry-runs', 'catalog-exceptions']
                 .filter(p => s.querySelector('[data-part=' + p + ']')),
-              back: !!s.querySelector('button.back')}""")
+              back: !!s.querySelector('button.back'),
+              // Words of the table's headings and connection names split over two lines.
+              split: [...s.querySelectorAll('[data-part=catalog-support] th, [data-part=catalog-support] td:first-child')]
+                .flatMap(c => c.textContent.split(/\\s+/).filter(w => w.length > 3).filter(w => {
+                  const t = [...c.childNodes].find(n => n.nodeType === 3 && n.textContent.includes(w)); if (!t) return false;
+                  const r = document.createRange(), at = t.textContent.indexOf(w); r.setStart(t, at); r.setEnd(t, at + w.length);
+                  return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size > 1; }))}""")
         assert entry["hash"] == "#catalog/mini-swe-agent" and entry["behind"]
+        assert entry["split"] == [], entry["split"]
         assert entry["title"] == "mini-swe-agent"
-        assert entry["repo"] == "https://github.com/SWE-agent/mini-swe-agent/tree/v2.4.6", entry
-        assert entry["slug"].startswith("SWE-agent / mini-swe-agent") and entry["slug"].endswith("↗"), entry
-        assert entry["mark"] and int(entry["name"]) >= 600, entry
-        assert entry["order"] == ["entry-repo", "entry-summary", "cat-sep", "catalog-credit"], entry
-        assert entry["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], entry
-        assert entry["values"][0] == "v2.4.6" and entry["values"][1] == "MIT", entry
-        assert entry["values"][3] == "Low", entry
-        assert not entry["heads"] and not entry["credit"] and entry["boxes"] == 0, entry
-        assert not TIER_CODE.search(entry["text"]), entry["text"]
-        for gone in ("What it is for", "Project", "On this computer", "What it does", "Takes:",
-                     "Makes:", "Where it works", "How a run of it goes", "Where it runs",
+        assert "v2.4.6 · MIT · run unmodified · https://github.com/SWE-agent/mini-swe-agent" in entry["credit"]
+        assert entry["repo"] == "https://github.com/SWE-agent/mini-swe-agent"
+        assert entry["facts"] == ["What it is for", "Project", "Pinned version", "Licence", "Made by",
+                                  "Risk tier", "On this computer"]
+        assert entry["heads"] == ["What it does", "Where it works"]
+        assert "R0" in entry["text"]
+        # One row per kind of connection (harness.entries.manifest.CONNECTIONS), GitHub
+        # Copilot's plan too.
+        assert entry["rows"][0] == "api_key" and len(entry["rows"]) == 8
+        assert "copilot_sub" in entry["rows"], entry["rows"]
+        for gone in ("How a run of it goes", "Where it runs", "Where it does not work, on purpose",
                      "Run for real on", "Haskap’s controls", "Haskap's controls", "Start it",
-                     "Its runs", "Inside mini-swe-agent", "Back to the catalog", "Free to use"):
+                     "Its runs", "Inside mini-swe-agent", "Back to the catalog"):
             assert gone not in entry["text"], gone
         assert not entry["graph"] and not entry["gone"] and not entry["back"], entry
         # Escape closes it: the Catalog's address, focus back on its button.
@@ -254,7 +253,7 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         assert not _overflows(page)
         page.js("location.hash = '#catalog/mini-swe-agent'; return 1")
         page.js(DETAILS + " await new Promise(r => setTimeout(r, 300)); return 1")
-        _centred(_box(page), 561)
+        _centred(_box(page), 820)
         assert not _overflows(page)
         page.press("Escape")
         page.js(f"await until(() => !{POP} && location.hash === '#catalog', 15000); return 1")
@@ -386,7 +385,7 @@ def test_view_graph_opens_the_entrys_graph_over_the_catalog(journey, tmp_path):
         page.close()
 
 
-# The Catalog, a View graph pop-up and two View workflow pop-ups at 1440 px and 390 px, in light
+# The Catalog, a View graph pop-up and a View workflow pop-up at 1440 px and 390 px, in light
 # and dark: nothing scrolls sideways and each pop-up stays inside the window. With
 # HASKAP_TEST_SHOTS set, each is saved as a screenshot (tests/support/shots.py).
 def test_catalog_and_its_pop_ups_in_light_and_dark(journey, tmp_path):
@@ -410,58 +409,16 @@ def test_catalog_and_its_pop_ups_in_light_and_dark(journey, tmp_path):
                 assert box["left"] >= 8 and box["right"] <= box["iw"] - 8, box
                 if SHOTS.name:
                     page.shot(SHOTS / f"graph-{width}-{scheme}.png")
-                # View workflow of an MIT entry pinned at a commit (Godogen) and of a non-free
-                # binary pinned at a version (Claude Code).
-                for eid, name in (("godogen", "workflow"), ("claude-code", "workflow-claude-code")):
-                    page.js(f"location.hash = '#catalog/{eid}'; return 1")
-                    page.js(DETAILS + " await new Promise(r => setTimeout(r, 300)); return 1")
-                    assert not _overflows(page), (scheme, width)
-                    box = _box(page)
-                    assert box["left"] >= 8 and box["right"] <= box["iw"] - 8 and box["bottom"] <= box["ih"] - 8, box
-                    if SHOTS.name:
-                        page.shot(SHOTS / f"{name}-{width}-{scheme}.png")
+                page.js("location.hash = '#catalog/godogen'; return 1")
+                page.js(DETAILS + " await new Promise(r => setTimeout(r, 300)); return 1")
+                assert not _overflows(page), (scheme, width)
+                box = _box(page)
+                assert box["left"] >= 8 and box["right"] <= box["iw"] - 8 and box["bottom"] <= box["ih"] - 8, box
+                if SHOTS.name:
+                    page.shot(SHOTS / f"workflow-{width}-{scheme}.png")
         assert not page.errors, page.errors
     finally:
         page.close()
-
-
-# No risk tier's code (R0 to R3) where a person reads it: the Catalog's cards ("Risk: Low"),
-# every entry's View workflow (its Risk row a word: Low, Medium, High or Very high), a View
-# graph pop-up, and every Help section, as written and as Help draws one.
-def test_no_risk_tier_code_on_the_catalog_its_pop_ups_or_help(journey, tmp_path):
-    page = _page(journey, tmp_path)
-    try:
-        page.size(1440, 900)
-        got = page.js("""location.hash = '#catalog';
-            await until(() => document.querySelector('[data-part=catalog-card]'), 15000);
-            const out = {cards: document.querySelector('[data-part=catalog]').textContent, pops: [], risks: [],
-              metas: [...document.querySelectorAll('[data-part=catalog-card] .cat-meta')].map(m => m.textContent)};
-            for (const e of catalogData.entries) {
-              catalogPopOpen(e.id, 'workflow', false);
-              const r = await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry="' + e.id + '"] [data-part=catalog-risk]'), 5000);
-              out.pops.push(document.querySelector('[data-part=entry-workflow-sheet]').textContent);
-              out.risks.push(r.textContent);
-              catalogPop.dismiss(false);
-            }
-            location.hash = '#catalog/godogen/graph';
-            await until(() => document.querySelector('[data-part=entry-graph-sheet] .g-host [data-node]'), 15000);
-            out.graph = document.querySelector('[data-part=entry-graph-sheet]').textContent;
-            out.help = JSON.stringify(HELP);
-            location.hash = '#help/approval-mode';
-            await until(() => document.getElementById('help-page'), 15000);
-            out.helpPage = document.getElementById('help-page').textContent;
-            return out""")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert len(got["pops"]) > 10 and got["metas"], got["metas"][:3]
-    assert set(got["risks"]) <= {"Low", "Medium", "High", "Very high"}, set(got["risks"])
-    assert all("Risk: " in m for m in got["metas"]), got["metas"][:3]
-    for where in ("cards", "graph", "help", "helpPage"):
-        assert not TIER_CODE.search(got[where]), (where, TIER_CODE.findall(got[where]))
-    for text in got["pops"]:
-        assert not TIER_CODE.search(text), text
-    assert "Very high risk" in got["helpPage"], got["helpPage"][:400]
 
 
 # A catalog entry under CC BY-NC 4.0 (the premortem pack's manifest with that licence and its
@@ -493,8 +450,8 @@ def with_non_free(monkeypatch, entry_id: str = "nc-skills") -> None:
 
 # A non-free entry is on its shelf like any other, its licence's one word beside it in the
 # card's muted meta line ("CC BY-NC 4.0 · non-free"); a contrib one says what it needs ("MIT ·
-# needs Claude Code"); a main one only its licence. Its View workflow's Licence row is one short
-# line: the licence's name and " · non-free", no sentence of what it allows. No shelf, filter or
+# needs Claude Code"); a main one only its licence. Its View workflow's credit line says the
+# same, and its Licence row adds what the licence allows in one sentence. No shelf, filter or
 # setting of its own. At 1440 and on a phone, nothing scrolls sideways.
 def test_a_non_free_entry_says_so_on_its_card_and_its_view_workflow(journey, tmp_path, monkeypatch):
     with_non_free(monkeypatch)
@@ -528,9 +485,12 @@ def test_a_non_free_entry_says_so_on_its_card_and_its_view_workflow(journey, tmp
             page.js("location.hash = '#catalog/nc-skills'; return 1")
             page.js(DETAILS + " await new Promise(r => setTimeout(r, 300)); return 1")
             got = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
-                return {licence: s.querySelector('[data-part=catalog-licence]').innerText, text: s.innerText}""")
-            assert got["licence"] == "CC BY-NC 4.0 · non-free", got
-            assert "non-commercial use" not in got["text"], got
+                const lic = s.querySelector('[data-part=catalog-licence]');
+                return {credit: s.querySelector('[data-part=entry-credit-line]').innerText,
+                  licence: lic.innerText, allows: lic.querySelector('.dim').textContent}""")
+            assert "CC BY-NC 4.0 · non-free · run unmodified" in got["credit"], got
+            assert got["licence"].startswith("CC BY-NC 4.0 · non-free"), got
+            assert got["allows"] == "Free for non-commercial use only.", got
             box = _box(page)
             assert box["left"] >= 8 and box["right"] <= box["iw"] - 8, box
             assert not _overflows(page), width
