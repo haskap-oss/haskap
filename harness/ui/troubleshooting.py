@@ -44,7 +44,7 @@ SIGNED_IN: ContextVar[frozenset[str]] = ContextVar("haskap_signed_in_routes", de
 # The plan runtime a plan call names, as the connection that served it.
 PLAN_RUNTIME_ROUTE = {"claude-code": "claude-code", "openai": "chatgpt", "chatgpt": "chatgpt",
                       "glm-coding": "glm-coding", "kimi-code": "kimi-code",
-                      "kimi-code-signin": "kimi-code"}
+                      "kimi-code-signin": "kimi-code", "copilot": "copilot"}
 
 # Why a connection could not take the work (a failure kind, as classified).
 KIND_WORDS = {

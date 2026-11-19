@@ -46,6 +46,7 @@ UNKNOWN = {
                 "reports the windows with each answer."),
     "glm-coding": "Refresh reads the plan's quota from Z.ai.",
     "kimi-code": "Refresh reads usage for the Kimi sign-in (Continue with Kimi).",
+    "copilot": "Refresh reads the plan's premium requests or AI credits through the GitHub Copilot CLI.",
 }
 
 _LOCK = threading.Lock()

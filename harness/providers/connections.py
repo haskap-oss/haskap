@@ -53,6 +53,8 @@ WARNINGS: dict[str, str] = {
     "glm": "Billed per token to your Z.ai balance.",
     "glm-coding": ("Plan use draws only on plan credits, never your Z.ai balance; whether "
                    "automatic recharge tops that balance up from a card is not verified."),
+    "copilot": ("If paid usage past the plan is allowed for your account or organization, GitHub "
+                "bills premium requests or AI credits past the plan's allowance."),
 }
 
 
@@ -80,9 +82,10 @@ USAGE_PAGE_ONLY = {"chatgpt": ("ChatGPT's usage page", "https://chatgpt.com/sett
 # setup.sh component that is: the native Mac app says its own thing for the same
 # component (harness.ui.platform_text.install_hint).
 INSTALL = {"claude-code": "./setup.sh install claude-code", "glm-coding": "./setup.sh install claude-code",
-           "chatgpt": "./setup.sh install codex", "kimi-code": "./setup.sh install kimi-code"}
+           "chatgpt": "./setup.sh install codex", "kimi-code": "./setup.sh install kimi-code",
+           "copilot": "./setup.sh install copilot"}
 COMPONENT = {"claude-code": "claude-code", "glm-coding": "claude-code", "chatgpt": "codex",
-             "kimi-code": "kimi-code"}
+             "kimi-code": "kimi-code", "copilot": "copilot"}
 
 # What the Claude card's sign-in says in the native Mac app, in place of the Linux
 # terminal command for Haskap's pinned Claude Code (which the Mac app does not have).
@@ -139,6 +142,13 @@ def _installed(route_id: str) -> bool | None:
         from harness.subscription import kimi_server
 
         return kimi_server.installed() is not None
+    if route_id == "copilot":
+        from harness.subscription import copilot_cli
+
+        try:
+            return copilot_cli.installed() is not None
+        except copilot_cli.Unavailable:
+            return False
     return None
 
 
@@ -171,6 +181,11 @@ def _cli(route_id: str) -> dict | None:
 
             return {"tool": "Kimi Code CLI",
                     "version": str((kimi_server.installed() or {}).get("version") or "")}
+        if route_id == "copilot":
+            from harness.subscription import copilot_cli
+
+            return {"tool": "GitHub Copilot CLI",
+                    "version": str((copilot_cli.installed() or {}).get("version") or "")}
     except Exception:  # noqa: BLE001 - a version nobody can tell is shown as unknown
         return None
     return None
@@ -222,6 +237,15 @@ def _account(route_id: str) -> dict | None:
         acc = kimi_signin.account() or {}
         name = acc.get("nickname")
         return {"name": name} if name else None
+    if route_id == "copilot":
+        # The GitHub login and the plan exactly as GitHub reports it (never a ladder's word).
+        from harness.subscription import copilot_signin
+
+        acc = copilot_signin.account() or {}
+        out = {"name": acc["login"]} if acc.get("login") else {}
+        if copilot_signin.plan_name(acc):
+            out["plan"] = copilot_signin.plan_name(acc)
+        return out or None
     return None
 
 
@@ -270,6 +294,10 @@ def _manage_url(route_id: str) -> str:
         return openai_signin.USAGE_URL
     if route_id in ("glm", "glm-coding"):
         return "https://z.ai/manage-apikey/apikey-list"
+    if route_id == "copilot":
+        from harness.subscription import copilot_signin
+
+        return copilot_signin.SETTINGS_URL
     return ""
 
 
@@ -304,6 +332,13 @@ def _signin(route_id: str) -> dict | None:
                 "devices_url": kimi_signin.DEVICES_HELP,
                 # The connected Kimi service's console (kimi.ai or kimi.com).
                 "console_url": ku.settings_links()["console_url"] or kimi_signin.CONSOLE_URL}
+    if route_id == "copilot":
+        # GitHub's device flow, run by the GitHub Copilot CLI: its page and one-time code.
+        from harness.subscription import copilot_signin
+
+        att = copilot_signin.view()
+        return {"attempt": att if att.get("status") == "pending" else None,
+                "settings_url": copilot_signin.SETTINGS_URL}
     return None
 
 
@@ -337,6 +372,10 @@ def _lists_models(r: accounts.Route) -> bool:
         from harness.subscription import kimi_signin
 
         return kimi_signin.account() is not None
+    if r.adapter.id == "copilot":
+        from harness.subscription import copilot_signin
+
+        return copilot_signin.account() is not None
     return bool(r.adapter.check_url) and r.adapter.route == providers.API
 
 
@@ -469,7 +508,7 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
     from harness.providers import route_policy
 
     out["policy"] = [v for v in route_policy.views() if v["route"] == a.id]
-    if a.id in ("chatgpt", "claude-code", "kimi-code", "glm-coding"):
+    if a.id in ("chatgpt", "claude-code", "kimi-code", "glm-coding", "copilot"):
         # The one shared quota snapshot (harness.providers.quota, from its file; never
         # read here) and the account's plan tier with where it comes from (the
         # provider's word, else the person's choice).

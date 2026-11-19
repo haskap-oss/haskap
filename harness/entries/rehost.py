@@ -43,8 +43,10 @@ PATHS = {"/chat/completions": CHAT, "/v1/messages": MESSAGES, "/responses": RESP
 # session provider the broker runs it with.
 # Kimi Code runs through the Kimi Code CLI signed in with Kimi; the GLM Coding Plan through
 # Claude Code with Z.ai's documented settings (harness.subscription.broker).
+# GitHub Copilot through the GitHub Copilot CLI signed in with GitHub (copilot_runtime).
 PLANS = {"claude_sub": ("claude-code", "claude-code"), "chatgpt_sub": ("chatgpt", "openai"),
-         "kimi_sub": ("kimi-code", "kimi-code-signin"), "glm_sub": ("glm-coding", "glm-coding")}
+         "kimi_sub": ("kimi-code", "kimi-code-signin"), "glm_sub": ("glm-coding", "glm-coding"),
+         "copilot_sub": ("copilot", "copilot")}
 TURN_SECONDS = 1800.0
 # Plan failures (harness.subscription.classify kinds) that are a limit, answered as 429.
 LIMIT_KINDS = ("allowance_exhausted", "rate_limited", "rate_limit_unknown")

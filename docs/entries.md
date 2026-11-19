@@ -130,7 +130,10 @@ Guidelines](https://www.debian.org/social_contract)):
   own agent runs on a free program by default: Codex (Apache-2.0) on the ChatGPT plan, as that
   plan's own client, and on an OpenAI key, OpenRouter, the Kimi Platform and a local model's
   server, as a client of Haskap's proxy, which translates its requests to Chat Completions
-  where the connection speaks only that; the Kimi Code CLI (MIT) on Kimi Code. Claude Code is
+  where the connection speaks only that; the Kimi Code CLI (MIT) on Kimi Code. On a GitHub
+  Copilot plan it runs on that plan's own client, the GitHub Copilot CLI (GitHub's own licence,
+  non-free, not a catalog entry), and a catalog entry with a model client of its own reaches
+  Copilot re-hosted through it. Claude Code is
   one choice among the plans, and setup never requires it. Where it does run Haskap's agent:
   * **the Claude plan**: it is the plan's own client, and the plan needs it;
   * **two declared exceptions, for one reason: the connection speaks only Anthropic's

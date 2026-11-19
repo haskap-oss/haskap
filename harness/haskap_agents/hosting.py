@@ -2,7 +2,7 @@
 # Purpose: Where Haskap's own agents run: a connection (a model reference such as
 #   "claude-code/claude-haiku-5-5") becomes a session of that plan's own client (Claude Code
 #   on the Claude plan and the GLM Coding Plan, Codex on the ChatGPT plan, the Kimi Code CLI
-#   on Kimi Code), opened through Haskap's plan-session broker with Haskap's MCP tools as its
+#   on Kimi Code, the GitHub Copilot CLI on GitHub Copilot), opened through Haskap's plan-session broker with Haskap's MCP tools as its
 #   only tools. Also: which catalog entry the host is (for credit), which connections are
 #   usable now, and the cross-family choice of a guest's connection.
 # Used by: harness.haskap_agents.conversation and harness.haskap_agents.groupchat,
@@ -24,7 +24,8 @@ from harness import providers
 # (Kimi Code's runtime is not a catalog entry).
 HOST_ENTRY = {"claude-code": "claude-code", "chatgpt": "codex", "glm-coding": "claude-code"}
 RUNTIME_NAME = {"claude-code": "Claude Code", "chatgpt": "Codex CLI",
-                "glm-coding": "Claude Code (Z.ai settings)", "kimi-code": "Kimi Code CLI"}
+                "glm-coding": "Claude Code (Z.ai settings)", "kimi-code": "Kimi Code CLI",
+                "copilot": "GitHub Copilot CLI"}
 # The plans other than the Claude plan (whose own client it is) on which Haskap's agents run on
 # Claude Code (non-free): declared exceptions (docs/entries.md, "Free and non-free entries"),
 # each with why. A connection that is not a plan has its own (gateway.CLAUDE_CODE_ROUTES).

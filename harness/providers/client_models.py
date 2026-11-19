@@ -34,7 +34,7 @@ FILE = "client-models.json"
 # How long a list is used before the client is asked again (while it can be asked).
 TTL_S = 15 * 60
 # Routes whose list is read by asking the official client itself.
-ASKED = {"claude-code": "Claude Code", "chatgpt": "Codex"}
+ASKED = {"claude-code": "Claude Code", "chatgpt": "Codex", "copilot": "the GitHub Copilot CLI"}
 # Routes whose client lists no models: Haskap's own entries for them are kept (said as such).
 OWN_LIST = ("kimi-code", "glm-coding")
 # Route states in which the client is not asked (nothing would answer for this account).
@@ -90,7 +90,8 @@ def _key(route_id: str) -> str:
     from harness.providers import accounts
     from harness.runtime import toolchains
 
-    name = {"claude-code": "claude_code", "chatgpt": "codex", "kimi-code": "kimi_code"}.get(route_id)
+    name = {"claude-code": "claude_code", "chatgpt": "codex", "kimi-code": "kimi_code",
+            "copilot": "copilot"}.get(route_id)
     version = ""
     if name:
         with contextlib.suppress(Exception):
@@ -144,6 +145,52 @@ def _codex_rows() -> tuple[list[dict], dict]:
     return rows, {}
 
 
+# Returns: The GitHub Copilot CLI's models.list rows (harness.subscription.copilot_cli.model_rows)
+#   as listing rows, references ``copilot/<id>``, with what the client said of each model: its
+#   window, output limit, pictures and tool calls (``context``, ``max_output``, ``caps``), its
+#   reasoning levels and its premium-request multiplier.
+def copilot_rows(rows: list[dict]) -> list[dict]:
+    out = []
+    for r in rows or []:
+        if not isinstance(r, dict) or not r.get("id"):
+            continue
+        caps = [c for c, on in (("tool_calls", r.get("tools")), ("vision", r.get("vision"))) if on]
+        row = {"id": str(r["id"]), "model": f"copilot/{r['id']}", "name": str(r.get("name") or r["id"]),
+               "description": str(r.get("vendor") or ""), "default": False,
+               "efforts": list(r.get("efforts") or []),
+               "default_effort": str(r.get("default_effort") or ""), "client_caps": caps}
+        for k in ("context", "max_output"):
+            if r.get(k):
+                row["client_" + k] = int(r[k])
+        if r.get("multiplier") is not None:
+            row["multiplier"] = r["multiplier"]
+        out.append(row)
+    return out
+
+
+# Returns: The GitHub Copilot CLI's model list for its signed-in account, read now from the CLI's
+#   own SDK server (no model request).
+# Errors: whatever the read raised; LookupError when the CLI holds no sign-in.
+def _copilot_ask() -> tuple[list[dict], dict]:
+    from harness.subscription import copilot_cli, copilot_signin
+
+    with copilot_cli.LOCK:
+        got = copilot_cli.read_account(quota=False)
+    if not (got.get("account") or {}).get("signed_in"):
+        raise LookupError("the GitHub Copilot CLI holds no sign-in")
+    return copilot_rows(got.get("models") or []), {
+        "subscription": copilot_signin.plan_name(copilot_signin.account())}
+
+
+# Keeps ``rows`` (listing rows) as route_id's list, read now by another caller of the client (a
+#   sign-in or refresh that already asked it).
+def note(route_id: str, rows: list[dict], extra: dict | None = None) -> None:
+    new = {"key": _key(route_id), "at": time.time(), "models": rows,
+           **{k: v for k, v in (extra or {}).items() if v}}
+    with contextlib.suppress(OSError):
+        _store(route_id, new)
+
+
 # Returns: The list the provider gave for an API key, OpenRouter or Kimi Code (``offered``, read
 #   by Haskap's key check or Kimi Code's CLI), as rows; None when none was read.
 def _offered_rows(route_id: str, route) -> list[dict] | None:
@@ -170,6 +217,8 @@ def _ask(route_id: str, route) -> tuple[list[dict], dict]:
         return _claude_rows()
     if route_id == "chatgpt":
         return _codex_rows()
+    if route_id == "copilot":
+        return _copilot_ask()
     rows = _offered_rows(route_id, route)
     if rows is None and route_id in OWN_LIST:
         # Its client lists none: the entries Haskap already had for it, said as Haskap's.
@@ -191,6 +240,8 @@ def _facts(row: dict) -> dict:
     from harness.providers import models_dev
 
     f = models_dev.facts(row["model"])
+    # The client's own figures (the GitHub Copilot CLI's) before the snapshot's.
+    f = {**f, **{k: row["client_" + k] for k in ("context", "max_output") if row.get("client_" + k)}}
     return {**{k: f[k] for k in ("context", "max_output", "released", "price", "source") if f.get(k)},
             "known": row["model"] in _yaml_models()}
 
@@ -317,11 +368,16 @@ def additions() -> dict:
                 f = models_dev.facts(ref)
                 if paid and not f.get("price"):
                     continue
+                # What the client itself said of the model (the GitHub Copilot CLI's
+                # capabilities) wins over the snapshot's.
                 rec = out.setdefault(ref, {
-                    "name": str(r.get("name") or ref), "caps": list(f.get("caps") or []),
+                    "name": str(r.get("name") or ref),
+                    "caps": list(r.get("client_caps") or f.get("caps") or []),
                     "source": "client-list", "listed": True, "served_on": {}})
                 for k in ("context", "max_output"):
-                    if f.get(k):
+                    if r.get("client_" + k):
+                        rec[k] = int(r["client_" + k])
+                    elif f.get(k):
                         rec[k] = f[k]
                 rec["served_on"][rid] = {}
     _ADDED.update(token=tok, models=out)

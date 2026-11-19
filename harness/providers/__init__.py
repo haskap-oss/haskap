@@ -359,6 +359,21 @@ _ADAPTERS: tuple[Adapter, ...] = (
         notes=(("Runs through the pinned Claude Code, unmodified, against Z.ai's Anthropic-"
                 "compatible coding endpoint; usage counts against the plan's quota."),),
         regions=ZAI_CODING_REGIONS),
+    # A GitHub Copilot plan (Free, Pro, Pro+, Business, Enterprise: the plan as the client
+    # reports it), through the pinned GitHub Copilot CLI signed in with GitHub's device flow
+    # (harness.subscription.copilot_signin). It serves models of several families (Anthropic's,
+    # OpenAI's, Google's), each the family of its own name, never the plan's; the client lists
+    # them (harness.providers.client_models) and says what the account has used.
+    Adapter(
+        id="copilot", name="GitHub Copilot", card="github", card_label="Subscription",
+        protocols=(), base_url="",
+        usage_units=("premium requests or AI credits, as the GitHub Copilot CLI reports them "
+                     "for each turn and for the account's plan"),
+        reports_reset=True, session="copilot", toolchain="copilot",
+        runtime_name="the GitHub Copilot CLI",
+        notes=(("Runs through the pinned GitHub Copilot CLI after you sign in to GitHub in it "
+                "with a one-time code. Its own tools stay off; Haskap's tools reach it over "
+                "MCP."),)),
     # A local model (harness.providers.local_models): an OpenAI-compatible server the person
     # runs on this computer or their network (llama.cpp's server, Ollama, vLLM), set up in
     # Settings with its address and model names; its endpoint is that address, read at each
@@ -388,6 +403,9 @@ CARDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("glm", "GLM (Z.ai)", (
         ("GLM is used for programming and text work. Tasks that need images go to models that "
          "read them (Anthropic, OpenAI and Kimi models)."),)),
+    ("github", "GitHub Copilot", (
+        ("A Copilot plan's premium requests or AI credits are shared with your other Copilot "
+         "apps, such as your editor."),)),
     ("local", "Local model", (
         ("A model server you run yourself, such as llama.cpp's server, Ollama or vLLM: its "
          "address and the models it serves. A key only if the server was started with one."),)),
@@ -473,7 +491,7 @@ def client_model(ref: str) -> str:
 # The model family of a reference's adapter, or "" when undeclared.
 def family_of(ref: str) -> str:
     a = adapter_of(ref)
-    if a is not None and a.id in ("openrouter", "local"):
+    if a is not None and a.id in ("openrouter", "local", "copilot"):
         from harness.review.families import model_family
 
         return model_family(ref)

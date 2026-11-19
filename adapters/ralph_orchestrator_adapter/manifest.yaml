@@ -114,6 +114,7 @@ models:
     chatgpt_sub: native
     kimi_sub: rehost
     glm_sub: rehost
+    copilot_sub: rehost
   # A run may hold a second connection, so its reviewers come from two model families: the
   # coordinator and the first reviewer on the run's own connection's agent, the second
   # reviewer on the second's (each agent the one that serves its connection, never the same).

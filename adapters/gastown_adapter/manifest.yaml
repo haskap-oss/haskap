@@ -154,6 +154,7 @@ models:
     chatgpt_sub: unsupported
     kimi_sub: rehost
     glm_sub: rehost
+    copilot_sub: rehost
 network:
   models: proxy-only
   search: none

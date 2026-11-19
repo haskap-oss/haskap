@@ -361,6 +361,8 @@ def effective(profile_id: str, route_id: str, model: str, *, complexity: str | N
 #   - codex: lean sets model_auto_compact_token_limit to lean_point when documented.
 #   - kimi-code-cli: lean sets reserved_context_size to window less lean_point when documented;
 #     KIMI_MODEL_MAX_COMPLETION_TOKENS is set to the maximum output whenever it is known.
+#   - copilot-cli: no setting (its documented COPILOT_BACKGROUND_COMPACTION_THRESHOLD is not yet
+#     seen to work in Haskap's sessions); only words.
 #   - other (API keys): no runtime setting; only words.
 #   targeted is b == lean in every case; for a known route and model, mask_scale is
 #   MASK_SCALE[b] and model is the registry's reference. An unknown window replaces the
@@ -426,6 +428,11 @@ def concrete(route_id: str, model: str, b: str, *, profile: str = "", mode: str 
             # Its documented output cap, at the model's own maximum (else the
             # CLI asks for its whole window).
             settings[KIMI_OUTPUT] = str(out)
+    elif runtime == "copilot-cli":
+        # The GitHub Copilot CLI compacts at its own documented point (80% of the window);
+        # its documented setting (COPILOT_BACKGROUND_COMPACTION_THRESHOLD) is not set until seen to work (models.yaml).
+        words = (f"Whole {tokens(window)} window; the GitHub Copilot CLI compacts at 80% of it"
+                 + (" and Haskap sends less." if b == LEAN else "."))
     else:
         kind = kind_of(profile_id)
         if kind == REVIEW:

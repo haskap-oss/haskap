@@ -2410,6 +2410,61 @@ class UIState:
         self.fill_profile_defaults()
         return {**claude_signin.view(), "signin": self.claude_signin_view()}
 
+    # Returns the GitHub Copilot sign-in as the page shows it: the account (the login and the
+    # plan as GitHub reports it; never a credential), a sign-in in progress (GitHub's page and
+    # the one-time code), and GitHub's Copilot settings page.
+    def copilot_signin_view(self) -> dict:
+        from harness.subscription import copilot_signin
+
+        attempt = copilot_signin.view()
+        public = {k: v for k, v in copilot_signin.public().items() if k != "models"}
+        return {**public, "attempt": attempt if attempt.get("status") == "pending" else None,
+                "settings_url": copilot_signin.SETTINGS_URL}
+
+    # Handles GitHub Copilot actions (harness.subscription.copilot_signin): signin/start (the
+    # GitHub Copilot CLI's own device-flow login on this computer), signin/cancel,
+    # signin/disconnect (its own sign-out) and signin/refresh (the plan, models and usage as the
+    # CLI reports them). Nothing here returns a credential.
+    # Returns: {"ok", ..., "signin"}; a CLI that cannot run here is ok False with its reason.
+    def copilot_action(self, action: str, body: dict) -> dict:
+        from harness.providers import accounts
+        from harness.subscription import copilot_cli, copilot_signin
+
+        try:
+            if action == "signin/start":
+                out = copilot_signin.start()
+            elif action == "signin/cancel":
+                out = copilot_signin.cancel()
+            elif action == "signin/disconnect":
+                out = accounts.disconnect("copilot")
+                if not out.get("removed"):
+                    return {"ok": False, "error": out.get("error") or "Not signed out.",
+                            "signin": self.copilot_signin_view()}
+            elif action == "signin/refresh":
+                out = {"account": copilot_signin.refresh()}
+            else:
+                return {"ok": False, "error": "no such action"}
+        except copilot_cli.Unavailable as exc:
+            return {"ok": False, "error": str(exc), "code": "not_installed",
+                    "signin": self.copilot_signin_view()}
+        except copilot_cli.RpcError as exc:
+            return {"ok": False, "error": str(exc)[:300], "signin": self.copilot_signin_view()}
+        if out.get("status") in ("failed", "expired", "cancelled") and action == "signin/start":
+            return {"ok": False, "error": out.get("message") or "The sign-in did not start.",
+                    **out, "signin": self.copilot_signin_view()}
+        return {"ok": True, **out, "signin": self.copilot_signin_view()}
+
+    # Returns one GitHub Copilot sign-in attempt as the page polls it.
+    # Side effects: Once it is no longer pending, fills empty agent profiles.
+    def copilot_signin_attempt(self, attempt_id: str) -> dict:
+        from harness.subscription import copilot_signin
+
+        out = copilot_signin.poll(attempt_id)
+        if out.get("status") != "pending":
+            self.fill_profile_defaults()
+            return {**out, "signin": self.copilot_signin_view()}
+        return out
+
     # Returns one Kimi sign-in attempt as the page polls it.
     # Side effects: Once it is no longer pending, fills empty agent profiles.
     def kimi_signin_attempt(self, attempt_id: str) -> dict:
@@ -3961,6 +4016,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.state.kimi_signin_attempt(
                 path[len("/api/providers/kimi-code/signin/attempt/"):]))
 
+        if path.startswith("/api/providers/copilot/signin/attempt/"):
+            return self._json(200, self.state.copilot_signin_attempt(
+                path[len("/api/providers/copilot/signin/attempt/"):]))
+
         if path.startswith("/api/subscriptions/openai/attempt/"):
             return self._json(200, self.state.subscription_attempt(
                 path[len("/api/subscriptions/openai/attempt/"):]))
@@ -4414,6 +4473,15 @@ class Handler(BaseHTTPRequestHandler):
             # the Kimi Code CLI is made here, on the execution computer.
             action = path[len("/api/providers/kimi-code/"):]
             return self._json(200, self.state.kimi_code_action(action, body))
+
+        if path in ("/api/providers/copilot/signin/start", "/api/providers/copilot/signin/cancel",
+                    "/api/providers/copilot/signin/disconnect",
+                    "/api/providers/copilot/signin/refresh"):
+            # GitHub's device flow returns to no address of Haskap's: the code is entered on
+            # github.com from a browser on any device, and the GitHub Copilot CLI runs here,
+            # on the execution computer.
+            action = path[len("/api/providers/copilot/"):]
+            return self._json(200, self.state.copilot_action(action, body))
 
         if path in ("/api/providers/claude-code/signin/start",
                     "/api/providers/claude-code/signin/code",

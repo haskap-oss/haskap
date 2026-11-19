@@ -57,9 +57,9 @@ CONTROLS: tuple[str, ...] = tuple(DELIVERY)
 # The kinds of connection an entry's model traffic must work on, and how it does: a
 # provider's API key, OpenRouter, a local model, and each plan Haskap signs in to (Claude
 # through Claude Code, ChatGPT through Codex, Kimi Code through its CLI, the GLM Coding
-# Plan through Claude Code).
+# Plan through Claude Code, GitHub Copilot through the GitHub Copilot CLI).
 CONNECTIONS = ("api_key", "openrouter", "local", "claude_sub", "chatgpt_sub", "kimi_sub",
-               "glm_sub")
+               "glm_sub", "copilot_sub")
 Route = Literal["proxy", "native", "rehost", "unsupported"]
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")

@@ -106,6 +106,7 @@ package declares.
 | Codex | `config/toolchains.yaml` | npm, `@openai/codex` | Apache-2.0 |
 | Kimi Code CLI | `config/toolchains.yaml` | npm, `@moonshot-ai/kimi-code` and the dependencies in `config/kimi-code/package-lock.json` | MIT; its dependencies, each its own |
 | Claude Code | `config/toolchains.yaml` | npm, `@anthropic-ai/claude-code-linux-x64` (x86-64) or `@anthropic-ai/claude-code-linux-arm64` (ARM64); on a Mac `@anthropic-ai/claude-code-darwin-arm64` or `-darwin-x64` | Anthropic's own licence (`LICENSE.md` in the package); not open source |
+| GitHub Copilot CLI | `config/toolchains.yaml` | npm, `@github/copilot-linux-x64` (x86-64) or `@github/copilot-linux-arm64` (ARM64); its binary checked against GitHub's release of the same version | GitHub's own "GitHub Copilot CLI License" (`LICENSE.md` in the package): install and run copies, no modification; not open source |
 | pnpm | `config/toolchains.yaml` | npm, `pnpm` | MIT |
 | Google Chrome | current stable | Google's apt repository | Google's terms of service |
 | Caddy (only when the HTTPS gateway is turned on) | `caddy:2` image | Docker Hub | Apache-2.0 |

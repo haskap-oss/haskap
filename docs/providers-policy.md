@@ -37,6 +37,7 @@ A request that worked is never evidence that the terms permit it.
 | Kimi Code sign-in, every agent | Open question | Haskap offers Kimi Code in every mode. Kimi's guidelines say subscriptions are "for interactive use only"; Kimi's CLI documentation describes scripted, unattended and orchestrated use. The terms do not define "interactive". |
 | Kimi Code membership key from Haskap's own client | Not used | Haskap uses Kimi Code through Kimi's own CLI. Kimi's terms do not say whether Haskap's own client may use the key. |
 | GLM Coding Plan through Claude Code | Open question | Claude Code is a listed tool, but the plan may restrict "SDK-based access" and forbids calls "from your own applications". |
+| GitHub Copilot through the GitHub Copilot CLI | Supported with conditions | GitHub documents `copilot -p` for "scripts, CI/CD pipelines, and automation workflows" and its SDK for embedding Copilot's agent "into your own applications, services, and developer tools"; the CLI's licence allows installing and running unmodified copies. |
 
 ## What Haskap does on every subscription connection
 
@@ -336,6 +337,53 @@ were not re-run on this release's source. That they worked does not answer
 this question.
 
 Conditions: own use on the owner's own plan; Claude Code unmodified.
+
+## GitHub Copilot through the GitHub Copilot CLI
+
+**Status: Supported with conditions.**
+
+What Haskap does:
+
+* Runs the pinned GitHub Copilot CLI (`config/toolchains.yaml`, `copilot`), unmodified, as
+  one `copilot -p` process per turn with `--output-format json`, in a bubblewrap sandbox of its
+  own: an empty home and only Haskap's folder for it writable. Updates (`--no-auto-update`,
+  `COPILOT_AUTO_UPDATE=false`), plugins, its telemetry (`--disable-client-telemetry`), its
+  history sync (`--sync-session=off`, `remoteExport: false`), its built-in MCP servers
+  (`--disable-builtin-mcps`, including GitHub's web search) and the working folder's
+  instructions (`--no-custom-instructions`) are off.
+* Gives Haskap's tools through MCP only (`--additional-mcp-config`, `--allow-tool haskap`) and
+  denies the CLI's own (`--deny-tool` for shell, write, read, url and memory; "Deny rules win
+  over every allow"). The role's instructions are a custom agent of the session's own whose
+  `tools` list names Haskap's MCP server only. A tool of the CLI's own that ran ends the turn
+  as a broken boundary.
+* Sign-in is the CLI's own `copilot login --device-code`: the page shows GitHub's page and
+  the one-time code. The CLI keeps the credential in its own configuration folder (its
+  documented `storeTokenPlaintext` setting, since no keyring reaches its sandbox), which Haskap
+  never reads, copies or sends. No GitHub token variable reaches the CLI.
+* The plan (`copilot_plan`, `access_type_sku`), the model list and the quota are read from the
+  CLI's own SDK server (`copilot --headless --stdio`: `account.getCurrentAuth`, `models.list`,
+  `account.getQuota`), as GitHub reports them; Haskap keeps no plan ladder of its own.
+  `account.getAllUsers`, whose answer can carry a token, is never called.
+* Bounded requests: the CLI has no per-turn request limit. Haskap counts each model request
+  the CLI reports (`assistant.turn_start`) and ends the process at the turn's grant once a tool
+  call completes, before its result could go back (best effort, at most one request over).
+* Not built for macOS yet.
+
+| Category | Quote | Source (read 2026-11-18) |
+|---|---|---|
+| Permission | "You can pass a prompt directly to Copilot CLI in a single command, without entering an interactive session." The page describes this for use "in scripts, CI/CD pipelines, and automation workflows". | [Running GitHub Copilot CLI programmatically](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically) |
+| Condition | "Always give minimal permissions"; "Avoid using overly permissive options (such as `--allow-all`) unless you are working in a sandbox environment." | Same page |
+| Permission | "You can embed GitHub Copilot's agentic engine into your own applications, services, and developer tools"; available "to all existing GitHub Copilot subscribers, including Copilot Free for personal use". | [Copilot SDK is now generally available](https://github.blog/changelog/2026-06-02-copilot-sdk-is-now-generally-available/) |
+| Permission | The licence grants "a non-exclusive, non-transferable, royalty-free license to install and run copies of the GitHub Copilot CLI". | [GitHub Copilot CLI License](https://github.com/github/copilot-cli/blob/main/LICENSE.md) |
+| Restriction | The licence does not grant the right to "Modify, adapt, translate, or create derivative works of the Software". | Same licence |
+| Note | "Each prompt to Copilot CLI uses one premium request with the default model. For other models, this is multiplied by the model's rate." "Requests to the included models may be subject to rate limiting." | [Requests in GitHub Copilot](https://docs.github.com/en/copilot/concepts/copilot-billing/understanding-and-managing-requests-in-copilot) |
+| Note | Copilot moved to usage-based billing (AI credits) on 2026-06-01; annual plans stay on premium requests until they renew. The CLI reports whichever the account uses. | [GitHub Copilot is moving to usage-based billing](https://github.blog/news-insights/company-news/github-copilot-is-moving-to-usage-based-billing/) |
+| Note | Copilot Business and Enterprise bought from GitHub are governed by the GitHub Generative AI Services Terms; other users by section J of the GitHub Terms of Service. Neither addresses third-party programs that drive the CLI. | [GitHub Terms for Additional Products and Features](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features) |
+| Note | GitHub also officially supports a paid Copilot plan in OpenCode ("GitHub Copilot now supports OpenCode"). Haskap uses GitHub's own client instead. | [GitHub Changelog, 2026-01-16](https://github.blog/changelog/2026-01-16-github-copilot-now-supports-opencode/) |
+
+Conditions: a Business or Enterprise organization's policies (models, MCP servers, content
+exclusion) apply to the CLI as GitHub enforces them; an organization that blocks MCP servers
+other than its registry's blocks Haskap's tools.
 
 ## Catalog entries on a plan
 

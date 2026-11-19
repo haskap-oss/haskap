@@ -167,7 +167,7 @@ def _checks() -> dict:
     out = {}
     for key, name in (("node", _node_name), ("codex", _codex_name),
                       ("kimi_code", _kimi_name), ("claude_code", _claude_name),
-                      ("pnpm", _pnpm_name)):
+                      ("pnpm", _pnpm_name), ("copilot", _copilot_name)):
         decl = d.get(key) or {}
         if decl.get("version"):
             out[key] = (name(decl), _VALID[key](decl))
@@ -197,6 +197,12 @@ def _claude_name(decl: dict) -> str:
 # Returns the pnpm directory name for a declaration: pnpm-<version>.
 def _pnpm_name(decl: dict) -> str:
     return f"pnpm-{decl.get('version', '')}"
+
+
+# Returns the GitHub Copilot CLI directory name for a declaration:
+# copilot-<version>-<platform_tag()>.
+def _copilot_name(decl: dict) -> str:
+    return f"copilot-{decl.get('version', '')}-{platform_tag()}"
 
 
 # Returns the marker a package toolchain installed from its declaration carries
@@ -232,6 +238,7 @@ _VALID = {
     "kimi_code": lambda decl: _binary_ok(decl, str(decl.get("entry") or ""), "lockfile_sha256"),
     "claude_code": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
     "pnpm": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
+    "copilot": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
 }
 
 
@@ -339,6 +346,29 @@ def claude_code() -> dict | None:
     return {"version": decl["version"], "home": home, "binary": binary}
 
 
+# Returns the directory of the declared GitHub Copilot CLI (the given declaration, else the
+# declared one).
+def copilot_home_dir(decl: dict | None = None) -> Path:
+    decl = decl if decl is not None else (declared().get("copilot") or {})
+    return _home(_copilot_name(decl), _VALID["copilot"](decl))
+
+
+# Returns the declared GitHub Copilot CLI when its binary is present and its marker equals the
+# pin (package_marker): {version, home, binary}; None otherwise (also where this platform has no
+# pin). It runs in its own sandbox (harness.subscription.copilot_cli), not in an agent's.
+def copilot() -> dict | None:
+    decl = declared().get("copilot") or {}
+    if unavailable(decl):
+        return None
+    home = copilot_home_dir(decl)
+    binary = home / decl.get("binary", "")
+    if not decl.get("version") or not decl.get("binary") or not binary.is_file():
+        return None
+    if not package_marker(decl) or _marker(home) != package_marker(decl):
+        return None
+    return {"version": decl["version"], "home": home, "binary": binary}
+
+
 # The installed file's own digest, by its identity on disk: a 250 MB binary is
 # hashed once per process, and again only when the file is replaced or changed.
 _DIGESTS: dict = {}
@@ -362,13 +392,13 @@ def file_sha256(path: Path) -> str:
     return _DIGESTS[str(path)][1]
 
 
-# Checks the installed executable of claude_code or codex against its pinned binary_sha256
+# Checks the installed executable of claude_code, codex or copilot against its pinned binary_sha256
 # (the publisher's digest of the file itself, not of the package archive).
 # Returns: {path, sha256, expected, ok}; ok is None when no binary_sha256 is pinned. None when
 # the toolchain is not installed.
 # Errors: KeyError for another key; OSError through file_sha256.
 def verify_binary(key: str = "claude_code") -> dict | None:
-    found = {"claude_code": claude_code, "codex": codex}[key]()
+    found = {"claude_code": claude_code, "codex": codex, "copilot": copilot}[key]()
     if found is None:
         return None
     expected = str((declared().get(key) or {}).get("binary_sha256") or "")
@@ -588,7 +618,7 @@ def bind(binds, pnpm_too: bool = False) -> None:
             binds.add_ro(app)
 
 
-# Returns declared against installed for node, codex, kimi_code, claude_code and pnpm
+# Returns declared against installed for node, codex, kimi_code, claude_code, pnpm and copilot
 # ({declared, installed, home}; installed is "" when not installed and checked), plus the
 # browser declaration, for the setup page and ./setup.sh.
 def describe() -> dict:
@@ -598,6 +628,7 @@ def describe() -> dict:
     k = kimi_code()
     cc = claude_code()
     pn = pnpm()
+    cp = copilot()
     return {"node": {"declared": (decl.get("node") or {}).get("version", ""),
                      "installed": n["version"] if n else "", "home": str(node_home())},
             "codex": {"declared": (decl.get("codex") or {}).get("version", ""),
@@ -610,4 +641,7 @@ def describe() -> dict:
                             "home": str(claude_code_home_dir())},
             "pnpm": {"declared": (decl.get("pnpm") or {}).get("version", ""),
                      "installed": pn["version"] if pn else "", "home": str(pnpm_home_dir())},
+            "copilot": {"declared": (decl.get("copilot") or {}).get("version", ""),
+                        "installed": cp["version"] if cp else "",
+                        "home": str(copilot_home_dir())},
             "browser": decl.get("browser") or {}}

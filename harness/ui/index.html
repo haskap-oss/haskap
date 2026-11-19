@@ -1211,8 +1211,8 @@ ul.mstatus .mwhy{flex-basis:100%;font-size:13px}
 .usage-block ul.mstatus li{overflow-wrap:anywhere}
 .usage-block h5{margin:4px 0 0;font-size:14px}
 .proute > .pmsg:empty{margin-top:-10px}
-.kimi-attempt{border:1px solid var(--line);border-radius:var(--r-box,8px);padding:12px;display:flex;flex-direction:column;gap:8px}
-.kimi-code{font:600 26px/1.2 ui-monospace,monospace;letter-spacing:.12em;overflow-wrap:anywhere}
+.kimi-attempt,.copilot-attempt{border:1px solid var(--line);border-radius:var(--r-box,8px);padding:12px;display:flex;flex-direction:column;gap:8px}
+.kimi-code,.copilot-code{font:600 26px/1.2 ui-monospace,monospace;letter-spacing:.12em;overflow-wrap:anywhere}
 .kimi-key{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .kimi-key-body{display:flex;flex-direction:column;gap:8px;align-self:stretch}
 .mcommon{color:var(--st-warning)}
@@ -3933,7 +3933,7 @@ async function refreshRoutes(id, note, onlyIfChanged){
     const old = document.getElementById('route-' + r.id); if (!old) continue;
     const json = JSON.stringify(r);
     if (provSeen[r.id] === json && (r.id !== id || onlyIfChanged)) continue;
-    if (r.id !== id && (old.querySelector('.claude-attempt, .kimi-attempt') || old.querySelector('input:focus'))) continue;
+    if (r.id !== id && (old.querySelector('.claude-attempt, .kimi-attempt, .copilot-attempt') || old.querySelector('input:focus'))) continue;
     const fresh = routeCard(r); old.replaceWith(fresh); provSeen[r.id] = json;
     if (r.id === id) mine = fresh;
   }
@@ -4167,7 +4167,7 @@ function unusedKeys(r){
 // each window's share used and left with its reset; balances and settings
 // apart; what the runtime reported with Haskap's last request apart; Haskap's
 // own count apart. A value the provider did not give says so, never 0 % or full.
-const QUOTA_BY = {chatgpt: 'OpenAI', 'claude-code': 'Claude', 'kimi-code': 'Kimi', 'glm-coding': 'Z.ai'};
+const QUOTA_BY = {chatgpt: 'OpenAI', 'claude-code': 'Claude', 'kimi-code': 'Kimi', 'glm-coding': 'Z.ai', copilot: 'GitHub'};
 // The text with its first letter in capitals.
 const capWord = x => String(x || '').charAt(0).toUpperCase() + String(x || '').slice(1);
 // How long until Unix time ts ("in 2 d 3 h", "in 4 h 10 min", "in 5 min"); '' when it has passed.
@@ -4750,6 +4750,80 @@ function kimiAttempt(a, msg, redraw, btn, blocked){
     }
   })();
 }
+// GitHub Copilot: Sign in with GitHub runs the GitHub Copilot CLI's own device-flow login on the
+//   execution computer; the page shows GitHub's page and the one-time code ("Open
+//   github.com/login/device and enter CODE"), entered on GitHub from a browser on any device. The
+//   CLI keeps the sign-in; the page never sees a token. Adds Sign in (or Refresh) and Disconnect.
+// Returns: {pre, after}; after() shows a pending sign-in again.
+function copilotActions(r, row, msg, redraw){
+  const s = r.signin || {}, rt = r.runtime || {installed: true};
+  const signed = r.connected, ended = r.state === 'expired', pre = [];
+  let go = null;
+  if (!signed || ended) {
+    go = el('button', 'primary', ended ? 'Sign in again' : 'Sign in with GitHub'); go.type = 'button'; go.id = 'copilot-connect';
+    go.disabled = !rt.installed;
+    go.onclick = () => connectCopilot(go, msg, redraw);
+    row.append(go);
+  } else if (s.settings_url) {
+    const manage = el('a', 'button', 'Copilot settings'); manage.id = 'manage-copilot'; manage.href = s.settings_url;
+    manage.target = '_blank'; manage.rel = 'noopener noreferrer'; row.append(manage);
+  }
+  if (r.can_disconnect) {
+    row.append(disconnectButton(r, redraw, {id: 'copilot-disconnect', title: 'Disconnect GitHub Copilot?',
+      text: 'Haskap signs the GitHub Copilot CLI out on ' + hostName() + '. Runs set to use GitHub Copilot need a new sign-in; runs already paused stay paused.',
+      done: 'Disconnected. The GitHub Copilot CLI on ' + hostName() + ' no longer holds the sign-in.'}));
+  }
+  const after = () => { if (s.attempt && s.attempt.status === 'pending') copilotAttempt(s.attempt, msg, redraw, go); };
+  return {pre, after};
+}
+// Starts the GitHub Copilot CLI's sign-in on the execution computer (POST
+// /api/providers/copilot/signin/start) and shows GitHub's page and code.
+async function connectCopilot(btn, msg, redraw){
+  btn.disabled = true; msg.textContent = 'Starting the sign-in on ' + hostName() + '…';
+  const r = await post('/api/providers/copilot/signin/start', {}).catch(e => ({ok: false, error: String(e)}));
+  if (!r.ok) { btn.disabled = false; msg.textContent = sentence(r.error || 'Could not start the sign-in.');
+    if (r.code === 'not_installed') msg.append(' ', helpLink('provider-copilot')); return; }
+  if (r.status === 'authenticated') { await redraw('Signed in as ' + ((r.account || {}).login || 'your GitHub account') + '.'); return; }
+  copilotAttempt(r, msg, redraw, btn);
+}
+// A sign-in in progress: "Open github.com/login/device and enter CODE", Cancel (POST
+//   /api/providers/copilot/signin/cancel), then its outcome. Polls GET
+//   /api/providers/copilot/signin/attempt/<id> every 2 s while the box is on the page.
+function copilotAttempt(a, msg, redraw, btn){
+  if (btn) btn.disabled = true;
+  routeStatusNow('copilot', 'Waiting for GitHub', 'signing_in');
+  const old = document.getElementById('copilot-attempt'); if (old) old.remove();
+  const box = el('div', 'copilot-attempt'); box.id = 'copilot-attempt';
+  const page = String(a.verification_uri || 'https://github.com/login/device');
+  const shown = page.replace(/^https?:\/\//, '');
+  const line = el('div', 'pline'); line.id = 'copilot-instruction';
+  const link = el('a', null, shown); link.href = page; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.id = 'copilot-open';
+  line.append('Open ', link, ' and enter this code:');
+  const code = el('div', 'copilot-code', a.user_code || ''); code.id = 'copilot-code';
+  const exp = el('div', 'dim'); exp.textContent = 'Check that GitHub asks for this code, then approve GitHub Copilot CLI there. The code expires ' + atTime(Math.round(a.expires_at || 0)) + '.';
+  const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.id = 'copilot-cancel';
+  let stopped = false;
+  cancel.onclick = async () => { stopped = true; cancel.disabled = true;
+    await post('/api/providers/copilot/signin/cancel', {}).catch(() => null);
+    await redraw('Sign-in cancelled.'); };
+  const actions = el('div', 'row pactions'); actions.append(cancel);
+  box.append(line, code, exp, actions);
+  msg.before(box);
+  msg.textContent = a.joined ? 'A sign-in was already waiting; this is its code.' : 'Waiting for you to enter the code on GitHub.';
+  (async () => {
+    while (!stopped && document.body.contains(box)) {
+      await new Promise(res => setTimeout(res, 2000));
+      if (stopped || !document.body.contains(box)) return;
+      const st = await api('/api/providers/copilot/signin/attempt/' + a.id).catch(() => ({status: 'pending'}));
+      if (st.status === 'pending') continue;
+      if (st.status === 'authenticated') { await redraw('Signed in as ' + ((st.account || {}).login || 'your GitHub account') + '.');
+        announce('GitHub Copilot connected.'); return; }
+      const fresh = await redraw(sentence(st.message || 'The sign-in did not complete.'));
+      const again = fresh && fresh.querySelector('#copilot-connect'); if (again) again.focus();
+      announce(sentence(st.message || 'The sign-in did not complete.')); return;
+    }
+  })();
+}
 // The card's last line: one Learn more, a link to its provider's Help section
 // (#help/provider-<route>), where the provider's facts are said once. Null when the route has none.
 function learnMore(r){
@@ -4812,7 +4886,8 @@ function routeCard(r){
   c.append(...routeWarnings(r));
   const row = el('div', 'row pactions'); row.id = 'actions-' + r.id;
   const act = r.id === 'claude-code' ? claudeActions(r, row, msg, redraw) : r.id === 'chatgpt' ? chatgptActions(r, row, msg, redraw)
-    : r.id === 'kimi-code' ? kimiActions(r, row, msg, redraw) : r.id === 'local' ? localActions(r, row, msg, redraw)
+    : r.id === 'kimi-code' ? kimiActions(r, row, msg, redraw) : r.id === 'copilot' ? copilotActions(r, row, msg, redraw)
+    : r.id === 'local' ? localActions(r, row, msg, redraw)
     : keyActions(r, row, msg, redraw);
   // Turned off with its key or sign-in kept: its switch is the one control to turn it back on;
   // nothing to connect again.
@@ -4865,15 +4940,16 @@ const MAX_BACKUPS = 5;
 // A connection's name and billing kind where the server's options have not
 // been read yet (a saved choice is shown before its profile's options load).
 const CONN_NAME = {anthropic: 'Anthropic', 'claude-code': 'Claude subscription', openai: 'OpenAI', chatgpt: 'ChatGPT plan',
-  kimi: 'Kimi Platform', 'kimi-code': 'Kimi Code', glm: 'GLM API', 'glm-coding': 'GLM Coding Plan'};
-const SUBSCRIPTION_ROUTES = ['claude-code', 'chatgpt', 'kimi-code', 'glm-coding'];
+  kimi: 'Kimi Platform', 'kimi-code': 'Kimi Code', glm: 'GLM API', 'glm-coding': 'GLM Coding Plan',
+  copilot: 'GitHub Copilot'};
+const SUBSCRIPTION_ROUTES = ['claude-code', 'chatgpt', 'kimi-code', 'glm-coding', 'copilot'];
 // A connection's billing kind: 'subscription' for SUBSCRIPTION_ROUTES, else 'api'.
 const routeKind = r => SUBSCRIPTION_ROUTES.includes(r) ? 'subscription' : 'api';
 // The order of every model picker (availability.pick_rank on the server):
 // every subscription before every API connection, never alternating by
 // provider; within a kind the connections with something to choose first,
 // then the Model providers page's order.
-const PICK_ROUTES = ['claude-code', 'chatgpt', 'kimi-code', 'glm-coding', 'anthropic', 'openai', 'kimi', 'glm'];
+const PICK_ROUTES = ['claude-code', 'chatgpt', 'kimi-code', 'glm-coding', 'copilot', 'anthropic', 'openai', 'kimi', 'glm'];
 // A picker group's sort key: [subscription first, a group with an available model first, PICK_ROUTES order].
 function pickGroupRank(g){
   const k = PICK_ROUTES.indexOf(g.route);
@@ -5819,6 +5895,12 @@ const HELP = [
     '**Haskap reads** the plan, the 5-hour, weekly and monthly windows with resets, and the Extra Usage wallet balance. **It cannot read** whether Extra Usage is on.',
     '**Extra charges.** With Extra Usage on, use past the membership limit is charged to the Extra Usage balance, up to any monthly cap. Turn it off on Kimi’s Subscription page (Settings, Subscription Management, Extra Usage) on kimi.ai, or kimi.com for China accounts.',
     '**Models and limits.** Plus and above. K3 is limited to 256K context on Plus (1M from Pro); HighSpeed needs Pro or above. Disconnect signs the CLI out; to end it on Kimi’s side too, remove the device under Device Management.'],
+   links: [['Model providers', 'settings', 'models']]},
+  {id: 'provider-copilot', sub: true, q: 'GitHub Copilot', a: [
+    '**How it runs.** Through GitHub’s own GitHub Copilot CLI, unmodified, in a sandbox of its own, with Haskap’s tools only: its own shell, file and web tools are denied. Sign in with GitHub shows a code: open `github.com/login/device` and enter it. The CLI keeps the sign-in in Haskap’s folder for it; Haskap never sees a token. Install it with `./setup.sh install copilot`.',
+    '**Haskap reads** the plan (Free, Pro, Pro+, Business or Enterprise, in GitHub’s own words), the models your account may use, and its premium requests or AI credits with the reset date, all from the CLI. Each prompt costs premium requests (times the model’s multiplier) or AI credits, shared with your other Copilot apps.',
+    '**Extra charges.** If paid usage past the plan is allowed for your account or organization, GitHub bills it. Settings: `github.com/settings/copilot`.',
+    '**Catalog entries.** An entry with a model client of its own runs on Copilot re-hosted: each of its requests is answered by a turn of the GitHub Copilot CLI with that entry’s tools. Not built on a Mac yet.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-glm-coding', sub: true, q: 'GLM Coding Plan (Z.ai)', a: [
     '**How it runs.** Through Claude Code, unmodified, against Z.ai’s coding endpoint, in a sandbox that can reach only Z.ai. Install it with `./setup.sh install claude-code`. Use a GLM Coding Plan key (Team Plan members: the Team Plan key). Create a **Personal Coding Plan** API key at `z.ai/manage-apikey/apikey-list` — not a **Standard** key, and not a legacy **Compatible** key, which Z.ai is phasing out.',

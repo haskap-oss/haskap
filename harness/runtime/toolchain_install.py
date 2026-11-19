@@ -227,6 +227,27 @@ def install_claude_code(wait: float = 0) -> str:
             + (", and its binary's sha256" if decl.get("binary_sha256") else "") + ")")
 
 
+# Installs the pinned GitHub Copilot CLI (GitHub's native package for this platform, unpacked
+# unchanged) unless it is installed and its binary does not fail its pinned binary_sha256.
+# Returns: A line for the person.
+# Errors: InstallError where this platform has no pin (macOS: _require_pin), and through
+# _install_package.
+# Side effects: Installs the declared version in its own directory beside earlier versions;
+# its configuration folder (harness.paths.copilot_home, the sign-in) is not touched.
+def install_copilot() -> str:
+    decl = toolchains.declared().get("copilot") or {}
+    _require_pin("GitHub Copilot CLI", decl)
+    found = toolchains.copilot()
+    check = toolchains.verify_binary("copilot") if found else None
+    if found and (check is None or check["ok"] is not False):
+        return (f"GitHub Copilot CLI {decl['version']} is installed at {found['home']}"
+                + (" (its binary matches the pinned sha256)" if check and check["ok"] else ""))
+    dest = toolchains.install_root() / toolchains.copilot_home_dir(decl).name
+    _install_package(decl, dest)
+    return (f"GitHub Copilot CLI {decl['version']} installed at {dest} (sha512, shasum and "
+            "sha256 checked, and its binary's sha256)")
+
+
 # Waits up to wait seconds until no Claude Code started from Haskap's toolchains runs.
 # Inputs: only is the directory about to be replaced (only processes of that version count),
 # or None (every Haskap Claude Code process counts).
@@ -1020,4 +1041,4 @@ INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "k
               "cad": install_cad, "documents": install_documents, "writing": install_writing,
               "git": install_git, "voice": install_voice, "ffmpeg": install_ffmpeg,
               "incus": install_incus, "ansible": install_ansible,
-              "tool-search": install_tool_search}
+              "tool-search": install_tool_search, "copilot": install_copilot}

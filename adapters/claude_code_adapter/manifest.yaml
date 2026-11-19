@@ -45,6 +45,7 @@ models:
     chatgpt_sub: rehost
     kimi_sub: rehost
     glm_sub: rehost
+    copilot_sub: rehost
 network:
   models: proxy-only
   # Haskap's search and fetch, offered as its web tools when the run's settings allow

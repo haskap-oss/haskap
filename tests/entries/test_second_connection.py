@@ -38,7 +38,8 @@ from tests.entries.test_manifest_and_registry import COMMIT, _m
 from tests.entries.test_run_entry import _bwrap_works
 
 TWO = {"api_key": "proxy", "openrouter": "proxy", "local": "proxy", "claude_sub": "native",
-       "chatgpt_sub": "native", "kimi_sub": "rehost", "glm_sub": "rehost"}
+       "chatgpt_sub": "native", "kimi_sub": "rehost", "glm_sub": "rehost",
+       "copilot_sub": "rehost"}
 
 
 def _two(**changes) -> dict:

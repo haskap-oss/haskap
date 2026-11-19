@@ -40,7 +40,8 @@ from harness.entries.tiers import risk_tier
 # Each kind of connection, in the person's words.
 CONNECTION_WORDS = {"api_key": "API key", "openrouter": "OpenRouter", "local": "Local model",
                     "claude_sub": "Claude plan", "chatgpt_sub": "ChatGPT plan",
-                    "kimi_sub": "Kimi Code plan", "glm_sub": "GLM Coding Plan"}
+                    "kimi_sub": "Kimi Code plan", "glm_sub": "GLM Coding Plan",
+                    "copilot_sub": "GitHub Copilot plan"}
 # How an entry's requests reach a connection, by its route there.
 ROUTE_WORDS = {"proxy": "Through Haskap's model proxy, counted against your limits",
                "native": "As the plan's own client",
@@ -115,7 +116,7 @@ def _protocol(m) -> str:
 # connected plan serves them: harness.entries.search_service.route_for).
 SEARCH_ROUTE = {"api_key": "anthropic", "openrouter": "openrouter", "local": "local",
                 "claude_sub": "claude-code", "chatgpt_sub": "chatgpt", "kimi_sub": "kimi-code",
-                "glm_sub": "glm-coding"}
+                "glm_sub": "glm-coding", "copilot_sub": "copilot"}
 
 
 # Returns: Whether entry m can search the web on connection kind c now, and how, or None for

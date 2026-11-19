@@ -526,7 +526,7 @@ def disconnect(route_id: str, *, cwd: Path | None = None) -> dict:
         from harness.providers import local_models
 
         local_models.clear()
-    if a.id not in ("claude-code", "chatgpt", "kimi-code"):
+    if a.id not in ("claude-code", "chatgpt", "kimi-code", "copilot"):
         # A key route: the key is removed, the route marked and the marker
         # applied everywhere (``provider_keys.delete``, ``mark_disconnected``).
         _LAST_MARK.pop(a.id, None)
@@ -557,6 +557,14 @@ def disconnect(route_id: str, *, cwd: Path | None = None) -> dict:
         r = openai_signin.disconnect()
         # "no account was signed in" is a route that is already disconnected.
         out.update(detail=str(r.get("detail") or ""), revoked=bool(r.get("revoked")))
+    elif a.id == "copilot":
+        # The GitHub Copilot CLI's own sign-out (it discards the credential it keeps).
+        from harness.subscription import copilot_signin
+
+        if copilot_signin.account() is not None:
+            r = copilot_signin.disconnect()
+            if not r.get("removed"):
+                return undo(str(r.get("error") or "The GitHub Copilot CLI did not sign out."))
     else:
         from harness.providers import kimi_usage
         from harness.subscription import kimi_signin
@@ -596,6 +604,13 @@ def refresh_models(route_id: str, *, cwd: Path | None = None) -> dict:
         with contextlib.suppress(Exception):
             kimi_signin.refresh_level()
         return {"supported": True, "models": models}
+    if a.id == "copilot":
+        # The model list, the plan and the usage, as the GitHub Copilot CLI reports them.
+        from harness.subscription import copilot_signin
+
+        if copilot_signin.account() is None:
+            return {"supported": False}
+        return {"supported": True, "models": copilot_signin.refresh().get("models") or []}
     if not a.check_url:
         return {"supported": False}
     from harness.runtime import provider_keys
@@ -666,9 +681,10 @@ PLAN = "plan"
 TIER = "tier"
 PLAN_REFUSALS = {"kimi-code": frozenset({"kimi_plan_access"}),
                  "glm-coding": frozenset({"zai_plan_model"}),
-                 "claude-code": frozenset({"claude_model_not_found"})}
+                 "claude-code": frozenset({"claude_model_not_found"}),
+                 "copilot": frozenset({"copilot_model_policy"})}
 PLAN_COMPANY = {"kimi-code": "Kimi", "glm-coding": "Z.ai", "claude-code": "Anthropic",
-                "chatgpt": "OpenAI"}
+                "chatgpt": "OpenAI", "copilot": "GitHub"}
 
 
 # A positive number as a float time, else None.
@@ -900,6 +916,10 @@ def _sub_account(route_id: str, key_mode: bool | None = None,
         if _kimi_keyed(key_mode):
             return kimi_key.account(cwd)
         return kimi_signin.account()
+    if route_id == "copilot":
+        from harness.subscription import copilot_signin
+
+        return copilot_signin.account()
     return None
 
 
@@ -946,6 +966,10 @@ def _update_sub(route_id: str, key_mode: bool | None, **fields) -> bool:
         if _kimi_keyed(key_mode):
             return kimi_key.update_account(**fields) is not None
         return kimi_signin.update_account(**fields) is not None
+    if route_id == "copilot":
+        from harness.subscription import copilot_signin
+
+        return copilot_signin.update_account(**fields) is not None
     return False
 
 
@@ -1047,6 +1071,11 @@ def _recorded_level(route_id: str, key_mode: bool | None = None) -> str:
             from harness.subscription import store
 
             return str(store.public("openai").get("plan") or "")
+        if route_id == "copilot":
+            # The plan exactly as the GitHub Copilot CLI reported it (no ladder of Haskap's).
+            from harness.subscription import copilot_signin
+
+            return copilot_signin.plan_name(copilot_signin.account())
     except Exception:  # noqa: BLE001 - a record that cannot be read names no plan
         return ""
     return ""
@@ -1565,6 +1594,30 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
     return _limit_route(a, acc.get("limit"), None)
 
 
+# GitHub Copilot: the GitHub Copilot CLI's own sign-in as Haskap last saw it (its plan, its
+# models), the pinned CLI to run it, or as its recorded limit shows.
+def _copilot_route(a: Adapter, allowed: dict[str, bool]) -> Route:
+    from harness.subscription import copilot_cli, copilot_signin
+
+    acc = copilot_signin.account()
+    if acc is None:
+        return Route(a, False, False, "not_connected",
+                     "Sign in to GitHub Copilot in Settings, Models & usage.")
+    offered = frozenset(acc["models"]) if isinstance(acc.get("models"), list) else None
+    if not allowed.get(a.id, True):
+        return _off(a, offered)
+    if acc.get("state") == "expired":
+        return Route(a, True, True, "expired",
+                     "The GitHub Copilot sign-in has ended; sign in again in Settings, Models & "
+                     "usage.", offered)
+    if why := copilot_cli.refusal():
+        state = "not_installed" if copilot_cli.missing() else "unsupported"
+        return Route(a, True, True, state, desktop_host.say(
+            why[:1].upper() + why[1:] + ".", "install", "GitHub Copilot needs the GitHub Copilot "
+            "CLI"), offered)
+    return _limit_route(a, acc.get("limit"), offered)
+
+
 # The Claude subscription: Claude Code's own sign-in as Haskap last saw it, with the
 # pinned Claude Code to run it. No model list is documented, so nothing is offered.
 def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
@@ -1628,6 +1681,8 @@ def routes(cwd: Path | None = None) -> dict[str, Route]:
             out[a.id] = _claude_code_route(a, allowed)
         elif a.id == "glm-coding":
             out[a.id] = _glm_coding_route(a, allowed, cwd)
+        elif a.id == "copilot":
+            out[a.id] = _copilot_route(a, allowed)
         elif a.id == "local":
             out[a.id] = _local_route(a, allowed)
         elif a.env:

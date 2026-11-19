@@ -281,6 +281,7 @@ exceptions:
   - {connection: chatgpt_sub, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
   - {connection: kimi_sub, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
   - {connection: glm_sub, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
+  - {connection: copilot_sub, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
 tests:
   offline: [tests/entries/test_penpot_pack.py, tests/entries/test_service_stack.py]
   live: [claude_sub, chatgpt_sub]

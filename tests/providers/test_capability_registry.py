@@ -80,7 +80,9 @@ def test_every_selectable_model_has_a_complete_record_on_each_connection_that_se
         # none recorded here): each one's family is read from its name.
         families = {model_family(ref) for ref in cap.models_on(rid)}
         assert r.billing in cap.BILLINGS and r.runtime, rid
-        assert r.family or len(families) > 1 or rid == "local", rid
+        # GitHub Copilot is a plan of several families whose models only its own client
+        # lists (harness.providers.client_models): none recorded here, each its name's family.
+        assert r.family or len(families) > 1 or rid in ("local", "copilot"), rid
         assert set(r.modes) == set(cap.MODES), rid
         assert all(v == cap.ELIGIBLE or v.endswith(".") for v in r.modes.values()), rid
         assert r.compaction.threshold in cap.THRESHOLDS and r.compaction.native, rid

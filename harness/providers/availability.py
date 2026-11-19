@@ -155,7 +155,8 @@ def catalogue_refusal(route_id: str, model: str, today=None) -> tuple[str, str] 
 
 # How a reason names a connection's membership plan, and who documents its tiers.
 PLAN_NAMES = {"kimi-code": ("Kimi Code", "Kimi"), "chatgpt": ("ChatGPT", "OpenAI"),
-              "claude-code": ("Claude", "Anthropic"), "glm-coding": ("GLM Coding", "Z.ai")}
+              "claude-code": ("Claude", "Anthropic"), "glm-coding": ("GLM Coding", "Z.ai"),
+              "copilot": ("GitHub Copilot", "GitHub")}
 
 
 # ``(ladder, rank)`` of an account's recorded tier among the tiers the catalogue
@@ -821,7 +822,7 @@ def _options(profile_id: str, rts=None) -> list[dict]:
 
 # The connections of each billing kind in the order the Model providers page
 # lists them; a connection not named here follows its kind's named ones.
-PICK_ROUTES = ("claude-code", "chatgpt", "kimi-code", "glm-coding",
+PICK_ROUTES = ("claude-code", "chatgpt", "kimi-code", "glm-coding", "copilot",
                "anthropic", "openai", "kimi", "glm")
 
 

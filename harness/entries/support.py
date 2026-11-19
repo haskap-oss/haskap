@@ -30,7 +30,10 @@ AVAILABLE_ROUTES = frozenset({"proxy", "native", "rehost"})
 # The plans an entry with a model client of its own can be re-hosted on (each request
 # answered by a turn of the plan's own runtime: harness.entries.rehost), and the client
 # protocols re-hosting answers.
-REHOST_PLANS = frozenset({"claude_sub", "chatgpt_sub", "kimi_sub", "glm_sub"})
+# GitHub Copilot's own client (the GitHub Copilot CLI) is not a catalog entry, and offers no
+# local endpoint of Copilot's models: an entry with a model client of its own reaches Copilot
+# only re-hosted, each request answered by a turn of the CLI with the entry's tools.
+REHOST_PLANS = frozenset({"claude_sub", "chatgpt_sub", "kimi_sub", "glm_sub", "copilot_sub"})
 # The connections (not plans) an entry's requests are translated for: its client's
 # protocol into the Chat Completions the connection speaks, through the proxy's ordinary
 # path. OpenRouter and a local model's server both speak only Chat Completions.
@@ -72,13 +75,13 @@ AVAILABLE_NEEDS: frozenset[str] = frozenset({"display", "container", "gpu", "con
 REMOTE_NEEDS: frozenset[str] = frozenset({"display", "gpu", "browser"})
 # The connection kinds Haskap has: every kind there is (manifest.CONNECTIONS).
 AVAILABLE_CONNECTIONS = frozenset({"api_key", "openrouter", "local", "claude_sub",
-                                   "chatgpt_sub", "kimi_sub", "glm_sub"})
+                                   "chatgpt_sub", "kimi_sub", "glm_sub", "copilot_sub"})
 
 # The connection kind of each provider route (harness.providers): its own plan, OpenRouter,
 # a local model's server, or an API key.
 _ROUTE_CONNECTION = {"openrouter": "openrouter", "local": "local", "claude-code": "claude_sub",
                      "chatgpt": "chatgpt_sub", "kimi-code": "kimi_sub",
-                     "glm-coding": "glm_sub"}
+                     "glm-coding": "glm_sub", "copilot": "copilot_sub"}
 
 
 # Returns: The connection kind of provider route ``route`` (an API key's unless it is
@@ -104,6 +107,7 @@ _CONNECTION_NAMES = {
     "api_key": "an API key", "openrouter": "OpenRouter", "local": "a local model",
     "claude_sub": "a Claude plan", "chatgpt_sub": "a ChatGPT plan",
     "kimi_sub": "a Kimi Code plan", "glm_sub": "a GLM Coding Plan",
+    "copilot_sub": "a GitHub Copilot plan",
 }
 _PLATFORM_NAMES = {"linux-x64": "Linux x86-64", "linux-arm64": "Linux ARM64",
                    "darwin-x64": "macOS on Intel", "darwin-arm64": "macOS on Apple silicon"}

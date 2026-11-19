@@ -60,6 +60,7 @@ models:
     chatgpt_sub: unsupported
     kimi_sub: unsupported
     glm_sub: unsupported
+    copilot_sub: unsupported
 network:
   models: proxy-only
   search: none
@@ -100,6 +101,7 @@ exceptions:
   - {connection: chatgpt_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
   - {connection: kimi_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
   - {connection: glm_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
+  - {connection: copilot_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
 tests:
   offline: [tests/entries/test_zaproxy_adapter.py]
 # Its own steps, from this adapter's shim (shim/zaproxy_shim/__main__.py: run_scan runs

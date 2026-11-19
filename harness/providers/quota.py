@@ -1,7 +1,7 @@
 # harness/providers/quota.py
 # Purpose: One shared, cached, bounded quota and plan-tier snapshot per subscription connection, read as metadata only.
 # Used by: harness.ui.server, harness.providers (accounts, connections, usage_command, quota_claude, quota_codex,
-#   quota_kimi, quota_zai), harness.subscription.kimi_signin.
+#   quota_kimi, quota_zai, quota_copilot), harness.subscription.kimi_signin.
 # What is read (docs/providers.md, "Usage and plan tier"): the ChatGPT plan's type from
 # a renewed Sign in with ChatGPT token (``quota_codex``; its windows only as Codex
 # reported them, ``usage_windows``); the Claude subscription through the pinned Claude
@@ -34,7 +34,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-ROUTES = ("chatgpt", "claude-code", "kimi-code", "glm-coding")
+ROUTES = ("chatgpt", "claude-code", "kimi-code", "glm-coding", "copilot")
 # Two refreshes of one connection closer than this answer from the snapshot.
 MIN_INTERVAL_S = 30.0
 # A reading older than this is marked stale (usage moves with every request).
@@ -152,6 +152,11 @@ def account_key(route: str, cwd: Path | None = None) -> str:
 
             fp = glm_coding.fingerprint()
             who = "key:" + fp if fp else ""
+        elif route == "copilot":
+            from harness.subscription import copilot_signin
+
+            acc = copilot_signin.account()
+            who = "account:" + str(acc.get("account") or "") if acc else ""
     except Exception:  # noqa: BLE001 - no account known: nothing is shown as its
         who = ""
     return hashlib.sha256((f"quota:{route}:" + who).encode()).hexdigest()[:16] if who else ""
@@ -195,6 +200,8 @@ def _reader(route: str):
         from harness.providers import quota_kimi as m
     elif route == "glm-coding":
         from harness.providers import quota_zai as m
+    elif route == "copilot":
+        from harness.providers import quota_copilot as m
     else:
         raise QuotaError("unsupported", "Haskap reads quota only for subscription connections.")
     return m
@@ -380,9 +387,10 @@ def limitation(route: str) -> dict:
 
 # The connections whose usage reading can say when a used-up plan window resets
 # (the ChatGPT plan's limit comes with its reset from Codex itself).
-RESET_ROUTES = ("claude-code", "kimi-code", "glm-coding")
+RESET_ROUTES = ("claude-code", "kimi-code", "glm-coding", "copilot")
 # Who reads, in the words a limit's reset source is said in.
-READER_NAME = {"claude-code": "Claude", "kimi-code": "Kimi", "glm-coding": "Z.ai"}
+READER_NAME = {"claude-code": "Claude", "kimi-code": "Kimi", "glm-coding": "Z.ai",
+               "copilot": "GitHub"}
 
 
 # When the plan windows the kept usage reading shows used up reset; nothing is read.

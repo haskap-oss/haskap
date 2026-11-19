@@ -788,6 +788,15 @@ def glm_coding_home() -> Path:
         state_dir() / "glm-coding")
 
 
+# Returns: Haskap's directory for the GitHub Copilot CLI: ``config`` is its COPILOT_HOME (its
+#   settings, its sessions and the sign-in it keeps itself, which Haskap does not read), beside
+#   the empty directory its sessions run in, the per-session agent files and the account record
+#   (no secret).
+def copilot_home() -> Path:
+    override = env("COPILOT_HOME")
+    return Path(override) if override else (state_dir() / "copilot")
+
+
 # Returns: The GLM Coding Plan connection record (when connected, models a call
 #   completed on, the last limit, the local usage count). No credential: the
 #   key is in the provider key store.

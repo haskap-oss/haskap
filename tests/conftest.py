@@ -4,7 +4,7 @@
 #   state, and shared fixtures.
 # Used by: pytest, which loads it for every test module under tests/ (scripts/run_tests.py
 #   runs pytest).
-# It also re-exports fixtures and hooks from tests/support (claude, kimi, glm_api, world,
+# It also re-exports fixtures and hooks from tests/support (claude, copilot, kimi, glm_api, world,
 #   ui, and the rootplugin hooks) so that every test module can use them.
 
 from __future__ import annotations
@@ -15,6 +15,9 @@ from harness.config import BuilderSpec, GateConfig, ModelSpec, PipelineConfig
 from harness.models import BuildResult, Diff, Role, SuiteResults, Ticket
 from tests.support.claude_fixture import (
     claude,  # noqa: F401 - Claude sign-in on the stand-in
+)
+from tests.support.copilot_fixture import (
+    copilot,  # noqa: F401 - GitHub Copilot sign-in on the stand-in CLI
 )
 from tests.support.github_world import (  # noqa: F401 - fixtures shared by the GitHub tests
     ui,

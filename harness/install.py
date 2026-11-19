@@ -51,7 +51,7 @@ from harness.runtime.run_env import subprocess_env
 DEFAULT_PORT = 8765
 PORT_RANGE = range(8765, 8800)
 START_SECONDS = 60
-TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "pnpm")
+TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "pnpm", "copilot")
 INSTALLABLE = (*TOOLCHAINS, "chrome", "cad", "documents", "writing", "git", "voice", "ffmpeg",
                "incus", "ansible", "tool-search")
 
@@ -221,6 +221,8 @@ def _toolchain(cid: str) -> Component:
         "claude-code": (toolchains.claude_code(), "Claude Code", "Using a Claude subscription or the GLM Coding Plan",
                         "claude_code"),
         "pnpm": (toolchains.pnpm(), "pnpm", "Checking pnpm projects in the browser", "pnpm"),
+        "copilot": (toolchains.copilot(), "GitHub Copilot CLI", "Using a GitHub Copilot plan",
+                    "copilot"),
     }[cid]
     version = str((decl.get(key) or {}).get("version") or "")
     why = toolchains.unavailable(decl.get(key) or {})

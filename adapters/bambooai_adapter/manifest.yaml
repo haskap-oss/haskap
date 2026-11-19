@@ -61,6 +61,7 @@ models:
     chatgpt_sub: rehost
     kimi_sub: rehost
     glm_sub: rehost
+    copilot_sub: rehost
 network:
   models: proxy-only
   # Its web search (its analyst's SEARCH action) goes through Haskap's search service, in

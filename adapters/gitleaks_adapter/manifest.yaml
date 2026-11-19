@@ -60,6 +60,7 @@ models:
     chatgpt_sub: unsupported
     kimi_sub: unsupported
     glm_sub: unsupported
+    copilot_sub: unsupported
 network:
   models: proxy-only
   search: none

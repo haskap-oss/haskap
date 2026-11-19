@@ -67,6 +67,9 @@ KINDS = {
     "glm_sub": ("glm-coding/glm-5.1", "claude-code"),
     "chatgpt_sub": ("chatgpt/gpt-6-luna", "codex"),
     "kimi_sub": ("kimi-code/kimi-for-coding", None),
+    # The plan's own client, GitHub's (non-free, not a catalog entry): as Claude Code is the
+    # Claude plan's.
+    "copilot_sub": ("copilot/claude-sonnet-4.5", None),
     "api_key:anthropic": ("anthropic/claude-haiku-5-5", "claude-code"),
     "api_key:openai": ("openai/gpt-6-luna", "codex"),
     "api_key:kimi": ("kimi/kimi-k2.5", "codex"),

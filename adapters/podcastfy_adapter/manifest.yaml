@@ -106,6 +106,7 @@ models:
     chatgpt_sub: rehost
     kimi_sub: rehost
     glm_sub: rehost
+    copilot_sub: rehost
 network:
   models: proxy-only
   search: none

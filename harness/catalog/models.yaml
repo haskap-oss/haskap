@@ -95,6 +95,10 @@ sources:
   zai-plans: "https://docs.z.ai/devpack/overview (read 2026-10-11): 'All plans support GLM-5.3, GLM-5.3-Flash'; Lite/Pro/Max credit limits"
   kimi-code-plans: "https://www.kimi.com/code/docs/en/kimi-code/models.html and /membership.html (read 2026-10-11); https://www.kimi.com/en/help/membership/membership-overview and https://www.kimi.ai/help/membership/membership-overview (read 2026-10-11)"
   haskap-proxy: "Haskap's egress proxy (harness.runtime.proxy): every API request passes it, is counted against the run's request limit before it is sent, and carries the provider's own output-limit field"
+  copilot-cli-docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically ('You can pass a prompt directly to Copilot CLI in a single command, without entering an interactive session'; '-p or --prompt'; for use 'in scripts, CI/CD pipelines, and automation workflows'; 'Always give minimal permissions'), /en/copilot/reference/copilot-cli-reference/cli-programmatic-reference (--allow-tool, --deny-tool, --model, --output-format json, COPILOT_HOME) (read 2026-11-18)"
+  copilot-cli-1.0.112: "pinned GitHub Copilot CLI 1.0.112 (haskap-data/toolchains/copilot-1.0.112-linux-x64/package/copilot), its own help read offline 2026-11-18: `copilot help environment` (COPILOT_BACKGROUND_COMPACTION_THRESHOLD 'fraction of the model's context window ... at which the CLI starts compacting ... defaults to 0.8'; COPILOT_BUFFER_EXHAUSTION_THRESHOLD 'defaults to 0.95'; COPILOT_AUTO_UPDATE), `copilot help billing` ('Each prompt you send costs one premium request times the model's multiplier'; AI credits 'Each model call costs its tokens'), `copilot help limits` (--max-ai-credits 'a soft cap'), `copilot login --help` (--device-code); -p --output-format json ends with a result record (sessionId, exitCode, usage.premiumRequests); no per-turn request limit"
+  copilot-policy: "https://github.blog/changelog/2026-06-02-copilot-sdk-is-now-generally-available/ ('You can embed GitHub Copilot's agentic engine into your own applications, services, and developer tools'; 'available to all existing GitHub Copilot subscribers, including Copilot Free for personal use'); docs.github.com run-cli-programmatically (above); the GitHub Copilot CLI License ('license to install and run copies'; no modification); https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features (Copilot: GitHub Terms of Service section J, or the Generative AI Services Terms for Business and Enterprise) (read 2026-11-18)"
+  copilot-billing: "https://docs.github.com/en/copilot/concepts/copilot-billing/understanding-and-managing-requests-in-copilot ('Each prompt to Copilot CLI uses one premium request with the default model. For other models, this is multiplied by the model's rate'; 'Requests to the included models may be subject to rate limiting'); https://github.blog/news-insights/company-news/github-copilot-is-moving-to-usage-based-billing/ (AI credits from 2026-06-01; annual plans stay on premium requests until renewal) (read 2026-11-18)"
   openai-compatible-servers: "llama.cpp's server (tools/server/README.md: '/v1/chat/completions', '/v1/models', '--api-key'), Ollama (docs/openai.md: 'Ollama provides compatibility with parts of the OpenAI API', /v1/chat/completions and /v1/models) and vLLM (docs/serving/openai_compatible_server.md: '--api-key', /v1/chat/completions, /v1/models) (read 2026-11-15): each serves Chat Completions and a model list at an address the person runs, a key only when started with one"
 # Membership tiers by connection, each ladder lowest first, as the provider
 # names them (the account's tier is the name Kimi's userinfo gives,
@@ -376,6 +380,39 @@ routes:
     output: {setting: KIMI_MODEL_MAX_COMPLETION_TOKENS, kind: hard, documented: true}
     request_bound: {kind: hard, overshoot: 0, by: "the Kimi Code CLI's own step limit (KIMI_LOOP_MAX_STEPS_PER_TURN), set to each turn's grant"}
     sources: [kimi-code, kimi-cli-docs, kimi-cli-2.1.1, kimi-code-policy]
+  copilot:
+    # A GitHub Copilot plan through the pinned GitHub Copilot CLI, one `copilot -p` process
+    # per turn (harness.subscription.copilot_runtime). Its plan (Free, Pro, Pro+, Business,
+    # Enterprise) is the one the client reports; no ladder is kept here.
+    billing: subscription
+    overage: "additional premium requests or AI credits, where the account or its organization allowed paid usage past the plan (github.com/settings/copilot); Haskap's API spending limit does not cover them"
+    # A plan of several families (Anthropic's, OpenAI's, Google's models): each model's
+    # family is its own name's (harness.providers.family_of), never the plan's.
+    family: ''
+    runtime: copilot-cli
+    images: "copilot_runtime.run_turn: --attachment for each picture of the turn's prompt (non-interactive mode)"
+    # GitHub documents -p for 'scripts, CI/CD pipelines, and automation workflows' and the
+    # SDK for embedding its agent in other applications (copilot-cli-docs, copilot-policy).
+    modes: {interactive: eligible, unattended: eligible}
+    # GitHub documents where it compacts (a share of the window), but no Haskap session has
+    # yet been seen to compact at a share Haskap set: until one is (effective), Haskap sets
+    # nothing and the CLI compacts at its own point.
+    compaction:
+      native: "compacts in the background at 80% of the model's window and blocks the conversation at 95% until it is done"
+      threshold: absent
+      controls:
+        - {setting: COPILOT_BACKGROUND_COMPACTION_THRESHOLD, documented: true, effective: null,
+           does: "the share of the model's window at which it starts compacting (default 0.8); not set by Haskap until seen to work",
+           params: {default: 0.8, min: 0.1, max: 0.95}}
+        - {setting: COPILOT_BUFFER_EXHAUSTION_THRESHOLD, documented: true, effective: null,
+           does: "the share at which compaction blocks the conversation (default 0.95); not set by Haskap"}
+    effort: {setting: "Copilot CLI --reasoning-effort", levels: [none, minimal, low, medium, high, xhigh, max]}
+    output: {setting: "", kind: monitored, documented: false}
+    # The CLI has no per-turn request limit: Haskap counts each model request as the CLI
+    # reports it (assistant.turn_start) and stops the process at the bound, before the
+    # tool results go back for the next one.
+    request_bound: {kind: best_effort, overshoot: 1, by: "Haskap ends the copilot process once a turn's requests reach its grant; the CLI has no request-limit setting (1.0.112)"}
+    sources: [copilot-cli-docs, copilot-cli-1.0.112, copilot-policy, copilot-billing]
   glm:
     # No longer supported (harness.providers.GLM_API_UNSUPPORTED): kept for the
     # records of runs that used it.
