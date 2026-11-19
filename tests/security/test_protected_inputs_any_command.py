@@ -406,6 +406,11 @@ agent = roles.build_agent(role=Role.BUILDER, spec=ModelSpec(model="openai/gpt-5.
                           api_key_env="OPENAI_API_KEY"), response_schema=Out, usage_id="t",
                           llm=_placeholder_llm(), confined=([W, wt.git_dir], scratch))
 conv = Conversation(agent=agent, workspace=str(W), max_iteration_per_run=1, stuck_detection=False)
+# In the call scope a run's role call is made in (sdk_stages sets it around every call),
+# until its tool server closes: without one the terminal refuses every command.
+from harness.runtime import terminal_net
+_call_scope = terminal_net.recording(scratch / "call-run", "builder")
+_call_scope.__enter__()
 server = ToolServer(conv, socket_path=scratch / "tools.sock")
 
 def text(res):
@@ -486,6 +491,7 @@ try:
 finally:
     server.close()
     conv.close()
+    _call_scope.__exit__(None, None, None)
 
 # Git routes to a candidate that changes data/a.zip with its bytes on disk unchanged.
 routes = {}

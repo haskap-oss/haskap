@@ -448,11 +448,15 @@ def _run_on_plan(tmp_path, *, message="Do the task."):
     config = load_config(CONFIG).model_copy(update={"runs_root": tmp_path / "runs",
                                                     "repo_path": tmp_path})
     (tmp_path / "ws").mkdir(exist_ok=True)
-    return asyncio.run(plan_role.run_role_on_plan(
-        role=Role.BUILDER, spec=SPEC, message=message, response_schema=schemas.BuilderOut,
-        config=config, config_path=CONFIG, workspace=tmp_path / "ws",
-        hook_log=tmp_path / "hooks.jsonl", provider="claude-code",
-        resume_dir=tmp_path / "store"))
+    from tests.support.call_scope import call_scope
+
+    # In its call's scope, as sdk_stages makes every call.
+    with call_scope(tmp_path / "call-run"):
+        return asyncio.run(plan_role.run_role_on_plan(
+            role=Role.BUILDER, spec=SPEC, message=message, response_schema=schemas.BuilderOut,
+            config=config, config_path=CONFIG, workspace=tmp_path / "ws",
+            hook_log=tmp_path / "hooks.jsonl", provider="claude-code",
+            resume_dir=tmp_path / "store"))
 
 
 LIMIT = {"status": 429, "headers": {"anthropic-ratelimit-unified-status": "rejected",

@@ -214,6 +214,11 @@ agent = roles.build_agent(role=Role.BUILDER, spec=ModelSpec(model="openai/gpt-5.
                           llm=_placeholder_llm(), confined=([wt2.path, wt2.git_dir], scratch2))
 conv = Conversation(agent=agent, workspace=str(wt2.path), max_iteration_per_run=1,
                     stuck_detection=False)
+# In the call scope a run's role call is made in (sdk_stages sets it around every call),
+# until its tool server closes: without one the terminal refuses every command.
+from harness.runtime import terminal_net
+_call_scope = terminal_net.recording(scratch2 / "call-run", "builder")
+_call_scope.__enter__()
 server = ToolServer(conv, socket_path=scratch2 / "tools.sock")
 def tool_text(res):
     return " ".join(c.get("text", "") for c in res.get("content", []) if isinstance(c, dict))
@@ -228,6 +233,7 @@ try:
 finally:
     server.close()
     conv.close()
+    _call_scope.__exit__(None, None, None)
 out["tool_server_after"] = {p: sha(wt2.path / p) for p in a["archives"]}
 
 # The confined editor's worker, called directly (no path guard in front).

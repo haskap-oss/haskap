@@ -104,12 +104,16 @@ def world(tmp_path):
 # Returns: The result and the conversation.
 def _run(world, config, *, role=Role.BUILDER, resume_dir=None, replay_from=None, events=None,
          message="change VALUE to 2"):
+    from tests.support.call_scope import call_scope
+
     cfg = config.model_copy(update={"repo_path": world["repo"], "runs_root": world["runs"]})
-    return asyncio.run(plan_role.run_role_on_plan(
-        role=role, spec=SPEC, message=message, response_schema=Out, config=cfg,
-        config_path=ROOT / "config/pipeline.yaml", workspace=world["wt"],
-        hook_log=world["tmp"] / "hooks.jsonl", resume_dir=resume_dir, replay_from=replay_from,
-        on_event=(events.append if events is not None else None)))
+    # In its call's scope, as sdk_stages makes every call.
+    with call_scope(world["tmp"] / "call-run", role.value):
+        return asyncio.run(plan_role.run_role_on_plan(
+            role=role, spec=SPEC, message=message, response_schema=Out, config=cfg,
+            config_path=ROOT / "config/pipeline.yaml", workspace=world["wt"],
+            hook_log=world["tmp"] / "hooks.jsonl", resume_dir=resume_dir, replay_from=replay_from,
+            on_event=(events.append if events is not None else None)))
 
 
 # Returns every tool a Codex request offers, namespaced tools as ns.name.
@@ -425,7 +429,11 @@ def test_a_call_interrupted_mid_turn_keeps_its_thread_and_resumes_it(plan, world
         with pytest.raises(asyncio.CancelledError):
             await task
 
-    asyncio.run(go())
+    from tests.support.call_scope import call_scope
+
+    # In its call's scope, as sdk_stages makes every call.
+    with call_scope(world["tmp"] / "call-run"):
+        asyncio.run(go())
     release.set()
     [rec] = [json.loads(p.read_text()) for p in first_store.rglob("plan.json")]
     assert rec["status"] == "interrupted" and rec["thread_id"]

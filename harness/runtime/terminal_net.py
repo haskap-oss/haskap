@@ -25,6 +25,7 @@ import threading
 import time
 from collections.abc import Mapping
 from contextvars import ContextVar
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -80,10 +81,48 @@ TARGETS: ContextVar[tuple[str, ...]] = ContextVar("haskap_app_targets", default=
 # code-reading rather than to an uncontained terminal.
 SEALED: ContextVar[str] = ContextVar("haskap_sealed_id", default="")
 
-# Approve everything belongs to one agent call, never to the process-wide registry proxy.
+# The scope of one agent call's commands: its run, agent, configuration and assignment, which
+# the terminal's risky-command check (download_scope.check_command) and approve everything
+# read. Every terminal command is made inside one (harness.agents.confined_terminal refuses a
+# command without one): a run's call sets it around the call (recording, from
+# harness.agents.sdk_stages); a call that belongs to no run gets the named OUTSIDE_RUN scope
+# (its commands are checked all the same, with nothing recorded to a run). A thread that
+# serves the call's tools (harness.subscription.tool_server) is given it explicitly (captured,
+# carried). Approve everything belongs to one agent call, never to the process-wide registry
+# proxy.
 APPROVAL: ContextVar[dict | None] = ContextVar("haskap_terminal_approval", default=None)
-_CALL_PROXY: ContextVar[AllowListProxy | None] = ContextVar("haskap_terminal_call_proxy",
-                                                             default=None)
+# A scope with no run: its "scope" names it, its "run_dir" is None.
+RUN, OUTSIDE_RUN = "run", "outside_run"
+
+
+# The per-call proxy of one approval scope: one holder, made where the scope begins and stopped
+# where it ends, shared by every context copied from the scope (the SDK readies an agent's tools
+# and runs each tool call in copies of the call's context) and by every thread its scope is
+# carried to. A proxy started in any of them is the scope's, so it is stopped with the scope and
+# its pause is raised wherever the call's commands run. After the scope ends no proxy starts.
+class CallProxies:
+    def __init__(self) -> None:
+        self.proxy: AllowListProxy | None = None
+        self.closed = False
+        self.lock = threading.Lock()
+
+    # Stops the proxy and refuses any later one.
+    def close(self) -> None:
+        with self.lock:
+            self.closed = True
+            current, self.proxy = self.proxy, None
+        if current is not None:
+            current.stop()
+
+
+_CALL_PROXY: ContextVar[CallProxies | None] = ContextVar("haskap_terminal_call_proxy",
+                                                          default=None)
+
+
+# Raised for a terminal command whose scope cannot be used: none is in effect, or the call it
+# belongs to has ended. Never a reason to run the command unchecked.
+class ScopeMissing(RuntimeError):
+    pass
 
 
 def approve_everything(run_dir, agent: str):
@@ -93,7 +132,9 @@ def approve_everything(run_dir, agent: str):
 
 def recording(run_dir, agent: str, *, approve_all: bool = False, config=None,
               assignment: str = ""):
-    """Sets this call's network-recording scope and cleans up its proxy on exit."""
+    """Sets this call's network-recording scope and cleans up its proxy on exit. Without a
+    run_dir the scope is the named OUTSIDE_RUN one: commands are checked, nothing is recorded,
+    and what approve everything would ask is refused (there is no run to ask in)."""
     return _approval_scope(Path(run_dir) if run_dir else None, agent, approve_all=approve_all,
                            config=config, assignment=assignment)
 
@@ -101,22 +142,76 @@ def recording(run_dir, agent: str, *, approve_all: bool = False, config=None,
 @contextlib.contextmanager
 def _approval_scope(run_dir, agent: str, *, approve_all: bool = True, config=None,
                     assignment: str = ""):
-    token = APPROVAL.set({"run_dir": str(run_dir), "agent": agent,
+    token = APPROVAL.set({"scope": RUN if run_dir else OUTSIDE_RUN,
+                          "run_dir": str(run_dir) if run_dir else None, "agent": agent,
                           "approve_all": approve_all, "config": config,
-                          "assignment": assignment} if run_dir else None)
-    held = _CALL_PROXY.set(None)
+                          "assignment": assignment})
+    proxies = CallProxies()
+    held = _CALL_PROXY.set(proxies)
     try:
         yield
     finally:
-        current = _CALL_PROXY.get()
-        if current is not None:
-            current.stop()
+        proxies.close()
         _CALL_PROXY.reset(held)
         APPROVAL.reset(token)
 
 
+# Returns: The scope a terminal command is made in now.
+# Errors: ScopeMissing when there is none, or when the call it belongs to has ended.
+def command_scope() -> dict:
+    scope = APPROVAL.get()
+    if not scope:
+        raise ScopeMissing(
+            "Haskap internal error: this terminal command has no call scope, so Haskap's "
+            "command check cannot be made. The command was not run.")
+    proxies = _CALL_PROXY.get()
+    if proxies is not None and proxies.closed:
+        raise ScopeMissing(
+            "Haskap internal error: the agent call this terminal belongs to has ended, so "
+            "Haskap's command check cannot be made for it. The command was not run.")
+    return scope
+
+
+# The terminal state of one agent call, as one value: what its commands are checked and
+# recorded against (APPROVAL and its proxy holder), its terminal mode (MODE) and the started
+# application it may reach (TARGETS, SEALED). Taken where the call runs (captured) and set on a
+# thread that serves the call's tools (carried), nothing else of the context with it.
+@dataclass(frozen=True)
+class CallScope:
+    approval: dict | None
+    proxies: CallProxies | None
+    mode: str | None
+    targets: tuple[str, ...]
+    sealed: str
+
+
+# Returns: This context's call scope.
+def captured() -> CallScope:
+    return CallScope(APPROVAL.get(), _CALL_PROXY.get(), MODE.get(), TARGETS.get(), SEALED.get())
+
+
+# Sets scope (from captured) for the block and restores what was set before on exit. The proxy
+# holder is the call's own: the block neither stops it nor makes another.
+@contextlib.contextmanager
+def carried(scope: CallScope):
+    tokens = [(APPROVAL, APPROVAL.set(scope.approval)),
+              (_CALL_PROXY, _CALL_PROXY.set(scope.proxies)),
+              (MODE, MODE.set(scope.mode)), (TARGETS, TARGETS.set(scope.targets)),
+              (SEALED, SEALED.set(scope.sealed))]
+    try:
+        yield
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
+
+
+def _call_proxy() -> AllowListProxy | None:
+    proxies = _CALL_PROXY.get()
+    return proxies.proxy if proxies is not None else None
+
+
 def raise_if_paused() -> None:
-    current = _CALL_PROXY.get()
+    current = _call_proxy()
     paused = getattr(current, "paused", None) if current is not None else None
     if paused is not None:
         current.paused = None
@@ -124,7 +219,7 @@ def raise_if_paused() -> None:
 
 
 def observed_hosts() -> list[str]:
-    current = _CALL_PROXY.get()
+    current = _call_proxy()
     if current is None:
         return []
     with current._lock:
@@ -169,6 +264,10 @@ def require_command_approval(command: str) -> None:
     segments.append(current)
     if not any(_package_install(segment) for segment in segments):
         return
+    if not scope.get("run_dir"):
+        # Approve everything asks the person in the run; a call of no run cannot ask.
+        raise ScopeMissing("Approve everything asks before a package installation, and this "
+                           "call belongs to no run that could ask. The command was not run.")
     from harness.record import interruptions
 
     interruptions.require_approval(
@@ -683,6 +782,9 @@ class AllowListProxy:
         if self.approval and self.approval.get("approve_all"):
             from harness.record import interruptions
 
+            if not self.approval.get("run_dir"):
+                raise Refused("approval is required, and this call belongs to no run that "
+                              "could ask")
             key = f"{host}:{port}"
             interruptions.require_approval(
                 Path(self.approval["run_dir"]), kind="host", key=key,
@@ -958,20 +1060,31 @@ _PROXY_LOCK = threading.Lock()
 
 
 # Returns: This process's AllowListProxy, started on first use with allowed() and
-#   private() as they are then; later environment changes do not reach it.
+#   private() as they are then; later environment changes do not reach it. Inside a call's
+#   scope (or for an open terminal) the call's own proxy instead, kept in the scope's
+#   CallProxies, so whichever copy of the call's context starts it, the scope stops it.
+# Errors: ScopeMissing inside a scope that has ended (no proxy starts for it).
 # Side effects: The first call binds a loopback port and starts the proxy thread.
 def proxy(mode: str | None = None) -> AllowListProxy:
     global _PROXY
     approval = APPROVAL.get()
     public = (mode or MODE.get()) == OPEN
     if approval or public:
-        current = _CALL_PROXY.get()
-        if current is None or current.approval != approval or current.public != public:
-            if current is not None:
-                current.stop()
-            current = AllowListProxy(approval=approval, public=public,
-                                     private_ok=frozenset() if public else None)
-            _CALL_PROXY.set(current)
+        proxies = _CALL_PROXY.get()
+        if proxies is None:
+            # An open terminal outside any scope: this context's own holder.
+            proxies = CallProxies()
+            _CALL_PROXY.set(proxies)
+        with proxies.lock:
+            if proxies.closed:
+                raise ScopeMissing("the agent call this proxy was for has ended")
+            current = proxies.proxy
+            if current is None or current.approval != approval or current.public != public:
+                if current is not None:
+                    current.stop()
+                current = AllowListProxy(approval=approval, public=public,
+                                         private_ok=frozenset() if public else None)
+                proxies.proxy = current
         return current
     with _PROXY_LOCK:
         if _PROXY is None:

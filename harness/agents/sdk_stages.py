@@ -712,8 +712,8 @@ def _terminal_approval(role: Role, research, builder_id: str | None, kwargs: dic
     slot = agent if agent in rows else composed.slot_id(agent)
     level = str((rows.get(slot) or {}).get("interrupts") or agent_settings.SILENT)
     run_dir = getattr(research, "run_dir", None) or getattr(audit, "dir", None)
-    if run_dir is None:
-        return contextlib.nullcontext()
+    # A call of no run (no research and no audit, as the risk checker's own) gets the named
+    # outside-run scope: its terminal's commands are checked all the same, never unchecked.
     return _tnet.recording(run_dir, slot, approve_all=level == agent_settings.APPROVE_ALL,
                            config=kwargs.get("config"), assignment=str(kwargs.get("message") or ""))
 

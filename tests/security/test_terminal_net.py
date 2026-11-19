@@ -982,13 +982,15 @@ def test_the_terminal_is_the_confined_shell_where_tmux_is_installed(
                                  "echo $HASKAP_CONFINE_WRITE >> confined.txt"),
                        ("finish", "done")]
     if helper:
-        result, _ = asyncio.run(roles_mod.run_role(
-            role=Role.HELPER, permissions="builder",
-            spec=ModelSpec(model="anthropic/claude-sonnet-4-6", api_key_env="AK"),
-            message="do the thing", response_schema=_Out,
-            config=config.model_copy(update={"repo_path": world["repo"]}),
-            config_path=sandbox.HARNESS_ROOT / "config/pipeline.yaml", workspace=world["wt"],
-            hook_log=world["tmp"] / "hooks.jsonl"))
+        # In its call's scope, as sdk_stages makes every call.
+        with terminal_net.recording(world["tmp"] / "call-run", "helper"):
+            result, _ = asyncio.run(roles_mod.run_role(
+                role=Role.HELPER, permissions="builder",
+                spec=ModelSpec(model="anthropic/claude-sonnet-4-6", api_key_env="AK"),
+                message="do the thing", response_schema=_Out,
+                config=config.model_copy(update={"repo_path": world["repo"]}),
+                config_path=sandbox.HARNESS_ROOT / "config/pipeline.yaml", workspace=world["wt"],
+                hook_log=world["tmp"] / "hooks.jsonl"))
     else:
         result, _ = _run(world, config)
     assert result is not None

@@ -78,6 +78,16 @@ class ToolServer:
 
         self.journal = ToolJournal(journal) if journal is not None else None
         conversation._ensure_agent_ready()
+        # The control state a call's tools read from their context, taken here, in the role
+        # call's own context, and set around each call on the thread that handles it (call):
+        # every call is answered on a thread of its own, which starts with an empty context.
+        # Exactly this, never a copy of the whole context: the call's terminal scope (what its
+        # risky-command check, approve everything, network recording and proxy pause read,
+        # terminal_net.captured) and the Python environment its tools use (run_python.captured).
+        from harness.runtime import run_python, terminal_net
+
+        self.terminal_scope = terminal_net.captured()
+        self.python = run_python.captured()
         self.tools = {n: t for n, t in conversation.agent.tools_map.items() if n not in NOT_OFFERED}
         self.root = Path(conversation.workspace.working_dir)
         self.hooks, self.on_event = hooks, on_event
@@ -213,6 +223,14 @@ class ToolServer:
 
     # ---- one call, the way the agent loop makes it
 
+    # Runs one tool call (_call) with the control state the server was made with
+    # (``terminal_scope``, ``python``), on whichever thread handles it; restored after.
+    def call(self, name: str, arguments: dict, call_id: str = "") -> dict:
+        from harness.runtime import run_python, terminal_net
+
+        with terminal_net.carried(self.terminal_scope), run_python.carried(self.python):
+            return self._call(name, arguments, call_id)
+
     # Runs one tool call as the SDK's agent loop would: arguments repaired and validated,
     # a relative ``path`` rooted at the workspace, the path guard and then the
     # Documentation shaper asked first, the action and observation events emitted, the
@@ -222,7 +240,7 @@ class ToolServer:
     #   error results.
     # Errors: Any other exception from the guard or the tool propagates (_handle answers it
     #   with a JSON-RPC error).
-    def call(self, name: str, arguments: dict, call_id: str = "") -> dict:
+    def _call(self, name: str, arguments: dict, call_id: str = "") -> dict:
         from openhands.sdk.agent.utils import fix_malformed_tool_arguments
 
         call_id = call_id or "call_" + uuid.uuid4().hex[:12]

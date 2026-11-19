@@ -25,7 +25,7 @@ import pytest
 
 from harness.agents import confined_terminal as ct
 from harness.agents.confined_tools import CONFINED_SHELL
-from harness.runtime import confine, confine_check, host_view, sandbox
+from harness.runtime import confine, confine_check, host_view, sandbox, terminal_net
 from harness.runtime.confine_check import ConfinementRefused
 from tests.security.test_confined_tools import (  # noqa: F401 - the fixtures
     _run,
@@ -271,7 +271,9 @@ def test_a_shell_whose_confinement_is_refused_leaves_no_terminal(tmp_path):
     ex = ct.ConfinedTerminalExecutor(str(tmp_path), shell_path=str(CONFINED_SHELL),
                                      env=_terminal_env(tmp_path, "none"))
     try:
-        out = ex(TerminalAction(command="grep -E 'NoNewPrivs|^Seccomp:' /proc/self/status"))
+        # In a call's scope, as every terminal command is made.
+        with terminal_net.recording(tmp_path / "call-run", "builder"):
+            out = ex(TerminalAction(command="grep -E 'NoNewPrivs|^Seccomp:' /proc/self/status"))
         assert "NoNewPrivs:\t1" in out.text and "Seccomp:\t2" in out.text, out.text
     finally:
         ex.close()

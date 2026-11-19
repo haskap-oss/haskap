@@ -217,11 +217,15 @@ def _role(role, schema_cls, config, *, work, resume_dir, replay_from=None):
     from harness.config import ModelSpec
     from harness.subscription import plan_role
 
+    from tests.support.call_scope import call_scope
+
     spec = ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY")
-    return asyncio.run(plan_role.run_role_on_plan(
-        role=role, spec=spec, message="TASK: record that the step ran, then report.",
-        response_schema=schema_cls, config=config, config_path=CONFIG, workspace=work,
-        resume_dir=resume_dir, replay_from=replay_from, hook_log=work.parent / "hooks.jsonl"))
+    # In its call's scope, as sdk_stages makes every call.
+    with call_scope(work.parent / "call-run", role.value):
+        return asyncio.run(plan_role.run_role_on_plan(
+            role=role, spec=spec, message="TASK: record that the step ran, then report.",
+            response_schema=schema_cls, config=config, config_path=CONFIG, workspace=work,
+            resume_dir=resume_dir, replay_from=replay_from, hook_log=work.parent / "hooks.jsonl"))
 
 
 # Returns the processes (other than pytest) whose command line names path.

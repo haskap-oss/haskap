@@ -89,7 +89,8 @@ def check_sync(action: dict, *, run_dir: Path, slot: str, interrupts: str,
             if config is not None else None
         checker = risk_checker.RiskChecker(run_dir, model_caller=model,
                                            known_sources=_known_sources())
-        downloaded = downloads.listing(run_dir) if (run_dir / downloads.FILE).is_file() else []
+        downloaded = downloads.listing(run_dir) if run_dir is not None \
+            and (run_dir / downloads.FILE).is_file() else []
         result = {}
 
         def work():
@@ -146,10 +147,17 @@ def for_tool(config, slot: str, run_dir: Path, *, assignment: str = "") -> dict 
             "approval": approval, "checker": checker, "interrupts": level}
 
 
-def check_command(command: str, config, slot: str, run_dir: Path,
+# Checks one terminal command of agent slot (harness.agents.confined_terminal.checked_command).
+# Inputs: config is the run's (None: no configuration, so no model is asked and a command that
+#   needs one is refused); run_dir None for a call of no run (terminal_net.OUTSIDE_RUN): the
+#   decision is recorded nowhere and nothing can be asked of the person.
+# Returns: the checker's decision; allowed without a check only when the person turned the
+#   Safety checker off.
+def check_command(command: str, config, slot: str, run_dir: Path | None,
                   *, assignment: str = "") -> risk_checker.Decision:
     if not enabled():
         return risk_checker.Decision(True, "Safety checker is turned off.", source="setting")
     return check_sync({"kind": "command", "command": command}, run_dir=run_dir, slot=slot,
                       interrupts=str(_row(config, slot).get("interrupts") or "silent"),
-                      goal=goal_of(run_dir), assignment=assignment, config=config)
+                      goal=goal_of(run_dir) if run_dir is not None else "",
+                      assignment=assignment, config=config)

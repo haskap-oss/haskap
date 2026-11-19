@@ -84,9 +84,22 @@ def world(tmp_path):
     return {"wt": wt, "record": record, "repo": repo, "tmp": tmp_path}
 
 
+# The call scope a run's role call is made in (harness.agents.sdk_stages sets it around every
+# call), here for a call of the world's run: without one the terminal refuses every command.
+def _scope(world):
+    from harness.runtime import terminal_net
+
+    return terminal_net.recording(world["tmp"] / "call-run", "builder")
+
+
 # Runs one role through roles.run_role on the world's worktree with the
-# scripted model and returns its result.
+# scripted model, inside its call scope, and returns its result.
 def _run(world, config, role=Role.BUILDER):
+    with _scope(world):
+        return _run_unscoped(world, config, role)
+
+
+def _run_unscoped(world, config, role=Role.BUILDER):
     return asyncio.run(roles_mod.run_role(
         role=role, spec=ModelSpec(model="anthropic/claude-sonnet-4-6", api_key_env="AK"),
         message="do the thing", response_schema=_Out,

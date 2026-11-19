@@ -87,12 +87,16 @@ class Glm:
         ws = workspace or (self.tmp / "ws")
         Path(ws).mkdir(exist_ok=True)
         spec = ModelSpec(model=model, api_key_env="ZAI_CODING_API_KEY")
-        return asyncio.run(plan_role.run_role_on_plan(
-            role=role or Role.BUILDER, spec=spec, message=message,
-            response_schema=kw.pop("response_schema", schemas.BuilderOut), config=config,
-            config_path=CONFIG, workspace=ws, hook_log=self.tmp / "hooks.jsonl",
-            provider="glm-coding",
-            resume_dir=(self.tmp / "store") if store is None else store, **kw))
+        from tests.support.call_scope import call_scope
+
+        # In its call's scope, as sdk_stages makes every call (a test's own when it set one).
+        with call_scope(self.tmp / "call-run", (role or Role.BUILDER).value):
+            return asyncio.run(plan_role.run_role_on_plan(
+                role=role or Role.BUILDER, spec=spec, message=message,
+                response_schema=kw.pop("response_schema", schemas.BuilderOut), config=config,
+                config_path=CONFIG, workspace=ws, hook_log=self.tmp / "hooks.jsonl",
+                provider="glm-coding",
+                resume_dir=(self.tmp / "store") if store is None else store, **kw))
 
 
 # Fixture (function scope): the stand-in Z.ai coding endpoint, the pinned Claude Code found where

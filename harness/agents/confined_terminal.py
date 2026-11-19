@@ -236,6 +236,41 @@ def end_session_tree(session) -> list[int]:
     return switchgate.kill_tree(proc)
 
 
+_log = logging.getLogger(__name__)
+
+
+# Checks one terminal command before it reaches a shell, in the call scope it is made in
+# (terminal_net.command_scope): Haskap's risky-command check (download_scope.check_command, the
+# call's configuration and agent, its run when it has one) and approve everything's
+# package-installation pause (terminal_net.require_command_approval). Fails closed: with no
+# scope, a scope whose call has ended, or a scope that cannot ask for an approval it needs, the
+# command is refused, never run unchecked.
+# Returns: (the scope, None) when the command may run; ({} or the scope, the refusal as an error
+#   observation) otherwise.
+# Errors: interruptions.PersonPaused through require_command_approval (the run pauses).
+def checked_command(command: str):
+    from harness.runtime import download_scope, terminal_net
+
+    try:
+        scope = terminal_net.command_scope()
+    except terminal_net.ScopeMissing as exc:
+        _log.error("terminal command refused: %s", exc)
+        return {}, TerminalObservation.from_text(text=str(exc), command=command, is_error=True)
+    run_dir = Path(scope["run_dir"]) if scope.get("run_dir") else None
+    checked = download_scope.check_command(
+        command, scope.get("config"), str(scope.get("agent") or "agent"), run_dir,
+        assignment=str(scope.get("assignment") or ""))
+    if not checked.allowed:
+        return scope, TerminalObservation.from_text(text=checked.reason, command=command,
+                                                    is_error=True)
+    try:
+        terminal_net.require_command_approval(command)
+    except terminal_net.ScopeMissing as exc:
+        return scope, TerminalObservation.from_text(text=str(exc), command=command,
+                                                    is_error=True)
+    return scope, None
+
+
 # The SDK terminal executor restricted to the confined subprocess shell. State: _checked is
 # the session last verified by _assert_confined; a session other than that one is checked
 # again before it receives a command.
@@ -353,18 +388,12 @@ class ConfinedTerminalExecutor(TerminalExecutor):
                                                      and self._session._closed)
         if not remade and (self._pool is not None or self._session is not self._checked):
             self._assert_confined()
-        from harness.runtime import command_files, download_scope, terminal_net
+        from harness.runtime import command_files, terminal_net
 
         command = str(getattr(action, "command", "") or "")
-        scope = terminal_net.APPROVAL.get() or {}
-        if scope.get("config") is not None:
-            checked = download_scope.check_command(
-                command, scope["config"], str(scope.get("agent") or "agent"),
-                Path(scope["run_dir"]), assignment=str(scope.get("assignment") or ""))
-            if not checked.allowed:
-                return TerminalObservation.from_text(text=checked.reason, command=command,
-                                                     is_error=True)
-        terminal_net.require_command_approval(command)
+        scope, refused = checked_command(command)
+        if refused is not None:
+            return refused
         roots = [Path(p) for p in str(self._env.get(confine.ENV_WRITE) or "").split(os.pathsep) if p]
         before = command_files.snapshot(roots) if scope.get("run_dir") else {}
         try:
@@ -579,12 +608,16 @@ class RemoteSealedTerminalExecutor(TerminalExecutor):
         with contextlib.suppress(Exception):
             session.close()
 
-    # Runs one terminal action after making sure its session is the checked sealed terminal.
+    # Runs one terminal action after making sure its session is the checked sealed terminal and
+    # its command passes the same check as every other terminal's (checked_command).
     def __call__(self, action, conversation=None):
         remade = getattr(action, "reset", False) or (self._session is not None
                                                      and self._session._closed)
         if not remade and self._session is not self._checked:
             self._assert_ready()
+        _scope, refused = checked_command(str(getattr(action, "command", "") or ""))
+        if refused is not None:
+            return refused
         return super().__call__(action, conversation)
 
 

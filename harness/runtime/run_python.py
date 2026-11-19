@@ -223,6 +223,23 @@ def use(candidate_id: str | None, *, writable: bool = False):
         _SCOPE.reset(token)
 
 
+# Returns: This context's choice of environment ((use scope, namespace)), for a thread that
+#   serves this task's tools (harness.subscription.tool_server), which carried() gives it.
+def captured() -> tuple[tuple[str, bool] | None, str]:
+    return _SCOPE.get(), _NAMESPACE.get()
+
+
+# Sets an environment choice from captured() for the block; restored on exit.
+@contextlib.contextmanager
+def carried(choice: tuple[tuple[str, bool] | None, str]):
+    scope_tok, ns_tok = _SCOPE.set(choice[0]), _NAMESPACE.set(choice[1])
+    try:
+        yield
+    finally:
+        _NAMESPACE.reset(ns_tok)
+        _SCOPE.reset(scope_tok)
+
+
 # Within it, a candidate's environment folder is "<candidate id>.<tag>": a later
 # workflow of a composed plan (harness.loop.dep_handoff) makes its own environments
 # and never uses an earlier workflow's.

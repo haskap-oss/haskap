@@ -164,10 +164,12 @@ def call(role, commands, tag):
     script[:] = [("tool", c) for c in commands] + [("finish", tag)]
     net = terminal_net.MODE.set(terminal_net.decide(role.value, True))
     try:
-        asyncio.run(roles.run_role(role=role, spec=spec, message=f"task {tag}",
-                                   response_schema=Out, config=config,
-                                   config_path=Path(args["config_path"]), workspace=work,
-                                   hook_log=Path(args["runs_dir"]) / "hooks.jsonl"))
+        # In its call's scope, as sdk_stages makes every call.
+        with terminal_net.recording(Path(args["runs_dir"]) / "call-run", role.value):
+            asyncio.run(roles.run_role(role=role, spec=spec, message=f"task {tag}",
+                                       response_schema=Out, config=config,
+                                       config_path=Path(args["config_path"]), workspace=work,
+                                       hook_log=Path(args["runs_dir"]) / "hooks.jsonl"))
     finally:
         terminal_net.MODE.reset(net)
     run_python.note_changes(audit, by=tag, stage="build")

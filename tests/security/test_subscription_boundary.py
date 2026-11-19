@@ -34,7 +34,7 @@ from pydantic import BaseModel
 
 from harness.config import ModelSpec
 from harness.models import Role
-from harness.runtime import confine
+from harness.runtime import confine, terminal_net
 from harness.subscription import codex_runtime, openai_signin, plan_role
 from tests.support.plan_standin import needs_codex
 from tests.support.standin_openai_auth import OpenAIAuth
@@ -123,18 +123,20 @@ def _run(world, config, *, role=Role.BUILDER, message="look", cancel_after=None)
 
     # Starts the role's task and awaits it, or cancels it after cancel_after.
     async def go():
-        task = asyncio.create_task(plan_role.run_role_on_plan(
-            role=role, spec=ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY"),
-            message=message, response_schema=Out, config=cfg,
-            config_path=ROOT / "config/pipeline.yaml", workspace=world["repo"],
-            hook_log=world["tmp"] / "hooks.jsonl"))
-        if cancel_after is None:
-            return await task
-        await cancel_after()
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        return None
+        # In its call's scope, as sdk_stages makes every call (the task runs in a copy of it).
+        with terminal_net.recording(world["tmp"] / "call-run", role.value):
+            task = asyncio.create_task(plan_role.run_role_on_plan(
+                role=role, spec=ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY"),
+                message=message, response_schema=Out, config=cfg,
+                config_path=ROOT / "config/pipeline.yaml", workspace=world["repo"],
+                hook_log=world["tmp"] / "hooks.jsonl"))
+            if cancel_after is None:
+                return await task
+            await cancel_after()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            return None
 
     return asyncio.run(go())
 
@@ -379,10 +381,11 @@ def test_tool_calls_run_through_haskap_with_no_credential_in_their_environment(w
     world["script"] = script
     events: list = []
     cfg = config.model_copy(update={"repo_path": world["repo"], "runs_root": world["tmp"] / "runs"})
-    asyncio.run(plan_role.run_role_on_plan(
-        role=Role.BUILDER, spec=ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY"),
-        message="list env", response_schema=Out, config=cfg, config_path=ROOT / "config/pipeline.yaml",
-        workspace=world["repo"], hook_log=world["tmp"] / "hooks.jsonl", on_event=events.append))
+    with terminal_net.recording(world["tmp"] / "call-run", "builder"):
+        asyncio.run(plan_role.run_role_on_plan(
+            role=Role.BUILDER, spec=ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY"),
+            message="list env", response_schema=Out, config=cfg, config_path=ROOT / "config/pipeline.yaml",
+            workspace=world["repo"], hook_log=world["tmp"] / "hooks.jsonl", on_event=events.append))
     out = json.dumps([it for it in seen[1]["input"] if it.get("type") == "function_call_output"])
     from harness.subscription import store
     assert "PATH=" in out, "the tool ran and answered"
