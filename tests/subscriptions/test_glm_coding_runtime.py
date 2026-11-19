@@ -499,10 +499,12 @@ def test_an_overloaded_service_is_an_outage_and_a_model_the_plan_lacks_is_unsupp
     assert glm.world.count("refused:1305") == 1 + RETRIES
     _, _, g = _failed(glm, refusal("1311", "The current plan does not include this model"))
     assert (g.kind, g.code) == (classify.UNSUPPORTED, "zai_plan_model") and not g.transient
-    # Z.ai refuses an unknown model on every request. Claude Code (2.1.296)
-    # asks once more after a 400, without its newest beta (the thinking
-    # display): at most twice, never retried as a limit or an outage is.
-    _, _, h = _failed(glm, *[refusal("1211", "Unknown model")] * 2)
+    # Z.ai refuses an unknown model on every request. Claude Code re-sends a 400
+    # without its newer betas one by one (2.1.328: six requests, past its own
+    # retry bound); Haskap turns those betas off on the plan
+    # (claude_runtime.NO_BETAS_ENV), so it is asked at most twice, never retried
+    # as a limit or an outage is.
+    _, _, h = _failed(glm, *[refusal("1211", "Unknown model")] * 8)
     assert (h.kind, h.code) == (classify.UNSUPPORTED, "zai_unknown_model")
     assert glm.world.count("refused:1311") == 1, "not retried"
     assert glm.world.count("refused:1211") <= 2, "not retried as a limit or an outage"
@@ -782,7 +784,7 @@ def test_the_claude_route_still_classifies_by_claude_codes_own_report(glm):
 # Checks that an unknown model is asked for by its own name and refused by Z.ai, never
 # replaced.
 def test_an_unknown_model_fails_at_the_endpoint_not_by_a_substitute(glm):
-    glm.world.queue(*[refusal("1211", "Unknown model")] * 2)
+    glm.world.queue(*[refusal("1211", "Unknown model")] * 8)
     _, _, out = glm.turn(model="glm-5.2", schema=SHAPE)
     asked = [r["model"] for r in glm.world.messages_requests()]
     assert asked and len(asked) <= 2 and set(asked) <= {"glm-5.2", "glm-5.2[1m]"}, asked

@@ -130,38 +130,38 @@ kimi_code:
   entry: node_modules/@moonshot-ai/kimi-code/dist/main.mjs
   checked: "2026-10-07"          # sha512 against the registry's dist.integrity
 claude_code:
-  # The npm "latest" channel on 2026-10-13, released 2026-10-09 ("stable" was
-  # 2.1.287; Claude Haiku 5.5 needs 2.1.293 or later: harness/catalog/models.yaml).
-  version: "2.1.296"
+  # The npm "latest" channel on 2026-11-18, released 2026-11-18 ("stable" was
+  # 2.1.311; Claude Fable 5.2 needs 2.1.321 or later: code.claude.com/docs/en/model-config).
+  version: "2.1.328"
   channel: latest
   package: "@anthropic-ai/claude-code-linux-x64"
-  url: https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.296.tgz
-  sha512: "+m01urgelnI+VJxPaKPEK0wixgq42uZ8PeCaUk5tX/8YoDBvSmC/REVQG2jQfJAr8dxunpjJ600FvLrcj1WWTw=="
-  sha256: eef5a2e2b09a5e7d2ce784d1b3ba335ae7fc6c7f6256c802a0ebf2c21e4fd0e1
+  url: https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.328.tgz
+  sha512: "KuzL+dBHgDCFTHJxwW+xuBJdVKfBsesGx2BBcTOG9sYDGoAD7b1hUV8rsTS4xjoJsB2SmeGraGjBiFuhrYuC9w=="
+  sha256: 07720965fa82398410797c7086410d039c03582a3bce82e2674a7fa8fb93edcb
   binary: package/claude
-  binary_sha256: 24972e3bc859fab2b46ed4c1e51f7d6130f06d3bd550811a114640de3370d0de
-  checked: "2026-10-13"          # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest
+  binary_sha256: a982d38030b97e750848add2cbb2df6d9a70d5544a22ca9b216a349ba25865e8
+  checked: "2026-11-18"          # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest (signature checked)
   aarch64:
     package: "@anthropic-ai/claude-code-linux-arm64"
-    url: https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.296.tgz
-    sha512: "Q6Qh6qFmwuBG9rQFiDR6bY3XkFnwTN9AAPrnnDgBvr9sbg1Ql5wrf0lfoCDiV369EUHOzxI4i5OdHW9Vf2/oeA=="
-    sha256: 56abbe1cfc85e5b37afeef5ae8b4856ddc32bbe443b82689a3b5f99992045cd1
-    binary_sha256: f1f6e96e0d8342b9dbf41d7e88255397a6a52ce3d8736ad6a4c6b59c9b62fefa
-    checked: "2026-10-26"        # sha512 and shasum against the registry's dist; binary_sha256 against the manifest's linux-arm64
+    url: https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.328.tgz
+    sha512: "zeWsClzx/rli8q6RsngKisu5BnuZ41J7Htp0qgsdZomaJCINiksf+mewQ/gyaylKajBZCoE9Z8R+OkLMjIkJig=="
+    sha256: ec63666dc009559d310811a2d009f517d1469d2fca4b21524063c4b4b67a7783
+    binary_sha256: 307f8bada27b37db7553fac75e86004e3dbff5a931ffc611b54fe710ce1eb521
+    checked: "2026-11-18"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's linux-arm64 (signature checked)
   darwin-arm64:
     package: "@anthropic-ai/claude-code-darwin-arm64"
-    url: https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-arm64/-/claude-code-darwin-arm64-2.1.296.tgz
-    sha512: "vqtx3kS3r1hNLMk+N8JMG5J4kcLHIbI3t/NSIdcFQZrRVCFA6NtcxJyn/B+Sf3GxJaFJOCEfoBQXsFo10+Oj9A=="
-    sha256: 50fbf594d6526c9aae7d66b8b45a08d89ae6b863e2bc9777bfb277d6521a7458
-    binary_sha256: c9b5341637becbd423ddffc5b254afb645682a3868cb708bbc6cc0e7bb419937
-    checked: "2026-11-02"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's darwin-arm64 (signature checked)
+    url: https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-arm64/-/claude-code-darwin-arm64-2.1.328.tgz
+    sha512: "BIKLsj2MTaXfWJBE+Wr5ismdpTD0Oju5VmSix8ybBpe4rthXnrrhfMI8iikRQ4Qln5rlcpJyKjVf6CgrZdQASw=="
+    sha256: df0047f7602ca25c4ad59e9ad885e818e39fa691daa8852229f8f79a7cc3afcf
+    binary_sha256: e85547190ef8cd983033ba61b17194045a6fea00035da349efeabed86badacc9
+    checked: "2026-11-18"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's darwin-arm64 (signature checked)
   darwin-x64:
     package: "@anthropic-ai/claude-code-darwin-x64"
-    url: https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-x64/-/claude-code-darwin-x64-2.1.296.tgz
-    sha512: "yCJe1vp7juHg3xVyk0Ts8b+mcEylCo6aINg7yC7r1eI8BKfm1DT15htxl1riz3y+B1FV25emIK90d7rH+zFjLA=="
-    sha256: ec29d962f0f7c70cf8c44606ee7fbb3cd7936a33f4dc13d3c2e3664c5f0b3fc4
-    binary_sha256: a6bf4f30be241053a923f3820ad23c5991d2f5ac2935b3a8dd64da218d9cc603
-    checked: "2026-11-02"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's darwin-x64 (signature checked)
+    url: https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-x64/-/claude-code-darwin-x64-2.1.328.tgz
+    sha512: "SuFIh/OGu/qCCAw9aGldbpcu1OZMozDjZVZGfM6T8Cek+40Lg2fOpB9NHKi71nPHOznjn01xLuZ2HuZboodn6A=="
+    sha256: 967284caafb22908320f1e1e95de76699f20846af3359df3d215d5bb7d0adaa3
+    binary_sha256: bf40a5555c01e6afe6c028fbe0782f93580f4f0835fd5d13022e039ec76507e1
+    checked: "2026-11-18"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's darwin-x64 (signature checked)
 # pnpm installs a pnpm project's dependencies in the application sandbox,
 # from exactly its lockfile (`pnpm install --frozen-lockfile`), as npm ci does
 # an npm project's: through the same registry relay, install scripts off,

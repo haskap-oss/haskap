@@ -166,6 +166,11 @@ class _Runner:
                "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
                # Its sub-agents on the run's model, whatever a sub-agent type would choose.
                "CLAUDE_CODE_SUBAGENT_MODEL": bare,
+               # Its MCP tools (Haskap's web tools, a pack's) given whole, never deferred
+               # behind ToolSearch, which is not among its allowed tools: ENABLE_TOOL_SEARCH
+               # "false loads all tools upfront" (code.claude.com/docs/en/env-vars, read
+               # 2026-11-18; 2.1.328 defers them when it is unset).
+               "ENABLE_TOOL_SEARCH": "false",
                **({"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"} if ctx.skills else {}),
                **({"HASKAP_CODE_TOOLS": json.dumps(code_tools), "MCP_TIMEOUT": "90000"}
                   if mcp_args else {})}

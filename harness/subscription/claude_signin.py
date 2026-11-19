@@ -59,8 +59,20 @@ MESSAGES = {
 # inside it).
 _URL = re.compile(r"(https?://\S+/oauth/authorize\?\S+)\s")
 # What the pinned version prints when what was pasted is not a code it can
-# use; it then waits for another.
-_NOT_A_CODE = "Invalid code"
+# use; it then waits for another. 2.1.296 said "Invalid code"; 2.1.328 says
+# "That doesn't look like the full code. Copy all of it, including the # in the
+# middle." Both are read (an apostrophe either way: ``_plain``).
+_NOT_A_CODE = ("Invalid code", "doesn't look like the full code")
+# What it prints, and exits on, when Anthropic refused a code: 2.1.296 "Invalid code" or
+# a login failure with status code 400 or invalid_grant; 2.1.328 "Couldn't log in: That
+# code wasn't accepted. It may be incomplete, expired, already used, or from an earlier
+# sign-in attempt. ...".
+_REFUSED_CODE = ("invalid code", "invalid_grant", "code wasn't accepted")
+
+
+# ``text`` with typographic apostrophes as plain ones, for matching Claude Code's words.
+def _plain(text: str) -> str:
+    return text.replace("\u2019", "'").replace("\u2018", "'")
 
 _lock = threading.Lock()
 _attempt: dict = {}
@@ -185,7 +197,7 @@ def _shown_url(url: str) -> str:
 # ------------------------------------------------------------------ the flow
 
 # Reads Claude Code's sign-in output until it ends: takes the sign-in address, notices
-# a refused paste ("Invalid code", the attempt goes back to waiting), and keeps its
+# a refused paste (``_NOT_A_CODE``: the attempt goes back to waiting), and keeps its
 # last lines (without the address). The pasted code is not echoed without a terminal.
 # Then settles the attempt (``_finished``).
 def _reader(proc: subprocess.Popen, attempt_id: str) -> None:
@@ -210,7 +222,8 @@ def _reader(proc: subprocess.Popen, attempt_id: str) -> None:
                                         message=MESSAGES["waiting"])
                     except cc.Unavailable as exc:
                         _attempt.update(status="failed", message=str(exc))
-            refused = buf.count(_NOT_A_CODE)
+            plain = _plain(buf)
+            refused = sum(plain.count(m) for m in _NOT_A_CODE)
             if refused > _attempt.get("refused", 0):
                 # Claude Code read the paste, could not use it, and waits for
                 # another: the sign-in is still open.
@@ -250,8 +263,8 @@ def _finished(attempt_id: str, code: int) -> None:
 
 # The person's message for a failed sign-in, from what Claude Code last printed.
 def _failure(said: str) -> str:
-    low = said.lower()
-    if "invalid code" in low or "invalid_grant" in low or (
+    low = _plain(said).lower()
+    if any(m in low for m in _REFUSED_CODE) or (
             "login failed" in low and "status code 400" in low):
         return ("Anthropic did not accept that code. Codes work once and only for the sign-in "
                 "that showed them: start again.")

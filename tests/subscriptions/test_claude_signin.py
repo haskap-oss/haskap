@@ -270,6 +270,33 @@ def test_a_code_anthropic_refuses_signs_nothing_in(claude):
     assert si.submit("anything")["error"] == "No sign-in is waiting for a code. Start again."
 
 
+# Checks that Claude Code's words for a refused code and for a paste that is not a code
+# are read in both the pinned version's wording (2.1.328) and the earlier one (2.1.296),
+# with either apostrophe; any other failure keeps Claude Code's own words.
+@pytest.mark.parametrize("said", [
+    ("Opening browser to sign in\u2026 Couldn't log in: That code wasn't accepted. It may be "
+     "incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to "
+     "get a new code."),
+    "Couldn\u2019t log in: That code wasn\u2019t accepted.",
+    "Paste code here if prompted > Invalid code",
+    "Login failed: Request failed with status code 400",
+    "OAuth error: invalid_grant",
+])
+def test_a_refused_code_is_read_in_the_old_and_the_new_wording(said):
+    assert si._failure(said) == ("Anthropic did not accept that code. Codes work once and only "
+                                 "for the sign-in that showed them: start again.")
+
+
+def test_a_paste_that_is_not_a_code_is_read_in_the_old_and_the_new_wording():
+    for said in (("Paste code here if prompted > That doesn't look like the full code. Copy "
+                  "all of it, including the # in the middle."),
+                 "That doesn\u2019t look like the full code.", "Invalid code"):
+        plain = si._plain(said)
+        assert sum(plain.count(m) for m in si._NOT_A_CODE) == 1, said
+    assert si._failure("Couldn't log in: network unreachable") == \
+        "Claude Code: Couldn't log in: network unreachable"
+
+
 # Checks that a paste that is not a code leaves the sign-in waiting and the right code
 # then finishes it.
 @REAL

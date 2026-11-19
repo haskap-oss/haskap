@@ -209,6 +209,16 @@ def session_file(session: str, profile: cc.Profile = cc.CLAUDE) -> Path | None:
 # pause to handle.
 GLM_TIMEOUT_MS = "3000000"
 GLM_MAX_RETRIES = "2"
+# And no pre-release Anthropic betas on the plan: Claude Code documents
+# CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS as stripping pre-release ``anthropic-beta``
+# headers, their body fields and beta tool-schema fields such as ``defer_loading``
+# (https://code.claude.com/docs/en/env-vars, read 2026-11-18). Without it, 2.1.328
+# answers a 400 by re-sending without its newer betas one at a time, outside
+# CLAUDE_CODE_MAX_RETRIES: an unknown model (Z.ai's 1211) was asked six times, past
+# Haskap's bound of two. Z.ai's endpoint is not Anthropic's and takes none of them;
+# with it set the request carries only claude-code, interleaved-thinking and effort,
+# reasoning stays on, and Claude Code adds no tool of its own (claude_placeholder).
+NO_BETAS_ENV = "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"
 # Every Haskap-launched Claude Code (the Claude subscription too): Claude Code
 # documents CLAUDE_CODE_MAX_RETRIES ("Number of retry attempts", default 10,
 # "Lower it to surface failures faster in scripts":
@@ -278,7 +288,7 @@ def glm_window(model: str) -> int | None:
 
 # The non-secret environment Z.ai documents for Claude Code for one role's model: all
 # model slots mapped to it, a long request timeout, bounded retries, no non-streamed
-# fallback, and the compaction settings of the call's strategy (else the registry's
+# fallback, no pre-release betas (``NO_BETAS_ENV``), and the compaction settings of the call's strategy (else the registry's
 # window). The key is granted separately, to the process alone.
 def glm_env(model: str, context=None) -> dict[str, str]:
     name = glm_model_name(model, context)
@@ -286,6 +296,7 @@ def glm_env(model: str, context=None) -> dict[str, str]:
     out["API_TIMEOUT_MS"] = GLM_TIMEOUT_MS
     out["CLAUDE_CODE_MAX_RETRIES"] = GLM_MAX_RETRIES
     out["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"] = "1"
+    out[NO_BETAS_ENV] = "1"
     if context is not None:
         out.update(context.settings)
     elif (window := glm_window(model)) is not None:
