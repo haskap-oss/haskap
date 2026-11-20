@@ -20,7 +20,7 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Claude Code](https://github.com/anthropics/claude-code) 2.1.296 | Anthropic's coding agent, run as itself | Proprietary: pinned by its binary's hash, never copied | Yes |
 | [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs | MIT | Yes |
 | [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run headless against the app, with a report and screenshots | Apache-2.0 | Yes (Linux x86-64) |
-| [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, within your run's search limit) and in the documents you give it, and writes a cited report | Apache-2.0 | Yes |
+| [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report | Apache-2.0 | Yes |
 | [PaperQA](https://github.com/Future-House/paper-qa) v2026.08.12 | Answers a question from your papers and the web pages one search finds (through Haskap, within your run's limits), citing the passages it used | Apache-2.0 | Yes |
 | [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1 | Finds leaked secrets in the working copy; secrets redacted | MIT | Yes |
 | [opengrep](https://github.com/opengrep/opengrep) v1.33.1 | Matches the code against a pinned set of security rules | LGPL-2.1-only, run unmodified | Yes |
@@ -102,7 +102,7 @@ missing.
 | A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run` with `--max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
 | Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. |
 | Your connections and limits | Its only way out is one Haskap opens for the run. Usually that is Haskap's model proxy: the entry holds a grant token, never a provider key or plan token, and every request is admitted and charged against the run's limits like any agent's. For a plan's own client on its own sign-in, it is an allow-list gate to that plan's hosts, with the run's request bound as its turn limit and its usage taken from what it reports. Grants expire unless kept alive and are revoked when the entry ends. Each revocation is in the run's records, with what the grant was for, how many requests it carried and why it ended. Tools a provider would run itself (its web search, code execution) are refused unless the entry is allowed them. |
-| Web search | None, unless its manifest says it needs it (the host agents do: Claude Code, Codex and OpenCode are given Haskap's search and page reading as their web tools; `harness host run --no-search` turns both off for a run). Then every search goes through Haskap, on a grant of its own through the same single way out, and counts against the run's search limit (`harness host run` with `--max-searches N`, else Settings → Web search). A search past the limit is refused before anything is sent. Haskap's search service runs each search as one short turn of a connected plan's own client with its web search (the run's own plan, else the fallback in Settings → Web search, else a connected plan that can search), so no entry is given a search key. An entry whose manifest allows it may instead ask the provider to search (OpenAI's and Anthropic's `web_search` tools, on an API key): capped at what is left and counted from the answer. Each search is recorded in the run's `searches.jsonl` with its query and every result's link, and shown on the run page. It can also have Haskap open a result's page, within the run's fetch limit and never at a private or local address; each page's text is saved with the run. |
+| Web search | None, unless its manifest says it needs it (the host agents do: Claude Code, Codex and OpenCode are given Haskap's search and page reading as their web tools; `harness host run --no-search` turns both off for a run). Then every search goes through Haskap, on a grant of its own through the same single way out. There is no search limit: some workflows need search, and a per-run cap does not fit them (only a run started with `harness host run --max-searches N` has one). Haskap's search service runs each search as one short turn of a connected plan's own client with its web search (the run's own plan, else a saved fallback, else a connected plan that can search), so no entry is given a search key. An entry whose manifest allows it may instead ask the provider to search (OpenAI's and Anthropic's `web_search` tools, on an API key): each request may start at most 5 searches, so its cost can be reserved under the run's spending limit, and they are counted from the answer. Each search is recorded in the run's `searches.jsonl` with its query and every result's link, and shown on the run page. It can also have Haskap open a result's page, within the run's fetch limit and never at a private or local address; each page's text is saved with the run. |
 | A check before every command | Haskap's safety check sees every shell command before it runs, through the entry's own hooks or the command layer it is configured to use. An entry with neither is checked at the kernel: every program it starts is checked before it runs, and a refused one fails with "Operation not permitted". A download fed straight to a shell or interpreter (`curl … | sh`, `bash <(curl …)`) is always refused, with no model asked and no approval offered: download the file, then run it as its own command, which is checked on its own. Any other risky form (running a file downloaded this run, an install from a path or URL, a host not seen before) is decided by a small model on the run's own connection, asked through Haskap's proxy, on the run's budget, and recorded with the run's requests. If no model can answer, or its answer cannot be read, the command is refused. A refused command never runs, and the entry is told why. Every decision is in the run's `risk-checks.jsonl`, with the model that made it, and every program any entry starts is recorded in its `execve-audit.jsonl`. |
 | Checks on results | The same small set of general checks for every entry. A code change is a candidate like a builder's (tests, regression check, secrets and dependencies, a review by another model family, the final decision). Every other result: the file is what it says it is; a reviewer from another model family reads it (the text, a PDF's text, pictures where its model takes them, otherwise each file's facts) with the task and the kill criteria, and gives an evidence-backed verdict, or the result fails; each quotation in a report must be in the source it cites; a result that claims a number is measured again with your own evaluator. If no model of another family is connected, the result (a code change too) is marked not reviewed and your approval says so; an unreviewed code change is applied only when you approve it yourself. Anything specialist (links, secrets, security, dependencies) is a catalog entry run as a check. |
 | Pause, resume and stop | Stop ends the whole jail. A run pauses between steps, and inside a running entry too: the way out is held first (its grant at the proxy and every gate stop admitting new requests, which wait unsent rather than being refused), then the whole jail's process tree is stopped, so nothing new reaches a model while it is paused; resuming lets both go on. For an orchestrator (Gas Town, a two-connection reviewer), every child — each polecat, tmux, the Dolt server, each agent's own jail — stops and continues together. A pause is capped (one hour by default) and its length is recorded; past the cap the entry is stopped. A resumed run takes a finished entry run up from its records instead of running it again. |
@@ -111,6 +111,22 @@ missing.
 
 Everything is pinned and nothing updates itself, not even from upstream: a new version of an
 entry arrives only in a new Haskap release, after its adapter is tested again.
+
+### When a model declines a step
+
+Some models decline some work under their own safety rules (a reverse-engineering entry on
+Claude, for example). Haskap sees it in the step's own record: the provider's refusal stop
+reason or policy code on a model request, or a final answer that only says "I can't help with
+that" and made nothing. It says so at once in the run's Chat ("Claude declined this step (its
+safety rules). Moving it to GPT-6.1-Sol on your ChatGPT plan.") and runs that one step again,
+with exactly the same task, on a connected provider of another model family (the run's second
+connection and named reviewers first, then each connected plan). The next steps go back to the
+model you chose, and a step visited again asks its own model first. A step is moved once; with
+no other family connected, or declined again after its move, it stops and says what you can do.
+Each move is in Activity, in the run's `host/refusals.json` and in its audit log
+(`host_step_moved`: step, from-model, to-model, reason). Haskap never adds words meant to get a
+model past its own safety rules: only the provider changes. When planning, the Task Planner
+tells you when a planned entry was declined by the planned model's family before.
 
 ## Free and non-free entries
 
@@ -349,11 +365,11 @@ zipline-reloaded, axe-core and Lighthouse CI there).
 
 
 * **GPT Researcher** searches the web through Haskap's search service, its documented
-  retriever plugin setting pointed at it. Each search is counted and capped by the run's
-  search limit and recorded with its query and result links. Its plugin then has Haskap open
+  retriever plugin setting pointed at it. Each search is recorded with its query and result
+  links; there is no search limit. Its plugin then has Haskap open
   each result's page, so it reads the full page (once the run's fetches are used up, or for a
   page that cannot be opened, it gets the search's own title and snippet instead). A search
-  past the limit gives it no results, and it writes the report from what it has. With documents
+  that fails gives it no results, and it writes the report from what it has. With documents
   given too it researches both (`hybrid`); with no search connection it reads only your
   documents, through the plugin that searches nothing. It ranks passages by keyword instead
   of embeddings. It reads PDF, text and HTML; its other formats need a library published
@@ -544,9 +560,8 @@ and read pages through Haskap, and they can run their own sub-agents.
 * **Web search and pages.** Their own web tools stay off. Each is given Haskap's search and
   page reading as MCP tools (Claude Code's `mcp__haskap-web__search` and `…__fetch`, the same
   for Codex, `haskap-web_search` and `haskap-web_fetch` in OpenCode). Searches and pages go
-  through the run's one way out, count against the run's limits (`--max-searches`, else
-  Settings → Web search's searches per run; `--max-fetches`, 10 pages by default), and each
-  one is recorded with the run. With no search connection, it can still read pages. Turn
+  through the run's one way out, and each one is recorded with the run. Searches have no
+  limit; pages count against the run's fetch limit (`--max-fetches`, 10 pages by default). With no search connection, it can still read pages. Turn
   both off for a run with `harness host run --no-search`, or untick **Web search and pages**
   on the entry's start form. A skill pack run on a host gets the same tools.
 * **Sub-agents.** Claude Code's Agent tool, Codex's multi-agent tools (`spawn_agent`,
@@ -1694,8 +1709,11 @@ random secret made for the run. Penpot's manifest is the example.
 Web search is declared in the manifest's `network`: `search: haskap` for an entry that needs
 Haskap's search service (it is given `HASKAP_SEARCH_URL` and `HASKAP_SEARCH_TOKEN` through
 `adapters/_shared/search_env.py`), and `hosted_search: true` for one whose Messages or
-Responses requests may ask the provider to search. Either needs `controls.search_cap:
-run-limit`; an entry with neither delivers it as `blocked`. The entry page's support matrix
+Responses requests may ask the provider to search. Either needs `controls.search:
+recorded` (every search recorded in the run's Activity, with no search limit); an entry with
+neither delivers it as `blocked`. The control was `search_cap` (`run-limit` or `blocked`)
+until web search lost its search limit; a manifest that still says `search_cap` is refused
+with that message. The entry page's support matrix
 says, for each connection, whether it can search there and how.
 
 Pinned sources live in two folders. `catalog_upstream/<id>/` holds the catalog entries' sources

@@ -56,6 +56,11 @@ AMBIGUOUS = "connection_ambiguous"
 ROLE = "role_failed"
 BOUND = "request_bound"
 
+# The codes a provider gives when its model declined the request under its own safety rules
+# (Codex's for OpenAI's cyber and misalignment policies; OpenAI's content policy): REFUSED here,
+# and a step moved to another model family by harness.host.refusals.
+SAFETY_CODES = frozenset({"cyberPolicy", "misalignmentPolicyViolation",
+                          "content_policy_violation"})
 TRANSIENT = frozenset({LIMITED, RATE_UNKNOWN, OUTAGE, AMBIGUOUS})
 PAUSES = frozenset({EXHAUSTED, LIMITED, RATE_UNKNOWN, OUTAGE, AMBIGUOUS, AUTH})
 BACKOFF_SECONDS = (60, 180)
@@ -396,7 +401,7 @@ def classify(error: dict, rate_limits: dict | None = None) -> Failure:
         return Failure(RATE_UNKNOWN, detail or "429 Too Many Requests", 429, code)
     if code == "unauthorized" or status == 401:
         return Failure(AUTH, detail, status or 401, code)
-    if status == 403 or code in ("cyberPolicy", "misalignmentPolicyViolation"):
+    if status == 403 or code in SAFETY_CODES:
         return Failure(REFUSED, detail, status, code)
     if status == 404:
         return Failure(UNSUPPORTED, detail, status, code)

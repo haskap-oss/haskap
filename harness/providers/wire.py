@@ -117,6 +117,38 @@ def truncated(protocol: str, body: Any) -> bool:
                    if isinstance(c, dict)))
 
 
+# Returns: How an answer says the model declined to answer (its safety rules), or "": Anthropic's
+#   ``stop_reason`` "refusal"; a Chat Completions ``finish_reason`` "content_filter" or Z.ai's
+#   "sensitive", or a ``message.refusal``; a Responses answer's ``refusal`` content part or an
+#   ``incomplete_details.reason`` of "content_filter". A whole answer or a stream's tally
+#   (StreamTally.answer) alike. Read by Haskap's proxy for the run's record
+#   (harness.host.refusals); nothing about the answer is changed.
+def refusal(protocol: str, body: Any) -> str:
+    if not isinstance(body, dict):
+        return ""
+    p = protocol_of(protocol)
+    if p == ANTHROPIC or body.get("type") == "message":
+        return "refusal" if body.get("stop_reason") == "refusal" else ""
+    for c in body.get("choices") or []:
+        if not isinstance(c, dict):
+            continue
+        if c.get("finish_reason") in ("content_filter", "sensitive"):
+            return str(c["finish_reason"])
+        msg = c.get("message") if isinstance(c.get("message"), dict) else {}
+        if msg.get("refusal"):
+            return "refusal"
+    r = body.get("response") if isinstance(body.get("response"), dict) else body
+    details = r.get("incomplete_details") if isinstance(r.get("incomplete_details"), dict) else {}
+    if details.get("reason") == "content_filter":
+        return "content_filter"
+    for item in r.get("output") or []:
+        if isinstance(item, dict) and item.get("type") == "message" and any(
+                isinstance(part, dict) and part.get("type") == "refusal"
+                for part in item.get("content") or []):
+            return "refusal"
+    return ""
+
+
 # Writes a request's output limit in the field its protocol enforces (Anthropic
 # ``max_tokens``; Responses ``max_output_tokens``; Chat ``max_completion_tokens``,
 # removing ``max_tokens``), so the request cannot emit more than was reserved.

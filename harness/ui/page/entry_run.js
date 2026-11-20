@@ -339,6 +339,8 @@ function erChat(panel, id, stateOf){
         : name(e.node) + (e.state === 'completed' ? ' finished.' : ' ended ' + e.state + '.')]);
       else if (e.kind === 'check' && e.check === 'checks') rows.push([e.at, 'haskap', 'text', e.text + '.']);
       else if (e.kind === 'control' && ['step_boundary', 'spending_cap', 'stop'].includes(e.control)) rows.push([e.at, 'haskap', 'text', sentence(e.text)]);
+      // A step its model declined (its safety rules), moved to another family's provider or stopped: its own message.
+      else if (e.kind === 'control' && e.control === 'model_moved') rows.push([e.at, 'haskap', 'card', el('div', null, e.text)]);
       else if (e.kind === 'note') {
         // (The person's own words first, when the note was theirs and is no longer waiting.)
         if (e.by === 'person' && !(act.notes || []).some(n => n.id === e.note_id)) rows.push([e.posted || e.at, 'person', 'card', el('div', null, e.note || '')]);
@@ -654,7 +656,8 @@ function erActivity(panel, id){
       me.cursor = got.next; me.steps = got.steps || {}; me.notes = got.notes || [];
       for (const e of got.events || []) {
         me.all.push(e);
-        if (e.kind === 'step' || e.kind === 'control') continue;
+        // (A step moved to another model is Activity too: a control the person should see.)
+        if (e.kind === 'step' || (e.kind === 'control' && e.control !== 'model_moved')) continue;
         const li = el('li'); li.dataset.kind = e.kind; li.dataset.id = e.id;
         const t = el('time', null, whenText(e.at).split(' ').pop()); t.dateTime = e.at;
         // (Haskap's own check steps by what they are; the others by their entry.)
@@ -836,7 +839,7 @@ function entryRunEvents(box, v){
     const sec = el('div'); sec.dataset.part = 'entry-run-searches';
     const n = found.reduce((a, s) => a + (s.searches || 0), 0);
     const opened = found.filter(s => s.kind === 'fetch' && s.status === 'fetched').length;
-    sec.append(el('h4', null, 'Web searches (' + n + ', within the run’s search limit)' + (opened ? ' and pages opened (' + opened + ')' : '')));
+    sec.append(el('h4', null, 'Web searches (' + n + ')' + (opened ? ' and pages opened (' + opened + ')' : '')));
     const list = el('ul', 'er-events');
     for (const s of found) {
       const li = el('li'); li.dataset.status = s.status;

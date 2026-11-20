@@ -3450,9 +3450,29 @@ class HostModifiers(AuditEvent):
     by: str = "haskap"
 
 
+class HostStepMoved(AuditEvent):
+    """Host node ``node`` (its ``visit``, entry ``entry``) was declined by its model under the
+    model's own safety rules (harness.host.refusals): ``from_model`` declined it, ``to_model``
+    is the connected provider of another model family it was moved to for this one step ("" when
+    none was connected and the step stopped); ``how`` it was seen (stop_reason, policy or
+    words), ``reason`` in plain words, and ``words``, what Haskap said in the run's Chat. The
+    run's later steps keep their own model."""
+
+    EVENT = "host_step_moved"
+    node: str
+    visit: int
+    entry: str = ""
+    from_model: str
+    to_model: str = ""
+    reason: str = ""
+    how: str = ""
+    words: str = ""
+
+
 EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded,
                                           HostApplied, HostExtracted, HostSkillsOffered,
-                                          HostResultCheck, HostExplained, HostModifiers)})
+                                          HostResultCheck, HostExplained, HostModifiers,
+                                          HostStepMoved)})
 
 
 class HostPublished(AuditEvent):

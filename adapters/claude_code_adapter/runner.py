@@ -205,9 +205,15 @@ class _Runner:
         result = _result(ctx.scratch / STREAM)
         turns = result.get("num_turns")
         said = f" in {turns} model requests" if isinstance(turns, int) else ""
+        # Its last message, when it is short: what Haskap reads to see whether the model
+        # declined the step instead of doing it (harness.host.refusals), and the stop reason
+        # when it was a refusal.
+        last = str(result.get("result") or "").strip()
+        tail = (f" Its last message: \u201c{last}\u201d" if last and len(last) <= 1200 else "") + (
+            " (stop_reason: refusal)" if result.get("stop_reason") == "refusal" else "")
         if returncode == 0 and not problems and result and not result.get("is_error"):
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Claude Code finished its task{said}.")
+                           detail=f"Claude Code finished its task{said}.{tail}")
         why = str(result.get("subtype") or result.get("result") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Claude Code exited with status {returncode}{said}"

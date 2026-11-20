@@ -245,6 +245,8 @@ function npTask(v){
     for (const p of v.plan) { const li = el('li'); li.append(el('b', null, p.entry + (p.entry_point ? ' · ' + p.entry_point : '')), ': ' + (p.does || ''));
       const c = p.credit || {}; if (c.repo || c.version) li.append(el('span', 'dim', ' (' + [c.repo, c.version, c.licence_line || c.licence].filter(Boolean).join(', ') + ')'));
       if (p.works_here === false) li.append(el('span', 'np-problem', ' Does not work on this connection here.'));
+      // Its planned model declined this entry before (its safety rules): said before it runs.
+      if (p.refused_before) li.append(el('span', 'np-problem', ' ' + p.refused_before));
       if ((p.memory || []).length) li.append(el('span', 'dim', ' Given ' + p.memory.length + (p.memory.length === 1 ? ' remembered fact.' : ' remembered facts.')));
       ol.append(li); }
     sec.append(el('b', null, 'Plan'), ol);
