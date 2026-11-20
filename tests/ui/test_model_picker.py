@@ -8,7 +8,7 @@
 #   numbering, a blocked model dimmed with a short tag and its reason in its title and Help, an
 #   unknown tier title-cased, an unnamed ChatGPT plan's "Which ChatGPT plan?" link to its card's
 #   plan choice, Effort as one segmented control, the keyboard (arrows, Enter,
-#   typing into search, Escape), the chip ("Opus 5.5 · Pro", the plan's full name in its
+#   typing into search, Escape), the chip ("Opus 5.5 · default": model and effort, never the plan; the plan's full name in its
 #   tooltip) and the 390px fit. Also: choosing in a conversation moves it, the chip's kept name,
 #   the last list "as of" its time, a list that cannot be read. Screenshots at 1440 and 390,
 #   light and dark (HASKAP_TEST_SHOTS).
@@ -279,15 +279,16 @@ def _start(page, w):
 # section per plan under its proper name, in order, plans first; no tabs and no numbers; each
 # model once (Opus marked Default on its own row, no "Default (recommended)"); Fable dimmed with a
 # short tag, its reason in its title and in Help, and not chosen when clicked; the long OpenRouter
-# list folded; the list scrolls inside a capped height; the chip names the plan ("Opus 5.5 ·
-# Pro"), its tooltip the plan's full name; it fits at 390 with no sideways scroll. No Max plan is
+# list folded; the list scrolls inside a capped height; the chip names the model and its effort,
+# never the plan ("Opus 5.5 · default"), its tooltip the plan's full name;
+# it fits at 390 with no sideways scroll. No Max plan is
 # ever drawn with Fable blocked: Max and Ultra include it.
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 def test_six_connections_are_one_list_grouped_by_plan(six, tmp_path, width, height):
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         _start(page, six)
-        page.js("await until(() => /Opus 5\\.5 · Pro/.test(document.querySelector('#box [data-part=composer-model]').textContent), 20000); return 1")
+        page.js("await until(() => /Opus 5\\.5/.test(document.querySelector('#box [data-part=composer-model]').textContent), 20000); return 1")
         got = _open(page)
         assert got["label"] == "Select a model" and got["focus"], got
         assert [s["route"] for s in got["secs"]] == SIX and [s["name"] for s in got["secs"]] == NAMES, got["secs"]
@@ -312,7 +313,7 @@ def test_six_connections_are_one_list_grouped_by_plan(six, tmp_path, width, heig
         assert not openrouter["open"] and openrouter["count"] == "40" and not openrouter["rows"], openrouter
         assert got["effort"] == [""] + EFFORTS and got["effortOn"] == "", got
         assert got["scrolls"] and not got["sideScroll"] and not got["pageSide"], got
-        assert got["chip"] == "Opus 5.5 · Pro" and got["chipTitle"] == "Claude Pro · claude-opus-5-5", got
+        assert got["chip"] == "Opus 5.5 · default" and got["chipTitle"] == "Claude Pro · claude-opus-5-5", got
         assert got["left"] >= 0 and got["right"] <= got["width"] + 1 and got["top"] >= 0, got
         # A raw lowercase plan word is never shown.
         for raw in ("max_20x", "individual", "plus_monthly", " max ", "allegretto"):
@@ -414,7 +415,7 @@ def test_the_keyboard_moves_picks_types_and_closes(six, tmp_path):
         assert [r["name"] for r in got["rows"] if r["active"]] == ["Sonnet 5.5"], got["rows"]
         page.press("Enter")
         _closed(page)
-        page.js("await until(() => /Sonnet 5\\.5 · Pro/.test(document.querySelector('#box [data-part=composer-model]').textContent), 15000); return 1")
+        page.js("await until(() => /Sonnet 5\\.5/.test(document.querySelector('#box [data-part=composer-model]').textContent), 15000); return 1")
         assert ap.get("spec").primary == {"route": "claude-code", "model": "anthropic/claude-sonnet-5-5"}
         got = _open(page)
         # Opus, in use before, is now the newest of Recent; Sonnet is ticked in its section.
@@ -569,7 +570,7 @@ def test_the_chip_shows_the_client_s_name_and_the_id_only_in_its_tooltip(plan, t
     try:
         signin.open_signed_in(page, plan, "/")
         got = page.js(CHIP)
-        assert got == {"text": "Opus 5.5", "title": "Claude Ultra · claude-opus-5-5"}, got
+        assert got == {"text": "Opus 5.5 · default", "title": "Claude Ultra · claude-opus-5-5"}, got
         # Choose Zephyr (its name is kept), then the client stops listing it.
         page.click("#box [data-part=composer-model]")
         page.js(MENU)

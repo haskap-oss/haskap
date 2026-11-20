@@ -120,7 +120,6 @@ async function renderLibrary(){
   $('#thread').textContent = ''; $('#thread').classList.add('wide');
   $('#title').textContent = 'Library';
   const page = el('div', 'page libpage lib-page'); page.id = 'library-page'; page.dataset.part = 'library-page';
-  const back = el('button', 'ghost back', '← ' + backLabel()); back.type = 'button'; back.id = 'library-back'; back.onclick = backToWork;
   const head = el('div', 'lib-head'), h = el('h2', null, 'Library'); h.id = 'library-heading'; h.tabIndex = -1;
   const tools = el('div', 'lib-tools'), search = el('input'); search.type = 'search'; search.value = libraryState.search;
   search.placeholder = 'Search Library'; search.setAttribute('aria-label', 'Search Library');
@@ -145,7 +144,7 @@ async function renderLibrary(){
   clear.onclick = () => { libraryState.selected.clear(); renderLibrary(); };
   selection.append(selectedText, del, clear); libraryState.selection = {bar: selection, text: selectedText};
   const content = el('div', 'lib-content'), loading = uiLoading(content, libraryLoader());
-  page.append(back, head, selection, content); $('#thread').append(page);
+  page.append(head, selection, content); $('#thread').append(page);
   let data;
   try {
     const q = new URLSearchParams({search: libraryState.search, sort: libraryState.sort});

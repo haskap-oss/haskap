@@ -152,9 +152,8 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
             return {dark: bg.reduce((a, b) => a + b, 0) < 3 * 96,
             stored: JSON.parse(localStorage.getItem('haskap.appearance.v1') || '{}').theme || '',
             hide: !document.getElementById('hideUnreadable')}""")
-        page.js("document.getElementById('settings-back').click();"
-                " await until(() => !document.querySelector('[data-part=settings]')); return 1")
-        back = page.js("return location.hash")
+        # No Back button: Settings is left by clicking elsewhere (the sidebar).
+        back = page.js("return !document.getElementById('settings-back')")
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -194,7 +193,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert system["groups"] == [["appearance", "Appearance"], ["storage", "Storage and installation"]], system
     assert system["look"] and system["store"], system
     assert appearance["dark"] and appearance["stored"] == "smoke" and appearance["hide"], appearance
-    assert back == "", "back to the new conversation it was opened from"
+    assert back, "Settings has no Back button"
 
 
 # Older addresses, including the removed Sources section, open their new section and card.
