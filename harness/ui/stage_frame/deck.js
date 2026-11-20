@@ -10,8 +10,9 @@
 //       card" | "run card": {png (a Blob, image/png), w, h, alt}, "plan graph": {svg (its text),
 //       w, h, alt}}}
 //   {type: 'goto', slide}; {type: 'theme', vars} (the theme changed)
-// Messages to the page: {type: 'ready'}; {type: 'slide', slide, total, title, pics} when the
-// slide shown changes (by the page or by the person's keys and arrows here) or is laid out again:
+// Messages to the page: {type: 'ready'}; {type: 'slide', slide, total, moved, title, pics} when
+// the slide shown changes (moved: by the person's keys and arrows here, not by the page) or is
+// laid out again:
 // title the box of its heading, pics [{kind, form, x, y, w, h}] the box of each picture on it,
 // in this frame's pixels.
 //
@@ -21,7 +22,7 @@
 // nothing, and this frame has no network and no access to the page (stage_view.POLICY).
 (function () {
   'use strict';
-  let deck = null, embeds = {}, pics = {}, urls = [];
+  let deck = null, embeds = {}, pics = {}, urls = [], asked = 0;
   const post = m => window.parent.postMessage(m, '*');
   const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -93,12 +94,13 @@
   // Tells the page which slide shows, where its title is in this frame (so Haskap's ink on
   // "region:title" lands on it) and where each picture on it is (so ink on a step or a line of a
   // card lands on it there).
-  function tell() {
+  // moved: the person paged here (its keys or arrows), not the page.
+  function tell(moved) {
     const cur = deck.getCurrentSlide(), h = cur && cur.querySelector('h1,h2,h3');
     const r = h ? h.getBoundingClientRect() : null;
     const shown = cur ? [...cur.querySelectorAll('img.hk-pic')].map(img => { const b = img.getBoundingClientRect();
       return {kind: img.dataset.embed, form: img.dataset.form, x: b.left, y: b.top, w: b.width, h: b.height}; }).filter(b => b.w > 0 && b.h > 0) : [];
-    post({type: 'slide', slide: deck.getIndices().h + 1, total: deck.getTotalSlides(),
+    post({type: 'slide', slide: deck.getIndices().h + 1, total: deck.getTotalSlides(), moved: !!moved,
           title: r ? {x: r.left, y: r.top, w: Math.min(r.width, window.innerWidth - r.left), h: r.height} : null, pics: shown});
   }
 
@@ -130,19 +132,21 @@
       const k = /^\s*\[\[\s*embed\s+(plan|change|run)(?:\s+(card|graph))?\s*\]\]\s*$/i.exec(p.textContent || '');
       if (k) p.replaceWith(embed(k[1].toLowerCase(), (k[2] || '').toLowerCase()));
     }
-    deck.on('slidechanged', () => setTimeout(tell, 60));
+    // A slide the page did not ask for was paged to by the person here.
+    deck.on('slidechanged', () => { const own = deck.getIndices().h + 1 !== asked; asked = 0; setTimeout(() => tell(own), 60); });
     // Laid out again at another size: the title and pictures moved with it.
-    deck.on('resize', () => setTimeout(tell, 30));
-    deck.slide(Math.max(0, (Number(m.slide) || 1) - 1));
+    deck.on('resize', () => setTimeout(() => tell(false), 30));
+    asked = Math.max(1, Number(m.slide) || 1);
+    deck.slide(asked - 1);
     deck.layout();
-    setTimeout(tell, 60);
+    setTimeout(() => tell(false), 60);
   }
 
   window.addEventListener('message', e => {
     if (e.source !== window.parent || !e.data || typeof e.data !== 'object') return;
     const m = e.data;
     if (m.type === 'deck') present(m).catch(err => post({type: 'error', error: String(err && err.message || err)}));
-    else if (m.type === 'goto' && deck) deck.slide(Math.max(0, (Number(m.slide) || 1) - 1));
+    else if (m.type === 'goto' && deck) { asked = Math.max(1, Number(m.slide) || 1); deck.slide(asked - 1); }
     else if (m.type === 'theme') setVars(m.vars);
   });
   post({type: 'ready'});

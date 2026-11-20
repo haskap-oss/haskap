@@ -1239,6 +1239,9 @@
       } else if (this.deckFrame && e.source === this.deckFrame.contentWindow) {
         if (m.type === 'ready') this.loadDeck();
         else if (m.type === 'slide' && Number(m.slide)) {
+          // Only the person's paging there pages the deck; a report of another slide than the
+          // one shown is one sent before the page's last paging reached the frame: not kept.
+          if (!m.moved && Number(m.slide) !== this.slideNow) return;
           const t = m.title || null, ok = b => b && [b.x, b.y, b.w, b.h].every(Number.isFinite);
           const was = JSON.stringify(this.deckAnchors);
           this.deckAnchors = {slide: Number(m.slide), title: ok(t) ? {x: t.x, y: t.y, w: t.w, h: t.h} : null,

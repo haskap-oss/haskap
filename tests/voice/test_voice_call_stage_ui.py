@@ -55,9 +55,14 @@ def tools(tmp_path_factory):
 
 
 # A conversation with a proposed plan whose voice call runs Haskap's turns: each a list of
-# scripted steps, one turn for each thing the person says.
+# scripted steps, one turn for each thing the person says. Its entries count as not installed
+# whatever this checkout holds (a checkout with Superpowers' source fetched would count it
+# installed): the plan card, and so where its graph is, is the same everywhere.
 def _world(tools, monkeypatch, turns):
+    from harness.entries import install
+
     monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tools))
+    monkeypatch.setattr(install, "installed", lambda entry: None)
     monkeypatch.setattr(groupchat, "skill_text", lambda g: f"# {g.skill}\nThe skill.")
     monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
     monkeypatch.setattr(call_route, "ready", lambda: None)
@@ -185,6 +190,10 @@ def test_haskap_presents_on_the_stage(auth, world, tmp_path):
         eng.segments.put(b"Show me the plan.")
         _until(page, "!!document.querySelector('.vc-shown [data-part=plan-card] [data-part=plan-steps] li')", 30000)
         _until(page, "(window.HaskapCall.current().inks['plan'] || []).some(e => e.type === 'arrow')", 30000)
+        # (What this part checks: the graph is below the stage's view, so its nodes are not shown.)
+        assert page.js("const g = document.querySelector('.vc-shown [data-part=plan-workflow-graph] .g-node[data-node=\"grp:s1-superpowers\"]'),"
+                       " c = document.querySelector('[data-part=vc-canvas]').getBoundingClientRect();"
+                       " return !g || g.getBoundingClientRect().top > c.bottom - 20")
         sup = page.js(NODE % "superpowers")
         git = page.js(NODE % "gitleaks")
         arrow = next(e for e in page.js(INK.format(key="plan")) if e[0] == "arrow")
