@@ -127,14 +127,8 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 .proute .mstatus .mwhy{flex-basis:100%;font-size:12.5px}
 .proute .models-box{display:grid;gap:8px}
 .proute .pline{margin:0}
-/* Voice and look: each theme a labelled swatch. */
-.set-swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:12px 8px;width:100%}
-.set-swatch{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0;border:0;background:none;min-height:0;font-weight:400;min-width:0}
-.set-swatch:hover:not(:disabled){background:none}
-.set-swatch-chip{display:block;height:34px;border-radius:min(9px,var(--r-cap));border:1px solid var(--line)}
-.set-swatch-name{font-size:11.5px;color:var(--dim);text-align:center;overflow-wrap:anywhere}
-.set-swatch[aria-pressed=true] .set-swatch-chip{box-shadow:0 0 0 2px var(--accent)}
-.set-swatch[aria-pressed=true] .set-swatch-name{color:var(--ink);font-weight:600}
+/* Voice and look: the theme tiles and their rows (page/appearance_studio.js) fill the card. */
+.set-row.set-appearance{display:block;padding:16px 20px 18px}
 /* Haskap's voice (page/voice_call.js's row): its name, the select and Listen on one line. */
 #haskap-voice-row .vc-voice-row{gap:8px 12px}
 #haskap-voice-row .vc-voice-row label{flex:1 1 160px;font-weight:500}
@@ -142,12 +136,9 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 #haskap-voice-row .vc-voice-row button{min-height:34px}
 #haskap-voice-row .vc-voice-said{flex-basis:100%;font-size:12.5px;color:var(--dim)}
 #haskap-voice-row .vc-voice-said:empty{display:none}
-/* The appearance studio inside Customize: its own theme tiles are the swatches above. */
-#appearance-customize .appearance-studio{margin:0}
-#appearance-customize .as-theme-previews>.as-theme-tile{display:none}
-#appearance-customize .as-themes:not(:has(.as-theme-mine)){display:none}
 @media(max-width:620px){.set-fold-body{padding-left:20px}.set-row,.set-fold-head{padding-left:16px;padding-right:16px}
   .set-card>.set-hd{padding-left:16px;padding-right:16px}.set-card>.set-sub{padding-left:16px;padding-right:16px}
+  .set-row.set-appearance{padding:14px 16px 16px}
   .set-pop-head{padding:14px 16px 4px}.modal.set-pop .sheet>.body{padding:8px 16px 16px}.modal.set-pop{padding:12px}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'settings-kit-css'; s.textContent = SETTINGS_KIT_CSS; document.head.append(s); })();

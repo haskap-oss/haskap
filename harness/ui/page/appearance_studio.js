@@ -1,12 +1,19 @@
 // harness/ui/page/appearance_studio.js
-// Purpose: Apply local theme, typography and direct workspace arrangement preferences.
-// Used by: Production page assembly and Appearance settings.
-// Local Appearance Studio. Preferences affect presentation only; no backend requests.
+// Purpose: Themes and workspace arrangement. A theme is a whole style: its colors for light and
+//   dark, a material (Opal glass, Flat, Solid or Outlined), a corner style (Sharp, Slight,
+//   Rounded or Pill), borders, shadows, fonts and text size, density and a background. This
+//   module keeps the person's choice on this browser, writes it to the page as CSS variables and
+//   attributes on <html> (data-material, data-corners, data-borders, data-shadows), draws the
+//   theme tiles in Settings, Voice and look, and keeps the person's own themes.
+// Used by: Production page assembly, Settings (index.html drawLookSettings) and the theme
+//   pop-up (page/theme_wizard.js, through window.HaskapAppearance).
+// Local only: preferences affect presentation; no backend requests.
 (() => {
   'use strict';
   const KEY = 'haskap.appearance.v1';
   const COLORS = ['background', 'ink', 'accent', 'panel', 'dim', 'border'];
   const MAP = {background:'--bg', ink:'--ink', accent:'--accent', panel:'--panel', dim:'--dim', border:'--line'};
+  const HEX=/^#[0-9a-f]{6}$/i;
   const FONTS = {geist:'Geist,system-ui,sans-serif', serif:'"Instrument Serif",Georgia,serif', system:'system-ui,sans-serif', mono:'ui-monospace,SFMono-Regular,Menlo,monospace'};
   const FONT_LABELS={geist:'Geist',serif:'Instrument Serif',system:'System',mono:'System monospace'},FONT_STYLES={serif:'italic'};
   for(const font of Array.isArray(window.HaskapFontCatalog)?window.HaskapFontCatalog:[]){
@@ -16,36 +23,74 @@
   // Haskap's one logo, by its whole URL so the server versions it (harness.ui.asset_version):
   // every theme shows it (the theme tiles' small previews too).
   const LOGO='/assets/haskap.png';
-  const LIMITS = {fontSize:[14,20], lineHeight:[1.4,1.9], displaySize:[40,80], opacity:[20,95], blur:[0,32], radius:[8,28], sidebarWidth:[220,340]};
+  const LIMITS = {fontSize:[13,20], lineHeight:[1.4,1.9], displaySize:[40,80], opacity:[20,95], blur:[0,32], radius:[8,28], sidebarWidth:[220,340]};
   const HIDEABLE=['intro','setup','suggestions','status','tabs','sidebar','composer'];
   const ORDERS = {welcome:['intro','setup','suggestions'], run:['status','tabs']};
-  const PRESETS = {
-    pearl:['#F3F4F3','#222A29','#354B43','#FBFCFB','#58615F','#D6DCD9'],
-    smoke:['#242628','#F0F2F1','#B8CCC2','#303336','#C0C6C3','#4B5350'],
-    midnight:['#11151B','#EDF1F7','#ACC4E5','#1C2430','#B2C0D2','#394A60'],
-    ocean:['#EAF2F7','#203541','#315C73','#F2F8FC','#516772','#C7D8E2'],
-    plum:['#2A2130','#F3EAF5','#D6B3DD','#392E42','#C9B8D1','#614C6C'],
-    sand:['#F7F3EC','#39342C','#716044','#FFFBF4','#6C6253','#DDD1BE'],
-    forest:['#172A25','#E8F3EB','#ACD6BB','#233B31','#B2CBBE','#406452'],
-    slate:['#202830','#EEF2F6','#A9C8D7','#2D3842','#B5C5D0','#485D6C'],
-    rose:['#F8EFF1','#462C35','#93576B','#FFF8FA','#775D67','#E2CBD3'],
-    amber:['#30271C','#F7EEDC','#E5C185','#403425','#D2BFA3','#6B563B'],
-    mono:['#F4F4F4','#242424','#404040','#FFFFFF','#626262','#D5D5D5'],
-    contrast:['#080808','#FFFFFF','#FAE65B','#151515','#E0E0E0','#929292']
+  // The choices a theme's shape is made of, with the words Settings shows for them.
+  const CHOICES = {
+    material:{opal:'Opal glass',flat:'Flat',solid:'Solid',outlined:'Outlined'},
+    corners:{sharp:'Sharp',slight:'Slight',rounded:'Rounded',pill:'Pill'},
+    borders:{none:'None',subtle:'Subtle',strong:'Strong'},
+    shadows:{none:'None',soft:'Soft',deep:'Deep',hard:'Hard edge'},
+    density:{compact:'Compact',comfortable:'Comfortable',spacious:'Spacious'},
+    displayWeight:{400:'Regular',500:'Medium',600:'Semibold',700:'Bold',800:'Extra bold'}
   };
-  const THEME_LABELS={pearl:'Pearl',smoke:'Smoke',midnight:'Midnight',ocean:'Ocean',plum:'Plum',sand:'Sand',forest:'Forest',slate:'Slate',rose:'Rose',amber:'Amber',mono:'Mono',contrast:'Contrast',original:'Original',custom:'Custom'};
+  const STYLE_DEFAULT={material:'opal',corners:'rounded',borders:'subtle',shadows:'soft'};
+  // The page's own colors (index.html :root), as a palette: what an empty palette means.
+  const BASE={light:['#F3F4F3','#222A29','#354B43','#FBFCFB','#58615F','#D6DCD9'],dark:['#141618','#ECEFF1','#D0D7DE','#24272B','#BEC4C9','#464D54']};
+  const pal=(light,dark)=>({light:Object.fromEntries(COLORS.map((k,i)=>[k,light[i]])),dark:Object.fromEntries(COLORS.map((k,i)=>[k,(dark||light)[i]]))});
+  // The built-in themes. Opal is one family (the pearl glass Haskap started with); the others
+  // are distinct styles. Each palette is [background, text, accent, panels, secondary text,
+  // borders]; one palette serves both light and dark when only one is given.
+  const BUILTIN = [
+    {id:'pearl',family:'Opal',name:'Pearl',about:'Pale pearl glass with soft depth. Haskap’s original look.',colors:{light:{},dark:{}},style:{...STYLE_DEFAULT},text:{}},
+    {id:'smoke',family:'Opal',name:'Smoke',about:'Smoky grey glass, dark in both modes.',colors:pal(['#242628','#F0F2F1','#B8CCC2','#303336','#C0C6C3','#4B5350']),style:{...STYLE_DEFAULT},text:{}},
+    {id:'midnight',family:'Opal',name:'Midnight',about:'Deep blue-black glass with a cool accent.',colors:pal(['#11151B','#EDF1F7','#ACC4E5','#1C2430','#B2C0D2','#394A60']),style:{...STYLE_DEFAULT},text:{}},
+    {id:'ocean',family:'Opal',name:'Ocean',about:'Sea-blue glass, light by day and deep at night.',colors:pal(['#EAF2F7','#203541','#315C73','#F2F8FC','#516772','#C7D8E2'],['#121C24','#E6F0F6','#94C1DB','#1B2A35','#A9BFCD','#36505F']),style:{...STYLE_DEFAULT},text:{}},
+    {id:'graphite',name:'Graphite',about:'Plain white or near-black, light borders, a round composer and a clean sans.',colors:pal(['#FFFFFF','#0D0D0D','#0D0D0D','#F7F7F7','#5D5D5D','#E3E3E3'],['#212121','#ECECEC','#ECECEC','#2A2A2A','#B4B4B4','#3D3D3D']),style:{material:'flat',corners:'pill',borders:'subtle',shadows:'soft'},text:{bodyFont:'inter',displayFont:'inter',displayWeight:600,fontSize:15}},
+    {id:'parchment',name:'Parchment',about:'Warm cream, serif headings and a clay accent on soft surfaces.',colors:pal(['#F4F1EA','#2B2A27','#A3492A','#FBF9F4','#615D55','#DDD6C8'],['#262624','#F2F0E8','#D97757','#30302E','#BDB9AE','#4A4843']),style:{material:'solid',corners:'rounded',borders:'subtle',shadows:'soft'},text:{bodyFont:'dmsans',displayFont:'newsreader',displayWeight:500,fontSize:15}},
+    {id:'swiss',name:'Swiss',about:'Square corners, black rules, a signal red and a bold sans.',colors:pal(['#FFFFFF','#000000','#C8001A','#F2F2F2','#474747','#000000'],['#000000','#FFFFFF','#FF4D4D','#121212','#C2C2C2','#FFFFFF']),style:{material:'flat',corners:'sharp',borders:'strong',shadows:'none'},text:{bodyFont:'inter',displayFont:'spacegrotesk',displayWeight:700}},
+    {id:'terminal',name:'Terminal',about:'Square corners, monospace type and green on black.',colors:pal(['#0B0F0B','#D2F5CE','#4ADE6B','#111811','#93BD8E','#2B3D2A']),style:{material:'outlined',corners:'sharp',borders:'subtle',shadows:'none'},text:{bodyFont:'jetbrainsmono',displayFont:'ibmplexmono',displayWeight:600,fontSize:13,density:'compact'}},
+    {id:'paper',name:'Paper',about:'Ink on off-white paper: flat, barely rounded, serif text.',colors:pal(['#FAF8F2','#1A1A1A','#1D3E8F','#F3F0E7','#55514A','#D8D2C4'],['#1B1A18','#ECE8DF','#A3B8F5','#24231F','#B3AEA3','#46433D']),style:{material:'flat',corners:'slight',borders:'subtle',shadows:'none'},text:{bodyFont:'sourceserif',displayFont:'sourceserif',displayWeight:600,fontSize:15,density:'spacious'}},
+    {id:'poster',name:'Poster',about:'Bold color, thick outlines, hard shadows and round buttons.',colors:pal(['#FFF3D6','#1B1035','#C21A5C','#FFFFFF','#4F4366','#1B1035'],['#1B1035','#FFF3D6','#FF7AB0','#2A1C4F','#D2C7E6','#FFF3D6']),style:{material:'solid',corners:'pill',borders:'strong',shadows:'hard'},text:{bodyFont:'outfit',displayFont:'outfit',displayWeight:800}}
+  ];
+  const BUILTINS=Object.fromEntries(BUILTIN.map(t=>[t.id,t]));
+  // Themes Haskap no longer offers, each to the nearest one it does (a saved choice moves there).
+  const RETIRED={original:'pearl',plum:'midnight',sand:'parchment',forest:'smoke',slate:'midnight',rose:'pearl',amber:'parchment',mono:'paper',contrast:'swiss'};
+  const themeName=t=>t?(t.family?t.family+' · '+t.name:t.name):'Custom';
   const clone = value => JSON.parse(JSON.stringify(value));
-  const defaults = () => ({version:1, palette:'universal', theme:'original', hidden:[], savedThemes:[], colors:{light:{},dark:{}}, text:{}, material:{}, layout:{sidebar:'left',composer:'bottom',welcome:[...ORDERS.welcome],run:[...ORDERS.run]}});
+  const defaults = () => ({version:2, theme:'pearl', hidden:[], savedThemes:[], colors:{light:{},dark:{}}, style:{...STYLE_DEFAULT}, text:{}, material:{}, layout:{sidebar:'left',composer:'bottom',welcome:[...ORDERS.welcome],run:[...ORDERS.run]}});
+  function cleanColors(src){const out={light:{},dark:{}};for(const scheme of ['light','dark'])for(const key of COLORS){const value=src?.[scheme]?.[key];if(typeof value==='string'&&HEX.test(value))out[scheme][key]=value.toUpperCase();}return out;}
+  function cleanNumbers(src,keys){const out={};for(const key of keys){const value=src?.[key];if(typeof value==='number'&&Number.isFinite(value))out[key]=Math.min(LIMITS[key][1],Math.max(LIMITS[key][0],value));}return out;}
+  function cleanText(src){
+    const out=cleanNumbers(src,['fontSize','lineHeight','displaySize']);
+    for(const key of ['bodyFont','displayFont'])if(Object.hasOwn(FONTS,src?.[key]))out[key]=src[key];
+    if(Object.hasOwn(CHOICES.density,src?.density))out.density=src.density;
+    if(Object.hasOwn(CHOICES.displayWeight,String(src?.displayWeight))&&typeof src.displayWeight==='number')out.displayWeight=src.displayWeight;
+    return out;
+  }
+  function cleanStyle(src){const out={};for(const key of Object.keys(STYLE_DEFAULT))out[key]=Object.hasOwn(CHOICES[key],src?.[key])?src[key]:STYLE_DEFAULT[key];return out;}
+  // A theme's background, as the background module keeps it (page/ambient_background.js).
+  function cleanBackground(src){
+    const B=window.HaskapBackdrop;
+    if(!src||typeof src!=='object')return {effect:'off'};
+    if(B?.validate){const v=B.validate({...src,version:1});const out={};for(const key of ['effect','colors','intensity','speed','paused','image','dim','blur'])if(v[key]!==undefined)out[key]=v[key];return out;}
+    return {effect:typeof src.effect==='string'&&/^[a-z]{2,16}$/.test(src.effect)?src.effect:'off'};
+  }
+  // One theme record (built-in, saved or the wizard's draft), checked as strictly as the live
+  // preferences; a broken entry is dropped, never repaired into live values.
+  function cleanTheme(entry){
+    const id=typeof entry?.id==='string'&&/^st-[a-z0-9]{4,48}$/.test(entry.id)?entry.id:'';
+    const name=String(entry?.name||'').trim().slice(0,40);
+    if(!id||!name)return null;
+    return {id,name,colors:cleanColors(entry.colors),style:cleanStyle(entry.style),text:cleanText(entry.text),material:cleanNumbers(entry.material,['opacity','blur','radius']),background:cleanBackground(entry.background)};
+  }
+  function lookOf(theme){return {colors:clone(theme.colors),style:{...STYLE_DEFAULT,...clone(theme.style||{})},text:clone(theme.text||{}),material:clone(theme.material||{})};}
   function validate(raw) {
-    const out=defaults(); if(!raw || raw.version!==1) return out;
-    for(const mode of ['light','dark']) for(const key of COLORS) {
-      const value=raw.colors?.[mode]?.[key]; if(typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value)) out.colors[mode][key]=value.toUpperCase();
-    }
-    for(const group of ['text','material']) for(const [key,value] of Object.entries(raw[group] || {})) {
-      if(LIMITS[key] && typeof value==='number' && Number.isFinite(value)) out[group][key]=Math.min(LIMITS[key][1],Math.max(LIMITS[key][0],value));
-    }
-    for(const key of ['bodyFont','displayFont']) if(Object.hasOwn(FONTS,raw.text?.[key])) out.text[key]=raw.text[key];
-    if(['comfortable','compact','spacious'].includes(raw.text?.density)) out.text.density=raw.text.density;
+    const out=defaults(); if(!raw || (raw.version!==1&&raw.version!==2)) return out;
+    const legacy=raw.version===1;
+    out.colors=cleanColors(raw.colors);out.text=cleanText(raw.text);out.style=cleanStyle(raw.style);
+    out.material=cleanNumbers(raw.material,['opacity','blur','radius','sidebarWidth']);
     if(['left','right'].includes(raw.layout?.sidebar)) out.layout.sidebar=raw.layout.sidebar;
     if(['top','bottom'].includes(raw.layout?.composer)) out.layout.composer=raw.layout.composer;
     for(const group of ['welcome','run']) {
@@ -53,79 +98,106 @@
       if(Array.isArray(order) && order.length===ORDERS[group].length && new Set(order).size===order.length && order.every(x=>ORDERS[group].includes(x))) out.layout[group]=[...order];
     }
     out.hidden=Array.isArray(raw.hidden)?[...new Set(raw.hidden.filter(id=>HIDEABLE.includes(id)))]:[];
-    // The person's saved theme templates: each holds what a theme may hold, checked as
-    // strictly as the live preferences (colors, typography, density, material)
-    // and always a name; a broken entry is dropped, never repaired into live values.
-    // Built-in themes are never touched, and saved ones live after them.
+    // The person's own themes, after the built-in ones (at most 24).
     out.savedThemes=[];
-    if(Array.isArray(raw.savedThemes))for(const entry of raw.savedThemes.slice(0,24)){
-      const id=typeof entry?.id==='string'&&/^st-[a-z0-9]{4,48}$/.test(entry.id)?entry.id:'';
-      const name=String(entry?.name||'').trim().slice(0,40);
-      if(!id||!name)continue;
-      const theme={id,name,colors:{light:{},dark:{}},text:{},material:{}};
-      for(const scheme of ['light','dark'])for(const key of COLORS){
-        const value=entry.colors?.[scheme]?.[key];
-        if(typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value))theme.colors[scheme][key]=value.toUpperCase();
-      }
-      for(const group of ['text','material'])for(const [key,value] of Object.entries(entry[group]||{})){
-        if(LIMITS[key]&&typeof value==='number'&&Number.isFinite(value))theme[group][key]=Math.min(LIMITS[key][1],Math.max(LIMITS[key][0],value));
-        else if(group==='text'&&['bodyFont','displayFont'].includes(key)&&Object.hasOwn(FONTS,value))theme.text[key]=value;
-        else if(group==='text'&&key==='density'&&['comfortable','compact','spacious'].includes(value))theme.text.density=value;
-      }
-      out.savedThemes.push(theme);
+    if(Array.isArray(raw.savedThemes))for(const entry of raw.savedThemes.slice(0,24)){const theme=cleanTheme(entry);if(theme&&!out.savedThemes.some(x=>x.id===theme.id))out.savedThemes.push(theme);}
+    let theme=typeof raw.theme==='string'?raw.theme:'custom';
+    if(legacy){
+      // Version 1 kept one palette for both light and dark.
+      if(raw.palette!=='universal'){const chosen=clone(out.colors[mode()]);out.colors={light:clone(chosen),dark:clone(chosen)};}
+      // A theme since retired lands on the nearest one offered now, in full; a kept Opal theme
+      // takes its new colors (light and dark) and keeps the person's fonts and sizes.
+      if(Object.hasOwn(RETIRED,theme)){theme=RETIRED[theme];Object.assign(out,lookOf(BUILTINS[theme]),{material:{sidebarWidth:out.material.sidebarWidth}});if(out.material.sidebarWidth===undefined)delete out.material.sidebarWidth;}
+      else if(BUILTINS[theme]){out.colors=clone(BUILTINS[theme].colors);out.style=cleanStyle(BUILTINS[theme].style);}
     }
-    // A theme by a name no longer offered (a built-in theme since removed) falls back to the
-    // original appearance: its colors went with it. No theme named keeps the colors as custom.
-    if(typeof raw.theme==='string'&&!Object.hasOwn(THEME_LABELS,raw.theme)&&!out.savedThemes.some(x=>x.id===raw.theme)){out.theme='original';out.colors={light:{},dark:{}};}
-    else out.theme=Object.hasOwn(THEME_LABELS,raw.theme)||out.savedThemes.some(x=>x.id===raw.theme)?raw.theme:'custom';
-    const chosen=clone(out.colors[mode()]);out.colors.light=clone(chosen);out.colors.dark=clone(chosen);
+    if(BUILTINS[theme]||out.savedThemes.some(x=>x.id===theme)||theme==='custom')out.theme=theme;
+    // A theme by a name never offered (a seasonal one, say) falls back to Opal · Pearl.
+    else {out.theme='pearl';Object.assign(out,lookOf(BUILTINS.pearl),{material:{}});if(raw.material?.sidebarWidth)out.material=cleanNumbers(raw.material,['sidebarWidth']);}
     return out;
   }
-  let prefs; try { const saved=JSON.parse(localStorage.getItem(KEY)||'null');prefs=validate(saved);if(saved?.version===1&&saved.palette!=='universal')try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){} } catch (_) { prefs=defaults(); }
-  let host=null, status=null, drag=null, editing=false, hold=null, visibilityMenu=null, menuOpener=null;
-  let chooseLive=null;
+  let prefs; try { const saved=JSON.parse(localStorage.getItem(KEY)||'null');prefs=validate(saved);if(saved?.version===1)try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){} } catch (_) { prefs=defaults(); }
+  let host=null, status=null, drag=null, editing=false, hold=null, visibilityMenu=null, menuOpener=null, lastScheme='';
   const make=(tag,cls,text)=>{const n=document.createElement(tag); if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
+  const setVar=(node,name,value)=>{if(node.style.setProperty)node.style.setProperty(name,value);else node.style[name]=value;};
   const style=make('style'); style.id='appearance-studio-css'; document.head.append(style);
   const live=make('style'); live.id='appearance-studio-live'; document.head.append(live);
+  // The surfaces a theme's material, borders and shadows reach.
+  const SURFACES='.side,.composer .box,.card,.pcard,.set-card,.sheet,.summary';
   style.textContent=`
-  .appearance-studio{display:grid;gap:28px;margin:24px 0 32px;min-width:0}
-  .appearance-studio section{border-top:1px solid var(--line);padding-top:20px;min-width:0}
-  .appearance-studio h3{font-size:17px;font-weight:500;margin:0 0 7px}.appearance-studio p{color:var(--dim);font-size:13px;line-height:1.65;margin:0 0 14px;max-width:65ch}
-  .as-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 24px}.as-field{display:grid;gap:8px;min-width:0;font-size:13px}.as-field > span{font-weight:500}.as-field select,.as-field input:not([type=color]):not([type=range]){width:100%;min-height:40px;font-size:14px}
-  .as-color{display:flex;align-items:center;gap:12px}.as-color input[type=color]{width:42px;height:40px;padding:3px;border:1px solid var(--line);border-radius:8px;background:var(--raised);flex:none}.as-color input[type=text]{font-family:var(--mono);min-width:0}.as-field input[type=range]{width:100%;accent-color:var(--accent-fill)}
-  .as-presets{margin-bottom:24px}.as-grid + .as-inline{margin-top:22px}
-  .as-inline{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.as-inline button{min-height:36px;font-size:12px}.as-value{color:var(--dim);font-variant-numeric:tabular-nums;font-weight:400;margin-left:auto}.as-heading{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-bottom:12px}.as-heading h3{margin:0}
-  .as-layout-hidden{display:none!important}.as-hidden-button{font-size:12px;min-height:32px;white-space:nowrap}.as-visibility-menu{position:fixed;z-index:1100;min-width:220px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-md)}.as-visibility-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:7px;min-height:40px;font-size:13px}.as-visibility-menu button:hover,.as-visibility-menu button:focus-visible{background:var(--panel)}
-  .as-state{font-size:12px;color:var(--dim);min-height:20px}.as-invalid:empty{display:none}.as-invalid{color:var(--st-failed);font-size:12px}.as-color input[aria-invalid=true]{border-color:var(--st-failed)!important}
-  .as-region-grabbable,.as-shell-grabbable{position:relative;touch-action:pan-y}.as-region-drag{display:inline-flex!important;position:absolute;right:0;top:0;width:24px!important;min-width:24px;max-width:100%;min-height:28px!important;height:28px;padding:4px!important;border:0!important;border-radius:6px;background:transparent!important;color:var(--dim);justify-self:start;align-self:start;opacity:0;visibility:hidden;touch-action:none;user-select:none;-webkit-user-drag:none;cursor:grab;z-index:5;pointer-events:none;box-shadow:none!important}.as-region-drag svg{pointer-events:none;width:13px;height:18px;fill:currentColor}.as-arranging .as-region-drag{opacity:.75;visibility:visible;pointer-events:auto}.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{touch-action:none;user-select:none;cursor:grab}.as-is-dragging,.as-is-dragging *{cursor:grabbing!important}.as-arranging .as-region-grabbable *,.as-arranging .as-shell-grabbable *{user-select:none!important;-webkit-user-select:none!important;-webkit-user-drag:none!important;cursor:grab}.as-drag-origin{opacity:.25}.as-drag-preview{opacity:.92;box-shadow:var(--shadow-md);overflow:hidden}.as-region-drag:focus-visible{opacity:1}.as-region-drag:active{cursor:grabbing}.as-drop-region{outline:2px solid var(--accent);outline-offset:5px}.side>.as-shell-drag{top:13px;right:9px}.composer>.as-shell-drag{top:13px;right:28px}
-  .as-grip-holder{position:absolute;top:0;right:0;width:24px;height:28px;list-style:none}.as-arrange-done{position:fixed;right:24px;bottom:24px;z-index:1100;border-radius:999px;padding:0 22px;min-height:42px;background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill);box-shadow:var(--shadow-md)}
+  .appearance-studio{display:grid;gap:22px;margin:0;min-width:0}
+  .appearance-studio section{min-width:0}
+  .appearance-studio h3{font-size:15px;font-weight:600;margin:0}.appearance-studio p{color:var(--dim);font-size:13px;line-height:1.6;margin:0;max-width:65ch}
+  .as-field{display:grid;gap:8px;min-width:0;font-size:13px}.as-field > span{font-weight:500;display:flex;gap:8px}.as-field input[type=range]{width:100%;accent-color:var(--accent-fill)}
+  .as-value{color:var(--dim);font-variant-numeric:tabular-nums;font-weight:400;margin-left:auto}
+  .as-inline{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+  .as-layout-hidden{display:none!important}.as-hidden-button{font-size:12px;min-height:32px;white-space:nowrap}.as-visibility-menu{position:fixed;z-index:1100;min-width:220px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-box);box-shadow:var(--shadow-md)}.as-visibility-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:min(7px,var(--r-cap));min-height:40px;font-size:13px}.as-visibility-menu button:hover,.as-visibility-menu button:focus-visible{background:var(--panel)}
+  .as-state{font-size:12px;color:var(--dim);min-height:20px}
+  .as-region-grabbable,.as-shell-grabbable{position:relative;touch-action:pan-y}.as-region-drag{display:inline-flex!important;position:absolute;right:0;top:0;width:24px!important;min-width:24px;max-width:100%;min-height:28px!important;height:28px;padding:4px!important;border:0!important;border-radius:min(6px,var(--r-cap));background:transparent!important;color:var(--dim);justify-self:start;align-self:start;opacity:0;visibility:hidden;touch-action:none;user-select:none;-webkit-user-drag:none;cursor:grab;z-index:5;pointer-events:none;box-shadow:none!important}.as-region-drag svg{pointer-events:none;width:13px;height:18px;fill:currentColor}.as-arranging .as-region-drag{opacity:.75;visibility:visible;pointer-events:auto}.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{touch-action:none;user-select:none;cursor:grab}.as-is-dragging,.as-is-dragging *{cursor:grabbing!important}.as-arranging .as-region-grabbable *,.as-arranging .as-shell-grabbable *{user-select:none!important;-webkit-user-select:none!important;-webkit-user-drag:none!important;cursor:grab}.as-drag-origin{opacity:.25}.as-drag-preview{opacity:.92;box-shadow:var(--shadow-md);overflow:hidden}.as-region-drag:focus-visible{opacity:1}.as-region-drag:active{cursor:grabbing}.as-drop-region{outline:2px solid var(--accent);outline-offset:5px}.side>.as-shell-drag{top:13px;right:9px}.composer>.as-shell-drag{top:13px;right:28px}
+  .as-grip-holder{position:absolute;top:0;right:0;width:24px;height:28px;list-style:none}.as-arrange-done{position:fixed;right:24px;bottom:24px;z-index:1100;border-radius:var(--r-pill);padding:0 22px;min-height:42px;background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill);box-shadow:var(--shadow-md)}
   .as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{animation:as-wiggle .25s ease-in-out infinite alternate;outline:1px dashed var(--line);outline-offset:3px;transform-origin:50% 50%}.as-arranging .as-shell-grabbable .as-region-grabbable{animation:none}
   @keyframes as-wiggle{from{transform:rotate(-.2deg)}to{transform:rotate(.2deg)}}
   @media(prefers-reduced-motion:reduce){.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{animation:none;transform:none}}
-
   @media(max-width:860px){.side>.as-shell-drag{display:none!important}.composer>.as-shell-drag{right:20px}}
-  .appearance-studio{gap:24px}.appearance-studio .as-overview{border:0;padding-top:0}.as-overview h3{margin:0;font-size:15px}.as-theme-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}.as-theme-current{font-size:12px;color:var(--dim)}
-  .as-theme-previews{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 12px}.as-theme-tile{display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:0;border:0;background:none!important;min-width:0;border-radius:10px;box-shadow:none}.as-theme-preview{height:84px;border:1px solid var(--line);border-radius:10px;display:flex;align-items:stretch;overflow:hidden;padding:7px;gap:8px;transition:border-color .15s}.as-theme-tile:hover .as-theme-preview{border-color:var(--ink)}.as-theme-tile[aria-pressed=true] .as-theme-preview{outline:2px solid var(--accent);outline-offset:3px}.as-theme-mini-nav{display:flex;flex-direction:column;align-items:center;flex:none;width:27%;padding:5px 4px;gap:4px;border-radius:4px;overflow:hidden}.as-theme-logo{display:block;width:17px;height:17px;object-fit:contain;margin-bottom:3px}.as-theme-nav-line{display:block;height:2px;width:85%;border-radius:2px;opacity:.22}.as-theme-mini-content{display:flex;flex:1;min-width:0;flex-direction:column;gap:5px;padding-top:8px}.as-theme-text-line{display:block;height:3px;border-radius:2px;opacity:.5}.as-theme-accent-line{display:block;width:54%;height:4px;border-radius:2px;margin:3px 0 3px auto}.as-theme-composer{display:block;height:11px;margin-top:auto;border-radius:4px;border:1px solid;opacity:.8}.as-theme-name{font-size:12px;color:var(--ink);text-align:left}.as-theme-tile[aria-pressed=true] .as-theme-name{font-weight:600}
-  .as-font-picker{min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--raised);padding:0 16px}.as-font-picker>summary{display:flex;align-items:center;gap:16px;justify-content:space-between;min-height:62px;cursor:pointer;font-size:13px;font-weight:500;list-style:none}.as-font-picker>summary::-webkit-details-marker{display:none}.as-font-current{margin-left:auto;color:var(--dim);font-size:16px;font-weight:400}.as-font-chevron{width:14px;height:14px;flex:none;transition:transform .15s}.as-font-picker[open] .as-font-chevron{transform:rotate(180deg)}.as-font-search{width:100%;min-height:38px;margin-bottom:12px}.as-font-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-bottom:16px}.as-font-option{display:flex;flex-direction:column;gap:5px;align-items:flex-start;min-width:0;white-space:normal;text-align:left;padding:11px 12px;border:1px solid var(--line);background:transparent;border-radius:8px}.as-font-option:hover{background:var(--panel)}.as-font-option[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}.as-font-label{font-size:11px;color:var(--dim);font-family:Geist,system-ui,sans-serif;font-style:normal}.as-font-sample{font-size:17px;line-height:1.4}.as-font-empty{color:var(--dim);font-size:13px;padding-bottom:16px}.as-font-option[hidden],.as-font-empty[hidden]{display:none}
-  .as-advanced{border:1px solid var(--line);border-radius:12px;padding:0 18px}.as-advanced>summary{padding:15px 0;font-size:13px;font-weight:500;cursor:pointer;color:var(--ink)}.as-advanced-body{display:grid;gap:28px;padding:4px 0 22px}.as-advanced-body>section{margin:0}.as-advanced-body>section:first-child{border:0;padding-top:0}
-  /* A saved theme's tile: the built-in tile look, with Rename and Delete under it. */
+  /* The theme tiles: each a small Haskap drawn in that theme's colors, corners, material and heading font. */
+  .as-theme-heading{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:14px}.as-theme-current{font-size:12px;color:var(--dim)}
+  .as-theme-previews{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:16px 12px}
+  .as-theme-tile{display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:0;border:0;background:none!important;min-width:0;min-height:0;border-radius:min(10px,var(--r-cap));box-shadow:none;font-weight:400}
+  .as-theme-preview{position:relative;height:88px;border:1px solid var(--line);border-radius:min(10px,var(--r-cap));display:flex;align-items:stretch;overflow:hidden;padding:7px;gap:7px;background:var(--tp-bg);transition:border-color .15s}
+  .as-theme-tile:hover .as-theme-preview{border-color:var(--ink)}.as-theme-tile[aria-pressed=true] .as-theme-preview,.as-theme-tile[aria-checked=true] .as-theme-preview{outline:2px solid var(--accent);outline-offset:3px}
+  .as-theme-mini-nav{display:flex;flex-direction:column;align-items:center;flex:none;width:27%;padding:5px 4px;gap:4px;border-radius:var(--tp-r);overflow:hidden;background:var(--tp-panel);border:1px solid transparent}
+  .as-theme-preview[data-material=opal] .as-theme-mini-nav{background:linear-gradient(135deg,rgba(255,255,255,.34),transparent 62%),var(--tp-panel);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),2px 4px 8px rgba(0,0,0,.10)}
+  .as-theme-preview[data-material=solid] .as-theme-mini-nav{border-color:var(--tp-line)}
+  .as-theme-preview[data-material=outlined] .as-theme-mini-nav{background:transparent;border-color:var(--tp-line)}
+  .as-theme-preview[data-borders=strong] .as-theme-mini-nav,.as-theme-preview[data-borders=strong] .as-theme-composer{border-color:var(--tp-ink)}
+  .as-theme-preview[data-shadows=hard] .as-theme-composer,.as-theme-preview[data-shadows=hard] .as-theme-mini-nav{box-shadow:2px 2px 0 var(--tp-ink)}
+  .as-theme-logo{display:block;width:17px;height:17px;object-fit:contain;margin-bottom:3px}
+  .as-theme-nav-line{display:block;height:2px;width:85%;border-radius:var(--tp-r);opacity:.25;background:var(--tp-ink)}
+  .as-theme-mini-content{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}
+  .as-theme-aa{display:block;font-family:var(--tp-display);font-style:var(--tp-display-style,normal);font-weight:var(--tp-display-weight,400);font-size:17px;line-height:1.05;color:var(--tp-ink);white-space:nowrap;overflow:hidden}
+  .as-theme-text-line{display:block;height:3px;border-radius:var(--tp-r);opacity:.45;background:var(--tp-ink)}
+  .as-theme-accent-line{display:block;width:46%;height:7px;border-radius:var(--tp-rb);margin:1px 0 1px auto;background:var(--tp-accent)}
+  .as-theme-composer{display:block;height:13px;margin-top:auto;border-radius:var(--tp-rc);border:1px solid var(--tp-line);background:var(--tp-panel)}
+  .as-theme-preview[data-material=flat] .as-theme-composer{background:var(--tp-bg)}
+  .as-theme-preview[data-material=outlined] .as-theme-composer{background:transparent}
+  .as-theme-name{font-size:12px;color:var(--ink);text-align:left;overflow-wrap:anywhere}.as-theme-tile[aria-pressed=true] .as-theme-name,.as-theme-tile[aria-checked=true] .as-theme-name{font-weight:600}
   .as-theme-mine{display:flex;flex-direction:column;gap:6px;min-width:0}
   .as-theme-mine .as-theme-tile{width:100%}
-  .as-theme-manage{display:flex;justify-content:center;gap:10px}
+  .as-theme-manage{display:flex;flex-wrap:wrap;gap:4px 10px}
   .as-theme-manage button{min-height:24px;font-size:12px}
-  .as-rename{display:flex;gap:6px;align-items:center;width:100%}
-  .as-rename input{flex:1 1 auto;min-width:0;min-height:32px;font-size:13px;padding:0 8px}
-  .as-save-theme input{flex:1 1 14rem;min-height:36px;font-size:14px}
-  .as-invalid{color:var(--st-failed);font-size:12px}
-  @media(max-width:620px){.as-grid{grid-template-columns:minmax(0,1fr)}.appearance-studio{gap:24px}.as-theme-previews{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px}.as-theme-preview{height:74px;padding:6px;gap:6px}.as-font-options{grid-template-columns:minmax(0,1fr)}.as-heading{align-items:flex-start}}
-  @media(max-width:380px){.as-theme-previews{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media(prefers-reduced-motion:reduce){.as-theme-preview,.as-font-chevron{transition:none}}
-  @media(forced-colors:active){.as-order li.as-drop{outline-color:Highlight}.as-color input[type=color]{border-color:CanvasText}}
+  .as-theme-confirm{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}
+  .as-theme-confirm button{min-height:28px;font-size:12px;padding:0 10px}
+  .as-theme-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:18px}
+  .as-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;border-top:1px solid var(--line-soft);padding-top:16px}
+  .as-row .as-grow{flex:1 1 220px;min-width:0}.as-row .as-grow b{font-weight:500;display:block}.as-row .as-grow span{font-size:12.5px;color:var(--dim)}
+  .as-row .as-field{flex:1 1 240px}
+  @media(max-width:620px){.as-theme-previews{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}.as-theme-preview{height:80px;padding:6px;gap:6px}}
+  @media(prefers-reduced-motion:reduce){.as-theme-preview{transition:none}}
+  @media(forced-colors:active){.as-theme-tile[aria-pressed=true] .as-theme-preview{outline-color:Highlight}}
+  /* Materials. Opal glass is the page's own look (index.html); the others take the glass away. */
+  :root[data-material]:not([data-material=opal]) :is(.side,.composer .box,.modal.signin .sheet,.hdr .menu){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  :root[data-material]:not([data-material=opal]) .side{background:var(--side);border:1px solid transparent;box-shadow:var(--surface-shadow,none)}
+  :root[data-material]:not([data-material=opal]) .composer .box,:root[data-material]:not([data-material=opal]) .composer .box:focus-within{background:var(--raised);border:1px solid var(--line);box-shadow:var(--surface-shadow,none)}
+  :root[data-material]:not([data-material=opal]) :is(.card,.pcard,.set-card,.sheet,.summary){box-shadow:var(--surface-shadow,none)}
+  :root[data-material]:not([data-material=opal]) .modal.signin .sheet{background:var(--raised);border:1px solid var(--line);box-shadow:var(--surface-shadow,none)}
+  :root[data-material=flat]:not([data-material=opal]) .composer .box,:root[data-material=flat]:not([data-material=opal]) .composer .box:focus-within{background:var(--bg)}
+  :root[data-material=flat]:not([data-material=opal]) .side{box-shadow:none}
+  :root[data-material=solid]:not([data-material=opal]) .side{background:var(--raised);border-color:var(--line-soft)}
+  :root[data-material=outlined] :is(${SURFACES}),:root[data-material=outlined] .composer .box:focus-within{background:var(--bg);border:1px solid var(--line)}
+  :root[data-material=outlined] .msg.me .txt{background:transparent;border:1px solid var(--line)}
+  :root[data-shadows=soft]{--surface-shadow:var(--shadow-sm)}:root[data-shadows=deep]{--surface-shadow:var(--shadow-md)}:root[data-shadows=hard]{--surface-shadow:3px 3px 0 var(--ink)}:root[data-shadows=none]{--surface-shadow:none}
+  /* Borders: None leaves the surfaces to their fill; Strong draws them in the text color. */
+  :root[data-borders=none] :is(${SURFACES}),:root[data-borders=none] .composer .box:focus-within{border-color:transparent!important}
+  :root[data-borders=strong] :is(${SURFACES}),:root[data-borders=strong] .composer .box:focus-within{border:1px solid var(--ink)}
+  :root[data-borders=strong] :is(button,a.button,input,select,textarea):not(.link):not(.as-theme-tile):not(.set-link):not(.set-x):not(.set-swatch){border-color:var(--ink)}
+  /* Sharp and Slight reach the run graph's drawn nodes too. */
+  :root[data-corners=sharp] .g-canvas svg rect{rx:0;ry:0}:root[data-corners=slight] .g-canvas svg rect{rx:3px;ry:3px}
+  @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){:root[data-material]:not([data-material=opal]) .side{background:var(--raised)}}
   `;
   function mode(){ const explicit=document.documentElement.getAttribute('data-theme');return explicit==='dark'||(!explicit&&window.matchMedia?.('(prefers-color-scheme:dark)').matches)?'dark':'light'; }
   function onAccent(hex){const c=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return (.2126*c[0]+.7152*c[1]+.0722*c[2])>.179?'#111111':'#FFFFFF';}
+  function luminance(hex){const c=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];}
+  function contrast(a,b){const [hi,lo]=[luminance(a),luminance(b)].sort((x,y)=>y-x);return (hi+.05)/(lo+.05);}
   function colorCSS(values){let s='';for(const key of COLORS)if(values[key])s+=MAP[key]+':'+values[key]+';';
-    
     if(values.panel)s+='--raised:'+values.panel+';--side:'+values.panel+';--bubble-me:'+values.panel+';--code:'+values.panel+';--chrome:'+values.panel+'88;--pearl-glass:'+values.panel+'99;';
     const materialBase=values.panel||values.background;
     if(materialBase){
@@ -138,6 +210,61 @@
     if(values.dim)s+='--faint:'+values.dim+';';
     if(values.border)s+='--line-soft:'+values.border+';';
     if(values.accent)s+='--link:'+values.accent+';--accent-fill:'+values.accent+';--accent-hover:'+values.accent+';--on-accent:'+onAccent(values.accent)+';--accent-soft:'+values.accent+'18;--accent-ring:'+values.accent+'44;';return s;}
+  // A theme's whole palette for one scheme: its own colors over the page's.
+  function paletteOf(colors,scheme){const own=colors?.[scheme]||{};return Object.fromEntries(COLORS.map((key,i)=>[key,own[key]||BASE[scheme][i]]));}
+  // The corner variables (index.html :root) for each corner style; Rounded is the page's own.
+  const CORNERS={
+    sharp:{cap:'0px',card:'0px',box:'0px',ctl:'0px',pill:'0px',btn:'0px',input:'0px',composer:'0px',side:'0px',sheet:'0px',dot:'0px'},
+    slight:{cap:'4px',card:'4px',box:'4px',ctl:'3px',pill:'4px',btn:'4px',input:'4px',composer:'4px',side:'4px',sheet:'4px'},
+    rounded:{},
+    pill:{card:'16px',box:'12px',ctl:'999px',pill:'999px',btn:'999px',input:'999px',composer:'28px',side:'22px',sheet:'26px'}
+  };
+  function cornerCSS(corners,radius){
+    const v={...CORNERS[corners]};
+    // Rounded keeps a person's own corner size from before (8 to 28 px).
+    if(corners==='rounded'&&radius){v.card=v.box=v.composer=v.side=v.sheet=radius+'px';v.ctl=Math.max(6,radius-4)+'px';}
+    return Object.entries(v).map(([k,x])=>'--r-'+k+':'+x+';').join('');
+  }
+  // Shadows: Soft is each palette's own; None, Deep and Hard replace them.
+  function shadowCSS(shadows,dark){
+    if(shadows==='none')return '--shadow-sm:none;--shadow-md:none;--shadow-lg:none;--pearl-depth:transparent;--pearl-rim-shadow:transparent;';
+    if(shadows==='deep')return dark?'--shadow-sm:0 2px 6px rgba(0,0,0,.55);--shadow-md:0 12px 32px rgba(0,0,0,.55);--shadow-lg:0 28px 80px rgba(0,0,0,.7);--pearl-depth:rgba(0,0,0,.5);'
+      :'--shadow-sm:0 2px 8px rgba(20,24,30,.12);--shadow-md:0 14px 34px rgba(20,24,30,.16);--shadow-lg:0 30px 80px rgba(20,24,30,.26);--pearl-depth:rgba(20,30,40,.22);';
+    if(shadows==='hard')return '--shadow-sm:2px 2px 0 var(--ink);--shadow-md:4px 4px 0 var(--ink);--shadow-lg:6px 6px 0 var(--ink);--pearl-depth:transparent;';
+    return '';
+  }
+  // Every variable one scheme of a look sets: colors, material, borders and shadows.
+  function schemeCSS(look,scheme){
+    const p=paletteOf(look.colors,scheme),st=look.style,dark=luminance(p.background)<.2;
+    let s=colorCSS(look.colors[scheme]||{});
+    if(st.material!=='opal'){
+      s+='--pearl-sheen:transparent;--pearl-glint:transparent;--pearl-rim-shadow:transparent;--pearl-depth:transparent;--chrome-line:transparent;';
+      s+=st.material==='outlined'?'--chrome:'+p.background+';--pearl-glass:'+p.background+';':'--chrome:'+p.panel+';--pearl-glass:'+(st.material==='flat'?p.background:p.panel)+';--side:'+p.panel+';--raised:'+p.panel+';';
+      if(st.material==='flat')s+='--panel:'+mix(p.panel,p.ink,.05)+';';
+    }
+    s+=shadowCSS(st.shadows,dark);
+    if(st.borders==='strong')s+='--line:'+mix(p.background,p.ink,.45)+';--line-soft:'+mix(p.background,p.ink,.25)+';';
+    return s;
+  }
+  // Mixes two hex colors (t of b into a).
+  function mix(a,b,t){const x=a.slice(1).match(/../g).map(h=>parseInt(h,16)),y=b.slice(1).match(/../g).map(h=>parseInt(h,16));return '#'+x.map((v,i)=>Math.round(v+(y[i]-v)*t).toString(16).padStart(2,'0')).join('').toUpperCase();}
+  const DISPLAY='.empty h2,.brand,.modal.signin .sheet>h3,.settings-body h2,.libpage>h2,.page>h2,.main:has([data-part=welcome])>.hdr .title';
+  // The CSS of a whole look: both schemes, corners, fonts, density and the glass's own controls.
+  function lookCSS(look){
+    const t=look.text,m=look.material,st=look.style;
+    let css=':root:not([data-theme=dark]){'+schemeCSS(look,'light')+'}:root[data-theme=dark]{'+schemeCSS(look,'dark')+'}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){'+schemeCSS(look,'dark')+'}}';
+    const corners=cornerCSS(st.corners,m.radius);if(corners)css+=':root{'+corners+'}';
+    if(t.bodyFont)css+='body{font-family:'+FONTS[t.bodyFont]+'!important;font-style:'+(FONT_STYLES[t.bodyFont]||'normal')+'!important}';
+    if(t.fontSize)css+='body{font-size:'+t.fontSize+'px!important}.msg .txt,.composer textarea,.settings-body p,.settings-body label,.as-field{font-size:'+t.fontSize+'px!important}';
+    if(t.lineHeight)css+='body,.msg .txt,.empty .welcome-copy,.settings-body p{line-height:'+t.lineHeight+'!important}';
+    if(t.displayFont)css+=DISPLAY+'{font-family:'+FONTS[t.displayFont]+'!important;font-style:'+(FONT_STYLES[t.displayFont]||'normal')+'!important}';
+    if(t.displayWeight)css+=DISPLAY+'{font-weight:'+t.displayWeight+'!important}';
+    if(t.displaySize)css+='.empty h2{font-size:clamp(32px,5vw,'+t.displaySize+'px)!important}';
+    const density={compact:8,comfortable:14,spacious:21}[t.density];if(density)css+='.conv{padding-top:'+density+'px!important;padding-bottom:'+density+'px!important}.empty .step{padding-top:'+density+'px!important;padding-bottom:'+density+'px!important}.settings-body .pcard{padding:'+density+'px!important}.set-row,.set-fold-head{padding-top:'+Math.round(density*.95)+'px!important;padding-bottom:'+Math.round(density*.95)+'px!important}';
+    if(st.material==='opal'&&m.blur!==undefined)css+='.side,.composer .box,.modal.signin .sheet{backdrop-filter:blur('+m.blur+'px)!important;-webkit-backdrop-filter:blur('+m.blur+'px)!important}';
+    if(st.material==='opal'&&m.opacity!==undefined)css+=':root{--as-glass:color-mix(in srgb,var(--as-material-base,var(--raised)) '+m.opacity+'%,transparent)}.side,.composer .box,.modal.signin .sheet{background:var(--as-glass)!important}';
+    return css;
+  }
   function regionNodes(group){
     if(group==='welcome') {const parent=document.querySelector('[data-part=welcome]');if(!parent)return [];return Array.from(parent.children).filter(n=>['intro','setup','suggestions'].includes(n.dataset.appearanceRegion));}
     return Array.from(document.querySelectorAll('[data-appearance-region=status],[data-appearance-region=tabs]'));
@@ -149,17 +276,9 @@
     let anchor=nodes[0];for(const node of sorted){if(node===anchor){anchor=anchor.nextSibling;continue;}parent.insertBefore(node,anchor);}
   }
   function apply(){
-    const t=prefs.text,m=prefs.material;
-    let css=':root:not([data-theme=dark]){'+colorCSS(prefs.colors.light)+'}:root[data-theme=dark]{'+colorCSS(prefs.colors.dark)+'}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){'+colorCSS(prefs.colors.dark)+'}}';
-    if(t.bodyFont)css+='body{font-family:'+FONTS[t.bodyFont]+'!important;font-style:'+(FONT_STYLES[t.bodyFont]||'normal')+'!important}';
-    if(t.fontSize)css+='body{font-size:'+t.fontSize+'px!important}.msg .txt,.composer textarea,.settings-body p,.settings-body label,.as-field{font-size:'+t.fontSize+'px!important}';
-    if(t.lineHeight)css+='body,.msg .txt,.empty .welcome-copy,.settings-body p{line-height:'+t.lineHeight+'!important}';
-    if(t.displayFont)css+='.empty h2,.brand,.modal.signin .sheet>h3,.main:has([data-part=welcome])>.hdr .title{font-family:'+FONTS[t.displayFont]+'!important;font-style:'+(FONT_STYLES[t.displayFont]||'normal')+'!important}';
-    if(t.displaySize)css+='.empty h2{font-size:clamp(32px,5vw,'+t.displaySize+'px)!important}';
-    const density={compact:8,comfortable:14,spacious:21}[t.density];if(density)css+='.conv{padding-top:'+density+'px!important;padding-bottom:'+density+'px!important}.empty .step{padding-top:'+density+'px!important;padding-bottom:'+density+'px!important}.settings-body .pcard{padding:'+density+'px!important}';
-    if(m.radius)css+=':root{--r-card:'+m.radius+'px;--r-box:'+m.radius+'px;--r-ctl:'+Math.max(6,m.radius-4)+'px}.side,.composer .box,.sheet,.pcard{border-radius:'+m.radius+'px!important}';
-    if(m.blur!==undefined)css+='.side,.composer .box,.modal.signin .sheet{backdrop-filter:blur('+m.blur+'px)!important;-webkit-backdrop-filter:blur('+m.blur+'px)!important}';
-    if(m.opacity!==undefined)css+=':root{--as-glass:color-mix(in srgb,var(--as-material-base,var(--raised)) '+m.opacity+'%,transparent)}.side,.composer .box,.modal.signin .sheet{background:var(--as-glass)!important}';
+    const m=prefs.material,html=document.documentElement;
+    for(const key of ['material','corners','borders','shadows'])if(html.getAttribute('data-'+key)!==prefs.style[key])html.setAttribute('data-'+key,prefs.style[key]);
+    let css=lookCSS(prefs);
     css+='@media(min-width:861px){';
     if(m.sidebarWidth)css+='.app{grid-template-columns:'+ (prefs.layout.sidebar==='right'?'minmax(0,1fr) '+m.sidebarWidth+'px':m.sidebarWidth+'px minmax(0,1fr)')+'!important}';
     if(prefs.layout.sidebar==='right'){if(!m.sidebarWidth)css+='.app{grid-template-columns:minmax(0,1fr) 246px!important}';css+='.app>.side{grid-column:2;grid-row:1}.app>.main{grid-column:1;grid-row:1}';}css+='}';
@@ -170,6 +289,8 @@
     if(prefs.hidden.includes('sidebar'))css+='@media(min-width:861px){.app{grid-template-columns:minmax(0,1fr)!important}.app>.main{grid-column:1!important;grid-row:1}}';
     if(live.textContent!==css)live.textContent=css;
     reorder('welcome');reorder('run');
+    // The tiles show each theme in the scheme in use: drawn again when light and dark swap.
+    const scheme=mode();if(lastScheme&&scheme!==lastScheme){try{document.dispatchEvent(new CustomEvent('haskap-appearance-themes'));}catch(_){}}lastScheme=scheme;
   }
   function grip(label){
     const button=make('button','as-region-drag');button.type='button';button.draggable=false;
@@ -300,146 +421,146 @@
       handle.onkeydown=e=>{if(!editing)return;const position=kind==='sidebar'?({ArrowLeft:'left',ArrowRight:'right'})[e.key]:({ArrowUp:'top',ArrowDown:'bottom'})[e.key];if(!position)return;e.preventDefault();prefs.layout[kind]=position;persist('Layout saved.');handle.focus();};
     }
   }
-  function persist(message='Saved on this browser.'){prefs=validate(prefs);let saved=true;try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){saved=false;}decorate();if(status)status.textContent=saved?message:'Applied for this visit. Browser storage is unavailable.';try{document.dispatchEvent(new CustomEvent('haskap-appearance'));}catch(_){}}
-  function field(label){const wrap=make('label','as-field');wrap.append(make('span',null,label));return wrap;}
-  function select(label,values,value,change){const wrap=field(label),control=make('select');control.setAttribute('aria-label',label);for(const [key,name] of values){const option=make('option',null,name);option.value=key;control.append(option);}control.value=value;control.onchange=()=>change(control.value);wrap.append(control);return wrap;}
-  function range(label,key,group,value,step=1,suffix=''){const wrap=field(label),head=wrap.firstChild,out=make('output','as-value',group==='material'&&prefs[group][key]===undefined?'Default':value+suffix),input=make('input');head.append(out);input.type='range';input.min=LIMITS[key][0];input.max=LIMITS[key][1];input.step=step;input.value=value;input.setAttribute('aria-label',label);input.oninput=()=>{const n=Number(input.value);prefs[group][key]=n;out.textContent=n+suffix;input.setAttribute('aria-valuetext',n+suffix);persist();};wrap.append(input);return wrap;}
-  function section(title,description){const sec=make('section');sec.append(make('h3',null,title),make('p',null,description));return sec;}
   const labelOf={intro:'Welcome introduction',setup:'Setup steps',suggestions:'Prompt suggestions',status:'Run status',tabs:'Run tabs',sidebar:'Sidebar',composer:'Composer'};
   function move(group,id,target){const list=prefs.layout[group],from=list.indexOf(id),to=typeof target==='number'?target:list.indexOf(target);if(from<0||to<0||to>=list.length)return;list.splice(from,1);list.splice(to,0,id);persist(labelOf[id]+' moved to position '+(to+1)+'.');}
-  function mountBackdrop(container){
-    const backdrop=window.HaskapBackdrop;if(!backdrop?.get||!backdrop?.apply)return;
-    const sec=section('Background effects','Add a quiet ambient layer behind the workspace, or leave the canvas still. Reduced motion and reduced transparency preferences take priority.');
-    const grid=make('div','as-grid'),controls={};
-    const effect=select('Background effect',[['off','Off'],['aurora','Aurora'],['silk','Silk']],backdrop.get().effect,v=>backdrop.apply({effect:v}));controls.effect=effect.querySelector('select');grid.append(effect);
-    for(const [key,title,min,max,step]of [['intensity','Intensity',0,60,1],['speed','Cycle duration',8,60,1]]){
-      const label=field(title),input=make('input'),out=make('output','as-value');input.type='range';input.min=min;input.max=max;input.step=step;input.setAttribute('aria-label',title);label.firstChild.append(out);input.oninput=()=>{const value=Number(input.value);backdrop.apply({[key]:key==='intensity'?value/100:value});};controls[key]={input,out};label.append(input);grid.append(label);
-    }
-    const paused=make('label','as-inline'),pause=make('input');pause.type='checkbox';pause.setAttribute('aria-label','Pause background motion');pause.onchange=()=>backdrop.apply({paused:pause.checked});paused.append(pause,document.createTextNode('Pause motion'));controls.pause=pause;grid.append(paused);
-    const colorgrid=make('div','as-grid');colorgrid.style.marginTop='22px';controls.colors=[];
-    for(let i=0;i<3;i++){const label=field('Effect color '+(i+1)),pair=make('div','as-color'),picker=make('input'),hex=make('input'),error=make('span','as-invalid');picker.type='color';hex.type='text';hex.maxLength=7;hex.spellcheck=false;picker.setAttribute('aria-label','Effect color '+(i+1));hex.setAttribute('aria-label','Effect color '+(i+1)+' hex');error.setAttribute('aria-live','polite');const set=value=>{const colors=[...backdrop.get().colors];colors[i]=value;error.textContent='';hex.removeAttribute('aria-invalid');backdrop.apply({colors});};picker.oninput=()=>set(picker.value);hex.oninput=()=>{if(/^#[0-9a-f]{6}$/i.test(hex.value))set(hex.value);else{hex.setAttribute('aria-invalid','true');error.textContent='Use six hex digits, for example #315F74.';}};pair.append(picker,hex);label.append(pair,error);colorgrid.append(label);controls.colors.push({picker,hex});}
-    function refresh(){const value=backdrop.get();controls.effect.value=value.effect;controls.intensity.input.value=value.intensity*100;controls.intensity.out.textContent=Math.round(value.intensity*100)+'%';controls.speed.input.value=value.speed;controls.speed.out.textContent=value.speed+' seconds';controls.pause.checked=value.paused;value.colors.forEach((color,i)=>{controls.colors[i].picker.value=color;controls.colors[i].hex.value=color;});}
-    sec.append(grid,colorgrid);container.append(sec);refresh();let unsubscribe=null;if(backdrop.subscribe)unsubscribe=backdrop.subscribe(()=>{if(sec.isConnected===false){unsubscribe?.();return;}refresh();});
+  function persist(message='Saved on this browser.'){prefs=validate(prefs);let saved=true;try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){saved=false;}decorate();if(status)status.textContent=saved?message:'Applied for this visit. This browser is not keeping settings.';try{document.dispatchEvent(new CustomEvent('haskap-appearance'));}catch(_){}}
+  // ---- Themes: the built-in ones, then the person's own.
+  const savedOf=id=>prefs.savedThemes.find(x=>x.id===id)||null;
+  // Returns: the whole theme record for id (built-in or saved), or null.
+  function resolve(id){
+    const builtin=BUILTINS[id];
+    if(builtin)return {...clone(builtin),label:themeName(builtin),builtin:true,background:{effect:'off'},material:{}};
+    const mine=savedOf(id);return mine?{...clone(mine),label:mine.name,builtin:false}:null;
   }
-  function mount(container){host=make('div','appearance-studio');container.append(host);
-    const fontOptions=Object.keys(FONTS).map(id=>[id,FONT_LABELS[id]]),editors=[],tiles=[];
-    const overview=make('section','as-overview'),heading=make('div','as-theme-heading'),currentTheme=make('span','as-theme-current');heading.append(make('h3',null,'Theme'),currentTheme);overview.append(heading);
-    const previews=make('div','as-theme-previews');previews.setAttribute('role','group');previews.setAttribute('aria-label','Themes');
-    for(const id of Object.keys(PRESETS)){const button=make('button','as-theme-tile');button.type='button';button.setAttribute('aria-label','Apply '+THEME_LABELS[id]+' theme');const preview=make('span','as-theme-preview'),palette=PRESETS[id];preview.setAttribute('aria-hidden','true');preview.style.background=palette[0];
-      const nav=make('span','as-theme-mini-nav');nav.style.background=palette[3];const logo=make('img','as-theme-logo');logo.alt='';logo.src=LOGO;nav.append(logo);
-      for(let i=0;i<3;i++){const row=make('span','as-theme-nav-line');row.style.background=palette[1];nav.append(row);}
-      const content=make('span','as-theme-mini-content');for(const width of [52,80,65]){const row=make('span','as-theme-text-line');row.style.width=width+'%';row.style.background=palette[1];content.append(row);}
-      const accent=make('span','as-theme-accent-line');accent.style.background=palette[2];const composer=make('span','as-theme-composer');composer.style.borderColor=palette[5];composer.style.background=palette[3];content.append(accent,composer);preview.append(nav,content);button.append(preview,make('span','as-theme-name',THEME_LABELS[id]));button.onclick=()=>chooseTheme(id);button.onkeydown=event=>{const index=tiles.findIndex(item=>item.id===id);const to=event.key==='ArrowRight'?Math.min(tiles.length-1,index+1):event.key==='ArrowLeft'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?tiles.length-1:null;if(to===null)return;event.preventDefault();tiles[to].button.focus();};tiles.push({id,button});previews.append(button);}
-    // The person's saved themes, after every built-in one: the same tile, plus Rename and
-    // Delete under it. Built-in themes stay immutable and keep their order; a saved theme
-    // restores exactly what was saved (colors, typography, density, material).
-    const savedOf=id=>prefs.savedThemes.find(x=>x.id===id)||null;
-    const themeLabel=id=>(savedOf(id)||{}).name||THEME_LABELS[id]||'Custom';
-    // Redraws the whole studio where it stands (the same as Reset does): new tiles, new fields.
-    const rebuild=()=>{const prior=host;mount(container);container.insertBefore(host,prior);prior.remove();};
-    function saveTheme(name){
-      const theme={id:'st-'+(Date.now().toString(36)+Math.random().toString(36).slice(2,6)),name,
-        colors:clone(prefs.colors),text:clone(prefs.text),material:clone(prefs.material)};
-      prefs.savedThemes=[...prefs.savedThemes,theme].slice(-24);
-      persist(name+' theme saved.');rebuild();
-    }
-    function renameTheme(id,name){const theme=savedOf(id);if(!theme)return;
-      theme.name=name;persist(name+' theme renamed.');rebuild();}
-    function deleteTheme(id){const theme=savedOf(id);if(!theme)return;
-      prefs.savedThemes=prefs.savedThemes.filter(x=>x.id!==id);
-      if(prefs.theme===id)prefs.theme='custom';
-      persist(theme.name+' theme deleted.');rebuild();}
-    function savedTile(t){
-      const mine=make('div','as-theme-mine');mine.dataset.themeId=t.id;
-      const button=make('button','as-theme-tile');button.type='button';
-      button.setAttribute('aria-label','Apply '+t.name+' theme');
-      const at=i=>t.colors.light[COLORS[i]]||PRESETS.pearl[i];
-      const preview=make('span','as-theme-preview');
-      preview.setAttribute('aria-hidden','true');preview.style.background=at(0);
-      const nav=make('span','as-theme-mini-nav');nav.style.background=at(3);
-      const logo=make('img','as-theme-logo');logo.alt='';logo.src=LOGO;nav.append(logo);
-      for(let i=0;i<3;i++){const row=make('span','as-theme-nav-line');row.style.background=at(1);nav.append(row);}
-      const content=make('span','as-theme-mini-content');for(const width of [52,80,65]){const row=make('span','as-theme-text-line');row.style.width=width+'%';row.style.background=at(1);content.append(row);}
-      const accent=make('span','as-theme-accent-line');accent.style.background=at(2);const composer=make('span','as-theme-composer');composer.style.borderColor=at(5);composer.style.background=at(3);content.append(accent,composer);preview.append(nav,content);
-      button.append(preview,make('span','as-theme-name',t.name));
-      button.onclick=()=>chooseTheme(t.id);
-      button.onkeydown=event=>{const index=tiles.findIndex(item=>item.id===t.id);const to=event.key==='ArrowRight'?Math.min(tiles.length-1,index+1):event.key==='ArrowLeft'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?tiles.length-1:null;if(to===null)return;event.preventDefault();tiles[to].button.focus();};
-      tiles.push({id:t.id,button});
-      const manage=make('div','as-theme-manage');
-      const rename=make('button','link small','Rename');rename.type='button';rename.id='as-rename-'+t.id;rename.setAttribute('aria-label','Rename '+t.name+' theme');
-      rename.onclick=()=>{
-        const row=make('div','as-rename');const input=make('input');input.type='text';input.maxLength=40;input.value=t.name;input.setAttribute('aria-label','New name for '+t.name+' theme');
-        const ok=make('button','primary small','Save');ok.type='button';const no=make('button','small','Cancel');no.type='button';
-        const done=keep=>{if(keep){const name=input.value.trim();if(name){renameTheme(t.id,name);return;}}rebuild();};
-        ok.onclick=()=>done(true);no.onclick=()=>done(false);
-        input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();done(true);}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(false);}};
-        row.append(input,ok,no);manage.replaceChildren(row);
-      };
-      const del=make('button','link small','Delete');del.type='button';del.id='as-delete-'+t.id;del.setAttribute('aria-label','Delete '+t.name+' theme');
-      del.onclick=()=>deleteTheme(t.id);
-      manage.append(rename,del);
-      mine.append(button,manage);
-      return mine;
-    }
-    for(const t of prefs.savedThemes)previews.append(savedTile(t));
-    overview.append(previews);
-    const themes=make('details','as-advanced as-themes'),themeSummary=make('summary',null,'Themes'),themeBody=make('div','as-advanced-body');
-    themes.open=true;themes.append(themeSummary,themeBody);themeBody.append(overview);host.append(themes);
-    function colorsValue(key){const current=mode();const base={light:PRESETS.pearl,dark:['#141618','#ECEFF1','#D0D7DE','#24272B','#BEC4C9','#464D54']}[current];return prefs.colors[current][key]||base[COLORS.indexOf(key)];}
-    function updateTheme(){currentTheme.textContent=themeLabel(prefs.theme);for(const item of tiles)item.button.setAttribute('aria-pressed',String(prefs.theme===item.id));}
-    function refreshColors(){for(const control of editors){const value=colorsValue(control.key);control.picker.value=value;control.text.value=value;control.error.textContent='';control.text.removeAttribute('aria-invalid');}updateTheme();}
-    chooseLive=chooseTheme;
-    function chooseTheme(id){if(id==='custom'){prefs.theme='custom';persist();updateTheme();return;}
-      const mine=savedOf(id);
-      if(mine){prefs.colors=clone(mine.colors);prefs.text=clone(mine.text);prefs.material=clone(mine.material);prefs.theme=id;persist(mine.name+' theme applied.');refreshColors();return;}
-      const chosen=id==='original'?{}:Object.fromEntries(COLORS.map((key,i)=>[key,PRESETS[id][i]]));for(const scheme of ['light','dark'])prefs.colors[scheme]=clone(chosen);prefs.theme=id;persist(THEME_LABELS[id]+' theme applied.');refreshColors();}
-    function colorField(key,title,compact=false){const wrap=field(title);if(compact)wrap.className='as-row';const pair=make('div','as-color'),picker=make('input'),text=make('input'),error=make('span','as-invalid');picker.type='color';text.type='text';text.maxLength=7;text.spellcheck=false;picker.setAttribute('aria-label',title+' color');text.setAttribute('aria-label',title+' hex color');error.setAttribute('aria-live','polite');const control={key,picker,text,error};editors.push(control);
-      function set(value){for(const scheme of ['light','dark'])prefs.colors[scheme][key]=value;prefs.theme='custom';picker.value=value;text.value=value;error.textContent='';text.removeAttribute('aria-invalid');persist();updateTheme();}
-      picker.oninput=()=>set(picker.value);text.oninput=()=>{if(/^#[0-9a-f]{6}$/i.test(text.value))set(text.value);else{text.setAttribute('aria-invalid','true');error.textContent='Use six hex digits, for example #315F74.';}};pair.append(picker,text);wrap.append(pair,error);return wrap;}
-    const fontPicker=make('details','as-font-picker'),fontSummary=make('summary'),fontCurrent=make('span','as-font-current');fontSummary.append(make('span',null,'Font'),fontCurrent);const chevron=document.createElementNS('http://www.w3.org/2000/svg','svg');chevron.setAttribute('viewBox','0 0 16 16');chevron.setAttribute('aria-hidden','true');chevron.classList.add('as-font-chevron');const line=document.createElementNS('http://www.w3.org/2000/svg','path');line.setAttribute('d','m4 6 4 4 4-4');line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','1.5');chevron.append(line);fontSummary.append(chevron);fontPicker.append(fontSummary);
-    const fontSearch=make('input','as-font-search');fontSearch.type='search';fontSearch.placeholder='Find a font';fontSearch.setAttribute('aria-label','Find a font');const fontOptionsGrid=make('div','as-font-options'),fontEmpty=make('div','as-font-empty','No matching fonts.');fontEmpty.hidden=true;fontEmpty.setAttribute('role','status');fontOptionsGrid.setAttribute('role','group');fontOptionsGrid.setAttribute('aria-label','Interface font');const fontButtons=[];
-    function updateFont(){const id=prefs.text.bodyFont||'geist';fontCurrent.textContent=FONT_LABELS[id];fontCurrent.style.fontFamily=FONTS[id];fontCurrent.style.fontStyle=FONT_STYLES[id]||'normal';for(const item of fontButtons)item.button.setAttribute('aria-pressed',String(item.id===id));}
-    for(const [id,label]of fontOptions){const button=make('button','as-font-option');button.type='button';button.setAttribute('aria-label','Use '+label+' font');button.append(make('span','as-font-label',label));const sample=make('span','as-font-sample','Make room for an idea.');sample.style.fontFamily=FONTS[id];sample.style.fontStyle=FONT_STYLES[id]||'normal';button.append(sample);button.onclick=()=>{prefs.text.bodyFont=id;persist(label+' font applied.');updateFont();fontPicker.open=false;fontSummary.focus();};fontButtons.push({id,label,button});fontOptionsGrid.append(button);}
-    fontSearch.oninput=()=>{const query=fontSearch.value.trim().toLocaleLowerCase();let count=0;for(const item of fontButtons){item.button.hidden=!item.label.toLocaleLowerCase().includes(query);if(!item.button.hidden)count++;}fontEmpty.hidden=count>0;};fontPicker.append(fontSearch,fontOptionsGrid,fontEmpty);updateFont();refreshColors();
-    const advanced=make('details','as-advanced as-create-theme'),summary=make('summary',null,'Create a theme');advanced.open=true;
-    advanced.append(summary);const body=make('div','as-advanced-body');advanced.append(body);body.append(fontPicker);host.append(advanced);
-    const colors=section('Custom colors','Adjust any color without changing your layout or font.');const cg=make('div','as-grid');cg.append(colorField('accent','Accent'),colorField('background','Background'),colorField('ink','Text'),colorField('panel','Panels'),colorField('dim','Secondary text'),colorField('border','Borders'));colors.append(cg);body.append(colors);
-    const type=section('Typography','Adjust the reading rhythm and welcome heading.');const tg=make('div','as-grid');tg.append(select('Heading font',fontOptions,prefs.text.displayFont||'serif',v=>{prefs.text.displayFont=v;persist();}),range('Text size','fontSize','text',prefs.text.fontSize||14,1,' px'),range('Line height','lineHeight','text',prefs.text.lineHeight||1.6,.05),range('Welcome heading size','displaySize','text',prefs.text.displaySize||68,1,' px'),select('Density',[['compact','Compact'],['comfortable','Comfortable'],['spacious','Spacious']],prefs.text.density||'comfortable',v=>{prefs.text.density=v;persist();}));type.append(tg);body.append(type);
-    const material=section('Glass and shape','Adjust the floating surfaces. System accessibility settings take priority.');const mg=make('div','as-grid');mg.append(range('Glass opacity','opacity','material',prefs.material.opacity??50,1,'%'),range('Glass blur','blur','material',prefs.material.blur??24,1,' px'),range('Corner radius','radius','material',prefs.material.radius??19,1,' px'),range('Sidebar width','sidebarWidth','material',prefs.material.sidebarWidth??246,2,' px'));material.append(mg);body.append(material);
-    // Save as theme: the appearance as it stands — colors, heading font, typography, density,
-    // and material — kept under a name, listed after the built-in themes.
-    // Built-in themes are never changed; a saved theme can be renamed or deleted, and
-    // restoring it is one press of its tile.
-    const keep=section('Save as theme','Keep this appearance as a named theme beside the built-in ones. A saved theme restores its colors, fonts, typography and density; the built-in themes stay unchanged.');
-    const krow=make('div','as-inline as-save-theme');
-    const kname=make('input');kname.type='text';kname.maxLength=40;kname.id='as-theme-name';kname.setAttribute('aria-label','Theme name');kname.placeholder='Name this theme';
-    const kerr=make('span','as-invalid');kerr.id='as-theme-name-error';kerr.setAttribute('aria-live','polite');
-    const kbtn=make('button','primary','Save as theme');kbtn.type='button';kbtn.id='as-save-theme';
-    kbtn.onclick=()=>{const name=kname.value.trim();
-      if(!name){kerr.textContent='Give the theme a name.';kname.setAttribute('aria-invalid','true');return;}
-      kerr.textContent='';saveTheme(name);};
-    krow.append(kname,kbtn);keep.append(krow,kerr);
-    mountBackdrop(body);body.append(keep);refreshColors();
-    const foot=make('div','as-inline'),reset=make('button',null,'Reset appearance');reset.type='button';reset.onclick=()=>{prefs=defaults();exit();try{localStorage.removeItem(KEY);}catch(_){}window.HaskapBackdrop?.reset?.();decorate();const priorHost=host;mount(container);container.insertBefore(host,priorHost);priorHost.remove();status.textContent='Original appearance restored.';};foot.append(reset);status=make('div','as-state');status.setAttribute('role','status');status.textContent='Changes apply immediately and save on this browser.';host.append(foot,status);return host;
+  function labelOf_(id){return id==='custom'?'Custom':(resolve(id)?.label||'Custom');}
+  // The look in use, as a theme record (for "start from what I have now").
+  function currentLook(){const t=resolve(prefs.theme);const background=window.HaskapBackdrop?.get?cleanBackground(window.HaskapBackdrop.get()):{effect:'off'};
+    return {name:t?t.label:'Custom',colors:clone(prefs.colors),style:clone(prefs.style),text:clone(prefs.text),material:Object.fromEntries(Object.entries(prefs.material).filter(([k])=>k!=='sidebarWidth')),background};}
+  function announce(text){const node=document.querySelector('#announce');if(node)node.textContent=text;}
+  function changedThemes(){try{document.dispatchEvent(new CustomEvent('haskap-appearance-themes'));}catch(_){}}
+  // Applies theme id in full: colors, shape, type, its glass settings and its background.
+  // Returns: true when the theme exists.
+  function choose(id,quiet){
+    const t=resolve(id);if(!t)return false;
+    const width=prefs.material.sidebarWidth;
+    Object.assign(prefs,lookOf(t));prefs.theme=id;if(width!==undefined)prefs.material.sidebarWidth=width;
+    persist(t.label+' theme applied.');
+    try{window.HaskapBackdrop?.apply?.({effect:'off',...(t.background||{})});}catch(_){}
+    if(!quiet)announce(t.label+' theme applied.');
+    return true;
   }
-  // The themes Settings, Voice and look shows as swatches: Original, each built-in one, then the
-  // person's saved ones, each with its background and accent; the one in use; and choosing one
-  // (through the studio when it is shown, so its tiles and fields follow).
+  function newThemeId(){return 'st-'+(Date.now().toString(36)+Math.random().toString(36).slice(2,8));}
+  // Saves a theme record (a new one, or the person's own theme of the same id) and applies it.
+  // Returns: its id, or '' when the record is not a valid theme.
+  function saveTheme(record){
+    const theme=cleanTheme({...record,id:record.id||newThemeId()});if(!theme)return '';
+    const at=prefs.savedThemes.findIndex(x=>x.id===theme.id);
+    if(at>=0)prefs.savedThemes[at]=theme;else prefs.savedThemes=[...prefs.savedThemes,theme].slice(-24);
+    persist(theme.name+' theme saved.');choose(theme.id,true);changedThemes();return theme.id;
+  }
+  // Deletes the person's theme id (its background picture too); the theme in use goes back to
+  // Opal · Pearl. Returns: true when it was deleted.
+  function deleteTheme(id){const theme=savedOf(id);if(!theme)return false;
+    prefs.savedThemes=prefs.savedThemes.filter(x=>x.id!==id);
+    if(theme.background?.image)try{window.HaskapBackdrop?.images?.remove(theme.background.image);}catch(_){}
+    if(prefs.theme===id)choose('pearl',true);
+    persist(theme.name+' theme deleted.');announce(theme.name+' theme deleted.');changedThemes();return true;}
+  // Copies theme id (built-in or saved) as a new theme of the person's own, not applied.
+  // Returns: the copy's id, or ''.
+  async function duplicateTheme(id){const t=resolve(id);if(!t||prefs.savedThemes.length>=24)return '';
+    const copy={...clone(t),id:newThemeId(),name:(t.label+' copy').slice(0,40)};
+    if(copy.background?.image){const key='img-'+copy.id.slice(3);try{if(await window.HaskapBackdrop?.images?.copy(copy.background.image,key))copy.background.image=key;else copy.background={effect:'off'};}catch(_){copy.background={effect:'off'};}}
+    const theme=cleanTheme(copy);if(!theme)return '';
+    prefs.savedThemes=[...prefs.savedThemes,theme];persist(theme.name+' saved.');announce(theme.name+' saved.');changedThemes();return theme.id;}
+  // The themes, in order: built-in, then the person's own.
   function themes(){
-    const out=[{id:'original',name:THEME_LABELS.original,background:'#F3F4F3',accent:'#394F48'}];
-    for(const id of Object.keys(PRESETS))out.push({id,name:THEME_LABELS[id],background:PRESETS[id][0],accent:PRESETS[id][2]});
-    for(const t of prefs.savedThemes)out.push({id:t.id,name:t.name,background:t.colors.light.background||PRESETS.pearl[0],accent:t.colors.light.accent||PRESETS.pearl[2]});
+    const out=BUILTIN.map(t=>({id:t.id,name:themeName(t),family:t.family||'',about:t.about,builtin:true,background:paletteOf(t.colors,mode()).background,accent:paletteOf(t.colors,mode()).accent}));
+    for(const t of prefs.savedThemes)out.push({id:t.id,name:t.name,family:'',about:'One of your themes.',builtin:false,background:paletteOf(t.colors,mode()).background,accent:paletteOf(t.colors,mode()).accent});
     return out;
   }
-  function choose(id){
-    if(chooseLive&&host&&host.isConnected){chooseLive(id);return;}
-    const mine=prefs.savedThemes.find(x=>x.id===id);
-    if(mine){prefs.colors=clone(mine.colors);prefs.text=clone(mine.text);prefs.material=clone(mine.material);prefs.theme=id;persist(mine.name+' theme applied.');return;}
-    if(id!=='original'&&!PRESETS[id])return;
-    const chosen=id==='original'?{}:Object.fromEntries(COLORS.map((key,i)=>[key,PRESETS[id][i]]));
-    for(const scheme of ['light','dark'])prefs.colors[scheme]=clone(chosen);prefs.theme=id;persist(THEME_LABELS[id]+' theme applied.');
+  // The small radii a tile draws with, for each corner style: [lines, button, composer].
+  const TILE_R={sharp:['0px','0px','0px'],slight:['2px','2px','2px'],rounded:['4px','4px','5px'],pill:['4px','999px','999px']};
+  // Returns: the preview (span.as-theme-preview, decorative) of a theme record in scheme.
+  function preview(theme,scheme){
+    const p=paletteOf(theme.colors,scheme||mode()),st={...STYLE_DEFAULT,...(theme.style||{})},t=theme.text||{};
+    const box=make('span','as-theme-preview');box.setAttribute('aria-hidden','true');
+    box.setAttribute('data-material',st.material);box.setAttribute('data-borders',st.borders);box.setAttribute('data-shadows',st.shadows);box.setAttribute('data-corners',st.corners);
+    const r=TILE_R[st.corners]||TILE_R.rounded;
+    for(const [name,value] of [['--tp-bg',p.background],['--tp-ink',p.ink],['--tp-accent',p.accent],['--tp-panel',p.panel],['--tp-line',p.border],['--tp-r',r[0]],['--tp-rb',r[1]],['--tp-rc',r[2]],
+      ['--tp-display',FONTS[t.displayFont||'serif']],['--tp-display-style',FONT_STYLES[t.displayFont||'serif']||'normal'],['--tp-display-weight',String(t.displayWeight||400)]])setVar(box,name,value);
+    box.style.background=p.background;
+    const nav=make('span','as-theme-mini-nav');const logo=make('img','as-theme-logo');logo.alt='';logo.src=LOGO;nav.append(logo);
+    for(let i=0;i<3;i++)nav.append(make('span','as-theme-nav-line'));
+    const content=make('span','as-theme-mini-content');content.append(make('span','as-theme-aa','Aa'));
+    for(const width of [80,62]){const row=make('span','as-theme-text-line');row.style.width=width+'%';content.append(row);}
+    const accent=make('span','as-theme-accent-line');accent.style.background=p.accent;
+    const composer=make('span','as-theme-composer');composer.style.borderColor=st.borders==='strong'?p.ink:p.border;composer.style.background=st.material==='flat'?p.background:p.panel;
+    content.append(accent,composer);box.append(nav,content);return box;
+  }
+  // Returns: a theme tile (button.as-theme-tile): its preview and its name.
+  function tile(id,opts={}){
+    const t=resolve(id);if(!t)return null;
+    const button=make('button','as-theme-tile');button.type='button';button.dataset.themeId=id;
+    button.setAttribute('aria-label',(opts.verb||'Use')+' '+t.label+' theme');
+    button.append(preview(t),make('span','as-theme-name',t.label));
+    return button;
+  }
+  function field(label){const wrap=make('label','as-field');wrap.append(make('span',null,label));return wrap;}
+  function range(label,key,value,suffix){const wrap=field(label),head=wrap.firstChild,out=make('output','as-value',prefs.material[key]===undefined?'Default':value+suffix),input=make('input');head.append(out);input.type='range';input.min=LIMITS[key][0];input.max=LIMITS[key][1];input.step=2;input.value=value;input.setAttribute('aria-label',label);input.oninput=()=>{const n=Number(input.value);prefs.material[key]=n;out.textContent=n+suffix;input.setAttribute('aria-valuetext',n+suffix);persist();};wrap.append(input);return wrap;}
+  const BACKGROUND_NAMES={off:'None',aurora:'Aurora',silk:'Silk',tide:'Tide',grid:'Dot grid',fireflies:'Fireflies',image:'Your picture'};
+  // Settings, Voice and look: every theme as a tile (built-in first, then the person's own with
+  // Edit, Duplicate and Delete under each), Create a theme, the background, the sidebar's width
+  // and Reset appearance. Choosing a tile applies that theme at once, on this browser.
+  function mount(container){host=make('div','appearance-studio');host.dataset.part='appearance-studio';container.append(host);
+    const tiles=[];
+    const wizard=()=>window.HaskapThemeWizard;
+    const overview=make('section','as-overview'),heading=make('div','as-theme-heading'),currentTheme=make('span','as-theme-current');heading.append(make('h3',null,'Choose a theme'),currentTheme);overview.append(heading);
+    const previews=make('div','as-theme-previews');previews.setAttribute('role','group');previews.setAttribute('aria-label','Themes');previews.id='theme-tiles';
+    const keys=(button,id)=>{button.onkeydown=event=>{const index=tiles.findIndex(item=>item.id===id);const to=event.key==='ArrowRight'?Math.min(tiles.length-1,index+1):event.key==='ArrowLeft'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?tiles.length-1:null;if(to===null)return;event.preventDefault();tiles[to].button.focus();};};
+    for(const t of BUILTIN){const button=tile(t.id);button.id='theme-'+t.id;button.onclick=()=>{choose(t.id);updateTheme();};keys(button,t.id);tiles.push({id:t.id,button});previews.append(button);}
+    for(const t of prefs.savedThemes){
+      const mine=make('div','as-theme-mine');mine.dataset.themeId=t.id;
+      const button=tile(t.id);button.id='theme-'+t.id;button.onclick=()=>{choose(t.id);updateTheme();};keys(button,t.id);tiles.push({id:t.id,button});
+      const manage=make('div','as-theme-manage');
+      const edit=make('button','link small','Edit');edit.type='button';edit.id='as-edit-'+t.id;edit.setAttribute('aria-label','Edit '+t.name+' theme');edit.onclick=()=>wizard()?.open({edit:t.id});
+      const dup=make('button','link small','Duplicate');dup.type='button';dup.id='as-duplicate-'+t.id;dup.setAttribute('aria-label','Duplicate '+t.name+' theme');dup.onclick=async()=>{const copy=await duplicateTheme(t.id);if(status)status.textContent=copy?t.name+' copied.':'You have 24 themes already: delete one to copy another.';};
+      const del=make('button','link small','Delete');del.type='button';del.id='as-delete-'+t.id;del.setAttribute('aria-label','Delete '+t.name+' theme');
+      del.onclick=()=>{
+        const ask=make('div','as-theme-confirm');ask.setAttribute('role','group');ask.setAttribute('aria-label','Delete '+t.name+'?');
+        const yes=make('button','primary small','Delete');yes.type='button';yes.id='as-delete-yes-'+t.id;yes.setAttribute('aria-label','Delete '+t.name+' for good');const no=make('button','small','Keep');no.type='button';
+        yes.onclick=()=>deleteTheme(t.id);no.onclick=()=>{ask.replaceWith(manage);del.focus();};
+        ask.append(make('span',null,'Delete it?'),yes,no);manage.replaceWith(ask);no.focus();
+      };
+      manage.append(edit,dup,del);mine.append(button,manage);previews.append(mine);
+    }
+    overview.append(previews);
+    const actions=make('div','as-theme-actions');
+    const create=make('button','primary','Create a theme');create.type='button';create.id='as-create-theme';create.setAttribute('aria-haspopup','dialog');create.onclick=()=>wizard()?.open({});
+    const copy=make('button',null,'Change this theme');copy.type='button';copy.id='as-customize-theme';copy.setAttribute('aria-haspopup','dialog');copy.onclick=()=>wizard()?.open(BUILTINS[prefs.theme]?{from:prefs.theme}:savedOf(prefs.theme)?{edit:prefs.theme}:{fromCurrent:true});
+    actions.append(create,copy);overview.append(actions);host.append(overview);
+    // The background in use, changed in a pop-up of its own (page/theme_wizard.js).
+    const bg=make('div','as-row as-background-row'),bgText=make('div','as-grow'),bgName=make('span');bgText.append(make('b',null,'Background'),bgName);
+    const bgButton=make('button',null,'Change background');bgButton.type='button';bgButton.id='as-change-background';bgButton.setAttribute('aria-haspopup','dialog');bgButton.onclick=()=>wizard()?.openBackground();
+    bg.append(bgText,bgButton);host.append(bg);
+    const paintBackground=()=>{const b=window.HaskapBackdrop?.get?.();bgName.textContent=b?(BACKGROUND_NAMES[b.effect]||'None')+(b.effect!=='off'&&b.paused?' (paused)':''):'None';};
+    paintBackground();if(window.HaskapBackdrop?.subscribe){const off=window.HaskapBackdrop.subscribe(()=>{if(host&&!host.isConnected){off();return;}paintBackground();});}
+    const layout=make('div','as-row');layout.append(range('Sidebar width','sidebarWidth',prefs.material.sidebarWidth??246,' px'));host.append(layout);
+    function updateTheme(){currentTheme.textContent='In use: '+labelOf_(prefs.theme);for(const item of tiles)item.button.setAttribute('aria-pressed',String(prefs.theme===item.id));copy.textContent=BUILTINS[prefs.theme]?'Change a copy of this theme':savedOf(prefs.theme)?'Edit this theme':'Save this look as a theme';}
+    updateTheme();
+    const foot=make('div','as-inline'),reset=make('button',null,'Reset appearance');reset.type='button';reset.id='as-reset';reset.onclick=()=>{const keep=prefs.savedThemes;prefs=defaults();prefs.savedThemes=keep;exit();try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){}window.HaskapBackdrop?.reset?.();decorate();try{document.dispatchEvent(new CustomEvent('haskap-appearance'));}catch(_){}rebuild();status.textContent='Opal · Pearl and the original layout are back. Your own themes are kept.';};
+    foot.append(reset);status=make('div','as-state');status.setAttribute('role','status');status.textContent='Changes apply at once and stay on this browser.';host.append(foot,status);
+    const mine=host;
+    // Redrawn in place when themes are saved, deleted or light and dark swap.
+    function rebuild(){if(host!==mine||!mine.isConnected)return;const prior=mine,message=status?.textContent;mount(container);container.insertBefore(host,prior);prior.remove();if(message&&status)status.textContent=message;}
+    const onThemes=()=>{if(host!==mine||!mine.isConnected){document.removeEventListener?.('haskap-appearance-themes',onThemes);return;}rebuild();};
+    document.addEventListener('haskap-appearance-themes',onThemes);
+    const onApplied=()=>{if(host===mine&&mine.isConnected)updateTheme();};document.addEventListener('haskap-appearance',onApplied);
+    return host;
   }
   window.HaskapAppearance={mount,apply,decorate,enter,exit,validate,defaults,getPreferences:()=>clone(prefs),setPreferences:raw=>{prefs=validate(raw);persist();},move,storageKey:KEY,
-    themes,choose,current:()=>prefs.theme};
+    themes,choose,current:()=>prefs.theme,label:labelOf_,resolve,currentLook,saveTheme,deleteTheme,duplicateTheme,newThemeId,cleanTheme,preview,tile,
+    lookCSS,paletteOf,contrast,onAccent,colorCSS,mode,builtinIds:()=>BUILTIN.map(t=>t.id),retired:()=>({...RETIRED}),
+    choices:()=>clone(CHOICES),fonts:()=>Object.keys(FONTS).map(id=>({id,label:FONT_LABELS[id],family:FONTS[id],style:FONT_STYLES[id]||'normal'})),backgroundNames:()=>({...BACKGROUND_NAMES}),
+    corners:()=>clone(CORNERS),schemeCSS,cornerCSS};
   apply();
 })();

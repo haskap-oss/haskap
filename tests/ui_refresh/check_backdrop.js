@@ -31,7 +31,7 @@ observed.fn([{isIntersecting:false}]);assert.equal(layer.hidden,true);observed.f
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');reduced.matches=true;reduced.fire('change');assert.equal(layer.dataset.animate,'false');checks++;
 const forced=window.matchMedia('(forced-colors: active)');forced.matches=true;forced.fire('change');assert.equal(layer.hidden,true);checks++;
 a.destroy();assert.equal(document.body.children.length,0);assert.equal(document.events.visibilitychange.size,0);assert.equal(window.events.resize.size,0);assert.equal(observed.disconnected,true);assert.equal(frames.size,0);checks++;
-api.reset();assert.equal(api.get().effect,'off');assert.equal(storage.has('haskap_backdrop_v1'),false);assert(source.includes('960/w,640/h'));assert(!/filter:\s*blur|https?:\/\//.test(source));checks++;
+api.reset();assert.equal(api.get().effect,'off');assert.equal(storage.has('haskap_backdrop_v1'),false);assert(source.includes('960/w,640/h'));assert(!/filter:\s*blur|https?:\/\//.test(source.replaceAll("'http://www.w3.org/2000/svg'",'')));checks++;
 // Exercise the actual renderer scheduler with a WebGL API test double.
 let draws=0,deletes=0;
 mockGL={VERTEX_SHADER:1,FRAGMENT_SHADER:2,COMPILE_STATUS:3,LINK_STATUS:4,ARRAY_BUFFER:5,STATIC_DRAW:6,FLOAT:7,TRIANGLES:8,

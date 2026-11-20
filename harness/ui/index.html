@@ -1296,7 +1296,7 @@ details.dx-more{border:1px solid var(--line-soft);border-radius:var(--r-card);pa
 /* ---------------------------------------------------- a calmer workspace
    Content sits on opaque paper. Translucency belongs only to navigation;
    related actions stay together, with one clearly tinted primary action. */
-body{background-image:radial-gradient(ellipse at 8% 0%,var(--blush) 0,transparent 48%)}
+/* No wash behind the page: a background is a choice in Settings (page/ambient_background.js). */
 ::selection{background:var(--accent-soft);color:var(--ink)}
 button.primary:hover:not(:disabled){box-shadow:0 3px 12px var(--accent-ring)}
 input[type=password],input[type=url]{font:inherit;font-size:15px;color:inherit;background:var(--raised);
@@ -3702,19 +3702,18 @@ async function drawSystemSection(page, mine, tab){
   page.append(conv);
   if (typeof drawSystemSettings === 'function') await drawSystemSettings(page);
 }
-// Settings, Voice and look: the themes, each a labelled swatch, with Customize (the appearance
-// studio) folded under them; then the speech model voice input uses (page/voice_settings.js) and
-// Haskap's voice on calls (page/voice_call.js's ready-made row).
+// Settings, Voice and look: every theme as a tile with Create a theme, the background and the
+// sidebar's width (page/appearance_studio.js; Create a theme and Change background open the
+// theme pop-up, page/theme_wizard.js); then the speech model voice input uses
+// (page/voice_settings.js) and Haskap's voice on calls (page/voice_call.js's ready-made row).
+// The old address #settings/look/customize opens the theme pop-up.
 async function drawLookSettings(page, mine, tab){
   const look = setCard('Theme', null, 'settings-group-appearance');
   look.dataset.part = 'appearance-card';
   page.append(look);
-  drawThemeSwatches(look);
-  const f = setFold([el('span', 'set-t', 'Customize'), el('span', 'set-d', 'colors, fonts, density, glass, background')], [],
-    {id: 'appearance-customize', open: tab === 'customize'});
-  f.fold.id = 'appearance-customize';
-  look.append(f.fold);
-  if (window.HaskapAppearance) window.HaskapAppearance.mount(f.body);
+  const box = el('div', 'set-row set-appearance'); look.append(box);
+  if (window.HaskapAppearance) window.HaskapAppearance.mount(box);
+  if (tab === 'customize' && window.HaskapThemeWizard) window.HaskapThemeWizard.open({});
   const voice = setCard('Voice', null, 'settings-group-voice');
   page.append(voice);
   if (typeof drawVoiceSettings === 'function') await drawVoiceSettings(voice);
@@ -3725,29 +3724,6 @@ async function drawLookSettings(page, mine, tab){
       el('p', 'set-d', 'Everyone else on a call gets a different voice of their own.'));
     r.append(g); voice.append(r);
   }
-}
-// The themes (page/appearance_studio.js: the built-in ones, Original first, then the person's
-// saved ones) as labelled swatches: choosing one applies it at once, on this browser.
-function drawThemeSwatches(card){
-  const A = window.HaskapAppearance; if (!A || !A.themes) return;
-  const row = el('div', 'set-row'); const box = el('div', 'set-swatches'); box.id = 'theme-swatches';
-  box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Theme'); box.dataset.part = 'theme-swatches';
-  const paint = () => {
-    const now = A.current();
-    for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.theme === now));
-  };
-  for (const t of A.themes()) {
-    const b = el('button', 'set-swatch'); b.type = 'button'; b.dataset.theme = t.id; b.id = 'theme-' + t.id;
-    b.setAttribute('aria-label', t.name + ' theme');
-    const chip = el('span', 'set-swatch-chip'); chip.setAttribute('aria-hidden', 'true');
-    chip.style.background = 'linear-gradient(135deg,' + t.background + ' 50%,' + t.accent + ' 50%)';
-    b.append(chip, el('span', 'set-swatch-name', t.name));
-    b.onclick = () => { A.choose(t.id); paint(); announce(t.name + ' theme applied.'); };
-    box.append(b);
-  }
-  paint();
-  document.addEventListener('haskap-appearance', () => { if (box.isConnected) paint(); });
-  row.append(box); card.append(row);
 }
 // Scrolls a Settings page to its card id (the address's tab), when there is one.
 function focusFold(page, id){
