@@ -3,8 +3,10 @@
 # Used by: harness.catalog (catalog() overlay), harness.catalog.protocols, harness.runtime.agent_profiles,
 #   harness.workflow, harness.ui (custom agent routes).
 #
-# A custom agent is a person's own agent: a name, a purpose, instructions and the
-# capabilities it may use (harness.catalog.enforcement.CAPABILITIES_SELECTABLE: read
+# A custom agent is a person's own agent: a name, a purpose, instructions, the skills it
+# carries from installed skill packs (skills: [{entry, skill}], only skills a pack's manifest
+# offers, harness.haskap_agents.catalog_view.skill_problem; given to it when it runs as a
+# guest's skill is, harness.workflow.v4.custom_addition) and the capabilities it may use (harness.catalog.enforcement.CAPABILITIES_SELECTABLE: read
 # files, edit files, run commands, web access, project context, run records, see images, use the
 # app in a browser, and the like). It has no fixed role: the slot or step it
 # fills chooses the executor (environment, sandbox, permissions, authority, output), and
@@ -87,11 +89,15 @@ LENGTHS = {"name": (2, 60), "description": (0, 160), "purpose": (0, 600),
 # from the capabilities).
 EDITABLE = ("name", "description", "purpose", "template", "instructions", "capabilities",
             "inputs", "inputs_note", "outputs", "outputs_note", "work_kind", "limits",
-            "downloads", "communication", "interrupts")
+            "downloads", "communication", "interrupts", "skills")
+# The most skills an agent carries, and the fields of one (SkillRef).
+MAX_SKILLS = 12
+SKILL_KEYS = ("entry", "skill")
 # What an export carries (EDITABLE): no ids, versions, history, times, enabled state,
 # model chain, Web search, Context management or authorization. An import never gains
 # project context or Web access; legacy Network in commands is filtered and a missing
-# Downloads field stays Registries only (IMPORT_NEVER; import_agent).
+# Downloads field stays Registries only (IMPORT_NEVER; import_agent). Its skills are kept only
+# from skill packs this catalog lists and this computer has installed (importable_skills).
 EXPORTED = EDITABLE
 IMPORT_NEVER = frozenset({"project_context", "web_access", "network_commands"})
 EXPORT_FORMAT = "haskap-agent"
@@ -149,6 +155,14 @@ class ArtifactRef(BaseModel):
     format: str = ""
 
 
+# A skill an agent carries: a skill pack's entry id and the name of one of the skills its
+# manifest offers (pack.skills). Frozen.
+class SkillRef(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    entry: str
+    skill: str
+
+
 # A custom agent record (frozen, unknown keys refused). The docstring is the pydantic
 # schema description and is kept as it is.
 class CustomAgent(BaseModel):
@@ -179,6 +193,7 @@ class CustomAgent(BaseModel):
     downloads: str = ""
     communication: str = ""
     interrupts: str = ""
+    skills: tuple[SkillRef, ...] = ()
     created: float = 0.0
     saved_at: float = 0.0
     history: tuple[HistoryEntry, ...] = ()
@@ -355,6 +370,34 @@ def _refs_problem(v, *, outputs: bool) -> str:
     return ""
 
 
+# Returns: A problem sentence for the skills an agent carries, "" when they are sound: a list of
+#   at most MAX_SKILLS {entry, skill}, each once, each a skill its skill pack's manifest offers
+#   from a pack this catalog lists and this computer has installed
+#   (harness.haskap_agents.catalog_view.skill_problem).
+def _skills_problem(v) -> str:
+    from harness.haskap_agents import catalog_view
+
+    if not isinstance(v, list | tuple):
+        return "Must be a list of skills."
+    if len(v) > MAX_SKILLS:
+        return f"An agent carries at most {MAX_SKILLS} skills."
+    seen = set()
+    for ref in v:
+        if isinstance(ref, SkillRef):
+            ref = ref.model_dump()
+        if not isinstance(ref, dict) or set(ref) != set(SKILL_KEYS) \
+                or not all(isinstance(ref[k], str) for k in SKILL_KEYS):
+            return "Each skill is {entry, skill}: a skill pack and one of its skills."
+        key = (ref["entry"], ref["skill"])
+        if key in seen:
+            return f"The skill {ref['skill']} is listed twice."
+        seen.add(key)
+        why = catalog_view.skill_problem(ref["entry"], ref["skill"])
+        if why:
+            return f"{ref['skill']}: {why}"
+    return ""
+
+
 # Checks the fields of a custom agent against the library cat (a harness.catalog.Catalog).
 # Inputs: data holds the EDITABLE fields (missing ones read as empty); names are the other
 #   custom agents' names, lower case (the agent being saved left out); check_names False
@@ -420,6 +463,9 @@ def problems(data: dict, cat, *, names: frozenset[str] = frozenset(),
         why = _refs_problem(data.get(f, ()), outputs=f == "outputs")
         if why:
             bad(f, why)
+    why = _skills_problem(data.get("skills", ()))
+    if why:
+        bad("skills", why)
     if not isinstance(data.get("work_kind"), str) or data["work_kind"] not in WORK_KINDS:
         bad("work_kind", f"Choose one of: {', '.join(WORK_KINDS)}.")
     from harness.catalog.agent_settings import TRAITS
@@ -662,10 +708,10 @@ def _clean(fields: dict) -> dict:
     for f in LENGTHS:
         if isinstance(out.get(f), str):
             out[f] = out[f].strip()
-    for f in ("inputs", "outputs", "capabilities"):
+    for f in ("inputs", "outputs", "capabilities", "skills"):
         if isinstance(out.get(f), tuple):
             out[f] = list(out[f])
-    for f in ("inputs", "outputs"):
+    for f in ("inputs", "outputs", "skills"):
         if isinstance(out.get(f), list):
             out[f] = [dict(r) if isinstance(r, dict) else r for r in out[f]]
     if isinstance(out.get("limits"), dict):
@@ -1395,7 +1441,8 @@ def export_agent(cid: str) -> dict:
 # removed; legacy Network in commands is filtered too). Other things it never gains have no
 # field: no chain, no Web search setting, no authorization. Missing Downloads stays Registries only.
 # Returns: (fields, problems); problems as problems() plus unknown or missing fields.
-def agent_from_export(fields: Any, *, names: frozenset[str] = frozenset()) -> tuple[dict, list]:
+def agent_from_export(fields: Any, *, names: frozenset[str] = frozenset(),
+                      left_out: list | None = None) -> tuple[dict, list]:
     if not isinstance(fields, dict):
         return {}, [{"field": "agent", "message": "The agent must be an object."}]
     unknown = [k for k in fields if k not in EXPORTED]
@@ -1411,12 +1458,38 @@ def agent_from_export(fields: Any, *, names: frozenset[str] = frozenset()) -> tu
         data["downloads"] = REGISTRIES
     if isinstance(data.get("capabilities"), list):
         data["capabilities"] = [c for c in data["capabilities"] if c not in IMPORT_NEVER]
+    if isinstance(data.get("skills"), list):
+        data["skills"], gone = importable_skills(data["skills"])
+        if left_out is not None:
+            left_out.extend(gone)
     return data, problems(data, _library(), names=names)
+
+
+# Returns: (the skills of an imported agent it keeps, a sentence for each it leaves out): an
+#   import never gains a skill from a skill pack this catalog does not list or this computer has
+#   not installed, nor one its pack does not offer (catalog_view.skill_problem). A skill that is
+#   not {entry, skill} is kept for problems() to refuse the file.
+def importable_skills(skills: list) -> tuple[list, list[str]]:
+    from harness.haskap_agents import catalog_view
+
+    kept, gone = [], []
+    for ref in skills:
+        if not (isinstance(ref, dict) and set(ref) == set(SKILL_KEYS)
+                and all(isinstance(ref[k], str) for k in SKILL_KEYS)):
+            kept.append(ref)
+            continue
+        why = catalog_view.skill_problem(ref["entry"], ref["skill"])
+        if why:
+            gone.append(f"Left out the skill {ref['skill']} from {ref['entry']}: {why}")
+        else:
+            kept.append(ref)
+    return kept, gone
 
 
 # Checks an agent export file without writing anything.
 # Returns: {"ok": bool, "problems": [{"field", "message"}] (each message names its field),
-#   "agent": fields to create it with ({} when refused)}. Refused: another format or version, a key the format does not
+#   "agent": fields to create it with ({} when refused), "left_out": a sentence for each skill
+#   it does not keep (importable_skills)}. Refused: another format or version, a key the format does not
 #   have, a field over its limit, an unknown capability, template or artifact kind. A file
 #   over 256 KB is the caller's to refuse before parsing.
 def parse_import(doc: Any) -> dict:
@@ -1430,10 +1503,12 @@ def parse_import(doc: Any) -> dict:
     if extra:
         return {"ok": False, "agent": {}, "problems": [
             {"field": k, "message": f"An agent file cannot hold {k!r}."} for k in extra]}
-    data, bad = agent_from_export(doc.get("agent"), names=_names())
+    gone: list[str] = []
+    data, bad = agent_from_export(doc.get("agent"), names=_names(), left_out=gone)
     if bad:
-        return {"ok": False, "agent": {}, "problems": [_field_named(b) for b in bad]}
-    return {"ok": True, "agent": data, "problems": []}
+        return {"ok": False, "agent": {}, "problems": [_field_named(b) for b in bad],
+                "left_out": gone}
+    return {"ok": True, "agent": data, "problems": [], "left_out": gone}
 
 
 # The fields of an agent as the agent editor names them (page/myagents.js), for import refusals.
@@ -1442,7 +1517,7 @@ FIELD_WORDS = {"name": "Name", "description": "Short description", "purpose": "P
                "inputs": "Expected inputs", "inputs_note": "About its inputs",
                "outputs": "Expected outputs", "outputs_note": "About its outputs",
                "work_kind": "Kind of work", "limits": "Limits", "downloads": "Downloads",
-               "communication": "Communication", "interrupts": "Interrupts"}
+               "communication": "Communication", "interrupts": "Interrupts", "skills": "Skills"}
 
 
 # Returns: Import problem p ({"field", "message"}) with a message that names its field: an import

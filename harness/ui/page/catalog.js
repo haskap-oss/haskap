@@ -13,7 +13,10 @@
 //   Haskap's ring around them; View workflow (#catalog/<id>) is the entry's project on GitHub (its
 //   mark, owner / repo, linked at the pinned version), what it does, and four rows: pinned
 //   version, licence, who made it and its risk in a word (never the tier's code) with what that
-//   means for it under the word, in dim text.
+//   means for it under the word, in dim text; a skill pack's has Use it under them (catalogUse:
+//   Ask Haskap to use it, Make an agent with it, Add to a workflow, or Install first). At the top,
+//   All · Agents · Skill packs filters the cards, keeping each shelf's groups and star order, and is
+//   remembered by this browser only (catalogFilter*).
 // Used by: index.html (render, the popstate handler: catalogKeep); reads GET
 //   /api/catalog, /api/catalog/<id>/graph and /api/catalog/installs, and posts
 //   /api/catalog/<id>/install and /api/catalog/<id>/uninstall (harness.ui.entries_routes,
@@ -86,6 +89,22 @@ const CATALOG_CSS = `
 .entry-install .problem{margin:0}.entry-install-retry{justify-self:start}
 @media(max-width:620px){.modal.cat-pop{padding:12px}.cat-pop-head{padding:14px 14px 0}.cat-pop-credit{padding:4px 14px 0}
   .modal.cat-pop .sheet>.body{padding:10px 14px 14px}.cat-facts{gap:9px 16px}}
+/* All · Agents · Skill packs: the app's segmented control (the model menu's Effort, page/composer_models.js). */
+.cat-filter{display:grid;gap:8px;justify-items:start;min-width:0}
+.cat-seg{display:inline-flex;max-width:100%;overflow-x:auto;padding:2px;border-radius:9px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-soft)}
+.cat-seg button{flex:none;min-height:30px;margin:0;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--dim);
+  font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;transition:none}
+.cat-seg button:hover:not(:disabled){color:var(--ink);background:transparent}
+.cat-seg button[aria-pressed=true]{background:var(--raised);color:var(--ink);box-shadow:var(--shadow-sm),0 0 0 1px var(--line-soft)}
+.cat-seg button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
+.cat-filter-note{margin:0;color:var(--dim);font-size:13px}
+.cat-filter-note:empty{display:none}
+/* A skill pack's Use it, in its View workflow: three ways to use it, or Install first. */
+.cat-use{display:grid;gap:10px;margin:18px 0 0;padding:14px 0 0;border-top:1px solid var(--line-soft);min-width:0}
+.cat-use h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
+.cat-use p{margin:0;font-size:13.5px;color:var(--dim);overflow-wrap:anywhere}
+.cat-use-acts{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:620px){.cat-use-acts>button{flex:1 1 100%}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'catalog-css'; s.textContent = CATALOG_CSS; document.head.append(s); })();
 
@@ -270,7 +289,10 @@ function entryInstallWords(e){
 // greyed (.cat-card-off).
 function catalogCard(e){
   const c = el('div', 'cat-card' + (e.installed ? '' : ' cat-card-off')); c.dataset.entry = e.id; c.dataset.part = 'catalog-card';
-  c.dataset.installed = String(!!e.installed);
+  c.dataset.installed = String(!!e.installed); c.dataset.kind = e.kind || '';
+  // Drawn again (installed, uninstalled): it keeps the filter's choice.
+  const page = document.querySelector('#thread [data-part=catalog]');
+  if (page) { const f = CATALOG_FILTERS.find(x => x[0] === catalogFilterNow()); if (f && !f[2](c.dataset.kind)) c.hidden = true; }
   c.append(el('h4', null, e.name), el('p', null, e.summary));
   const meta = el('div', 'cat-meta');
   const inst = el('span', null, entryInstallWords(e)); inst.dataset.part = 'catalog-installed';
@@ -336,13 +358,65 @@ function catalogFollow(c, e, ins, box, go, j){
   if (show(j)) entryInstallsOn(jobs => c.isConnected ? show(jobs[e.id]) : false);
 }
 
+// ---- All · Agents · Skill packs ----
+// The filters, in order: id, words, and whether an entry of kind k is shown under it.
+const CATALOG_FILTERS = [['all', 'All', () => true], ['agents', 'Agents', k => k !== 'skill-pack'],
+  ['packs', 'Skill packs', k => k === 'skill-pack']];
+// What Skill packs says under the control.
+const CATALOG_PACKS_NOTE = 'Skills teach an agent how to do something. Haskap picks them for you, or you can build an agent with them.';
+// The filter chosen, remembered by this browser only ('catalog-filter'; 'all' when storage is
+// closed to the page or holds something else).
+function catalogFilterNow(){
+  let v = 'all';
+  try { v = localStorage.getItem('catalog-filter') || 'all'; } catch (e) { v = 'all'; }
+  return CATALOG_FILTERS.some(f => f[0] === v) ? v : 'all';
+}
+function catalogFilterKeep(v){ try { localStorage.setItem('catalog-filter', v); } catch (e) { /* this page only */ } }
+// The control (a group of pressed buttons, as the model menu's Effort is) and its note, for page.
+function catalogFilterBar(page){
+  const box = el('div', 'cat-filter'); box.dataset.part = 'catalog-filter';
+  const seg = el('div', 'cat-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Show');
+  const note = el('p', 'cat-filter-note'); note.dataset.part = 'catalog-filter-note';
+  for (const [id, words] of CATALOG_FILTERS) {
+    const b = el('button', null, words); b.type = 'button'; b.dataset.filter = id;
+    b.onclick = () => { catalogFilterKeep(id); catalogFilterApply(page, id); };
+    seg.append(b);
+  }
+  box.append(seg, note);
+  return box;
+}
+// Shows only the cards filter id names on the Catalog page drawn, each shelf and group keeping its
+// order (most stars first): a group with none shown loses its heading, a shelf with none its tab,
+// and each tab counts what it shows; the chosen shelf moves to the first one left when it has none.
+function catalogFilterApply(page, id){
+  const show = (CATALOG_FILTERS.find(f => f[0] === id) || CATALOG_FILTERS[0])[2];
+  for (const b of page.querySelectorAll('[data-part=catalog-filter] [data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === id));
+  const note = page.querySelector('[data-part=catalog-filter-note]'); if (note) note.textContent = id === 'packs' ? CATALOG_PACKS_NOTE : '';
+  let first = '';
+  for (const sec of page.querySelectorAll('[data-part=catalog-shelf]')) {
+    let n = 0;
+    for (const grid of sec.querySelectorAll('.cat-grid')) {
+      let k = 0;
+      for (const c of grid.querySelectorAll('[data-part=catalog-card]')) { const on = show(c.dataset.kind || ''); c.hidden = !on; if (on) k++; }
+      grid.hidden = !k; n += k;
+      const head = grid.dataset.group ? sec.querySelector('h4.cat-group[data-group="' + grid.dataset.group + '"]') : null;
+      if (head) head.hidden = !k;
+    }
+    const tab = page.querySelector('[data-part=catalog-tabs] [role=tab][data-tab="' + sec.dataset.shelf + '"]');
+    if (tab) { tab.hidden = !n; const cnt = tab.querySelector('.tab-count'); if (cnt) cnt.textContent = '(' + n + ')'; }
+    if (n && !first) first = sec.dataset.shelf;
+  }
+  const at = page.querySelector('[data-part=catalog-tabs] [role=tab][aria-selected=true]');
+  if ((!at || at.hidden) && first) catalogSelect(first, false);
+}
+
 // Shows shelf id on the Catalog page drawn: its tab chosen, the other shelves hidden. focus: the
 // tab takes focus.
 function catalogSelect(id, focus){
   const page = document.querySelector('#thread [data-part=catalog]');
   if (!page) return;
   const tabs = [...page.querySelectorAll('[data-part=catalog-tabs] [role=tab]')];
-  if (!tabs.some(b => b.dataset.tab === id)) return;
+  if (!tabs.some(b => b.dataset.tab === id && !b.hidden)) return;
   catalogTab = id;
   for (const b of tabs) {
     const on = b.dataset.tab === id;
@@ -373,7 +447,7 @@ async function renderCatalog(entryId, tab){
   const full = (data.shelves || []).filter(s => s.count);
   const tabs = el('div', 'tabs wf-tabs cat-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Shelves');
   tabs.dataset.part = 'catalog-tabs';
-  if (full.length) page.append(tabs);
+  if (full.length) page.append(catalogFilterBar(page), tabs);
   for (const s of full) {
     const b = el('button', null, (s.short || s.title) + ' '); b.type = 'button'; b.setAttribute('role', 'tab');
     b.id = 'cat-tab-' + s.id; b.dataset.tab = s.id; b.title = s.title; b.setAttribute('aria-controls', 'cat-shelf-' + s.id);
@@ -394,7 +468,7 @@ async function renderCatalog(entryId, tab){
     page.append(sec);
   }
   tabs.addEventListener('keydown', ev => {
-    const all = [...tabs.querySelectorAll('[role=tab]')], at = all.indexOf(document.activeElement);
+    const all = [...tabs.querySelectorAll('[role=tab]:not([hidden])')], at = all.indexOf(document.activeElement);
     if (at < 0) return;
     const to = {ArrowRight: (at + 1) % all.length, ArrowLeft: (at - 1 + all.length) % all.length,
       Home: 0, End: all.length - 1}[ev.key];
@@ -405,6 +479,8 @@ async function renderCatalog(entryId, tab){
   const asked = catalogShelf; catalogShelf = '';
   const start = [asked, catalogTab].find(id => full.some(s => s.id === id)) || (full[0] || {}).id;
   if (start) catalogSelect(start, !!asked);
+  // The filter this browser chose last (All when none), over the shelves just drawn.
+  if (full.length) catalogFilterApply(page, catalogFilterNow());
   if (entryId) catalogPopOpen(entryId, tab === 'graph' ? 'graph' : 'workflow', false);
 }
 
@@ -529,8 +605,70 @@ function catalogWorkflow(body, e){
   }
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
+  // A skill pack: Use it.
+  if (e.kind === 'skill-pack') { const use = el('section', 'cat-use'); use.dataset.part = 'catalog-use'; page.append(use); catalogUse(use, e); }
   body.append(page, foot);
   catalogWorkflowFoot(foot, e);
+}
+
+// A skill pack's Use it (into box), in its View workflow: Ask Haskap to use it (a new conversation
+// with "Use <name> to " in the box, not sent), Make an agent with it and Add to a workflow (New
+// agent and New workflow with the pack chosen, page/new_planner.js). Make an agent with it is off,
+// said why, for a pack with no skills an agent can carry. A pack not installed here says so and
+// offers Install first (the Catalog's own install, entryInstall*), the three ways off until it is
+// installed; once it is, they are on and its card behind is drawn again.
+function catalogUse(box, e){
+  box.textContent = '';
+  const h = el('h4', null, 'Use it'); h.id = 'cat-use-h-' + e.id; box.setAttribute('aria-labelledby', h.id); box.append(h);
+  const off = !e.installed, noSkills = !(e.skills || []).length;
+  const leave = fn => () => { if (catalogPop) catalogPop.dismiss(false); fn(); };
+  const acts = el('div', 'cat-use-acts');
+  const act = (part, words, go, cls, why) => {
+    const b = el('button', cls || 'ghost small', words); b.type = 'button'; b.dataset.part = part;
+    b.setAttribute('aria-label', words.replace(/ it$/, ' ' + e.name));
+    b.disabled = off || !!why; if (why) b.title = why;
+    b.onclick = leave(go); acts.append(b); return b;
+  };
+  act('catalog-use-ask', 'Ask Haskap to use it', () => npAskToUse(e.name), 'small');
+  act('catalog-use-agent', 'Make an agent with it', () => npStartAgent({pack: e.id}), '',
+    noSkills ? e.name + ' has no skills an agent can carry. Add it to a workflow instead.' : '');
+  act('catalog-use-workflow', 'Add to a workflow', () => npStartWorkflow({pack: e.id}));
+  if (!off) {
+    box.append(el('p', null, noSkills ? e.name + ' runs as a step: ask Haskap to use it, or add it to a workflow.'
+      : 'Haskap picks skills like these for your plans by itself. You can also ask for this one, build an agent with it, or add it to a workflow.'), acts);
+    return;
+  }
+  const s = e.size || {};
+  const said = el('p', null, e.name + ' isn’t installed yet' + (s.words ? ' (' + s.words + ')' : '') + '. Install it first to use it.');
+  said.dataset.part = 'catalog-use-not-installed';
+  const ins = el('button', 'small', 'Install'); ins.type = 'button'; ins.dataset.part = 'catalog-use-install';
+  ins.setAttribute('aria-label', 'Install ' + e.name + (s.words ? ', ' + s.words : ''));
+  const progress = el('div', 'entry-install'); progress.dataset.part = 'catalog-use-progress';
+  // Shows job j and follows it until it ends: installed, Use it is drawn again with its ways on.
+  const follow = j => {
+    const show = job => {
+      if (job && job.state === 'installed') {
+        e.installed = true; e.install = null; entryUninstalled.delete(e.id);
+        if (box.isConnected) { catalogUse(box, e); const b = box.querySelector('[data-part=catalog-use-ask]'); if (b) b.focus(); }
+        catalogCardRedraw(e);
+        return false;
+      }
+      ins.hidden = entryInstallGoing(job); ins.disabled = entryInstallGoing(job);
+      entryInstallShow(progress, job, e.name, go);
+      return entryInstallGoing(job) && box.isConnected;
+    };
+    if (show(j)) entryInstallsOn(jobs => box.isConnected ? show(jobs[e.id]) : false);
+  };
+  const go = async () => {
+    ins.disabled = true;
+    const j = await entryInstallStart(e.id);
+    if (j.error) { ins.disabled = false; entryInstallShow(progress, {state: 'failed', error: j.error}, e.name, go); return; }
+    follow(j);
+  };
+  ins.onclick = go;
+  const first = el('div', 'cat-use-acts'); first.append(ins);
+  box.append(said, first, progress, acts);
+  if (e.install) follow(e.install);
 }
 
 // View workflow's footer (foot) for entry e: a quiet Uninstall when it is installed and can be

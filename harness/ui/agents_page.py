@@ -114,6 +114,15 @@ def _custom_runs(a) -> list[dict]:
              "detail": ("with " + ", ".join(names)) if names else "with no tools"}]
 
 
+# Returns: The skills custom agent ``a`` carries, as View agent's Skills row shows them: one
+#   {"entry", "skill", "pack", "repo", "pinned_url", "licence", "risk", "installed", "problem"}
+#   each (harness.haskap_agents.catalog_view.skill_facts), in its order.
+def _custom_skills(a) -> list[dict]:
+    from harness.haskap_agents import catalog_view
+
+    return [catalog_view.skill_facts(s.entry, s.skill) for s in a.skills]
+
+
 # The maker of the person's own agents and workflows as the server says it; the page puts in
 #   their GitHub user's @handle when GitHub is connected (it already reads GET /api/github).
 YOU = "@you"
@@ -122,7 +131,8 @@ YOU = "@you"
 # Returns: Agents and workflows' data: {"agents": [...], "workflows": [...]}. An agent, as its
 #   card and View agent (the mockup's A1) show it: {"id", "name", "by", "version" (a custom
 #   agent's, else 0), "does", "model" (its model line), "runs": [{"name", "repo", "pinned_url",
-#   "detail"} | {"text", "detail"}], "joins", "handle", "profile" (the agent profile whose model
+#   "detail"} | {"text", "detail"}], "skills" (an agent of the person's: the skills it carries,
+#   _custom_skills), "joins", "handle", "profile" (the agent profile whose model
 #   View agent's Change sets: "spec" for Haskap, a custom agent's own id; "" for a guest, whose
 #   model is chosen when it is invited), "own" (a custom agent, which Duplicate and Export work
 #   on), "deletable" (every agent but Haskap: Delete moves it to Trash, agent_trash)}. A
@@ -165,7 +175,7 @@ def library(state) -> dict:
         agents.append({
             "id": a.id, "name": a.name, "by": you, "version": a.version,
             "does": a.purpose or a.description, "model": _model_line(views.get(a.id)),
-            "runs": _custom_runs(a),
+            "runs": _custom_runs(a), "skills": _custom_skills(a),
             "joins": False, "handle": "", "profile": a.id, "own": True,
             "deletable": True})
     return {"agents": agents, "workflows": workflows(state, you)}

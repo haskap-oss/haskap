@@ -29,7 +29,13 @@
 #                                           conversation with Haskap: 202 {job, id, said}); an
 #                                           edit of one of its messages (edit_of) continues it
 #                                           anew from before that message; intent "agent"
-#                                           (New agent): Haskap is to make an agent
+#                                           (New agent): Haskap is to make an agent; "workflow"
+#                                           (New workflow): a workflow to run again; pack: the
+#                                           skill pack chosen in the Catalog; opening: true
+#                                           keeps Haskap's opening as the first message
+# GET  /api/agents/opening?for=agent|workflow&pack=<id>
+#                                           Haskap's own first message of New agent or New
+#                                           workflow, with three suggestions (no model call)
 # POST /api/agents/planner/call {connection, effort, request_id}
 #                                           a conversation for a voice call started on a
 #                                           fresh chat (200 {id}): no message, no turn; the
@@ -359,6 +365,22 @@ def _busy(cid: str):
     return None
 
 
+# Returns: (status, GET /api/agents/opening?for=agent|workflow&pack=<id>): Haskap's own first
+#   message of New agent or New workflow (harness.haskap_agents.opening.assemble), from the
+#   catalog and the names of the files of the window's repository, with no model call; 400 for
+#   another kind or a pack that is not a listed skill pack.
+def opening_of(state, kind: str, pack: str = "") -> tuple[int, dict]:
+    from harness.haskap_agents import opening
+    from harness.ui import host_runs
+
+    project = host_runs._project(state)
+    try:
+        return 200, opening.assemble(str(kind or ""), pack=str(pack or ""),
+                                     repo=project["path"] if project else None)
+    except ValueError as exc:
+        return 400, {"error": str(exc)}
+
+
 # Answers the GETs this module owns. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
     from harness.ui import memory_routes, model_picker, plan_runs
@@ -371,6 +393,10 @@ def get(handler, path: str, query: dict) -> bool:
         return True
     if path == "/api/agents/conversations":
         handler._json(200, sidebar())
+        return True
+    if path == "/api/agents/opening":
+        handler._json(*opening_of(handler.state, (query.get("for") or [""])[0],
+                                  (query.get("pack") or [""])[0]))
         return True
     m = re.match(r"^/api/agents/job/([^/]+)$", path)
     if m:
@@ -526,9 +552,17 @@ def post(handler, path: str, body: dict) -> bool:
                 from harness import memory
 
                 memory.sync(project["path"], host_runs.root_of(handler.state))
+            # New agent or New workflow opened with Haskap's own message (body "opening":
+            # true): assembled again here from the catalog, never taken from the page, and kept
+            # as the conversation's first message.
+            said = ""
+            if body.get("opening") is True and text("intent") in ("agent", "workflow"):
+                status, got = opening_of(handler.state, text("intent"), text("pack"))
+                said = got.get("text", "") if status == 200 else ""
             conv = planner.create(req, conn, spoken=spoken, files=files, workflow=workflow,
                                   continues=continues, project=project, intent=text("intent"),
-                                  effort=text("effort"), agent=text("agent"))
+                                  effort=text("effort"), agent=text("agent"),
+                                  pack=text("pack"), opening=said)
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
             return True

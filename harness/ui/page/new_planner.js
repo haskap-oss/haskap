@@ -14,7 +14,9 @@
 //   guest that could not answer with its own retry (at a plan's limit: when it resets, in your
 //   time), what the conversation started from (attached files, a workflow of yours, an
 //   earlier conversation it continues), and an agent Haskap proposed, with Save agent (New agent
-//   on Agent profiles opens a new conversation for that: npStartAgent).
+//   on Agent profiles opens a new conversation for that: npStartAgent; New workflow:
+//   npStartWorkflow; both open with Haskap's own first message, npOpeningInto, and may come with a
+//   skill pack chosen in the Catalog; Ask Haskap to use it: npAskToUse).
 // Used by: index.html (render: renderNewPlanner; the conversation box opens a conversation here
 //   after its first message, when Haskap's model is on a plan); reads and writes
 //   /api/agents (harness.ui.agents_routes, harness.ui.plan_runs). A turn runs on the server in
@@ -74,6 +76,16 @@ const NEWPLAN_CSS = `
 .np-survey .np-survey-other input{flex:1;min-width:0;border:0;border-radius:0;background:transparent;height:40px;padding:0;font-size:14px;color:var(--ink);box-shadow:none;outline:none}
 .np-survey-keys{color:var(--faint);font-size:11.5px;padding:6px 4px 0;text-align:center}
 @media (max-width:640px){.np-agent dl{grid-template-columns:1fr}}
+/* Haskap's opening of New agent and New workflow, on the new conversation's page: its message
+   (Haskap's mark and name, as in a conversation) with three suggestions in the start page's style. */
+.np-msgs.np-opening{margin:26px 0 0}
+.np-msgs.np-opening > .np-msg[data-who=planner]{max-width:min(760px,calc(100% - 40px));color:var(--ink)}
+.np-opening .np-opening-text{margin:0;max-width:none;font-size:15px;line-height:1.6;color:var(--ink)}
+.np-opening .prompt-ideas.np-opening-ideas{margin:12px 0 2px}
+.np-opening .prompt-ideas-list{grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:8px}
+.np-opening .prompt-ideas .prompt-idea,.np-opening .prompt-ideas .prompt-idea:first-child{min-height:0;padding:8px 10px;border:1px solid var(--line-soft);border-radius:var(--r-box);background:var(--bg)}
+.np-opening .prompt-ideas .prompt-idea:hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent-ring)}
+.np-opening .prompt-ideas .prompt-idea:focus-visible{outline:2px solid var(--link);outline-offset:1px}
 `;
 (() => { const s = document.createElement('style'); s.id = 'newplan-css'; s.textContent = NEWPLAN_CSS; document.head.append(s); })();
 
@@ -92,20 +104,112 @@ const npAdjusting = new Set();
 // npNewAgent, the agent to change, and its name); '' otherwise. index.html updateComposer clears
 // them once another page opens.
 let npNewIntent = '', npNewAgent = {id: '', name: ''};
+// The skill pack chosen in the Catalog for the next new conversation (its "Make an agent with it"
+// or "Add to a workflow"), by entry id; '' otherwise. Cleared with npNewIntent.
+let npNewPack = '';
+// Haskap's opening shown on the new conversation's page: {intent, pack} it was assembled for, or
+// null (GET /api/agents/opening; npOpeningInto).
+let npOpening = null;
 
 // New agent (Agents and workflows): agents are made through Haskap, never in a form. Opens a new
-// conversation whose first message describes the agent; Haskap asks what it needs and proposes it.
-// With an agent of the person's ({id, name}: Edit with Haskap in its View agent), the conversation
-// starts from that agent as saved, and Haskap proposes its changes, saved as a new version.
+// conversation with Haskap's own first message (npOpeningInto); the person's first message
+// describes the agent; Haskap asks what it needs and proposes it. With an agent of the person's
+// ({id, name}: Edit with Haskap in its View agent), the conversation starts from that agent as
+// saved, and Haskap proposes its changes, saved as a new version. With {pack} (a skill pack's
+// "Make an agent with it" in the Catalog), the opening names that pack and its suggestions use it.
 function npStartAgent(agent){
-  open('none'); npNewIntent = agent && agent.id ? 'edit_agent' : 'agent';
+  npNewIntent = agent && agent.id ? 'edit_agent' : 'agent';
   npNewAgent = agent && agent.id ? {id: agent.id, name: agent.name || ''} : {id: '', name: ''};
+  npNewPack = agent && agent.pack ? String(agent.pack) : '';
+  open('none');
   if (typeof updateComposer === 'function') updateComposer();
   const box = $('#input'); if (box) box.focus();
 }
 
-// The agent Haskap proposed (v.agent: {version, fields, tools, saved, edit_of}): its name, what it
-// is for, its instructions and tools, and Save agent (POST /api/agents/c/<id>/save-agent with the
+// New workflow (Agents and workflows' Workflows tab, or a skill pack's "Add to a workflow" with
+// {pack}): a new conversation with Haskap's own first message about workflows; Haskap plans one
+// from catalog entries and skills, kept on the Workflows tab.
+function npStartWorkflow(opts){
+  npNewIntent = 'workflow'; npNewAgent = {id: '', name: ''};
+  npNewPack = opts && opts.pack ? String(opts.pack) : '';
+  open('none');
+  if (typeof updateComposer === 'function') updateComposer();
+  const box = $('#input'); if (box) box.focus();
+}
+
+// "Ask Haskap to use it" (a skill pack in the Catalog): a new conversation with "Use <name> to "
+// typed in the box and the cursor at its end; nothing is sent. A draft already in the box is kept,
+// the words put after it on a line of their own.
+function npAskToUse(name){
+  npNewIntent = ''; npNewAgent = {id: '', name: ''}; npNewPack = '';
+  open('none');
+  const box = $('#input'); if (!box) return;
+  const words = 'Use ' + name + ' to ';
+  const had = box.value.replace(/\s+$/, '');
+  box.value = had ? had + '\n\n' + words : words;
+  box.dispatchEvent(new Event('input', {bubbles: true}));
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+
+// Whether the new conversation's page shows Haskap's opening for the intent now (the composer
+// sends opening: true, and the server keeps it as the first message).
+function npOpeningShown(){
+  return !!(npOpening && npOpening.intent === npNewIntent && npOpening.pack === npNewPack
+    && document.querySelector('#thread [data-part=np-opening] [data-part=np-opening-text]'));
+}
+
+// Haskap's own first message on the new conversation's page, for New agent and New workflow
+// (npNewIntent 'agent' or 'workflow'): put into box (the welcome page) as a Haskap message (its
+// logo, "Haskap" above it), never as the person's; its words and three suggestions come from GET
+// /api/agents/opening, which the server assembles from the catalog and the repository's file names
+// with no model call. A suggestion sends its request as the person's message (the composer's own
+// Send, with the intent); from there it is a normal conversation. Returns: whether it drew one.
+function npOpeningInto(box){
+  const intent = typeof npNewIntent === 'string' ? npNewIntent : '';
+  if (intent !== 'agent' && intent !== 'workflow') { npOpening = null; return false; }
+  const pack = npNewPack;
+  npOpening = {intent, pack};
+  const msgs = el('div', 'np-msgs np-opening'); msgs.dataset.part = 'np-opening';
+  const m = el('div', 'np-msg'); m.dataset.who = 'planner'; m.dataset.mark = ''; m.dataset.logo = '';
+  m.append(el('div', 'np-who', 'Haskap'));
+  const said = el('div', 'np-opening-body'); said.setAttribute('aria-live', 'polite');
+  m.append(said); msgs.append(m); box.append(msgs);
+  const q = '/api/agents/opening?for=' + intent + (pack ? '&pack=' + encodeURIComponent(pack) : '');
+  api(q).then(o => {
+    if (!said.isConnected || npNewIntent !== intent || npNewPack !== pack) return;
+    if (!o || o.error) { said.append(el('p', 'np-problem', (o && o.error) || 'Haskap could not open this.')); return; }
+    const text = el('p', 'np-opening-text', o.text); text.dataset.part = 'np-opening-text';
+    const ideas = el('div', 'prompt-ideas np-opening-ideas'); ideas.dataset.part = 'np-opening-ideas';
+    ideas.setAttribute('aria-label', 'Suggestions');
+    const list = el('div', 'prompt-ideas-list');
+    for (const s of o.suggestions || []) {
+      const b = el('button', 'prompt-idea'); b.type = 'button'; b.dataset.part = 'np-opening-suggestion';
+      b.append(el('span', 'prompt-idea-label', s.label), el('span', 'prompt-idea-detail', s.request));
+      b.onclick = () => npSuggest(s.request);
+      list.append(b);
+    }
+    ideas.append(list); said.append(text, ideas);
+  }).catch(e => { if (said.isConnected && e.message !== 'locked') said.append(el('p', 'np-problem', 'Haskap could not open this: ' + e.message)); });
+  return true;
+}
+
+// Sends a suggestion of Haskap's opening as the person's first message: the request goes in the
+// box and the composer's Send sends it, with the intent and pack. A box that is held (the start
+// page's steps not done) says why and sends nothing; a draft already in the box is kept and
+// nothing is sent (as the start page's ideas keep one), so nothing typed is lost.
+function npSuggest(request){
+  const box = $('#input'), send = $('#send');
+  if (!box || !send) return;
+  if (box.readOnly || send.disabled) { announce(box.readOnly ? box.placeholder : 'Haskap cannot take a message yet.'); return; }
+  if (box.value.trim()) { announce('Your draft is kept. Clear it first to send a suggestion.'); box.focus(); return; }
+  box.value = request; box.dispatchEvent(new Event('input', {bubbles: true}));
+  send.click();
+}
+
+// The agent Haskap proposed (v.agent: {version, fields, tools, skills, saved, edit_of}): its name,
+// what it is for, its instructions, tools and skills (each with its pack, licence and risk), and
+// Save agent (POST /api/agents/c/<id>/save-agent with the
 // version read); once saved, a link to its View agent in Agents and workflows. Changes to an agent
 // of the person's (edit_of: Edit with Haskap) are "Proposed changes", saved as its new version,
 // its limits kept as they are. Returns the element.
@@ -118,6 +222,12 @@ function npAgent(cid, v, refresh){
   const row = (k, x) => { if (!String(x || '').trim()) return; dl.append(el('dt', null, k), el('dd', null, x)); };
   row('Description', f.description); row('Purpose', f.purpose); row('Instructions', f.instructions);
   row('Tools', (a.tools || []).map(t => t.label).join(', ') || 'None');
+  // The skills it carries from installed skill packs: each with its pack, licence and risk.
+  if ((a.skills || []).length) {
+    row('Skills', a.skills.map(s => s.skill + ' from ' + s.pack + (s.licence ? ' · ' + s.licence : '')
+      + (s.risk ? ' · Risk: ' + s.risk : '')).join('\n'));
+    dl.lastElementChild.dataset.part = 'np-agent-skills';
+  }
   sec.append(dl);
   if (a.edit_of) { const k = el('p', 'dim', 'Limits are kept as they are. Saving makes a new version of the same agent.'); k.dataset.part = 'np-agent-limits'; sec.append(k); }
   sec.append(el('p', 'dim', 'Its tools alone decide what it may do; its words never grant anything. Saving approves no spending.'));
