@@ -426,6 +426,19 @@ git:
 # check: a LibriSpeech test-clean utterance (CC-BY-4.0, openslr.org/12) from the same revision,
 # transcribed by the installer in the confined driver; it must hear the words in says. Nothing
 # updates itself: a new engine or model is a change here, installed again into a new folder.
+# choices: the other speech models one may choose in Settings, Models & usage, Voice input
+# (harness.voice.choices), pinned the same way and installed only when chosen, each into a
+# folder of its own (the engine stays the one above; each is checked on the same clip). They
+# and the words the person reads (id, summary, good_at, languages, memory_mb) are not part of
+# the engine folder's digest, so adding one installs nothing again. Measured here on
+# 2026-11-19 (120 LibriSpeech test clips, 16.6 minutes, CC-BY-4.0; clean, "other", and the
+# clean ones mixed with pink noise or six-speaker babble at 5 dB; 4 threads on this PC's
+# Ryzen AI Max+ 395): word error rate clean / other / pink / babble, and seconds of work per
+# second of speech:
+#   Whisper base     5.9 / 13.6 / 14.2 / 25.8 %, 0.055
+#   Whisper small    2.8 /  6.4 /  6.9 / 11.9 %, 0.18
+#   Whisper turbo    1.7 /  6.0 /  3.8 /  6.7 %, 0.19
+#   Parakeet Ultra   2.1 /  4.7 /  4.1 /  6.5 %, 0.024
 voice:
   requirements: config/voice/requirements.txt
   licence_policy: config/cad/licences.yaml
@@ -434,7 +447,12 @@ voice:
     version: "2.0.1"             # released 2026-10-26
     licence: Apache-2.0
   model:
+    id: whisper-base
+    label: Whisper base
     name: Whisper base (multilingual, int8)
+    summary: Quick and small, the default. Fine for clear speech in a quiet room.
+    good_at: Fastest Whisper; makes more mistakes with noise or accents
+    languages: About 100 languages
     licence: MIT
     source: https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base
     revision: bb53ee204431c90d314c1cc08d28d23e5b7927cc
@@ -458,6 +476,83 @@ voice:
     licence: CC-BY-4.0 (LibriSpeech, Panayotov et al., openslr.org/12)
     says: "after early nightfall the yellow lamps would light up here and there the squalid quarter of the brothels"
   checked: "2026-11-13"          # wheels against PyPI's sha256; model files against Hugging Face's LFS sha256 and a download
+  choices:                       # checked 2026-11-19: each file against Hugging Face's LFS sha256 and a download
+    whisper-small:
+      name: Whisper small
+      summary: More accurate than base in the same languages, needs about 1.4 GB of memory.
+      good_at: About half the mistakes of base; takes about 3 times as long
+      languages: About 100 languages
+      kind: whisper
+      licence: MIT                 # github.com/openai/whisper LICENSE
+      source: https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small
+      revision: 8f3c18b358db4d1f2fc1eae49d75cd20989e4309
+      memory_mb: 6144
+      files:
+        encoder:
+          path: small-encoder.int8.onnx
+          size: 112442483
+          sha256: 4cbe7b22fa9026b843b60a68640c747de05bafb1a11b57edc0e66c232d9f33a9
+        decoder:
+          path: small-decoder.int8.onnx
+          size: 262226114
+          sha256: acad50b5c782696e91b55914cc5ab4f756f1532f76e22aa6fc615f39fb69a8ee
+        tokens:
+          path: small-tokens.txt
+          size: 816730
+          sha256: b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126
+    whisper-turbo:
+      # OpenAI's Whisper large-v3-turbo (weights MIT), exported by sherpa-onnx with int8 weights.
+      name: Whisper turbo
+      summary: Most accurate in about 100 languages; a 1 GB download, needs about 2.5 GB of memory.
+      good_at: As accurate as Parakeet Ultra, but slower; takes about 3 times as long as base
+      languages: About 100 languages
+      kind: whisper
+      licence: MIT                 # github.com/openai/whisper LICENSE
+      source: https://huggingface.co/csukuangfj/sherpa-onnx-whisper-turbo
+      revision: 2ca6ff69fc878651b770880507669577ac41c2ff
+      memory_mb: 8192
+      files:
+        encoder:
+          path: turbo-encoder.int8.onnx
+          size: 674716297
+          sha256: b02dcdf54f348741e93fe732b67d933c8dcb6735655f710640143081db38878b
+        decoder:
+          path: turbo-decoder.int8.onnx
+          size: 361080764
+          sha256: 20accd02388482eb3a46bd615631adfdc85e1eb2c7db9ea3f02a40ffe6b81547
+        tokens:
+          path: turbo-tokens.txt
+          size: 816730
+          sha256: b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126
+    parakeet-ultra:
+      # Moondream's Parakeet Ultra (a post-training of NVIDIA's parakeet-tdt-0.6b-v3; weights
+      # CC-BY-4.0, huggingface.co/moondream/parakeet-ultra), exported by sherpa-onnx (int8).
+      name: Parakeet Ultra
+      summary: Most accurate, and the quickest; needs about 1.5 GB of memory.
+      good_at: Best with background noise and other people talking
+      languages: English and 24 other European languages
+      kind: nemo_transducer
+      licence: CC-BY-4.0
+      source: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8
+      revision: 402e1190ce85b9793118ee223db21fb0d12f52db
+      memory_mb: 6144
+      files:
+        encoder:
+          path: encoder.int8.onnx
+          size: 652282345
+          sha256: b43072e1b721f18a3df03fcfeb763ff7c4debdf29843598a3aba2f703e2780a3
+        decoder:
+          path: decoder.int8.onnx
+          size: 11845274
+          sha256: 1fab98fe6c12aded87d2da66272cc9e148d0a0044ce3850a12fe56302ec4a922
+        joiner:
+          path: joiner.int8.onnx
+          size: 6355277
+          sha256: 8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2
+        tokens:
+          path: tokens.txt
+          size: 93939
+          sha256: d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d
 # Machines (harness/machines, docs/machines.md): the steps of a run can be placed on this PC's
 # own Incus or on another machine's, each in an Incus instance of its own with the same controls
 # as here. Incus (Apache-2.0, github.com/lxc/incus; its source at this tag in

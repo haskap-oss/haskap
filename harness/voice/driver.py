@@ -1,14 +1,15 @@
 # harness/voice/driver.py
-# Purpose: The confined speech driver: turns one clip of 16-bit PCM into text with the pinned sherpa-onnx engine.
+# Purpose: The confined speech driver: turns one clip of 16-bit PCM into text with the pinned sherpa-onnx engine and the model in use.
 # Used by: harness.voice.transcribe (copied into the run's scratch folder as haskap_voice_driver.py
 #   and run as [python, -I, -S, -B, haskap_voice_driver.py] through harness.cad.confined, the
 #   request as JSON on stdin).
 #
 # It imports nothing of Haskap's: the standard library, and sherpa_onnx from the engine folder
 # the request names (read-only to it). It reads one request, lowers its own limits (CPU seconds,
-# memory MB, largest file MB, no core files) before the engine loads, decodes each chunk the
-# caller chose (Whisper reads at most 30 seconds at a time) and prints one answer line:
-# RESULT_MARK followed by JSON ({"ok": true, "text", "language"} or {"ok": false, "error"}).
+# memory MB, largest file MB, no core files) before the engine loads the model of the kind the
+# request names, decodes each chunk the caller chose (Whisper reads at most 30 seconds at a
+# time) and prints one answer line: RESULT_MARK followed by JSON ({"ok": true, "text",
+# "language"} or {"ok": false, "error"}, with "stage": "load" when the model did not load).
 # It has no network (seccomp, harness.runtime.confine) and writes only its scratch folder.
 
 from __future__ import annotations
@@ -47,17 +48,40 @@ def _answer(obj: dict) -> int:
     return 0 if obj.get("ok") else 1
 
 
+# Returns: The engine's recognizer of the request's model, by its kind: "whisper" (encoder,
+#   decoder, tokens; the language asked for or "" to let it tell) or "nemo_transducer" (NVIDIA
+#   Parakeet TDT: encoder, decoder, joiner, tokens).
+# Errors: ValueError for another kind; whatever the engine raises when the files do not load.
+def _recognizer(sherpa_onnx, req: dict):
+    model, threads = req["model"], max(1, min(8, int(req.get("threads") or 2)))
+    kind = str(model.get("kind") or "whisper")
+    if kind == "whisper":
+        return sherpa_onnx.OfflineRecognizer.from_whisper(
+            encoder=str(model["encoder"]), decoder=str(model["decoder"]),
+            tokens=str(model["tokens"]), language=str(req.get("language") or ""),
+            task="transcribe", num_threads=threads)
+    if kind == "nemo_transducer":
+        return sherpa_onnx.OfflineRecognizer.from_transducer(
+            encoder=str(model["encoder"]), decoder=str(model["decoder"]),
+            joiner=str(model["joiner"]), tokens=str(model["tokens"]),
+            model_type="nemo_transducer", num_threads=threads)
+    raise ValueError(f"this driver loads no {kind!r} model")
+
+
 # Returns: The text of the clip (each chunk decoded on its own, the texts joined with spaces)
-#   and the language the engine heard first.
+#   and the language the engine heard first; {"ok": False, "stage": "load", "error"} when the
+#   model does not load.
 def transcribe(req: dict) -> dict:
     sys.path.append(str(req["engine"]))
     import sherpa_onnx
 
-    model = req["model"]
-    rec = sherpa_onnx.OfflineRecognizer.from_whisper(
-        encoder=str(model["encoder"]), decoder=str(model["decoder"]),
-        tokens=str(model["tokens"]), language=str(req.get("language") or ""),
-        task="transcribe", num_threads=max(1, min(8, int(req.get("threads") or 2))))
+    try:
+        rec = _recognizer(sherpa_onnx, req)
+    except MemoryError:
+        return {"ok": False, "stage": "load", "error": "it ran out of its memory limit while "
+                                                        "loading the model"}
+    except Exception as exc:  # noqa: BLE001 - a model that does not load is the answer
+        return {"ok": False, "stage": "load", "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
     rate = int(req["rate"])
     pcm = array.array("h")
     pcm.frombytes(base64.b64decode(req["pcm"]))

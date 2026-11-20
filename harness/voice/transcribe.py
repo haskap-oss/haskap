@@ -1,7 +1,7 @@
 # harness/voice/transcribe.py
 # Purpose: Turns one recorded clip into text on this computer: checks the WAV, skips silence, splits it for Whisper and runs the confined driver.
 # Used by: harness.voice.route (the UI server's /api/voice/transcribe), harness.voice.install
-#   (the self-check), tests/voice/.
+#   and harness.voice.choices (the self-checks), tests/voice/.
 #
 # The browser sends 16-bit PCM WAV (page/voice.js records with WebAudio and writes 16 kHz mono),
 # so no audio decoder is needed and none runs: read_wav accepts 16-bit PCM only, 1 or 2
@@ -40,6 +40,9 @@ RATES = (8000, 48000)
 MAX_WAV_BYTES = MAX_SECONDS * 48000 * 2 * 2 + 4096
 MAX_CHUNK = 28.0
 MIN_CHUNK = 18.0
+# The chunk bounds (min, max seconds) of each kind of model: Whisper reads 30 seconds at most;
+# Parakeet's card asks for 15 to 20 second pieces cut at silences.
+CHUNK_SECONDS = {"whisper": (MIN_CHUNK, MAX_CHUNK), "nemo_transducer": (12.0, 20.0)}
 FRAME_SECONDS = 0.03
 # A frame quieter than this (RMS of 16-bit samples, about -50 dBFS) is silence.
 SILENCE_RMS = 100.0
@@ -68,12 +71,14 @@ class Clip:
         return len(self.samples) / self.rate
 
 
-# The bounds of one transcription: whisper base on up to MAX_SECONDS of audio, a few threads.
-def limits():
+# The bounds of one transcription: the model in use (its pinned memory; whisper base 4096 MB) on
+#   up to MAX_SECONDS of audio, a few threads; a larger model gets more CPU time.
+def limits(model: runtime.Model | None = None):
     from harness.runtime.confined_driver import Limits
 
-    return Limits(cpu_seconds=240, memory_mb=4096, wall_seconds=120.0, output_bytes=200_000,
-                  file_mb=16)
+    memory = max(runtime.MEMORY_MB, model.memory_mb if model is not None else 0)
+    return Limits(cpu_seconds=240 if memory <= runtime.MEMORY_MB else 480, memory_mb=memory,
+                  wall_seconds=120.0, output_bytes=200_000, file_mb=16)
 
 
 # Returns: The clip in data as mono 16-bit samples.
@@ -121,17 +126,19 @@ def frame_levels(samples: array.array, rate: int) -> list[float]:
 
 
 # Returns: [start, end) sample ranges covering the clip, each at most MAX_CHUNK seconds, cut at
-#   the quietest frame between MIN_CHUNK and MAX_CHUNK seconds into the chunk; ranges with no
-#   frame above SILENCE_RMS are left out (so a silent clip gives []).
-def chunks(clip: Clip) -> list[list[int]]:
+#   the quietest frame between MIN_CHUNK and MAX_CHUNK seconds into the chunk (other bounds
+#   when given: CHUNK_SECONDS of the model's kind); ranges with no frame above SILENCE_RMS are
+#   left out (so a silent clip gives []).
+def chunks(clip: Clip, bounds: tuple[float, float] = (MIN_CHUNK, MAX_CHUNK)) -> list[list[int]]:
+    min_chunk, max_chunk = bounds
     rate, total = clip.rate, len(clip.samples)
     n = max(1, int(rate * FRAME_SECONDS))
     levels = frame_levels(clip.samples, rate)
     out, start = [], 0
     while start < total:
         end = total
-        if total - start > MAX_CHUNK * rate:
-            lo, hi = (start + int(MIN_CHUNK * rate)) // n, (start + int(MAX_CHUNK * rate)) // n
+        if total - start > max_chunk * rate:
+            lo, hi = (start + int(min_chunk * rate)) // n, (start + int(max_chunk * rate)) // n
             quiet = min(range(lo, hi), key=lambda i: levels[i])
             end = min(total, quiet * n + n // 2)
         if max(levels[start // n:max(start // n + 1, end // n)], default=0.0) >= SILENCE_RMS:
@@ -141,15 +148,21 @@ def chunks(clip: Clip) -> list[list[int]]:
 
 
 # Returns: The model to use: the owner's own (runtime.owner_model) when they named one, else
-#   the pinned model of rt.
+#   the one chosen in Settings (harness.voice.choices.in_use: pinned, installed and not failed
+#   to load), else the pinned default of rt.
 # Errors: VoiceError "model" when the owner's model is named but unusable.
 def choose_model(rt: runtime.Runtime) -> runtime.Model:
+    from harness.voice import choices
+
     try:
         own = runtime.owner_model()
     except runtime.OwnerModelError as exc:
         raise VoiceError("model", f"Your own speech model is not used: {exc}. Correct or remove "
                                   f"{runtime.owner_file()} to talk again.") from None
-    return own or rt.model
+    if own is not None:
+        return own
+    chosen, _notice = choices.in_use()
+    return rt.model if chosen is None or chosen.default else choices.model_of(chosen, rt)
 
 
 # Returns: The confined driver of voice input on Haskap's interpreter, reading the engine and
@@ -162,19 +175,49 @@ def driver(rt: runtime.Runtime, model: runtime.Model):
                            shown=(rt.home, *model.files()), mark=RESULT_MARK, name="voice")
 
 
+# Runs the confined driver on the clip's chunks with model.
+# Returns: The driver's answer ({"ok", "text", "language"} or {"ok": False, "error", "stage"}).
+# Errors: VoiceError "failed" when the engine cannot be confined here.
+def _run(clip: Clip, model: runtime.Model, rt: runtime.Runtime, language: str,
+         cancel: threading.Event | None) -> dict:
+    from harness.runtime import confined_driver as confined
+
+    pcm = clip.samples if sys.byteorder == "little" else array.array("h", clip.samples)
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    parts = {"kind": model.kind, "encoder": str(model.encoder), "decoder": str(model.decoder),
+             "tokens": str(model.tokens)}
+    if model.joiner is not None:
+        parts["joiner"] = str(model.joiner)
+    req = {"engine": str(rt.engine), "language": language[:8], "model": parts,
+           "rate": clip.rate, "chunks": chunks(clip, CHUNK_SECONDS.get(model.kind, (MIN_CHUNK,
+                                                                                  MAX_CHUNK))),
+           "threads": min(4, os.cpu_count() or 1), "pcm": base64.b64encode(pcm.tobytes()).decode()}
+    try:
+        return confined.request(req, cwd=rt.home, writable=[],
+                                readable=[rt.home, *model.files()], limits=limits(model),
+                                cancel=cancel, driver=driver(rt, model))
+    except confined.Unavailable as exc:
+        raise VoiceError("failed", f"The speech engine cannot be confined here, so it does not "
+                                   f"run: {exc}") from None
+
+
 # Turns a clip into text on this computer.
 # Inputs: data is the WAV file's bytes; source "local" (the only one built); language a
 #   Whisper language code, or "" to let the model tell; cancel stops the engine; rt is the
-#   installation (runtime.find() when None); use_owner=False keeps to rt's pinned model.
-# Returns: {"text", "language", "audio_seconds", "seconds", "model", "own_model", "silent"}.
+#   installation (runtime.find() when None); use_owner=False keeps to rt's model (the pinned
+#   default, or the model being checked by an install), with no fallback.
+# A model chosen in Settings that gives no text (it does not load, or stops at a limit) is
+#   recorded as failed (harness.voice.choices.mark_failed) and the clip is turned into text with
+#   the default instead; the answer's "notice" says so in plain words.
+# Returns: {"text", "language", "audio_seconds", "seconds", "model", "own_model", "silent"},
+#   and "notice" after a fallback.
 # Errors: VoiceError (its kind says why): not installed, not a clip this reads, too long, the
 #   owner's model unusable, a provider asked for, or the engine gave no text (stopped at a
 #   limit, crashed, confinement unavailable here).
 def transcribe(data: bytes, *, source: str = "local", language: str = "",
                cancel: threading.Event | None = None, rt: runtime.Runtime | None = None,
                use_owner: bool = True) -> dict:
-    from harness.runtime import confined_driver as confined
-
     if source == "provider":
         raise VoiceError("not_built", "Transcription by a provider is not built: none of "
                                       "Haskap's connections offers it yet. Voice input runs on "
@@ -189,26 +232,24 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
     model = choose_model(rt) if use_owner else rt.model
     base = {"audio_seconds": round(clip.seconds, 2), "model": model.name,
             "own_model": model.owner}
-    parts = chunks(clip)
-    if not parts:
+    if not chunks(clip):
         return {"text": "", "language": "", "silent": True,
                 "seconds": round(time.monotonic() - started, 3), **base}
-    pcm = clip.samples if sys.byteorder == "little" else array.array("h", clip.samples)
-    if sys.byteorder != "little":
-        pcm.byteswap()
-    req = {"engine": str(rt.engine), "language": language[:8],
-           "model": {"encoder": str(model.encoder), "decoder": str(model.decoder),
-                     "tokens": str(model.tokens)},
-           "rate": clip.rate, "chunks": parts, "threads": min(4, os.cpu_count() or 1),
-           "pcm": base64.b64encode(pcm.tobytes()).decode()}
-    try:
-        got = confined.request(req, cwd=rt.home, writable=[], readable=[rt.home, *model.files()],
-                               limits=limits(), cancel=cancel, driver=driver(rt, model))
-    except confined.Unavailable as exc:
-        raise VoiceError("failed", f"The speech engine cannot be confined here, so it does not "
-                                   f"run: {exc}") from None
+    got = _run(clip, model, rt, language, cancel)
+    notice = ""
+    if not got.get("ok") and use_owner and not model.owner and model.id and \
+            model != rt.model and not (cancel is not None and cancel.is_set()):
+        from harness.voice import choices
+
+        choices.mark_failed(model.id, str(got.get("error") or "no answer"))
+        notice = (f"{model.name} could not be used, so Haskap used {rt.model.name} instead. "
+                  "You can choose a speech model again in Settings, Models & usage.")
+        model = rt.model
+        base.update({"model": model.name, "own_model": False})
+        got = _run(clip, model, rt, language, cancel)
     if not got.get("ok"):
         raise VoiceError("failed", "The speech engine gave no text: "
                                    + str(got.get("error") or "no answer")[:400])
     return {"text": str(got.get("text") or "").strip(), "language": str(got.get("language") or ""),
-            "silent": False, "seconds": round(time.monotonic() - started, 3), **base}
+            "silent": False, "seconds": round(time.monotonic() - started, 3), **base,
+            **({"notice": notice} if notice else {})}

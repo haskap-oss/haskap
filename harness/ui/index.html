@@ -3648,7 +3648,7 @@ function uiLoadError(message, retry){
 // Five sections, with collapsible cards inside the merged pages so every former
 // setting remains reachable without one long scroll.
 const SETTINGS = {
-  models: {title: 'Models & usage', lead: 'Connect model providers, choose web search, set usage limits, and choose what Haskap tells you before a run starts and when a run needs you.'},
+  models: {title: 'Models & usage', lead: 'Connect model providers, choose web search and the speech model for voice input, set usage limits, and choose what Haskap tells you before a run starts and when a run needs you.'},
   running: {title: 'Machines', lead: 'This PC and the other computers steps can run on.'},
   memory: {title: 'Memory', lead: 'What Haskap remembers about each project, and who it tells.'},
   access: {title: 'Access & devices', lead: 'Who is signed in, and opening Haskap from another device.'},
@@ -3681,13 +3681,16 @@ function settingsFold(id, title){
 async function drawModelsSettings(page, mine, tab){
   const [providerFold, providers] = settingsFold('providers', 'Model providers');
   const [searchFold, search] = settingsFold('search', 'Web search');
+  // The speech model voice input uses (page/voice_settings.js).
+  const [voiceFold, voice] = settingsFold('voice', 'Voice input');
   const [usageFold, usage] = settingsFold('usage', 'Usage limits');
   const [checkerFold, checker] = settingsFold('checker', 'Safety checks');
   // Cost estimates before Start, and Explain this when a run needs you (page/run_help.js).
   const [helpFold, help] = settingsFold('run-help', 'Before and after a run');
-  page.append(providerFold, searchFold, usageFold, checkerFold, helpFold);
-  await drawProviders(providers, mine, tab === 'search' ? '' : tab);
+  page.append(providerFold, searchFold, voiceFold, usageFold, checkerFold, helpFold);
+  await drawProviders(providers, mine, tab === 'search' || tab === 'voice' ? '' : tab);
   await drawWebSearchSettings(search);
+  if (typeof drawVoiceSettings === 'function') await drawVoiceSettings(voice);
   usage.append(await requestCeilingCard(), await tokenLimitsCard());
   await drawRiskCheckerSettings(checker);
   if (typeof drawRunHelpSettings === 'function') await drawRunHelpSettings(help, mine);

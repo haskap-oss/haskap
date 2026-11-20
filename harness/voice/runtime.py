@@ -37,9 +37,17 @@ OWNER_FILE = "voice-model.json"
 INSTALL_HINT = "./setup.sh install voice"
 # The parts a Whisper model in sherpa-onnx's format has.
 PARTS = ("encoder", "decoder", "tokens")
+# The parts of each kind of model the engine loads: Whisper, and NVIDIA's NeMo transducers
+# (Parakeet TDT), which add a joiner.
+KIND_PARTS = {"whisper": PARTS, "nemo_transducer": ("encoder", "decoder", "joiner", "tokens")}
+# The memory one transcription may use (MB, the engine's address space) when a model's pin
+# names none.
+MEMORY_MB = 4096
 
 
-# A model the engine can load: its three files, its name, licence and where it came from.
+# A model the engine can load: its files, its kind, its name, licence and where it came from.
+# id is its pin's name in config/toolchains.yaml (voice.model is "whisper-base"; voice.choices
+# the others; "" for the owner's own model); memory_mb what one transcription may use.
 @dataclass(frozen=True)
 class Model:
     name: str
@@ -49,10 +57,15 @@ class Model:
     licence: str = ""
     source: str = ""
     owner: bool = False
+    kind: str = "whisper"
+    joiner: Path | None = None
+    id: str = ""
+    memory_mb: int = MEMORY_MB
 
-    # Returns: The model's files (encoder, decoder, tokens).
-    def files(self) -> tuple[Path, Path, Path]:
-        return (self.encoder, self.decoder, self.tokens)
+    # Returns: The model's files (encoder, decoder, the joiner when it has one, tokens).
+    def files(self) -> tuple[Path, ...]:
+        return tuple(p for p in (self.encoder, self.decoder, self.joiner, self.tokens)
+                     if p is not None)
 
 
 # One installed voice folder: the engine's import folder, the pinned model, the check clip.
@@ -75,13 +88,28 @@ def declared() -> dict:
     return toolchains.declared().get("voice") or {}
 
 
-# Returns: The sha256 hex digest of the pins: the section, LAYOUT and the files it names (the
-#   requirement file and the licence policy; an unreadable one counts as empty).
+# The words about a model that the person reads (Settings, Voice input), not its pins: they
+# may change without installing the model again.
+WORDS = ("id", "label", "summary", "good_at", "languages", "memory_mb")
+
+
+# Returns: The section without the other models one may choose (voice.choices, each installed
+#   on its own, harness.voice.choices) and without the default model's WORDS.
+def pinned(decl: dict) -> dict:
+    out = {k: v for k, v in decl.items() if k != "choices"}
+    if isinstance(out.get("model"), dict):
+        out["model"] = {k: v for k, v in out["model"].items() if k not in WORDS}
+    return out
+
+
+# Returns: The sha256 hex digest of the pins: the section (pinned()), LAYOUT and the files it
+#   names (the requirement file and the licence policy; an unreadable one counts as empty).
 def digest(decl: dict | None = None) -> str:
     from harness.paths import harness_root
 
     decl = declared() if decl is None else decl
-    h = hashlib.sha256(json.dumps({"layout": LAYOUT, "voice": decl}, sort_keys=True).encode())
+    h = hashlib.sha256(json.dumps({"layout": LAYOUT, "voice": pinned(decl)},
+                                  sort_keys=True).encode())
     for rel in (decl.get("requirements"), decl.get("licence_policy")):
         try:
             h.update((harness_root() / str(rel or "")).read_bytes())
@@ -122,8 +150,10 @@ def find() -> Runtime | None:
         meta = json.loads((home / INFO).read_text())
     except (OSError, ValueError):
         meta = {}
-    m = Model(name=str(model.get("name") or "the pinned model"),
+    m = Model(name=str(model.get("label") or model.get("name") or "the pinned model"),
               licence=str(model.get("licence") or ""), source=str(model.get("source") or ""),
+              id=str(model.get("id") or ""),
+              memory_mb=int(model.get("memory_mb") or MEMORY_MB),
               **{part: home / MODEL / Path(str(files[part]["path"])).name for part in PARTS})
     check = home / CHECK / Path(str((decl.get("check") or {}).get("path") or "check.wav")).name
     return Runtime(home=home, engine=home / ENGINE, model=m, check=check,

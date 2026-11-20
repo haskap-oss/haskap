@@ -31,7 +31,8 @@ def test_merged_pages_keep_former_cards_and_save_new_controls(journey, tmp_path,
             tokens: !!document.querySelector('[data-part=token-limits]'),
             searchVisible: !!document.getElementById('ws-fallback').offsetParent}""")
         assert models["hash"] == "#settings/models" and models["providers"]
-        assert models["groups"] == [["providers", True], ["search", True], ["usage", True], ["checker", True],
+        assert models["groups"] == [["providers", True], ["search", True], ["voice", True], ["usage", True],
+                                    ["checker", True],
                                     ["run-help", True]]
         assert models["searchVisible"] and models["requests"] and models["tokens"]
         checker = page.js("""const box = document.getElementById('risk-checker-enabled'); box.click();

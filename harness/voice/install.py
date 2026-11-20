@@ -1,7 +1,8 @@
 # harness/voice/install.py
 # Purpose: Installs voice input's pinned speech engine and model into their own folder, each checked by hash, then proves it with a confined self-check.
 # Used by: harness.runtime.toolchain_install (INSTALLERS["voice"]: `./setup.sh install voice`
-#   once harness.install lists it), `python -m harness.voice.install`, tests/voice/.
+#   once harness.install lists it), `python -m harness.voice.install`, harness.voice.choices
+#   (fetch, words and CHECK_SHARE for the models one may choose), tests/voice/.
 #
 # What it does, in this order, in a temporary folder beside the destination: uv installs the
 # engine wheels config/voice/requirements.txt pins (--require-hashes, wheels only, --no-deps)
@@ -75,10 +76,11 @@ def _earlier_copy(folder: str, name: str, size: int, sha256: str, skip: Path) ->
     return None
 
 
-# Downloads url into dest, at most size bytes, hashing as it goes.
+# Downloads url into dest, at most size bytes, hashing as it goes; progress(bytes so far), when
+#   given, is called after each block.
 # Errors: InstallError when the body is not size bytes or its sha256 differs (dest removed);
 #   URLError and OSError propagate.
-def fetch(url: str, dest: Path, size: int, sha256: str) -> None:
+def fetch(url: str, dest: Path, size: int, sha256: str, progress=None) -> None:
     h, got = hashlib.sha256(), 0
     with urllib.request.urlopen(url, timeout=300) as resp, open(dest, "wb") as fh:
         for block in iter(lambda: resp.read(1 << 20), b""):
@@ -87,6 +89,8 @@ def fetch(url: str, dest: Path, size: int, sha256: str) -> None:
                 break
             h.update(block)
             fh.write(block)
+            if progress is not None:
+                progress(got)
     if got != size or h.hexdigest() != sha256:
         dest.unlink(missing_ok=True)
         raise InstallError(f"refused: {url} is not the pinned file (expected {size} bytes with "

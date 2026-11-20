@@ -217,7 +217,8 @@
         const res = await call({op: 'transcribe', audio: base64(wav(samples)), source: 'local', language: opts.language || ''});
         if (res.error) { say(res.error); return; }
         if (!res.text) { say('No words were heard.'); return; }
-        insertAtCursor(box, res.text); say('');
+        // A chosen model that could not be used: the default heard it, and the notice says so.
+        insertAtCursor(box, res.text); say(res.notice || '');
         if (opts.onText) opts.onText(res.text);
       } catch (e) { say(''); }
       finally { busy = false; show('idle'); }
