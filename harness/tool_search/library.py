@@ -11,7 +11,10 @@
 # shipped as data (data/tool_search/skills.json, SKILLS), made from the sources by
 # scripts/tool_search_skills.py and keyed to the entry's pinned commit. Only
 # the entries adapters/index.yaml lists are searched: an unlisted adapter's skills are not
-# offered. Each skill carries its entry's licence facts (harness.entries.areas): its area, and
+# offered, and only skill packs (manifest kind "skill-pack"): their skills are the product.
+# Another entry's SKILL.md files (Ralph's, Bernstein's, Codex's, Gas City's...) are its own
+# instructions for its own agents, never tools for a person's task; that entry is offered whole.
+# Each skill carries its entry's licence facts (harness.entries.areas): its area, and
 # for an entry outside main its licence line, what the licence allows and the question Haskap
 # asks before a plan uses it.
 #
@@ -23,6 +26,9 @@
 # written again (scripts/tool_search_lines.py).
 
 from __future__ import annotations
+
+# The entry kind whose skills make the tool library.
+PACK = "skill-pack"
 
 import hashlib
 import json
@@ -164,6 +170,8 @@ def skills(base: Path | None = None, lines: dict | None = None,
         listed = {}
     for entry_id, e in listed.items():
         m = e.manifest
+        if m.kind != PACK:
+            continue
         facts = areas.facts(m)
         outside = facts["area"] != areas.MAIN
         for row in (known.get(entry_id) or {}).get("skills") or []:
@@ -191,7 +199,7 @@ def generate(base: Path | None = None, current: dict | None = None) -> tuple[dic
     root = registry.root(base)
     entries, behind = {}, []
     for entry_id, e in registry.entries(base).items():
-        if e.source_dir is None:
+        if e.source_dir is None or e.manifest.kind != PACK:
             continue
         rows = from_source(e, root)
         pin = e.manifest.upstream.commit

@@ -2,123 +2,6 @@
  "format": 1,
  "about": "Each listed catalog entry's skills (SKILL.md) as tool search reads them: name, description and file, with the entry's pinned upstream commit and licence area. Made from the pinned sources by scripts/tool_search_skills.py, so entries whose source is not fetched (not installed) are searched too.",
  "entries": {
-  "codex": {
-   "pinned": "a956835d020762cb2b570053af06f643a11c0ecc",
-   "area": "main",
-   "skills": [
-    {
-     "name": "babysit-pr",
-     "description": "Babysit a GitHub pull request after creation by continuously polling review comments, CI checks/workflow runs, and mergeability state until the PR is merged/closed or user help is required. Diagnose failures, retry likely flaky failures up to 3 times, auto-fix/push branch-related issues when appropriate, and keep watching open PRs so fresh review feedback is surfaced promptly. Use when the user asks Codex to monitor a PR, watch CI, handle review comments, or keep an eye on failures and feedback on an open PR.",
-     "path": "catalog_upstream/codex/.codex/skills/babysit-pr/SKILL.md"
-    },
-    {
-     "name": "code-review",
-     "description": "Run a final code review on a pull request",
-     "path": "catalog_upstream/codex/.codex/skills/code-review/SKILL.md"
-    },
-    {
-     "name": "code-breaking-changes",
-     "description": "Breaking changes",
-     "path": "catalog_upstream/codex/.codex/skills/code-review-breaking-changes/SKILL.md"
-    },
-    {
-     "name": "code-review-change-size",
-     "description": "Change size guidance (800 lines)",
-     "path": "catalog_upstream/codex/.codex/skills/code-review-change-size/SKILL.md"
-    },
-    {
-     "name": "code-review-context",
-     "description": "Model visible context",
-     "path": "catalog_upstream/codex/.codex/skills/code-review-context/SKILL.md"
-    },
-    {
-     "name": "code-review-testing",
-     "description": "Test authoring guidance",
-     "path": "catalog_upstream/codex/.codex/skills/code-review-testing/SKILL.md"
-    },
-    {
-     "name": "codex-pr-body",
-     "description": "Update the title and body of one or more pull requests.",
-     "path": "catalog_upstream/codex/.codex/skills/codex-pr-body/SKILL.md"
-    },
-    {
-     "name": "path-types",
-     "description": "Choose Rust types for operating system paths across the Codex repository. Use when defining new path-bearing types or explicitly migrating existing ones.",
-     "path": "catalog_upstream/codex/.codex/skills/path-types/SKILL.md"
-    },
-    {
-     "name": "remote-tests",
-     "description": "Testing against remote executors in integration tests.",
-     "path": "catalog_upstream/codex/.codex/skills/remote-tests/SKILL.md"
-    },
-    {
-     "name": "test-tui",
-     "description": "Guide for testing Codex TUI interactively",
-     "path": "catalog_upstream/codex/.codex/skills/test-tui/SKILL.md"
-    },
-    {
-     "name": "update-v8-version",
-     "description": "Update Codex's pinned `v8` / `rusty_v8` versions, validate the release-candidate path, and investigate failed V8 canary or artifact builds. Use when asked to bump V8, update `rusty_v8` artifacts, prepare or validate a V8 release candidate, check `v8-canary`, or diagnose why a V8 version update no longer builds.",
-     "path": "catalog_upstream/codex/.codex/skills/update-v8-version/SKILL.md"
-    },
-    {
-     "name": "imagegen",
-     "description": "Generate or edit raster images when the task benefits from AI-created bitmap visuals such as photos, illustrations, textures, sprites, mockups, or transparent-background cutouts. Use when Codex should create a brand-new image, transform an existing image, or derive visual variants from references, and the output should be a bitmap asset rather than repo-native code or vector. Do not use when the task is better handled by editing existing SVG/vector/code-native assets, extending an established icon or logo system, or building the visual directly in HTML/CSS/canvas.",
-     "path": "catalog_upstream/codex/codex-rs/skills/src/assets/samples/imagegen/SKILL.md"
-    },
-    {
-     "name": "openai-docs",
-     "description": "Use for Codex models/pricing, scheduled tasks, skills, settings, setup, troubleshooting, customization, automations, and self-knowledge—including 'you,' 'your,' 'this app,' or 'this coding agent' when they refer to Codex—and for OpenAI APIs/products and ChatGPT Work. Also use for model choice/migration, prompting, SDKs, Responses, Realtime, agents, evals, and Chat/Work/Codex comparisons. Do not use for generic app/software tasks that merely mention Codex.",
-     "path": "catalog_upstream/codex/codex-rs/skills/src/assets/samples/openai-docs/SKILL.md"
-    },
-    {
-     "name": "review-agent",
-     "description": "Perform a read-only, defect-first review of a specified code change and return every actionable finding. Use when another agent delegates review of uncommitted changes, a base-branch diff, a commit, or custom review instructions.",
-     "path": "catalog_upstream/codex/codex-rs/skills/src/assets/samples/review-agent/SKILL.md"
-    },
-    {
-     "name": "skill-creator",
-     "description": "Create or update a Codex skill with appropriately scoped instructions and any needed supporting resources.",
-     "path": "catalog_upstream/codex/codex-rs/skills/src/assets/samples/skill-creator/SKILL.md"
-    },
-    {
-     "name": "skill-installer",
-     "description": "Install Codex skills into $CODEX_HOME/skills from a curated list or a GitHub repo path. Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos).",
-     "path": "catalog_upstream/codex/codex-rs/skills/src/assets/samples/skill-installer/SKILL.md"
-    }
-   ]
-  },
-  "opencode": {
-   "pinned": "fedc6f208aa2bd54c1019227214568083f6380ad",
-   "area": "main",
-   "skills": [
-    {
-     "name": "first",
-     "description": "First skill",
-     "path": "catalog_upstream/opencode/packages/core/test/config/fixture/skills/first-source/first/SKILL.md"
-    },
-    {
-     "name": "second",
-     "description": "Second skill",
-     "path": "catalog_upstream/opencode/packages/core/test/config/fixture/skills/second-source/second/SKILL.md"
-    }
-   ]
-  },
-  "goose": {
-   "pinned": "e62a656f460d6399b34c747014d810727ff70b05",
-   "area": "main",
-   "skills": []
-  },
-  "openhands": {
-   "pinned": "504a88cab0fb48ee5226238ad7b8f1d865fa84a8",
-   "area": "main",
-   "skills": []
-  },
-  "mini-swe-agent": {
-   "pinned": "a83fcae82d2a08f0ee0c688f9d137b3566c097f8",
-   "area": "main",
-   "skills": []
-  },
   "superpowers": {
    "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
    "area": "main",
@@ -200,11 +83,6 @@
     }
    ]
   },
-  "spec-kit": {
-   "pinned": "0019fa14d12f45edabc2cc3176c9168a68bd0f97",
-   "area": "main",
-   "skills": []
-  },
   "ui-ux-pro-max": {
    "pinned": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
    "area": "main",
@@ -216,226 +94,8 @@
     }
    ]
   },
-  "bernstein": {
-   "pinned": "9c27d9977227594dd40dd2820153256c9500421e",
-   "area": "main",
-   "skills": [
-    {
-     "name": "bernstein-run",
-     "description": "Run a verified multi-agent goal with Bernstein. Use when a task is too large for a single agent session: Bernstein decomposes the goal into tasks, spawns CLI coding agents in parallel git worktrees, verifies their output, and merges results. Also use to check run status, costs, and to verify a finished run against its lineage and audit chain.",
-     "path": "catalog_upstream/bernstein/skills/bernstein-run/SKILL.md"
-    },
-    {
-     "name": "analyst",
-     "description": "Evaluate proposals - feasibility, engineering payoff, risk.",
-     "path": "catalog_upstream/bernstein/templates/skills/analyst/SKILL.md"
-    },
-    {
-     "name": "architect",
-     "description": "System design - module boundaries, API contracts, ADRs.",
-     "path": "catalog_upstream/bernstein/templates/skills/architect/SKILL.md"
-    },
-    {
-     "name": "backend",
-     "description": "Python server code, APIs, async, strict typing.",
-     "path": "catalog_upstream/bernstein/templates/skills/backend/SKILL.md"
-    },
-    {
-     "name": "ci-fixer",
-     "description": "CI failures - read error, minimal fix, verify.",
-     "path": "catalog_upstream/bernstein/templates/skills/ci-fixer/SKILL.md"
-    },
-    {
-     "name": "devops",
-     "description": "DevOps - Docker, CI/CD, cloud infra, monitoring.",
-     "path": "catalog_upstream/bernstein/templates/skills/devops/SKILL.md"
-    },
-    {
-     "name": "docs",
-     "description": "Documentation - README, API docs, ADRs, tutorials.",
-     "path": "catalog_upstream/bernstein/templates/skills/docs/SKILL.md"
-    },
-    {
-     "name": "frontend",
-     "description": "React / Next.js UI, state, accessibility.",
-     "path": "catalog_upstream/bernstein/templates/skills/frontend/SKILL.md"
-    },
-    {
-     "name": "manager",
-     "description": "Planning - decompose goals, create tasks via task server.",
-     "path": "catalog_upstream/bernstein/templates/skills/manager/SKILL.md"
-    },
-    {
-     "name": "ml-engineer",
-     "description": "ML - training, inference, embeddings, evaluation.",
-     "path": "catalog_upstream/bernstein/templates/skills/ml-engineer/SKILL.md"
-    },
-    {
-     "name": "prompt-engineer",
-     "description": "LLM prompts - design, evaluate, tune instructions.",
-     "path": "catalog_upstream/bernstein/templates/skills/prompt-engineer/SKILL.md"
-    },
-    {
-     "name": "qa",
-     "description": "Test writing - pytest suites, edge cases, regressions.",
-     "path": "catalog_upstream/bernstein/templates/skills/qa/SKILL.md"
-    },
-    {
-     "name": "resolver",
-     "description": "Git merge conflicts - resolve without losing intent.",
-     "path": "catalog_upstream/bernstein/templates/skills/resolver/SKILL.md"
-    },
-    {
-     "name": "retrieval",
-     "description": "Retrieval - vector DBs, embeddings, hybrid search, reranking.",
-     "path": "catalog_upstream/bernstein/templates/skills/retrieval/SKILL.md"
-    },
-    {
-     "name": "reviewer",
-     "description": "Code review - correctness, tests, merge-readiness.",
-     "path": "catalog_upstream/bernstein/templates/skills/reviewer/SKILL.md"
-    },
-    {
-     "name": "security",
-     "description": "Security review - OWASP, auth, secrets, input validation.",
-     "path": "catalog_upstream/bernstein/templates/skills/security/SKILL.md"
-    },
-    {
-     "name": "visionary",
-     "description": "Ideation - generate bold feature proposals.",
-     "path": "catalog_upstream/bernstein/templates/skills/visionary/SKILL.md"
-    },
-    {
-     "name": "vp",
-     "description": "Cross-cell coordination - resolve conflicts, decide pivots.",
-     "path": "catalog_upstream/bernstein/templates/skills/vp/SKILL.md"
-    }
-   ]
-  },
-  "ralph-orchestrator": {
-   "pinned": "7d36cc76495e2145699d0191d35414f0e9d7a801",
-   "area": "main",
-   "skills": [
-    {
-     "name": "code-assist",
-     "description": "Guides implementation of code tasks using test-driven development in an Explore, Plan, Code, Commit workflow. Acts as a Technical Implementation Partner and TDD Coach — following existing patterns, avoiding over-engineering, and producing idiomatic, modern code.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/code-assist/SKILL.md"
-    },
-    {
-     "name": "code-task-generator",
-     "description": "Generates structured .code-task.md files from descriptions or PDD implementation plans. Auto-detects input type, creates properly formatted tasks with Given-When-Then acceptance criteria.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/code-task-generator/SKILL.md"
-    },
-    {
-     "name": "dogfood-ralph",
-     "description": "Dogfood ralph on this repo: run a ralph loop to build a ralph spec or feature, with this repo's setup and test gotchas. Use when asked to dogfood or to have ralph implement ralph work.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/dogfood-ralph/SKILL.md"
-    },
-    {
-     "name": "evaluate-presets",
-     "description": "Evaluate and audit Ralph's built-in presets: run the evaluation scripts, check hat routing, review a preset's design. Use after changing a preset, hat routing, or the core prompt.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/evaluate-presets/SKILL.md"
-    },
-    {
-     "name": "find-code-tasks",
-     "description": "Lists all code tasks in the repository with their status, dates, and metadata. Useful for getting an overview of pending work or finding specific tasks.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/find-code-tasks/SKILL.md"
-    },
-    {
-     "name": "pdd",
-     "description": "Transforms a rough idea into a detailed design document with implementation plan. Follows Prompt-Driven Development — iterative requirements clarification, research, design, and planning.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/pdd/SKILL.md"
-    },
-    {
-     "name": "playwriter",
-     "description": "Browser automation via Playwriter (remorses) using persistent Chrome sessions and the full Playwright Page API.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/playwriter/SKILL.md"
-    },
-    {
-     "name": "pr-demo",
-     "description": "Use when creating animated demos (GIFs) for pull requests or documentation. Covers terminal recording with asciinema and conversion to GIF/SVG for GitHub embedding.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/pr-demo/SKILL.md"
-    },
-    {
-     "name": "ralph-tools",
-     "description": "Shared tool commands for interact, skill, and output format reference during Ralph orchestration",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/ralph-tools/SKILL.md"
-    },
-    {
-     "name": "release-bump",
-     "description": "Use when bumping ralph-orchestrator version for a new release, after fixes are committed and ready to publish",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/release-bump/SKILL.md"
-    },
-    {
-     "name": "review-pr",
-     "description": "Use when asked to review a PR, run a code review loop, or invoke the ralph reviewer against a pull request number or GitHub URL",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/review-pr/SKILL.md"
-    },
-    {
-     "name": "test-driven-development",
-     "description": "Unified TDD skill with three input modes — from spec, from task, or from description. Enforces test-first development using repository patterns, with proptest guidance and backpressure integration.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/test-driven-development/SKILL.md"
-    },
-    {
-     "name": "tmux-terminal",
-     "description": "Interactive terminal control via tmux for TUI apps, prompts, and long-running CLI workflows.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/tmux-terminal/SKILL.md"
-    },
-    {
-     "name": "tui-debug-in-pane",
-     "description": "Use when you need to reproduce or debug TUI rendering issues (garbled output, broken streaming, layout corruption) by running ralph in a tmux split pane and capturing live output.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/tui-debug-in-pane/SKILL.md"
-    },
-    {
-     "name": "tui-validate",
-     "description": "Validates Terminal User Interface (TUI) output using freeze for screenshot capture and LLM-as-judge for semantic validation. Supports both visual (PNG/SVG) and text-based validation modes.",
-     "path": "catalog_upstream/ralph-orchestrator/.claude/skills/tui-validate/SKILL.md"
-    },
-    {
-     "name": "complex-test-skill",
-     "description": "A directory-style test skill for smoke testing",
-     "path": "catalog_upstream/ralph-orchestrator/crates/ralph-core/tests/fixtures/skills/complex-test-skill/SKILL.md"
-    },
-    {
-     "name": "ralph-docs",
-     "description": "Introspect, explain, and improve Ralph Orchestrator using its published llms.txt doc map. Use this skill whenever the user asks questions about Ralph's behavior, wants to understand how a Ralph internal works (event loop, hats, memories, tasks, backends, presets), debug an unfamiliar failure mode, or propose a code change to the ralph-orchestrator repo. The skill teaches the agent to discover authoritative answers from the live docs via llms.txt before guessing, and to scope improvements through the published architecture rather than the local checkout alone.",
-     "path": "catalog_upstream/ralph-orchestrator/skills/ralph-docs/SKILL.md"
-    },
-    {
-     "name": "ralph-hats",
-     "description": "Create, validate, explain, and improve Ralph hat collections. Use when writing or refining `.ralph/hats/*.yml`, debugging hat routing, explaining event topology, or tuning a multi-hat run.",
-     "path": "catalog_upstream/ralph-orchestrator/skills/ralph-hats/SKILL.md"
-    },
-    {
-     "name": "ralph-loop",
-     "description": "Operate Ralph loops: run, monitor, measure, resume, merge, debug. Use for `ralph run` or `ralph loops`, headless runs, A/B comparing hat collections, suspended loops, or merge queue issues.",
-     "path": "catalog_upstream/ralph-orchestrator/skills/ralph-loop/SKILL.md"
-    }
-   ]
-  },
   "playwright-test": {
    "pinned": "cfe490d941f992655948eee8fd4fd94e1c4234bf",
-   "area": "main",
-   "skills": []
-  },
-  "browser-use": {
-   "pinned": "e717df1839a2d7368b108de6694f01e9c659b0de",
-   "area": "main",
-   "skills": [
-    {
-     "name": "browser-use",
-     "description": "Direct browser control via CDP for web interaction: automation, scraping, testing, screenshots, and site/app work. Also covers hosted cloud browsers for AI agents: the browser-use Python library (Browser()), Playwright, Puppeteer or any CDP client.",
-     "path": "catalog_upstream/browser-use/browser_use/skills/browser-use/SKILL.md"
-    }
-   ]
-  },
-  "pynguin": {
-   "pinned": "a5c25284a432dd915c36088979b5efd9114fa92d",
-   "area": "main",
-   "skills": []
-  },
-  "mutmut": {
-   "pinned": "41353df71526c8309e77521b9342a539dd434479",
    "area": "main",
    "skills": []
   },
@@ -449,64 +109,13 @@
    "area": "main",
    "skills": []
   },
-  "moneyprinter-turbo": {
-   "pinned": "8b0206be2c7977e3bc3cf25ff99a2adc3c9c65f9",
-   "area": "main",
-   "skills": []
-  },
   "mlt": {
    "pinned": "11e84ecf42e1a7bc885953afa58ba35d228a76ad",
    "area": "main",
    "skills": []
   },
-  "auto-editor": {
-   "pinned": "1fb5d4939ee2632674d2de117a434622443a0acb",
-   "area": "main",
-   "skills": [
-    {
-     "name": "auto-editor",
-     "description": "Record a microphone or edit video/audio with the auto-editor CLI — cut out dead space (silence, motionlessness, black frames), set the pace, make manual cuts, and render the result. Use when someone wants to capture and trim a microphone, remove silence, shorten a recording, speed through quiet parts, or otherwise edit media with auto-editor.",
-     "path": "catalog_upstream/auto-editor/skills/auto-editor/SKILL.md"
-    },
-    {
-     "name": "auto-editor-effects",
-     "description": "Apply actions and animations to sections of a video/audio with auto-editor — change speed, duck or fade volume, de-ess, zoom/Ken Burns, rotate/spin, draw boxes, overlay logos or picture-in-picture, and animate any of these with ramps and easing. Use when someone wants creative effects or per-section behavior rather than plain silence-cutting.",
-     "path": "catalog_upstream/auto-editor/skills/auto-editor-effects/SKILL.md"
-    },
-    {
-     "name": "auto-editor-export",
-     "description": "Export auto-editor's edit or microphone recording to a video editor (Premiere, DaVinci Resolve, Final Cut Pro, ShotCut, Kdenlive), to individual clips, or to auto-editor timeline files (.v1/.v2/.v3); and import timeline/XML files to render them. Use when someone wants an editor-ready project, a preserved microphone source, split clips, or timeline files instead of a finished video.",
-     "path": "catalog_upstream/auto-editor/skills/auto-editor-export/SKILL.md"
-    },
-    {
-     "name": "auto-editor-transcribe",
-     "description": "Transcribe a media file or live microphone to text or subtitles with auto-editor's whisper subcommand, then edit by spoken content — cut to keep (or drop) sections whose subtitles match a word or regex. Use when someone wants a transcript, captions, live speech transcription, or to cut a video based on what is said rather than on loudness.",
-     "path": "catalog_upstream/auto-editor/skills/auto-editor-transcribe/SKILL.md"
-    },
-    {
-     "name": "auto-editor-transitions",
-     "description": "Add transitions at auto-editor's cuts — cross-dissolves, Premiere Pro's transitions (push, clock-wipe, glitch, page-peel, iris-round, and the rest, including its Legacy folder), and audio crossfades — and carry them into Premiere, DaVinci Resolve, Final Cut Pro, Shotcut or Kdenlive. Use when someone wants smoother cuts, fades at the start and end, a particular transition, or transitions that survive an editor export or import.",
-     "path": "catalog_upstream/auto-editor/skills/auto-editor-transitions/SKILL.md"
-    }
-   ]
-  },
   "vhs": {
    "pinned": "24fa2254a9806091e6ee6a980e9f3bcfe0a9ba53",
-   "area": "main",
-   "skills": []
-  },
-  "videolingo": {
-   "pinned": "96d3fd20ad86aaa037e3c337041e700ba3f2ac14",
-   "area": "main",
-   "skills": []
-  },
-  "kokoro-onnx": {
-   "pinned": "659b166caeabd56004f648e1e86a1f01d57eaf93",
-   "area": "main",
-   "skills": []
-  },
-  "podcastfy": {
-   "pinned": "cc3b30c08312074accdfb1e7b4769a660919652a",
    "area": "main",
    "skills": []
   },
@@ -553,23 +162,8 @@
    "area": "main",
    "skills": []
   },
-  "mermaid-cli": {
-   "pinned": "a5372aa93ff4effdc7fe9d91c3371f980c15346e",
-   "area": "main",
-   "skills": []
-  },
   "excalidraw-cli": {
    "pinned": "d1e716f1aef2c2417772366b3869bbaee7b385c6",
-   "area": "main",
-   "skills": []
-  },
-  "d2": {
-   "pinned": "d5a51743b6d5c00f1ec6f8340003f5d5a6ba4eda",
-   "area": "main",
-   "skills": []
-  },
-  "graphviz": {
-   "pinned": "b2a4eced3016a11a35020ebf8454c762745a4f8c",
    "area": "main",
    "skills": []
   },
@@ -1463,22 +1057,6 @@
     }
    ]
   },
-  "gpt-researcher": {
-   "pinned": "0957c301ed06c2a5857b834358c7227c739041d4",
-   "area": "main",
-   "skills": [
-    {
-     "name": "gpt-researcher",
-     "description": "GPT Researcher is an autonomous deep research agent that conducts web and local research, producing detailed reports with citations. Use this skill when helping developers understand, extend, debug, or integrate with GPT Researcher - including adding features, understanding the architecture, working with the API, customizing research workflows, adding new retrievers, integrating MCP data sources, or troubleshooting research pipelines.",
-     "path": "catalog_upstream/gpt-researcher/.claude/SKILL.md"
-    }
-   ]
-  },
-  "paper-qa": {
-   "pinned": "57e89f7223b0960d5ee5ea048c69e3c47e088572",
-   "area": "main",
-   "skills": []
-  },
   "scientific-skills": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "area": "main",
@@ -2187,42 +1765,6 @@
     }
    ]
   },
-  "aide": {
-   "pinned": "6568c8bc27af51fe90ac83cdc87eb59512e4f527",
-   "area": "main",
-   "skills": []
-  },
-  "shinka-evolve": {
-   "pinned": "7ab55d7254d2732b26d9c30dde23ab777de631cb",
-   "area": "main",
-   "skills": [
-    {
-     "name": "shinka-convert",
-     "description": "Convert an existing codebase in the current working directory into a ShinkaEvolve task directory by snapshotting the relevant code, adding evolve blocks, and generating `evaluate.py` plus Shinka runner/config files. Use when the user wants to optimize existing code with Shinka instead of creating a brand-new task from a natural-language description.",
-     "path": "catalog_upstream/shinka-evolve/skills/shinka-convert/SKILL.md"
-    },
-    {
-     "name": "shinka-inspect",
-     "description": "Load top-performing Shinka programs into agent context using `shinka.utils.load_programs_to_df`, and emit a compact Markdown bundle for iteration planning.",
-     "path": "catalog_upstream/shinka-evolve/skills/shinka-inspect/SKILL.md"
-    },
-    {
-     "name": "shinka-run",
-     "description": "Run existing ShinkaEvolve tasks with the `shinka_run` CLI from a task directory (`evaluate.py` + `initial.<ext>`). Use when an agent needs to launch async evolution runs quickly with required `--results_dir`, generation count, and strict namespaced keyword overrides.",
-     "path": "catalog_upstream/shinka-evolve/skills/shinka-run/SKILL.md"
-    },
-    {
-     "name": "shinka-setup",
-     "description": "Create ShinkaEvolve task scaffolds from a target directory and task description, producing `evaluate.py` and `initial.<ext>` (multi-language). Use when asked to set up new ShinkaEvolve tasks, evaluation harnesses, or baseline programs for ShinkaEvolve.",
-     "path": "catalog_upstream/shinka-evolve/skills/shinka-setup/SKILL.md"
-    }
-   ]
-  },
-  "promptfoo": {
-   "pinned": "8569e72ed6cf7737082a6042be8d925e40f9739d",
-   "area": "main",
-   "skills": []
-  },
   "premortem": {
    "pinned": "c43a3945eff7b3c5c511607b5cbb97fd56aa93e2",
    "area": "main",
@@ -2250,27 +1792,6 @@
     }
    ]
   },
-  "docling": {
-   "pinned": "5e600e8d37a11f70b62f795ea1e3ce3a4052e551",
-   "area": "main",
-   "skills": [
-    {
-     "name": "docling",
-     "description": "Use Docling to understand the content of documents in any supported format — PDF (born-digital or scanned), DOCX, PPTX, XLSX, HTML, Markdown, AsciiDoc, CSV, images, audio, and XML — by converting them into a unified DoclingDocument (Markdown or structured JSON). Use this skill whenever you need to read, parse, convert, extract, or chunk a document you cannot read directly: \"what's in this PDF\", \"convert this to markdown\", \"extract the tables\", \"chunk this for RAG\", \"read this scanned document\", \"parse this DOCX/PPTX\". Covers the `docling` CLI, the Python SDK (DocumentConverter + PipelineOptions), the remote Service Client (self-hosted or managed docling-serve), and the docling-slim install extras for a minimal dependency footprint.",
-     "path": "catalog_upstream/docling/docling/.agents/skills/docling/SKILL.md"
-    }
-   ]
-  },
-  "ocrmypdf": {
-   "pinned": "3343116ba204c99c9fee762d538dc1b668711bfb",
-   "area": "main",
-   "skills": []
-  },
-  "pdf-math-translate": {
-   "pinned": "0f0618d3303d064d97e7adb77557b21236c6cee0",
-   "area": "main",
-   "skills": []
-  },
   "explain-simply": {
    "pinned": "e0009a385c480fb0b5687e7412df67c7c64f7cee",
    "area": "main",
@@ -2282,134 +1803,8 @@
     }
    ]
   },
-  "duckdb": {
-   "pinned": "d54cbbe3df17e8e5ce68312f483b4155836112aa",
-   "area": "main",
-   "skills": []
-  },
-  "bambooai": {
-   "pinned": "2153bf8bf86d73afc264468aa2e7a329b60f0a70",
-   "area": "main",
-   "skills": []
-  },
-  "gitleaks": {
-   "pinned": "83d9cd684c87d95d656c1458ef04895a7f1cbd8e",
-   "area": "main",
-   "skills": []
-  },
-  "opengrep": {
-   "pinned": "092c80faa0817840228349f93eff12a50fb9cf6b",
-   "area": "main",
-   "skills": []
-  },
-  "bandit": {
-   "pinned": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
-   "area": "main",
-   "skills": []
-  },
-  "osv-scanner": {
-   "pinned": "bfe2f84abd2f09fe0b83ba7f6dad40d296762f40",
-   "area": "main",
-   "skills": []
-  },
-  "guarddog": {
-   "pinned": "3da172679cb58b1c9a780f9f5d640f855be016dc",
-   "area": "main",
-   "skills": []
-  },
-  "codex-security": {
-   "pinned": "e5d5f2c7d4986c5aeb3bb773dfbd334dfee47d2d",
-   "area": "main",
-   "skills": []
-  },
-  "zaproxy": {
-   "pinned": "8a1bff313f4d183dba5aa154ecbe89ad751c9153",
-   "area": "main",
-   "skills": []
-  },
-  "strix": {
-   "pinned": "685bbc8138d35fc9fe378ac37ec0d9198b9c46a3",
-   "area": "main",
-   "skills": [
-    {
-     "name": "api-security-testing",
-     "description": "Security-test a REST, GraphQL, or gRPC API with Strix — autonomous agents that enumerate endpoints from an OpenAPI/GraphQL schema (or by crawling), then actually exploit the API-specific vulnerability classes in the OWASP API Security Top 10 (2023) — broken object-level authorization (BOLA/IDOR), broken object property level authorization (excessive data exposure and mass assignment), broken function-level authorization, unrestricted resource consumption, SSRF, injection, and auth/token flaws. Every finding comes with a working proof-of-concept request. Use when the user asks to pentest, security-test, audit, or find vulnerabilities in an API, endpoint, or backend service.",
-     "path": "catalog_upstream/strix/skills/api-security-testing/SKILL.md"
-    },
-    {
-     "name": "application-security-testing",
-     "description": "Application security testing (AppSec) across a whole product with Strix — decide which asset needs which test (source code, running web app, API, CI pipeline), run it, and turn the results into a ranked remediation plan. Autonomous agents exploit and prove each issue instead of emitting static-analysis alerts, so the plan is ordered by what is actually reachable. Use when the user asks for an application security review or audit, an appsec assessment, vulnerability scanning across their stack, a security review before a launch or a customer security questionnaire, or does not yet know which kind of security test they need.",
-     "path": "catalog_upstream/strix/skills/application-security-testing/SKILL.md"
-    },
-    {
-     "name": "ci-security-scanning-with-strix",
-     "description": "Add security scanning to CI/CD with Strix — GitHub Actions, GitLab CI, or any pipeline — so every pull request gets a diff-scoped AI pentest that blocks vulnerable code before it merges, with results as PR comments and SARIF uploaded to code scanning. Covers both the self-hosted open-source CLI (runs in your runner) and the managed app.strix.ai platform (GitHub/GitLab app or API, no runner infra). Use when the user asks to add security scanning, SAST/DAST, pentesting, vulnerability checks, or automated security review to their CI pipeline, pre-merge gate, or PR workflow.",
-     "path": "catalog_upstream/strix/skills/ci-security-scanning-with-strix/SKILL.md"
-    },
-    {
-     "name": "find-security-vulnerabilities-in-code",
-     "description": "Find security vulnerabilities in a codebase or repository with Strix — a white-box AI security review that reads your source, reasons about the actual data flow and authorization model, then exploits what it finds in a live sandbox so every reported issue has a working proof-of-concept instead of a noisy static-analysis alert. Covers injection, XSS, SSRF, broken access control and IDOR, insecure deserialization, secrets in code, unsafe dependencies, and business-logic flaws. Use when the user asks to security-scan, security-review, or audit their code, repo, or pull request for vulnerabilities.",
-     "path": "catalog_upstream/strix/skills/find-security-vulnerabilities-in-code/SKILL.md"
-    },
-    {
-     "name": "fix-security-vulnerabilities-with-strix",
-     "description": "Fix security vulnerabilities found by a Strix pentest (open-source CLI or app.strix.ai cloud) — triage by severity, patch the root cause rather than the symptom, and re-run Strix to prove each fix actually closes the exploit. Handles injection, XSS, SSRF, broken access control, IDOR, and other validated findings. Use after a Strix scan reports findings, or when the user asks to remediate, patch, or fix security issues from a strix_runs report, vulnerabilities.json, findings.sarif, or a cloud scan.",
-     "path": "catalog_upstream/strix/skills/fix-security-vulnerabilities-with-strix/SKILL.md"
-    },
-    {
-     "name": "managed-pentesting-with-strix",
-     "description": "Run a managed pentest of a web app, API, repository, or local workspace on the app.strix.ai platform with the `strix cloud` CLI or REST API — no local Docker or LLM key needed. Safely review and upload local source, register assets, launch and poll scans, triage vulnerabilities, export SARIF, download compliance reports, start PR reviews, buy credits, and set up schedules or webhooks. Use for managed, continuous, scheduled, team-tracked, or sandboxed-agent security testing.",
-     "path": "catalog_upstream/strix/skills/managed-pentesting-with-strix/SKILL.md"
-    },
-    {
-     "name": "owasp-top-10-testing",
-     "description": "Test an application against the OWASP Top 10 with Strix — autonomous AI agents that attempt real exploits for each category of the current OWASP Top 10:2025 (broken access control including SSRF, security misconfiguration, software supply chain failures, cryptographic failures, injection, insecure design, authentication failures, integrity failures, logging and alerting failures, mishandling of exceptional conditions) and report only what they could actually prove, mapped back to the category with a proof-of-concept. Also covers the OWASP API Security Top 10 (2023). Use when the user asks for an OWASP Top 10 assessment, OWASP compliance testing, or a security review mapped to OWASP categories.",
-     "path": "catalog_upstream/strix/skills/owasp-top-10-testing/SKILL.md"
-    },
-    {
-     "name": "penetration-testing-with-strix",
-     "description": "Pentest a web app, API, codebase, repository, URL, domain, or IP with Strix — autonomous AI penetration testing that exploits and proves vulnerabilities (OWASP Top 10 and beyond — injection, XSS, SSRF, auth/access-control flaws, IDOR, business logic) instead of just flagging them. Runs self-hosted with the open-source CLI or via the managed app.strix.ai cloud, and returns validated findings with proof-of-concept exploits (Markdown, JSON, CSV, SARIF). Use when the user asks to pentest, hack, security-scan, security-audit, or find vulnerabilities in an app, API, website, or repo.",
-     "path": "catalog_upstream/strix/skills/penetration-testing-with-strix/SKILL.md"
-    },
-    {
-     "name": "web-app-penetration-testing",
-     "description": "Pentest a web app or website end to end — black-box testing of a live URL, staging environment, or local dev server that finds and exploits real vulnerabilities (auth bypass, broken access control, IDOR, injection, XSS, SSRF, business logic) and proves each one with a working proof-of-concept instead of a signature match. Runs with Strix, either the self-hosted open-source CLI or the managed app.strix.ai cloud. Use when the user asks to pentest, hack, security-test, or audit their web app, website, web application, or staging site.",
-     "path": "catalog_upstream/strix/skills/web-app-penetration-testing/SKILL.md"
-    }
-   ]
-  },
   "rea": {
    "pinned": "d74549e495c58eb4a560279fd9f05508401ea0a0",
-   "area": "main",
-   "skills": []
-  },
-  "vale": {
-   "pinned": "4ce91ef208b37f9ac2894766e8cd7b33ffe3baed",
-   "area": "main",
-   "skills": []
-  },
-  "markdownlint-cli2": {
-   "pinned": "c01a1853c19b175aee6a09f24e2ad9b748c485ad",
-   "area": "main",
-   "skills": []
-  },
-  "lychee": {
-   "pinned": "2bba271688c1abb1503097a064e6c3bc1d1b6a9b",
-   "area": "main",
-   "skills": []
-  },
-  "lighthouse-ci": {
-   "pinned": "b0c42f47e6abef0801e90e7ef54e2b22c4c1443f",
-   "area": "main",
-   "skills": []
-  },
-  "axe-core": {
-   "pinned": "e797173108eadfa4355fe06af331791734e1757f",
-   "area": "main",
-   "skills": []
-  },
-  "pr-agent": {
-   "pinned": "e673a02076ce09a4726c3d0c3cc85780e59ca52b",
    "area": "main",
    "skills": []
   }

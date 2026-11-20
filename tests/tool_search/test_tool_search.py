@@ -162,7 +162,13 @@ def test_a_non_free_skill_shows_its_licence_and_question(tmp_path):
 def test_the_library_and_its_written_lines():
     lib = library.skills()
     ids = {s.id for s in lib}
-    assert len(lib) > 400 and len(ids) == len(lib)
+    assert len(lib) > 300 and len(ids) == len(lib)
+    # Only skill packs make the library: an orchestrator's or a program's own SKILL.md files are
+    # its instructions for its own agents (Ralph's, Bernstein's, Codex's, Gas City's), not tools.
+    from harness.entries import registry
+    kinds = {i: e.manifest.kind for i, e in registry.entries().items()}
+    assert {kinds[s.entry] for s in lib} == {"skill-pack"}
+    assert not {"ralph-orchestrator", "bernstein", "codex", "gascity", "strix"} & {s.entry for s in lib}
     ars = [s for s in lib if s.entry == "academic-research-skills"]
     assert {s.name for s in ars} >= {"academic-paper", "deep-research", "sr-screener"}
     assert all(s.area == areas.NON_FREE and "non-free" in s.licence_line and s.question
@@ -265,8 +271,8 @@ def test_the_shipped_skills_match_the_upstream_records():
 
     shipped = library.read_skills()["entries"]
     for entry_id, e in registry.entries().items():
-        if e.source_dir is None:
-            assert entry_id not in shipped
+        if e.source_dir is None or e.manifest.kind != library.PACK:
+            assert entry_id not in shipped, entry_id     # only skill packs make the library
             continue
         row = shipped[entry_id]
         assert row["pinned"] == upstream.read_record(e.source_dir)["commit"] \
@@ -296,9 +302,10 @@ def test_the_library_needs_no_sources(monkeypatch):
     doc, behind = library.generate(current=current)
     assert behind == [] and doc["entries"] == current["entries"]
     moved = {**current, "entries": {**current["entries"],
-                                    "strix": {**current["entries"]["strix"], "pinned": "0" * 40}}}
+                                    "plan-critique": {**current["entries"]["plan-critique"],
+                                                      "pinned": "0" * 40}}}
     _doc, behind = library.generate(current=moved)
-    assert behind == ["strix"]
+    assert behind == ["plan-critique"]
 
 
 # A skill of an entry that is not installed (its source not fetched) is found, and search_tools
