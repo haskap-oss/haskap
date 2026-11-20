@@ -607,6 +607,11 @@ function catalogWorkflow(body, e){
   page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
   // A skill pack: Use it.
   if (e.kind === 'skill-pack') { const use = el('section', 'cat-use'); use.dataset.part = 'catalog-use'; page.append(use); catalogUse(use, e); }
+  // Its Setup (accounts, services, scheduled jobs, what it keeps), only once it is installed
+  // (page/entry_setup.js).
+  if (e.installed && typeof drawEntrySetup === 'function') {
+    const setupBox = el('div'); setupBox.dataset.part = 'catalog-setup'; page.append(setupBox); drawEntrySetup(setupBox, e);
+  }
   body.append(page, foot);
   catalogWorkflowFoot(foot, e);
 }

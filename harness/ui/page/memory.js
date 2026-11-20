@@ -136,6 +136,8 @@ async function drawMemorySettings(page, mine){
   const pager = el('div', 'mem-pager'); pager.id = 'memory-pager'; pager.dataset.part = 'memory-pager';
   list.append(tools, table, pager);
   page.append(list);
+  // Installed catalog entries' own memory, under each entry's name (page/entry_setup.js).
+  if (typeof drawEntryMemory === 'function') await drawEntryMemory(page);
 
   let seq = 0, shown = 0, rows = [], everywhere = null;
   const state = {total: 0};
