@@ -113,6 +113,21 @@ pack:
     # that sandbox needs a user namespace of its own, which cannot be made inside Haskap's
     # jail; the jail confines Chrome instead.
     PUPPETEER_DANGEROUS_NO_SANDBOX: "1"
+  # The person's own Impeccable account (its saved critiques and audits, design health, taste):
+  # kept in Haskap's folder for this entry, bound into its host's jail, the engine pointed at it
+  # by its own IMPECCABLE_HOME, its sign-in kept in a private file there
+  # (IMPECCABLE_CREDENTIAL_STORE=file: a jail has no keychain). The person signs in by running
+  # the engine's own `login` in their own terminal, as the entry's page shows it; Haskap never
+  # runs it and never reads the token, only the engine's signed-in marker (state.json, which
+  # holds no secret).
+  account:
+    name: Impeccable account
+    env:
+      IMPECCABLE_HOME: "{account}"
+      IMPECCABLE_CREDENTIAL_STORE: file
+    signin: "{install}/bin/impeccable login"
+    signout: "{install}/bin/impeccable logout"
+    state_file: account/*/state.json
   brief: brief.md
 entry_points:
   - id: design
@@ -138,8 +153,15 @@ network:
   # Its detector, screenshots and critique also work on a live public site the task names
   # (and a reference image given by link), within the run's web limit.
   web: public
+  # Its image generation (generate-image: comps, plates, decision cards) and its host's own
+  # image tool: OpenAI's Images API through Haskap's proxy, paid by the person's OpenAI API key
+  # whatever the run's text model is, inside the run's spending limit (harness.runtime.images).
+  images: true
 sandbox:
   workspace: rw
+  # Its live mode and generate: the project's dev server and Impeccable's live server with its
+  # picker, opened by the person from the run's page while it runs (harness.ui.previews).
+  preview: true
 compute:
   local: true
   machine: true
@@ -164,6 +186,7 @@ risk:
   tier: R2
   reasons:
     - "Its engine reaches the internet through Haskap's proxy: Impeccable's own service (its direction roll and the choice page send which direction was picked; with the person signed in, critiques and audits are saved to their Impeccable account), Google Fonts, and any public page the task names. Every connection is recorded."
+    - "It makes images with OpenAI's image models, paid by your OpenAI API key (not your text model's connection), each reserved and charged inside the run's spending limit."
     - "Its host runs the engine and a headless Chrome in the sandbox, starts the project's own dev server or build to look at the result, and its hooks command writes hook settings into the working copy; every command is checked first."
 tests:
   offline: [tests/entries/test_impeccable_pack.py, tests/entries/test_skill_packs.py]

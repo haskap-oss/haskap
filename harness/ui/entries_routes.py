@@ -31,6 +31,9 @@
 # GET  /api/run/<id>/result-slides?n=<i>         a deck's slides, drawn by Haskap's preview
 # GET  /api/run/<id>/result-slide?n=<i>&s=<k>    one slide's picture
 # POST /api/run/<id>/result-frame {n}  a short-lived address for a web or game build's frame
+# POST /api/run/<id>/preview {step, port}  opens an entry's live preview on that port of this
+#   computer for this browser (harness.ui.previews): a short-lived address
+# POST /api/run/<id>/preview/close {port}  closes it
 #   (<id> a run, or a host run started from the catalog)
 
 from __future__ import annotations
@@ -182,6 +185,31 @@ def search_of(m, c: str, rts=None) -> dict | None:
             + ", each search recorded"}
 
 
+# Returns: Whether entry m's images can be made now and who pays for them, or None for an entry
+#   that makes none (network.images): {"works", "how"}, "how" naming the connection that pays
+#   (harness.runtime.images), or what to connect when none can.
+def images_of(m) -> dict | None:
+    from harness.runtime import images
+
+    if not getattr(getattr(m, "network", None), "images", False):
+        return None
+    try:
+        route = images.connected_payer()
+    except Exception:  # noqa: BLE001 - unreadable connections: what to connect is said
+        route = ""
+    return {"works": bool(route), "how": images.payer_words(route)}
+
+
+# Returns: Entry e's own sign-in with its vendor (harness.entries.vendor_signins.card), or None.
+def _signin_of(e) -> dict | None:
+    from harness.entries import vendor_signins as accounts
+
+    try:
+        return accounts.card(e)
+    except Exception:  # noqa: BLE001 - an unreadable folder: nothing said of the account
+        return None
+
+
 # Returns: For each kind of connection, whether m works on it on this computer: [{"id", "name",
 #   "works", "why" ("" when it works), "how", "search" (search_of, or None for an entry that
 #   does not search)}]; [] for an entry that calls no model.
@@ -253,6 +281,11 @@ def card(e) -> dict:
             "removable": install.removable(e),
             "size": st["size"], "install": st["job"] if not installed else None,
             "support": sup, "needs_model": _protocol(m) != "none",
+            # Its images: who pays for them, or what to connect (None: it makes none).
+            "images": images_of(m),
+            # Its own account with its vendor: signed in or not, and the vendor's own sign-in
+            # command for the person's terminal (harness.entries.vendor_signins; None: it has none).
+            "signin": _signin_of(e),
             "has_graph": m.graph is not None,
             # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
             "skills": [s.name for s in m.pack.skills] if m.pack is not None else [],
@@ -650,5 +683,27 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(400, {"error": "Say which result (n)."})
             return True
         handler._json(*result_view.frame_for(run_dir, n))
+        return True
+    m = re.match(r"^/api/run/([^/]+)/preview(/close)?$", path)
+    if m:
+        # An entry's live preview (harness.ui.previews): opened on the same port of this
+        # computer for this signed-in browser, or closed.
+        from harness.ui import previews
+
+        if handler._caller().sandboxed:
+            handler._json(403, {"error": "not for a sandboxed process"})
+            return True
+        run_dir = _run_dir(handler.state, m.group(1))
+        if run_dir is None:
+            handler._json(404, {"error": f"no such run: {m.group(1)[:80]}"})
+            return True
+        port = body.get("port") if isinstance(body, dict) else None
+        if not isinstance(port, int) or isinstance(port, bool):
+            handler._json(400, {"error": "Say which port."})
+            return True
+        if m.group(2):
+            handler._json(200, {"closed": previews.close_preview(port)})
+            return True
+        handler._json(*previews.open_preview(run_dir, str(body.get("step") or ""), port))
         return True
     return False

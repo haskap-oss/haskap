@@ -1015,13 +1015,16 @@ server started inside the jail.
   viewer page's own) takes code, as its jailed test checks; a model's code runs only through
   `cad run`, each call checked. So nothing of it was left out here.
 
-**ppt-master** gives its host its presentation skill and its own Python (17 hash-locked
-wheels: python-pptx, skia-pathops, uharfbuzz and the rest).
+**ppt-master** gives its host its presentation skill and its own Python (hash-locked
+wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
 
 * **Nobody to confirm:** its brief has the host take its Quick route, which has no
   confirmation stops, and report every default it took.
-* **Offline:** narration, AI pictures and page fetching are not installed. Its PDF and
-  notebook converters are (PyMuPDF 1.x, AGPL-3.0, installed unchanged; nbconvert).
+* **Everything is in:** narration (edge-tts), AI pictures (its OpenAI backend at Haskap's
+  image route, paid by your OpenAI API key), picture search and page fetching (through the
+  public-web way out), and its local web editor (opened through the run's live preview).
+  Its PDF and notebook converters are in too (PyMuPDF 1.x, AGPL-3.0, installed unchanged;
+  nbconvert). Risk: Medium.
 * **The deck** is a new `deck` result kind, checked to be a PowerPoint file. The run page
   shows each slide as a picture, and the reviewer of another family is shown them with
   their words. No pinned program among Haskap's toolchains draws a PowerPoint deck, so the
@@ -1629,27 +1632,24 @@ These are the only features that stay out, because restoring them would break a 
     recommendations; you place any trade yourself. Live trading would need a broker
     account, and an algorithm's orders cannot be confirmed one by one.
 * **Services used against their terms:**
-  * ppt-master's Edge read-aloud narration (an unofficial use of Microsoft's service);
   * VideoLingo's video-site downloads (yt-dlp): it works on the video you give it;
-  * Podcastfy's Edge TTS voices (its free default, an unofficial use of Microsoft's read-aloud
-    service) and its YouTube transcripts (YouTube's unofficial transcript API);
-  * its browser-impersonating page fetcher (curl_cffi).
 * **Needs a third-party service account: out of Haskap's scope (AI subscriptions plus
   free, open software).**
   * Blender MCP's Sketchfab, Poly Pizza, Hyper3D, Meshy, Tripo and World Labs.
   * MoneyPrinterTurbo's Pexels and Pixabay footage, and its cloud voices.
-  * ppt-master's ElevenLabs narration and AI pictures; Game Dev Skills' and godogen's asset
-    generation.
+  * ppt-master's ElevenLabs narration and its picture backends other than OpenAI's; Game Dev
+    Skills' and godogen's asset generation.
   * Knowledge Work's connectors (DocuSign, Gmail, Calendar, Slack, Box, data warehouses),
     and so Legal's signature-request and meeting-briefing.
-  * Marketing Skills' image and video skills (generation services), its skills' optional
+  * Marketing Skills' AI video and avatar services (its image and video skills themselves
+    run: pictures through Haskap's image route, video in code), its skills' optional
     connectors (ads platforms, analytics, SEO data providers, Firecrawl), and Scientific
     Skills' 30 skills that need an account or key (each named with its reason in its
     manifest), with its Materials Project, IBM Quantum and Google Scholar clients.
   * claude-seo's Google, DataForSEO, Moz, Bing, maps and image-generation skills.
   * Scientific Writer's Perplexity research, OpenRouter pictures and AI conversion, and its
     Google Scholar search (a scraper of a service against its terms).
-  * Excalidraw+, browser-use's own search, promptfoo sharing.
+  * Excalidraw+, promptfoo sharing (browser-use's own search runs on Haskap's search).
   * VideoLingo's cloud dubbing voices.
   * Podcastfy's ElevenLabs, OpenAI and Google voices, and its Gemini-only features (a podcast
     from a topic alone, which Gemini searches for, and pictures as material).

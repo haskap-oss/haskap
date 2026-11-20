@@ -9,9 +9,11 @@
 #   uharfbuzz), template registration (PyYAML), pictures (Pillow, numpy) and the offline
 #   document converters (Word, HTML, Excel, notebooks with nbconvert, and PDFs with PyMuPDF,
 #   AGPL-3.0, installed unchanged; its 1.x line, since 2.x requires pymupdf-layout, a local
-#   layout model, which an entry may not run). Left out: what reaches the network (edge-tts narration,
-#   google-genai pictures, requests and curl_cffi page fetching) and its local web editor
-#   (flask). A script that needs one of them says so and stops.
+#   layout model, which an entry may not run), and what reaches the network through the
+#   pack's public-web way out and Haskap's image route: edge-tts narration, requests and
+#   curl_cffi page fetching and picture search, google-genai (its Gemini picture backend,
+#   used with the person's own Gemini key once one can be connected) and its local web editor
+#   (flask, opened through the run's live preview).
 # Used by: maintainers, when the pin moves.
 python-pptx
 XlsxWriter
@@ -26,3 +28,8 @@ beautifulsoup4
 openpyxl
 nbconvert
 PyMuPDF<2
+edge-tts
+requests
+curl_cffi
+google-genai
+flask

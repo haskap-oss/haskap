@@ -455,6 +455,13 @@ class Network(_Strict):
     # and Anthropic's web_search tools on the run's connection), each search recorded by
     # Haskap's proxy; refused otherwise.
     hosted_search: bool = False
+    # Whether it makes images: its requests to OpenAI's Images API (/images/generations,
+    # /images/edits) go through Haskap's proxy on its grant, paid by the connection that makes
+    # images (an OpenAI API key) whatever the run's text model is, reserved and charged inside
+    # the run's spending limit (harness.runtime.images); its model requests may ask for the
+    # provider's own image tool, charged the same way. For a skill pack, its host is given the
+    # proxy as OpenAI's address for its tools (OPENAI_BASE_URL, OPENAI_API_KEY: the grant).
+    images: bool = False
     # The hosts the entry must reach itself (a vulnerability database, a package registry),
     # each on port 443 only, through the same single way out of its jail as the model proxy
     # (harness.entries.way_out): an allow-list of exactly these names.
@@ -729,6 +736,13 @@ class Sandbox(_Strict):
     # (its sign-in, which Haskap never reads), bound read-write by the broker, which names
     # the folder itself.
     signin: Literal["", "claude-code"] = ""
+    # Whether the servers it starts on loopback inside its jail (a dev server, a live-edit
+    # server with its picker) may be opened by the person in their browser while it runs: a
+    # bridge in its jail (adapters/_shared/injail/preview_bridge.py) lists the ports listening
+    # there, and Haskap serves the one the person opens on the same port of this computer,
+    # only to a browser holding the short-lived address a signed-in request made for it
+    # (harness.ui.previews). On this computer only. For a skill pack, its host's run.
+    preview: bool = False
     # Whether it keeps a home of its own across its runs (an agent that grows with use: what
     # it learns, its memory and the skills it writes), held by Haskap under its data root
     # (harness.entries.homes), bound read-write by the broker, which names the folder itself.
@@ -1064,6 +1078,41 @@ class PackPlugin(_Strict):
         return self
 
 
+# A pack's own account with its vendor (Impeccable's), kept in a folder of Haskap's for this
+# entry (harness.entries.vendor_signins) that is bound read-write into its host's jail on every run,
+# its tools pointed at it by their own settings (``env``, "{account}" being the folder). The
+# person signs in by running the vendor's own sign-in command (``signin``) in their own
+# terminal, as Haskap shows it; Haskap never runs it and never reads the credential: it reads
+# only the vendor's own signed-in marker (``state_file``, a JSON file that holds no secret,
+# whose ``state_key`` is true when signed in).
+class PackAccount(_Strict):
+    # The account as the person reads it ("Impeccable account").
+    name: str
+    env: dict[str, str]
+    # The sign-in and sign-out commands, as words for the person's terminal: "{account}" is
+    #   the folder, "{install}" the pack's installation.
+    signin: str
+    signout: str = ""
+    # A glob in the folder for the vendor's signed-in marker, and its key.
+    state_file: str
+    state_key: str = "signed_in"
+
+    @model_validator(mode="after")
+    def _sound(self) -> PackAccount:
+        bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
+               or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)]
+        if bad or not self.env:
+            raise ValueError(f"pack.account env must name its tools' own settings: {bad}")
+        if not any("{account}" in v for v in self.env.values()):
+            raise ValueError("pack.account env points its tools at the account folder")
+        if not self.signin.strip():
+            raise ValueError("pack.account signin is the vendor's own sign-in command")
+        p = Path(self.state_file)
+        if not self.state_file or p.is_absolute() or ".." in p.parts:
+            raise ValueError("pack.account state_file is a file in the account folder")
+        return self
+
+
 class Pack(_Strict):
     hosts: tuple[str, ...]
     skills: tuple[PackSkill, ...] = ()
@@ -1115,6 +1164,9 @@ class Pack(_Strict):
     # Its Claude Code plugin's own agents and hooks (PackPlugin), for a pack that is one and
     #   runs on Claude Code; None for every other pack.
     plugin: PackPlugin | None = None
+    # Its own account with its vendor, kept for the person by Haskap (PackAccount); None for
+    #   a pack with none.
+    account: PackAccount | None = None
 
     @model_validator(mode="after")
     def _sound(self) -> Pack:

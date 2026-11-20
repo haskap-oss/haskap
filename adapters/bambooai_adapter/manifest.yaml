@@ -47,11 +47,14 @@ entry_points:
       - {name: figures, kind: image, glob: "figures/*.png", required: false}
       # Each figure as the Plotly figure it is (data and layout).
       - {name: figure_data, kind: data, glob: "figures/*.json", required: false}
+      # Its synthesis infographic (on a synthesis): an SVG its own renderer draws from its
+      # model's outline.
+      - {name: infographic, kind: image, glob: infographic.svg, required: false}
     timeout_s: 3600
 models:
-  # Every seat is its OpenAI-compatible client (Chat Completions) at OPENAI_BASE_URL: the
-  # proxy. Its Anthropic client is not installed, so an Anthropic key is refused; on the
-  # Claude plan it is re-hosted.
+  # Every seat is its OpenAI-compatible client (Chat Completions) at OPENAI_BASE_URL, the
+  # proxy, or for an Anthropic model on an API key its own Anthropic client at the proxy too
+  # (ANTHROPIC_BASE_URL); on the plans it is re-hosted.
   protocol: openai-chat
   env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY}
   connections:

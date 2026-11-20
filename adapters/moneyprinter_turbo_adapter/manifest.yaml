@@ -7,8 +7,8 @@ name: MoneyPrinterTurbo
 summary: >-
   Makes a short narrated video about a topic: its model writes the script, the script is
   read aloud by Kokoro TTS on this computer, and the images and clips you give are cut to
-  the narration (with a slow zoom on images) and subtitled. Stock footage, cloud voices,
-  background music and posting to social sites are not used.
+  the narration (with a slow zoom on images) and subtitled; with your own accounts it uses
+  Pexels or Pixabay stock footage and posts the video to TikTok, Instagram or YouTube.
 outcome: Make a short video about a topic
 kind: own-client
 shelf: content
@@ -84,6 +84,13 @@ models:
 network:
   models: proxy-only
   search: none
+  # Its stock footage (Pexels, Pixabay) and its posting (Upload-Post), on the person's own
+  # accounts, through the public-web way out within the run's web limit, each connection
+  # recorded.
+  web: public
+# Its own accounts (harness.entries.accounts), connected on its page's Setup and written only
+# into the run's own config.toml.
+accounts: [pexels, pixabay, upload-post]
 sandbox:
   # It only reads the workspace (its materials when no folder is given); it writes its
   # video into its outputs folder.
@@ -104,9 +111,12 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R1
+  # Very high: it can post your video publicly on social sites, which cannot be undone.
+  tier: R3
   reasons:
-    - Runs the pinned FFmpeg on the materials given; sends only the topic to the run's model, through Haskap's proxy; has no network of its own and posts nothing.
+    - Runs the pinned FFmpeg on the materials given; sends only the topic to the run's model, through Haskap's proxy.
+    - "With your Pexels or Pixabay account it downloads stock footage through Haskap's way out, every connection recorded."
+    - "With your Upload-Post account and a post: line in the task, it publishes the video to TikTok, Instagram or YouTube, which cannot be undone; a run of it always asks you first."
 tests:
   offline: [tests/entries/test_moneyprinter_turbo_adapter.py]
   live: [claude_sub, chatgpt_sub]

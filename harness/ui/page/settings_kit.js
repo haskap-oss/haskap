@@ -51,10 +51,17 @@ const SETTINGS_KIT_CSS = `
 button.set-sw{min-height:34px;padding:0 2px;flex:none}
 button.set-sw .switch-label{display:none}
 /* A fold: a row whose chevron opens long content under it. */
-.set-fold-head{display:flex;align-items:center;gap:10px 12px;padding:13px 20px;flex-wrap:wrap;cursor:pointer;min-width:0}
+.set-fold-head{display:flex;align-items:center;justify-content:flex-end;gap:10px 12px;padding:13px 20px;flex-wrap:wrap;cursor:pointer;min-width:0}
 .set-fold-toggle{display:flex;align-items:center;gap:10px;flex:1 1 200px;min-width:0;border:0;background:none;padding:0;min-height:0;text-align:left;font:inherit;color:inherit;font-weight:400;cursor:pointer;justify-content:flex-start}
 .set-fold-toggle:hover:not(:disabled){background:none}
 .set-fold-toggle .set-t{flex:1 1 auto}
+/* A connection's name with its state under it (Models): one column, the dot beside the name. */
+.set-route-label{display:flex;flex-direction:column;flex:1 1 auto;min-width:0}
+.set-route-label>.set-t{flex:none}
+.set-route-why{display:block;margin:2px 0 0}
+.set-route-why.warn{color:var(--st-warning)}
+.set-fold-toggle:has(.set-route-why)>.set-dot{align-self:flex-start;margin-top:7px}
+.set-fold-toggle:has(.set-route-why)>.ui-chev{align-self:flex-start;margin-top:4px}
 .set-fold-body{padding:0 20px 16px 46px;display:grid;gap:10px;font-size:13px;min-width:0}
 .set-fold-body[hidden]{display:none}
 .set-fold-body>*{margin:0;min-width:0}

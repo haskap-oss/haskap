@@ -5,14 +5,20 @@
 #   MPT_HOME, in the run's scratch) and command-line options:
 #   * its script is written by its "openai" LLM provider (an OpenAI Chat Completions
 #     client) at Haskap's proxy, with the run's grant token as its key and the run's model;
-#   * its footage is its documented "local" source: the images and clips given (the
-#     ``materials`` input, else the workspace's, which it only reads), never Pexels or
-#     Pixabay;
+#   * its footage is its documented "local" source, the images and clips given (the
+#     ``materials`` input, else the workspace's, which it only reads), or with ``footage:
+#     pexels`` or ``footage: pixabay`` its stock footage source, on the person's own Pexels or
+#     Pixabay account (harness.entries.accounts, connected on its page; its key only in this
+#     run's own config.toml), through the public-web way out;
+#   * with ``post: tiktok, instagram, youtube`` it posts the finished video through the
+#     person's own Upload-Post account (its documented cross-posting), after the person
+#     approves (its risk is Very high, so the run always asks);
 #   * its voice is its [kokoro] provider, served by the shim inside the jail with the pinned
 #     Kokoro-82M weights and voices (its manifest's install.data, the same files as Kokoro
 #     TTS's, fetched and checked when it is installed);
 #   * its subtitles come from that speech (its "edge" subtitle provider, no Whisper), in a
-#     pinned OFL font of its own; no background music.
+#     pinned OFL font of its own; its background music is its own songs folder's, which this
+#     pinned copy does not carry (see the manifest).
 #   The video is written to <task>.mp4 in its outputs folder (kind video), with a summary.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -41,7 +47,10 @@ FONT = "BeVietnamPro-Bold.ttf"
 # The most materials one video uses.
 MAX_MATERIALS = 40
 # Settings a task may start with, one per line, before its topic.
-_SETTING = re.compile(r"^\s*(voice|aspect|prompt|language)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+_SETTING = re.compile(r"^\s*(voice|aspect|prompt|language|footage|post)\s*:\s*(.*?)\s*$",
+                      re.IGNORECASE)
+FOOTAGE = ("local", "pexels", "pixabay")
+PLATFORMS = ("tiktok", "instagram", "youtube")
 ASPECTS = ("9:16", "16:9", "1:1")
 # The script languages it is told (its --video-language) and the Kokoro language and
 # default voice of each.
@@ -56,7 +65,8 @@ LANGUAGES = {"en-US": ("en-us", "af_heart"), "en-GB": ("en-gb", "bf_emma"),
 # Errors: ValueError for no topic or a setting that is not valid.
 def parse_task(text: str) -> tuple[str, dict[str, str]]:
     rows = text.replace("\r\n", "\n").split("\n")
-    settings = {"aspect": "9:16", "language": "en-US", "prompt": "", "voice": ""}
+    settings = {"aspect": "9:16", "language": "en-US", "prompt": "", "voice": "",
+                "footage": "local", "post": ""}
     while rows and (not rows[0].strip() or _SETTING.match(rows[0])):
         m = _SETTING.match(rows.pop(0))
         if m:
@@ -76,6 +86,13 @@ def parse_task(text: str) -> tuple[str, dict[str, str]]:
     if not re.fullmatch(r"[a-z]{2}_[a-z]+", voice):
         raise ValueError(f"{voice!r} is not a Kokoro voice name (such as af_heart)")
     settings["voice"] = voice
+    settings["footage"] = settings["footage"].strip().lower() or "local"
+    if settings["footage"] not in FOOTAGE:
+        raise ValueError("footage must be one of " + ", ".join(FOOTAGE))
+    posts = [x.strip().lower() for x in settings["post"].split(",") if x.strip()]
+    if [x for x in posts if x not in PLATFORMS]:
+        raise ValueError("post names one or more of " + ", ".join(PLATFORMS))
+    settings["post"] = ",".join(dict.fromkeys(posts))
     return topic, settings
 
 
@@ -127,7 +144,21 @@ def _toml(value: str) -> str:
 # Returns: Its config.toml for this run: the LLM at the proxy with the grant token, local
 #   materials, Kokoro at the loopback speech server, subtitles from the speech, the pinned
 #   FFmpeg, no tracing.
-def config_toml(ctx, bare_model: str, ffmpeg: Path) -> str:
+def config_toml(ctx, bare_model: str, ffmpeg: Path, settings: dict | None = None,
+                keys: dict | None = None) -> str:
+    settings, keys = settings or {}, keys or {}
+    posts = [x for x in (settings.get("post") or "").split(",") if x]
+    extra = []
+    if keys.get("PEXELS_API_KEY"):
+        extra.append(f"pexels_api_keys = [{_toml(keys['PEXELS_API_KEY'])}]")
+    if keys.get("PIXABAY_API_KEY"):
+        extra.append(f"pixabay_api_keys = [{_toml(keys['PIXABAY_API_KEY'])}]")
+    if posts:
+        extra += ["upload_post_enabled = true",
+                  f"upload_post_api_key = {_toml(keys.get('UPLOAD_POST_API_KEY', ''))}",
+                  f"upload_post_username = {_toml(keys.get('UPLOAD_POST_USERNAME', ''))}",
+                  "upload_post_platforms = [" + ", ".join(_toml(x) for x in posts) + "]",
+                  "upload_post_auto_upload = true"]
     return "\n".join([
         'log_level = "INFO"',
         'listen_host = "127.0.0.1"',
@@ -138,7 +169,8 @@ def config_toml(ctx, bare_model: str, ffmpeg: Path) -> str:
         f"openai_api_key = {_toml(ctx.proxy_token)}",
         f"openai_base_url = {_toml(model_env.base_url(ctx))}",
         f"openai_model_name = {_toml(bare_model)}",
-        'video_source = "local"',
+        f"video_source = {_toml(settings.get('footage') or 'local')}",
+        *extra,
         'subtitle_provider = "edge"',
         # Its documented FFmpeg setting: the pinned binary, so it never runs the system's.
         f"ffmpeg_path = {_toml(str(ffmpeg))}",
@@ -164,7 +196,22 @@ class _Runner:
         if task is None:
             raise ValueError("MoneyPrinterTurbo needs a topic for the video (the task)")
         topic, settings = parse_task(Path(task).read_text(encoding="utf-8"))
-        folder, found = materials(ctx)
+        from harness.entries import accounts
+
+        keys = accounts.env_for(ctx.entry.manifest)
+        need = {"pexels": "PEXELS_API_KEY", "pixabay": "PIXABAY_API_KEY"}.get(
+            settings["footage"])
+        if need and not keys.get(need):
+            raise ValueError(f"its {settings['footage'].title()} footage needs your "
+                             f"{settings['footage'].title()} account: connect it on "
+                             "MoneyPrinterTurbo's page (Setup)")
+        if settings["post"] and not keys.get("UPLOAD_POST_API_KEY"):
+            raise ValueError("posting needs your Upload-Post account: connect it on "
+                             "MoneyPrinterTurbo's page (Setup)")
+        if settings["footage"] == "local":
+            folder, found = materials(ctx)
+        else:
+            folder, found = ctx.workspace, []
         why = pinned_files.problem(ctx.entry, ctx.install_dir, kokoro.MODEL, kokoro.VOICES)
         if why:
             raise ValueError(why)
@@ -172,7 +219,8 @@ class _Runner:
         home.mkdir(parents=True, exist_ok=True)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         ffmpeg = ffmpeg_of(ctx.install_dir)
-        (home / "config.toml").write_text(config_toml(ctx, bare, ffmpeg), encoding="utf-8")
+        (home / "config.toml").write_text(config_toml(ctx, bare, ffmpeg, settings, keys),
+                                          encoding="utf-8")
         (home / "config.toml").chmod(0o600)
         task_id = str(uuid.uuid4())
         video = ctx.outputs_dir / f"{task_id[:8]}.mp4"
@@ -188,8 +236,8 @@ class _Runner:
                 "--video", str(video), "--summary", str(ctx.outputs_dir / SUMMARY),
                 "--task-id", task_id, "--",
                 "--video-subject", topic, "--video-language", settings["language"],
-                "--paragraph-number", "1", "--video-source", "local",
-                "--video-materials", ",".join(str(p) for p in found),
+                "--paragraph-number", "1", "--video-source", settings["footage"],
+                *(("--video-materials", ",".join(str(p) for p in found)) if found else ()),
                 "--video-aspect", settings["aspect"], "--video-concat-mode", "sequential",
                 "--voice-name", f"kokoro:{settings['voice']}", "--bgm-type", "none",
                 "--font-name", FONT, "--subtitle-enabled", "--n-threads", "4"]

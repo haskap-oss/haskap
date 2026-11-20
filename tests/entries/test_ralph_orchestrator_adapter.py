@@ -130,9 +130,11 @@ def test_the_hat_collection_reviewers_in_turn_then_the_coordinator(tmp_path):
     assert hats["coordinator"]["triggers"] == ["review.safety.done"]
     assert hats["coordinator"]["publishes"] == [cfg["event_loop"]["completion_promise"]]
     assert hats["reviewer_safety"]["backend"] == {"type": "codex", "args": ["-m", "gpt-y"]}
-    # Nothing of Ralph's own that would act beyond the loop.
-    for off in ("memories", "tasks", "skills", "hooks"):
-        assert cfg[off] == {"enabled": False}
+    # Ralph's own as by its defaults: memories, tasks, built-in skills and parallel loops on;
+    # no lifecycle hook configured; preflight only when asked.
+    for on in ("memories", "tasks", "skills"):
+        assert cfg[on] == {"enabled": True}
+    assert cfg["hooks"] == {"enabled": False} and cfg["features"]["parallel"] is True
     assert cfg["features"]["preflight"]["enabled"] is False
     inst = _installed("ralph-orchestrator")
     if inst is None:

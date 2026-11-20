@@ -1,0 +1,30 @@
+# config/image-prices.yaml
+# The pinned prices of the image models an entry's images are made with, through Haskap's
+# proxy (harness.runtime.images), in US dollars per million tokens: OpenAI's Standard tier, as
+# its pricing page (developers.openai.com/api/docs/pricing) listed them on 2026-11-20. Each
+# image request is reserved before it is sent at its worst case (its prompt at one token a
+# character, each picture it is given at max_input_tokens_per_image, each picture it asks for at
+# max_output_tokens_per_image) and charged from the usage OpenAI reports for it; an answer that
+# reports none is charged at that worst case. A model not named here is refused unsent: its cost
+# could not be bounded.
+#
+# Read by: harness.runtime.images. Moved only in a Haskap release, with the date above.
+pinned: "2026-11-20"
+# Haskap's bounds for the reservation (not prices): the most image tokens one picture given as
+# a reference is counted at, and the most one picture made can cost.
+max_input_tokens_per_image: 8192
+max_output_tokens_per_image: 16384
+# The most pictures one request may ask for (its ``n``).
+max_images_per_request: 10
+# The model a request that names none is sent with (named in it, so its price is the one
+# reserved).
+default_model: gpt-image-2
+openai:
+  gpt-image-2.6-sunburst: {text_input: 5.00, cached_input: 1.25, image_input: 8.00, image_output: 30.00}
+  gpt-image-2.6-flare: {text_input: 5.00, cached_input: 1.25, image_input: 8.00, image_output: 30.00}
+  gpt-image-2.5-sunburst: {text_input: 5.00, cached_input: 1.25, image_input: 8.00, image_output: 30.00}
+  gpt-image-2.5-flare: {text_input: 5.00, cached_input: 1.25, image_input: 8.00, image_output: 30.00}
+  gpt-image-2: {text_input: 5.00, cached_input: 1.25, image_input: 8.00, image_output: 30.00}
+  gpt-image-1.5: {text_input: 5.00, cached_input: 1.25, image_input: 8.00, image_output: 32.00}
+  gpt-image-1-mini: {text_input: 2.00, cached_input: 0.20, image_input: 2.50, image_output: 8.00}
+  chatgpt-image-latest: {text_input: 5.00, cached_input: 1.25, image_input: 8.00, image_output: 32.00}

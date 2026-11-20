@@ -83,6 +83,8 @@ controls:
   credit: graph-node
 risk:
   tier: R0
+  reasons:
+    - "It only reads: the papers given, and Haskap's search and fetch (each recorded); it writes its answer in its outputs folder and changes nothing outside its sandbox."
 tests:
   offline: [tests/entries/test_paper_qa_adapter.py]
   live: [claude_sub, chatgpt_sub]

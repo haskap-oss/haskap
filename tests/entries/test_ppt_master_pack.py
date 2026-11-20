@@ -1,8 +1,8 @@
 # tests/entries/test_ppt_master_pack.py
 # Purpose: Checks the ppt-master entry ("Make a slide deck"): a skill pack that brings its own
 #   Python environment. Its manifest and pinned source (unchanged, MIT, its controls its
-#   hosts'); its scripts' packages as hash-locked wheels on Haskap's Python 3.12, with what
-#   reaches the network and PyMuPDF (AGPL) left out; its environment's bin first on its host's
+#   hosts'); its scripts' packages as hash-locked wheels on Haskap's Python 3.12, its network
+#   features (narration, pictures, page fetching, web editor) in; its environment's bin first on its host's
 #   PATH (pack.python, which only a pack with its own Python environment may name); its brief;
 #   and, where it is installed, the pinned Codex in the real jail against a stand-in model:
 #   ppt-master's own integrity check, project, SVG checker and exporter make a deck, which is a
@@ -53,7 +53,7 @@ def test_ppt_master_is_a_sound_pack_on_claude_code_or_codex():
     assert outputs == {"change": ("files", ""), "deck": ("deck", "deck.pptx")}
 
 
-def test_its_environment_is_hash_locked_with_its_converters_and_leaves_out_the_network():
+def test_its_environment_is_hash_locked_with_its_converters_and_its_network_features():
     e = _entry()
     assert (e.manifest.install.method, e.manifest.install.python) == ("pip-venv", "3.12")
     text = (e.adapter_dir / "requirements.lock").read_text().replace("\\\n", " ")
@@ -64,9 +64,12 @@ def test_its_environment_is_hash_locked_with_its_converters_and_leaves_out_the_n
     # Its PDF and notebook converters (PyMuPDF 1.x: 2.x brings a local layout model).
     assert {"pymupdf", "nbconvert"} <= names
     assert next(r for r in reqs if r.startswith("pymupdf==")).startswith("pymupdf==1.")
-    for left_out in ("pymupdf-layout", "onnxruntime", "edge-tts", "google-genai", "requests",
-                     "curl-cffi", "flask"):
+    # Its narration, picture backends, page fetching and web editor are in.
+    assert {"edge-tts", "google-genai", "requests", "curl-cffi", "flask"} <= names
+    for left_out in ("pymupdf-layout", "onnxruntime"):
         assert left_out not in names, left_out
+    m = e.manifest
+    assert m.network.web == "public" and m.network.images and m.sandbox.preview
 
 
 def test_its_pdf_converter_runs_offline(tmp_path):
@@ -152,11 +155,13 @@ def test_a_missing_environment_is_refused(tmp_path, monkeypatch):
         packs.tools(_entry())
 
 
-def test_the_brief_says_quick_offline_and_where_the_deck_goes(tmp_path, monkeypatch):
+def test_the_brief_says_quick_its_pictures_and_where_the_deck_goes(tmp_path, monkeypatch):
     _installed(tmp_path, monkeypatch)
     text = packs.brief(_entry(), tmp_path / "out")
     assert "<!--" not in text and "{outputs}" not in text and "{source}" not in text
-    for said in ("Quick", "No network", f"{_entry().source_dir}/skills/ppt-master",
+    assert "No network" not in text
+    for said in ("Quick", "OPENAI_BASE_URL", "Open live preview",
+                 f"{_entry().source_dir}/skills/ppt-master",
                  f"-o {tmp_path}/out/deck.pptx", "do not install anything"):
         assert said in text, said
 

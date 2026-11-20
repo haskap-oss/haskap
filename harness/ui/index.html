@@ -5006,8 +5006,11 @@ function routeCard(r, mode){
   name.append(routeRowName(r)); const words = routeRowWords(r);
   if (words) name.append(el('span', 'set-d' + (r.route !== 'subscription' && r.masked ? ' set-mono' : ''), ' · ' + words));
   const sw = useSwitch(r); sw.classList.add('set-use');
-  if (why) why.classList.add('set-d');
-  const f = setFold([routeDot(r), name, chip], [why, routeTag(r), sw],
+  // Its name, and under it a line on its state when there is one (a usage limit and when it
+  // resets, a sign-in that ended): the tag and the switch stay on the right, on one line.
+  const label = el('span', 'set-route-label'); label.append(name);
+  if (why) { why.classList.add('set-d', 'set-route-why'); if (routeDot(r).classList.contains('warn')) why.classList.add('warn'); label.append(why); }
+  const f = setFold([routeDot(r), label, chip], [routeTag(r), sw],
     {id: 'route-fold-' + r.id, open: provOpen.has(r.id), onToggle: open => { if (open) provOpen.add(r.id); else provOpen.delete(r.id); }});
   chip.classList.add('sr-only');
   const body = f.body;
@@ -5686,12 +5689,14 @@ function renderWelcome(){
   more.onclick = () => { offset = (offset + 3) % welcomeIdeas(!!meta.repo_chosen).length; drawIdeas(); };
   ideas.refreshIdeas = () => { if (ideasChosen !== !!meta.repo_chosen) drawIdeas(); };
   ideas.append(list, more); drawIdeas();
-  // New agent and New workflow (page/new_planner.js npNewIntent): Haskap's own first message, with
-  // its suggestions, takes the ideas' place, headed by what is being made. Making an agent needs no
-  // repository, so its page shows no start steps.
+  // New agent and New workflow (page/new_planner.js npNewIntent): an ordinary conversation whose
+  // first message is Haskap's own, scripted (no model request): no logo, heading or ideas. Making
+  // an agent needs no repository, so its page shows no start steps; a workflow's steps follow the
+  // message while GitHub or the repository is still to do.
   if (typeof npOpeningInto === 'function' && npOpeningInto(e)) {
-    ideas.hidden = true;
-    h.textContent = npNewIntent === 'workflow' ? 'New workflow' : 'New agent';
+    e.dataset.opening = '';
+    intro.remove(); ideas.hidden = true;
+    e.append(steps);
     if (npNewIntent === 'agent') steps.hidden = true;
   }
   e.append(ideas);
