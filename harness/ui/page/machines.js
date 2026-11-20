@@ -1,35 +1,25 @@
 // harness/ui/page/machines.js
-// Purpose: Settings, Machines: this PC and every machine added to Haskap (harness.machines),
-//   each with its state, CPUs, memory, GPU (and its memory), disk and architecture, and Haskap's
-//   share of it (its Incus project's limits, and what is free of them now); Add machine (an
-//   existing machine by its SSH address, set up by Haskap with Ansible; or a new one, by a
-//   cloud-init snippet to paste into
-//   the cloud's own form, finished once it is up); Check now and Remove; this PC's per-run limits
-//   for measurements and what it has for the agents' profiles. Pop-ups are centred dialogs over a
-//   dimmed page (sheet()). Works at 390px wide, nothing scrolls sideways.
-// Used by: index.html renderSettings (drawMachinesSettings).
+// Purpose: Settings, Machines: one row per machine (this PC first, then each machine added to
+//   Haskap, harness.machines) with its CPUs, memory, GPU and free disk; Details opens a pop-up with
+//   its full facts (harness.machines.inventory's reading: architecture, GPU memory, disk, and
+//   Haskap's share of it, the "haskap" Incus project's limits with what is free of them now) and,
+//   for a machine added, Check now and Remove. Add machine opens a guide: a computer reached over
+//   SSH (Haskap sets Incus up on it with Ansible) or a new VM or server (a one-time setup snippet
+//   to paste into its cloud-init, then its address), what Haskap checks, and the real join flow.
+//   Then the Safety checks switch and this PC's limits for measurements, one row of three fields.
+// Used by: index.html renderSettings (drawMachinesSettings); reads GET /api/machines and changes
+//   machines with POST /api/machines/... (harness.ui.machines_routes). Works at 390px wide.
 
 const MACHINES_CSS = `
-.mach-list{display:grid;gap:12px}
-.mach-card{display:grid;gap:8px;min-width:0}
-.mach-card .mach-facts{display:flex;flex-wrap:wrap;gap:5px 16px;color:var(--dim);font-size:12.5px}
-.mach-card .mach-detail{margin:0;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
-.mach-card .mach-actions{display:flex;flex-wrap:wrap;gap:8px}
-.mach-card .mach-error,.mach-dialog .mach-error{color:var(--st-failed);overflow-wrap:anywhere;margin:0}
-.mach-card .mach-limits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.mach-card label,.mach-dialog label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;min-width:0}
-.mach-card input,.mach-dialog input{min-width:0;width:100%;box-sizing:border-box}
-.mach-card ul.caps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
-.mach-card ul.caps li.lack b{color:var(--st-warning,#9a5b00)}
-.mach-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-.mach-head h3{margin:0;font-size:16px;overflow-wrap:anywhere}
-.mach-dialog .mach-choice{display:grid;gap:10px}
-.mach-dialog .mach-choice button{text-align:left;display:grid;gap:2px;padding:12px;white-space:normal}
-.mach-dialog .mach-choice small{color:var(--dim);font-weight:400}
+.mach-dialog .mach-error{color:var(--st-failed);overflow-wrap:anywhere;margin:0}
+.mach-dialog .mach-error:empty{display:none}
+.mach-dialog label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;min-width:0}
+.mach-dialog input{min-width:0;width:100%;box-sizing:border-box}
 .mach-dialog .mach-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}
 .mach-dialog pre.mach-snippet{max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11.5px;margin:0;padding:8px;border:1px solid var(--line);border-radius:8px}
-.mach-dialog p{margin:0 0 8px}
-@media(max-width:520px){.mach-card .mach-limits,.mach-dialog .mach-fields{grid-template-columns:1fr}}
+.mach-dialog p{margin:0}
+.mach-limits input{width:64px}
+@media(max-width:520px){.mach-dialog .mach-fields{grid-template-columns:1fr}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'machines-css'; s.textContent = MACHINES_CSS; document.head.append(s); })();
 
@@ -45,77 +35,81 @@ function machinePost(id, action, body){
 // MiB in plain words: "8 GB", "7.5 GB".
 function machineGb(mb){ const v = Number(mb) / 1024; return (Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : v.toFixed(1)) + ' GB'; }
 
-// One line of Haskap's share of machine m (its project's limits and what is free of them now), or ''.
-function machineShare(m){
-  const share = m.share || {}, free = m.free || {}, parts = [];
-  if (share.memory_mb != null) parts.push(`${machineGb(share.memory_mb)} memory` + (free.memory_mb != null ? ` (${machineGb(free.memory_mb)} free now)` : ''));
-  if (share.cpus != null) parts.push(`${share.cpus} CPUs`);
-  if (share.disk_mb != null) parts.push(`${machineGb(share.disk_mb)} disk` + (free.disk_mb != null ? ` (${machineGb(free.disk_mb)} free now)` : ''));
-  if (share.instances != null) parts.push(`${share.instances} steps at once`);
-  if (parts.length) return "Haskap's share of it: " + parts.join(', ') + '.';
-  return Object.keys(m.share || {}).length ? "Haskap's share of it: no limits beyond the machine's own." : '';
+// Machine m's GPU in words ("RTX 4090 · 24 GB", "no GPU", "GPU not known").
+function machineGpu(m){
+  if (m.gpu_present) return (m.gpu && m.gpu !== 'available' ? m.gpu : 'GPU') + (m.gpu_memory_mb ? ' · ' + machineGb(m.gpu_memory_mb) : '');
+  return m.gpu_present === false ? 'no GPU' : 'GPU not known';
 }
 
-// One machine's card: its name and state, CPUs, memory, GPU, its address and last check, and Check
-// now and Remove (This PC: its per-run limits and what it has for the agents' profiles).
-function machineCard(m, data, redraw){
+// One line of machine m's resources: CPUs, memory, GPU and free disk.
+function machineLine(m){
+  const parts = [];
+  if (m.cpus != null) parts.push(`${m.cpus} CPUs`);
+  if (m.memory_mb != null) parts.push(`${machineGb(m.memory_mb)} memory`);
+  parts.push(machineGpu(m));
+  if (m.disk_free_mb != null) parts.push(`${machineGb(m.disk_free_mb)} free`);
+  else if (m.disk_mb != null) parts.push(`${machineGb(m.disk_mb)} disk`);
+  return parts.join(' · ');
+}
+
+// Haskap's share of machine m (its project's limits and what is free of them now), as words for
+// one fact: "6 (Haskap may use 4)".
+function machineShareOf(m, key, words){
+  const share = (m.share || {})[key], free = (m.free || {})[key];
+  if (share == null) return '';
+  return ' (Haskap may use ' + words(share) + (free != null ? ', ' + words(free) + ' free now' : '') + ')';
+}
+
+// One machine's row: its state dot, name, resources, state tag and Details.
+function machineRow(m, data, redraw){
   const local = m.id === 'this-pc';
-  const card = el('section', 'pcard mach-card'); card.id = 'machine-' + m.id; card.setAttribute('aria-label', m.label || m.id);
-  const head = el('div', 'mach-head'); head.append(el('h3', null, m.label || m.id));
   const st = local ? ['ok', 'Ready'] : (MACHINE_STATE[m.state] || ['', 'Not checked yet']);
-  head.append(el('span', 'chip ' + st[0], st[1])); card.append(head);
-  const facts = el('div', 'mach-facts'); facts.dataset.part = 'machine-resources';
-  if (m.cpus != null) facts.append(el('span', null, `${m.cpus} CPUs`));
-  if (m.memory_mb != null) facts.append(el('span', null, `${machineGb(m.memory_mb)} memory`));
-  facts.append(el('span', null, m.gpu_present ? `GPU: ${m.gpu}` + (m.gpu_memory_mb ? ` (${machineGb(m.gpu_memory_mb)})` : '') : m.gpu_present === false ? 'No GPU' : 'GPU not known'));
-  if (m.disk_free_mb != null) facts.append(el('span', null, `${machineGb(m.disk_free_mb)} disk free`));
-  else if (m.disk_mb != null) facts.append(el('span', null, `${machineGb(m.disk_mb)} disk`));
-  if (m.arch) facts.append(el('span', null, m.arch));
-  if (m.address) facts.append(el('span', null, m.address + (m.port && m.port !== 22 ? ':' + m.port : '')));
-  if (m.os) facts.append(el('span', null, m.os));
-  card.append(facts);
-  // Haskap's share of it: what the machine's "haskap" project allows, and what is free of it now.
-  const shareText = machineShare(m);
-  if (shareText) { const p = el('p', 'mach-detail', shareText); p.dataset.part = 'machine-share'; card.append(p); }
-  if (m.detail) card.append(el('p', 'mach-detail', m.detail));
-  const error = el('p', 'mach-error'); error.setAttribute('role', 'status');
-  const actions = el('div', 'mach-actions');
-  const button = (id, label, cls, run) => { const b = el('button', cls, label); b.type = 'button'; b.id = id; b.onclick = run; actions.append(b); return b; };
-  if (local) {
-    const limits = m.limits || {}; const form = el('div', 'mach-limits');
-    for (const [key, label] of [['mem_mb', 'Memory MB'], ['cpu_s', 'CPU seconds'], ['timeout_s', 'Wall seconds']]) {
-      const lab = el('label', null, label); const input = el('input'); input.type = 'number'; input.min = '1'; input.required = true;
-      input.id = `machine-local-${key}`; input.value = limits[key] ?? ''; lab.append(input); form.append(lab);
-    }
-    card.append(el('p', 'mach-detail', 'Per-run limits for measurements on this PC.'), form);
-    const save = button('machine-save-limits', 'Save limits', 'primary', async () => {
-      save.disabled = true; error.textContent = '';
-      const body = Object.fromEntries(['mem_mb', 'cpu_s', 'timeout_s'].map(k => [k, Number(document.getElementById(`machine-local-${k}`).value)]));
-      const r = await machinePost('this-pc', 'limits', body); save.disabled = false;
-      if (!r.ok) error.textContent = r.error || 'The limits were not saved.'; else redraw();
-    });
-    const uses = Object.entries(data.uses || {});
-    if (uses.length) {
-      const ul = el('ul', 'caps');
-      for (const [cap, who] of uses) {
-        const have = (m.capabilities || []).includes(cap);
-        const li = el('li', have ? 'have' : 'lack'); li.id = 'cap-' + cap;
-        li.append(el('b', null, cap + (have ? ': here' : ': missing')), el('span', 'dim', ' used by ' + who.join(', ')));
-        if (!have && (m.setup || {})[cap]) li.append(el('div', 'dim', m.setup[cap]));
-        ul.append(li);
-      }
-      card.append(ul);
-    }
-  } else {
-    const check = button('machine-check-' + m.id, 'Check now', 'ghost', async () => {
+  const name = el('p', 'set-t'); name.append(m.label || m.id);
+  if (!local) name.append(el('span', 'set-d', ' · ' + (m.os ? 'computer over SSH' : 'machine')));
+  const facts = el('span'); facts.dataset.part = 'machine-resources'; facts.textContent = machineLine(m);
+  const det = setLink('Details'); det.id = 'machine-details-' + m.id; det.setAttribute('aria-haspopup', 'dialog');
+  det.setAttribute('aria-label', 'Details of ' + (m.label || m.id));
+  det.onclick = () => machineDetails(m, redraw);
+  const row = setRow(name, facts, setTag(st[1], st[0] === 'ok' ? 'ok' : st[0] === 'bad' ? 'warn' : ''), det);
+  row.prepend(setDot(st[0] === 'ok' ? 'on' : st[0] === 'bad' ? 'bad' : ''));
+  row.id = 'machine-' + m.id; row.dataset.part = 'machine'; row.setAttribute('aria-label', m.label || m.id);
+  return row;
+}
+
+// The Details pop-up of machine m: every fact Haskap read of it, Haskap's share, its last check;
+// for a machine added, Remove and Check now.
+function machineDetails(m, redraw){
+  const local = m.id === 'this-pc';
+  const s = setPop(m.label || m.id, {part: 'machine-details', cls: 'mach-dialog'});
+  const g = v => machineGb(v), n = v => String(v);
+  const used = m.used || {}, share = m.share || {};
+  const instances = share.instances != null ? (used.instances != null ? used.instances + ' running · ' : '') + 'at most ' + share.instances
+    : used.instances != null ? used.instances + ' running' : '';
+  s.body.append(setFacts([
+    ['Kind', local ? 'This PC' + (m.arch ? ' · ' + m.arch : '') : (m.os ? m.os + ' · ' : '') + (m.arch || '')],
+    ['Address', local ? '' : (m.address || '') + (m.port && m.port !== 22 ? ':' + m.port : '')],
+    ['CPUs', m.cpus != null ? m.cpus + machineShareOf(m, 'cpus', n) : ''],
+    ['Memory', m.memory_mb != null ? g(m.memory_mb) + machineShareOf(m, 'memory_mb', g) : ''],
+    ['GPU', machineGpu(m) === 'no GPU' ? 'None' : machineGpu(m)],
+    ['Free disk', m.disk_free_mb != null ? g(m.disk_free_mb) : ''],
+    ['Disk', m.disk_mb != null ? g(m.disk_mb) + machineShareOf(m, 'disk_mb', g) : ''],
+    ['Instances', instances],
+    ['Incus', local ? (m.incus ? 'Installed' : 'Not installed (./setup.sh installs it)') : ''],
+    ['Checked', m.checked ? recorded(m.checked) : local ? '' : 'Not yet']]));
+  if (m.detail) s.body.append(el('p', 'dim', m.detail));
+  const error = el('p', 'mach-error'); error.setAttribute('role', 'status'); s.body.append(error);
+  if (!local) {
+    const rm = el('button', 'danger', 'Remove'); rm.type = 'button'; rm.id = 'machine-remove-' + m.id;
+    rm.onclick = () => { s.close(); confirmRemoveMachine(m, redraw); };
+    const check = el('button', null, 'Check now'); check.type = 'button'; check.id = 'machine-check-' + m.id;
+    check.onclick = async () => {
       check.disabled = true; error.textContent = 'Checking…';
       const r = await machinePost(m.id, 'check'); check.disabled = false;
-      if (!r.ok) error.textContent = r.error; else redraw();
-    });
-    button('machine-remove-' + m.id, 'Remove', 'ghost', () => confirmRemoveMachine(m, redraw));
+      if (!r.ok) error.textContent = r.error; else { s.close(); redraw(); }
+    };
+    s.foot.append(rm, check);
   }
-  card.append(actions, error);
-  return card;
+  const done = el('button', 'primary', 'Done'); done.type = 'button'; done.onclick = s.close; s.foot.append(done);
 }
 
 // Asks before removing machine m (a centred dialog); removes it on yes.
@@ -139,72 +133,68 @@ function machineField(id, label, value, type){
   input.value = value ?? ''; input.autocomplete = 'off'; input.spellcheck = false; lab.append(input); return [lab, input];
 }
 
-// Add machine: a centred dialog with the two ways in.
+// Add machine: one guide with the two kinds (a computer reached over SSH, or a new VM or server),
+// each with its steps, what Haskap needs, what it checks, and its button.
 function addMachineDialog(redraw){
-  const s = sheet('Add a machine', 'mach-dialog');
-  s.body.append(el('p', null, 'Haskap runs steps on another computer in Incus instances there, with the same controls as on this PC. It reaches the machine through SSH with your own SSH agent; it never stores a private key or any cloud sign-in.'));
-  const choice = el('div', 'mach-choice');
-  const pick = (id, title, words, go) => { const b = el('button', 'ghost'); b.type = 'button'; b.id = id;
-    b.append(el('b', null, title), el('small', null, words)); b.onclick = go; choice.append(b); };
-  pick('machine-add-existing', 'A machine I can already log in to', 'Give its SSH address. Haskap sets Incus up on it with Ansible and adds it.', () => { s.close(); existingMachineDialog(redraw); });
-  pick('machine-add-new', 'A new machine I am about to create', 'Haskap gives you a setup snippet to paste into your cloud’s user-data field. You create the machine yourself.', () => { s.close(); newMachineDialog(redraw); });
-  s.body.append(choice);
-  const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.onclick = s.close; s.foot.append(cancel);
+  const s = setPop('Add a machine', {part: 'machine-add', cls: 'mach-dialog'});
+  const kinds = el('fieldset', 'set-choice'); kinds.append(el('legend', null, 'What kind'));
+  const pane = el('div'); pane.style.display = 'grid'; pane.style.gap = '12px';
+  const pick = (value, words, on) => { const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'machine-kind'; r.value = value; r.id = 'machine-kind-' + value;
+    r.checked = on; r.onchange = () => { if (r.checked) draw(value); }; lab.append(r, ' ' + words); kinds.append(lab); };
+  pick('ssh', 'Computer over SSH', true);
+  pick('new', 'New VM or server', false);
+  s.body.append(kinds, el('p', null, 'Each step runs in an Incus instance of its own on the machine, with the same controls as here. Results come back here and are checked. Haskap reaches it through SSH with your own SSH agent; it never stores a private key or a cloud sign-in.'), pane);
+  const draw = kind => {
+    pane.replaceChildren(); s.foot.replaceChildren();
+    const error = el('p', 'mach-error'); error.setAttribute('role', 'status');
+    const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.onclick = s.close;
+    if (kind === 'ssh') {
+      pane.append(setSteps(['Log in to it with ssh once yourself, so your SSH knows its key; Haskap uses that key.',
+        'Your user there needs sudo: Haskap installs Incus with Ansible.', 'Give its address below. Haskap reads its CPUs, memory, GPUs and free disk, and sets a share for Haskap.']));
+      const [a, label] = machineField('machine-label', 'Name (shown here)', '');
+      const grid = el('div', 'mach-fields');
+      const [b, host] = machineField('machine-host', 'Address (name or IP)', '');
+      const [c, port] = machineField('machine-port', 'SSH port', '22', 'number');
+      const [d, user] = machineField('machine-user', 'User name there', '');
+      grid.append(b, c); pane.append(a, grid, d, el('p', 'dim', 'Checks: it answers over SSH with the key your SSH already accepted, it runs Debian 13 or Ubuntu 24.04 or later, and Incus works there.'), error);
+      const go = el('button', 'primary', 'Set it up and add it'); go.type = 'button'; go.id = 'machine-existing-go';
+      go.onclick = async () => { go.disabled = true; s.wrap.classList.add('locked');
+        error.textContent = 'Setting it up. Installing Incus can take several minutes…';
+        const r = await machinePost('', 'add-existing', {label: label.value, host: host.value.trim(), port: Number(port.value), user: user.value.trim()});
+        s.wrap.classList.remove('locked'); go.disabled = false;
+        if (!r.ok) { error.textContent = r.error; return; }
+        s.close(); redraw(); };
+      s.foot.append(cancel, go);
+      return;
+    }
+    pane.append(setSteps(['Make the setup snippet here (it works once, within 7 days).', 'Create the machine with Debian 13 or Ubuntu 24.04 or later, pasting the snippet into its user-data (cloud-init) field. It installs Incus on first boot.',
+      'When it is up, log in once (ssh haskap@its-address) to accept its key, then give its address here.']));
+    const [a, label] = machineField('machine-new-label', 'Name (shown here)', '');
+    pane.append(a, error);
+    const make = el('button', 'primary', 'Make the setup snippet'); make.type = 'button'; make.id = 'machine-new-make';
+    make.onclick = async () => { make.disabled = true; error.textContent = '';
+      const r = await machinePost('', 'new', {label: label.value});
+      make.disabled = false;
+      if (!r.ok) { error.textContent = r.error; return; }
+      finishMachinePane(s, pane, r, label.value, redraw); };
+    s.foot.append(cancel, make);
+  };
+  draw('ssh');
 }
 
-// An existing machine: its name, SSH user, address and port; Haskap pins the key the person's SSH
-// already accepted, sets it up and adds it.
-function existingMachineDialog(redraw){
-  const s = sheet('Add a machine you can log in to', 'mach-dialog');
-  s.body.append(el('p', null, 'Log in to it with ssh once yourself first, so your SSH knows its key; Haskap uses that key. Your user there needs sudo to install Incus.'));
-  const [a, label] = machineField('machine-label', 'Name (shown here)', '');
-  const grid = el('div', 'mach-fields');
-  const [b, host] = machineField('machine-host', 'Address (name or IP)', '');
-  const [c, port] = machineField('machine-port', 'SSH port', '22', 'number');
-  const [d, user] = machineField('machine-user', 'User name there', '');
-  grid.append(b, c); s.body.append(a, grid, d);
-  const error = el('p', 'mach-error'); error.setAttribute('role', 'status'); s.body.append(error);
-  const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.onclick = s.close;
-  const go = el('button', 'primary', 'Set it up and add it'); go.type = 'button'; go.id = 'machine-existing-go';
-  go.onclick = async () => { go.disabled = true; s.wrap.classList.add('locked');
-    error.textContent = 'Setting it up. Installing Incus can take several minutes…';
-    const r = await machinePost('', 'add-existing', {label: label.value, host: host.value.trim(), port: Number(port.value), user: user.value.trim()});
-    s.wrap.classList.remove('locked'); go.disabled = false;
-    if (!r.ok) { error.textContent = r.error; return; }
-    s.close(); redraw(); };
-  s.foot.append(cancel, go);
-}
-
-// A new machine: the cloud-init snippet (copy it into the cloud's form), then its address once it
-// is up, to finish adding it.
-async function newMachineDialog(redraw){
-  const s = sheet('Add a new machine', 'mach-dialog');
-  const [a, label] = machineField('machine-new-label', 'Name (shown here)', '');
-  const error = el('p', 'mach-error'); error.setAttribute('role', 'status');
-  const make = el('button', 'primary', 'Make the setup snippet'); make.type = 'button'; make.id = 'machine-new-make';
-  s.body.append(el('p', null, 'Choose Debian 13 or Ubuntu 24.04 or later when you create it. The snippet installs Incus on its first boot and lets the SSH keys in your agent log in as “haskap”.'), a, error);
-  const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.onclick = s.close;
-  s.foot.append(cancel, make);
-  make.onclick = async () => { make.disabled = true; error.textContent = '';
-    const r = await machinePost('', 'new', {label: label.value});
-    make.disabled = false;
-    if (!r.ok) { error.textContent = r.error; return; }
-    s.close(); finishMachineDialog(r, label.value, redraw); };
-}
-
-// Shows join r's snippet and asks for the new machine's address to finish adding it.
-function finishMachineDialog(r, name, redraw){
-  const s = sheet('Paste this when you create the machine', 'mach-dialog');
-  s.body.append(el('p', null, 'Paste it into your cloud’s user-data (cloud-init) field. It works once, within 7 days.'));
+// The new machine's snippet (copy it into the cloud's form), then its address once it is up, to
+// finish adding it; in pop-up s, in place of what pane showed.
+function finishMachinePane(s, pane, r, name, redraw){
+  pane.replaceChildren(); s.foot.replaceChildren();
+  pane.append(el('p', null, 'Paste this into your cloud’s user-data (cloud-init) field. It works once, within 7 days.'));
   const pre = el('pre', 'mach-snippet', r['user-data']); pre.id = 'machine-snippet'; pre.tabIndex = 0;
-  s.body.append(pre);
-  const row = el('div', 'mach-actions'); row.append(copyBtn(r['user-data'], 'Copy the snippet')); s.body.append(row);
-  s.body.append(el('p', null, 'When it is up, log in once yourself (ssh ' + (r.user || 'haskap') + '@its-address) to accept its key, then give its address here.'));
+  pane.append(pre, copyBtn(r['user-data'], 'Copy the snippet'));
+  pane.append(el('p', null, 'When it is up, log in once yourself (ssh ' + (r.user || 'haskap') + '@its-address) to accept its key, then give its address here.'));
   const grid = el('div', 'mach-fields');
   const [b, host] = machineField('machine-finish-host', 'Its address', '');
   const [c, port] = machineField('machine-finish-port', 'SSH port', '22', 'number');
-  grid.append(b, c); s.body.append(grid);
-  const error = el('p', 'mach-error'); error.setAttribute('role', 'status'); s.body.append(error);
+  grid.append(b, c); pane.append(grid);
+  const error = el('p', 'mach-error'); error.setAttribute('role', 'status'); pane.append(error);
   const later = el('button', 'ghost', 'Finish later'); later.type = 'button'; later.onclick = () => { s.close(); redraw(); };
   const go = el('button', 'primary', 'Finish adding it'); go.type = 'button'; go.id = 'machine-finish-go';
   go.onclick = async () => { go.disabled = true; error.textContent = 'Checking the machine…';
@@ -216,22 +206,20 @@ function finishMachineDialog(r, name, redraw){
 }
 
 // A machine still waiting to join (its snippet was made): finish adding it, or cancel.
-function pendingCard(j, redraw){
-  const card = el('section', 'pcard mach-card'); card.id = 'join-' + j.id;
-  const head = el('div', 'mach-head'); head.append(el('h3', null, j.label || 'A new machine'), el('span', 'chip warn', 'Waiting to join'));
-  card.append(head, el('p', 'mach-detail', 'Its setup snippet was made. Once the machine is up, finish adding it.'));
-  const actions = el('div', 'mach-actions'); const error = el('p', 'mach-error');
-  const fin = el('button', 'primary', 'Finish adding it'); fin.type = 'button'; fin.id = 'join-finish-' + j.id;
+function pendingRow(j, redraw){
+  const error = el('p', 'problem'); error.hidden = true;
+  const fin = el('button', null, 'Finish adding it'); fin.type = 'button'; fin.id = 'join-finish-' + j.id;
   fin.onclick = () => finishJoinDialog(j, redraw);
-  const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.id = 'join-cancel-' + j.id;
-  cancel.onclick = async () => { const r = await machinePost('', 'cancel', {join: j.id}); if (!r.ok) error.textContent = r.error; else redraw(); };
-  actions.append(fin, cancel); card.append(actions, error);
-  return card;
+  const cancel = setLink('Cancel'); cancel.id = 'join-cancel-' + j.id;
+  cancel.onclick = async () => { const r = await machinePost('', 'cancel', {join: j.id}); if (!r.ok) { error.textContent = r.error; error.hidden = false; } else redraw(); };
+  const row = setRow(j.label || 'A new machine', 'Its setup snippet was made. Once the machine is up, finish adding it.', setTag('Waiting to join', 'warn'), fin, cancel, error);
+  row.prepend(setDot('warn')); row.id = 'join-' + j.id;
+  return row;
 }
 
 // Finishing a pending join: its address (the snippet is not shown again).
 function finishJoinDialog(j, redraw){
-  const s = sheet('Finish adding ' + (j.label || 'the new machine'), 'mach-dialog');
+  const s = setPop('Finish adding ' + (j.label || 'the new machine'), {cls: 'mach-dialog'});
   s.body.append(el('p', null, 'Log in to it once yourself (ssh haskap@its-address) to accept its key, then give its address.'));
   const grid = el('div', 'mach-fields');
   const [b, host] = machineField('join-host', 'Its address', '');
@@ -248,17 +236,46 @@ function finishJoinDialog(j, redraw){
   s.foot.append(cancel, go);
 }
 
+// This PC's limits for one measurement: memory (GB), CPU seconds and wall seconds, one row of
+// three small fields saved when one changes (POST /api/machines/this-pc/limits, in MB and s).
+function measureLimitsRow(m){
+  const limits = (m && m.limits) || {};
+  const status = setStatus('machine-limits-status');
+  const field = el('div', 'set-field mach-limits'); field.dataset.part = 'measure-limits';
+  const input = (id, label, value, unit, step) => { const i = el('input'); i.type = 'number'; i.min = '1'; i.step = step; i.required = true;
+    i.id = id; i.value = value; i.setAttribute('aria-label', label); field.append(i, el('span', 'set-unit', unit)); return i; };
+  const gb = limits.mem_mb != null ? Math.round(Number(limits.mem_mb) / 1024 * 10) / 10 : '';
+  const mem = input('machine-local-mem_gb', 'Memory per measurement in GB', gb, 'GB', '0.5');
+  const cpu = input('machine-local-cpu_s', 'CPU seconds per measurement', limits.cpu_s ?? '', 's CPU', '1');
+  const wall = input('machine-local-timeout_s', 'Wall seconds per measurement', limits.timeout_s ?? '', 's', '1');
+  const save = async () => {
+    if (![mem, cpu, wall].every(i => i.checkValidity() && Number(i.value) > 0)) { status.textContent = 'Each limit must be a positive number.'; return; }
+    status.textContent = 'Saving…';
+    const body = {mem_mb: Math.round(Number(mem.value) * 1024), cpu_s: Number(cpu.value), timeout_s: Number(wall.value)};
+    const r = await machinePost('this-pc', 'limits', body);
+    status.textContent = r.ok ? 'Limits saved.' : (r.error || 'The limits were not saved.');
+  };
+  for (const i of [mem, cpu, wall]) i.onchange = save;
+  const row = setRow('Limits for measurements on this PC', 'Memory, CPU time and wall time per measurement', field, status);
+  row.id = 'machine-limits';
+  return row;
+}
+
 // Settings, Machines (GET /api/machines).
 async function drawMachinesSettings(page, mine){
   const data = await api('/api/machines').catch(e => ({error: String(e)}));
   if (mine !== renderSeq) return;
   if (data.error) { page.append(el('div', 'problem', 'Could not load the machines: ' + data.error)); return; }
-  const redraw = () => { if (view.kind === 'settings' && view.id === 'running') render(); };
-  page.append(el('p', 'pnote', 'Steps run on this PC unless you place them on a machine. On a machine, each step runs in an Incus instance of its own with the same controls, and its results come back here, checked.'));
-  const list = el('div', 'mach-list'); list.id = 'machines'; page.append(list);
-  for (const m of data.machines || []) list.append(machineCard(m, data, redraw));
-  for (const j of data.joins || []) list.append(pendingCard(j, redraw));
-  const add = el('button', 'primary', 'Add machine'); add.type = 'button'; add.id = 'machine-add';
+  const redraw = () => { if (view.kind === 'settings' && view.id === 'machines') render(); };
+  const list = setCard(null, null, 'machines'); page.append(list);
+  for (const m of data.machines || []) list.append(machineRow(m, data, redraw));
+  for (const j of data.joins || []) list.append(pendingRow(j, redraw));
+  const add = el('button', null, '＋ Add machine'); add.type = 'button'; add.id = 'machine-add';
+  add.setAttribute('aria-haspopup', 'dialog');
   add.onclick = () => addMachineDialog(redraw);
-  const row = el('div', 'mach-actions'); row.append(add); page.append(row);
+  list.append(setRow(null, null, add));
+  const more = setCard(null, null, 'settings-group-checker'); page.append(more);
+  more.append(await riskCheckerRow());
+  const here = (data.machines || []).find(m => m.id === 'this-pc');
+  more.append(measureLimitsRow(here));
 }

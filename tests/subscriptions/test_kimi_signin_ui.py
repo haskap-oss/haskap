@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support import signin
+from tests.support import settings_models, signin
 from tests.support.browser import CHROME
 
 # The dormant path the provider rules keep Haskap from using, exercised
@@ -86,7 +86,8 @@ def test_continue_with_kimi_signs_the_account_in_from_another_device(journey, ki
     page = _open(journey, tmp_path, size)
     try:
         before = _card(page)
-        assert "Not connected" in before and "Continue with Kimi" in before
+        # Opened at its address: its Connect pop-up, with the sign-in.
+        assert page.js("return !!document.querySelector('.modal #route-kimi-code')") and "Continue with Kimi" in before
         assert "Use a membership key instead" in before
         _shot(page, f"kimi-{size}-1-not-connected.png")
 
@@ -104,8 +105,8 @@ def test_continue_with_kimi_signs_the_account_in_from_another_device(journey, ki
         shown, done = _kimi_page(tmp_path, href, "approve")
         assert shown == code and done.startswith("Device authorized")
         page.js("await until(() => document.getElementById('who-kimi-code'), 30000); return 1")
-        if size == "phone":   # a phone folds a card's models, web search and usage under one button
-            page.click("#details-toggle-kimi-code")
+        # Signed in: the pop-up closed and the row is open in Connected.
+        assert page.js("return !document.querySelector('.modal') && !!document.querySelector('#provider-cards > #route-kimi-code')")
         text = _card(page)
         assert "moonwalker" in text and "Signed in" in text
         assert "Check model" not in text and "Not checked" not in text and "Disconnect" in text
@@ -134,7 +135,7 @@ def test_cancel_and_a_refusal_on_kimis_page_connect_nothing(journey, kimi, tmp_p
         page.js("await until(() => document.getElementById('kimi-cancel'), 30000); return 1")
         page.click("#kimi-cancel")
         page.js("await until(() => document.getElementById('msg-kimi-code')?.textContent === 'Sign-in cancelled.', 15000); return 1")
-        assert "Not connected" in _card(page) and not page.js("return !!document.getElementById('kimi-code')")
+        assert "Continue with Kimi" in _card(page) and not page.js("return !!document.getElementById('kimi-code')")
 
         page.click("#kimi-connect")
         href = page.js("return (await until(() => document.getElementById('kimi-open'), 30000)).href")
@@ -142,7 +143,7 @@ def test_cancel_and_a_refusal_on_kimis_page_connect_nothing(journey, kimi, tmp_p
         page.js("await until(() => (document.getElementById('msg-kimi-code')?.textContent || '').includes('not approved'), 30000); return 1")
         text = _card(page)
         assert "Kimi says the sign-in was not approved. Nothing was connected." in text
-        assert "Not connected" in text
+        assert page.js("return !!document.querySelector('.modal #route-kimi-code')"), "still to connect"
         assert page.js("return document.getElementById('kimi-connect').disabled") is False
         _shot(page, "kimi-desktop-4-denied.png")
     finally:
@@ -175,7 +176,10 @@ def test_disconnect_asks_first_and_names_kimis_device_management(journey, kimi, 
         _shot(page, "kimi-desktop-6-disconnect.png")
         page.click("#kimi-disconnect-yes")
         page.js("await until(() => (document.getElementById('msg-kimi-code')?.textContent || '').startsWith('Disconnected.'), 30000); return 1")
-        assert "Disconnected" in _card(page) and "Continue with Kimi" in _card(page)
+        # It moved to Connect another, said on its line; its pop-up offers the sign-in again.
+        assert page.js("return !!document.querySelector('#connect-row-kimi-code #msg-kimi-code')")
+        settings_models.show(page, "kimi-code")
+        assert "Continue with Kimi" in _card(page)
     finally:
         page.close()
 

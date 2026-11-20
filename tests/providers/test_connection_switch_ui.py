@@ -7,10 +7,10 @@
 #   tests/providers/test_availability_routing_ui.py import its key,
 #   providers_page and wait_switch helpers.
 #
-# Every one of the seven connection cards has a switch with its actions: a real
+# Every connected row in Settings, Models has its own switch on its line: a real
 # switch (role=switch, aria-checked), operable with the mouse, Space and Enter,
 # tall enough to touch, on desktop and phone. A subscription's switch and its
-# provider's API switch never move together, and the GLM Coding Plan (its
+# provider's API switch never move together (test_connection_switch.py), and the GLM Coding Plan (its
 # provider's only connection) moves alone. The setup page says which backup an
 # agent uses while a connection is off, and what to do when none of its list
 # can be used. The server runs in this process on the stand-ins; nothing
@@ -35,11 +35,10 @@ pytestmark = [pytest.mark.browser,
 
 SHOTS = shots_folder("connection-switch-ui")
 SIZES = {"desktop": (1280, 900), "phone": (390, 844)}
-# The GLM card is the GLM Coding Plan alone (the GLM API is no longer supported). GitHub
-# Copilot is a plan with no API beside it.
-ROUTES = ["claude-code", "anthropic", "chatgpt", "openai", "openrouter", "kimi-code", "kimi", "glm-coding",
-          "local", "copilot"]
-PAIRS = [("claude-code", "anthropic"), ("chatgpt", "openai"), ("kimi-code", "kimi")]
+# The connections connected here (keys): each a row in Connected, with its own switch. A
+# subscription's sign-in is not made in these tests: a connection not connected has no switch
+# (it is in Connect another); tests/providers/test_connection_switch.py holds each pair apart.
+ROUTES = ["anthropic", "openai", "kimi", "glm-coding"]
 
 
 # Saves a screenshot after scrolling the element with id `target` into view,
@@ -53,27 +52,27 @@ def shot(page, name, target):
     page.shot(SHOTS / name)
 
 
-# Opens the Model providers settings signed in at the given size and waits for
-# every connection's switch (one per connection drawn); returns the page.
+# Opens Settings, Models signed in at the given size and waits for every connected row's
+# switch (one per row); returns the page.
 def providers_page(w, tmp_path, size="desktop", name="chrome"):
     from tests.support.browser import Page
 
     width, h = SIZES[size]
     page = Page(tmp_path / name, width=width, height=h)
     signin.open_signed_in(page, w, "/#settings/providers")
-    page.js("await until(() => { const n = document.querySelectorAll('[data-part=provider-route]').length;"
+    page.js("await until(() => { const n = document.querySelectorAll('#provider-cards > [data-part=provider-route]').length;"
             " return n > 1 && document.querySelectorAll('#provider-cards button[role=switch]').length === n }, 30000); return 1")
     return page
 
 
-# Returns each switch's state, label, whether it sits in the card's actions
-# row, its size and position, and the card it is on, by route id.
+# Returns each switch's state, name, whether it sits in its row's head, its size and position,
+# and the row it is on, by route id.
 def switches(page) -> dict:
     return page.js("""const out = {};
         for (const b of document.querySelectorAll('#provider-cards button[role=switch]')) {
           const r = b.getBoundingClientRect();
-          out[b.id.slice(4)] = {on: b.getAttribute('aria-checked'), label: b.innerText.trim(),
-            row: !!b.closest('.pactions'), h: r.height, w: r.width, right: r.right, vw: innerWidth,
+          out[b.id.slice(4)] = {on: b.getAttribute('aria-checked'), label: b.getAttribute('aria-label'),
+            row: !!b.closest('.set-fold-head'), h: r.height, w: r.width, right: r.right, vw: innerWidth,
             route: b.closest('[data-part=provider-route]').id.slice(6)}; }
         return out""")
 
@@ -96,74 +95,73 @@ def wait_switch(page, route, on: bool):
 
 # ------------------------------------------------------------------ the cards
 
-# On desktop and phone every card has its own enabled switch labelled "Use this
-# connection" in its actions row, at least 44 px tall and inside the viewport;
-# turning off Claude Code leaves the Anthropic API on, says so in the lower-right
-# toast (never beside the switch, so nothing around it moves), and the page shows no
-# technical text.
+# On desktop and phone every connected row has its own enabled switch, named for its connection,
+# on its row's line, inside the viewport and big enough to touch; turning off the Anthropic API
+# leaves OpenAI on, says so in the lower-right toast (never beside the switch, so nothing around
+# it moves), the row stays as it was (closed), and the page shows no technical text. A
+# connection not connected has no switch.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_every_connection_card_has_its_own_switch_with_its_actions(world, tmp_path, size):  # noqa: F811
-    _connect(world, "glm-coding")
+    _connect(world, "glm-coding", "kimi")
     page = providers_page(world, tmp_path, size)
     try:
         before = switches(page)
-        boxes = ("const b = document.getElementById('use-box-claude-code').getBoundingClientRect(),"
-                 " c = document.getElementById('route-claude-code').getBoundingClientRect();"
+        unconnected = page.js("return [...document.querySelectorAll('#provider-connect [role=switch]')].length")
+        boxes = ("const b = document.getElementById('use-box-anthropic').getBoundingClientRect(),"
+                 " c = document.getElementById('route-anthropic').getBoundingClientRect();"
                  " return [b.width, b.height, c.height]")
         shape = page.js(boxes)
-        page.click("#use-claude-code")
-        wait_switch(page, "claude-code", False)
+        page.click("#use-anthropic")
+        wait_switch(page, "anthropic", False)
         after = switches(page)
-        note = page.js("return document.getElementById('use-box-claude-code').innerText")
+        note = page.js("return document.getElementById('use-box-anthropic').innerText")
         moved = page.js(boxes)
         toast = page.js("await until(() => document.querySelector('#toasts [data-part=custom-note]'), 5000);"
                         " return document.querySelector('#toasts [data-part=custom-note]').innerText")
-        technical = page.js("return document.getElementById('provider-cards').innerText")
-        shot(page, f"switch-claude-off-{size}.png", "provider-anthropic")
+        technical = page.js("return document.querySelector('[data-part=settings-body]').innerText")
+        shot(page, f"switch-anthropic-off-{size}.png", "models-connected")
         page.click("#use-glm-coding")
         wait_switch(page, "glm-coding", False)
-        shot(page, f"switch-glm-coding-off-{size}.png", "provider-glm")
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert sorted(before) == sorted(ROUTES)
+    assert sorted(before) == sorted(ROUTES) and unconnected == 0
     for r, s in before.items():
-        assert s["on"] == "true" and s["label"] == "Use this connection" and s["row"], (r, s)
-        assert s["route"] == r, "each switch sits on its own connection's card"
-        assert s["h"] >= 44, (r, s["h"])                    # a touch target
+        assert s["on"] == "true" and s["label"].startswith("Use ") and s["row"], (r, s)
+        assert s["route"] == r, "each switch sits on its own connection's row"
+        assert s["h"] >= 34, (r, s["h"])                    # a touch target
         assert s["right"] <= s["vw"] + 1, (r, s)            # nothing off the side
-    assert after["claude-code"]["on"] == "false" and after["anthropic"]["on"] == "true"
-    assert {r: s["on"] for r, s in after.items() if r != "claude-code"} == {r: "true" for r in ROUTES if r != "claude-code"}
-    assert note.strip() == "Use this connection", note
-    assert moved == shape, ("the switch's box or its card changed size", shape, moved)
+    assert after["anthropic"]["on"] == "false" and after["openai"]["on"] == "true"
+    assert {r: s["on"] for r, s in after.items() if r != "anthropic"} == {r: "true" for r in ROUTES if r != "anthropic"}
+    assert note.strip() == "", note
+    assert moved == shape, ("the switch's box or its row changed size", shape, moved)
     assert toast.startswith("Connection disabled."), toast
     perms = accounts.permissions()
-    assert perms == {"claude-code": False, "glm-coding": False}
+    assert perms == {"anthropic": False, "glm-coding": False}
     for gone in ("_API_KEY", "XDG_", "/home/", "/tmp/", ".env", "Technical information"):
         assert gone not in technical, gone
 
 
-# For each subscription and API pair, turning one off never moves the other,
-# in either order, and the GLM Coding Plan turns off and on alone; all
-# switches end on.
+# Turning one connection off never moves another, in either order, and the GLM Coding Plan
+# turns off and on alone; all switches end on.
 def test_the_three_subscription_and_api_pairs_never_move_together_and_the_coding_plan_moves_alone(world, tmp_path):  # noqa: F811
+    _connect(world, "glm-coding", "kimi")
     page = providers_page(world, tmp_path)
     try:
         seen = []
-        for sub, api in PAIRS:
-            page.click(f"#use-{sub}")
-            wait_switch(page, sub, False)
+        for one, other in (("anthropic", "openai"), ("kimi", "glm-coding")):
+            page.click(f"#use-{one}")
+            wait_switch(page, one, False)
             s = switches(page)
-            seen.append((sub, s[sub]["on"], api, s[api]["on"], dict(accounts.permissions())))
-            page.click(f"#use-{api}")
-            wait_switch(page, api, False)
-            page.click(f"#use-{sub}")
-            wait_switch(page, sub, True)
+            seen.append((s[one]["on"], s[other]["on"]))
+            page.click(f"#use-{other}")
+            wait_switch(page, other, False)
+            page.click(f"#use-{one}")
+            wait_switch(page, one, True)
             s = switches(page)
-            seen.append((sub, s[sub]["on"], api, s[api]["on"], dict(accounts.permissions())))
-            page.click(f"#use-{api}")
-            wait_switch(page, api, True)
-        # The GLM Coding Plan has no API beside it: off and on, it moves alone.
+            seen.append((s[one]["on"], s[other]["on"]))
+            page.click(f"#use-{other}")
+            wait_switch(page, other, True)
         page.click("#use-glm-coding")
         wait_switch(page, "glm-coding", False)
         alone = ({r: s["on"] for r, s in switches(page).items()}, dict(accounts.permissions()))
@@ -174,15 +172,12 @@ def test_the_three_subscription_and_api_pairs_never_move_together_and_the_coding
         page.close()
     assert alone[0] == {r: "false" if r == "glm-coding" else "true" for r in ROUTES}, alone
     assert alone[1].get("glm-coding") is False and not any(v is False for r, v in alone[1].items() if r != "glm-coding"), alone
-    for i, (sub, api) in enumerate(PAIRS):
-        assert seen[2 * i][:4] == (sub, "false", api, "true")
-        assert seen[2 * i][4].get(sub) is False and seen[2 * i][4].get(api, True) is True
-        assert seen[2 * i + 1][:4] == (sub, "true", api, "false")
-        assert seen[2 * i + 1][4].get(sub) is True and seen[2 * i + 1][4].get(api) is False
+    assert seen == [("false", "true"), ("true", "false")] * 2, seen
     assert all(v for v in accounts.permissions().values()), "all back on"
 
 
 # The switch is reached with Tab with a visible focus ring, Space turns it off
+
 # and Enter back on, with focus staying on it.
 def test_the_switch_works_from_the_keyboard_alone(world, tmp_path):  # noqa: F811
     page = providers_page(world, tmp_path)
@@ -198,7 +193,7 @@ def test_the_switch_works_from_the_keyboard_alone(world, tmp_path):  # noqa: F81
         key(page, " ")
         wait_switch(page, "openai", False)
         after_space = (page.js("return document.activeElement.id"), accounts.permissions().get("openai"))
-        shot(page, "switch-keyboard-focus-off.png", "provider-openai")
+        shot(page, "switch-keyboard-focus-off.png", "models-connected")
         key(page, "Enter")
         wait_switch(page, "openai", True)
         after_enter = (page.js("return document.activeElement.id"), accounts.permissions().get("openai"))

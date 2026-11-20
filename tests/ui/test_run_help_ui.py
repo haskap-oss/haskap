@@ -1,9 +1,9 @@
 # tests/ui/test_run_help_ui.py
 # Purpose: Checks in a real Chrome the helps around a host run (page/entry_run.js, page/run_help.js):
 #   on a run that waits for you, Haskap's message in its Chat (what happened, why, the options as buttons) with
-#   Explain this, which starts `harness host explain` at the level chosen in Settings > Models & usage
-#   and shows its answer, and the estimate against what the run used; and
-#   Settings > Models & usage's "Before and after a run" card saving its choices. Nothing scrolls
+#   Explain this, which starts `harness host explain` at the level chosen beside it on the card
+#   and shows its answer, and the estimate against what the run used; Settings keeps no "Before
+#   and after a run" card (it went: Explain this is always on the card). Nothing scrolls
 #   sideways on a phone. A host-written run folder and a stand-in for `harness host` stand in
 #   for the host. (The estimate line of the Catalog's start form went with that form: a run now
 #   starts from Haskap's plan, which shows no estimate.)
@@ -79,7 +79,8 @@ def test_the_needs_you_card_explain_this_and_the_estimate(journey, tmp_path, mon
         assert "Every one of Haskap's checks passed" in got["why"]
         assert got["buttons"] == ["Approve", "Ask for changes", "Reject", "Explain this"], got["buttons"]
         assert got["est"] == "Estimated 1–2 requests; used so far 1 (Haskap’s own: 1)."
-        # Explain this asks at the level chosen in Settings > Models & usage.
+        # Explain this asks at the level chosen beside it (the one saved earlier, at first).
+        assert page.js("return document.querySelector('[data-part=needs-you-level]').value") == "detailed"
         page.js("document.querySelector('[data-part=needs-you-ask]').click();"
                 " await until(() => document.querySelector('[data-part=needs-you-said]'), 20000); return 1")
         assert _arg(seen[-1], "--level") == "detailed" and "explain" in seen[-1]
@@ -88,12 +89,11 @@ def test_the_needs_you_card_explain_this_and_the_estimate(journey, tmp_path, mon
         page.size(390, 844)
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
         page.size(1280, 900)
+        # The old address of "Before and after a run" opens Models, with no such card.
         page.js("location.hash = '#settings/models/run-help';"
-                " await until(() => document.querySelector('[data-part=run-help-settings]'), 20000);"
-                " const c = document.querySelector('[data-part=run-help-estimates]'); c.click();"
-                " await until(() => /Saved/.test(document.querySelector('[data-part=run-help-status]').innerText), 10000);"
-                " return 1")
-        assert run_help_settings.current()["estimates"]["show"] is False
+                " await until(() => document.getElementById('key-cap'), 20000); return 1")
+        assert page.js("return location.hash") == "#settings/models"
+        assert not page.js("return !!document.querySelector('[data-part=run-help-settings]')")
         assert not page.errors, page.errors
     finally:
         page.close()

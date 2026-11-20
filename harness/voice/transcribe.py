@@ -243,7 +243,7 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
 
         choices.mark_failed(model.id, str(got.get("error") or "no answer"))
         notice = (f"{model.name} could not be used, so Haskap used {rt.model.name} instead. "
-                  "You can choose a speech model again in Settings, Models & usage.")
+                  "You can choose a speech model again in Settings, Voice and look.")
         model = rt.model
         base.update({"model": model.name, "own_model": False})
         got = _run(clip, model, rt, language, cancel)

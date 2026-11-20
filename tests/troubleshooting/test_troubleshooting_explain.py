@@ -31,7 +31,7 @@ import pytest
 
 from harness.record import events
 from tests.support import audit_fixture as af
-from tests.support import signin
+from tests.support import settings_models, signin
 from tests.support import trouble_world as tw
 from tests.support.browser import CHROME
 from tests.support.github_world import FULL
@@ -285,6 +285,7 @@ def test_a_provider_card_lists_its_models_without_a_role(journey, tmp_path, size
     try:
         signin.open_signed_in(page, journey, "/#settings/providers")
         page.js("await until(() => document.querySelector('#provider-cards [data-part=provider-route]'), 30000); return 1")
+        settings_models.open_all(page)
         card = page.js("return document.getElementById('route-openai').innerText")
         wording = page.js("return document.getElementById('provider-cards').innerText")
         if SHOTS.name:

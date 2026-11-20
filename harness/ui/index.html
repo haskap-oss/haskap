@@ -261,7 +261,7 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
   border:0;padding:6px 8px;min-height:34px;border-radius:var(--r-box);font-size:14px;font-weight:600}
 .proj-toggle:hover:not(:disabled){background:var(--panel)}
 .proj-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.proj-caret{width:12px;color:var(--faint);flex:none}
+.proj-caret{width:12px;height:12px;color:var(--faint);flex:none}
 .proj-count{font-size:12px;color:var(--faint);font-weight:500}
 .proj-more{min-height:30px;padding:0 8px}
 .proj .conv{margin-left:12px}
@@ -944,8 +944,6 @@ input[type=password]{font:inherit;color:inherit;background:var(--raised);border:
 .dfile2 > summary::-webkit-details-marker{display:none}
 .dfile-head{display:grid;grid-template-columns:14px minmax(0,1fr) auto auto;gap:10px;align-items:baseline;
   font-weight:500;padding:8px 10px}
-.dfile2 > summary.dfile-head::before{content:"▸";color:var(--faint)}
-.dfile2[open] > summary.dfile-head::before{content:"▾"}
 .dpath{overflow-wrap:anywhere} .dkind{color:var(--dim);font-family:inherit;font-size:12.5px}
 .dcount{font-size:12.5px;white-space:nowrap}
 .rv-more{margin-top:6px;font-size:14px}
@@ -2679,7 +2677,7 @@ function goHash(anchor){ if (!PAGE_KINDS.includes(view.kind)) workView = view; l
 // ------------------------------------------------------------------ theme
 // Three states, because "follow the system" is a real preference and not the
 // absence of one: unset means follow, and the two explicit values win.
-// Chosen in Settings, System, Appearance.
+// Chosen in Settings, System, Conversations.
 const THEMES = ['system', 'light', 'dark'];
 const THEME_LABEL = {system: 'Match the system', light: 'Light', dark: 'Dark'};
 // Sets the page's data-theme ('light' or 'dark'), or removes it to follow the system.
@@ -3335,9 +3333,9 @@ async function openGithub(opts){
 // Three places, one per state of the work: a conversation (session), the
 // task and team before anything runs (setup), and a run with its review.
 // Pages that are not a record, by name alone: Settings, Workflows, Agent
-// profiles, Library, the Catalog and Help. Settings has five sections: Models & usage (with
-// "Before and after a run"), Machines, Memory (page/memory.js), Access & devices, and System
-// (Appearance, then storage and this installation).
+// profiles, Library, the Catalog and Help. Settings has six sections: Models, Machines
+// (page/machines.js), Memory (page/memory.js), Voice and look, Access & devices, and System
+// (conversations, storage and this installation).
 // The Catalog (#catalog; an entry's workflow in a pop-up over it at #catalog/<entry id>, its
 // graph at #catalog/<entry id>/graph: page/catalog.js)
 // lists the open-source projects Haskap runs, by what people want to do.
@@ -3347,13 +3345,13 @@ async function openGithub(opts){
 // (#workflows, one workflow at #workflows/<id>) is opened from the sidebar
 // too; a task's setup opens it for that task (#workflows?task=<id>), and only
 // then can it change it.
-const SETTINGS_SECTIONS = ['models', 'running', 'memory', 'access', 'system'];
-// Retired hashes open their new section and, where useful, its expanded card (a tab after the
-// old hash is kept: #settings/appearance/trash opens #settings/system/trash).
+const SETTINGS_SECTIONS = ['models', 'machines', 'memory', 'look', 'access', 'system'];
+// Retired hashes open their new section and, where useful, its card (a tab after the old hash
+// is kept: #settings/appearance/trash opens #settings/system/trash, Trash staying in System).
 const LEGACY_SETTINGS_REDIRECTS = {
-  sources: ['models', ''], providers: ['models', ''], search: ['models', 'search'],
-  execution: ['models', 'usage'], compute: ['running', ''], machines: ['running', ''],
-  approval: ['models', 'run-help'], appearance: ['system', ''],
+  sources: ['models', ''], providers: ['models', ''], search: ['models', ''],
+  execution: ['models', ''], compute: ['machines', ''], running: ['machines', ''],
+  approval: ['models', ''], appearance: ['look', ''], voice: ['look', 'voice'],
 };
 const PAGE_KINDS = ['settings', 'help', 'profiles', 'library', 'catalog', 'planner', 'entryrun'];
 // Where Settings, Workflows, Agent profiles and Help return to: the last conversation, task or run.
@@ -3405,8 +3403,13 @@ function fromHash(){
   if (location.hash === '#settings') return {kind: 'settings', id: 'models', tab: ''};
   const st = /^#settings\/([a-z]+)(?:\/([a-z0-9-]+))?$/.exec(location.hash || '');
   if (st) {
-    if (st[1] === 'running' && ['execution', 'checker'].includes(st[2]))
-      return {kind: 'settings', id: 'models', tab: st[2] === 'checker' ? 'checker' : 'usage'};
+    // Older addresses of cards that moved: the Safety checks are on Machines now, and usage
+    // limits are gone (Models opens); Trash stays in System, the rest of Appearance moved.
+    if (['running', 'models'].includes(st[1]) && st[2] === 'checker') return {kind: 'settings', id: 'machines', tab: 'checker'};
+    if (st[1] === 'running' && st[2] === 'execution') return {kind: 'settings', id: 'models', tab: ''};
+    if (st[1] === 'appearance' && st[2] === 'trash') return {kind: 'settings', id: 'system', tab: 'trash'};
+    if (st[1] === 'models' && ['usage', 'run-help', 'voice'].includes(st[2]))
+      return st[2] === 'voice' ? {kind: 'settings', id: 'look', tab: 'voice'} : {kind: 'settings', id: 'models', tab: ''};
     const current = SETTINGS_SECTIONS.includes(st[1]), old = LEGACY_SETTINGS_REDIRECTS[st[1]];
     return {kind: 'settings', id: current ? st[1] : old ? old[0] : 'models',
       tab: st[2] || (!current && old ? old[1] : '')};
@@ -3647,14 +3650,15 @@ function uiLoadError(message, retry){
 }
 
 // ---------------------------------------------------------------- settings
-// Five sections, with collapsible cards inside the merged pages so every former
-// setting remains reachable without one long scroll.
+// Six sections, each a few cards of rows (page/settings_kit.js); only long content folds
+// under a chevron, and connecting, adding a machine and reading memory open pop-ups.
 const SETTINGS = {
-  models: {title: 'Models & usage', lead: 'Connect model providers, choose the speech model for voice input, set usage limits, and choose what Haskap tells you before a run starts and when a run needs you.'},
-  running: {title: 'Machines', lead: 'This PC and the other computers steps can run on.'},
-  memory: {title: 'Memory', lead: 'What Haskap remembers about each project, and who it tells.'},
+  models: {title: 'Models', lead: 'The plans and keys Haskap can use. Haskap reads which plan you are on and which models it includes.'},
+  machines: {title: 'Machines', lead: 'Where steps run. Haskap places each step on a machine big enough for it, or tells you why none is.'},
+  memory: {title: 'Memory', lead: 'What Haskap remembers, by project. Only Haskap reads it, and it stays on this computer. Haskap keeps what it checked itself in runs, your decisions and what you ask it to remember, never what an agent says about itself.'},
+  look: {title: 'Voice and look', lead: 'How Haskap looks and sounds.'},
   access: {title: 'Access & devices', lead: 'Who is signed in, and opening Haskap from another device.'},
-  system: {title: 'System', lead: 'How Haskap looks and keeps your conversations, how much the Library may store, and checking or removing this installation.'},
+  system: {title: 'System', lead: 'Conversations, storage, and checking or removing Haskap.'},
 };
 // The execution computer's name from meta, or a generic phrase.
 const hostName = () => meta.host_name || (nativeMac() ? 'this Mac' : 'the execution computer');
@@ -3666,65 +3670,107 @@ async function goSection(id){
   await render();
   const h = document.getElementById('settings-heading'); if (h) h.focus();
 }
-// A named card group on a merged Settings page, expanded until the person folds it.
-function settingsFold(id, title){
-  const fold = el('details', 'pcard settings-fold'); fold.id = 'settings-group-' + id; fold.open = true;
-  fold.dataset.part = 'settings-fold'; fold.dataset.group = id;
-  fold.append(el('summary', null, title));
-  const body = el('div', 'settings-fold-body'); fold.append(body);
-  return [fold, body];
-}
+// Settings, Models: what is connected (one row each, opening to its models, plan, warning and
+// actions), what can be connected (one line each; Connect opens a pop-up with the real sign-in
+// or key field), and the spending cap for pay-per-use keys. Web search has no settings: it is on
+// for every agent that can search, each connection's fact said by its tag.
+// (Usage limits for plans are gone: Haskap does not cap a plan. "When a model refuses a step"
+// has no switch: a step its model declines always moves to another family, harness.host.refusals.)
 async function drawModelsSettings(page, mine, tab){
-  const [providerFold, providers] = settingsFold('providers', 'Model providers');
-  // The speech model voice input uses (page/voice_settings.js).
-  const [voiceFold, voice] = settingsFold('voice', 'Voice input');
-  const [usageFold, usage] = settingsFold('usage', 'Usage limits');
-  const [checkerFold, checker] = settingsFold('checker', 'Safety checks');
-  // Cost estimates before Start, and Explain this when a run needs you (page/run_help.js).
-  const [helpFold, help] = settingsFold('run-help', 'Before and after a run');
-  page.append(providerFold, voiceFold, usageFold, checkerFold, helpFold);
-  await drawProviders(providers, mine, tab === 'search' || tab === 'voice' ? '' : tab);
-  if (typeof drawVoiceSettings === 'function') await drawVoiceSettings(voice);
-  usage.append(await requestCeilingCard(), await tokenLimitsCard());
-  await drawRiskCheckerSettings(checker);
-  if (typeof drawRunHelpSettings === 'function') await drawRunHelpSettings(help, mine);
+  await drawProviders(page, mine, tab);
+  if (mine !== renderSeq) return;
+  const more = setCard(null, null, 'models-limits');
+  page.append(more);
+  if (typeof keySpendCapRow === 'function') more.append(await keySpendCapRow());
 }
-// Settings, System: Appearance first, then storage and this installation (page/system_settings.js).
+// Settings, System: Conversations (asking before deleting, moving inactive ones to Trash,
+// grouping into projects, Open Trash), Storage (the Library's use and its limit) and This
+// installation (checks, the full test suite, removal: page/system_settings.js).
 // The tab "trash" (#settings/system/trash) draws Trash instead.
 async function drawSystemSection(page, mine, tab){
   if (tab === 'trash') return drawTrash(page);
-  const [lookFold, look] = settingsFold('appearance', 'Appearance');
-  const [storeFold, store] = settingsFold('storage', 'Storage and installation');
-  page.append(lookFold, storeFold);
-  drawAppearance(look, mine, '');
-  if (typeof drawSystemSettings === 'function') await drawSystemSettings(store);
+  const conv = setCard('Conversations', null, 'settings-group-conversations');
+  conv.append(...convSettingsRows(), ...projSettingsRows());
+  conv.append(openTrashRow());
+  page.append(conv);
+  if (typeof drawSystemSettings === 'function') await drawSystemSettings(page);
 }
-// Scrolls a merged Settings page to its card group id (the address's tab), when there is one.
+// Settings, Voice and look: the themes, each a labelled swatch, with Customize (the appearance
+// studio) folded under them; then the speech model voice input uses (page/voice_settings.js) and
+// Haskap's voice on calls (page/voice_call.js's ready-made row).
+async function drawLookSettings(page, mine, tab){
+  const look = setCard('Theme', null, 'settings-group-appearance');
+  look.dataset.part = 'appearance-card';
+  page.append(look);
+  drawThemeSwatches(look);
+  const f = setFold([el('span', 'set-t', 'Customize'), el('span', 'set-d', 'colors, fonts, density, glass, background')], [],
+    {id: 'appearance-customize', open: tab === 'customize'});
+  f.fold.id = 'appearance-customize';
+  look.append(f.fold);
+  if (window.HaskapAppearance) window.HaskapAppearance.mount(f.body);
+  const voice = setCard('Voice', null, 'settings-group-voice');
+  page.append(voice);
+  if (typeof drawVoiceSettings === 'function') await drawVoiceSettings(voice);
+  // Haskap's voice on calls, under the speech model (page/voice_call.js's ready-made row).
+  if (window.HaskapCall && window.HaskapCall.haskapVoiceRow) {
+    const r = el('div', 'set-row'); r.id = 'haskap-voice-row'; r.dataset.part = 'settings-row';
+    const g = el('div', 'set-grow'); g.append(window.HaskapCall.haskapVoiceRow(),
+      el('p', 'set-d', 'Everyone else on a call gets a different voice of their own.'));
+    r.append(g); voice.append(r);
+  }
+}
+// The themes (page/appearance_studio.js: the built-in ones, Original first, then the person's
+// saved ones) as labelled swatches: choosing one applies it at once, on this browser.
+function drawThemeSwatches(card){
+  const A = window.HaskapAppearance; if (!A || !A.themes) return;
+  const row = el('div', 'set-row'); const box = el('div', 'set-swatches'); box.id = 'theme-swatches';
+  box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Theme'); box.dataset.part = 'theme-swatches';
+  const paint = () => {
+    const now = A.current();
+    for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.theme === now));
+  };
+  for (const t of A.themes()) {
+    const b = el('button', 'set-swatch'); b.type = 'button'; b.dataset.theme = t.id; b.id = 'theme-' + t.id;
+    b.setAttribute('aria-label', t.name + ' theme');
+    const chip = el('span', 'set-swatch-chip'); chip.setAttribute('aria-hidden', 'true');
+    chip.style.background = 'linear-gradient(135deg,' + t.background + ' 50%,' + t.accent + ' 50%)';
+    b.append(chip, el('span', 'set-swatch-name', t.name));
+    b.onclick = () => { A.choose(t.id); paint(); announce(t.name + ' theme applied.'); };
+    box.append(b);
+  }
+  paint();
+  document.addEventListener('haskap-appearance', () => { if (box.isConnected) paint(); });
+  row.append(box); card.append(row);
+}
+// Scrolls a Settings page to its card id (the address's tab), when there is one.
 function focusFold(page, id){
   const fold = id && page.querySelector('#settings-group-' + CSS.escape(id));
   if (!fold) return;
+  const t = fold.querySelector('.set-fold-toggle');
+  if (t && t.getAttribute('aria-expanded') === 'false') t.click();
   const sc = $('#chat');
   sc.scrollTop += fold.getBoundingClientRect().top - sc.getBoundingClientRect().top - 16;
 }
-async function drawRunningSettings(page, mine, tab){
-  await drawMachinesSettings(page, mine);
+// "How access works": the sign-in explanation, as a link that opens it in a pop-up.
+function accessHow(){
+  const b = setLink('How access works'); b.id = 'access-how';
+  b.onclick = () => {
+    const s = setPop('How access works', {part: 'access-how'});
+    s.body.append(el('p', null, nativeMac()
+      ? 'Sign-in uses the owner’s email address, password and a code emailed to the owner. It happens in this Mac’s Haskap window.'
+      : 'Every browser signs in with the owner’s email address, password and a code emailed to the owner: on '
+        + hostName() + ', through the HTTPS gateway or through an SSH tunnel. A browser you sign out is refused on its next request.'));
+    if (!nativeMac()) { const p = el('p', 'dim'); p.append('In the Haskap folder on ' + hostName() + ', ', el('code', null, '.venv/bin/harness access sessions list'), ' and ', el('code', null, 'revoke'), ' do the same from a terminal.'); s.body.append(p); }
+    const more = el('p'); more.append(helpLink('access', 'More in Help')); s.body.append(more);
+    const done = el('button', 'primary', 'Done'); done.type = 'button'; done.onclick = s.close; s.foot.append(done);
+  };
+  return b;
 }
-function accessIntro(){
-  // The Mac app has no gateway or tunnel: its one way in is its own window.
-  const intro = el('p', 'dim', nativeMac()
-    ? 'Sign-in uses the owner’s email address, password and a code emailed to the owner. It happens in this Mac’s Haskap window. '
-    : 'Every browser signs in with the owner’s email address, password and a code emailed to the owner: on '
-      + hostName() + ', through the HTTPS gateway or through an SSH tunnel. ');
-  const how = el('a', null, 'How access works'); how.href = '#help/access'; intro.append(how); return intro;
-}
-// The Settings section's loading placeholder: the shared logo loader, plus the access page's
-// sign-in explanation, which needs no data and is shown at once.
+// The Settings section's loading placeholder: the shared logo loader.
 function settingsLoader(section){
-  const box = uiLogoLoader();
-  if (section === 'access') box.append(accessIntro());
-  return box;
+  return uiLogoLoader();
 }
-// Draws Settings: the section list and the chosen section (an unknown one shows Models & usage).
+// Draws Settings: the section list and the chosen section (an unknown one shows Models).
 // Marks Haskap's reading stale (a profile or connection may change).
 async function renderSettings(section, tab){
   const mine = renderSeq;
@@ -3746,7 +3792,8 @@ async function renderSettings(section, tab){
   wrap.append(nav, body); $('#thread').append(wrap); $('#chat').scrollTop = 0;
   plannerAt = 0;       // a profile or a connection may change here: the composer asks again
   // (The approval mode itself is the composer's chip, page/approval_modes.js: not kept here too.)
-  const draw = {models: drawModelsSettings, running: drawRunningSettings, access: drawAccess,
+  const draw = {models: drawModelsSettings, access: drawAccess, look: drawLookSettings,
+    machines: typeof drawMachinesSettings === 'function' ? drawMachinesSettings : () => {},
     memory: typeof drawMemorySettings === 'function' ? drawMemorySettings : () => {},
     system: drawSystemSection}[section];
   const loading = uiLoading(body, settingsLoader(section)), loaded = el('div', 'ui-loaded');
@@ -3760,13 +3807,6 @@ async function renderSettings(section, tab){
     if (section === 'models') focusProvider(loaded, tab);
     focusFold(loaded, tab);
   });
-}
-// Settings, System, Appearance: the theme choice, kept in this browser's localStorage only; the
-// conversation settings (deleting, automatic cleanup, Trash:
-// page/trash.js) and automatic grouping (page/projects.js), kept on the server.
-function drawAppearance(page, _seq, _tab){
-  if (window.HaskapAppearance) window.HaskapAppearance.mount(page);
-  page.append(convSettingsCard(), projSettingsCard());
 }
 
 // ---------------------------------------------------------------- providers
@@ -3790,30 +3830,84 @@ const here = t => sentence(String(t || '').replace(/ in Settings, Model provider
 // What each route was last drawn from, as JSON: a listing that changed redraws its card.
 let provSeen = {}, provRunning = 0;
 // Sets a provider card's message line (when text is not null).
-const setMsg = (card, text) => { const m = card && card.querySelector('.pmsg'); if (m && text != null) m.textContent = text; };
-// Reads GET /api/providers again and redraws the card the action was on (route id; unless
-// onlyIfChanged and it did not change), and any other card whose own listing changed meanwhile (not
-// one that has a sign-in or a key being entered on it). Sets note on that card.
+const setMsg = (card, text) => { const m = card && (card.querySelector('#msg-' + CSS.escape(card.id.replace(/^route-/, ''))) || card.querySelector('.pmsg')); if (m && text != null) m.textContent = text; };
+// Reads GET /api/providers again and redraws the connection the action was on (route id; unless
+// onlyIfChanged and it did not change), and any other whose own listing changed meanwhile (not
+// one that has a sign-in or a key being entered on it). A connection that was connected or
+// disconnected moves between Connected and Connect another: the lists are drawn again, its
+// pop-up closes, and a newly connected one is shown open. Sets note on its card.
 // Returns: the new card, the existing one, or null when the listing could not be read.
 async function refreshRoutes(id, note, onlyIfChanged){
   let d; try { d = await api('/api/providers'); } catch (e) { return null; }
   provRunning = (d.running || {}).runs || 0;
   let mine = null;
-  for (const r of d.providers || []) {
+  const all = d.providers || [];
+  // Which connections are connected now, against what the page shows.
+  const want = all.filter(routeConnected).map(r => r.id).join(','), list = document.getElementById('provider-cards');
+  const shown = list ? [...list.querySelectorAll(':scope > [data-part=provider-route]')].map(x => x.id.slice(6)).join(',') : want;
+  if (list && want !== shown) {
+    // A pop-up whose connection is now connected closes; its card opens in Connected.
+    const pop = document.querySelector('.modal [data-part=provider-route][data-mode=connect]');
+    const popId = pop ? pop.id.slice(6) : '';
+    const now = all.find(r => r.id === popId);
+    if (pop && now && routeConnected(now)) { provOpen.add(popId); const m = pop.closest('.modal'); if (m && m.closeSettingsPop) m.closeSettingsPop(); }
+    providerLists(d);
+    mine = document.getElementById('route-' + id);
+    if (mine && note != null) setMsg(mine, note);
+    // Disconnected: what happened is said on its line in Connect another.
+    const row = !mine && document.getElementById('connect-row-' + id);
+    if (row && note) { const p = el('p', 'set-d pmsg', note); p.id = 'msg-' + id; p.setAttribute('role', 'status');
+      row.querySelector('.set-grow').append(p); }
+    return mine || row;
+  }
+  for (const r of all) {
     const old = document.getElementById('route-' + r.id); if (!old) continue;
     const json = JSON.stringify(r);
     if (provSeen[r.id] === json && (r.id !== id || onlyIfChanged)) continue;
     if (r.id !== id && (old.querySelector('.claude-attempt, .kimi-attempt, .copilot-attempt') || old.querySelector('input:focus'))) continue;
-    const fresh = routeCard(r); old.replaceWith(fresh); provSeen[r.id] = json;
+    const fresh = routeCard(r, old.dataset.mode); old.replaceWith(fresh); provSeen[r.id] = json;
     if (r.id === id) mine = fresh;
   }
   if (mine) setMsg(mine, note);
   return mine || document.getElementById('route-' + id);
 }
-// Settings, Model providers: one card per provider with its routes, from GET /api/providers.
-// Inputs: mine is the render number (a later render wins); focusId scrolls to that route (or
-//   provider) and focuses its switch when off, else its plan choice when no plan is named, else
-//   opens and focuses its key field.
+// Whether connection r counts as connected: a key saved, a sign-in made (an ended one too: it
+// is put right on its card), a local server set up.
+const routeConnected = r => !!r.connected;
+// The short name each connection's line shows.
+const ROUTE_ROW_NAME = {'claude-code': 'Claude', chatgpt: 'ChatGPT', anthropic: 'Anthropic API', openai: 'OpenAI API',
+  openrouter: 'OpenRouter', 'kimi-code': 'Kimi Code', kimi: 'Kimi Platform', 'glm-coding': 'GLM Coding Plan',
+  copilot: 'GitHub Copilot', local: 'Local model'};
+const routeRowName = r => ROUTE_ROW_NAME[r.id] || r.name;
+// Draws Connected (its rows in #provider-cards) and Connect another (#provider-connect) from the
+// listing d, in place of what they showed.
+function providerLists(d, list, more, conn, card){
+  list = list || document.getElementById('provider-cards'); more = more || document.getElementById('provider-connect');
+  if (!list || !more) return;
+  // A row whose listing did not change is kept as it is (a redraw under the pointer loses a click).
+  const was = provSeen, kept = {};
+  for (const x of list.querySelectorAll(':scope > [data-part=provider-route]')) kept[x.id] = x;
+  provSeen = {};
+  const all = d.providers || [];
+  const on = all.filter(routeConnected), off = all.filter(r => !routeConnected(r));
+  list.replaceChildren(...on.map(r => { const json = JSON.stringify(r), old = kept['route-' + r.id];
+    provSeen[r.id] = json; return old && was[r.id] === json ? old : routeCard(r, 'connected'); }));
+  conn = conn || document.getElementById('models-connected');
+  if (conn) {
+    conn.querySelector('.set-sub')?.remove();
+    if (!on.length) conn.querySelector('.set-hd').after(el('p', 'set-sub', 'Nothing yet. Connect a plan or a key below.'));
+  }
+  // Subscriptions first, then keys, then a local server.
+  const rank = r => r.id === 'local' ? 2 : r.route === 'subscription' ? 0 : 1;
+  const rows = off.slice().sort((a, b) => rank(a) - rank(b)).map(connectRow);
+  more.replaceChildren(...rows);
+  card = card || document.getElementById('models-connect'); if (card) card.hidden = !rows.length;
+}
+// Settings, Models: Connected (one row per connection, opening to its details) and Connect
+// another (one line per connection not connected, each with Connect), from GET /api/providers.
+// Inputs: mine is the render number (a later render wins); focusId opens that connection: its
+//   row (and focuses its switch when off, else its plan choice when no plan is named, else its
+//   key field), or its Connect pop-up when it is not connected.
 async function drawProviders(page, mine, focusId){
   if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) {
     await window.HaskapNativeMac.providers(page, mine, focusId);
@@ -3821,39 +3915,44 @@ async function drawProviders(page, mine, focusId){
     page.append(el('h3', null, 'Agent workflow connections'), el('p', 'dim', 'All existing connectors remain available below. Repository-changing workflows still require the native execution layer; your connected Mac account can answer conversations on the main page.'));
   }
   page.classList.add('providers');
-  const list = el('div', 'pcards'); list.id = 'provider-cards'; page.append(list);
+  const conn = setCard('Connected', null, 'models-connected');
+  const list = el('div', 'set-list pcards'); list.id = 'provider-cards'; conn.append(list);
+  const another = setCard('Connect another', 'Each one opens a short guide before you connect.', 'models-connect');
+  const more = el('div', 'set-list'); more.id = 'provider-connect'; another.append(more);
+  page.append(conn, another);
   let data;
   try { data = await api('/api/providers'); }
   catch (e) { data = {error: String(e)}; }
   if (mine !== renderSeq) return;
   if (data.error) { list.append(el('div', 'problem', 'Could not load model providers: ' + data.error)); return; }
-  provSeen = {}; provRunning = (data.running || {}).runs || 0;
-  for (const card of data.cards || []) {
-    const c = el('section', 'pcard'); c.id = 'provider-' + card.id; c.setAttribute('aria-labelledby', 'provider-h-' + card.id);
-    c.dataset.part = 'provider-card';
-    const head = el('div', 'phead'); const h = el('h3', null, card.name); h.id = 'provider-h-' + card.id; head.append(h); c.append(head);
-    for (const r of card.routes) { c.append(routeCard(r)); provSeen[r.id] = JSON.stringify(r); }
-    list.append(c);
-  }
+  provRunning = (data.running || {}).runs || 0;
+  // (The page is not in the document yet: its lists are given.)
+  providerLists(data, list, more, conn, another);
 }
 // A provider deep link can focus only after Settings attaches its cards.
 function focusProvider(page, focusId){
   const find = id => page.querySelector('#' + CSS.escape(id));
-  const target = focusId && (find('route-' + focusId) || find('provider-' + focusId));
-  if (target) {
-    const sc = $('#chat');
-    sc.scrollTop += target.getBoundingClientRect().top - sc.getBoundingClientRect().top - 16;
-    target.classList.add('focus'); setTimeout(() => target.classList.remove('focus'), 2400);
-    // Opened for this route (a refused key's Manage API key): its key field, ready.
-    // Opened for a connection that is turned off: its switch.
-    const sw = find('use-' + focusId);
-    if (sw && sw.getAttribute('aria-checked') === 'false') { sw.focus({preventScroll: true}); return; }
-    // Opened for a plan nobody has named yet (the picker's "Which ChatGPT plan?"): its plan choice.
-    const tc = find('tier-choice-' + focusId);
-    if (tc && !tc.value) { tc.focus({preventScroll: true}); return; }
-    const form = find('keyform-' + focusId), rep = find('replace-' + focusId);
-    if (form && form.hidden) { form.hidden = false; if (rep) rep.setAttribute('aria-expanded', 'true'); }
-    const inp = find('key-' + focusId); if (inp) inp.focus({preventScroll: true}); }
+  if (!focusId) return;
+  // Not connected: its Connect pop-up, its key field ready.
+  const row = find('connect-row-' + focusId);
+  if (row) { const b = row.querySelector('button'); if (b) b.click(); return; }
+  const target = find('route-' + focusId);
+  if (!target) return;
+  const t = target.querySelector('.set-fold-toggle');
+  if (t && t.getAttribute('aria-expanded') === 'false') t.click();
+  const sc = $('#chat');
+  sc.scrollTop += target.getBoundingClientRect().top - sc.getBoundingClientRect().top - 16;
+  target.classList.add('focus'); setTimeout(() => target.classList.remove('focus'), 2400);
+  // Opened for a connection that is turned off: its switch.
+  const sw = find('use-' + focusId);
+  if (sw && sw.getAttribute('aria-checked') === 'false') { sw.focus({preventScroll: true}); return; }
+  // Opened for a plan nobody has named yet (the picker's "Which ChatGPT plan?"): its plan choice.
+  const tc = find('tier-choice-' + focusId);
+  if (tc && !tc.value) { tc.focus({preventScroll: true}); return; }
+  // Opened for this key (a refused key's Manage API key): its key field, ready.
+  const form = find('keyform-' + focusId), rep = find('replace-' + focusId);
+  if (form && form.hidden) { form.hidden = false; if (rep) rep.setAttribute('aria-expanded', 'true'); }
+  const inp = find('key-' + focusId); if (inp) inp.focus({preventScroll: true});
 }
 // Whose connection it is: the signed-in account (with its plan when no tier line says it), or the
 // masked end of the saved key with a non-default region or ids. Returns the line, or null.
@@ -3998,6 +4097,7 @@ function useSwitch(r){
   const box = el('span', 'use'); box.id = 'use-box-' + r.id;
   const b = el('button', 'switch'); b.type = 'button'; b.id = 'use-' + r.id;
   b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(on));
+  b.setAttribute('aria-label', 'Use ' + (typeof routeRowName === 'function' ? routeRowName(r) : r.name));
   const track = el('span', 'switch-track'); track.setAttribute('aria-hidden', 'true'); track.append(el('span', 'switch-thumb'));
   b.append(track, el('span', 'switch-label', 'Use this connection'));
   box.append(b);
@@ -4091,18 +4191,9 @@ function quotaBlock(r, redraw){
   else if (t.source === 'owner') tl.append('Plan: ' + capWord(t.name), el('span', 'dim', ' (your choice' + (t.provider_name ? '; ' + by + ' says “' + t.provider_name + '”' : '') + ')'));
   // Not reported, and no choice that would matter: no plan line at all.
   else if (offered) tl.append('Plan: not reported' + (t.provider_name ? ' (' + by + ' says “' + t.provider_name + '”)' : ''));
-  if (t.source !== 'provider' && offered && (t.choices || []).length) {
-    const sel = el('select'); sel.id = 'tier-choice-' + r.id; sel.setAttribute('aria-label', r.name + ' plan');
-    sel.style.cssText = 'width:auto;margin-left:.5em';
-    const none = el('option', null, t.source === 'owner' ? 'Not known' : 'Choose your plan…'); none.value = ''; sel.append(none);
-    for (const c of t.choices) { const o = el('option', null, capWord(c)); o.value = c; o.selected = c === t.name && t.source === 'owner'; sel.append(o); }
-    sel.onchange = async () => { sel.disabled = true;
-      const res = await post('/api/providers/' + r.id + '/tier', {tier: sel.value}).catch(e => ({ok: false, error: String(e)}));
-      if (!res.ok) { sel.disabled = false; msg.textContent = sentence(res.error || 'Not saved.'); return; }
-      announce(r.name + ': plan ' + (sel.value ? 'set to ' + capWord(sel.value) : 'cleared') + '. Nothing was sent.');
-      const fresh = await refreshRoutes(r.id); const again = document.getElementById('tier-choice-' + r.id); if (again) again.focus(); };
-    tl.append(' ', sel);
-  }
+  // (Asked above the card's models instead when no plan is named yet: tierAsk.)
+  if (tierAsked(r)) tl.replaceChildren();
+  else if (t.source !== 'provider' && offered && (t.choices || []).length) tl.append(' ', tierSelect(r, t, msg));
   if (tl.childNodes.length) box.append(tl);
   // One line per window: the provider's reading, or what the runtime reported
   // with Haskap's last real request (Codex, Claude Code) when that is newer.
@@ -4140,6 +4231,38 @@ function quotaBlock(r, redraw){
   const row = el('div', 'row pactions'); row.append(...(page ? [] : [ref]), msg); box.append(row);
   return box;
 }
+// The plan choice of connection r (POST /api/providers/<id>/tier: recorded here, nothing is sent):
+// the plans the provider has, the owner's choice selected. msg says a refusal. Returns the select.
+function tierSelect(r, t, msg){
+  const sel = el('select'); sel.id = 'tier-choice-' + r.id; sel.setAttribute('aria-label', r.name + ' plan');
+  sel.style.cssText = 'width:auto;margin-left:.5em';
+  const none = el('option', null, t.source === 'owner' ? 'Not known' : 'Choose your plan…'); none.value = ''; sel.append(none);
+  for (const c of t.choices) { const o = el('option', null, capWord(c)); o.value = c; o.selected = c === t.name && t.source === 'owner'; sel.append(o); }
+  sel.onchange = async () => { sel.disabled = true;
+    const res = await post('/api/providers/' + r.id + '/tier', {tier: sel.value}).catch(e => ({ok: false, error: String(e)}));
+    if (!res.ok) { sel.disabled = false; msg.textContent = sentence(res.error || 'Not saved.'); return; }
+    announce(r.name + ': plan ' + (sel.value ? 'set to ' + capWord(sel.value) : 'cleared') + '. Nothing was sent.');
+    await refreshRoutes(r.id); const again = document.getElementById('tier-choice-' + r.id); if (again) again.focus(); };
+  return sel;
+}
+// Whether connection r names no plan that matters (ChatGPT did not report it, and the owner has
+// not chosen): then its card asks "Which … plan are you on?" first.
+function tierAsked(r){
+  const t = r.tier || {}, offered = t.choice_offered != null ? !!t.choice_offered : !!t.choice_matters;
+  return !!r.connected && offered && t.source !== 'provider' && t.source !== 'owner' && (t.choices || []).length > 0;
+}
+// The question a connection whose plan is not reported shows first: which plan, and why it
+// matters. Returns the box, or null when the plan is known.
+function tierAsk(r, msg){
+  if (!tierAsked(r)) return null;
+  const box = el('div', 'set-ask'); box.id = 'tier-ask-' + r.id; box.dataset.part = 'tier-ask';
+  const by = QUOTA_BY[r.id] || r.name, who = routeRowName(r);
+  const words = el('span'); words.append(el('b', null, 'Which ' + who + ' plan are you on?'), el('br'),
+    by + ' did not report it. Haskap needs it to know which models you have.');
+  const sel = tierSelect(r, r.tier || {}, msg); sel.style.margin = '0';
+  box.append(words, sel);
+  return box;
+}
 // Haskap's own requests on a connection from this computer (last 5 h, last 7 days): never quota.
 // Returns the line, or null when there is no count.
 function localCount(id, l){
@@ -4170,7 +4293,8 @@ function disconnectButton(r, redraw, opt){
       const fresh = await redraw(done);
       announce(res.ok ? r.name + ' disconnected.' : r.name + ' was not disconnected.');
       // Back to the way to connect again: the key field, or the sign-in button.
-      const next = fresh && (fresh.querySelector('form:not([hidden]) input[type=password]') || fresh.querySelector('.pactions .primary:not([disabled])')); if (next) next.focus(); };
+      const next = fresh && (fresh.dataset.part === 'connect-row' ? fresh.querySelector('button')
+        : fresh.querySelector('form:not([hidden]) input[type=password]') || fresh.querySelector('.pactions .primary:not([disabled])')); if (next) next.focus(); };
     no.onclick = close; foot.append(yes, no); };
   return b;
 }
@@ -4713,6 +4837,103 @@ function learnMore(r){
   p.append(a);
   return p;
 }
+// The connections whose row in Connected is open (kept open across redraws).
+const provOpen = new Set();
+// What each connection is, before connecting: one sentence, and the steps (the pop-up's).
+const CONNECT_INFO = {
+  'claude-code': {what: 'Uses your Claude plan through Claude Code. You sign in on Anthropic’s page; Haskap never sees your password.',
+    steps: ['Choose Sign in with Claude. Anthropic’s sign-in page opens.', 'Sign in there, then paste the code it shows here.', 'Your plan and its models appear in Connected.']},
+  chatgpt: {what: 'Uses your ChatGPT plan through Codex. You sign in on OpenAI’s page; Haskap never sees your password.',
+    steps: ['Choose Continue with ChatGPT. OpenAI’s sign-in page opens.', 'Sign in there.', 'Back here, your plan and its models appear. If ChatGPT does not say which plan you have, choose it.']},
+  'kimi-code': {what: 'Uses your Kimi Code membership. Haskap signs in through Kimi’s own CLI, then reads your membership and its models.',
+    steps: ['Choose where your account is, then Continue with Kimi. A Kimi sign-in page opens.', 'Check it shows the same code, and approve Haskap there.', 'Back here, your plan and its models appear.']},
+  'glm-coding': {what: 'Uses your GLM Coding Plan through Claude Code. You paste the plan’s key.',
+    steps: ['On z.ai, open Coding Plan, then API keys.', 'Copy your Personal Coding Plan key (Team Plan: the Team Plan key).', 'Choose its region and paste it below.']},
+  copilot: {what: 'Uses your Copilot plan through GitHub’s Copilot CLI. GitHub shows a code; you enter it on github.com.',
+    steps: ['Choose Sign in with GitHub. A code appears here.', 'Enter it at github.com/login/device.', 'Your plan and its models appear in Connected.']},
+  anthropic: {what: 'A pay-per-use key from the Claude Console. Every request is billed to your Anthropic account, within your spending cap.',
+    steps: ['Open console.anthropic.com, then API keys, then Create key.', 'Paste it below. Haskap checks it and reads the models.']},
+  openai: {what: 'A pay-per-use key from the OpenAI platform. Every request is billed to your OpenAI account, within your spending cap.',
+    steps: ['Open platform.openai.com, then API keys, then Create new secret key.', 'Paste it below. Haskap checks it and reads the models.']},
+  openrouter: {what: 'A pay-per-use key. Every request is billed to your OpenRouter balance, within your spending cap.',
+    steps: ['Open openrouter.ai, then Keys, then Create key.', 'Paste it below. Haskap checks it and reads the models.']},
+  kimi: {what: 'A pay-per-use key from the Kimi Platform, an account apart from Kimi Code. Every request is billed there, within your spending cap.',
+    steps: ['Open the Kimi Platform where your account is, then API keys, then Create.', 'Choose that region and paste the key below.']},
+  local: {what: 'An OpenAI-compatible server on this computer or your network: llama.cpp’s server, Ollama or vLLM. Nothing is billed.',
+    steps: ['Start your server (Ollama listens on :11434, llama.cpp on :8080, vLLM on :8000).', 'Give its address, ending in /v1, and the models it serves.', 'Haskap reads its model list to check it.']},
+};
+// The plan's words on a connected row ("Max plan", "plan not reported"), or ''.
+function routePlanWords(r){
+  const t = r.tier || {}, a = r.account || {};
+  if (tierAsked(r)) return 'plan not reported';
+  const name = (t.source === 'provider' || t.source === 'owner') && t.name ? t.name : (a.subscription || a.plan || '');
+  return name ? capWord(name) + ' plan' : '';
+}
+// What a connected row says after its name: the plan and the sign-in, or the key's end.
+function routeRowWords(r){
+  if (r.id === 'local') { const n = ((r.local || {}).models || []).length; return n + (n === 1 ? ' model' : ' models'); }
+  if (r.route !== 'subscription' && r.masked) return r.masked;
+  const parts = [routePlanWords(r)];
+  if (r.state === 'expired') parts.push('sign-in ended');
+  else if (r.state === 'rejected') parts.push('key refused');
+  else if (r.account && (r.account.email || r.account.name)) parts.push('signed in');
+  else if (r.masked) parts.push('key ' + r.masked);
+  return parts.filter(Boolean).join(' · ');
+}
+// The small tag of a connection: its plan to choose, a key that pays per use, or search included.
+function routeTag(r){
+  if (tierAsked(r)) return setTag('choose your plan', 'warn');
+  if (r.route !== 'subscription' && r.id !== 'local') return setTag('pay per use', 'warn');
+  const s = r.search || {};
+  if (s.billing === 'included' && !/^No web search/.test(s.line || '')) return setTag('search included');
+  return null;
+}
+// The status dot of a connection: available, a problem to put right, or off.
+function routeDot(r){
+  if (r.status === 'Available') return setDot('on');
+  if (['expired', 'rejected', 'limited', 'other_method', 'not_installed'].includes(r.state)) return setDot('warn');
+  return setDot('');
+}
+// One line of Connect another: the connection, what it is, and Connect (its pop-up).
+function connectRow(r){
+  const row = el('div', 'set-row'); row.id = 'connect-row-' + r.id; row.dataset.part = 'connect-row'; row.dataset.route = r.id;
+  const kind = r.id === 'local' ? 'llama.cpp, Ollama or vLLM' : r.route === 'subscription' ? 'subscription' : 'key, pay per use';
+  const g = el('div', 'set-grow'); const t = el('p', 'set-t'); t.append(routeRowName(r), el('span', 'set-d', ' · ' + kind)); g.append(t);
+  if (r.status_reason && !/^Not connected/.test(r.status_reason)) g.append(el('p', 'set-d', r.status_reason));
+  const b = el('button', null, 'Connect'); b.type = 'button'; b.id = 'connect-' + r.id;
+  b.setAttribute('aria-label', 'Connect ' + routeRowName(r)); b.setAttribute('aria-haspopup', 'dialog');
+  b.onclick = () => openConnect(r.id);
+  row.append(g, b);
+  return row;
+}
+// The Connect pop-up of connection id: what it is, what it costs, what it bills past the plan,
+// web search, the steps, then the real sign-in or key field (the same flows as its card:
+// claudeActions, chatgptActions, kimiActions, copilotActions, keyActions, localActions).
+// Connected there, the pop-up closes and the connection opens in Connected.
+async function openConnect(id){
+  let d; try { d = await api('/api/providers'); } catch (e) { d = {providers: []}; }
+  const r = (d.providers || []).find(x => x.id === id); if (!r) return;
+  if (routeConnected(r)) { providerLists(d); return; }
+  const info = CONNECT_INFO[r.id] || {what: '', steps: []};
+  const s = setPop('Connect ' + routeRowName(r), {part: 'connect-pop'});
+  s.wrap.dataset.route = r.id; s.wrap.closeSettingsPop = s.close;
+  if (info.what) s.body.append(el('p', null, info.what));
+  const sr = r.search || {}, sub = r.route === 'subscription';
+  const search = /^No web search/.test(sr.line || '') ? 'None' : sr.billing === 'included' ? 'Included' : sr.line ? 'Paid per search' : '';
+  const capNow = typeof keySpendCapWords === 'function' ? keySpendCapWords() : '';
+  s.body.append(setFacts([
+    ['Cost', r.id === 'local' ? 'Nothing is billed' : sub ? 'Included in your plan' : 'Per token, from your account'],
+    [sub ? 'Past the limit' : 'Billing', r.warning || ''],
+    ['Haskap’s cap', !sub && r.id !== 'local' ? capNow : ''],
+    ['Web search', search]]));
+  if (info.steps.length) s.body.append(setSteps(info.steps));
+  provSeen[r.id] = JSON.stringify(r);
+  s.body.append(routeCard(r, 'connect'));
+  // The first field to fill, else the first way to connect.
+  setTimeout(() => { const f = [...s.body.querySelectorAll('input[type=password],input[type=url],.pactions .primary')]
+      .find(x => !x.closest('[hidden]') && !x.disabled);
+    if (f) f.focus(); }, 0);
+}
 // Says route id's status is now text (a sign-in under way), as its one status: its chip shown
 // with text (and data-state state when given), the reason it showed before hidden. Returns nothing.
 function routeStatusNow(id, text, state){
@@ -4720,81 +4941,86 @@ function routeStatusNow(id, text, state){
   chip.className = 'chip'; chip.textContent = text; chip.hidden = false; if (state) chip.dataset.state = state;
   const why = document.getElementById('state-why-' + id); if (why) why.hidden = true;
 }
-// The connections whose models, web search and usage are shown on a narrow screen (routeCard).
-const provOpen = new Set();
-// Builds one route's card from its listing (a GET /api/providers entry): the Available or
-// Unavailable chip with its reason, the warning, whose connection it is, warnings, the actions
-// for its kind (Claude, ChatGPT, Kimi Code, or a key), Enable and the Use switch, models, its web
-// search line (page/search.js), usage, unused keys and Learn more. Returns the section.
-function routeCard(r){
-  const c = el('section', 'proute'); c.id = 'route-' + r.id; c.setAttribute('aria-labelledby', 'route-h-' + r.id);
-  c.dataset.part = 'provider-route';
-  const lbl = r.label || (r.route === 'subscription' ? 'Subscription' : 'API');
-  const head = el('div', 'phead'); const h = el('h4', null, /^(API|Subscription)$/.test(lbl) ? lbl + ' · ' + r.name : lbl); h.id = 'route-h-' + r.id;
-  // The main status is Available or Unavailable (the server's one judgement of
-  // the connection); when unavailable with a short reason (Not connected.,
-  // Turned off.), the reason is the one status shown and the Unavailable chip
-  // stays in the page hidden (its data-state for the page's own reading), so a
-  // card never says both. Whether it is made (Signed in as …, Key …) is a detail
-  // line below, never a second status.
+// Builds one connection from its listing (a GET /api/providers entry), as mode says:
+// 'connected', its row in Connected: the status dot, its name and plan, its tag and Use this
+//   connection; opening it shows the plan to choose (when not reported), its models one a line
+//   with their state, the plan with where it comes from and Refresh, the billing warning, whose
+//   connection it is, the CLI's version, warnings, its actions (Sign out, Replace key,
+//   Disconnect, Kimi/GLM region, the local server's), its web search, unused keys and Learn more;
+// 'connect', the inside of its Connect pop-up: the status, warnings and the way to connect.
+// Returns: the section (id route-<id>, data-mode the mode).
+function routeCard(r, mode){
+  mode = mode || (routeConnected(r) ? 'connected' : 'connect');
+  const c = el('section', 'proute'); c.id = 'route-' + r.id; c.dataset.part = 'provider-route'; c.dataset.mode = mode;
+  c.setAttribute('aria-label', routeRowName(r));
   const live = r.status === 'Available';
+  // The server's one judgement, Available or Unavailable, and its short reason when unavailable.
   const chip = el('span', 'chip ' + (live ? 'ok' : (ROUTE_CHIP[r.state] || '')), live ? 'Available' : 'Unavailable'); chip.id = 'state-' + r.id; chip.dataset.part = 'route-state'; chip.dataset.state = live ? 'available' : 'unavailable';
-  head.append(h, chip);
-  if (!live && r.status_reason) { const why = el('span', 'chip-why', r.status_reason); why.id = 'state-why-' + r.id;
+  let why = null;
+  if (!live && r.status_reason) { why = el('span', 'chip-why', r.status_reason); why.id = 'state-why-' + r.id;
     chip.hidden = true; why.dataset.part = 'route-state-why';
-    // Not available in Haskap under the provider's rules: why, in Help.
-    if (r.state === 'restricted') why.append(' ', helpLink('providers', 'Why'));
-    head.append(why); }
-  c.append(head);
+    if (r.state === 'restricted') why.append(' ', helpLink('providers', 'Why')); }
   const msg = el('div', 'pmsg'); msg.setAttribute('role', 'status'); msg.id = 'msg-' + r.id;
   // Redraws this card from a fresh listing with note; resolves to the new card.
   const redraw = note => refreshRoutes(r.id, note);
-  const warnBox = warningBox(r); if (warnBox) c.append(warnBox);
-  const who = routeIdentity(r) || (r.connected && r.detail ? el('p', 'pline dim', r.detail) : null);
-  if (who) { if (!who.id) who.id = 'who-' + r.id; c.append(who); }
-  // The installed integration's own version, one quiet line apart from the model identifiers
-  // below (a runtime the route does not use says nothing; an unreadable version says so,
-  // never a made-up one).
-  const rt = r.runtime || {};
-  if (rt.installed && rt.tool) {
-    const v = el('p', 'pline dim runtime-version'); v.id = 'runtime-version-' + r.id; v.dataset.part = 'runtime-version';
-    v.textContent = rt.version ? 'Installed: ' + rt.tool + ' ' + rt.version + '.'
-      : 'Installed: ' + rt.tool + ' (version not detected).';
-    c.append(v);
-  }
-  c.append(...routeWarnings(r));
   const row = el('div', 'row pactions'); row.id = 'actions-' + r.id;
   const act = r.id === 'claude-code' ? claudeActions(r, row, msg, redraw) : r.id === 'chatgpt' ? chatgptActions(r, row, msg, redraw)
     : r.id === 'kimi-code' ? kimiActions(r, row, msg, redraw) : r.id === 'copilot' ? copilotActions(r, row, msg, redraw)
     : r.id === 'local' ? localActions(r, row, msg, redraw)
     : keyActions(r, row, msg, redraw);
-  // Turned off with its key or sign-in kept: its switch is the one control to turn it back on;
-  // nothing to connect again.
-  row.append(useSwitch(r));
-  c.append(...(act.pre || []), row);
-  if (act.form) c.append(act.form);
-  c.append(msg);
-  if (act.tail) c.append(act.tail);
-  // Its models, web search and usage: on a narrow screen folded under one button (kept open across
-  // redraws, provOpen), so the page lists every connection in a few screens.
-  const more = el('div', 'pdetails'); more.id = 'details-' + r.id;
-  const rows = modelRows(r); if (rows) more.append(rows);
-  // Its web search, one line from the shared search record (page/search.js).
-  const sl = typeof searchCardLine === 'function' ? searchCardLine(r) : null; if (sl) more.append(sl);
-  const qb = quotaBlock(r, redraw); if (qb) more.append(qb);
-  if (more.children.length) {
-    const said = [rows && 'models', sl && 'web search', qb && 'usage'].filter(Boolean);
-    const tg = el('button', 'link small pdetails-toggle', said.length ? sentence(said.length > 1
-      ? said.slice(0, -1).join(', ') + ' and ' + said[said.length - 1] : said[0]).replace(/\.$/, '') : 'Details');
-    tg.type = 'button'; tg.id = 'details-toggle-' + r.id; tg.setAttribute('aria-controls', more.id);
-    const shut = open => { c.classList.toggle('open', open); tg.setAttribute('aria-expanded', String(open));
-      if (open) provOpen.add(r.id); else provOpen.delete(r.id); };
-    shut(provOpen.has(r.id)); tg.onclick = () => shut(!c.classList.contains('open'));
-    c.append(tg, more);
+  const who = routeIdentity(r) || (r.connected && r.detail ? el('p', 'pline dim', r.detail) : null);
+  if (who && !who.id) who.id = 'who-' + r.id;
+  // The installed integration's own version (an unreadable one says so, never a made-up one).
+  const rt = r.runtime || {};
+  let ver = null;
+  if (rt.installed && rt.tool) {
+    ver = el('p', 'pline dim runtime-version'); ver.id = 'runtime-version-' + r.id; ver.dataset.part = 'runtime-version';
+    ver.textContent = rt.version ? rt.tool + ' ' + rt.version : rt.tool + ' (version not detected)';
   }
-  // A key saved earlier and not used: a decision, never folded.
-  c.append(...unusedKeys(r));
-  const lm = learnMore(r); if (lm) c.append(lm);
+  if (mode === 'connect') {
+    const head = el('div', 'phead'); head.append(chip); if (why) head.append(why);
+    // (Not connected goes without saying in its Connect pop-up; a sign-in under way is said here.)
+    if (why && /^Not connected/.test(r.status_reason || '')) why.hidden = true;
+    c.append(head);
+    c.append(...routeWarnings(r), ...(act.pre || []));
+    if (row.childNodes.length) c.append(row);
+    if (act.form) { act.form.hidden = false; c.append(act.form); }
+    c.append(msg);
+    if (act.tail) c.append(act.tail);
+    if (ver) c.append(ver);
+    // A key saved earlier and not used: a decision, said here too.
+    c.append(...unusedKeys(r));
+    const lm = learnMore(r); if (lm) c.append(lm);
+    if (act.after) setTimeout(act.after, 0);
+    return c;
+  }
+  // Connected: its row, opening to its details.
+  c.classList.add('set-fold');
+  const name = el('span', 'set-t'); name.id = 'route-h-' + r.id;
+  name.append(routeRowName(r)); const words = routeRowWords(r);
+  if (words) name.append(el('span', 'set-d' + (r.route !== 'subscription' && r.masked ? ' set-mono' : ''), ' · ' + words));
+  const sw = useSwitch(r); sw.classList.add('set-use');
+  if (why) why.classList.add('set-d');
+  const f = setFold([routeDot(r), name, chip], [why, routeTag(r), sw],
+    {id: 'route-fold-' + r.id, open: provOpen.has(r.id), onToggle: open => { if (open) provOpen.add(r.id); else provOpen.delete(r.id); }});
+  chip.classList.add('sr-only');
+  const body = f.body;
+  const ask = tierAsk(r, msg); if (ask) body.append(ask);
+  const models = modelRows(r); if (models) body.append(models);
+  const qb = quotaBlock(r, redraw); if (qb) body.append(qb);
+  const wb = warningBox(r); if (wb) body.append(wb);
+  if (who) body.append(who);
+  body.append(...routeWarnings(r), ...(act.pre || []));
+  if (ver) body.append(ver);
+  if (row.childNodes.length) body.append(row);
+  if (act.form) body.append(act.form);
+  body.append(msg);
+  if (act.tail) body.append(act.tail);
+  // Its web search, one line from the shared search record (page/search.js).
+  const sl = typeof searchCardLine === 'function' ? searchCardLine(r) : null; if (sl) body.append(sl);
+  body.append(...unusedKeys(r));
+  const lm = learnMore(r); if (lm) body.append(lm);
+  c.append(...f.fold.childNodes);
   if (act.after) setTimeout(act.after, 0);
   return c;
 }
@@ -4848,7 +5074,7 @@ const lower = s => String(s || '').replace(/^./, c => c.toLowerCase());
 // to where each setting is. #help opens the list; #help/<id> opens a section.
 const HELP = [
   {id: 'getting-started', q: 'Getting started', a: [
-    '1. **Sign in.** Each device asks for the owner’s email address, password and a 6-digit code emailed to you.\n2. **Connect a subscription.** In Settings → Models & usage → Model providers, sign in to a Claude, ChatGPT, Kimi Code or GLM Coding Plan subscription. Connecting sends no request to a model and uses no quota. API keys are optional and billed per token.\n3. **Start a task.** Say what you want in the conversation. Haskap proposes a task with a workflow and a team; check them, then choose Start.'],
+    '1. **Sign in.** Each device asks for the owner’s email address, password and a 6-digit code emailed to you.\n2. **Connect a subscription.** In Settings → Models, sign in to a Claude, ChatGPT, Kimi Code or GLM Coding Plan subscription. Connecting sends no request to a model and uses no quota. API keys are optional and billed per token.\n3. **Start a task.** Say what you want in the conversation. Haskap proposes a task with a workflow and a team; check them, then choose Start.'],
    links: [['Model providers', 'settings', 'models'], ['Agents and workflows', 'profiles', '']]},
   {id: 'tasks', q: 'Conversations and tasks', a: [
     '**Haskap** is the agent you talk to. It reads your project, asks what it needs and proposes a task. It changes nothing in your project. In a project, it can also use relevant information from the other conversations in the project (see Project context).',
@@ -4873,20 +5099,20 @@ const HELP = [
    links: []},
   {id: 'deleting', sub: true, q: 'Deleting conversations and Trash', a: [
     'Use the **⋯** button of a conversation or run in the list (it appears when you point at the row; always shown on a phone) for Open, Rename, Pin, Move to project and **Delete conversation**. A run’s menu acts on its conversation. In a project, the menu says **Move to another project** and **Remove from** the project’s name; removing puts the conversation in **Ungrouped**. From the keyboard: Shift+F10 or the context menu key on a conversation.',
-    '**Delete** moves the conversation to **Trash** at once; **Undo** brings it back. Haskap asks first unless you chose **Don’t ask me again**. Turn asking back on in Settings, System, Appearance.',
+    '**Delete** moves the conversation to **Trash** at once; **Undo** brings it back. Haskap asks first unless you chose **Don’t ask me again**. Turn asking back on in Settings, System, Conversations.',
     'Trash keeps a conversation for 30 days; **Restore** puts it back in its project. Then Haskap deletes it permanently, or earlier when you choose **Delete permanently** (always confirmed). That removes its messages and attached files. Its runs, their evidence, Git records, approvals and revision history are kept; its runs no longer show in the list.',
     'A conversation with unfinished work cannot be deleted: a running run or an answer from Haskap, a paused run, a publication, a revision or a clarification in progress. Haskap says what to finish first. Deleting never approves, publishes or stops anything. A change that waits for your approval does not stop a deletion: it stays unapproved in its run, and nothing of it is published.',
-    '**Automatic deletion** (off by default, Settings, System, Appearance) moves conversations to Trash after the number of days you choose without activity: a message, a task, a run, a decision or another action of yours. Reading a conversation is not activity. Pinned conversations, conversations with unfinished work and conversations with a change that waits for your approval are never moved. Before you turn it on, Haskap shows how many conversations it would move.'],
-   links: [['Appearance', 'settings', 'system']]},
+    '**Move inactive ones to Trash** (Never by default, Settings, System, Conversations) moves conversations to Trash after the number of days you choose without activity: a message, a task, a run, a decision or another action of yours. Reading a conversation is not activity. Pinned conversations, conversations with unfinished work and conversations with a change that waits for your approval are never moved. Before you choose a number of days, Haskap shows how many conversations it would move.'],
+   links: [['Conversations', 'settings', 'system']]},
   {id: 'projects', q: 'Projects and search', a: [
     'A **project** groups conversations in the sidebar. Choose **＋** beside Projects to make one. A conversation’s **⋯** menu renames it or moves it to a project. A project’s **⋯** menu starts a new conversation in it, opens its **Project context**, renames it or deletes it. Deleting a project moves its conversations to **Ungrouped**. No conversation is deleted, and Haskap does not make the project again for its repository or folder. To group them again, move one of them into a project you made: later conversations of that repository then go there too.',
-    '**Automatic grouping.** Haskap puts a conversation in a project only on a clear sign: the same GitHub repository (all its clones count as one), the same local folder, or a revision or clarification of a conversation in the project. A conversation you moved or took out stays where you put it. With no clear sign, it stays in Ungrouped. When you move a conversation into a project you made, that project takes its repository or folder, unless another project you made has it, and later conversations of it go there. A project Haskap made is removed when it has no conversations left. Turn automatic grouping off in Settings, System, Appearance.',
+    '**Automatic grouping.** Haskap puts a conversation in a project only on a clear sign: the same GitHub repository (all its clones count as one), the same local folder, or a revision or clarification of a conversation in the project. A conversation you moved or took out stays where you put it. With no clear sign, it stays in Ungrouped. When you move a conversation into a project you made, that project takes its repository or folder, unless another project you made has it, and later conversations of it go there. A project Haskap made is removed when it has no conversations left. Turn automatic grouping off in Settings, System, Conversations.',
     '**Titles and search.** A title comes from your first request: its first sentence, made short. Point at a row to see the whole title and state. If there is no request, it comes from the task. Rename a conversation to give it your own title; Haskap never replaces it. The search box finds projects by name, conversations by title or project, and runs by their number and state ("Run 2", "ready for review"), in sections, the best match first. Choose a project to show it in the list; choose a conversation or a run to open it. Up and Down choose a result, Enter opens it and Escape ends the search. **By date** shows the whole list by day.',
     '**Runs.** Each run is listed under its conversation, also when it failed or did not start. Runs are numbered in the order they started: **Run 1**, **Run 2**. The name says how a run relates to the earlier runs: **Revision 1** (the first revision you asked for with Request changes), **Continued from Run 2** (a new run that continues earlier work) or **New attempt** (the task started again). A run taken over again after a restart is the same run and keeps its name. A run whose work continues in a later run shows **Continued in Run 4** and waits for nothing; a run you asked to change shows **Revised in Run 3**. A run started from a terminal shows its task and date. A clarification is listed under the conversation it is about. A damaged record stays under its conversation; records an unsupported version made, and damaged records from a terminal, are in their own group at the end. At the top of a run page, choose the conversation title to open the conversation, or the project name to show the project in the list.',
     '**Needs your attention** and **running.** Above the list are shortcuts to the conversations and runs that wait for a decision of yours (a change to approve, a question to answer, or a budget or request limit to allow) and to the runs that are running. A shortcut shows the conversation title, then the run and its state, for example **Run 3 · Revision 2 · Ready for review**. It opens the same record as its row in the list, and has the same menu. One that only waits to be tried again is not listed there. When you decide, it leaves this box.',
     'A revision says which run it revises (**Revision 1 of Run 1**). A clarification shows **Related to** with a link to the work it came from. That work links back.',
     'Projects give no access to files, GitHub or models. When **Share context between conversations** is on, Haskap can use relevant information from the other conversations in the project (see Project context).'],
-   links: [['Appearance', 'settings', 'system']]},
+   links: [['Conversations', 'settings', 'system']]},
   {id: 'project-context', sub: true, q: 'Project context', a: [
     'In a project, Haskap can use relevant information from the other conversations in the project: your instructions and decisions, accepted tasks and their acceptance criteria, test and measurement results, research findings, known issues and completed work. Haskap searches the project’s records on this computer and gives Haskap only a few short items that match the task, each with its source. This search sends no request to a model. The agents of a run get only the items that Haskap put in the task, each for the roles that need it.',
     '**What is not shared.** Ungrouped conversations, other projects, conversations in Trash and conversations deleted permanently. The text of attached files, keys, tokens, passwords and sign-in records are never used. Project context gives no access to files, GitHub, providers, web search or spending: those settings stay as they are.',
@@ -4901,10 +5127,10 @@ const HELP = [
     'The optional storage limit is in **Settings → System**, in GB, and counts Library items only. Haskap checks before outputs, downloads, uploads and hand-offs. An approval-capable step pauses so you can raise the limit or free space and retry; other steps end with **Storage limit reached** and can resume later. One large command write can briefly overshoot the boundary checks.'],
    links: [['Library', 'library', ''], ['System', 'settings', 'system']]},
   {id: 'settings', q: 'Settings', a: [
-    'Settings has five sections.',
-    '- **Models & usage** holds Model providers, Web search, usage limits, the Safety checker (on by default, for risky actions only) and **Before and after a run**: cost estimates before a run starts, and **Explain this** when a run needs you.\n- **Machines** lists this PC and the other computers steps can run on, and adds new ones.\n- **Memory** is what Haskap remembers about each project, and who it tells.\n- **Access & devices** is who is signed in, and opening Haskap from another device.\n- **System** holds **Appearance** (themes, deleting and Trash, automatic grouping) and then Library storage and its optional limit, installation checks and removal.',
-    'Your approval mode is not in Settings: choose it from the chip by the send button (see Your approval mode). Card groups start expanded and can be collapsed. Addresses from earlier versions open the new section and card: Approval opens Models & usage, Appearance and System & storage open System.'],
-   links: [['Models & usage', 'settings', 'models'], ['Machines', 'settings', 'running'],
+    'Settings has six sections.',
+    '- **Models** lists what is connected (each opens to its models, its plan, what it bills and its actions) and what can be connected (Connect opens a short guide with the sign-in or the key field), then the **Spending cap for pay-per-use keys** (a cap a day; plans are never capped by Haskap).\n- **Machines** lists this PC and the other computers steps can run on (Details shows each one\u2019s facts), adds new ones, and holds the Safety checks (on by default, for risky actions only) and the limits for measurements.\n- **Memory** is what Haskap remembers about each project and everywhere, as files you can read, and what guests get from it.\n- **Voice and look** holds the themes (Customize opens the appearance studio) and the speech model for voice input.\n- **Access & devices** is who is signed in, and opening Haskap from another device.\n- **System** holds Conversations (asking before deleting, moving inactive ones to Trash, grouping into projects, Trash), Library storage and its optional limit, installation checks and removal.',
+    'Your approval mode is not in Settings: choose it from the chip by the send button (see Your approval mode). Long parts open from a chevron. Addresses from earlier versions open the new section: Approval and Execution open Models, Running opens Machines, Appearance opens Voice and look.'],
+   links: [['Models', 'settings', 'models'], ['Machines', 'settings', 'machines'],
      ['System', 'settings', 'system']]},
   {id: 'terms', sub: true, q: 'Tools, agents, roles, steps, workflows and artifacts', a: [
     '**Tool**: one operation an agent can use, for example **Edit files**, **Run commands** or **Web search**.',
@@ -5079,7 +5305,7 @@ const HELP = [
     '**Owner sign-in.** Every device and every way in asks for the owner’s email address and password, then a 6-digit code emailed to that address. A code works once, for 10 minutes, in the browser that asked for it. There is one owner: `./setup.sh` on the execution computer sets it up, and `./setup.sh recover-owner` there resets a forgotten password.',
     '**SSH tunnel.** Forward the same port on both ends, for example `ssh -N -L 8765:127.0.0.1:8765 you@execution-computer` (8765 is the default port), then open 127.0.0.1:8765 in your browser. A different local port is refused. You still sign in as usual.',
     '**Machines** in Settings are other computers a step can run on, each step in an Incus instance there with the same controls; its results come back here, checked. Haskap reaches them through SSH with your own SSH agent and keeps no private key. Everything else runs on the execution computer, and only while it is on.'],
-   links: [['Access & devices', 'settings', 'access'], ['Machines', 'settings', 'running']]},
+   links: [['Access & devices', 'settings', 'access'], ['Machines', 'settings', 'machines']]},
   {id: 'troubleshooting', q: 'Troubleshooting', a: [
     '- **A model or connection is Unavailable.** Its reason says what to do.\n- **The sign-in code did not arrive.** Check the spam folder, or use Resend code (once every 30 seconds).\n- **Claude: Check sign-in says not signed in.** Run the command Sign in with Claude shows, finish in that terminal, then Check sign-in again. A code works once, for the sign-in that showed it.\n- **Claude: Claude Code is signed in with an API key or other credentials, not a Claude account.** Sign out on the card, then Sign in with Claude.\n- **Claude ended this sign-in.** Sign in again.\n- **A runtime is not installed or does not match.** Run the `./setup.sh install …` command the card shows.\n- **Other devices show a connection error.** The execution computer is off or off the network. If only Haskap stopped, the page reconnects when it is back.'],
    links: [['Model providers', 'settings', 'models'], ['Access & devices', 'settings', 'access']]},
@@ -5149,122 +5375,19 @@ function copyBtn(text, label){ const b = el('button', 'ghost small', label || 'C
   b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
     catch (e) { b.textContent = 'Select and copy'; } setTimeout(() => { b.textContent = label || 'Copy'; }, 1500); };
   return b; }
-// Model requests per run (harness.runtime.request_settings): the most any run can be given, how a
-//   run's initial allowance is reached (its expected use plus the margin, or the fallback), how far
-//   above it a person may go without approving, Haskap's requests per conversation and
-//   the revisions a task may have after Request changes.
-//   A larger limit for one run is approved on that run's own page; this approves nothing.
-// Side effects: reads GET /api/request-settings; each field saves itself (POST
-//   /api/request-settings with that one value) and is put back when refused.
-// Returns: the fieldset.
-async function requestCeilingCard(){
-  const box = el('fieldset', 'pcard'); box.dataset.part = 'request-ceiling';
-  box.append(el('legend', null, 'Model requests per run'));
-  let d; try { d = (await api('/api/request-settings')).settings || {}; } catch (e) { d = {}; }
-  // A saved value that could not be used (read as the strictest limit), or an environment override.
-  if (d.notice) { const w = el('p', 'notice', d.notice); w.dataset.part = 'request-settings-notice'; box.append(w); }
-  const lim = d.limits || {}, defs = d.defaults || {};
-  const said = el('p', 'dim'); said.setAttribute('role', 'status');
-  const SAID = {ceiling: v => 'Saved: no run can be given more than ' + v + ' model requests.',
-    margin_pct: v => 'Saved: a new run is allowed its expected use plus ' + v + '%.',
-    fallback: v => 'Saved: a run with no reliable estimate is allowed ' + v + ' model requests.',
-    ask_above_pct: v => 'Saved: more than ' + v + '% above a run’s allowance needs your approval.',
-    planning: v => 'Saved: a conversation with Haskap may make ' + v + ' model requests.',
-    revisions: v => 'Saved: a task may have ' + v + ' revision' + (v === 1 ? '' : 's') + ' after Request changes.'};
-  // A value refused is named by its field, beside it and in the status line.
-  // fmt: a number with thousands separators; shown: a tried value as typed, formatted when numeric.
-  const fmt = v => Number(v).toLocaleString('en');
-  const shown = t => /^-?\d+(\.\d+)?$/.test(String(t)) ? fmt(t) : String(t);
-  // A number field for setting key within [lo, hi]; a refused value puts the field back and says what
-  // was refused and what is kept. Returns the field.
-  const num = (key, id, label, lo, hi, step) => {
-    const n = el('input'); n.type = 'number'; n.id = id; n.step = step; n.min = String(lo); n.max = String(hi);
-    n.value = String(d[key] != null ? d[key] : defs[key]);
-    // The field goes back to the saved value, so the message names the value
-    // refused and the one kept; it goes away once the field is changed again.
-    const refuse = (why, tried) => { const kept = fmt(d[key]);
-      fieldError(n, shown(tried) + ' was not saved: ' + sentence(why).replace(/^It must/, 'it must') + ' ' + kept + ' is kept.');
-      said.textContent = label + ': ' + shown(tried) + ' not saved. ' + sentence(why) + ' The saved ' + kept + ' is kept.'; n.value = String(d[key]); };
-    n.oninput = () => fieldError(n, null);
-    n.onchange = async () => { const v = Number(n.value);
-      if (n.value === '' || !Number.isInteger(v) || v < lo || v > hi) { refuse('It must be a whole number from ' + fmt(lo) + ' to ' + fmt(hi) + '.', n.value === '' ? 'An empty value' : n.value); return; }
-      const r = await post('/api/request-settings', {[key]: v}).catch(() => ({ok: false, error: 'Could not reach Haskap.'}));
-      if (r.ok) { d = r.settings; fieldError(n, null); said.textContent = SAID[key](v); }
-      else refuse((r.errors || {})[key] || r.error || 'Try again', v); };
-    return field(id, label, n); };
-  box.append(num('ceiling', 'request-ceiling', 'Most a run can be given', lim.min || 10, lim.max || 10000, '10'),
-    num('margin_pct', 'request-margin', 'Safety margin over the expected use (%)', 0, lim.pct_max || 1000, '5'),
-    num('fallback', 'request-fallback', 'Allowance when there is no reliable estimate', lim.min || 10, lim.max || 10000, '10'),
-    num('ask_above_pct', 'request-ask-above', 'Ask before more than the allowance plus (%)', 0, lim.pct_max || 1000, '10'),
-    el('p', 'hint', 'Every agent, helper, search and retry of a run counts. A new run is allowed its workflow’s expected use plus the margin (at least ' + (d.minimum || 30) + '), or the no-estimate allowance, never more than the most. A resume gets what is left of what its task was allowed. You see the number before Start or Resume; more than the allowance plus the last percentage needs your approval there. New runs only.'),
-    num('planning', 'request-planning', 'Model requests per conversation (Haskap)', ((lim.planning || {}).min) || 5, ((lim.planning || {}).max) || 1000, '5'),
-    el('p', 'hint', 'Every turn of Haskap, retry and search of one conversation counts. At the limit the conversation pauses before sending; you can approve more there.'),
-    num('revisions', 'request-revisions', 'Revisions per task (Request changes)', 1, 50, '1'),
-    el('p', 'hint', 'Each revision run started after Request changes counts. At the limit, approve the candidate as it is, or start a new task. A revision uses what is left of its task’s model requests.'), said);
-  return box;
-}
-// The task token usage limit (harness.runtime.token_settings): the input tokens a task's requests
-//   may carry together, a run and its resumes; and how each connection holds it and the request
-//   limit, hard or best effort (harness.subscription.token_enforcement, request_enforcement). How
-//   much of a model's window an agent uses is its profile's Context management.
-// Side effects: reads GET /api/token-settings; the field saves itself (POST /api/token-settings).
-// Returns: the fieldset.
-async function tokenLimitsCard(){
-  const box = el('fieldset', 'pcard'); box.dataset.part = 'token-limits';
-  box.append(el('legend', null, 'Token usage'));
-  let d, routes; try { const g = await api('/api/token-settings'); d = g.settings || {}; routes = g.routes || []; } catch (e) { d = {}; routes = []; }
-  // A saved value that could not be used (read as the strictest limit), or an environment override.
-  if (d.notice) { const w = el('p', 'notice', d.notice); w.dataset.part = 'token-settings-notice'; box.append(w); }
-  const lim = (d.limits || {}).task_limit || {}, defs = d.defaults || {};
-  const said = el('p', 'dim'); said.setAttribute('role', 'status');
-  // fmt: a number with thousands separators; shown: a tried value as typed, formatted when numeric.
-  const fmt = v => Number(v).toLocaleString('en');
-  const shown = t => /^-?\d+(\.\d+)?$/.test(String(t)) ? fmt(t) : String(t);
-  const label = 'Task token usage limit', lo = lim.min, hi = lim.max;
-  // Shown with separators (8,000,000) and read with or without them.
-  const n = el('input'); n.type = 'text'; n.inputMode = 'numeric'; n.id = 'token-task-limit'; n.autocomplete = 'off';
-  n.value = fmt(d.task_limit != null ? d.task_limit : defs.task_limit);
-  // The field goes back to the saved value, so the message names the value
-  // refused and the one kept; it goes away once the field is changed again.
-  const refuse = (why, tried) => { const kept = fmt(d.task_limit);
-    fieldError(n, shown(tried) + ' was not saved: ' + sentence(why).replace(/^It must/, 'it must') + ' ' + kept + ' is kept.');
-    said.textContent = label + ': ' + shown(tried) + ' not saved. ' + sentence(why) + ' The saved ' + kept + ' is kept.'; n.value = fmt(d.task_limit); };
-  n.oninput = () => fieldError(n, null);
-  n.onchange = async () => { const raw = n.value.trim(), digits = raw.replace(/[\s,_'\u00a0\u202f]/g, ''), v = /^\d+$/.test(digits) ? Number(digits) : NaN;
-    if (raw === '' || !Number.isInteger(v) || v < lo || v > hi) { refuse('It must be a whole number from ' + fmt(lo) + ' to ' + fmt(hi) + '.', raw === '' ? 'An empty value' : /^\d+$/.test(digits) ? digits : raw); return; }
-    const r = await post('/api/token-settings', {task_limit: v}).catch(() => ({ok: false, error: 'Could not reach Haskap.'}));
-    if (r.ok) { d = r.settings; n.value = fmt(v); fieldError(n, null); said.textContent = 'Saved: a task’s requests (a run and its resumes) may carry ' + fmt(v) + ' input tokens together.'; }
-    else refuse((r.errors || {}).task_limit || r.error || 'Try again', v); };
-  const f = field('token-task-limit', label, n);
-  fieldHint(f, n, 'token-task-limit-range', 'Input tokens, from ' + fmt(lo) + ' to ' + fmt(hi) + '.');
-  box.append(f, el('p', 'hint', 'A run and its resumes share it; at the limit the run pauses with its work saved. It never limits a model’s context: that is each agent’s Context management, on Agents and workflows. Usage that was not reported counts as unknown, never as 0.'));
-  if (routes.length) {
-    const t = el('table', 'spec-asserts'); t.dataset.part = 'token-routes'; t.setAttribute('aria-label', 'How each connection holds the request and token limits');
-    t.style.tableLayout = 'auto'; t.style.overflowWrap = 'normal';
-    const hr = el('tr'); for (const k of ['Connection', 'Requests', 'Task tokens', 'Usage']) { const h = el('th', null, k); h.style.overflowWrap = 'normal'; hr.append(h); } t.append(hr);
-    for (const r of routes) { const row = el('tr');
-      row.append(el('td', null, r.name));
-      const q = el('td', null, r.requests.words); q.title = r.requests.by; row.append(q);
-      const c = el('td', null, r.words); c.title = r.by; row.append(c);
-      row.append(el('td', null, r.usage.join(', ')));
-      for (const c of row.children) { c.style.overflowWrap = 'normal'; c.style.wordBreak = 'normal'; }
-      t.append(row); }
-    box.append(el('p', 'hint', 'Hard: nothing is sent past it. Best effort: checked before each turn; a turn already running can go past it.'), t);
-  }
-  box.append(said);
-  return box;
-}
 // ------------------------------------------------------------ access & devices
 // A recorded time, or an honest "not recorded": a missing value is never
 // formatted as a date (it read as 31 Dec 1969 in some time zones).
 const recorded = t => (typeof t === 'number' && t > 0) ? whenText(new Date(t * 1000).toISOString()) : 'not recorded';
 // Signing out removes the session from this browser too (localStorage), and shows sign-in.
 function signedOut(){ try { localStorage.removeItem('haskap_session'); } catch (e) { /* private window */ } location.replace('/'); }
-// Settings, Access & devices (GET /api/access): this browser's sign-out (POST /api/access/sign-out),
-//   the owner's account (drawAccount), the signed-in browsers with Revoke and Sign out everywhere
-//   (POST /api/access/revoke), browser access from other devices (POST /api/access/enable,
-//   /disable; only from a browser on the execution computer) and the HTTPS gateway setup with its
-//   check (POST /api/access/check). The server enforces who may do each.
+// Settings, Access & devices (GET /api/access): the owner on one line with Change email and
+//   Change password (drawAccount); the signed-in browsers, each with Sign out (POST
+//   /api/access/revoke; this browser's own sign-out signs it out here), and Sign out everywhere;
+//   "Open Haskap from another device" (POST /api/access/enable with the connection address,
+//   /disable; only from a browser on the execution computer) with "How access works", and while
+//   it is on the HTTPS gateway setup with its check (POST /api/access/check). The server
+//   enforces who may do each.
 async function drawAccess(page, mine){
   page.classList.add('access');
   let d; try { d = await api('/api/access'); } catch (e) { d = {error: String(e)}; }
@@ -5272,75 +5395,78 @@ async function drawAccess(page, mine){
   if (d.error) { page.append(el('div', 'problem', 'Could not load access settings: ' + d.error)); return; }
   // Draws the page again while Settings, Access & devices is still open.
   const redraw = () => { if (view.kind === 'settings' && view.id === 'access') render(); };
-  page.append(accessIntro());
+  page.append(drawAccount(d, redraw));
   const devices = d.devices || [];
-  const me = devices.find(x => x.current) || {};
-  const who = el('section', 'pcard'); who.id = 'access-signin';
-  const whoHead = el('div', 'phead'); whoHead.append(el('h3', null, 'Signed in'), el('span', 'chip ok', 'Owner'));
-  const out = el('button', null, 'Sign out'); out.id = 'access-sign-out'; out.type = 'button';
-  out.onclick = async () => { out.disabled = true; await post('/api/access/sign-out', {}).catch(() => null); signedOut(); };
-  who.append(whoHead, el('p', null, 'Owner: ' + ((d.owner || {}).email || 'not recorded')),
-    el('p', 'dim', 'This browser: ' + [me.label || 'A browser', 'signed in ' + recorded(me.created),
-      me.expires_at ? 'session ends ' + recorded(me.expires_at) : ''].filter(Boolean).join(' · ')),
-    out);
-  page.append(who, drawAccount(d, redraw));
-  const dev = el('section', 'pcard'); dev.id = 'access-devices';
-  dev.append(el('h3', null, 'Signed-in browsers'));
-  const ul = el('ul', 'rows devices'); ul.id = 'access-device-list';
+  const dev = setCard('Signed-in browsers', null, 'access-devices');
+  const ul = el('div', 'set-list'); ul.id = 'access-device-list'; dev.append(ul);
   for (const x of devices) {
-    const li = el('li', 'device'); li.dataset.device = x.device;
     const label = x.current ? 'This browser' : (x.label || 'A browser');
     const facts = [];
     if (x.current && x.label) facts.push(x.label);
-    facts.push('signed in ' + recorded(x.created), 'last active ' + recorded(x.last_seen));
+    facts.push('signed in ' + recorded(x.created));
+    if (x.current && x.expires_at) facts.push('ends ' + recorded(x.expires_at));
+    else facts.push('last active ' + recorded(x.last_seen));
     if (x.client) facts.push('from ' + x.client);
-    const w = el('div', 'who'); w.append(el('span', 'nm', label), el('span', 'dim', facts.join(' · ')));
-    const rv = el('button', 'ghost small', x.current ? 'Sign out' : 'Revoke'); rv.type = 'button'; rv.id = 'revoke-' + x.device;
-    rv.setAttribute('aria-label', x.current ? 'Sign out this browser' : 'Revoke ' + label + ', signed in ' + recorded(x.created));
+    const rv = setLink('Sign out'); rv.id = x.current ? 'access-sign-out' : 'revoke-' + x.device;
+    rv.setAttribute('aria-label', x.current ? 'Sign out this browser' : 'Sign out ' + label + ', signed in ' + recorded(x.created));
     rv.onclick = async () => { rv.disabled = true;
+      if (x.current) { await post('/api/access/sign-out', {}).catch(() => null); signedOut(); return; }
       const r = await post('/api/access/revoke', {device: x.device}).catch(() => ({}));
       if (r.signed_out) return signedOut();
       if (r.ok) { announce(label + ' was signed out.'); redraw(); } else rv.disabled = false; };
-    li.append(w, rv); ul.append(li);
+    const row = setRow(label, facts.join(' · '), rv); row.prepend(setDot(x.current ? 'on' : ''));
+    row.dataset.device = x.device; row.dataset.part = 'device';
+    ul.append(row);
   }
-  dev.append(ul, el('p', 'dim', nativeMac()
-    ? 'A revoked browser is refused on its next request. Revoke or sign out any of them here, on this page.'
-    : 'A revoked browser is refused on its next request. In the Haskap folder on ' + hostName()
-      + ', .venv/bin/harness access sessions list and revoke do the same from a terminal.'));
-  if (devices.length > 1) { const all = el('button', 'ghost', 'Sign out everywhere'); all.id = 'access-revoke-all'; all.type = 'button';
+  if (devices.length > 1) { const all = el('button', null, 'Sign out everywhere'); all.id = 'access-revoke-all'; all.type = 'button';
     all.onclick = async () => { all.disabled = true; const r = await post('/api/access/revoke', {device: 'all'}).catch(() => ({}));
       if (r.ok) signedOut(); else all.disabled = false; };
-    dev.append(all); }
+    dev.append(setRow(null, 'A browser you sign out is refused on its next request.', all)); }
   page.append(dev);
-  const sec = el('section', 'pcard'); sec.id = 'access-address';
-  const st = d.enabled ? ['ok', 'On'] : ['', 'Off'];
-  const head = el('div', 'phead'); head.append(el('h3', null, 'Browser access from another device'), el('span', 'chip ' + st[0], st[1])); sec.append(head);
-  const msg = el('div', 'pmsg'); msg.setAttribute('role', 'status');
-  if (d.enabled) {
-    sec.append(el('p', null, 'Another device opens '), el('code', 'big', d.origin), el('p', 'dim', 'and signs in there as everywhere else: the owner’s email address, password and an emailed code.'));
-    if (d.local) { const off = el('button', null, 'Turn off browser access'); off.id = 'access-off'; off.type = 'button';
-      off.onclick = async () => { off.disabled = true; const r = await post('/api/access/disable', {}).catch(reachError);
-        if (r.ok) redraw(); else { off.disabled = false; msg.textContent = r.error || 'Browser access could not be turned off.'; } }; sec.append(off); }
-  } else if (d.unavailable) {
-    // Behind a desktop app: no other device can reach this backend (GET /api/access says why).
-    const why = el('p', 'dim', d.unavailable); why.id = 'access-unavailable'; sec.append(why);
-  } else if (d.local) {
+  // Browser access from another device.
+  const sec = setCard(null, null, 'access-address');
+  const msg = setStatus(); msg.classList.add('pmsg');
+  const how = accessHow();
+  const desc = el('span');
+  desc.append((d.enabled ? 'On: another device opens ' : 'Off. ') + (d.enabled ? '' : 'Private network addresses only. '));
+  if (d.enabled) { const c = el('code', 'set-mono', d.origin); c.id = 'access-origin-now'; desc.append(c, '. '); }
+  desc.append(how);
+  // Only a browser on the execution computer, connected directly, can change it.
+  const why = d.unavailable || (d.local ? '' : platformText('Only a browser on the execution computer, connected to it directly, can turn this on or off.'));
+  const form = el('div', 'set-fold-body'); form.id = 'access-enable'; form.hidden = true;
+  const sw = setSwitch(!!d.enabled, 'Open Haskap from another device', async on => {
+    if (on) { form.hidden = false; const i = document.getElementById('access-origin'); if (i) i.focus(); return false; }
+    const r = await post('/api/access/disable', {}).catch(reachError);
+    if (r.ok) { redraw(); return true; }
+    msg.textContent = r.error || 'Browser access could not be turned off.'; return false;
+  }, 'access-switch');
+  if (why) { sw.disabled = true; sw.title = why; }
+  const row = setRow('Open Haskap from another device', desc, sw, msg);
+  sec.append(row);
+  if (why) { const w = el('p', 'set-d', why); w.id = 'access-unavailable'; row.querySelector('.set-grow').append(w); }
+  if (!d.enabled && d.local && !d.unavailable) {
+    // Turning it on: the address another device opens, then Turn on.
     const inp = el('input'); inp.type = 'text'; inp.id = 'access-origin'; inp.value = d.origin || (d.suggestions || [])[0] || '';
     inp.setAttribute('list', 'access-suggest');
     const dl = el('datalist'); dl.id = 'access-suggest'; for (const o of d.suggestions || []) { const op = el('option'); op.value = o; dl.append(op); }
-    sec.append(field('access-origin', 'Connection address (https) another device will open', inp), dl,
-      el('div', 'dim', platformText('The execution computer’s name on your network, or its private address. The gateway configuration below accepts private network addresses only.')));
     const on = el('button', 'primary', 'Turn on browser access'); on.id = 'access-on'; on.type = 'button';
+    const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = () => { form.hidden = true; sw.focus(); };
     on.onclick = async () => { on.disabled = true; const r = await post('/api/access/enable', {origin: inp.value}).catch(reachError);
       if (r.ok) redraw(); else { on.disabled = false; msg.textContent = r.error || 'Browser access could not be turned on.'; } };
-    sec.append(on);
-  } else sec.append(el('p', 'dim', platformText('Only a browser on the execution computer, connected to it directly, can turn this on or off.')));
-  sec.append(msg); page.append(sec);
+    const acts = el('div', 'set-actions'); acts.append(cancel, on);
+    form.append(field('access-origin', 'Connection address (https) another device will open', inp), dl,
+      el('p', 'set-d', platformText('The execution computer’s name on your network, or its private address. The gateway accepts private network addresses only.')), acts);
+    sec.append(form);
+  }
+  page.append(sec);
   if (d.enabled) {
-    const gw = el('section', 'pcard'); gw.id = 'access-gateway';
-    gw.append(el('h3', null, platformText('HTTPS gateway on the execution computer')),
-      el('p', null, platformText('Haskap listens only on 127.0.0.1. A gateway on the execution computer accepts HTTPS from other devices and passes requests to it. With Docker, Caddy can do this:')));
-    const ol = el('ol', 'steps2');
+    // The HTTPS gateway on the execution computer: long, so it folds.
+    const f = setFold([el('span', 'set-t', platformText('HTTPS gateway on the execution computer')), el('span', 'set-d', 'how other devices reach Haskap')], [], {id: 'access-gateway-fold'});
+    f.fold.id = 'access-gateway';
+    sec.append(f.fold);
+    const gw = f.body;
+    gw.append(el('p', null, platformText('Haskap listens only on 127.0.0.1. A gateway on the execution computer accepts HTTPS from other devices and passes requests to it. With Docker, Caddy can do this:')));
+    const ol = el('ol', 'set-steps');
     const gf = d.gateway_file || {};
     const li1 = el('li'); li1.append(el('div', null, platformText('On the execution computer, save this as ') + (gf.path || '~/haskap-gateway/Caddyfile') + ':'), el('pre', 'code', d.caddyfile), copyBtn(d.caddyfile));
     // Saving replaces only a file Haskap wrote and nobody edited since; an edited
@@ -5368,35 +5494,33 @@ async function drawAccess(page, mine){
         const r = await post('/api/access/check', {}).catch(e => ({ok: false, detail: String(e)}));
         chk.disabled = false; res.textContent = r.detail || (r.ok ? 'The gateway answered.' : 'No answer.'); };
       gw.append(chk, res); }
-    page.append(gw);
   }
 }
 
-// The owner's account: the address codes go to, the password, and changing
-// either. A change needs the current password (where the owner record has
-// one) and a code emailed to the stored address; a new address needs a
-// second code, sent to it.
+// The owner on one line (the address codes go to, where codes come from), with Change email and
+// Change password (Set a password when none is set). A change needs the current password (where
+// the owner record has one) and a code emailed to the stored address; a new address needs a
+// second code, sent to it. The change form opens under the line.
 function drawAccount(d, redraw){
   const o = d.owner || {}, m = d.mail || {};
-  const sec = el('section', 'pcard'); sec.id = 'access-account';
-  sec.append(el('h3', null, 'Owner account'));
-  const facts = el('dl', 'facts-ro');
-  fact(facts, 'Email address', o.email || 'not recorded');
-  fact(facts, 'Password', o.has_password ? 'Set' : 'Not set');
-  fact(facts, 'Codes sent from', m.ready ? (m.sender + (m.service ? ' (' + m.service + ')' : '')) : nativeMac() ? platformText('No mail settings: run ./setup.sh recover-owner on ' + hostName()) : (deskSay('recover', 'No mail settings') || 'No mail settings: run ./setup.sh recover-owner on ' + hostName()));
-  sec.append(facts);
-  const area = el('div', 'wz-form'); area.id = 'access-account-form';
-  const buttons = el('div', 'row');
-  const pwBtn = el('button', o.has_password ? null : 'primary', o.has_password ? 'Change password' : 'Set a password'); pwBtn.type = 'button'; pwBtn.id = 'access-password';
-  const mailBtn = el('button', null, 'Change email address'); mailBtn.type = 'button'; mailBtn.id = 'access-email';
-  buttons.append(pwBtn, mailBtn);
-  sec.append(buttons, area);
+  const sec = setCard(null, null, 'access-account');
+  const from = m.ready ? 'codes from ' + m.sender + (m.service ? ' (' + m.service + ')' : '')
+    : nativeMac() ? platformText('no mail settings: run ./setup.sh recover-owner on ' + hostName())
+    : (deskSay('recover', 'No mail settings') || 'no mail settings: run ./setup.sh recover-owner on ' + hostName());
+  const area = el('div', 'set-fold-body wz-form'); area.id = 'access-account-form'; area.hidden = true;
+  const buttons = el('span', 'set-links');
+  const mailBtn = setLink('Change email'); mailBtn.id = 'access-email';
+  const pwBtn = setLink(o.has_password ? 'Change password' : 'Set a password'); pwBtn.id = 'access-password';
+  buttons.append(mailBtn, pwBtn);
+  const who = el('span'); who.id = 'access-owner'; who.append((o.email || 'Email not recorded') + ' · ' + from + (o.has_password ? '' : ' · no password set'));
+  const line = setRow('Owner', who, buttons); line.id = 'access-signin';
+  sec.append(line, area);
   // An input with this id, type and autocomplete, spell-checking off.
   const input = (id, type, auto) => { const i = el('input'); i.type = type; i.id = id; i.autocomplete = auto; i.spellcheck = false; return i; };
   // The change form for what (password or email): POST /api/access/account with the current password,
   // then the code step (POST /api/access/account/verify, /resend); a new address needs both codes.
   function open_(what){
-    area.replaceChildren(); buttons.hidden = true;
+    area.replaceChildren(); area.hidden = false; buttons.hidden = true;
     const form = el('form', 'wz-form'); form.noValidate = true; form.id = 'access-' + what + '-form';
     const cur = o.has_password ? input('access-current', 'password', 'current-password') : null;
     if (cur) form.append(field('access-current', 'Current password', cur));
@@ -5412,7 +5536,7 @@ function drawAccount(d, redraw){
     }
     const note = el('div', 'wz-result'); note.setAttribute('role', 'alert');
     const row = el('div', 'row');
-    const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.onclick = () => { area.replaceChildren(); buttons.hidden = false; };
+    const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.onclick = () => { area.replaceChildren(); area.hidden = true; buttons.hidden = false; };
     const go = el('button', 'primary', what === 'password' ? 'Send code' : 'Send codes'); go.type = 'submit'; go.id = 'access-send';
     row.append(cancel, go); form.append(note, row); area.append(form);
     form.onsubmit = async e => {
@@ -5434,7 +5558,7 @@ function drawAccount(d, redraw){
           .then(x => ({...x, status: x.ok ? 200 : 400})).catch(err => ({status: 0, error: String(err)})),
         resend: () => post('/api/access/account/resend', {pending: r.pending}).then(x => ({...x, status: x.ok ? 200 : 400})).catch(err => reachError(err, {status: 0})),
         done: () => { announce(what === 'password' ? 'The password was changed.' : 'The owner\u2019s address was changed.'); redraw(); },
-        restart: () => { area.replaceChildren(); buttons.hidden = false; }});
+        restart: () => { area.replaceChildren(); area.hidden = true; buttons.hidden = false; }});
     };
     setTimeout(() => (cur || a).focus(), 0);
   }

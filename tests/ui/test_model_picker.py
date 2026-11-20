@@ -473,6 +473,20 @@ def test_an_unnamed_chatgpt_plan_links_to_the_card_s_plan_choice(six, tmp_path, 
         focused = page.js("await until(() => document.activeElement && document.activeElement.id === 'tier-choice-chatgpt', 30000);"
                           " return {hash: location.hash, options: [...document.activeElement.options].map(o => o.value)}")
         assert focused["hash"] == "#settings/models/chatgpt" and "plus" in focused["options"], focused
+        # Settings asks it first on the ChatGPT row, opened: which plan, and why; its tag says so.
+        ask = page.js("""const box = document.getElementById('tier-ask-chatgpt');
+          return {text: box ? box.innerText : '', inside: !!box && box.contains(document.activeElement),
+                  open: document.querySelector('#route-chatgpt .set-fold-toggle').getAttribute('aria-expanded'),
+                  tag: document.querySelector('#route-chatgpt [data-part=settings-tag]').innerText,
+                  row: document.getElementById('route-h-chatgpt').innerText}""")
+        assert "Which ChatGPT plan are you on?" in ask["text"] and ask["inside"] and ask["open"] == "true", ask
+        assert ask["tag"] == "choose your plan" and "plan not reported" in ask["row"], ask
+        # Choosing sends the choice (nothing to OpenAI); this stand-in's sign-in has no account to
+        # keep it for, and the card says so beside it (test_quota_cards_ui keeps a choice).
+        said = page.js("""const s = document.getElementById('tier-choice-chatgpt'); s.value = 'plus';
+          s.dispatchEvent(new Event('change'));
+          return (await until(() => document.getElementById('msg-chatgpt')?.innerText, 15000))""")
+        assert "Connect it first" in said, said
         assert not page.errors, page.errors
     finally:
         page.close()

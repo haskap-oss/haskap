@@ -688,7 +688,7 @@ async function entryRunAct(v, action, body, say, again){
 // and Approve, Ask for changes, Reject; a browser stopped before a login: Approve or Decline;
 // paused or stopped: why, a new spending limit when it ran out, where the rest runs, Resume; ended:
 // how, with Look at what it made and, for a plan, Start it again with changes. Haskap's "needs you"
-// reasons (harness.host.needs_you) and Explain this (its level from Settings > Models & usage) go with it.
+// reasons (harness.host.needs_you) and Explain this (its level chosen on the card) go with it.
 // Returns: the message's body (data-part entry-run-state), or null while nothing is to be said.
 function entryRunStateMsg(v, getNote, setNote, say, again, select){
   const box = el('div', 'er-state'); box.dataset.part = 'entry-run-state'; box.dataset.state = v.state;
@@ -781,11 +781,17 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
   const ex = v.explain || {};
   if (c && ex.enabled) {
     const b = el('button', 'link small', 'Explain this'); b.type = 'button'; b.dataset.part = 'needs-you-ask';
-    b.title = 'Explains it with the Explain Simply skill, on a small model of this run’s connection, on its spending limit (how much it says: Settings > Models & usage)';
+    b.title = 'Explains it with the Explain Simply skill, on a small model of this run’s connection, on its spending limit (choose how much it says beside it)';
     b.disabled = !!v.busy;
+    // How much it says, chosen here (the choice is kept as the next card's default).
+    const lvl = el('select', 'small'); lvl.setAttribute('aria-label', 'How to explain it'); lvl.dataset.part = 'needs-you-level';
+    for (const l of ex.levels || []) { const o = el('option', null, l.name); o.value = l.id; lvl.append(o); }
+    lvl.value = ex.level || 'short';
+    lvl.onchange = () => { ex.level = lvl.value; post('/api/run-help', {explain: {level: lvl.value}}).catch(() => null); };
     b.onclick = async () => { b.disabled = true; say.textContent = 'Asking…';
-      const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/explain', {level: ex.level || 'short'}).catch(e => reachError(e));
+      const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/explain', {level: lvl.value || 'short'}).catch(e => reachError(e));
       say.textContent = (out && (out.error || out.words)) || ''; setTimeout(again, 1500); };
+    if ((ex.levels || []).length) row.append(lvl);
     row.append(b);
   }
   if (row.childElementCount) box.append(row);

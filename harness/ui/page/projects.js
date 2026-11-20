@@ -227,7 +227,8 @@ function projDrawList(list, all, drawByDate){
     const head = el('div', 'proj-row');
     const tg = el('button', 'proj-toggle'); tg.type = 'button'; tg.setAttribute('aria-expanded', p.collapsed ? 'false' : 'true');
     tg.dataset.part = 'project-toggle';
-    tg.append(el('span', 'proj-caret', p.collapsed ? '▸' : '▾'), el('span', 'proj-name', p.name),
+    const caret = uiChevron(); caret.classList.add('proj-caret');
+    tg.append(caret, el('span', 'proj-name', p.name),
       el('span', 'proj-count', String(items.length)));
     tg.title = p.name + (p.repo ? ' (' + p.repo + ')' : '');
     sec.setAttribute('aria-label', 'Project ' + p.name);
@@ -420,17 +421,15 @@ function projRelatedNote(cid){
   }
   return box.childNodes.length ? box : null;
 }
-// Settings, System, Appearance: the switch for automatic grouping (POST /api/projects/settings).
-function projSettingsCard(){
-  const f = el('fieldset', 'pcard'); f.append(el('legend', null, 'Projects'));
-  const lab = el('label', 'check'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'auto-group';
-  cb.checked = projMeta.settings.auto_group !== false;
-  cb.onchange = async () => { cb.disabled = true;
-    const r = await post('/api/projects/settings', {auto_group: cb.checked}).catch(() => ({}));
-    cb.disabled = false; if (!r.ok) { cb.checked = !cb.checked; announce(r.error || 'Not saved.'); return; }
-    projMeta.settings = r.settings; announce(cb.checked ? 'Automatic grouping on.' : 'Automatic grouping off.'); loadSidebar(); };
-  lab.append(cb, ' Group new conversations into projects automatically');
-  f.append(lab, el('div', 'dim', 'Only by the same GitHub repository or the same local folder, or when a conversation continues another. Conversations you moved stay where you put them.'));
-  projLoad().then(() => { cb.checked = projMeta.settings.auto_group !== false; });
-  return f;
+// Settings, System, Conversations: the switch for automatic grouping (POST /api/projects/settings).
+// Returns the rows.
+function projSettingsRows(){
+  const sw = setSwitch(projMeta.settings.auto_group !== false, 'Group into projects automatically', async on => {
+    const r = await post('/api/projects/settings', {auto_group: on}).catch(() => ({}));
+    if (!r.ok) { announce(r.error || 'Not saved.'); return false; }
+    projMeta.settings = r.settings; announce(on ? 'Automatic grouping on.' : 'Automatic grouping off.'); loadSidebar(); return true; }, 'auto-group');
+  const row = setRow('Group into projects automatically', 'By the same GitHub repository or local folder, or when a conversation continues another. Conversations you moved stay where you put them.', sw);
+  row.dataset.part = 'project-settings';
+  projLoad().then(() => { sw.setAttribute('aria-checked', String(projMeta.settings.auto_group !== false)); });
+  return [row];
 }

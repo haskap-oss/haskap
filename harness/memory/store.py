@@ -143,6 +143,17 @@ class MemoryStore(Protocol):
     # Returns: The projects that have facts: [{"project", "count"}].
     def projects(self) -> list[dict]: ...
 
+    # Returns: Each project's facts by kind, with when its newest changed: [{"project",
+    #   "kinds": {kind: count}, "updated"}].
+    def overview(self) -> list[dict]: ...
+
+    # Returns: The projects with a fact whose text holds ``text`` (any case).
+    def matching(self, text: str) -> set[str]: ...
+
+    # Deletes every fact of ``project`` (every project's when None), each as delete() does.
+    # Returns: How many were deleted.
+    def forget(self, project: str | None = None) -> int: ...
+
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS facts (
@@ -342,6 +353,38 @@ class SqliteStore:
             rows = db.execute("SELECT project, COUNT(*) AS n FROM facts GROUP BY project "
                               "ORDER BY project").fetchall()
         return [{"project": r["project"], "count": int(r["n"])} for r in rows]
+
+    def overview(self) -> list[dict]:
+        with self._db() as db:
+            rows = db.execute("SELECT project, kind, COUNT(*) AS n, MAX(updated) AS at FROM facts "
+                              "GROUP BY project, kind ORDER BY project").fetchall()
+        out: dict[str, dict] = {}
+        for r in rows:
+            row = out.setdefault(r["project"], {"project": r["project"], "kinds": {}, "updated": 0.0})
+            row["kinds"][r["kind"]] = int(r["n"])
+            row["updated"] = max(row["updated"], float(r["at"] or 0))
+        return list(out.values())
+
+    def matching(self, text: str) -> set[str]:
+        q = str(text or "").strip().lower()
+        if not q:
+            return set()
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        with self._db() as db:
+            rows = db.execute("SELECT DISTINCT project FROM facts WHERE lower(text) LIKE ? "
+                              "ESCAPE '\\'", (like,)).fetchall()
+        return {r["project"] for r in rows}
+
+    def forget(self, project: str | None = None) -> int:
+        now = time.time()
+        with self._db() as db:
+            rows = (db.execute("SELECT * FROM facts").fetchall() if project is None else
+                    db.execute("SELECT * FROM facts WHERE project=?", (project,)).fetchall())
+            for row in rows:
+                db.execute("INSERT OR REPLACE INTO deleted VALUES (?,?,?,?)",
+                           (row["project"], row["key"], _source_key(json.loads(row["source"])), now))
+                db.execute("DELETE FROM facts WHERE id=?", (int(row["id"]),))
+        return len(rows)
 
 
 __all__ = ("FACT_KINDS", "KINDS", "Fact", "MemoryStore", "SqliteStore", "check_source", "words")

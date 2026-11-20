@@ -1,7 +1,6 @@
 # tests/ui/test_settings_notice_ui.py
-# Purpose: Checks in Chrome that Settings > Execution and Settings > Web search say which saved
-#   values could not be used (and the restricted value used instead), and that a settings
-#   variable in the server's environment overrides the saved values.
+# Purpose: Checks in Chrome that Settings, Models (the spending cap for pay-per-use keys) says
+#   which saved values could not be used (and the restricted value used instead).
 # Used by: pytest (scripts/run_tests.py collects it).
 # The saved files are damaged by hand in the test's own settings folder; the page shows the
 # strictest value in the field and the line naming each damaged field above it. The
@@ -26,42 +25,34 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
 
 
-# Damaged request, token and web search values are named on their cards with the value used
-# instead, the fields show those strict values, and the retired global switch stays absent;
-# then a settings variable set in the server's environment is said to override the saved values.
+# A damaged spending cap is named on Settings, Models with what is used instead (nothing spent on
+# a key until it is saved again); Settings shows no usage limits for plans whatever the old file
+# says, and no web search settings.
 def test_the_settings_pages_name_damaged_values_and_an_environment_override(
         world, tmp_path, monkeypatch):  # noqa: F811
+    from harness.runtime import key_spend_cap as kc
+
     cfg = paths.config_dir()
     cfg.mkdir(parents=True, exist_ok=True)
     (cfg / rs.NAME).write_text(json.dumps({"version": 1, "ceiling": "500", "planning": 80,
                                            "tokens": {"task_limit": -1}}))
+    (cfg / kc.NAME).write_text(json.dumps({"version": 1, "usd_per_day": "twenty"}))
     (cfg / ss.NAME).write_text(json.dumps({"version": 1, "enabled": "false",
                                            "limit_per_run": 1e9}))
-    page = _page(world, tmp_path, "desktop", "/#settings/execution")
+    page = _page(world, tmp_path, "desktop", "/#settings/models")
     try:
-        page.js("await until(() => document.getElementById('token-task-limit') && "
-                "document.getElementById('request-ceiling'), 30000); return 1", timeout=60)
-        got = page.js("""const t = s => (document.querySelector(s) || {}).innerText || '';
-          return {req: t('[data-part=request-settings-notice]'), tok: t('[data-part=token-settings-notice]'),
-                  ceiling: document.getElementById('request-ceiling').value,
-                  planning: document.getElementById('request-planning').value,
-                  task: document.getElementById('token-task-limit').value}""")
-        assert '"Most a run can be given" is not a whole number from 10 to 10000, so 10 is used' \
-            in got["req"]
-        assert "Model requests per conversation" not in got["req"], "the valid field is not named"
-        assert "500,000 is used" in got["tok"]
-        assert (got["ceiling"], got["planning"], got["task"]) == ("10", "80", "500,000")
+        page.js("await until(() => document.getElementById('key-cap'), 30000); return 1", timeout=60)
+        got = page.js("""return {cap: document.getElementById('key-cap').innerText,
+                  value: document.getElementById('key-cap-usd').value,
+                  limits: !!document.querySelector('#request-ceiling, #token-task-limit, [data-part=request-settings-notice]')}""")
+        assert "could not be used" in got["cap"] and "until it is saved again" in got["cap"], got
+        assert got["value"] == "0" and not got["limits"], got
         # (Settings has no Web search section now: web search has no search limit.)
-        # The server's environment hands it other request settings: the card says they win.
-        assert rs.save({"ceiling": 600})["ok"]
-        monkeypatch.setenv(rs.ENV, json.dumps({"ceiling": 40}))
-        page.js("location.hash = '#settings/execution'; await until(() => "
-                "document.querySelector('[data-part=request-settings-notice]'), 30000); return 1",
-                timeout=60)
-        env = page.js("return {notice: document.querySelector('[data-part=request-settings-notice]').innerText,"
-                      " ceiling: document.getElementById('request-ceiling').value}")
-        assert rs.ENV in env["notice"] and "in force instead of the saved ones" in env["notice"]
-        assert env["ceiling"] == "40"
-        assert json.loads((cfg / rs.NAME).read_text())["ceiling"] == 600
+        assert not page.js("return !!document.getElementById('ws-limit') || !!document.getElementById('web-search-settings')")
+        # Saved again, the cap is in force and the notice goes.
+        assert kc.save(20)["ok"]
+        page.js("location.hash = '#settings/models'; await new Promise(r => setTimeout(r, 50)); location.reload(); return 1")
+        page.js("await until(() => document.getElementById('key-cap-usd')?.value === '20', 30000); return 1", timeout=60)
+        assert "could not be used" not in page.js("return document.getElementById('key-cap').innerText")
     finally:
         page.close()

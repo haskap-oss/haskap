@@ -1,14 +1,14 @@
 // harness/ui/page/run_help.js
 // Purpose: Two helps around a host run. Before Start: the estimate line on a plan's Start run
-//   ("Usually 15–25 requests on this model…", from your past runs, else Haskap's tests). On the
-//   run's page: the "needs you" card of a run that stopped and needs you (what happened, why,
-//   the options; written by Haskap from the run's records), "Explain this" at a level you
-//   choose, and the estimate against what the run used. And their Settings card
-//   (Settings > Models & usage: "Before and after a run").
+//   ("Usually 15–25 requests on this model…", from your past runs, else Haskap's tests), shown
+//   only when a key pays for the run. On the run's page: the "needs you" card of a run that
+//   stopped and needs you (what happened, why, the options; written by Haskap from the run's
+//   records), "Explain this" at the level chosen on the card, and the estimate against what the
+//   run used.
 // Used by: page/plan.js (the plan's Start run form),
-//   page/entry_run.js (renderEntryRun), index.html renderSettings (Approval); reads POST
-//   /api/estimate, GET/POST /api/run-help and POST /api/entry-runs/<id>/explain
-//   (harness.ui.run_help), and the run's view (harness.ui.host_runs).
+//   page/entry_run.js (renderEntryRun); reads POST /api/estimate and POST
+//   /api/entry-runs/<id>/explain (harness.ui.run_help), and the run's view
+//   (harness.ui.host_runs).
 
 const RUN_HELP_CSS = `
 .est-line{margin:0;font-size:13px}.est-line[data-basis=none]{color:var(--dim)}
@@ -17,7 +17,6 @@ const RUN_HELP_CSS = `
 .ny-card ul{margin:0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
 .ny-explain{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ny-said{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:0;padding:8px 10px;background:var(--panel);border-radius:var(--r-box)}
-.rh-settings fieldset{border:0;margin:0;padding:0;display:grid;gap:6px}
 `;
 (() => { const s = document.createElement('style'); s.id = 'run-help-css'; s.textContent = RUN_HELP_CSS; document.head.append(s); })();
 
@@ -89,29 +88,3 @@ function entryRunHelp(box, v, again){
   box.hidden = !box.childElementCount;
 }
 
-// Settings > Models & usage, "Before and after a run": estimates shown or not and their basis; the
-// card is always shown; Explain this on or off and its default level. Each choice is saved at once.
-async function drawRunHelpSettings(page, mine){
-  const v = await api('/api/run-help');
-  if (mine !== renderSeq) return;
-  const card = el('section', 'pcard rh-settings'); card.id = 'run-help'; card.dataset.part = 'run-help-settings';
-  card.append(el('h3', null, 'Before and after a run'));
-  const status = el('p', 'dim'); status.setAttribute('role', 'status'); status.dataset.part = 'run-help-status';
-  const save = async (changes) => { status.textContent = 'Saving…';
-    const out = await post('/api/run-help', changes).catch(e => reachError(e));
-    status.textContent = out && out.ok ? 'Saved.' : (out && out.error) || 'Not saved.'; };
-  const check = (label, on, part, changes) => { const lab = el('label'); const c = el('input'); c.type = 'checkbox'; c.checked = on; c.dataset.part = part;
-    c.onchange = () => save(changes(c.checked)); lab.append(c, ' ' + label); return lab; };
-  const choose = (label, items, value, part, changes) => { const lab = el('label', 'cat-field'); lab.append(el('span', null, label));
-    const s = el('select'); s.dataset.part = part; for (const x of items) { const o = el('option', null, x.name); o.value = x.id; s.append(o); }
-    s.value = value; s.onchange = () => save(changes(s.value)); lab.append(s); return lab; };
-  const est = el('fieldset'); est.append(el('legend', null, 'Cost estimates before Start'),
-    check('Show an estimate of requests and cost before a run starts', v.estimates.show, 'run-help-estimates', on => ({estimates: {show: on}})),
-    choose('Based on', v.bases || [], v.estimates.basis, 'run-help-basis', b => ({estimates: {basis: b}})));
-  const ny = el('fieldset'); ny.append(el('legend', null, 'When a run needs you'), el('p', 'pnote', v.card_always),
-    check('Offer “Explain this” (a small model on the run’s connection, on its spending limit)', v.explain.enabled, 'run-help-explain', on => ({explain: {enabled: on}})),
-    choose('Explain at this level by default', v.levels || [], v.explain.level, 'run-help-level', l => ({explain: {level: l}})));
-  card.append(est, ny, status);
-  for (const p of v.problems || []) card.append(el('p', 'problem', sentence(p)));
-  page.append(card);
-}
