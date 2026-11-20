@@ -3826,7 +3826,7 @@ async function renderSettings(section, tab){
 const ROUTE_CHIP = {ready: 'ok', rejected: 'bad', limited: 'warn', expired: 'warn', other_method: 'warn',
   not_installed: 'warn', not_permitted: '', not_connected: ''};
 // A reason as the server words it for a screen elsewhere, without its pointer back to this page.
-const here = t => sentence(String(t || '').replace(/ in Settings, Model providers\.?$/, ''));
+const here = t => sentence(String(t || '').replace(/ in Settings, Models\.?$/, ''));
 // What each route was last drawn from, as JSON: a listing that changed redraws its card.
 let provSeen = {}, provRunning = 0;
 // Sets a provider card's message line (when text is not null).

@@ -159,14 +159,14 @@ def run_refusal() -> str:
     from harness.subscription import claude_code
 
     if key()[0] is None:
-        return ("no GLM Coding Plan key is saved: add it in Settings, Model providers, or "
+        return ("no GLM Coding Plan key is saved: add it in Settings, Models, or "
                 "choose another model")
     if claude_code.installed() is None:
         return (f"the GLM Coding Plan runs through Claude Code {claude_code.pinned_version()}, "
                 "which is not installed on this computer: run ./setup.sh install claude-code")
     rec = account() or {}
     if rec.get("state") == "rejected":
-        return ("Z.ai refused the GLM Coding Plan key; replace it in Settings, Model providers")
+        return ("Z.ai refused the GLM Coding Plan key; replace it in Settings, Models")
     if rec.get("state") == "plan_expired":
         return ("Z.ai says the GLM Coding Plan package has expired: renew it in the Z.ai "
                 "console, then save the key again here (or wait an hour) to try again")

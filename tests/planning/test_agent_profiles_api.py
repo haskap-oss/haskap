@@ -270,7 +270,7 @@ def test_the_task_planner_takes_a_subscription_once_it_is_connected(journey):
     status, out = call(journey, "PUT", "/api/agent-profiles/spec",
                        {"primary": sel("claude-code", "anthropic/claude-sonnet-5"), "backups": []})
     assert status == 422 and out["problems"] == [
-        {"slot": "primary", "message": "Sign in with Claude in Settings, Model providers."}]
+        {"slot": "primary", "message": "Sign in with Claude in Settings, Models."}]
     assert [o for o in availability.options("spec")
             if o["route"] == "claude-code"], "its models are listed, each with the connection's state"
     status, out = call(journey, "PUT", "/api/agent-profiles/spec", {"primary": SONNET, "backups": []})

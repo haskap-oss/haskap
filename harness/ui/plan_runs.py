@@ -192,7 +192,7 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     compute = compute_of_plan(manifests)
     if needs_model and not working:
         blockers.append("None of your connections can run every step of this plan: connect one "
-                        "they work on in Settings, Model providers, or ask Haskap for another "
+                        "they work on in Settings, Models, or ask Haskap for another "
                         "plan.")
     # An entry whose licence limits its use (free for non-commercial use only) starts only
     # once the person said the work is within it (harness.haskap_agents.planner).

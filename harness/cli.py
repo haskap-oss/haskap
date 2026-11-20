@@ -2123,7 +2123,7 @@ def cmd_sandbox_check(args: argparse.Namespace) -> int:
 
 
 # Where a missing provider key is given to Haskap.
-KEY_HELP = ("Save each key in Settings > Model providers, or export it in this shell "
+KEY_HELP = ("Save each key in Settings > Models, or export it in this shell "
             "for a command-line run.")
 
 
@@ -2387,7 +2387,7 @@ def cmd_entries(args: argparse.Namespace) -> int:
     return 0
 
 
-# Loads this process's keys saved from Settings, Model providers; exported
+# Loads this process's keys saved from Settings, Models; exported
 # keys are moved in over them afterwards (harden_environment()).
 def load_credentials() -> None:
     apply_saved_provider_keys()

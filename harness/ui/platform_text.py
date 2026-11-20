@@ -52,11 +52,11 @@ INSTALL = {
     "claude-code": ("install-official-cli",
                     f"Install Claude Code {_CLAUDE_VERSION} (Anthropic's published build) in "
                     f"{TOOLS_PAGE}, or with Anthropic's own installer, and sign in to it (claude "
-                    "auth login), then check again in Settings > Model providers."),
+                    "auth login), then check again in Settings > Models."),
     "codex": ("install-official-cli",
               f"Install Codex {_CODEX_VERSION} in {TOOLS_PAGE} (Apple silicon), or the official "
               "Codex CLI for macOS, and sign in to it (codex login), then check again in "
-              "Settings > Model providers."),
+              "Settings > Models."),
     "kimi-code": ("app-install",
                   f"Install the pinned Kimi Code CLI in {TOOLS_PAGE} (Haskap's toolchains "
                   "folder)."),

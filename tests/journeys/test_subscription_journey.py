@@ -115,7 +115,7 @@ def _shot(page, name):
         page.screenshot(SHOTS / name)
 
 
-# Connects the ChatGPT plan on Settings, Model providers (Continue with ChatGPT,
+# Connects the ChatGPT plan on Settings, Models (Continue with ChatGPT,
 # approved on the stand-in in a new tab).
 # Returns: (the ChatGPT card's text before, its text after connecting).
 def _connect_plan(page):

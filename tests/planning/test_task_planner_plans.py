@@ -75,12 +75,12 @@ def test_every_subscription_connection_can_be_saved_as_the_task_planner_once_con
 def test_a_plan_that_is_not_connected_is_refused_for_the_task_planner_with_the_connection_s_reason(
         monkeypatch):
     tw.routes(monkeypatch, connected=("openai",), chatgpt=tw.route(
-        "chatgpt", "not_connected", "Sign in with ChatGPT in Settings, Model providers."))
+        "chatgpt", "not_connected", "Sign in with ChatGPT in Settings, Models."))
     with pytest.raises(ap.SelectionRefused) as refused:
         ap.save("spec", CHATGPT, [])
     [problem] = refused.value.problems
     assert problem == {"slot": "primary",
-                       "message": "Sign in with ChatGPT in Settings, Model providers."}
+                       "message": "Sign in with ChatGPT in Settings, Models."}
     assert ap.get("spec") is None
 
 
@@ -366,7 +366,7 @@ def test_a_plan_stop_is_a_failure_the_page_can_act_on_not_a_generic_error():
                     "entries": [{"route": "chatgpt", "route_name": "ChatGPT plan",
                                  "route_kind": "subscription", "model": "m",
                                  "outcome": "skipped", "kind": "unavailable",
-                                 "reason": "Sign in with ChatGPT in Settings, Model providers."}]})
+                                 "reason": "Sign in with ChatGPT in Settings, Models."}]})
     assert none["failure"] == "planner_unavailable" and "ChatGPT plan: Sign in with ChatGPT" in none["error"]
     # Only the last line is the stop: what came after it is not read as one.
     later = classify_turn_failure(4, marker + json.dumps(_view("plan_limit")) + "\nanother line",

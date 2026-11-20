@@ -16,7 +16,7 @@ from harness import providers
 from harness.providers.availability import NEEDS_CONNECTION
 
 # What fixes each kind of connection problem, on the page that offers it.
-_WHERE = "in Settings, Model providers"
+_WHERE = "in Settings, Models"
 
 
 # Returns: The one step that fixes a connection problem of this kind, as a

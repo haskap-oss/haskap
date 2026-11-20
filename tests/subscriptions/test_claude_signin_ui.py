@@ -2,7 +2,7 @@
 # Purpose: Checks Sign in with Claude through the real page with real clicks at desktop
 #   and phone widths, and each way a person meets the Claude Code card's sign-in.
 # Used by: pytest (scripts/run_tests.py collects it).
-# The path is Settings, Model providers, the Anthropic card's Claude Code subscription
+# The path is Settings, Models, the Anthropic card's Claude Code subscription
 # route; Anthropic's page (the stand-in's) approved from a second browser, as from
 # another device; the code pasted; the card then showing the account; Help; Sign out.
 # Also covered: Cancel, an expired sign-in, a refused code, a sign-in Claude ended,

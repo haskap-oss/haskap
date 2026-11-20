@@ -310,7 +310,7 @@ def start_form(state, entry_id: str) -> tuple[int, dict]:
         blockers.append(f"It is not installed on this computer: run {card['install_command']}.")
     if needs_model and not any(c["works"] for c in conns):
         blockers.append("None of your connections can run it now: connect one it works on in "
-                        "Settings, Model providers.")
+                        "Settings, Models.")
     if not any(c["startable"] for c in compute):
         blockers.append("It cannot run on this computer.")
     try:

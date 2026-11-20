@@ -137,7 +137,7 @@ def test_every_kimi_code_tier(monkeypatch, tier, region):
 def test_kimi_code_not_connected_asks_for_the_sign_in():
     route = accounts.routes()["kimi-code"]
     assert route.state == "not_connected"
-    assert route.reason == "Choose Continue with Kimi in Settings, Model providers."
+    assert route.reason == "Choose Continue with Kimi in Settings, Models."
 
 
 # ------------------------------------------------------------------------------ ChatGPT

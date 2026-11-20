@@ -182,7 +182,7 @@ async function renderNewPlanner(id){
   for (const c of o.connections || []) { const opt = el('option', null, c); opt.value = c; sel.append(opt); }
   const go = el('button', 'primary', 'Start'); go.type = 'button'; go.id = 'np-start';
   const out = el('div');
-  if (!(o.connections || []).length) { go.disabled = true; out.append(el('p', 'dim', 'Connect a model in Settings, Model providers first.')); }
+  if (!(o.connections || []).length) { go.disabled = true; out.append(el('p', 'dim', 'Connect a model in Settings, Models first.')); }
   b.bar.append(sel, go);
   go.onclick = async () => {
     if (!b.input.value.trim()) { b.input.focus(); return; }

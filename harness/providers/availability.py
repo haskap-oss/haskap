@@ -414,7 +414,7 @@ def connection_status(route) -> dict:
 # A reason without its pointer to the Model providers page (said on that page).
 def _here(text: str) -> str:
     t = " ".join((text or "").split())
-    for tail in ("; connect it again in Settings, Model providers", " in Settings, Model providers"):
+    for tail in ("; connect it again in Settings, Models", " in Settings, Models"):
         t = t.replace(tail, "")
     return t
 

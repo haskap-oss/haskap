@@ -1299,7 +1299,7 @@ class _Handler(BaseHTTPRequestHandler):
 
             if not local_models.base_url():
                 return self._reject(502, "the local model server is not set up (Settings, "
-                                         "Model providers); not sent", call)
+                                         "Models); not sent", call)
             key = key or ""
         elif not key:
             return self._reject(502, f"no upstream key for {provider}", call)

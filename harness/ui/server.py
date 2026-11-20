@@ -4481,7 +4481,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, out)
 
         if path in ("/api/providers/local/setup", "/api/providers/local/check"):
-            # Settings, Model providers, Local model: its server's address and models (and
+            # Settings, Models, Local model: its server's address and models (and
             # a key only for a server started with one), then a read of its model list.
             if path.endswith("/check"):
                 return self._json(200, self.state.local_check())

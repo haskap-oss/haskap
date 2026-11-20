@@ -5,7 +5,7 @@
 # In a real Chrome at desktop width, on the stand-ins (nothing is sent to a provider).
 # The team leans on OpenAI in seven places and the OpenAI key is not there.
 # The missing connection is said once, as Start's reason: the step that fixes it (add the
-# key in Settings, Model providers) with every agent that needs it, those that cannot start
+# key in Settings, Models) with every agent that needs it, those that cannot start
 # without it named, and a link to Model providers; no agent card and no team problem says it
 # again.
 # A reviewer-independence conflict names the agent that brings the shared family and its
@@ -137,7 +137,7 @@ def test_connection_problems_are_grouped_per_connection_with_who_cannot_start():
     assert o["needed_by"] == ["Research", "Coordinator", "Escalation summary", "Security reviewer"]
     # Only agents whose every entry is a connection problem cannot start "until this is done".
     assert o["cannot_start"] == ["Coordinator", "Escalation summary"]
-    assert "Add your" in o["message"] and "Settings, Model providers" in o["message"]
+    assert "Add your" in o["message"] and "Settings, Models" in o["message"]
     assert c["needed_by"] == ["Architecture reviewer"] and c["cannot_start"] == []
     assert c["message"].startswith("Turn ") and "back on" in c["message"]
     assert o["anchor"] == "#settings/models/openai"

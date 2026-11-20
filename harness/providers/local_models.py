@@ -7,7 +7,7 @@
 #   model's family.
 # Used by: harness.providers (the "local" adapter), harness.providers.accounts (whether the
 #   connection is set up), harness.runtime.proxy (where its requests go), harness.review
-#   .families (a local model's family), harness.ui.server (Settings, Model providers),
+#   .families (a local model's family), harness.ui.server (Settings, Models),
 #   tests/providers/test_local_models.py.
 #
 # Every request to it goes through Haskap's model proxy like any connection's: on a grant,

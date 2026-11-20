@@ -380,7 +380,7 @@ def via(cwd: Path | None = None) -> str:
 def run_refusal() -> str:
     rec = account()
     if rec is None:
-        return "no Kimi account is signed in. Choose Continue with Kimi in Settings, Model providers"
+        return "no Kimi account is signed in. Choose Continue with Kimi in Settings, Models"
     if rec.get("state") == "expired":
         return ("the Kimi sign-in has ended. Choose Continue with Kimi again in Settings, Model "
                 "providers")

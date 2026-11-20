@@ -2,7 +2,7 @@
 # Purpose: Checks Continue with Kimi through the real page with real clicks at desktop
 #   and phone widths, and each way a person meets the Kimi Code card's sign-in.
 # Used by: pytest (scripts/run_tests.py collects it).
-# The path is Settings, Model providers, the Kimi Code card; Kimi's page (the stand-in,
+# The path is Settings, Models, the Kimi Code card; Kimi's page (the stand-in,
 # tests/support/kimi_world.py) is approved from a second browser, as from another
 # device, and the card then shows the account. Also covered: Cancel, a refusal on Kimi's
 # page, an expired code, Disconnect, a CLI Haskap cannot use, and the membership key as

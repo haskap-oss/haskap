@@ -542,7 +542,7 @@ def _after_claude_code(line: str) -> tuple[bool, str]:
         try:
             now = claude_signin.status()
         except (cc.Unavailable, OSError, subprocess.SubprocessError) as exc:
-            lines.append("the Claude sign-in was not read again here; Settings, Model providers, "
+            lines.append("the Claude sign-in was not read again here; Settings, Models, "
                          f"Check sign-in reads it ({str(exc)[:160]})")
         else:
             state = now.get("auth_state", "not_connected")

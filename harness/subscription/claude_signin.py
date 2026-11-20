@@ -607,7 +607,7 @@ def run_refusal() -> str:
         return (f"the Claude subscription needs Claude Code {cc.pinned_version()} on the "
                 "execution computer. Run ./setup.sh install claude-code there")
     if rec is None:
-        return "no Claude account is signed in. Choose Sign in with Claude in Settings, Model providers"
+        return "no Claude account is signed in. Choose Sign in with Claude in Settings, Models"
     if rec.get("state") == "expired":
         return ("Claude ended the sign-in. Choose Sign in with Claude again in Settings, Model "
                 "providers")

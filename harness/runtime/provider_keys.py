@@ -595,8 +595,8 @@ def rejection_reason(pid: str, code: str = "") -> str:
         return REJECTION_REASONS[code]
     if a is not None and a.regions:
         return (f"{name} rejected the saved key; replace it, or check that its region is the "
-                "one where it was made, in Settings, Model providers.")
-    return f"{name} rejected the saved key; replace it in Settings, Model providers."
+                "one where it was made, in Settings, Models.")
+    return f"{name} rejected the saved key; replace it in Settings, Models."
 
 
 # Records that a provider refused the current key outside a check (an authentication error in a

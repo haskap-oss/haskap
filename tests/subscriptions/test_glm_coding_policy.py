@@ -103,7 +103,7 @@ def test_a_team_with_glm_roles_needs_a_saved_key_and_says_where_to_add_it(state)
     assert not v["ok"]
     text = problems(v)
     assert "Add your GLM Coding Plan key" in text
-    assert "Settings, Model providers" in text, "what to do"
+    assert "Settings, Models" in text, "what to do"
     # Each agent on the plan is held back, and named in a problem of its own.
     on_plan = [r for r in v["roles"] if r["model"].startswith("glm-coding/")]
     assert {r["role"] for r in on_plan} == {"builder", "dependency_check"}
@@ -172,7 +172,7 @@ def test_the_supervisor_needs_the_key_and_claude_code_and_allows_only_the_plans_
     d = team()
     # Without a key: refused with what to do, nothing allowed.
     env, refusal, start = broker.supervise(d, cfg, CONFIG)
-    assert start is None and env == {} and "Settings, Model providers" in refusal
+    assert start is None and env == {} and "Settings, Models" in refusal
     state.save_key()
     state.claude_installed(False)
     env, refusal, start = broker.supervise(d, cfg, CONFIG)

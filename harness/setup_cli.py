@@ -519,7 +519,7 @@ def _run(args: argparse.Namespace) -> int:
         _say(f"Haskap is ready: {'opened' if opened else 'open'} {url} and sign in with the "
              "owner's email address, password and the code emailed to it.")
         _say("")
-        _say("Next, in the app: Settings, Model providers, to connect Claude, ChatGPT, Kimi, "
+        _say("Next, in the app: Settings, Models, to connect Claude, ChatGPT, Kimi, "
              "GLM or an API key.")
     return 0
 

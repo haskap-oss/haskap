@@ -1385,7 +1385,7 @@ def _restricted(a: Adapter, why: str, offered: frozenset[str] | None = None, *,
 # A route the person disconnected: not connected, whatever credential remains.
 def _gone(a: Adapter) -> Route:
     return Route(a, False, False, "not_connected",
-                 f"{a.name} is disconnected; connect it again in Settings, Model providers.",
+                 f"{a.name} is disconnected; connect it again in Settings, Models.",
                  disconnected=True)
 
 
@@ -1398,7 +1398,7 @@ def _key_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> Route:
     offered = provider_keys.offered(a.id)
     if st["state"] == "not_configured":
         return Route(a, False, False, "not_connected",
-                     f"Add your {a.name} key in Settings, Model providers.", None)
+                     f"Add your {a.name} key in Settings, Models.", None)
     if not allowed.get(a.id, True):
         return _off(a, offered)
     if st["state"] == "rejected":
@@ -1473,12 +1473,12 @@ def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     offered = frozenset(acc.models) if acc.models is not None else None
     if not acc.connected:
         return Route(a, False, False, "not_connected",
-                     "Sign in with ChatGPT in Settings, Model providers.", None)
+                     "Sign in with ChatGPT in Settings, Models.", None)
     if not allowed.get(a.id, True):
         return _off(a, offered)
     if pub["auth_state"] == "expired":
         return Route(a, True, True, "expired",
-                     "The ChatGPT sign-in ended; sign in again in Settings, Model providers.",
+                     "The ChatGPT sign-in ended; sign in again in Settings, Models.",
                      offered)
     from harness.subscription import native_codex
     if why := _mac_not_ready(native_codex):
@@ -1486,7 +1486,7 @@ def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
         # ChatGPT conversation is separate and needs no agent execution.
         return Route(a, True, True, "unsupported",
                      f"{why} ChatGPT conversations still work from Mac accounts in Settings, "
-                     "Model providers.", offered)
+                     "Models.", offered)
     if native_codex.enabled() and native_codex.installed() is None:
         from harness.ui import platform_text
         return Route(a, True, True, "not_installed",
@@ -1501,7 +1501,7 @@ def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
         return Route(a, True, True, "not_installed",
                      "ChatGPT workflows in the Mac app need Haskap's native workflow runtime, "
                      "which is not enabled yet. ChatGPT conversations use Mac accounts in "
-                     "Settings, Model providers.", offered)
+                     "Settings, Models.", offered)
     return _limit_route(a, acc.limit, offered)
 
 
@@ -1521,7 +1521,7 @@ def _kimi_code_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> 
             import dataclasses
 
             return dataclasses.replace(route, reason="Choose Continue with Kimi in Settings, "
-                                                     "Model providers.")
+                                                     "Models.")
         if route.connected and (why := route_policy.reason(a.id, "client")):
             # The membership key alone: kept, never used (route_policy).
             return _restricted(a, why, route.offered)
@@ -1536,7 +1536,7 @@ def _kimi_code_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> 
     if acc.get("state") == "expired":
         return Route(a, True, True, "expired",
                      "The Kimi sign-in has ended; choose Continue with Kimi again in Settings, "
-                     "Model providers.", offered)
+                     "Models.", offered)
     from harness.ui import platform_text
     if platform_text.native_mac():
         # On a Mac the Kimi Code CLI runs only in its Seatbelt policy (kimi_macos: the
@@ -1565,7 +1565,7 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
     key, _ = glm_coding.key()
     if key is None:
         return Route(a, False, False, "not_connected",
-                     "Add your GLM Coding Plan key in Settings, Model providers.")
+                     "Add your GLM Coding Plan key in Settings, Models.")
     acc = glm_coding.account() or {}
     if not allowed.get(a.id, True):
         return _off(a)
@@ -1576,7 +1576,7 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
     if acc.get("state") == "plan_expired":
         return Route(a, True, True, "expired",
                      "Z.ai says the GLM Coding Plan has expired; renew it, then save the key "
-                     "again in Settings, Model providers.", None)
+                     "again in Settings, Models.", None)
     from harness.subscription import glm_macos, native_claude
     from harness.ui import platform_text
     if native_claude.enabled() or platform_text.native_mac():
@@ -1633,12 +1633,12 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     acc = claude_signin.account()
     if acc is None:
         return Route(a, False, False, "not_connected",
-                     "Sign in with Claude in Settings, Model providers.")
+                     "Sign in with Claude in Settings, Models.")
     if not allowed.get(a.id, True):
         return _off(a)
     if acc.get("state") == "expired":
         return Route(a, True, True, "expired",
-                     "Claude ended the sign-in; sign in again in Settings, Model providers.",
+                     "Claude ended the sign-in; sign in again in Settings, Models.",
                      None)
     if acc.get("state") == "other_method":
         return Route(a, True, True, "other_method",
@@ -1649,7 +1649,7 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
         # Claude conversation is separate and needs no agent execution.
         return Route(a, True, True, "unsupported",
                      f"{why} Claude conversations still work from Mac accounts in Settings, "
-                     "Model providers.", None)
+                     "Models.", None)
     if claude_code.installed() is None:
         from harness.subscription import native_claude
         from harness.ui import platform_text
@@ -1660,7 +1660,7 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
             return Route(a, True, True, "not_installed",
                          "Claude workflows in the Mac app need Haskap's native workflow runtime, "
                          "which is not enabled yet. Claude conversations use Mac accounts in "
-                         "Settings, Model providers.", None)
+                         "Settings, Models.", None)
         return Route(a, True, True, "not_installed",
                      desktop_host.say("The Claude subscription needs Claude Code on this computer; "
                                       "run ./setup.sh install claude-code.", "install",
