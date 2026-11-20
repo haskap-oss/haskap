@@ -5003,8 +5003,11 @@ function routeCard(r, mode){
   name.append(routeRowName(r)); const words = routeRowWords(r);
   if (words) name.append(el('span', 'set-d' + (r.route !== 'subscription' && r.masked ? ' set-mono' : ''), ' · ' + words));
   const sw = useSwitch(r); sw.classList.add('set-use');
-  if (why) why.classList.add('set-d');
-  const f = setFold([routeDot(r), name, chip], [why, routeTag(r), sw],
+  // Its name, and under it a line on its state when there is one (a usage limit and when it
+  // resets, a sign-in that ended): the tag and the switch stay on the right, on one line.
+  const label = el('span', 'set-route-label'); label.append(name);
+  if (why) { why.classList.add('set-d', 'set-route-why'); if (routeDot(r).classList.contains('warn')) why.classList.add('warn'); label.append(why); }
+  const f = setFold([routeDot(r), label, chip], [routeTag(r), sw],
     {id: 'route-fold-' + r.id, open: provOpen.has(r.id), onToggle: open => { if (open) provOpen.add(r.id); else provOpen.delete(r.id); }});
   chip.classList.add('sr-only');
   const body = f.body;
