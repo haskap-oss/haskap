@@ -170,7 +170,9 @@ def test_a_paid_route_needs_its_own_approval_and_cap_never_an_earlier_one(world)
         "usd": 0.05, "searches": 25, "by": "the run page"}
     after = sw.apply(d, rec)
     assert after["parameters"]["search_connection"] == "kimi"
-    assert routes.search_limit(after["parameters"]) == min(routes.search_limit(d["parameters"]), 25)
+    # The approved paid searches bound the run (a spending approval); it had no limit of its own.
+    assert routes.search_limit(d["parameters"]) is None
+    assert routes.search_limit(after["parameters"]) == 25
 
 
 # Paid search is not offered to a run with no API allowance, nor when it was turned off

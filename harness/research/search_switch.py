@@ -220,7 +220,11 @@ def apply(definition: dict, switch: Mapping | None) -> dict:
     params["search_connection"] = str(switch.get("to_connection") or "")
     approval = switch.get("approval") or {}
     if approval.get("searches"):
-        params["search_limit"] = min(routes.search_limit(params), int(approval["searches"]))
+        # The approved paid searches (a spending approval, kept): the run had no search
+        # limit of its own, or a lower one.
+        had = routes.search_limit(params)
+        params["search_limit"] = int(approval["searches"]) if had is None \
+            else min(had, int(approval["searches"]))
     return {**definition, "parameters": params}
 
 

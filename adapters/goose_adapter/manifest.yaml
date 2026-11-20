@@ -80,7 +80,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Its shell runs commands itself, with no hook of its own Haskap could use: every program
   # its tree starts is checked at the kernel before it runs.
   risky_commands: execve-audit

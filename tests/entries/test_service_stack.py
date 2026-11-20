@@ -61,7 +61,7 @@ def test_the_penpot_stack_holds():
 @pytest.mark.parametrize(("change", "why"), [
     # A stack exactly with its need, and only for a skill pack.
     (lambda d: d["sandbox"].update(needs=[]), "service stack"),
-    (lambda d: (d.update(kind="host-agent"), d["controls"].update(search_cap="blocked")),
+    (lambda d: (d.update(kind="host-agent"), d["controls"].update(search="blocked")),
      "skill pack"),
     # Pinned images only, each named once, and each step's among them.
     (lambda d: d["sandbox"]["stack"]["images"][0].update(digest="sha256:abc"), "digest"),

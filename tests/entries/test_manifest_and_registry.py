@@ -43,7 +43,7 @@ BASE = {
                                "kimi_sub": "rehost", "glm_sub": "rehost",
                                "copilot_sub": "rehost"}},
     "controls": {"pause": "proxy-hold-and-stop", "resume": "restart",
-                 "search_cap": "blocked", "risky_commands": "environment-shim",
+                 "search": "blocked", "risky_commands": "environment-shim",
                  "result_checks": "by-output-kind", "approval": "settings-mode",
                  "credit": "graph-node"},
 }
@@ -109,8 +109,24 @@ def test_output_kinds_must_exist():
 
 
 def test_search_setting_and_its_control_must_agree():
-    with pytest.raises(ValueError, match="search_cap"):
+    with pytest.raises(ValueError, match="search as recorded"):
         manifest.EntryManifest.model_validate(_m(network={"search": "haskap"}))
+
+
+# The contract says search is recorded, never capped: the old control name is refused with
+# what it became, and its old "run-limit" delivery is no mechanism now.
+def test_the_old_search_cap_control_is_refused_with_what_it_became():
+    data = _m()
+    data["controls"] = {**{k: v for k, v in data["controls"].items() if k != "search"},
+                        "search_cap": "blocked"}
+    with pytest.raises(ValueError, match="controls.search_cap is now controls.search"):
+        manifest.EntryManifest.model_validate(data)
+    data = _m(network={"search": "haskap"})
+    data["controls"] = {**data["controls"], "search": "run-limit"}
+    with pytest.raises(ValueError, match="no such delivery mechanism: search=run-limit"):
+        manifest.EntryManifest.model_validate(data)
+    assert manifest.DELIVERY["search"] == frozenset({"blocked", "recorded"})
+    assert "search_cap" not in manifest.CONTROLS
 
 
 def test_source_must_be_its_own_oss_folder():

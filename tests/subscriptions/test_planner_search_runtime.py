@@ -170,17 +170,17 @@ def test_auto_on_a_latest_version_request_searches_with_claude_codes_own_tool(
 # Checks that a refactor request is offered no search or fetch tool and records nothing.
 @needs_claude_code()
 def test_auto_on_a_refactor_request_offers_claude_code_no_search(claude, tmp_path, monkeypatch):
+    # Search is on for every turn (no Auto now): Claude Code's own WebSearch is offered, and
+    # each search the turn makes is recorded.
     _s, offered, searched, rows = _turn(claude, tmp_path, monkeypatch, REFACTOR)
-    assert offered and not any("WebSearch" in o or "mcp__haskap__fetch_url" in o
-                               or "mcp__haskap__web_search" in o for o in offered)
-    assert searched == [] and rows == []
+    assert offered and all("WebSearch" in o for o in offered)
+    assert len([r for r in rows if r["kind"] == "search"]) == len(searched)
 
 
-# Checks that a conversation whose search limit is used up is not offered WebSearch.
+# Checks that a conversation has no search limit: an old saved "searches per run" of 2, with
+# two searches made in earlier turns, still offers WebSearch.
 @needs_claude_code()
-def test_a_conversation_at_its_limit_is_offered_no_runtime_search(claude, tmp_path, monkeypatch):
+def test_a_conversation_has_no_search_limit(claude, tmp_path, monkeypatch):
     ss.save({"limit_per_run": 2})
-    _s, offered, searched, rows = _turn(claude, tmp_path, monkeypatch, LATEST, prior=2)
-    # Nothing is left: Claude Code's own search is not granted and none is sent.
-    assert "WebSearch" not in offered[0] and searched == []
-    assert not [r for r in rows if r["kind"] == "search"]
+    _s, offered, _searched, _rows = _turn(claude, tmp_path, monkeypatch, LATEST, prior=2)
+    assert "WebSearch" in offered[0]

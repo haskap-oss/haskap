@@ -447,7 +447,8 @@ def test_each_model_step_after_a_tool_call_is_counted(w, monkeypatch):
         request_limit.reset()
     assert len(sent) == 2, [x["path"] for x in sent]
     names = {t["function"]["name"] for t in sent[0]["body"].get("tools") or []}
-    assert "project_context" in names and "web_search" not in names
+    # (Web search is on for the planner too, with no search limit.)
+    assert "project_context" in names and "web_search" in names
     assert "RFC 4180" in json.dumps(sent[1]["body"]["messages"][-1])
     assert planning_requests.usage(w.tickets, w.s.session_id)["used"] == 2
     ctx = done.turns[-1].context

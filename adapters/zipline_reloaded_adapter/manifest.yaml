@@ -92,7 +92,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Your strategy is code, run by zipline as its own: every program it might start is
   # checked at the kernel before it runs; the jail has no network.
   risky_commands: execve-audit

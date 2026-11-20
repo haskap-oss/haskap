@@ -39,12 +39,13 @@ def test_workflow_parameters_apply_per_agent_and_run_changes_are_named():
     assert rows["one"]["interrupts"] == "asks"
     assert rows["two"]["communication"] == agent_settings.HANDOFFS
     assert rows["two"]["sources"]["communication"] == agent_settings.AGENT
+    # Web search is on for every agent, with no search limit: its profile's, never changed by
+    # a run's old override or Enable; only a run turned off for itself (Disable) has none.
     assert rows["two"]["web_search"] == agent_settings.ON
-    assert rows["two"]["sources"]["web_search"] == agent_settings.RUN
+    assert rows["two"]["sources"]["web_search"] == agent_settings.AGENT
 
     enabled = agent_settings.effective({**params, "search_mode": "enable"}, settings=_settings())
     assert enabled["one"]["web_search"] == agent_settings.ON
-    assert enabled["one"]["sources"]["web_search"] == agent_settings.RUN
     disabled = agent_settings.effective({**params, "search_mode": "disable"}, settings=_settings())
     assert all(row["web_search"] == agent_settings.OFF for row in disabled.values())
     assert all(row["sources"]["web_search"] == agent_settings.RUN for row in disabled.values())
@@ -78,16 +79,21 @@ def test_every_declared_choice_has_meaning_and_phase_availability():
     assert agent_settings.declared_values("cad-builder")["downloads"] == agent_settings.OFFLINE
 
 
-def test_empty_web_search_choice_restores_profile_inheritance(monkeypatch, tmp_path):
+# The per-agent Web search choice is retired: saving one is refused and writes nothing, and every
+# agent's Web search is On, a workflow's own choice for a step included.
+def test_a_web_search_choice_cannot_be_saved_and_every_agent_searches(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.delenv(search_settings.ENV, raising=False)
-    assert search_settings.save_profile("builder", "off")["ok"]
     path = private_json.config_dir() / search_settings.NAME
-    assert json.loads(path.read_text())["profiles"]["builder"] == "off"
-    result = search_settings.save_profile("builder", "")
-    assert result["ok"] and result["mode"] == ""
-    assert "builder" not in json.loads(path.read_text())["profiles"]
-    assert search_settings.current().mode_of("builder") == search_settings.role_default("builder")
+    for mode in ("off", "auto", "on", ""):
+        got = search_settings.save_profile("builder", mode)
+        assert got["ok"] is False and "no per-agent choice" in got["error"]
+    assert not path.exists()
+    assert search_settings.current().mode_of("builder") == search_settings.ON
+    rows = agent_settings.effective({"agents": {"one": {"profile": "builder"}},
+                                     "agent_parameters": {"one": {"web_search": "off"}}},
+                                    settings=_settings(builder="off"))
+    assert rows["one"]["web_search"] == agent_settings.ON
 
 
 def _isolated_home(monkeypatch, tmp_path):

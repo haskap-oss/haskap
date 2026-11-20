@@ -195,7 +195,7 @@ def test_provider_cards_say_each_routes_search(world, tmp_path):
                         ".map(p => [p.id.slice(7), {text: p.innerText, status: p.dataset.status}]))")
         assert lines["claude-code"]["text"] == (
             "Web search: included in your Claude subscription usage. "
-            "Not yet confirmed for this sign-in. " + routes.LIMIT_NOTES["claude-code"])
+            "Not yet confirmed for this sign-in.")
         assert lines["glm-coding"]["status"] == "disabled"
         assert "only in a run you select it for" in lines["kimi"]["text"]
         assert world["searches"] == []

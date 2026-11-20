@@ -1,14 +1,14 @@
 # harness/entries/search_service.py
-# Purpose: Web search for catalog entries, under the run's search limit: Haskap's search
+# Purpose: Web search for catalog entries, with no search limit, every search recorded: Haskap's search
 #   service, which a research entry uses as its search provider (GPT Researcher's retriever,
 #   any entry whose manifest names the need: network.search: haskap), and the count of the
 #   searches a provider runs itself on an entry's model requests (network.hosted_search:
-#   OpenAI's and Anthropic's web_search tools, counted by harness.runtime.proxy).
+#   OpenAI's and Anthropic's web_search tools, recorded by harness.runtime.proxy).
 # Used by: harness.runtime.proxy (POST /haskap/search on a search grant, and the run's search
 #   count for provider-hosted search), harness.entries.run (minting the search grant),
 #   harness.ui.entries_routes (where an entry can search, per connection), tests/entries.
 #
-# How a search is reached and limited:
+# How a search is reached and recorded:
 #   * Only through the run's single way out. The entry holds a grant token of its own for
 #     search (adapter SEARCH_ADAPTER) and posts {"query", "max_results"} to PATH on the run's
 #     proxy, the same socket its model requests use; nothing else of its jail reaches a
@@ -20,12 +20,13 @@
 #     WebSearch, the Kimi Code plan through its CLI, the GLM Coding Plan through its search
 #     server: harness.research.helper_search.RuntimeSearch). The plan is the run's own when it
 #     is one, else the fallback chosen in Settings → Web search, else (Automatic) a connected
-#     plan that can search; Strict search limits apply as they do to every search. Paid Kimi
-#     Platform search is used only when chosen for a run, which a host run cannot do yet.
-#   * Counted and capped. Every search, Haskap's or a provider's, takes one from the run's
-#     search count (one per run: counter_of), whose limit is the run's own (`harness host run
-#     --max-searches`), else Settings → Web search's searches per run. A search past it is
-#     refused before anything is sent.
+#     plan that can search. Paid Kimi Platform search is used only when chosen for a run,
+#     which a host run cannot do yet.
+#   * Counted, with no limit. Web search is on with no search limit (the owner's decision,
+#     2026-11-20: some workflows need search, and a per-run cap does not fit them). Every
+#     search, Haskap's or a provider's, is counted on the run's one search count (counter_of);
+#     only a run started with `harness host run --max-searches N` has a limit, and a search
+#     past it is refused before anything is sent.
 #   * Recorded. Each search, refused or not, is a row of searches.jsonl beside the run's
 #     proxy.jsonl (record): when, the grant and entry, the query, the backend, every result's
 #     title and URL, the searches left, and what the helper turn used; and a proxy.jsonl row
@@ -75,31 +76,23 @@ MAX_HTML_CHARS = 2_000_000
 MAX_RESULTS = 10
 MAX_QUERY = 500
 MAX_BODY = 16384
-# The most searches a run may be given, whatever is asked for.
+# The most searches (and pages) a run started with a limit of its own may be given.
 MAX_LIMIT = 100
 _LOCK = threading.Lock()
 
 
-# Returns: The run's search limit: given when a whole number above 0 (at most MAX_LIMIT),
-#   else Settings → Web search's searches per run, else harness.research.routes'
-#   MAX_SEARCHES_PER_RUN.
-def run_limit(given=None) -> int:
-    from harness.providers.search import routes
-
+# Returns: The run's search limit: given when a whole number above 0 (at most MAX_LIMIT,
+#   `harness host run --max-searches`); else None, no limit (the default).
+def run_limit(given=None) -> int | None:
     if isinstance(given, int) and not isinstance(given, bool) and given > 0:
         return min(given, MAX_LIMIT)
-    try:
-        from harness.runtime import search_settings
-
-        n = int(search_settings.current().limit_per_run or 0)
-    except Exception:  # noqa: BLE001 - unreadable settings: the built-in limit
-        n = 0
-    return min(n, MAX_LIMIT) if n > 0 else routes.MAX_SEARCHES_PER_RUN
+    return None
 
 
 # Returns: The run's one search count on ``state`` (a proxy's ProxyState), made on first use
-#   with the searches the run has left (``state.search_limit``, which may be 0; else
-#   run_limit()): a harness.research.helper_search.SearchCounter (take, count, left, limit).
+#   with the searches the run has left when it has a limit (``state.search_limit``, which may
+#   be 0); else with no limit: a harness.research.helper_search.SearchCounter (take, count,
+#   left, limit; left and limit None with no limit).
 def counter_of(state):
     from harness.providers.search.helper_search import SearchCounter
 
@@ -198,20 +191,21 @@ def fetched_hosts(run_dir: Path, until: float | None = None) -> set[str]:
 # ------------------------------------------------------------------ the backend
 
 # Returns: (the search route a search for an entry on provider route ``route`` uses, why
-#   none can be used): the route's own plan when it can search, else the Settings fallback,
-#   else (Automatic) another connected plan that can (harness.research.routes.resolve), held
-#   to Strict search limits on its helper turn; (None, why) otherwise. ``rts`` is the
+#   none can be used): the route's own plan when it can search, else the saved fallback,
+#   else (Automatic) another connected plan that can (harness.research.routes.resolve);
+#   (None, why) otherwise. ``rts`` is the
 #   connection records (read when None).
 def route_for(route: str, rts=None):
     from harness.providers.search import routes
 
+    # No Strict search limits: web search has no search limit to keep.
+    strict = False
     try:
-        from harness.runtime import search_default, search_settings
+        from harness.runtime import search_default
 
-        strict = bool(search_settings.current().strict)
         default = search_default.current() or None
-    except Exception:  # noqa: BLE001 - unreadable settings: strict, Automatic
-        strict, default = True, None
+    except Exception:  # noqa: BLE001 - unreadable settings: Automatic
+        default = None
     res = routes.resolve(route, default=default, strict=strict, rts=rts)
     if not res.ok:
         return None, res.refusal or "no search connection can be used now"
@@ -341,6 +335,7 @@ def handle(handler) -> None:
     try:
         result = backend.search(query, want)
     except helper_search.SearchLimitReached:
+        # Only a run started with a search limit of its own (--max-searches).
         why = (f"this run's web searches are used up ({counter.limit} of {counter.limit}); "
                "this search was not sent")
         record(state, {**row, "status": "refused", "why": why, "left": 0,
@@ -520,17 +515,21 @@ def _answer(handler, call, status: int, doc: dict) -> None:
 # tokens, priced with the request). Reserved at the most a request may start, charged at
 # what the answer reports. Not yet checked against a live bill.
 HOSTED_PRICE_USD = {"anthropic": 0.01, "openai": 0.01}
-# The most searches one model request may start.
+# The most searches one model request may start: not a search limit of the run (it has
+# none), but what lets the request's cost be reserved under the run's API spending limit
+# before it is sent (each search is billed on an API key). The entry may send as many
+# requests as it likes.
 HOSTED_PER_REQUEST = 5
 
 
 # Returns: (body, None) unchanged for a request that asks for no provider search; else
-#   (body capped, {"taken", "price", "protocol"}) once its searches were taken from the run's
+#   (body bounded, {"taken", "price", "protocol"}) once its searches were counted on the run's
 #   count: Anthropic's web_search tools get max_uses, and a Responses request max_tool_calls,
-#   at most what is left (HOSTED_PER_REQUEST at most), each lowered and never raised; or
-#   (body, None, why) refused, nothing taken: a re-hosted entry (its plan's own client runs no
-#   provider tool for it), a protocol whose search has no documented cap (Chat Completions'
-#   web_search_options), or the run's searches used up.
+#   HOSTED_PER_REQUEST at most (so its cost can be reserved), or what is left of a limit the
+#   run was started with, each lowered and never raised; or (body, None, why) refused,
+#   nothing taken: a re-hosted entry (its plan's own client runs no provider tool for it), a
+#   protocol whose search cost cannot be bounded (Chat Completions' web_search_options), or a
+#   limit the run was started with used up.
 def admit_hosted(state, grant, protocol: str, provider: str, body: bytes):
     from harness.providers import wire
 
@@ -538,14 +537,16 @@ def admit_hosted(state, grant, protocol: str, provider: str, body: bytes):
         return body, None, ("a provider's own web search does not reach a plan's own client; "
                             "this entry's searches go through Haskap's search service")
     if protocol not in (wire.ANTHROPIC, wire.OPENAI_RESPONSES):
-        return body, None, ("this request's web search has no documented limit Haskap can "
-                            "set, so it was not sent")
+        return body, None, ("this request's web search has no documented bound on its "
+                            "searches, so its cost cannot be reserved under the run's spending "
+                            "limit; it was not sent")
     try:
         doc = json.loads(body or b"{}")
     except ValueError:
         return body, None, "the request is not JSON"
     counter = counter_of(state)
-    n = min(counter.left, HOSTED_PER_REQUEST)
+    left = counter.left
+    n = HOSTED_PER_REQUEST if left is None else min(left, HOSTED_PER_REQUEST)
     if n <= 0 or not counter.take(n):
         return body, None, (f"this run's web searches are used up ({counter.limit} of "
                             f"{counter.limit}); not sent")

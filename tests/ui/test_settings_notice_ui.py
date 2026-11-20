@@ -51,12 +51,7 @@ def test_the_settings_pages_name_damaged_values_and_an_environment_override(
         assert "Model requests per conversation" not in got["req"], "the valid field is not named"
         assert "500,000 is used" in got["tok"]
         assert (got["ceiling"], got["planning"], got["task"]) == ("10", "80", "500,000")
-        page.js("location.hash = '#settings/search'; await until(() => "
-                "document.getElementById('ws-limit'), 30000); return 1", timeout=60)
-        ws = page.js("""return {notice: (document.querySelector('[data-part=web-search-notice]') || {}).innerText || '',
-                  globalSwitch: !!document.getElementById('ws-enabled'), limit: document.getElementById('ws-limit').value}""")
-        assert '"Allow agents to search the web"' not in ws["notice"]
-        assert '"Searches per run"' in ws["notice"] and not ws["globalSwitch"] and ws["limit"] == "1"
+        # (Settings has no Web search section now: web search has no search limit.)
         # The server's environment hands it other request settings: the card says they win.
         assert rs.save({"ceiling": 600})["ok"]
         monkeypatch.setenv(rs.ENV, json.dumps({"ceiling": 40}))

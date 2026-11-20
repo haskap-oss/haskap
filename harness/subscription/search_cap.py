@@ -1,10 +1,13 @@
 # harness/subscription/search_cap.py
-# Purpose: Counts and limits the web searches each session and role call may start, on every runtime.
+# Purpose: Counts the web searches each session and role call starts, on every runtime, and
+#   keeps a limit only where one is given (none by default: web search has no search limit,
+#   by the owner's decision of 2026-11-20; each search is still recorded and still asks the
+#   run's dispatch decision).
 # Used by: harness.subscription (plan_role, codex_runtime, kimi_runtime, claude_runtime), harness.research
 #   (tools, run, helper_search, dependency_search, refusals), harness.record.work_plan.
-# A session granted web search gets an allowance (``broker.Session.search_cap``): a
-# helper turn one search, a role on its own runtime the searches its run has left
-# (``research.tools.native_grant``). Codex takes no cap of its own, Claude Code's
+# A session granted web search gets an allowance (``broker.Session.search_cap``), with no
+# cap unless one is given (an older run's record): a helper turn and a role on its own
+# runtime search with no limit (``research.tools.native_grant``). Codex takes no cap of its own, Claude Code's
 # (``CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION``) lasts one turn's process and does not
 # cover the GLM plan's search server, and the Kimi Code CLI takes none, so Haskap
 # counts the searches each session starts. Where the runtime asks before running a
@@ -34,13 +37,13 @@ CONTINUE_NOTE = (
     "Haskap stopped your last turn at a web search it could not allow under this task's "
     "search limits. That search gave no results and no further search is allowed. "
     "Do not search again: finish your work with what you already have.")
-# The searches one call of a role may start, inside the run's limit: the dependency
-# check confirms a release and its advisories, for which one or two searches do.
+# The searches one call of a role may start, by role: none is limited (the dependency
+# check's two-search allowance was removed with the other search limits).
 # Kept on the call's research setup (``CallSearches``): a session on the role's own
 # runtime is granted no more than what is left of it (``research.tools.native_grant``),
 # checked before dispatch where the runtime asks, and by the interrupt for a Codex
 # search that did not ask; Haskap's own ``web_search`` refuses past it before sending.
-PER_CALL: dict[str, int] = {"dependency_check": 2}
+PER_CALL: dict[str, int] = {}
 
 # What a runtime is told when Haskap refuses a search it asked to run.
 REFUSED_NOTE = ("No web search is left for this task: this search was not run. Do not "
@@ -92,6 +95,18 @@ def reason(cap: int, *, refused: bool = False, run: bool = False,
             "the runtime may already have sent it")
 
 
+# A session's search cap as given: a positive whole number, else None (no cap). True (a
+# grant without a limit, ``research.tools.native_grant``) is no cap, never one search.
+def cap_of(value) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
 # The searches one session may start (``cap``; None: no session cap) and how many it
 # started and had stopped. ``budget`` is the run's shared searches (anything with
 # ``take()``, ``left`` and ``token``; None: the cap alone). ``gate``, set by the
@@ -100,7 +115,7 @@ def reason(cap: int, *, refused: bool = False, run: bool = False,
 class Allowance:
     # An allowance of ``cap`` searches, with an optional shared ``budget`` and ``gate``.
     def __init__(self, cap: int | None, budget=None, gate=None) -> None:
-        self.cap = int(cap) if cap is not None else None
+        self.cap = cap_of(cap)
         self.budget = budget
         # The dispatch decision for each search (``harness.runtime.
         # dispatch_gate``, set by the session): a callable answering why a
@@ -163,6 +178,9 @@ class Allowance:
         own = None if self.cap is None else max(0, self.cap - self.started)
         if self.budget is None:
             return own
+        if self.budget.left is None:
+            # The run's searches have no limit.
+            return own
         run = max(0, int(self.budget.left))
         return run if own is None else min(own, run)
 
@@ -183,7 +201,8 @@ class Allowance:
     def view(self) -> dict:
         out = {"cap": self.cap, "started": self.started, "stopped": self.stopped}
         if self.budget is not None:
-            out["run_left"] = max(0, int(self.budget.left))
+            left = self.budget.left
+            out["run_left"] = None if left is None else max(0, int(left))
         return out
 
 

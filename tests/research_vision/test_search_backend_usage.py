@@ -147,16 +147,15 @@ def test_no_wording_states_a_backend_maximum_haskap_cannot_keep():
         assert "report" in line, line
 
 
-# The strict-limits line in Settings says Claude's backend searches are not capped by
-# any setting.
-def test_the_strict_settings_line_says_claudes_backend_searches_are_not_capped(monkeypatch,
-                                                                              tmp_path):
+# The search settings say nothing of strict limits now (retired with the search limits), and
+# claim no cap.
+def test_the_search_settings_have_no_strict_line_and_claim_no_cap(monkeypatch, tmp_path):
     from harness.ui import search_settings_view
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    line = " ".join(str(search_settings_view.view({}).get("strict_line") or "").split())
-    assert "up to 8 backend searches, which no setting caps" in line
-    assert not _CAP_CLAIM.search(line)
+    v = search_settings_view.view({})
+    assert "strict_line" not in v and "strict" not in v and "limit_per_run" not in v
+    assert not _CAP_CLAIM.search(" ".join(str(v.get("agent_line") or "").split()))
 
 
 # ------------------------------------------------------------------ an absolute cap
@@ -272,6 +271,6 @@ def test_a_claude_helper_search_keeps_claude_codes_count_and_anthropics(monkeypa
 @pytest.mark.parametrize("path", ["docs/research.md"])
 def test_the_docs_say_the_backend_searches_are_not_capped(path):
     text = " ".join((Path(__file__).resolve().parents[2] / path).read_text().split())
-    assert "Hard per call; backend searches not capped" in text
+    assert "backend searches are not capped" in text
     assert "`max_uses` 8" in text
     assert "Claude did not report its backend searches (up to 8 each)" in text

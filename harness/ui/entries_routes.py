@@ -60,10 +60,10 @@ CONTROL_WORDS = {
         "proxy-hold-and-stop": "Its model requests are held and the whole sandbox is stopped."}),
     "resume": ("Resume", {"restart": "It starts again from a clean copy of the work.",
                           "session": "It continues its own session."}),
-    "search_cap": ("Web search", {"blocked": "It has no web search.",
-                                  "run-limit": "Every search it makes is counted and capped by "
-                                               "your run's search limit, and recorded with "
-                                               "its query and results."}),
+    "search": ("Web search", {"blocked": "It has no web search.",
+                              "recorded": "Every search it makes is recorded in the run's "
+                                          "Activity with its query and results. There is no "
+                                          "search limit."}),
     "risky_commands": ("Haskap's command check", {
         "hooks": "Every command is checked before it runs, through its own hooks.",
         "environment-shim": "Every command is checked before it runs, through the command layer "
@@ -158,7 +158,7 @@ SEARCH_ROUTE = {"api_key": "anthropic", "openrouter": "openrouter", "local": "lo
 #   an entry that does not search: {"works", "how"}. Haskap's search service (network.search:
 #   haskap) works where a search connection can be used for that connection's runs; the
 #   provider's own search (network.hosted_search) only on an API key. Either way every search
-#   is counted against the run's search limit.
+#   is recorded in the run's Activity, with no search limit.
 def search_of(m, c: str, rts=None) -> dict | None:
     from harness.entries import search_service
 
@@ -179,7 +179,7 @@ def search_of(m, c: str, rts=None) -> dict | None:
         return {"works": False, "how": (why[:1].upper() + why[1:]) if why
                 else "No web search on this connection"}
     return {"works": True, "how": "Searches " + " or ".join(ways)
-            + ", counted against your run's search limit"}
+            + ", each search recorded"}
 
 
 # Returns: For each kind of connection, whether m works on it on this computer: [{"id", "name",

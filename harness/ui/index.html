@@ -3648,7 +3648,7 @@ function uiLoadError(message, retry){
 // Five sections, with collapsible cards inside the merged pages so every former
 // setting remains reachable without one long scroll.
 const SETTINGS = {
-  models: {title: 'Models & usage', lead: 'Connect model providers, choose web search and the speech model for voice input, set usage limits, and choose what Haskap tells you before a run starts and when a run needs you.'},
+  models: {title: 'Models & usage', lead: 'Connect model providers, choose the speech model for voice input, set usage limits, and choose what Haskap tells you before a run starts and when a run needs you.'},
   running: {title: 'Machines', lead: 'This PC and the other computers steps can run on.'},
   memory: {title: 'Memory', lead: 'What Haskap remembers about each project, and who it tells.'},
   access: {title: 'Access & devices', lead: 'Who is signed in, and opening Haskap from another device.'},
@@ -3680,16 +3680,14 @@ function settingsFold(id, title){
 }
 async function drawModelsSettings(page, mine, tab){
   const [providerFold, providers] = settingsFold('providers', 'Model providers');
-  const [searchFold, search] = settingsFold('search', 'Web search');
   // The speech model voice input uses (page/voice_settings.js).
   const [voiceFold, voice] = settingsFold('voice', 'Voice input');
   const [usageFold, usage] = settingsFold('usage', 'Usage limits');
   const [checkerFold, checker] = settingsFold('checker', 'Safety checks');
   // Cost estimates before Start, and Explain this when a run needs you (page/run_help.js).
   const [helpFold, help] = settingsFold('run-help', 'Before and after a run');
-  page.append(providerFold, searchFold, voiceFold, usageFold, checkerFold, helpFold);
+  page.append(providerFold, voiceFold, usageFold, checkerFold, helpFold);
   await drawProviders(providers, mine, tab === 'search' || tab === 'voice' ? '' : tab);
-  await drawWebSearchSettings(search);
   if (typeof drawVoiceSettings === 'function') await drawVoiceSettings(voice);
   usage.append(await requestCeilingCard(), await tokenLimitsCard());
   await drawRiskCheckerSettings(checker);
@@ -4934,7 +4932,7 @@ const HELP = [
     'Every agent except Haskap can be deleted: **Delete** in its **View agent**, or **Delete agent** in the **⋯** on its card. It moves to Trash (Settings, System, Trash), where **Restore** brings it back. A deleted guest leaves the @ list and cannot be invited; its catalog entry is not changed. An agent of yours can be deleted permanently from Trash.',
     '**Apply recommended setup** shows the whole setup first: subscription models suited to each role, with the reasoning setting for each. It fills empty profiles and updates the ones that still hold an earlier recommended setup; profiles you chose yourself are kept unless you tick them. It backs up your profiles first; **Restore previous profiles** puts a backup back. See Model recommendations.',
     'Turning a connection off makes agents use their next eligible entry; the entry stays saved. Turning it back on makes it eligible again and starts nothing.',
-    '**Web search** is off until you turn it on in Settings → Web search. Then each agent’s saved Web search (Auto, On or Off) and each run’s setting decide which agents may search. Paid search needs its own approval for each run.',
+    '**Web search** is on for every agent that can search, with no search limit. Each search is recorded in the run’s Activity with its query and results.',
     '**Downloads** is Offline, Registries only or Open for each agent, as saved. Offline allows no downloads; Registries only reaches package registries; Open also reaches other hosts. Documentation and the CAD Builder default to Offline, and other profiles default to Open. A run uses the value it started with.',
     '**Reviewer independence**: reviewers use a different model family from the work they review, helpers included. When your connections cannot provide that, Haskap says so. It never picks an API instead.',
     'A team page changes that run only; Save to profile keeps a change. A lead can hand work to helpers, each on its own model and with no more permissions than the lead. Keyboard: the arrow keys move between agents, Enter opens one, Left and Right fold its helpers.'],

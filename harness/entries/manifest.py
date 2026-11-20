@@ -35,10 +35,11 @@ DELIVERY: dict[str, frozenset[str]] = {
     # entry's own session.
     "resume": frozenset({"restart", "session"}),
     # Web search: blocked entirely (no search hosts, provider-hosted search refused), or
-    # every search counted and capped by the run's search limit (Haskap's search service,
-    # and the provider's own web_search where the manifest allows it:
-    # harness.entries.search_service).
-    "search_cap": frozenset({"blocked", "run-limit"}),
+    # every search recorded in the run's Activity with its query and results, with no
+    # search limit (Haskap's search service, and the provider's own web_search where the
+    # manifest allows it: harness.entries.search_service). It was "search_cap" (blocked or
+    # run-limit) until web search lost its search limit (the owner's decision, 2026-11-20).
+    "search": frozenset({"blocked", "recorded"}),
     # A command's check before it runs: the entry's own pre-tool hooks, a shell or
     # environment class the entry is configured to use, or kernel-level execve audit;
     # "no-commands" for an entry that runs none.
@@ -396,8 +397,8 @@ class Network(_Strict):
     # its host's run's: the host agent is given Haskap's fetch as a tool.
     fetch: Literal["none", "haskap"] = "none"
     # Whether its model requests may ask the provider to search the web itself (OpenAI's
-    # and Anthropic's web_search tools on the run's connection), each search counted against
-    # the run's search limit by Haskap's proxy; refused otherwise.
+    # and Anthropic's web_search tools on the run's connection), each search recorded by
+    # Haskap's proxy; refused otherwise.
     hosted_search: bool = False
     # The hosts the entry must reach itself (a vulnerability database, a package registry),
     # each on port 443 only, through the same single way out of its jail as the model proxy
@@ -1294,6 +1295,9 @@ class EntryManifest(_Strict):
     @field_validator("controls")
     @classmethod
     def _controls(cls, v: dict[str, str]) -> dict[str, str]:
+        if "search_cap" in v:
+            raise ValueError("controls.search_cap is now controls.search (blocked or recorded): "
+                             "web search has no search limit, and each search is recorded")
         missing = [c for c in CONTROLS if c not in v]
         if missing:
             raise ValueError("every control must be delivered; missing: " + ", ".join(missing))
@@ -1337,20 +1341,20 @@ class EntryManifest(_Strict):
         if len(ids) != len(set(ids)):
             raise ValueError("entry point ids must be unique")
         searches = self.network.search != "none" or self.network.hosted_search
-        if searches and self.controls["search_cap"] != "run-limit":
-            raise ValueError("an entry that searches delivers search_cap by the run's search "
-                             "limit (run-limit)")
+        if searches and self.controls["search"] != "recorded":
+            raise ValueError("an entry that searches delivers search as recorded (each search "
+                             "in the run's Activity)")
         # A skill pack's run is a run of its host, whose search (a host agent's, through
         # Haskap: adapters/_shared/web_tool.py) is the run's: a pack that needs none itself
-        # delivers its host's search_cap.
-        if not searches and self.controls["search_cap"] != "blocked" and not (
-                self.kind == "skill-pack" and self.controls["search_cap"] == "run-limit"):
-            raise ValueError("an entry without search delivers search_cap as blocked")
+        # delivers its host's search control.
+        if not searches and self.controls["search"] != "blocked" and not (
+                self.kind == "skill-pack" and self.controls["search"] == "recorded"):
+            raise ValueError("an entry without search delivers search as blocked")
         if self.network.hosted_search and (self.models is None or self.models.protocol not in (
                 "anthropic-messages", "openai-responses")):
             raise ValueError("network.hosted_search is for an entry whose requests speak "
                              "Anthropic Messages or the OpenAI Responses API, whose web_search "
-                             "Haskap can cap and count")
+                             "Haskap can bound per request and record")
         if self.models is not None and self.models.protocol == "none" and any(
                 r != "unsupported" for r in self.models.connections.values()):
             raise ValueError("an entry that calls no model routes no connection")

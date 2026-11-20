@@ -400,7 +400,7 @@ def draft(run_dir: Path, f: dict | None = None) -> dict:
                      f"{'' if spent['requests'] == 1 else 's'}: {each}{plan}.")
     if spent["searches"]:
         lines.append(f"- {spent['searches']} web search{'' if spent['searches'] == 1 else 'es'}"
-                     ", within the run's search limit.")
+                     ", each recorded in the run's Activity.")
     parts.append("\n".join(lines))
     parts.append(f"<sub>Haskap run `{f['run_id']}`. Every entry ran under the same controls: "
                  "a sandbox, a check before every command, the run's spending limit and the "

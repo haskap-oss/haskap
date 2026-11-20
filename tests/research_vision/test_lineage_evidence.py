@@ -290,63 +290,39 @@ def run_dir(tmp_path):
     return tmp_path
 
 
-# The dependency check's native search grant is its per-call cap of two, a third is
-# refused before dispatch, a backup entry gets nothing more, and other roles have no
-# per-call cap.
-def test_the_dependency_check_gets_two_searches_per_call_on_its_own_runtime(run_dir):
+# The dependency check has no search allowance of its own now (removed with the other search
+# limits, 2026-11-20): on its own runtime it is granted search with no cap, Haskap's web search
+# sends every search it asks for, and the run installs no per-call cap for it.
+def test_the_dependency_check_has_no_search_allowance_of_its_own(run_dir):
+    from harness.research.tools import HaskapWebSearchAction, WebSearchExecutor
+
+    assert search_cap.PER_CALL == {} and search_cap.per_call("dependency_check") is None
     setup = _setup("dependency_check")
     handle = research_tools.install(setup)
     try:
         derived, cap = research_tools.native_grant(handle, "claude-code")
-        assert cap == search_cap.PER_CALL["dependency_check"] == 2
-        # Its session's allowance is that cap: a third search is refused
-        # before it is dispatched.
-        allowance = search_cap.Allowance(cap)
-        assert [allowance.start(str(i)) for i in range(3)] == [True, True, False]
-        for q in ("a", "b"):
-            research_tools.note_native(derived, {"type": "webSearch", "query": q,
-                                                 "status": "completed",
-                                                 "action": {"query": q}}, "claude-code")
-        # A backup entry of the same call has nothing left on its own runtime.
-        assert research_tools.native_grant(handle, "claude-code")[1] is None
+        # (This stand-in policy's own grant is 20; no per-call cap lowers it, and an
+        # unlimited grant, True, is no cap at all.)
+        assert cap == 20 and search_cap.Allowance(True).cap is None
+        if derived and derived != handle:
+            research_tools.uninstall(derived)
     finally:
         research_tools.uninstall(handle)
-    # Other roles keep the run's limit only.
-    assert research_tools.ResearchSetup.__dataclass_fields__["per_call"].default is None
-    assert search_cap.per_call("rnd_compare") is None
-
-
-# Haskap's web search tool sends two of the dependency check's three searches and
-# records the third as a limit failure, not sent.
-def test_haskap_web_search_refuses_the_third_search_unsent(run_dir):
-    from harness.research.tools import HaskapWebSearchAction, WebSearchExecutor
-
     _Backend.sent = []
     setup = _setup("dependency_check")
     run = WebSearchExecutor(setup)
     for q in ("acme-slugs release", "acme-slugs advisory", "acme-slugs again"):
         run(HaskapWebSearchAction(query=q))
-    assert _Backend.sent == ["acme-slugs release", "acme-slugs advisory"]
-    rows = setup.log.entries()
-    failed = [r for r in rows if r.get("kind") == "failure"]
-    assert len(failed) == 1 and failed[0]["failure"] == "limit"
-    assert failed[0]["usage"]["sent"] is False
+    assert _Backend.sent == ["acme-slugs release", "acme-slugs advisory", "acme-slugs again"]
+    assert not [r for r in setup.log.entries() if r.get("kind") == "failure"]
 
 
-# The run's research installs the per-call cap of two for the dependency check and none
-# for research.
-def test_the_allowance_is_given_to_the_check_s_call_by_the_run(world):
+def test_the_run_installs_no_per_call_cap_for_the_check(world):
     d = se._definition(world)
     research = se._research(world, d)
     handle, _ctx = research.install(web=frozenset({"web_search"}), label="dependency_check",
                                     stage="dependency_check", role="dependency_check",
                                     ledger=None)
-    try:
-        assert research_tools._setup(handle).per_call.cap == 2
-    finally:
-        research_tools.uninstall(handle)
-    handle, _ctx = research.install(web=frozenset({"web_search"}), label="rnd_compare",
-                                    stage="compare", role="rnd_compare", ledger=None)
     try:
         assert research_tools._setup(handle).per_call is None
     finally:

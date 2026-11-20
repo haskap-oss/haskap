@@ -115,7 +115,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: run-limit
+  search: recorded
   # Its own tool hook: Haskap's OpenCode plugin (plugin/index.js) asks before every shell
   # command, which is refused unless allowed.
   risky_commands: hooks

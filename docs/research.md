@@ -44,20 +44,14 @@ may not search. None of these settings authorises paid search
 
 ### Where you set it
 
-* **Settings → Models & usage → Web search** explains that each agent follows its Agent
-  profile, a workflow can set search for its own steps, and a run can disable
-  search for itself. The page keeps **Fallback search connection**, **Searches per
-  run** (1 to 100, 20 by default; new runs only; also the limit of each Task
-  Planner conversation), **Strict search limits** (on by default) and **Paid
-  search** (**Allow paid search to be chosen for a run**, off by default).
-  These are kept in `haskap-data/config/web-search.json`.
-* **Agent profiles**: each profile has **Web search: Auto, On or Off**, saved
-  with the profile's **Save** ([agents.md](agents.md#agent-profiles)).
-  The Evaluator, the Security reviewer, the Architecture reviewer, the Lead
-  Reviewer and the Review helper are Off by default; every other agent is
-  Auto. Changing the defaults never rewrites a value you saved.
-* **Workflows**: a step can set Web search or inherit it from the agent
-  profile ([Agent settings in steps](workflows.md#agent-settings-in-steps)).
+Nowhere: web search is on for every agent that can search, with no search
+limit (the owner's decision, 2026-11-20: some workflows need search, and a
+per-run cap does not fit them). Settings has no Web search section, and agent
+profiles and workflow steps have no Web search choice; an earlier saved
+**Auto, On or Off** is kept in `haskap-data/config/web-search.json` and not
+applied. A run can still be started with search off (`--no-search`), and a
+custom agent searches only once it has **Web access**. Every search is
+recorded in the run's Activity with its query and results.
 * **The run's setup page**: **Web search for this run** (**Use profile
   settings**, **Enable for this run** or **Disable for this run**). Each
   agent's line says its permission for the run and, when it may search, the
@@ -91,11 +85,9 @@ recorded `global_on` value is treated as true when it is read.
   `fetch_url` either. None of this changes what an agent's terminal reaches:
   only the agent's **Downloads** setting does
   ([security.md](security.md#network-permissions)).
-* Haskap, in its conversation before any run, follows its own
-  profile. Under Auto it reads your messages with the fixed rule. Its search
+* Haskap, in its conversation before any run, may search. Its search
   runs on its own runtime, else a helper turn on a subscription, never on paid
-  search. **Strict search limits** apply as in a run. The conversation shares
-  one search limit. Each search shows in the conversation as one line, and the
+  search, with no search limit. Each search shows in the conversation as one line, and the
   pages its answer relied on go into the task's notes as untrusted references.
 * The Objective splitter and Designer have no web tools.
 
@@ -216,58 +208,19 @@ plan and who may search do not change.
 
 ## Search limits
 
-A run may make 20 searches unless its search limit says otherwise
-(**Searches per run** when it started). Every agent, helper search, paid
-search and later workflow of the run counts against it. A resumed run starts
-with the searches its earlier runs made (`harness/research/search_usage.py`).
-A search is counted once, as it is allowed to start.
-
-Each route keeps the limit in one of three ways (`ENFORCEMENT` in
-`harness/research/routes.py`; each provider card says it):
-
-* **Hard**: Haskap answers before each search is sent, and a search it did
-  not answer is not sent.
-* **Hard while Haskap's hook answers**: the runtime runs Haskap's
-  `PreToolUse` hook before each search and sends nothing the hook blocks.
-  The runtime still lets a call run when the hook cannot start, is killed or
-  times out (120 s). The hook blocks on any error of its own and gives up,
-  blocking, after 60 s.
-* **Best effort**: nothing asks before the search is sent. Haskap counts it as
-  it starts and stops the turn at the first one past the limit, which may
-  already have been sent.
-
-| Route | How the limit is kept | Type | Under strict limits |
-|---|---|---|---|
-| Claude subscription (`WebSearch`) | Claude Code asks Haskap before each call; Haskap takes one search or says no. No answer is a no. One `WebSearch` call may run up to 8 backend searches inside Anthropic's request: the pinned Claude Code 2.1.296 sends its search tool with `max_uses` 8, and Haskap cannot lower it. | Hard per call; backend searches not capped | Used |
-| GLM Coding Plan (`web_search_prime`) | The same question before each call, so a search past the limit never reaches Z.ai. | Hard | Used |
-| Kimi Code (`WebSearch`) | The CLI runs Haskap's hook before each search. | Hard while the hook answers | Used once the hook answered a check |
-| ChatGPT plan, GPT-6 and GPT-5.6 models (Codex's standalone search) | Codex 0.160 runs Haskap's hook before each search. Each query a call lists counts as one search; a call that lists more than are left is refused. | Hard while the hook answers | Used once the hook answered a check and Codex lists it as trusted |
-| ChatGPT plan, any other model (OpenAI's hosted search tool) | Nothing asks; Haskap interrupts the turn at the first search past the limit. | Best effort | Not used |
-| Helper search (any subscription) | One search is taken from the run's limit before the helper session opens, and given back when nothing was sent. | As its route | As its route |
-| Kimi Platform (paid) | Taken from the run's limit, and its price held against the API spending limit, before Haskap sends it. | Hard | Used |
-
-The model registry has no ChatGPT plan model that uses OpenAI's hosted
-search tool; the best-effort row covers a model not known to use Codex's
-standalone search.
-
-### Strict search limits
-
-**Strict search limits** is on unless you turn it off. A run keeps the value
-it started with. With it on, a run uses no route or model whose limit is best
-effort, so no search past the limit is sent without asking. Codex and Kimi
-Code search only after Haskap's hook has answered a check run as the runtime
-runs it (`harness/subscription/search_gate_check.py`). A search that still
-runs without asking stops the turn, and the session loses search for its
-later turns; that one search may have been sent.
-
-With Strict search limits off, best-effort search is allowed (experimental):
-a best-effort search past the limit may be sent before Haskap stops the turn.
-
-### Per-call limit of the Dependency check
-
-Within the run's limit, the Dependency check may make at most 2 searches per
-call (`PER_CALL` in `harness/subscription/search_cap.py`, a constant). A
-backup model of the same call shares the two.
+There are none. A run's searches are counted (`harness/research/search_usage.py`,
+`SearchCounter` with no limit) and each is recorded, and every search still asks
+the run's dispatch decision, so a permission revoked during a run stops the next
+search. Claude Code is no longer given `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION`,
+a helper search turn has no one-search cap, the Dependency check has no
+two-search allowance, and **Strict search limits** is retired (a route whose
+search could only be stopped after it was sent is no longer refused for that).
+An older run whose record keeps a search limit keeps it. On an API key, a model
+request that asks the provider to search may start at most 5 searches, so its cost
+can be reserved under the run's spending limit. One Claude `WebSearch` call may run
+up to 8 backend searches inside Anthropic's request (the pinned Claude Code 2.1.296
+sends its search tool with `max_uses` 8); backend searches are not capped, and each
+is recorded as reported.
 
 ### Searches and backend searches
 

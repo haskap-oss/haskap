@@ -4,9 +4,9 @@
 #   on the run's search grant (harness.entries.search_service), for a host agent whose
 #   manifest needs them (network.fetch or network.search "haskap": Claude Code, Codex and
 #   OpenCode) and for a skill pack's run on it. The host agent's own web tools stay off; this
-#   is its only way to the web, through the run's single way out, on the run's fetch and
-#   search limits, each page and search recorded. A run whose settings turn Haskap's search
-#   off holds no grant for it, and is offered neither tool.
+#   is its only way to the web, through the run's single way out, on the run's fetch
+#   limit (searches have no limit), each page and search recorded. A run whose settings
+#   turn Haskap's search off holds no grant for it, and is offered neither tool.
 # Used by: adapters/claude_code_adapter/runner.py, adapters/codex_adapter/runner.py and
 #   adapters/opencode_adapter/runner.py (their MCP servers).
 

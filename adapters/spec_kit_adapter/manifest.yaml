@@ -82,7 +82,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Any program it starts (it can run a project's own hook scripts) is checked at the
   # kernel before it runs.
   risky_commands: execve-audit

@@ -1,12 +1,13 @@
 # harness/ui/search_settings_view.py
-# Purpose: Builds and saves the Web search settings (Settings > Web search).
+# Purpose: Builds and saves the search connection settings (no page shows them now: Settings'
+#   Web search section was removed with the search limits, 2026-11-20).
 # Used by: harness.ui.server.
 #
 # Settings > Web search and each agent profile's Web search setting, as the pages show
 # them. GET /api/web-search (view) returns the preferred fallback search connection
-# (Automatic or a subscription's search, each with whether it can be chosen now), the search
-# limit per run, Strict search limits, paid search, and every agent profile's setting
-# (Auto, On, Off) with whether its role has web tools at all. The retired global switch is
+# (Automatic or a subscription's search, each with whether it can be chosen now), paid
+# search, and every agent profile's Web search (On for all) with whether its role has web
+# tools at all. Web search has no search limit and no Strict search limits. The retired global switch is
 # neither returned nor read.
 # POST /api/web-search saves the settings through harness.runtime.search_settings. Each agent's
 # own Web search, Downloads, Communication and Interrupts stay as saved and keep applying; no page
@@ -41,8 +42,7 @@ def capable_profiles() -> set[str]:
 # Inputs: rts are the connections the routes are judged with (default accounts.routes()).
 # Returns: search_settings.current().view() plus "fallbacks" (Automatic and each
 #   subscription search route with "label", "line" and "selectable"; the saved fallback
-#   stays selectable), "profiles" rows each with "capable", and the page's "strict_line"
-#   and "paid_line" texts.
+#   stays selectable), "profiles" rows each with "capable", and the "paid_line" text.
 def view(rts=None) -> dict:
     from harness.runtime import agent_profiles as ap
     from harness.ui import search_view
@@ -65,16 +65,6 @@ def view(rts=None) -> dict:
     v["fallbacks"] = fallbacks
     v["profiles"] = [{"id": p.id, "name": p.name, "group": p.group, **v["profiles"][p.id],
                       "capable": p.id in capable} for p in ap.PROFILES]
-    # Strict search limits (``routes.strict_of``): what is kept and what is lost.
-    v["strict_line"] = ("On: a run searches only where Haskap can stop a search past its "
-                        "limit before it is sent. ChatGPT search on a model given OpenAI's "
-                        "hosted search tool is then not used; such an agent searches through a "
-                        "helper turn, or not at all, with the reason. Codex and Kimi Code "
-                        "search only once Haskap's search hook has answered a check. Claude's "
-                        "search is still used: each call counts as one search, though it may "
-                        "run up to 8 backend searches, which no setting caps. Off: "
-                        "best-effort search is used too, stopped after it starts. New runs "
-                        "only.")
     v["paid_line"] = ("Kimi Platform search is billed per search. With this on, it can be "
                       "chosen for a run, and runs only with that run's API spending approval "
                       "and a cap above zero.")

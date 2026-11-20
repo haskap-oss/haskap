@@ -316,7 +316,7 @@ def test_a_kimi_researcher_searches_through_the_selected_subscription_and_it_is_
     # bounded, one query.
     [o] = opened
     assert o["provider"] == "claude-code" and o["tools_socket"] is None
-    assert o["search"] is True and o["search_cap"] == 1 and o["max_steps"] == routes.HELPER_MAX_REQUESTS
+    assert o["search"] is True and o["search_cap"] is None and o["max_steps"] == routes.HELPER_MAX_REQUESTS
     assert o["model"] == "claude-haiku-5-5"
     assert o["turn"]["timeout"] == routes.HELPER_TIMEOUT_SECONDS and "haskap berry" in o["turn"]["text"]
     # What the role was shown is untrusted data, between markers.
@@ -444,7 +444,7 @@ def test_a_sandboxed_run_asks_only_for_what_its_supervisor_granted(monkeypatch, 
     rts = rts_of(monkeypatch)
     monkeypatch.setenv(routes.GRANTS_ENV, json.dumps(["openai"]))
     _, policy = _setup(tmp_path, rts, {})
-    assert policy.own_grant("chatgpt") == routes.MAX_SEARCHES_PER_RUN
+    assert policy.own_grant("chatgpt") is True
     assert policy.own_grant("claude-code") is None
     setup, policy = _setup(tmp_path, rts, {"search_connection": "claude-code"})
     backend, _ = setup.backend_now()
@@ -820,7 +820,7 @@ def test_with_no_selection_an_eligible_research_agent_searches_and_off_turns_it_
         team = _team(conn, model)
         assert routes.broker_grants(team, rts=rts)[0] == {provider}
         _, policy = _setup(tmp_path, rts, team)
-        assert policy.own_grant(conn) == routes.MAX_SEARCHES_PER_RUN, conn
+        assert policy.own_grant(conn) is True, conn
         assert research_run.search_off_note(team, rts) == ""
         # "Off for this run": nothing is granted, and Haskap's tool refuses.
         off = {**team, "search_mode": "disable"}

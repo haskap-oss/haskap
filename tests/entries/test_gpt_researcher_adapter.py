@@ -156,7 +156,7 @@ def test_its_manifest_and_upstream_copy():
     assert e.source_refusal() == ""
     m = e.manifest
     # Its searches go through Haskap's search service, under the run's search limit.
-    assert m.network.search == "haskap" and m.controls["search_cap"] == "run-limit"
+    assert m.network.search == "haskap" and m.controls["search"] == "recorded"
     assert m.controls["risky_commands"] == "no-commands"
     assert [o.kind for o in m.entry_points[0].outputs] == ["report"]
     # Every connection, a local model's server too (its client speaks Chat Completions).

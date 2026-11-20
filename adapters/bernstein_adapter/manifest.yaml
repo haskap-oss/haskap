@@ -82,7 +82,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Each agent's shell commands through its PreToolUse hook; the test command through the
   # same check before Bernstein runs it.
   risky_commands: hooks

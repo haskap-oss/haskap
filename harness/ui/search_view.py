@@ -248,16 +248,13 @@ def card(connection: str, rts: Mapping | None = None) -> dict:
     elif r.billing == routes.API and r.status == routes.AVAILABLE:
         line = ("Web search: paid per search, and used only in a run you select it for; "
                 "it counts against that run's API spending cap.")
-        if routes.LIMIT_NOTES.get(connection):
-            line += " " + routes.LIMIT_NOTES[connection]
     elif r.available:
         line = f"Web search: {bill}"
         if r.billing == routes.INCLUDED and not r.confirmed_at:
             # Offered by the runtime; whether the provider lets this sign-in
             # search is known only once a search goes through.
             line += " Not yet confirmed for this sign-in."
-        if r.billing == routes.INCLUDED and routes.LIMIT_NOTES.get(connection):
-            line += " " + routes.LIMIT_NOTES[connection]
+        # (No "Search limit" note: web search has no search limit, 2026-11-20.)
     elif r.status == routes.DISCONNECTED:
         line = (f"Web search, once connected: {bill}" if r.billing == routes.INCLUDED else
                 "Web search, once connected: paid per search, and used only in a run you "

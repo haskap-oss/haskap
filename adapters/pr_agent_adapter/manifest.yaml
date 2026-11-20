@@ -113,7 +113,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Its model only writes text: pr-agent runs no command it is given.
   risky_commands: no-commands
   result_checks: by-output-kind

@@ -75,8 +75,8 @@ def add_parser(sub) -> None:
     r.add_argument("--max-usd", type=float, default=5.0,
                    help="the run's budget ceiling in USD (default 5)")
     r.add_argument("--max-searches", type=int, default=0, metavar="N",
-                   help="the most web searches its entries may make in all (default: "
-                        "Settings → Web search's searches per run)")
+                   help="the most web searches its entries may make in all (default: no "
+                        "limit; every search is recorded)")
     r.add_argument("--max-fetches", type=int, default=0, metavar="N",
                    help="the most web pages its entries may have Haskap open in all "
                         "(default 10)")
@@ -392,15 +392,17 @@ def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searche
     # check's record (harness.runtime.execve_guard) is beside the run's risk-check record.
     writable = [run_dir]
     with proxy.egress(runs_root=root, run_id=run_id, ledger=ledger) as p:
-        # The run's search and page-fetch limits, for every search its entries make
-        # (Haskap's search service and a provider's own) and every page they have Haskap
-        # open (harness.entries.search_service), less what earlier sessions of the run used.
+        # The run's searches have no limit unless it was started with one (--max-searches);
+        # every search its entries make (Haskap's search service and a provider's own) is
+        # recorded. Its page-fetch limit, for every page they have Haskap open
+        # (harness.entries.search_service), less what earlier sessions of the run used.
         from harness.entries import search_service
 
         limit = search_service.run_limit(max_searches or None)
-        done = sum(int(r.get("searches") or (1 if r.get("status") == "searched" else 0))
-                   for r in search_service.searches(run_dir))
-        p.state.search_limit = max(0, limit - done)
+        if limit is not None:
+            done = sum(int(r.get("searches") or (1 if r.get("status") == "searched" else 0))
+                       for r in search_service.searches(run_dir))
+            p.state.search_limit = max(0, limit - done)
         fetched = sum(1 for r in search_service.searches(run_dir)
                       if r.get("kind") == "fetch" and r.get("status") in ("fetched", "failed"))
         p.state.fetch_limit = max(0, min(max_fetches or search_service.FETCH_LIMIT,

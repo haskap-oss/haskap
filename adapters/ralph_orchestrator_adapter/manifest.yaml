@@ -136,7 +136,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Each agent's shell commands through its PreToolUse hook. Ralph runs no command of its
   # own here (no script hats, its lifecycle hooks off).
   risky_commands: hooks

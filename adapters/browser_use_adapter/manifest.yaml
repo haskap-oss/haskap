@@ -93,7 +93,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # The Python its model writes runs in its own REPL worker, so no hook can check a cell
   # before it runs: it runs unchecked inside the sandbox. Every program it (or a cell) starts
   # is checked at the kernel before it runs, and a refused one fails with "Operation not

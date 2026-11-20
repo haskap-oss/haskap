@@ -186,7 +186,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # It runs FFmpeg and FFprobe to extract, cut, mix and burn; every program it starts is
   # checked at the kernel before it runs.
   risky_commands: execve-audit

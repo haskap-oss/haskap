@@ -178,15 +178,16 @@ def test_every_run_role_can_be_given_web_search_and_says_so():
 def test_a_builder_on_auto_searches_when_the_planner_says_the_task_needs_it(world):
     d = _definition(world, planner=SEARCH)
     entry = d["parameters"]["search_policy"]["agents"]["builder-a"]
-    assert (entry["search"], entry["reason"], entry["capable"]) == (True, sp.AUTO_TASK, True)
+    # (Web search is on for every agent, with no search limit: its profile allows it.)
+    assert (entry["search"], entry["reason"], entry["capable"]) == (True, sp.PROFILE_ON, True)
     r = _research(world, d)
     got = _call(r, Role.BUILDER, agent="builder-a")
     assert got["web"] == {"web_search", "fetch_url"}
     # Its own runtime's search: Claude Code's WebSearch and Codex's search
-    # are granted, within the run's searches left.
+    # are granted, with no search limit.
     assert _call(r, Role.BUILDER, agent="builder-a",
                  during=lambda h, s: s.update(claude=_cap(h, "claude-code"),
-                                              codex=_cap(h, "chatgpt")))["claude"] == 20
+                                              codex=_cap(h, "chatgpt")))["claude"] is True
     # The run's broker grants its runtime search for it.
     assert routes.CLAUDE in {routes.CONNECTION_OF[p] for p in
                              routes.broker_grants(d["parameters"], rts=world["rts"])[0]}
@@ -196,38 +197,23 @@ def test_a_builder_on_auto_searches_when_the_planner_says_the_task_needs_it(worl
     assert slot["web"] == {"web_search", "fetch_url"}
 
 
-# A builder on Auto for a task that needs no search, or Off, gets no web tool and no
-# broker grant; run-level Disable and Settings off override a builder's On.
+# Every builder gets both web tools whatever the task and whatever its profile once saved (web
+# search is on, with no search limit); only a run turned off for itself (Disable) gives none,
+# and the legacy global value has no effect.
 @pytest.mark.usefixtures("web_search_on")
-def test_a_builder_off_or_auto_not_needed_gets_no_web_tool_at_all(world):
-    # Auto, and the task does not need search: nothing, not even fetch_url.
+def test_a_builder_searches_whatever_the_task_and_only_run_disable_turns_it_off(world):
     r = _research(world, _definition(world, planner=NOT_NEEDED))
-    got = _call(r, Role.BUILDER, agent="builder-a")
-    assert got["web"] == set() and got["handle"] is None
-    # Off: nothing, even when the planner says the task needs search.
+    assert _call(r, Role.BUILDER, agent="builder-a")["web"] == {"web_search", "fetch_url"}
     ss.save_profile("builder", "off")
-    # (The Dependency check's Auto searches when it judges a dependency: Off
-    # here, so no agent of the run may search.)
-    ss.save_profile("dependency-check", "off")
-    # (Nor Documentation, whom the planner names too.)
-    ss.save_profile("documentation", "off")
     d = _definition(world, planner=SEARCH)
-    assert d["parameters"]["search_policy"]["agents"]["builder-a"]["reason"] == sp.PROFILE_OFF
-    got = _call(_research(world, d), Role.BUILDER, agent="builder-a")
-    assert got["web"] == set() and got["handle"] is None
-    # And the broker grants no runtime search for it (research is not
-    # searching either: auto_not_needed for a decision naming others).
-    assert routes.broker_grants(d["parameters"], rts=world["rts"]) == (set(), set())
-    # Run Disable wins over a builder's On; the legacy global value has no effect.
-    ss.save_profile("builder", "on")
+    assert d["parameters"]["search_policy"]["agents"]["builder-a"]["reason"] == sp.PROFILE_ON
+    assert _call(_research(world, d), Role.BUILDER, agent="builder-a")["web"] == {
+        "web_search", "fetch_url"}
     assert _call(_research(world, _definition(world, search_mode="disable")),
                  Role.BUILDER, agent="builder-a")["web"] == set()
-    d = _definition(world)
-    assert _call(_research(world, d), Role.BUILDER, agent="builder-a")["web"] == {
-        "web_search", "fetch_url"}
     ss.save({"enabled": False})
-    assert _call(_research(world, d), Role.BUILDER, agent="builder-a")["web"] == {
-        "web_search", "fetch_url"}
+    assert _call(_research(world, _definition(world)), Role.BUILDER, agent="builder-a")[
+        "web"] == {"web_search", "fetch_url"}
 
 
 # Without the run's kept permissions a builder gets no web tool.
@@ -240,7 +226,7 @@ def test_a_builder_never_searches_without_the_runs_kept_permissions(world):
 
 # ------------------------------------------------------------------ documentation
 
-# Documentation gets web tools when named and needed, and none when not needed or Off.
+# Documentation gets web tools too, needed or not (search is on for every agent).
 @pytest.mark.usefixtures("web_search_on")
 def test_documentation_follows_the_same_rule(world):
     d = _definition(world, planner=SEARCH, stack=True)
@@ -248,10 +234,8 @@ def test_documentation_follows_the_same_rule(world):
     got = _call(_research(world, d), Role.DOCUMENTATION, agent="documentation")
     assert got["web"] == {"web_search", "fetch_url"}
     d = _definition(world, planner=NOT_NEEDED, stack=True)
-    assert _call(_research(world, d), Role.DOCUMENTATION, agent="documentation")["web"] == set()
-    ss.save_profile("documentation", "off")
-    d = _definition(world, planner=SEARCH, stack=True)
-    assert _call(_research(world, d), Role.DOCUMENTATION, agent="documentation")["web"] == set()
+    assert _call(_research(world, d), Role.DOCUMENTATION, agent="documentation")["web"] == {
+        "web_search", "fetch_url"}
 
 
 # A rules decision with no research agent applies to the builder, not a reviewer on
@@ -276,18 +260,13 @@ def test_auto_naming_no_one_in_a_team_without_research_is_the_teams_not_a_review
 
 # ------------------------------------------------------------------ reviewers
 
-# A reviewer is Off by default; turned On it searches, its search is recorded as
+# A reviewer searches too (web search is on for every agent); its search is recorded as
 # independent, and only the builder's search is handed on to later agents.
 @pytest.mark.usefixtures("web_search_on")
-def test_a_reviewer_is_off_by_default_and_on_is_honoured_without_reaching_the_builder(world):
+def test_a_reviewer_searches_without_its_search_reaching_the_builder(world):
     d = _definition(world, planner=SEARCH)
     entry = d["parameters"]["search_policy"]["agents"]["security-reviewer"]
-    assert (entry["search"], entry["fetch"], entry["reason"]) == (False, False, sp.PROFILE_OFF)
-    assert _call(_research(world, d), Role.SECURITY_REVIEWER,
-                 agent="security-reviewer")["web"] == set()
-
-    ss.save_profile("reviewer-security", "on")
-    d = _definition(world, planner=SEARCH)
+    assert (entry["search"], entry["fetch"], entry["reason"]) == (True, True, sp.PROFILE_ON)
     run_dir = world["tmp"] / "reviewed"
     r = _research(world, d, run_dir)
 
@@ -445,20 +424,8 @@ def test_fetch_url_refuses_a_search_engines_results_to_an_agent_without_web_sear
 
     monkeypatch.setattr(research_tools, "fetch", fake_fetch)
     serp = "https://www.google.com/search?q=httpx+latest+release"
-    # Research on Auto for a local task: fetch_url, no web search.
-    r = _research(world, _definition(world, planner=NOT_NEEDED))
-    got = _call(r, Role.RND_COMPARE, agent="research", during=lambda h, s: s.update(
-        serp=research_tools.FetchUrlExecutor(research_tools._setup(h))(
-            research_tools.HaskapFetchUrlAction(url=serp)),
-        page=research_tools.FetchUrlExecutor(research_tools._setup(h))(
-            research_tools.HaskapFetchUrlAction(url="https://example.org/docs"))))
-    assert got["web"] == {"fetch_url"}
-    assert got["serp"].is_error and "search engine's results are a web search" in got["serp"].text
-    # A known page is read as before; the result page never reached fetch.
-    assert fetched == ["https://example.org/docs"]
-    [row] = [x for x in ResearchLog(r.run_dir).entries() if x.get("kind") == "failure"
-             and x.get("target") == serp]
-    assert row["refused"] is True and row["tool"] == "fetch_url"
+    # (No agent of a run has fetch_url without web search now: search is on for every agent,
+    # and a run turned off has neither. The refusal itself stays for such an agent.)
     # An agent with web search may read one.
     fetched.clear()
     r = _research(world, _definition(world, planner=SEARCH))
@@ -505,17 +472,14 @@ def test_a_role_given_web_search_holds_it_and_nothing_else_new(tmp_path, role):
     assert given - without == web
 
 
-# A required search with research Off names research as the restricted agent; profile
-# mode asks for research's allowance alone, Enable also names the reviewers.
+# A required search is not restricted by a profile now (search is on for every agent); a run
+# turned off for itself is, with its own code.
 @pytest.mark.usefixtures("web_search_on")
-def test_a_required_search_names_the_teams_own_off_agent_never_a_default_off_reviewer(world):
+def test_a_required_search_is_restricted_only_by_the_run_turned_off(world):
     ss.save_profile("research", "off")
     d = _definition(world, search_required=True)
     why = sp.required_unavailable(d["parameters"], rts=world["rts"])
-    assert why is not None and why.code == sp.PROFILE_RESTRICTED and why.agent == "research"
-    # The allowance asked for in profile mode is Research's alone; under
-    # Enable the reviewers are named too, for the person to allow or not.
-    assert [a["agent"] for a in sp.affected(d["parameters"])] == ["research"]
-    on = _definition(world, search_required=True, search_mode="enable")
-    assert [a["agent"] for a in sp.affected(on["parameters"])] == [
-        "research", "security-reviewer", "design-reviewer"]
+    assert why is None or why.code != sp.PROFILE_RESTRICTED
+    off = _definition(world, search_required=True, search_mode="disable")
+    why = sp.required_unavailable(off["parameters"], rts=world["rts"])
+    assert why is not None and why.code == sp.USER_DISABLED

@@ -356,7 +356,10 @@ def test_a_snapshot_or_import_with_extra_powers_is_refused(trial):
     from harness.runtime import search_settings
 
     assert ap.get(imported.id) is None, "an imported agent has no model chosen"
-    assert search_settings.current().mode_of(imported.id) == "off"
+    # It cannot search: an import never gains Web access (Web search itself has no per-agent
+    # choice now, so its tools are what keeps it off the web).
+    assert "web_access" not in imported.capabilities
+    assert search_settings.current().mode_of(imported.id) == "on"
 
 
 # What the Agents page says an agent's limits are never calls withheld context or a missing

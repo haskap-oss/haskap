@@ -5,12 +5,12 @@
 # Web search for Haskap's conversation, which runs before any run exists and so
 # has no kept permissions, run level or overrides. Each turn is decided by the same policy
 # (harness.research.search_policy.decide) on what there is: Haskap’s profile's Web
-# search setting (Off, On, Auto), and for Auto the rule classifier on the person's own words
-# in the conversation. No global switch takes part.
+# search, which is On (web search is on for every agent, with no search limit). No global
+# switch takes part.
 # Routing follows the run rules (harness.research.routes): the planner's own runtime's
 # search, else a subscription helper turn. Paid search is never used: research_for gives
-# it no approval, a zero cap and an UnavailableSearch backend. All the conversation's
-# turns share one limit, Settings' searches per run (searched_before supplies the earlier
+# it no approval, a zero cap and an UnavailableSearch backend. The conversation's turns
+# have no search limit; their searches are counted (searched_before supplies the earlier
 # turns' count). Each turn's searches and page reads are in its own research.jsonl (in
 # the turn's run directory); the sources the planner's answers relied on are kept with
 # the conversation (Session.web_sources) and written into the task's notes as untrusted

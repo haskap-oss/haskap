@@ -229,7 +229,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # It runs no commands: it reads documents and writes files, nothing else.
   risky_commands: no-commands
   result_checks: by-output-kind

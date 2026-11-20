@@ -70,7 +70,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # The project's tests are the project's code: every program they start is checked at the
   # kernel before it runs.
   risky_commands: execve-audit

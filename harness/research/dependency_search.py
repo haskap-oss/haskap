@@ -21,8 +21,6 @@ import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from harness.subscription.search_cap import PER_CALL
-
 # The end of the check's brief: what blocks, what does not. Only what it
 # could not establish (a package or version that may not exist, or whose
 # source is unknown) is could-not-complete; residual uncertainty and upgrade
@@ -32,9 +30,7 @@ BRIEF = ("\n\nReport a finding only for a risk you can show. Put in unverified o
          "package or version whose existence, or where it comes from, you could not "
          "establish: it is recorded as a check that could not complete, not as a refusal of "
          "the change. Residual uncertainty (finding no advisory is not proof there is none), "
-         "upgrade notes and compatibility go in notes: they do not block the change. If you "
-         f"have web search, this check may make at most {PER_CALL['dependency_check']} "
-         "searches.")
+         "upgrade notes and compatibility go in notes: they do not block the change.")
 # Whether the call being made judges an added or upgraded dependency; None
 # outside a dependency check's call.
 NEEDED: contextvars.ContextVar[bool | None] = contextvars.ContextVar(

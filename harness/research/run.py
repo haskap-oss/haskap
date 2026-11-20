@@ -333,17 +333,19 @@ class SearchPolicy:
         return self._meta(routes.route_for(connection, self._rts()), routes.OWN)
 
     # Returns how many searches a role call on connection's runtime (on model) may make with that
-    # runtime's own search tool: the run's searches left. None when none are left, or when the
-    # call does not search with its own tool: resolve refuses it (strict limits included), it is
-    # routed elsewhere, or that provider was not granted in this process (routes.granted_here).
-    def own_grant(self, connection: str, model: str = "") -> int | None:
+    # runtime's own search tool: True when the run has no search limit (the default), else the
+    # run's searches left. None when a limit's searches are all used, or when the call does not
+    # search with its own tool: resolve refuses it, it is routed elsewhere, or that provider was
+    # not granted in this process (routes.granted_here).
+    def own_grant(self, connection: str, model: str = "") -> int | bool | None:
         from harness.research import routes
 
         r = self.resolve(connection, model)
         if not r.ok or r.via != routes.OWN or r.route.executes != routes.RUNTIME \
                 or not routes.granted_here(routes.PROVIDER_OF[r.route.connection]):
             return None
-        return self.counter.left or None
+        left = self.counter.left
+        return True if left is None else (left or None)
 
     # Returns (the backend Haskap's web_search tool uses for a call on connection now, its record
     # fields). A refused route gives an UnavailableSearch with the refusal (failure_kind "quota"

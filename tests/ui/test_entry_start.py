@@ -137,7 +137,8 @@ def test_web_search_and_pages_can_be_turned_off_for_a_run(ui, ready):  # noqa: F
     _state, started = ready
     form = call(ui, "GET", f"/api/catalog/{GPT}/start")[1]
     web = form["web_search"]
-    assert web["offered"] and web["searches"] > 0 and web["pages"] > 0
+    # (No search limit: searches is None; pages keep the run's fetch limit.)
+    assert web["offered"] and web["searches"] is None and web["pages"] > 0
     assert call(ui, "GET", f"/api/catalog/{LEAKS}/start")[1]["web_search"]["offered"] is False
     body = {"works_on": "project", "compute": "local", "max_usd": "2"}
     for search, want in ((False, True), (True, False)):

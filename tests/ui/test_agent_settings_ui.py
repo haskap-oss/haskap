@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 NODE = next((str(p) for p in ROOT.glob("haskap-data/toolchains/node-*/bin/node")), "node")
 
 
-@pytest.mark.parametrize("part", ["agent_settings.js", "websearch.js", "myagents.js", "graph.js"])
+@pytest.mark.parametrize("part", ["agent_settings.js", "myagents.js", "graph.js"])
 def test_agent_setting_page_parts_are_valid_javascript(part):
     got = subprocess.run([NODE, "--check", str(ROOT / "harness" / "ui" / "page" / part)],
                          capture_output=True, text=True, check=False, timeout=60)
@@ -71,26 +71,17 @@ def test_shared_agent_settings_work_by_keyboard_and_stay_in_the_viewport(journey
           const tip = document.getElementById(chip.getAttribute('aria-describedby'));
           return {focus: document.activeElement === chip, hidden: !tip || tip.hidden};""")
         page.js("document.getElementById('agent-setting-test').remove(); return 1")
-        settings = page.js("""const realFetch = window.fetch;
-          window.fetch = async () => new Response(JSON.stringify({
-            fallbacks: [{id: '', label: 'Automatic', line: 'Choose automatically.', selectable: true}],
-            fallback: '', limits: {min: 1, max: 100}, limit_per_run: 7, strict: true,
-            strict_line: 'Strict limits.', paid_enabled: false, paid_line: 'Paid search is off.'}),
-            {status: 200, headers: {'Content-Type': 'application/json'}});
-          const panel = el('div'); document.body.append(panel);
-          try { await drawWebSearchSettings(panel); } finally { window.fetch = realFetch; }
-          const out = {globalSwitch: !!document.getElementById('ws-enabled'),
-            explanation: (document.getElementById('ws-profile-policy') || {}).innerText || '',
-            kept: ['ws-fallback', 'ws-limit', 'ws-strict', 'ws-paid', 'run-ws-mode']
-              .filter(id => document.getElementById(id)).map(id => id)};
-          panel.remove(); return out;""")
+        # Settings has no Web search section now (no search controls, 2026-11-20).
+        settings = page.js("return {drawn: typeof drawWebSearchSettings === 'function'}")
         assert not page.errors, page.errors
     finally:
         page.close()
     values = {"web_search": "auto", "downloads": "open", "communication": "board", "interrupts": "silent"}
     sources = {"web_search": "profile", "downloads": "profile",
                "communication": "workflow", "interrupts": "profile"}
-    assert got["chips"] == [[key, values[key], sources[key]] for key in registry], got
+    # (No Web search chip: web search is on for every agent, with no choice to show.)
+    assert got["chips"] == [[key, values[key], sources[key]] for key in registry
+                            if key != "web_search"], got
     assert got["describedBy"] is True and got["focusable"] is True
     assert got["tooltip"]["role"] == "tooltip" and got["tooltip"]["parent"] == "BODY"
     assert "Shared board" in got["tooltip"]["text"] and "Set by this workflow" in got["tooltip"]["text"]
@@ -102,9 +93,7 @@ def test_shared_agent_settings_work_by_keyboard_and_stay_in_the_viewport(journey
     # No link to an agent's editor (gone): the tooltip only explains.
     assert got["links"] == 0
     assert dismissed == {"focus": True, "hidden": True}
-    assert settings["globalSwitch"] is False
-    assert "Each agent searches as its own settings say" in settings["explanation"]
-    assert settings["kept"] == ["ws-fallback", "ws-limit", "ws-strict", "ws-paid"]
+    assert settings == {"drawn": False}
 
 
 # A built-in agent's saved Downloads, Communication and Interrupts (saved through the store: no

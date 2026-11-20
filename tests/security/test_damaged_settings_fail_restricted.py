@@ -60,10 +60,10 @@ def _search(route: str = "claude-code", **auth) -> dg.Decision:
 def test_an_unusable_web_search_switch_is_off_and_blocks_every_search(bad):
     _put(ss.NAME, {"version": 1, "enabled": True})
     assert _search().ok, "the valid file searches (the case below is not refused for another reason)"
-    path = _put(ss.NAME, {"version": 1, "enabled": bad, "limit_per_run": 7})
+    path = _put(ss.NAME, {"version": 1, "enabled": bad, "paid": {"enabled": True}})
     before = path.read_bytes()
     s = ss.saved()
-    assert s.limit_per_run == 7, "the other value is kept"
+    assert s.paid_enabled is True, "the other value is kept"
     assert _search().ok
     assert "Allow agents to search the web" not in s.view()["notice"]
     assert path.read_bytes() == before, "reading never rewrites the file"
@@ -82,34 +82,34 @@ def test_an_unusable_paid_search_switch_never_allows_paid_search(bad):
     assert "Allow paid search" in s.view()["notice"]
 
 
-# An unusable searches-per-run limit reads as the lowest allowed (1), never the default or
-# more; a missing one is the default.
-@pytest.mark.parametrize("bad", NOT_WHOLE + [101])
-def test_an_unusable_search_limit_reads_as_the_lowest(bad):
+# The retired searches-per-run limit (web search has no search limit, by the owner's decision
+# of 2026-11-20), usable or not, is ignored: no limit, and no settings problem; a search the
+# dispatch decision allows is still allowed for the same reasons as before.
+@pytest.mark.parametrize("bad", NOT_WHOLE + [101, 7])
+def test_a_saved_search_limit_of_any_kind_is_retired_and_ignored(bad):
     from harness.research import routes
 
     _put(ss.NAME, {"version": 1})
-    assert ss.saved().limit_per_run == routes.MAX_SEARCHES_PER_RUN
+    assert ss.saved().limit_per_run is None is routes.MAX_SEARCHES_PER_RUN
     _put(ss.NAME, {"version": 1, "limit_per_run": bad})
-    assert ss.saved().limit_per_run == ss.LIMIT_MIN == 1
-    assert "Searches per run" in ss.saved().view()["notice"]
+    assert ss.saved().limit_per_run is None and ss.saved().problems == ()
+    assert _search().ok
 
 
-# Strict search limits that cannot be read stay on; an agent profile whose mode cannot be read is
-# Off (not its role's Auto), and a profiles value of the wrong type turns every agent Off.
-def test_unusable_strict_limits_and_profile_modes_read_as_the_restricted_value():
-    _put(ss.NAME, {"strict": "no", "profiles": {"research": "always", "builder": None,
-                                                "documentation": "on"}})
-    s = ss.saved()
-    assert s.strict is True
-    assert ss.role_default("research") == ss.AUTO and s.mode_of("research") == ss.OFF
-    assert s.mode_of("builder") == ss.OFF and s.mode_of("documentation") == ss.ON
-    assert s.mode_of("spec") == ss.AUTO, "a profile not saved keeps its role default"
-    for bad in (["research"], "on", 3, None):
-        _put(ss.NAME, {"profiles": bad})
+# The retired Strict search limits and per-profile Web search choices, usable or not, are kept
+# in the file and ignored: no strict limits, and every agent's Web search is On (whether it can
+# search at all is its tools'); no settings problem is named for them.
+def test_retired_strict_limits_and_profile_modes_are_ignored_whatever_was_saved():
+    for doc in ({"strict": "no", "profiles": {"research": "always", "builder": None,
+                                              "documentation": "off"}},
+                {"strict": True, "profiles": ["research"]}, {"profiles": "on"},
+                {"profiles": 3}, {"profiles": None}):
+        path = _put(ss.NAME, doc)
+        before = path.read_bytes()
         s = ss.saved()
-        assert {s.mode_of(p.id) for p in ap.PROFILES} == {ss.OFF}, bad
-        assert "every agent's is off" in s.view()["notice"]
+        assert s.strict is False and s.problems == (), doc
+        assert {s.mode_of(p.id) for p in ap.PROFILES} == {ss.ON}, doc
+        assert path.read_bytes() == before, "reading never rewrites the file"
 
 
 # A file that is not JSON, not an object or not UTF-8 reads as the defaults without raising
@@ -118,7 +118,7 @@ def test_unusable_strict_limits_and_profile_modes_read_as_the_restricted_value()
 def test_a_partly_written_web_search_file_reads_as_the_defaults(raw):
     _put(ss.NAME, raw)
     s = ss.saved()
-    assert s.limit_per_run > 0 and s.problems == ()
+    assert s.limit_per_run is None and s.problems == ()
     (paths.config_dir() / ss.NAME).write_bytes(b"\xff\xfe{\"enabled\": false}")
     assert ss.saved().problems == ()
 

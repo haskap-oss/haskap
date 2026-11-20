@@ -82,8 +82,6 @@ def test_a_save_with_only_the_environment_writes_only_the_changed_field(monkeypa
     _hand_in(monkeypatch)
     assert ss.save({"fallback": ""})["ok"]
     assert _fields(ss.NAME) == {"fallback": ""}
-    assert ss.save_profile("builder", "off")["ok"]
-    assert _fields(ss.NAME) == {"fallback": "", "profiles": {"builder": "off"}}
     assert rs.save({"planning": 40})["ok"]
     assert _fields(rs.NAME) == {"planning": 40}
     assert cs.save_profile("documentation", "conserve")["ok"]
@@ -92,7 +90,7 @@ def test_a_save_with_only_the_environment_writes_only_the_changed_field(monkeypa
     assert _fields(rs.NAME) == {"planning": 40, "tokens": _file(rs.NAME)["tokens"]}
     assert _file(rs.NAME)["tokens"]["task_limit"] == 900_000
     # The effective values stay the environment's while it is set.
-    assert ss.current().limit_per_run == 3
+    assert ss.current().paid_enabled is True
     assert rs.current().planning == 66 and ts.current().task_limit == 654_321
     assert cs.current().mode_of("documentation") == cs.AUTO
     # Nothing from the environment in any file.
@@ -108,23 +106,23 @@ def test_a_save_with_only_the_environment_writes_only_the_changed_field(monkeypa
 # With saved values under the variables, an unrelated save keeps every saved value (not the
 # handed one) and every unrelated key of the file.
 def test_a_save_keeps_the_saved_values_under_the_environment(monkeypatch):
-    assert ss.save({"enabled": True, "limit_per_run": 15, "strict": True})["ok"]
-    assert ss.save_profile("research", "off")["ok"]
+    assert ss.save({"paid_enabled": True})["ok"]
     assert rs.save({"ceiling": 800, "planning": 90})["ok"]
     assert ts.save({"task_limit": 2_000_000})["ok"]
     assert cs.save_profile("research", "conserve")["ok"]
     doc = _file(ss.NAME)
     doc["enabled"] = True
+    # Retired keys (the old search limit and choices) are kept as they were, too.
+    doc.update(limit_per_run=15, strict=True, profiles={"research": "off"})
     doc["kept_by_another_version"] = {"x": 1}
     (paths.config_dir() / ss.NAME).write_text(json.dumps(doc))
     _hand_in(monkeypatch)
     assert ss.save({"paid_enabled": False})["ok"]
-    assert ss.save_profile("builder", "auto")["ok"]
     assert rs.save({"margin_pct": 10})["ok"]
     assert cs.save_profile("builder", "auto")["ok"]
     assert _fields(ss.NAME) == {"enabled": True, "limit_per_run": 15, "strict": True,
                                 "paid": {"enabled": False}, "kept_by_another_version": {"x": 1},
-                                "profiles": {"builder": "auto", "research": "off"}}
+                                "profiles": {"research": "off"}}
     assert {k: v for k, v in _fields(rs.NAME).items() if k != "tokens"} == {
         "ceiling": 800, "planning": 90, "margin_pct": 10}
     assert _file(rs.NAME)["tokens"]["task_limit"] == 2_000_000
@@ -140,25 +138,25 @@ def test_a_save_keeps_the_saved_values_under_the_environment(monkeypatch):
 @pytest.mark.usefixtures("web_search_on")
 def test_an_explicit_change_is_saved_and_applies_once_the_variable_is_removed(monkeypatch):
     _hand_in(monkeypatch)
-    assert ss.save({"limit_per_run": 9})["ok"]
+    assert ss.save({"paid_enabled": False})["ok"]
     assert rs.save({"ceiling": 1200})["ok"]
     assert ts.save({"task_limit": 3_000_000})["ok"]
     assert cs.save_profile("research", "conserve")["ok"]
-    assert _file(ss.NAME)["limit_per_run"] == 9 and _file(rs.NAME)["ceiling"] == 1200
+    assert _file(ss.NAME)["paid"] == {"enabled": False} and _file(rs.NAME)["ceiling"] == 1200
     assert _file(rs.NAME)["tokens"]["task_limit"] == 3_000_000
     assert _file(cs.NAME)["profiles"] == {"research": "conserve"}
     # The environment wins while set.
-    assert ss.current().limit_per_run == 3 and rs.current().ceiling == 4321
+    assert ss.current().paid_enabled is True and rs.current().ceiling == 4321
     assert ts.current().task_limit == 654_321 and cs.current().mode_of("research") == cs.QUALITY
     # Checks outside every sandbox read the file, never the environment.
-    assert ss.saved().limit_per_run == 9
+    assert ss.saved().paid_enabled is False
     for view, env in ((ss.current().view(), ss.ENV), (rs.current().view(), rs.ENV),
                       (ts.current().view(), ts.ENV)):
         assert env in view["notice"] and "in force instead of the saved ones" in view["notice"]
     # Removed in this process.
     for env in (ss.ENV, rs.ENV, ts.ENV, cs.ENV):
         monkeypatch.delenv(env)
-    assert ss.current().limit_per_run == 9 and rs.current().ceiling == 1200
+    assert ss.current().paid_enabled is False and rs.current().ceiling == 1200
     assert ts.current().task_limit == 3_000_000 and cs.current().mode_of("research") == cs.CONSERVE
     assert ss.current().view()["notice"] == rs.current().view()["notice"] == ""
     # A new process without the variable reads the saved values too.
@@ -166,9 +164,9 @@ def test_an_explicit_change_is_saved_and_applies_once_the_variable_is_removed(mo
     got = _restarted(
         "from harness.runtime import search_settings as ss, request_settings as rs, "
         "token_settings as ts, context_strategy as cs\n"
-        "print(json.dumps([ss.current().limit_per_run, rs.current().ceiling,"
+        "print(json.dumps([ss.current().paid_enabled, rs.current().ceiling,"
         " ts.current().task_limit, cs.current().mode_of('research')]))")
-    assert got == [9, 1200, 3_000_000, "conserve"]
+    assert got == [False, 1200, 3_000_000, "conserve"]
 
 
 # Removing the variable with nothing saved for a field restores its default.
@@ -177,12 +175,13 @@ def test_removing_the_variable_restores_the_default_when_nothing_is_saved(monkey
     from harness.research import routes
 
     _hand_in(monkeypatch)
-    assert ss.save({"strict": True})["ok"] and rs.save({"planning": 50})["ok"]
+    assert ss.save({"fallback": ""})["ok"] and rs.save({"planning": 50})["ok"]
     for env in (ss.ENV, rs.ENV, ts.ENV, cs.ENV):
         monkeypatch.delenv(env)
     assert ss.current().limit_per_run == routes.MAX_SEARCHES_PER_RUN
     assert ss.current().paid_enabled is False
-    assert ss.current().mode_of("evaluator") == ss.OFF
+    # (Web search is on for every agent, whatever a profile once saved.)
+    assert ss.current().mode_of("evaluator") == ss.ON
     assert rs.current().ceiling == rs.CEILING_DEFAULT and rs.current().planning == 50
     assert ts.current().task_limit == ts.TASK_DEFAULT
 
@@ -197,9 +196,8 @@ def test_concurrent_saves_from_threads_keep_every_field_and_no_handed_value(monk
     _hand_in(monkeypatch)
     profiles = ["builder", "research", "spec", "documentation", "coordinator", "planner",
                 "test-engineer", "lead-builder"]
-    jobs = [lambda p=p: ss.save_profile(p, "on") for p in profiles]
-    jobs += [lambda p=p: cs.save_profile(p, "conserve") for p in profiles]
-    jobs += [lambda: ss.save({"limit_per_run": 11}), lambda: ss.save({"strict": False}),
+    jobs = [lambda p=p: cs.save_profile(p, "conserve") for p in profiles]
+    jobs += [lambda: ss.save({"paid_enabled": True}), lambda: ss.save({"fallback": ""}),
              lambda: rs.save({"ceiling": 900}), lambda: rs.save({"margin_pct": 20}),
              lambda: rs.save({"planning": 30}), lambda: ts.save({"task_limit": 1_500_000})]
     threads = [threading.Thread(target=j) for j in jobs * 2]
@@ -207,8 +205,7 @@ def test_concurrent_saves_from_threads_keep_every_field_and_no_handed_value(monk
         t.start()
     for t in threads:
         t.join(60)
-    assert _fields(ss.NAME) == {"limit_per_run": 11, "strict": False,
-                                "profiles": {p: "on" for p in sorted(profiles)}}
+    assert _fields(ss.NAME) == {"paid": {"enabled": True}, "fallback": ""}
     assert _fields(cs.NAME) == {"profiles": {p: "conserve" for p in sorted(profiles)}}
     req = _fields(rs.NAME)
     assert {k: v for k, v in req.items() if k != "tokens"} == {"ceiling": 900, "margin_pct": 20,
@@ -223,14 +220,14 @@ def test_concurrent_saves_from_two_processes_keep_both(monkeypatch):
     code = ("import sys\nfrom harness.runtime import search_settings as ss, request_settings as rs\n"
             "k = sys.argv[1]\n"
             "for i in range(15):\n"
-            "    ss.save_profile(k, 'on' if i % 2 else 'off')\n"
+            "    ss.save({'paid_enabled': i % 2 == 1} if k == 'builder' else {'fallback': ''})\n"
             "    rs.save({'ceiling' if k == 'builder' else 'planning': 100 + i})\n")
     procs = [subprocess.Popen([sys.executable, "-c", code, k], cwd=ROOT, env=dict(os.environ))
              for k in ("builder", "research")]
     for p in procs:
         assert p.wait(120) == 0
-    # Each process's last save is "off" (i = 14).
-    assert _fields(ss.NAME) == {"profiles": {"builder": "off", "research": "off"}}
+    # The builder's last save is paid search off (i = 14); the other's the fallback.
+    assert _fields(ss.NAME) == {"paid": {"enabled": False}, "fallback": ""}
     assert _fields(rs.NAME) == {"ceiling": 114, "planning": 114}
 
 
@@ -245,12 +242,12 @@ def test_a_damaged_saved_value_is_kept_as_it_was_by_an_unrelated_save(monkeypatc
     (paths.config_dir() / ss.NAME).write_text(json.dumps(
         {"version": 1, "enabled": "yes", "profiles": {"research": "sometimes"}}))
     _hand_in(monkeypatch)
-    assert rs.save({"planning": 25})["ok"] and ss.save({"limit_per_run": 4})["ok"]
-    assert ss.save_profile("builder", "on")["ok"]
+    assert rs.save({"planning": 25})["ok"] and ss.save({"paid_enabled": True})["ok"]
     assert _fields(rs.NAME) == {"ceiling": "lots", "planning": 25}
-    assert _fields(ss.NAME) == {"enabled": "yes", "limit_per_run": 4,
-                                "profiles": {"builder": "on", "research": "sometimes"}}
-    assert ss.saved().mode_of("research") == ss.OFF
+    assert _fields(ss.NAME) == {"enabled": "yes", "paid": {"enabled": True},
+                                "profiles": {"research": "sometimes"}}
+    # (The retired per-profile choice is kept as it was and not applied.)
+    assert ss.saved().mode_of("research") == ss.ON
     assert "Allow agents to search the web" not in ss.saved().view()["notice"]
     monkeypatch.delenv(rs.ENV)
     assert rs.current().ceiling == rs.CEILING_MIN

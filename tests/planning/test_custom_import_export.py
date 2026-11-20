@@ -91,16 +91,15 @@ def test_round_trip_keeps_the_definition_and_strips_the_rest(saved):
     assert again["workflow"] == doc["workflow"]
 
 
-# Imported agents gain nothing: no model chain, Web search Off, project context off; the
-# person's originals keep theirs.
+# Imported agents gain nothing: no model chain, no Web access (so no web search), project
+# context off; the person's originals keep theirs.
 def test_imported_agents_never_gain_permissions(saved):
     _rec, made = _import(cw.export_workflow(saved["workflow"].id))
     for cid in made:
         assert ap.get(cid) is None
-        assert search_settings.saved().mode_of(cid) == "off"
+        assert "web_access" not in custom.get(cid).capabilities
         assert custom.get(cid).project_context is False
     assert ap.get(saved["planner"].id) is not None
-    assert search_settings.saved().mode_of(saved["planner"].id) == "on"
     assert custom.get(saved["planner"].id).project_context is True
 
 

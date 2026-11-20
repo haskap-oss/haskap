@@ -1,5 +1,7 @@
 # harness/runtime/search_settings.py
-# Purpose: Reads and saves Web search, Downloads, Communication and Interrupts settings.
+# Purpose: Reads and saves the search connection settings and each profile's Downloads,
+#   Communication and Interrupts. Web search itself has no setting: it is on for every agent
+#   that can search, with no search limit (the owner's decision, 2026-11-20).
 # Used by: harness.runtime.dispatch_gate, harness.runtime.terminal_net,
 #   harness.research.search_policy, harness.research.routes, harness.ui.search_settings_view,
 #   harness.cli, and 4 other modules.
@@ -9,12 +11,11 @@
 #     {"version": 1,
 #      "enabled": false,             # retired global switch: preserved on read, ignored
 #      "fallback": "",               # preferred fallback search connection; "" = Automatic
-#      "limit_per_run": 20,          # searches one run may make
+#      "limit_per_run": 20,          # retired (no search limit): preserved on read, ignored
 #      "paid": {"enabled": false},   # paid search may be chosen for a run (still per run,
 #                                    # with that run's API spending approval and cap)
-#      "strict": true,               # Strict search limits: no search route or model that
-#                                    # keeps the run's limit only after a search is sent
-#      "profiles": {"<profile id>": "auto" | "on" | "off"},
+#      "strict": true,               # retired Strict search limits: preserved, ignored
+#      "profiles": {"<profile id>": "auto" | "on" | "off"},   # retired: preserved, ignored
 #      "profile_settings": {"<profile id>": {"downloads": "offline" | "registries" | "open",
 #                                            "communication": "blind" | "handoffs" | "board",
 #                                            "interrupts": "silent" | "notifies" | "asks" | "approval"}},
@@ -50,7 +51,6 @@ LOCK = "web-search.lock"
 MODES = TRAITS["web_search"].values
 PROFILE_TRAITS = ("downloads", "communication", "interrupts")
 RESTRICTED = {"downloads": OFFLINE, "communication": "blind", "interrupts": "silent"}
-LIMIT_MIN, LIMIT_MAX = 1, 100
 
 
 # Returns the Web search mode a profile's home catalogue entry declares. A saved per-profile
@@ -75,8 +75,9 @@ def available_values(key: str) -> tuple[str, ...]:
     return tuple(c.value for c in TRAITS[key].choices if c.available)
 
 
-# Returns the default per-run search limit (harness.research.routes.MAX_SEARCHES_PER_RUN).
-def _default_limit() -> int:
+# Returns the default per-run search limit (harness.research.routes.MAX_SEARCHES_PER_RUN:
+# None, no limit).
+def _default_limit() -> int | None:
     from harness.providers.search import routes
 
     return routes.MAX_SEARCHES_PER_RUN
@@ -91,21 +92,21 @@ def _default_limit() -> int:
 @dataclass(frozen=True)
 class Settings:
     fallback: str = ""
-    limit_per_run: int = 0
+    # No search limit: retired with Strict search limits (None and False, whatever was saved).
+    limit_per_run: int | None = None
     paid_enabled: bool = False
-    # Strict search limits (harness.research.routes.strict_of): on unless turned off. A run
-    # keeps the value it started with (its kept permissions, search_policy.compute).
-    strict: bool = True
+    strict: bool = False
     profiles: dict = field(default_factory=dict)
     profile_settings: dict = field(default_factory=dict)
     saved_at: float = 0.0
     problems: tuple = ()
     source: str = "file"
 
-    # Returns the profile's saved mode when it is valid, else its role default.
+    # Returns the profile's Web search: On for every profile. The Auto, On and Off choice is
+    # retired (web search is on, with no search limit); a saved choice is kept in the file and
+    # ignored. Whether an agent can search at all is its tools' (a custom agent's Web access).
     def mode_of(self, profile_id: str) -> str:
-        m = self.profiles.get(profile_id)
-        return m if m in MODES else role_default(profile_id)
+        return ON
 
     # Returns this exact profile's saved Downloads, Communication or Interrupts, else its declaration.
     # profile_values supplies the declaration it already found; direct readers let us find it here.
@@ -130,14 +131,11 @@ class Settings:
         notice = " ".join(x for x in (
             private_json.problems_note(NAME, self.problems),
             private_json.env_note(ENV)) if x)
-        return {"fallback": self.fallback,
-                "limit_per_run": self.limit_per_run, "paid_enabled": self.paid_enabled,
-                "strict": self.strict,
-                "agent_line": ("Each agent searches as its own settings say; a workflow can "
-                               "set it for its own steps, and a run can turn it off for itself."),
-                "profiles": {p.id: {"mode": self.mode_of(p.id), "saved": p.id in self.profiles,
-                                    "default": role_default(p.id)} for p in ap.PROFILES},
-                "limits": {"min": LIMIT_MIN, "max": LIMIT_MAX}, "notice": notice}
+        return {"fallback": self.fallback, "paid_enabled": self.paid_enabled,
+                "agent_line": ("Web search is on for every agent that can search, with no "
+                               "search limit; each search is recorded in the run's Activity."),
+                "profiles": {p.id: {"mode": self.mode_of(p.id)} for p in ap.PROFILES},
+                "notice": notice}
 
 
 # Returns the settings file path: <config dir>/web-search.json.
@@ -192,11 +190,8 @@ def _read_migrated() -> dict:
 # that cannot be used reads as its restricted value, never as a wider one, and is named in
 # problems. The retired enabled key is ignored without a problem:
 # - paid or paid.enabled not an object or not true or false: paid search off;
-# - strict not true or false: on;
-# - limit_per_run not a whole number from LIMIT_MIN to LIMIT_MAX: LIMIT_MIN;
 # - fallback not a subscription search route (routes.SUBSCRIPTION_ROUTES): Automatic ("");
-# - profiles not an object: every agent profile off; one profile's mode not auto, on or off:
-#   that profile off (an entry with a key that is not a string is left out);
+# - the retired strict, limit_per_run and profiles (Web search choices) are ignored;
 # - profile_settings not an object: every profile Offline, Blind and Silent; an invalid trait value
 #   or profile entry: that trait's restricted value. Custom agents read their own store instead.
 # A saved_at that is not a number reads as 0. Keys the reader does not know are ignored.
@@ -206,17 +201,8 @@ def _of(doc: dict, source: str = "file") -> Settings:
     doc, _ = _migrate_doc(doc)
     problems: list[str] = []
 
-    # Returns doc[key] when it is a bool; the default when key is missing; else bad (noted).
-    def switch(key: str, default: bool, bad: bool, words: str) -> bool:
-        if key not in doc:
-            return default
-        if isinstance(doc[key], bool):
-            return doc[key]
-        problems.append(f"\"{words}\" is not on or off, so {'on' if bad else 'off'} is used")
-        return bad
-
-    # The retired global "enabled" value is deliberately ignored, valid or not.
-    strict = switch("strict", True, True, "Strict search limits")
+    # The retired global "enabled", "strict" and "limit_per_run" values are deliberately
+    # ignored, valid or not: web search has no search limit.
     paid = False
     if "paid" in doc:
         raw = doc["paid"]
@@ -225,35 +211,16 @@ def _of(doc: dict, source: str = "file") -> Settings:
         else:
             problems.append("\"Allow paid search\" is not on or off, so off is used")
     lim = _default_limit()
-    if "limit_per_run" in doc:
-        got = private_json.whole(doc["limit_per_run"], LIMIT_MIN, LIMIT_MAX)
-        if got is None:
-            lim = LIMIT_MIN
-            problems.append(f"\"Searches per run\" is not a whole number from {LIMIT_MIN} to "
-                            f"{LIMIT_MAX}, so {LIMIT_MIN} is used")
-        else:
-            lim = got
     fallback = doc.get("fallback", "")
     if not (isinstance(fallback, str) and (fallback == "" or fallback in
                                            routes.SUBSCRIPTION_ROUTES)):
         problems.append("The fallback search connection is not one Haskap can use, so "
                         "Automatic is used")
         fallback = ""
-    profiles: dict = {}
-    if "profiles" in doc:
-        raw = doc["profiles"]
-        if isinstance(raw, dict):
-            profiles = {k: (v if v in MODES else OFF) for k, v in raw.items() if isinstance(k, str)}
-            bad = sorted(k for k, v in raw.items() if isinstance(k, str) and v not in MODES)
-            if bad:
-                problems.append(f"The Web search of {', '.join(bad)} is not auto, on or off, "
-                                "so off is used")
-        else:
-            from harness.runtime import agent_profiles as ap
-
-            profiles = {p.id: OFF for p in ap.PROFILES}
-            problems.append("The agent profiles' Web search cannot be read, so every agent's "
-                            "is off")
+    # The retired per-profile Web search choices, kept as saved and never applied (mode_of).
+    raw = doc.get("profiles", {})
+    profiles = {k: v for k, v in raw.items() if isinstance(k, str)} \
+        if isinstance(raw, dict) else {}
     profile_settings: dict = {}
     raw = doc.get("profile_settings", {})
     if isinstance(raw, dict):
@@ -287,7 +254,7 @@ def _of(doc: dict, source: str = "file") -> Settings:
         problems.append("The agent profiles' Downloads, Communication and Interrupts cannot be read, "
                         "so every agent's are Offline, Blind and Silent")
     return Settings(fallback=fallback, limit_per_run=lim, paid_enabled=paid,
-                    strict=strict, profiles=profiles, profile_settings=profile_settings,
+                    strict=False, profiles=profiles, profile_settings=profile_settings,
                     saved_at=private_json.number(doc.get("saved_at")),
                     problems=tuple(problems), source=source)
 
@@ -328,9 +295,8 @@ def saved() -> Settings:
 # (without saved_at). harness.cli puts it in a sandboxed turn's environment.
 def handoff() -> str:
     s = current()
-    return json.dumps({"fallback": s.fallback,
-                       "limit_per_run": s.limit_per_run, "paid": {"enabled": s.paid_enabled},
-                       "strict": s.strict, "profiles": s.profiles,
+    return json.dumps({"fallback": s.fallback, "paid": {"enabled": s.paid_enabled},
+                       "profiles": s.profiles,
                        "profile_settings": s.profile_settings}, sort_keys=True)
 
 
@@ -342,9 +308,9 @@ def _write(doc: dict) -> None:
 
 
 # Saves Settings > Web search values; keys not given keep their saved value.
-# Inputs: changes may hold paid_enabled, strict (bool), limit_per_run (int from
-#   LIMIT_MIN to LIMIT_MAX) and fallback ("" for Automatic, or a subscription route; space is
-#   stripped). Other keys are ignored. A new fallback must be selectable now
+# Inputs: changes may hold paid_enabled (bool) and fallback ("" for Automatic, or a
+#   subscription route; space is stripped). Other keys are ignored, the retired strict and
+#   limit_per_run among them (web search has no search limit). A new fallback must be selectable now
 #   (routes.route_for(conn, rts)); re-saving the saved fallback skips that check. Kimi
 #   Platform (paid) is always refused as a fallback.
 # Returns: {"ok": True, "settings": current().view()}; {"ok": False, "error"} when changes is
@@ -365,18 +331,12 @@ def save(changes: dict, rts=None) -> dict:
         doc, _ = _migrate_doc(_read())
         before = _of(doc)
         new: dict = {}
-        for k in ("paid_enabled", "strict"):
+        for k in ("paid_enabled",):
             if k in changes:
                 if isinstance(changes[k], bool):
                     new[k] = changes[k]
                 else:
                     errors[k] = "must be on or off"
-        if "limit_per_run" in changes:
-            v = changes["limit_per_run"]
-            if private_json.whole(v, LIMIT_MIN, LIMIT_MAX) is not None:
-                new["limit_per_run"] = v
-            else:
-                errors["limit_per_run"] = f"must be a whole number from {LIMIT_MIN} to {LIMIT_MAX}"
         if "fallback" in changes:
             conn = changes["fallback"]
             conn = conn.strip() if isinstance(conn, str) else None
@@ -403,7 +363,9 @@ def save(changes: dict, rts=None) -> dict:
     return {"ok": True, "settings": current().view()}
 
 
-# Saves one agent profile's Web search mode; its models and other profiles are not changed.
+# Refuses to save an agent profile's Web search mode: the choice is retired (web search is on
+# for every agent that can search, with no search limit). Kept so an older page or script is
+# told so plainly; nothing is written.
 # Inputs: profile_id must be in agent_profiles.BY_ID; mode must be "auto", "on", "off", or
 #   "" to remove the saved choice and inherit the home profile's declared default.
 # Returns: {"ok": True, "profile", "mode", "settings": current().view()}, or
@@ -413,22 +375,8 @@ def save(changes: dict, rts=None) -> dict:
 #   from the file as saved (see save), with this profile's mode set or removed. When the saved
 #   profiles are not an object (read as every profile off), every other profile is written as off.
 def save_profile(profile_id: str, mode: str) -> dict:
-    from harness.runtime import agent_profiles as ap
-
-    if profile_id not in ap.BY_ID:
-        return {"ok": False, "error": f"no agent profile {profile_id!r}"}
-    if mode not in (*MODES, ""):
-        return {"ok": False, "error": "Web search must be auto, on, off or the profile default"}
-    with private_json.locked(LOCK):
-        doc, _ = _migrate_doc(_read())
-        raw = doc.get("profiles", {})
-        profiles = dict(raw) if isinstance(raw, dict) else dict(_of(doc).profiles)
-        if mode:
-            profiles[profile_id] = mode
-        else:
-            profiles.pop(profile_id, None)
-        _write({**doc, "profiles": dict(sorted(profiles.items(), key=lambda kv: str(kv[0])))})
-    return {"ok": True, "profile": profile_id, "mode": mode, "settings": current().view()}
+    return {"ok": False, "error": "Web search is on for every agent that can search, with no "
+                                  "search limit; there is no per-agent choice to save."}
 
 
 # Saves a built-in profile's Downloads, Communication and Interrupts; its other settings stay unchanged.

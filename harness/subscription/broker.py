@@ -131,7 +131,9 @@ class Session:
         # ``search_cap`` the most searches it may make, where the runtime
         # takes a cap.
         self.search = bool(search)
-        self.search_cap = int(search_cap) if search_cap else None
+        from harness.subscription.search_cap import cap_of
+
+        self.search_cap = cap_of(search_cap)
         # The run's searches left, shared by every session of the run, which
         # each search of this one takes from as it is allowed
         # (``search_cap.Allowance``): the run's own counter in this process,

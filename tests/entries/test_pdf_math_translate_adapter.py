@@ -122,7 +122,7 @@ def test_its_manifest_and_upstream_copy():
     assert e.source_refusal() == ""
     m = e.manifest
     assert m.upstream.licence == "AGPL-3.0-only" and m.upstream.tag == "v1.9.11"
-    assert m.network.search == "none" and m.controls["search_cap"] == "blocked"
+    assert m.network.search == "none" and m.controls["search"] == "blocked"
     assert m.controls["risky_commands"] == "no-commands"
     assert m.sandbox.workspace == "ro" and not m.network.hosts
     assert m.models.protocol == "openai-chat"

@@ -198,7 +198,7 @@ def test_its_manifest_calls_no_hosted_model_and_runs_no_commands():
     assert m.models.protocol == "none"
     assert set(m.models.connections.values()) == {"unsupported"}
     assert m.controls["risky_commands"] == "no-commands"
-    assert m.controls["search_cap"] == "blocked" and m.network.hosts == ()
+    assert m.controls["search"] == "blocked" and m.network.hosts == ()
     assert m.sandbox.workspace == "ro"
     assert m.install.method == "pip-venv" and m.install.source_use == "package"
     point = m.entry_points[0]
