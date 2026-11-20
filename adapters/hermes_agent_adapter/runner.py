@@ -26,8 +26,8 @@
 #     and session transcripts (sessions/) live in the home Haskap keeps for it
 #     (harness.entries.homes, under Haskap's data root, bound read-write by the broker: manifest
 #     sandbox.home), linked from its Hermes home; its session store (state.db, which it refuses
-#     to open through a link) is copied in before a run and back after it (two runs at once:
-#     the later one's copy is kept); what its package manager installs on first use goes to the
+#     to open through a link) is copied in before a run and what the run added or changed is
+#     merged back after it, so overlapping runs both keep theirs (sessions.py); what its package manager installs on first use goes to the
 #     home's packages/ (HERMES_RUNTIME_DIR: each artifact checked against its own lock's
 #     sha256, through the way out). The rest of its Hermes home (its configuration, gateway
 #     state, logs, caches) and HOME are the run's own, in its scratch, so two runs never share a
@@ -92,9 +92,11 @@ EVENTS = "hermes-events.jsonl"
 # and its skills.
 KEPT = ("memories", "skills", "cron", "sessions")
 # Its session store (session search over past runs), kept there too: it refuses to open its
-# database through a link, so it is copied into the run's Hermes home before the run and back
-# (SQLite's own backup, its write-ahead log included) after it.
+# database through a link, so each run works on a copy, and what it added or changed is merged
+# back when it ends, never copied over another run's (adapters/hermes_agent_adapter/sessions.py).
 STATE_DB = "state.db"
+# The run's baseline copy of it, in its scratch (what its merge compares against).
+STATE_BASE = "state.base.db"
 # The folder of the home Haskap keeps for it that is its package manager's store.
 PACKAGES = "packages"
 # Its tools that run a command, those that type into one its terminal started (with the
@@ -214,18 +216,6 @@ def kept_home(ctx) -> Path:
     return home
 
 
-# Copies SQLite database ``src`` to ``dest`` whole (SQLite's backup: its write-ahead log
-# included), replacing ``dest`` only once the copy is complete.
-def _copy_db(src: Path, dest: Path) -> None:
-    import sqlite3
-
-    tmp = dest.with_name(dest.name + ".copying")
-    tmp.unlink(missing_ok=True)
-    with sqlite3.connect(f"file:{src}?mode=ro", uri=True) as a, sqlite3.connect(tmp) as b:
-        a.backup(b)
-    os.replace(tmp, dest)
-
-
 # Returns: Its .env's text for ``ctx``: the accounts the person connected for it
 #   (harness.entries.accounts.env_for), one KEY="value" a line, its documented variables.
 def dotenv_text(ctx) -> str:
@@ -272,9 +262,10 @@ class _Runner:
             link = hermes / name
             if not link.is_symlink():
                 link.symlink_to(kept / name, target_is_directory=True)
-        kept_db = kept / STATE_DB
-        if kept_db.is_file() and not (hermes / STATE_DB).exists():
-            _copy_db(kept_db, hermes / STATE_DB)
+        if not (hermes / STATE_DB).exists():
+            from adapters.hermes_agent_adapter import sessions
+
+            sessions.start_copy(kept / STATE_DB, hermes / STATE_DB, s / STATE_BASE)
         conf, allow, dotenv = (hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                hermes / ".env")
         conf.write_text(yaml.safe_dump(config(ctx), sort_keys=False), encoding="utf-8")
@@ -338,13 +329,15 @@ class _Runner:
         dotenv = ctx.scratch / "hermes-home" / ".env"
         if dotenv.is_file() and not dotenv.is_symlink():
             dotenv.write_text("", encoding="utf-8")
-        # Its session history back into the home Haskap keeps for it.
+        # What its run added to its session history, merged into the home Haskap keeps for it.
         db = ctx.scratch / "hermes-home" / STATE_DB
         if db.is_file() and not db.is_symlink():
+            from adapters.hermes_agent_adapter import sessions
+
             try:
-                _copy_db(db, kept_home(ctx) / STATE_DB)
-            except Exception:  # noqa: BLE001 - a store that cannot be read keeps the last one
-                pass
+                sessions.merge_back(db, ctx.scratch / STATE_BASE, kept_home(ctx) / STATE_DB)
+            except Exception as exc:  # noqa: BLE001 - said; the run's own copy stays in its scratch
+                problems = (*problems, f"its session history could not be merged back ({exc})")
         point = ctx.entry_point.id
         if point in ("gateway", "cron"):
             what = "Its gateway stopped" if point == "gateway" else "Its due scheduled jobs ran"

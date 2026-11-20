@@ -118,6 +118,17 @@ def hermes_agent() -> bool:
         if outcome.status != "completed":
             print(outcome.detail)
         ok = ok and not failed
+    # Two overlapping runs on one home: both keep their sessions.
+    from tests.entries.test_hermes_agent_adapter import (
+        test_two_overlapping_jailed_runs_both_keep_their_sessions as overlapping)
+
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
+        try:
+            overlapping(Path(t))
+            print("ok   two overlapping runs both kept their sessions")
+        except AssertionError as exc:
+            print(f"FAIL two overlapping runs: {exc}")
+            ok = False
     return ok
 
 
