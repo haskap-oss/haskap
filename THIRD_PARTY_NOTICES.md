@@ -302,6 +302,15 @@ Voice input installs, on request:
 The installer checks itself on a clip from LibriSpeech (CC-BY-4.0, Panayotov et al.,
 openslr.org/12), which it downloads; Haskap does not distribute it.
 
+Voice calls install, the first time a call starts, and speak with the same sherpa-onnx:
+
+* Kokoro-82M v1.0 weights and voices (Apache-2.0, hexgrad), as exported to ONNX with int8
+  weights by k2-fsa (huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0, whose LICENSE
+  is the Apache License 2.0), with its US English lexicon, made by sherpa-onnx's scripts from
+  hexgrad/misaki's dictionaries (Apache-2.0). sherpa-onnx 2.0 reads it with no espeak-ng.
+* Silero VAD (MIT, snakers4/silero-vad), the copy sherpa-onnx's examples use
+  (huggingface.co/csukuangfj/vad).
+
 ## Tool search (installed by setup)
 
 Tool search, Haskap's search over the skills of its catalog's entries, installs (`./setup.sh`,
