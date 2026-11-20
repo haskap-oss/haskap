@@ -15,7 +15,9 @@
 #   noted and a tick on the current one, and nothing else (when a change applies and the rules no
 #   mode changes are in Help); arrows move, Enter chooses (saved on the server, read back),
 #   Escape closes and gives focus back to the chip. Haskap working is the two small arcs; the
-#   page loader the logo inside the two arcs, still under reduced motion.
+#   page loader the logo inside the two arcs, still under reduced motion. The start page's box is
+#   locked (read-only, no voice mode, no call) until GitHub is connected and a repository chosen,
+#   and unlocks with no reload once both are; a conversation's box is never locked.
 # Used by: pytest browser runs; no model or provider is contacted (Haskap is the stand-in of
 #   tests/support/planner_standin.py).
 
@@ -42,12 +44,117 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
 
 
+# The start page's first two steps (Connect GitHub, Choose a repository) as the server reports
+# them (stand-ins for UIState.github_status and target_chosen; nothing reaches GitHub): done
+# unless a test changes them. Until both are done the start page's composer is locked.
+@pytest.fixture(autouse=True)
+def steps(monkeypatch):
+    from harness.ui import server
+
+    done = {"github": True, "repo": True}
+    status = server.UIState.github_status
+    monkeypatch.setattr(server.UIState, "github_status", lambda self: (
+        {"connected": True, "login": "octo", "source": "token", "can_disconnect": True}
+        if done["github"] else status(self)))
+    monkeypatch.setattr(server.UIState, "target_chosen", lambda self: done["repo"])
+    return done
+
+
+# The start page's box as the page has it now: locked, its placeholder, the round button.
+LOCK = """const i = document.getElementById('input'), s = document.getElementById('send');
+  return {readOnly: i.readOnly, place: i.placeholder, disabled: s.disabled, mode: s.dataset.mode,
+          title: s.title, attach: document.getElementById('attach').disabled,
+          locked: document.getElementById('box').dataset.locked || ''}"""
+
+
+# The start page is locked until GitHub is connected and a repository chosen (the welcome's
+# steps 1 and 2): no typing, no voice mode, no call; both done, it unlocks with no reload, and
+# voice mode has the call. A conversation is never held.
+def test_the_start_page_waits_for_github_and_a_repository(world, steps, tmp_path, monkeypatch):  # noqa: F811
+    from harness.ui import server
+
+    # Haskap has its model (the stand-in answers its turns), so a fresh chat's call can start
+    # once unlocked.
+    planner_standin.install(monkeypatch)
+    options = server.UIState._planner_options
+    route, model = planner_standin.CONNECTION.split("/", 1)
+    monkeypatch.setattr(server.UIState, "_planner_options", lambda self: {
+        **options(self), "selected": {"route": route, "model": model, "name": "Haiku 5.5",
+                                      "route_name": "Claude", "route_kind": "subscription"}})
+    steps.update(github=False, repo=False)
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        signin.open_signed_in(page, world, "/")
+        page.js("await until(() => document.getElementById('box').haskapComposer && metaLoaded"
+                " && ghLoaded && plannerOpts, 30000); await new Promise(r => setTimeout(r, 200));"
+                " return 1", timeout=60)
+        # No GitHub, no repository: locked, and it says what to do first.
+        got = page.js(LOCK)
+        assert got == {"readOnly": True, "place": "Connect GitHub and choose a repository first",
+                       "disabled": True, "mode": "send",
+                       "title": "Connect GitHub and choose a repository first",
+                       "attach": True, "locked": "start-steps"}, got
+        # Typing does nothing; the round button cannot start voice mode.
+        page.click("#input")
+        page.call("Input.insertText", text="a")
+        assert page.js("return document.getElementById('input').value") == ""
+        page.js("document.getElementById('send').click(); await new Promise(r => setTimeout(r, 200));"
+                " return 1")
+        assert not page.js("return !!document.querySelector('[data-part=composer-listening]')")
+        # GitHub connected, no repository yet: still locked.
+        steps["github"] = True
+        page.js("await loadGithub(); return 1")
+        got = page.js(LOCK)
+        assert got["readOnly"] and got["disabled"] and got["place"] == "Choose a repository first"
+        assert page.js("return document.querySelector('[data-part=first-run-step][data-key=\"1\"]')"
+                       ".dataset.state") == "done"
+        # A repository but no GitHub: locked too.
+        steps.update(github=False, repo=True)
+        page.js("await loadGithub(); await loadMeta(); return 1")
+        got = page.js(LOCK)
+        assert got["readOnly"] and got["disabled"] and got["place"] == "Connect GitHub first"
+        # Both done: unlocked at once, no reload; voice mode, with the call between Mute and End.
+        steps["github"] = True
+        page.js("window.notReloaded = 1; await loadGithub(); return 1")
+        got = page.js(LOCK)
+        assert not got["readOnly"] and not got["disabled"] and got["mode"] == "voice", got
+        assert not got["attach"] and got["locked"] == "" and got["place"] != got["title"]
+        assert page.js("return window.notReloaded") == 1
+        assert page.js("return [...document.querySelectorAll('[data-part=first-run-step]')]"
+                       ".map(s => s.dataset.state)") == ["done", "done", "current"]
+        page.click("#send")
+        page.js("await until(() => document.querySelector('[data-voice-btn=end]'), 10000); return 1")
+        assert page.js("return [...document.querySelectorAll('[data-voice-btn]')].map(b => "
+                       "b.dataset.voiceBtn)") == ["mute", "call", "end"]
+        page.click("[data-voice-btn=end]")
+        page.click("#input")
+        page.call("Input.insertText", text="a")
+        assert page.js("return document.getElementById('input').value") == "a"
+        # A conversation is never held, even with the steps undone again.
+        steps.update(github=False, repo=False)
+        page.js("const r = await post('/api/agents/planner', {request: 'Check for secrets', connection: '"
+                + planner_standin.CONNECTION + "'}); await loadGithub(); await loadMeta();"
+                " location.hash = '#planner/' + r.id; await until(() => plannerHere()"
+                " && document.querySelector('[data-part=agent-conversation]'), 30000);"
+                " await new Promise(r => setTimeout(r, 300)); return 1", timeout=60)
+        got = page.js(LOCK)
+        assert not got["readOnly"] and got["locked"] == "" and not got["attach"], got
+        # Back on the start page, locked again.
+        page.js("open('none'); await new Promise(r => setTimeout(r, 300)); return 1")
+        assert page.js(LOCK)["readOnly"]
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
 def test_the_composer(world, tmp_path, width, height):  # noqa: F811
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         signin.open_signed_in(page, world, "/")
-        page.js("await until(() => document.getElementById('box').haskapComposer, 30000); return 1")
+        # (The start page's box unlocks once GitHub and the repository are read: steps.)
+        page.js("await until(() => document.getElementById('box').haskapComposer && metaLoaded"
+                " && ghLoaded && !document.getElementById('input').readOnly, 30000); return 1")
         first = page.js("""const s = document.getElementById('send'), i = document.getElementById('input');
             const empty = s.dataset.mode;
             i.value = 'hello'; i.dispatchEvent(new Event('input', {bubbles: true}));

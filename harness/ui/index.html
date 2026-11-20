@@ -3138,6 +3138,8 @@ async function loadGithub(){
 // Paints the GitHub account line and the repository button, and redraws the start page's steps.
 function paintGithub(){
   paintTarget(); paintSteps();
+  // The start page's composer unlocks (or locks) with the steps, with no reload.
+  updateComposer();
 }
 // Another tab (or this one, before) may have connected or disconnected
 // GitHub: asked again whenever the page comes back into view.
@@ -5654,6 +5656,8 @@ function renderWelcome(){
       // A suggestion only prepares an editable draft. Existing text, attachments and sends stay untouched.
       idea.onclick = () => {
         const input = $('#input');
+        // Locked until the first two steps are done (startSteps): said, nothing is put in the box.
+        if (input.readOnly) { announce(input.placeholder); return; }
         if (!input.value.trim()) {
           input.value = prompt; input.dispatchEvent(new Event('input', {bubbles: true}));
         } else announce('Your draft is kept. Clear it first to use a conversation idea.');
@@ -5690,18 +5694,32 @@ function paintStep(li, s){
 // the repository is step 2's (and changes only the repository), and the
 // GitHub account is managed from the repository button in the sidebar.
 // False when the start page is not on screen.
+// The start page's first two steps, from what the server says (meta, gh): GitHub connected
+// (conn), a repository chosen (chosen); ready once both are done, the step to take now (now). The
+// one source for the welcome's steps (paintSteps) and the start page's composer lock
+// (updateComposer): until ready, nothing can be typed or said there.
+function startSteps(){
+  const chosen = !!meta.repo_chosen, conn = !!gh.connected, ready = chosen && conn;
+  return {chosen, conn, ready, now: ready ? 3 : conn ? 2 : 1};
+}
+// What the start page's locked composer says to do first ('' once both steps are done).
+function startStepsFirst(){
+  const s = startSteps();
+  return s.ready ? '' : !s.conn && !s.chosen ? 'Connect GitHub and choose a repository first'
+    : !s.conn ? 'Connect GitHub first' : 'Choose a repository first';
+}
 function paintSteps(){
   const w = view.kind === 'none' && document.querySelector('#thread [data-part=welcome]');
   const all = w ? w.querySelectorAll('[data-part=first-run-step]') : [];
   if (all.length !== 3) return false;
-  const chosen = !!meta.repo_chosen, conn = !!gh.connected, now = chosen ? 3 : conn ? 2 : 1;
+  const {chosen, conn, now} = startSteps();
   // Opens the repository chooser without the account's Disconnect.
   const repoOnly = () => openGithub({repoOnly: true});
   paintStep(all[0], conn
     ? {done: true, title: 'Connect GitHub', detail: 'as @' + gh.login,
        action: chosen ? '' : 'Change', id: 'start-github', onclick: openGithub}
     : {now: now === 1, title: 'Connect GitHub', id: 'start-github', onclick: openGithub,
-       detail: gh.error ? gh.error : chosen ? 'optional for a local checkout; needed to publish a pull request'
+       detail: gh.error ? gh.error : chosen ? 'needed to start, and to publish a pull request'
          : gh.source === 'disconnected' ? 'disconnected; local clones and runs are kept' : 'lets Haskap clone your repository',
        action: 'Connect', primary: now === 1});
   paintStep(all[1], chosen
@@ -6695,7 +6713,7 @@ function updateComposer(){
   if (view.kind !== 'none' && typeof callRefused !== 'undefined') callRefused = '';
   if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) return window.HaskapNativeMac.mainComposer();
   $('#attach').disabled = false;
-  $('#file').disabled = false; $('#input').readOnly = false;
+  $('#file').disabled = false; $('#input').readOnly = false; delete $('#box').dataset.locked;
   const inp = $('#input'), send = $('#send'), hint = $('#hint'), box = $('#box'), done = $('#done');
   // Only a conversation has a composer. Setting up and running are not
   // conversations; their one decision is on the page.
@@ -6797,10 +6815,17 @@ function updateComposer(){
       if (!po.configured && !(po.connections || []).some(c => c.available)) {
         const m = el('a', null, 'Open Model providers'); m.href = '#settings/models'; m.id = 'planner-providers-link';
         m.onclick = e => { e.preventDefault(); goSection('models'); }; line.append(' · ', m); } }
-    // Making an agent works on no repository, so it needs none chosen. Nothing is said under the
-    // box: the welcome's steps above it show Choose a repository as the step to do now.
-    if (!meta.repo_chosen && !agentIntent) {
-      send.disabled = true;
+    // Until GitHub is connected and a repository chosen (the welcome's steps 1 and 2,
+    // startSteps), nothing can be typed or said here: the box is read-only, the round button
+    // (so voice mode and its call) and Attach are disabled, and the box says what to do first.
+    // Making an agent works on no repository, so New agent and Edit with Haskap are not held.
+    const first = agentIntent ? '' : startStepsFirst();
+    if (first) {
+      inp.readOnly = true; $('#attach').disabled = true; $('#file').disabled = true;
+      // The round button reads the box as read-only: no voice mode.
+      const c = box.haskapComposer; if (c) c.refresh();
+      send.disabled = true; inp.placeholder = first; send.title = first;
+      box.dataset.locked = 'start-steps';
     } else {
       const blocked = filesBlockSend(where);
       send.disabled = sending || !!blocked || (plannerOpts && !pl);
@@ -7035,7 +7060,8 @@ $('#attach').onclick = () => { $('#file').click(); kindsOfFiles(); };
 $('#file').onchange = () => { const list = [...$('#file').files]; $('#file').value = ''; addFiles(list); };
 // Files dropped on the composer are attached the same way.
 $('#box').addEventListener('dragover', e => { e.preventDefault(); });
-$('#box').addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
+// (Not while the box is locked: the start page before its first two steps are done.)
+$('#box').addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); if (!$('#input').readOnly) addFiles([...e.dataTransfer.files]); } });
 // Why the draft at where cannot be sent yet because of its files (reading, failed, or text missing
 // and not acknowledged), or ''.
 function filesBlockSend(where){

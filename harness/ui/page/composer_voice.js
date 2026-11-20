@@ -18,7 +18,9 @@
 const convId = () => (typeof plannerHere === 'function' && plannerHere() ? view.id : '');
 
 // A fresh chat (the start page, no conversation yet): a call there starts its conversation.
-const callFresh = () => typeof view !== 'undefined' && view.kind === 'none';
+// (Not while the start page is locked: GitHub and a repository come first, index.html startSteps.)
+const callFresh = () => typeof view !== 'undefined' && view.kind === 'none'
+  && (typeof startSteps !== 'function' || startSteps().ready);
 // The connection a first message would be sent on (GET /api/planner's "catalog"), or ''.
 const callConnection = () => (((typeof plannerOpts !== 'undefined' && plannerOpts) || {}).catalog || {}).connection || '';
 // Why the last call from a fresh chat could not start ('' when none): said under the box, where a

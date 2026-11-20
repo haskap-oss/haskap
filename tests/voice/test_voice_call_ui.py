@@ -95,8 +95,11 @@ def _stand_ins(monkeypatch, *scripts) -> dict:
     monkeypatch.setattr(server.UIState, "_planner_options", lambda self: {
         **options(self), "selected": {"route": route, "model": model, "name": "Haiku 5.5",
                                       "route_name": "Claude", "route_kind": "subscription"}})
-    # A repository is chosen: the start page's round button is not held for one.
+    # GitHub is connected and a repository chosen (stand-ins; nothing reaches GitHub): the start
+    # page's composer is not locked.
     monkeypatch.setattr(server.UIState, "target_chosen", lambda self: True)
+    monkeypatch.setattr(server.UIState, "github_status", lambda self: {
+        "connected": True, "login": "octo", "source": "token", "can_disconnect": True})
     op, made = opener(*scripts)
     agents = call.Agents
     monkeypatch.setattr(call, "Agents", lambda: agents(opener=op))
