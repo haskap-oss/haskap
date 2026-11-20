@@ -20,7 +20,9 @@
 #
 # --keep (repeatable) imports only those paths of the commit (folders or files, from the
 # repository's root; its licence files must be among them), for a very large repository of
-# which an entry uses a small part (a skill pack's skills). Only those paths are fetched; the
+# which an entry uses a small part (a skill pack's skills). A repository with no licence at its
+# root that licenses each folder on its own may instead have each kept folder hold its own
+# licence file at its top. Only those paths are fetched; the
 # record lists them; every file kept is still byte for byte the upstream's.
 #
 # An existing <folder>/<id>/ is replaced only with --replace, and only after the new copy is
@@ -41,6 +43,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from harness.entries import areas, upstream
+
+
+# Returns: Whether folder ``d`` holds a licence file (LICENSE, LICENCE or COPYING...) at its top.
+def _licensed(d: Path) -> bool:
+    return any(p.is_file() and p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING"))
+               for p in d.iterdir())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -102,11 +110,15 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(exc, file=sys.stderr)
             return 1
-        # Every source carries its licence text word for word, at its root.
-        if not any(p.is_file() and p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING"))
-                   for p in work.iterdir()):
+        # Every source carries its licence text word for word, at its root; a source imported
+        # in part from a repository that licenses each folder on its own (anthropics/skills:
+        # a LICENSE.txt in each skill's folder, none at the root) carries one in each folder
+        # kept.
+        if not (_licensed(work) or (keep and all(
+                (work / k).is_dir() and _licensed(work / k) for k in keep))):
             print(f"{args.repo} at {args.commit[:12]} has no licence file at its root "
-                  "(LICENSE, LICENCE or COPYING); keep it with --keep", file=sys.stderr)
+                  "(LICENSE, LICENCE or COPYING), nor one in each folder kept; keep it with "
+                  "--keep", file=sys.stderr)
             return 1
         record = upstream.write_record(
             work, repo=args.repo, commit=args.commit, tag=args.tag, licence=args.licence,

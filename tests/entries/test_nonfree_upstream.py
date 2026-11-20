@@ -87,6 +87,24 @@ def test_a_source_without_its_licence_file_is_refused(tmp_path, importer, capsys
     assert not (tmp_path / upstream.NONFREE / "nc-skills").exists()
 
 
+# A repository that licenses each folder on its own (anthropics/skills: a LICENSE.txt in each
+# skill's folder, none at the root) is imported in part when each folder kept has its licence;
+# a kept folder without one is refused.
+def test_a_partial_import_may_carry_a_licence_in_each_folder_kept(tmp_path, importer, capsys):
+    del importer.files["LICENSE"]
+    importer.files["skills/review/LICENSE.txt"] = "Apache License\n"
+    assert importer.main(["nc-skills", REPO, COMMIT, "--licence", "CC-BY-NC-4.0",
+                          "--non-free", "--keep", "skills/review"]) == 0
+    dest = tmp_path / upstream.NONFREE / "nc-skills"
+    assert (dest / "skills/review/LICENSE.txt").is_file() and not (dest / "LICENSE").exists()
+    importer.files["skills/other/SKILL.md"] = "---\nname: other\n---\nOther.\n"
+    assert importer.main(["nc-other", REPO, COMMIT, "--licence", "CC-BY-NC-4.0",
+                          "--non-free", "--keep", "skills/review", "--keep",
+                          "skills/other"]) == 1
+    assert "nor one in each folder kept" in capsys.readouterr().err
+    assert not (tmp_path / upstream.NONFREE / "nc-other").exists()
+
+
 def _manifest_data(licence: str, path: str) -> dict:
     data = registry.get("premortem").manifest.model_dump(by_alias=True, mode="json")
     data.update(id="nc-skills", name="NC skills")
