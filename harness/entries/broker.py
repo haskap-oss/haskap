@@ -487,7 +487,7 @@ class Broker:
         # it while it may renew it (harness.entries.signin_hold), as Haskap's own do.
         holds_signin = bool(req.get("signin") and entry.manifest.sandbox.signin == "claude-code"
                             and not remote)
-        for name in getattr(entry.manifest.install, "toolchains", ()) or ():
+        for name in getattr(getattr(entry.manifest, "install", None), "toolchains", ()) or ():
             # A pinned tool it names (install.toolchains), read-only.
             from harness.runtime import toolchains
 
