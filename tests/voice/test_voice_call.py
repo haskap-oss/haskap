@@ -124,7 +124,7 @@ def test_each_member_has_a_voice_no_other_member_has(tmp_path):
     choices.mark_failed("whisper-small", "x")
     assert choices.saved()["haskap_voice"] == {"source": "local", "voice": "owen"}
 
-    cid, op, made = _conversation(tmp_path, [[("text", "Hi.")]],
+    cid, op, _made = _conversation(tmp_path, [[("text", "Hi.")]],
                                   [[("call", "give_verdict", VERDICT), ("text", "Hm.")]],
                                   [[("call", "give_verdict", VERDICT), ("text", "Ok.")]])
     c = _start(tmp_path, cid, op)
@@ -139,7 +139,7 @@ def test_each_member_has_a_voice_no_other_member_has(tmp_path):
 def test_talking_over_a_member_stops_it_at_once_unless_muted(tmp_path):
     long = ("First, the plan has four steps. Second, the art comes before the build. "
             "Third, Godogen builds the game. Fourth, you approve it at the end.")
-    cid, op, made = _conversation(tmp_path, [[("text", long)], [("text", long)]])
+    cid, op, _made = _conversation(tmp_path, [[("text", long)], [("text", long)]])
     eng = FakeEngine()
     eng.gate = threading.Semaphore(0)
     c = _start(tmp_path, cid, op, eng)
@@ -250,7 +250,7 @@ def test_what_a_member_shares_reaches_the_stage_and_the_chat(tmp_path):
 
 
 def test_everything_spoken_is_in_the_chat_marked_spoken_with_its_voice(tmp_path):
-    cid, op, made = _conversation(tmp_path, [[("text", "Sure. I will **add** an art step.")],
+    cid, op, _made = _conversation(tmp_path, [[("text", "Sure. I will **add** an art step.")],
                                              [("text", "Typed back.")]])
     eng = FakeEngine()
     c = _start(tmp_path, cid, op, eng)
@@ -369,7 +369,7 @@ def _post(path, body, state=None):
 
 
 def test_the_routes_start_follow_and_leave_a_call(tmp_path, monkeypatch):
-    cid, op, made = _conversation(tmp_path, [[("text", "Hello, I am Haskap.")]])
+    cid, op, _made = _conversation(tmp_path, [[("text", "Hello, I am Haskap.")]])
     monkeypatch.setattr(call, "make_engine", FakeEngine)
     agents = call.Agents
     monkeypatch.setattr(call, "Agents", lambda: agents(root=tmp_path, opener=op))
@@ -473,7 +473,7 @@ def test_another_voice_source_says_haskaps_words(tmp_path, monkeypatch):
     monkeypatch.setitem(speech.SOURCES, "remote", src)
     speech.set_haskap_voice("vale", source="remote")
     assert choices.saved()["haskap_voice"] == {"source": "remote", "voice": "vale"}
-    cid, op, made = _conversation(tmp_path, [[("text", "From afar.")], [("text", "Local now.")]])
+    cid, op, _made = _conversation(tmp_path, [[("text", "From afar.")], [("text", "Local now.")]])
     eng = FakeEngine()
     c = _start(tmp_path, cid, op, eng)
     c.invite("critic")

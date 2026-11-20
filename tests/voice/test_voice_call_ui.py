@@ -73,17 +73,20 @@ def world(monkeypatch):
     monkeypatch.setattr(groupchat, "skill_text", lambda g: f"# {g.skill}\nThe skill.")
     monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
     monkeypatch.setattr(call_route, "ready", lambda: None)
+    from harness.voice import speech
+
+    monkeypatch.setattr(speech, "sample", lambda v: (16000, _tone(0.5)))
     eng = Engine()
     monkeypatch.setattr(call, "make_engine", lambda: eng)
     started = []
     monkeypatch.setattr(plan_runs, "start", lambda state, cid, body: (
         started.append((cid, body)) or (202, {"run_id": "run-call-1"})))
-    op, made = opener(
+    op, _made = opener(
         [[("call", "propose_task", TASK), ("text", "Proposed.")]],
         # Haskap on the call: shares the plan while it explains it; later replies to the guest.
         [[("call", "share_on_stage", {"what": "plan", "point_at": "gitleaks"}),
-          ("text", "Here is the plan. It has two steps. Superpowers builds the fix. Gitleaks "
-                   "checks it for secrets.")],
+          ("text", ("Here is the plan. It has two steps. Superpowers builds the fix. "
+                    "Gitleaks checks it for secrets."))],
          [("call", "ask_person", {"action": "start_run", "why": "The Reviewer agrees."}),
           ("text", "Good point. Shall I start the run?")]],
         # The Reviewer, invited by the person's words.
@@ -175,6 +178,8 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
         _until(page, "!!document.querySelector('.vc-share[data-kind=plan]')", 30000)
         _until(page, "!!document.querySelector('.vc-tile.speaking[data-member=haskap] .vc-bars')", 30000)
         assert page.js("return document.querySelector('.vc-cap b').textContent") == "Haskap"
+        # Its clip is decoded and playing (WebAudio), not skipped.
+        _until(page, "!!(window.HaskapCall.current().playing && window.HaskapCall.current().playing.node)")
         nodes = page.js("return [...document.querySelectorAll('.vc-node')].map(n => [n.querySelector("
                         "'b').textContent, n.classList.contains('point')])")
         assert nodes == [["Your request", False], ["superpowers", False], ["gitleaks", True],
@@ -255,6 +260,20 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
         text = page.js("return document.querySelector('[data-part=np-messages]').innerText")
         assert "spoken · Nora" in text and "Here is the plan." in text
         assert page.js("return !!document.querySelector('[data-part=np-shared]')")
+
+        # Haskap's voice for Settings' Voice card: the voices, saved on change, and Listen.
+        page.js("document.body.append(window.HaskapCall.haskapVoiceRow()); await until(() =>"
+                " document.querySelectorAll('[data-part=haskap-voice] option').length > 5); return 1")
+        assert page.js("return document.querySelector('[data-part=haskap-voice] select').value") == "nora"
+        page.js("const s = document.querySelector('[data-part=haskap-voice] select'); s.value = 'owen';"
+                " s.dispatchEvent(new Event('change')); await until(() => /Owen/.test(document."
+                "querySelector('.vc-voice-said').textContent)); return 1")
+        from harness.voice import speech
+
+        assert speech.haskap_choice() == {"source": "local", "voice": "owen"}
+        page.click("[data-part=haskap-voice-listen]")
+        _until(page, "!document.querySelector('[data-part=haskap-voice-listen]').disabled")
+        assert page.js("return document.querySelector('.vc-voice-said').textContent") == ""
         assert not page.errors, page.errors
     finally:
         page.close()

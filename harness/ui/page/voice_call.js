@@ -123,6 +123,9 @@
 .vcall .vc-leave{background:var(--st-failed);color:var(--st-on);border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer;min-height:44px}
 .vc-wait{flex:1;display:grid;place-items:center;align-content:center;gap:12px;padding:24px;text-align:center;color:var(--dim)}
 .vc-wait progress{width:min(320px,80vw)}
+.vc-voice-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.vc-voice-row label{font-weight:500}.vc-voice-row select{min-width:0;max-width:100%;min-height:36px}
+.vc-voice-said{flex-basis:100%;font-size:12.5px;color:var(--dim)}.vc-voice-said:empty{display:none}
 @media (max-width:900px){.vc-panel{position:absolute;inset:auto 0 0 0;height:58%;flex:none;border-left:0;border-top:1px solid var(--line);z-index:4;box-shadow:var(--shadow-lg)}}
 @media (max-width:560px){.vc-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:minmax(110px,1fr)}.vc-cb span{display:none}.vc-cb{min-width:42px;padding:6px 4px}.vc-ctrl{gap:4px;flex-wrap:nowrap}.vc-gap{display:none}.vc-top .vc-pill2+.vc-pill2{display:none}.vc-strip .vc-tile{flex-basis:110px}.vc-gap{flex-basis:4px}.vc-leave{padding:10px 14px}.vc-title{max-width:52vw}.vc-stage{padding:10px}}
 @media (prefers-reduced-motion:reduce){.vc-bars i,.vc-tile.speaking .vc-av{animation:none}}`;
@@ -602,5 +605,43 @@
     }
   }
 
-  window.HaskapCall = {start, current: () => current};
+  // Returns: the "Haskap's voice" row for Settings' Voice card: the voices as a select (saved on
+  //   change as voice.haskap_voice, {source, voice}) and Listen (a sample said on this computer;
+  //   the voices install first when they are not yet). Settings places it; nothing else does.
+  function haskapVoiceRow() {
+    addStyle();
+    const row = mk('div', 'vc-voice-row'); row.dataset.part = 'haskap-voice';
+    const sel = mk('select'); sel.id = 'haskap-voice-' + Math.random().toString(36).slice(2, 7);
+    const label = mk('label', null, 'Haskap’s voice'); label.htmlFor = sel.id;
+    const listen = mk('button', 'ghost', 'Listen'); listen.type = 'button'; listen.dataset.part = 'haskap-voice-listen';
+    const said = mk('span', 'vc-voice-said'); said.setAttribute('role', 'status');
+    const voices = body => call('/api/voice/voices', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+      .catch(() => ({error: 'Could not reach Haskap. Check it is still running, then try again.'}));
+    call('/api/voice/voices').then(d => {
+      for (const v of (d && d.voices) || []) { const o = mk('option', null, v.name + (v.sounds ? ' · ' + v.sounds : '')); o.value = v.id; sel.append(o); }
+      if (d && d.haskap_voice) sel.value = d.haskap_voice.voice;
+    }).catch(() => { said.textContent = 'The voices could not be read.'; });
+    sel.onchange = async () => { const r = await voices({op: 'haskap_voice', voice: sel.value, source: 'local'});
+      said.textContent = r.error || ('Haskap speaks with ' + r.name + ' on calls.'); };
+    listen.onclick = async () => {
+      listen.disabled = true; said.textContent = 'Saying a sample on this computer…';
+      const r = await voices({op: 'listen', voice: sel.value}); listen.disabled = false;
+      const sp = r && r.speech;
+      if (sp && sp.state === 'installing') { said.textContent = 'Installing the voices first (' + Math.round((sp.done || 0) / 1048576) + ' of ' + Math.round((sp.total || 0) / 1048576) + ' MB). Try again in a moment.'; return; }
+      if (!r || !r.audio) { said.textContent = (r && r.error) || 'It could not be said.'; return; }
+      // Played with WebAudio (the page's rules load no media from data: addresses).
+      try {
+        const bin = atob(r.audio), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx();
+        const node = ctx.createBufferSource(); node.buffer = await ctx.decodeAudioData(bytes.buffer);
+        node.connect(ctx.destination); node.onended = () => ctx.close().catch(() => {}); node.start();
+        said.textContent = '';
+      } catch (e) { said.textContent = 'The browser did not play it.'; }
+    };
+    row.append(label, sel, listen, said);
+    return row;
+  }
+
+  window.HaskapCall = {start, current: () => current, haskapVoiceRow};
 })();

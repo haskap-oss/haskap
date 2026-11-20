@@ -443,7 +443,7 @@ def assign(members: list[str], taken: dict[str, str] | None = None) -> dict[str,
     if not pinned:
         return {}
     out: dict[str, Voice] = {}
-    used = lambda: {v.id for v in out.values()}  # noqa: E731 - the ids taken so far
+    used = lambda: {v.id for v in out.values()}  # the ids taken so far
     known = {v.id: v for v in pinned}
     for src in SOURCES.values():
         if not src.refusal():
