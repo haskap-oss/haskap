@@ -273,3 +273,22 @@ def test_the_real_pins_name_the_projects_whose_sources_are_pinned():
         assert rec["licence"] == "MIT" and rec["tag"] == ver
     assert call_tools.specs  # (the tools module loads)
     assert call.get("planner-0000000000000000") is None
+
+
+def test_the_stage_frames_serve_only_their_files(tmp_path, monkeypatch):
+    from harness.ui import stage_view
+
+    assert stage_view.frame_file("ink.html")[1].startswith("text/html")
+    assert stage_view.frame_file("deck.js")[1] == "text/javascript"
+    assert "sandbox allow-scripts" in stage_view.POLICY and "connect-src 'self'" in stage_view.POLICY
+    home = tmp_path / "stage"
+    (home / "reveal" / "dist").mkdir(parents=True)
+    (home / "reveal" / "dist" / "reveal.js").write_text("x")
+    (tmp_path / "secret.js").write_text("no")
+    monkeypatch.setattr(stage, "find", lambda: home)
+    assert stage_view.frame_file("lib/reveal/dist/reveal.js") == (b"x", "text/javascript")
+    for bad in ("lib/reveal/../../secret.js", "lib/other/x.js", "lib/reveal/dist/none.js",
+                "../stage_view.py", "lib/reveal/dist/reveal.exe"):
+        assert stage_view.frame_file(bad) is None, bad
+    monkeypatch.setattr(stage, "find", lambda: None)
+    assert stage_view.frame_file("lib/reveal/dist/reveal.js") is None

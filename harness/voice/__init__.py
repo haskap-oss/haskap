@@ -10,5 +10,6 @@
 # The voice call: speech.py (its voices, installed on the first call, and each member's voice
 # setting; the voice sources), worker.py and speech_driver.py (the confined speaker and
 # listener kept up for a call), speakable.py (a reply as sentences to say), call.py (the call:
-# members, turns, barge-in, the stage, actions to approve), call_tools.py (what a member may do
-# on a call), call_route.py (the page's requests).
+# members, turns, barge-in, the stage, actions to approve), call_tools.py (what Haskap may do
+# on a call), stage.py (the stage's pinned tools, anchors, cues and decks), call_route.py (the
+# page's requests).
