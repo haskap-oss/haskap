@@ -311,3 +311,59 @@ def test_with_no_answer_yet_there_are_no_sources_to_show(tmp_path):
         assert bad and "no answer" in said
     finally:
         call.CALLS.clear()
+
+
+# The engines as the UI runs them: each a host run started as from its entry's page
+# (harness.ui.host_runs.start), its step's outputs and searches read from its own folder.
+def _host_run(tmp_path, monkeypatch, status: str, outputs: dict[str, str]):
+    from harness.ui import host_runs
+
+    d = tmp_path / "host-run"
+    (d / "host" / "loop").mkdir(parents=True)
+    made = []
+    for name, text in outputs.items():
+        f = d / "host" / "nodes" / "run-1" / "outputs" / f"{name}.out"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+        made.append({"name": name, "path": str(f.relative_to(d))})
+    (d / "host" / "loop" / "journal.jsonl").write_text("\n".join(json.dumps(x) for x in (
+        {"event": "started", "node": "run", "op_id": "o1", "kind": "entry"},
+        {"event": "finished", "op_id": "o1", "result": {"status": status, "outputs": made}})))
+    (d / "searches.jsonl").write_text(json.dumps(
+        {"status": "searched", "query": "q", "results": [{"title": "W", "url": WIKI}]}) + "\n")
+    started = []
+    monkeypatch.setattr(host_runs, "start", lambda state, entry, body: (
+        started.append((entry, body)) or (202, {"run_id": "host-x"})))
+    monkeypatch.setattr(host_runs, "run_dir", lambda state, run_id: d)
+    e = researcher.HostEngines()
+    e.state = object()
+    return e, started
+
+
+def test_the_engines_run_as_host_runs_and_take_only_a_completed_steps_answer(tmp_path,
+                                                                            monkeypatch):
+    doc = {"answer": "Hardy to -46 C [1].", "sources": [{"n": 1, "title": "W", "url": WIKI}]}
+    e, started = _host_run(tmp_path, monkeypatch, "completed", {"sources": json.dumps(doc)})
+    got = e.quick("How hardy is haskap?", CLAUDE)
+    assert got["answer"] == doc["answer"] and got["run_id"] == "host-x"
+    assert got["searches"][0]["results"][0]["url"] == WIKI
+    entry, body = started[0]
+    assert entry == "vane" and body["task"] == "How hardy is haskap?" and body["model"] == CLAUDE
+    assert body["works_on"] == "nothing"
+
+
+def test_an_engine_step_that_failed_gives_no_answer(tmp_path, monkeypatch):
+    e, _ = _host_run(tmp_path, monkeypatch, "failed", {"sources": "{}"})
+    with pytest.raises(researcher.ResearchError, match="failed"):
+        e.quick("q", CLAUDE)
+    assert e.deep_result("host-x")["state"] == "failed"
+
+
+def test_a_deep_researchs_report_is_read_from_its_step(tmp_path, monkeypatch):
+    e, started = _host_run(tmp_path, monkeypatch, "completed",
+                           {"report": "# R\n\nSee [W](" + WIKI + ")."})
+    assert e.deep("History of haskap", CLAUDE) == {"run_id": "host-x"}
+    assert started[0][0] == "gpt-researcher"
+    got = e.deep_result("host-x")
+    assert got["state"] == "done" and got["report"].startswith("# R")
+    assert got["searches"][0]["query"] == "q"

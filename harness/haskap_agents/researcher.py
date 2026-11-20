@@ -256,17 +256,25 @@ class HostEngines:
             raise ResearchError(str(out.get("error") or f"it could not start ({status})"))
         return str(out["run_id"])
 
-    # Returns: (the run's state, the folder of its entry step's outputs, or None).
-    def _outputs(self, run_id: str) -> tuple[str, Path | None]:
+    # Returns: (the run's state, how its entry step ended: "" while it runs, else its status
+    #   ("completed", "failed", ...), the files it made by output name). Read from the run's
+    #   own folder: its state (harness.host.runs) and its journal of finished steps
+    #   (host/loop/journal.jsonl: the step's outputs, by their paths in the run folder).
+    def _outputs(self, run_id: str) -> tuple[str, str, dict[str, Path]]:
         from harness.host import runs
 
         d = self._dir(run_id)
         if d is None:
-            return "missing", None
-        nodes = sorted((d / "host" / "nodes").glob("run-*"), key=lambda p: p.stat().st_mtime)
-        made = nodes[-1] / "outputs" if nodes else None
+            return "missing", "", {}
         st = (runs.describe(d) or {}).get("state") or "running"
-        return st, made
+        ended, result = _step_end(d / "host" / "loop" / "journal.jsonl", "run")
+        made = {}
+        for o in result.get("outputs") or []:
+            path = (d / str(o.get("path") or "")).resolve()
+            if isinstance(o, dict) and o.get("name") and path.is_relative_to(d.resolve()) \
+                    and path.is_file():
+                made[str(o["name"])] = path
+        return st, ended, made
 
     # Returns: The links the run's searches returned through Haskap (its searches.jsonl).
     def _searched(self, run_id: str) -> list[dict]:
@@ -281,20 +289,24 @@ class HostEngines:
         run_id = self._start(QUICK, question, connection)
         end = time.monotonic() + QUICK_SECONDS
         while time.monotonic() < end:
-            st, made = self._outputs(run_id)
-            got = made / "answer.json" if made is not None else None
-            if got is not None and got.is_file():
+            st, ended, made = self._outputs(run_id)
+            if ended:
+                # Only an answer of a step that ended completed (its adapter checked its
+                # citations against its searches) is taken; the run then waits for the person's
+                # decision, or ends by the approval mode, as every run does.
+                got = made.get("sources")
+                if ended != "completed" or got is None:
+                    raise ResearchError(f"Vane did not answer (its run {run_id}: {ended})")
                 try:
                     doc = json.loads(got.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
-                    doc = None
-                if isinstance(doc, dict):
-                    return {"run_id": run_id, "answer": str(doc.get("answer") or ""),
-                            "sources": list(doc.get("sources") or []),
-                            "searches": self._searched(run_id)}
-            # (Waiting for the person's decision with its outputs made: read them next time.)
-            if st in ("ended", "interrupted", "missing") or (st == "waiting" and made is None):
-                raise ResearchError(f"Vane's run {run_id} ended without an answer")
+                    raise ResearchError(f"Vane's answer could not be read (its run {run_id})") \
+                        from None
+                return {"run_id": run_id, "answer": str(doc.get("answer") or ""),
+                        "sources": list(doc.get("sources") or []),
+                        "searches": self._searched(run_id)}
+            if st in ("ended", "interrupted", "missing"):
+                raise ResearchError(f"Vane's run {run_id} ended before it answered")
             time.sleep(POLL_SECONDS)
         raise ResearchError(f"Vane's run {run_id} took too long")
 
@@ -305,14 +317,39 @@ class HostEngines:
     # Returns: The deep research's report once its run made it: {"state": "running" |
     #   "done" | "failed", "report" (Markdown), "searches": [rows], "why"}.
     def deep_result(self, run_id: str) -> dict:
-        st, made = self._outputs(run_id)
-        reports = sorted(made.glob("*.md")) if made is not None and made.is_dir() else []
-        if reports:
-            return {"state": "done", "report": reports[-1].read_text(encoding="utf-8"),
+        st, ended, made = self._outputs(run_id)
+        report = made.get("report")
+        if ended == "completed" and report is not None:
+            return {"state": "done", "report": report.read_text(encoding="utf-8"),
                     "searches": self._searched(run_id)}
-        if st in ("ended", "interrupted", "missing"):
-            return {"state": "failed", "why": f"GPT Researcher's run {run_id} made no report"}
+        if ended or st in ("ended", "interrupted", "missing"):
+            return {"state": "failed", "why": f"GPT Researcher's run {run_id} made no report"
+                                              + (f" ({ended})" if ended else "")}
         return {"state": "running"}
+
+
+# Returns: (how the last visit of step ``node`` of a host run ended, from its journal: the
+#   status its finished event gives ("completed", "failed", "stopped"), "" while it has not
+#   finished or the journal cannot be read; that event's result, {} before).
+def _step_end(journal: Path, node: str) -> tuple[str, dict]:
+    try:
+        lines = journal.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return "", {}
+    ops, out, got = set(), "", {}
+    for ln in lines:
+        try:
+            ev = json.loads(ln)
+        except ValueError:
+            continue
+        if ev.get("event") == "started" and ev.get("node") == node:
+            ops.add(ev.get("op_id"))
+            out, got = "", {}
+        elif ev.get("event") == "finished" and ev.get("op_id") in ops:
+            got = ev.get("result") if isinstance(ev.get("result"), dict) else {}
+            out = str(got.get("status") or (got.get("agent_outputs") or {}).get("exit_status")
+                      or "finished")
+    return out, got
 
 
 ENGINES = HostEngines()
