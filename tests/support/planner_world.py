@@ -647,6 +647,11 @@ def plan_ui(route: str, tmp_path: Path, monkeypatch, *, connect: bool = True,
     ui["state"].target_override = repo
     ui["repo"] = repo
     plan.repo = str(repo)
+    # GitHub connected (the stand-in's token), as a person has before describing a task: the start
+    # page stays locked until GitHub is connected and a repository chosen (the owner's rule).
+    from harness.github import auth
+
+    auth.save_token(standin.TOKEN)
     if connect:
         plan.connect()
     from harness.runtime import agent_profiles as ap

@@ -182,7 +182,9 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         plan.hold()
         send_message(page, OPENING)
         cid = planner_opened(page)
-        working = page.js("""await until(() => document.querySelector('[data-part=agent-conversation]').innerText.includes('Working'), 30000);
+        # The model chip reads the conversation's model once it has an id; it is waited for too.
+        working = page.js("""await until(() => document.querySelector('[data-part=agent-conversation]').innerText.includes('Working')
+              && /GPT-5\\.6[- ]Terra/.test((document.querySelector('#box [data-part=composer-model]') || {}).innerText || ''), 30000);
             return {text: document.querySelector('[data-part=agent-conversation]').innerText,
                     stop: document.getElementById('send').dataset.mode === 'stop',
                     model: (document.querySelector('#box [data-part=composer-model]') || {}).innerText || '',

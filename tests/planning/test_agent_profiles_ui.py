@@ -131,7 +131,7 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
             library: document.getElementById('nav-library').getAttribute('aria-current'),
             side: getComputedStyle(document.getElementById('side')).display,
             nav: document.getElementById('nav-profiles').innerText.trim(),
-            heading: document.getElementById('profiles-heading').innerText, title: document.getElementById('title').innerText,
+            heading: document.getElementById('profiles-heading').innerText, title: document.getElementById('title').textContent,
             libpage: document.getElementById('profiles-page').dataset.part === 'library-page'}""")
         outside_settings = no_settings(page)
         page.click("#agent-card-haskap [data-part=view-agent]")
@@ -140,7 +140,7 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
                         " document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return r")
         # The Library is a page beside it, in the same navigation.
         page.click("#nav-library")
-        page.js("await until(() => location.hash === '#library' && document.getElementById('title').innerText === 'Library'); return 1")
+        page.js("await until(() => location.hash === '#library' && document.getElementById('title').textContent === 'Library'); return 1")
         page.js(f"history.back(); await until(() => location.hash === '#agent-profiles' && {CARDS}); return 1")
         page.js("history.forward(); await until(() => location.hash === '#library'); return 1")
         page.js(f"history.back(); await until(() => location.hash === '#agent-profiles' && {CARDS}); return 1")
