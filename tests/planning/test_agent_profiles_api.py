@@ -339,7 +339,7 @@ def test_an_unknown_profile_is_not_found(journey):
 
 # ------------------------------------------------------------------ options
 
-# The options list every catalogued model on every offered connection (not the GLM API), say
+# The options list every catalogued model on every offered connection, say
 # why each unavailable one is not usable in one sentence, and are ordered subscriptions first,
 # then usable, unavailable and incompatible within each kind.
 def test_options_list_every_model_on_every_connection_and_say_why_not(journey):
@@ -348,13 +348,13 @@ def test_options_list_every_model_on_every_connection_and_say_why_not(journey):
 
     assert {(o["route"], o["model"]) for o in options} >= {
         ("anthropic", "anthropic/claude-sonnet-5"), ("openai", "openai/gpt-5.6-terra"),
-        ("glm-coding", "glm-coding/glm-5.3"), ("kimi", "kimi/kimi-k3"),
+        ("glm-coding", "glm-coding/glm-5.3"), ("glm", "glm/glm-5.3"), ("kimi", "kimi/kimi-k3"),
         ("claude-code", "anthropic/claude-sonnet-5"), ("chatgpt", "openai/gpt-5.6-terra")}
-    # Every catalogued model but the GLM API's, which stay catalogued only so
-    # that old records still read: that connection is no longer offered.
-    assert {o["model"] for o in options} == {m for m in known_models() if not m.startswith("glm/")}
-    assert "glm" not in {o["route"] for o in options}
+    # Every catalogued model, the GLM API's included.
+    assert {o["model"] for o in options} == set(known_models())
     flat = {(o["route"], o["model"]): o for o in options}
+    api = flat[("glm", "glm/glm-5.3")]
+    assert api["available"] is False and api["kind"] == "capability", api   # GLM reads no images
     glm = flat[("glm-coding", "glm-coding/glm-5.3")]
     assert glm["available"] is False and glm["state"] == "Unavailable" and glm["incompatible"]
     assert glm["kind"] == "capability" and glm["reason"], glm   # what the role needs and this model lacks

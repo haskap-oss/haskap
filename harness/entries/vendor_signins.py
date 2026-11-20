@@ -1,4 +1,4 @@
-# harness/entries/accounts.py
+# harness/entries/vendor_signins.py
 # Purpose: A skill pack's own account with its vendor (manifest pack.account, Impeccable's):
 #   the folder Haskap keeps it in for that entry (in its state folder, private to the person,
 #   among the sandbox's secret paths), bound read-write into its host's jail on every run on this

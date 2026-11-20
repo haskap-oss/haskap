@@ -15,7 +15,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import time
 
@@ -82,7 +81,7 @@ def _fields(page, routes) -> dict:
     return out
 
 
-# Region fields only on Kimi Platform and the GLM Coding Plan, Advanced only on
+# Region fields only on Kimi Platform, the GLM API and the GLM Coding Plan, Advanced only on
 # OpenAI and Anthropic (closed), the China prices note shown only once China is
 # chosen; a China GLM Coding Plan key and an OpenAI Project ID are saved with
 # their keys and shown on the rows, no key text is shown, and nothing overflows.
@@ -91,16 +90,16 @@ def test_region_and_identifiers_are_asked_only_where_they_apply_and_saved_with_t
         cards, tmp_path, size):
     page = _page(cards, tmp_path, size)
     try:
-        assert not page.js("return !!document.getElementById('connect-glm') || !!document.getElementById('route-glm')")
-        fields = _fields(page, ("openai", "anthropic", "kimi", "glm-coding", "chatgpt", "claude-code"))
-        # The region: Kimi Platform and the GLM Coding Plan (the Kimi Code
-        # membership key, where its form is offered, too); no other card, and
-        # no GLM API card at all.
-        assert fields["kimi"]["region"] and fields["glm-coding"]["region"]
+        fields = _fields(page, ("openai", "anthropic", "kimi", "glm", "glm-coding", "chatgpt",
+                                "claude-code"))
+        # The region: Kimi Platform, the GLM API and the GLM Coding Plan (the
+        # Kimi Code membership key, where its form is offered, too); no other.
+        assert fields["kimi"]["region"] and fields["glm"]["region"] and fields["glm-coding"]["region"]
         assert not any(fields[r]["region"] for r in ("openai", "anthropic", "chatgpt", "claude-code"))
         # Identifiers: OpenAI and Anthropic only, closed until asked for.
         assert fields["openai"]["advanced"] and fields["anthropic"]["advanced"]
-        assert not any(fields[r]["advanced"] for r in ("kimi", "glm-coding", "chatgpt", "claude-code"))
+        assert not any(fields[r]["advanced"] for r in ("kimi", "glm", "glm-coding", "chatgpt",
+                                                     "claude-code"))
         assert not fields["openai"]["advancedOpen"]
         # An API's China platform has its own prices: the note waits for China to be chosen.
         settings_models.show(page, "kimi")
@@ -142,34 +141,33 @@ def test_region_and_identifiers_are_asked_only_where_they_apply_and_saved_with_t
     assert wide, "nothing wider than the screen"
 
 
-# A Z.ai key saved earlier as a GLM API key (saved here under a registry where
-# the GLM API is supported) is saved for the GLM Coding Plan with no
-# confirmation step; there is no GLM API row or key field, and the old key is
-# kept unused and deletable.
-def test_the_coding_plan_key_needs_no_confirmation_and_there_is_no_glm_api_key_field(cards, tmp_path):
-    supported = tuple(dataclasses.replace(a, unsupported="") if a.id == "glm" else a for a in providers._ADAPTERS)
-    with pytest.MonkeyPatch.context() as earlier:   # an earlier version's registry, for this save only
-        earlier.setattr(providers, "_ADAPTERS", supported)
-        pk.save("glm", CODING_KEY)
-    assert providers.adapter("glm").unsupported, "this version: the GLM API is no longer supported"
+# A Z.ai key already saved as the GLM API key is not taken for the GLM Coding Plan: the
+# plan's pop-up says they are different keys, with no confirmation step to save it anyway;
+# the GLM API keeps its own row and its key, and the plan has no key.
+def test_the_glm_api_key_is_not_taken_as_the_coding_plan_key_and_nothing_asks_to_confirm(
+        cards, tmp_path):
+    pk.save("glm", CODING_KEY)
+    assert providers.supported("glm")
     page = _page(cards, tmp_path, "desktop")
     try:
         settings_models.show(page, "glm-coding")
-        before = page.js("""return {route: !!document.getElementById('route-glm'), field: !!document.getElementById('key-glm'),
-            unused: !!document.querySelector('#route-glm-coding #unused-key-glm #unused-key-delete-glm')}""")
+        before = page.js("""return {route: !!document.getElementById('route-glm'),
+            unused: !!document.querySelector('#unused-key-glm')}""")
         # Any confirmation step at all would show here.
         page.js("""window.__asked = false; new MutationObserver(() => { if (document.querySelector('[id^=save-shared-]')) window.__asked = true; })
             .observe(document.body, {childList: true, subtree: true}); return 1""")
         page.click("#key-glm-coding")
         page.type(CODING_KEY)
         page.click("#save-glm-coding")
-        page.js("await until(() => document.getElementById('replace-glm-coding'), 15000); return 1")
+        page.js("await until(() => /different keys/.test((document.getElementById('msg-glm-coding') || {}).innerText || ''), 15000); return 1")
+        said = page.js("return document.getElementById('msg-glm-coding').innerText")
         asked = page.js("return window.__asked")
-        _shot(page, "glm-coding-saved-desktop.png", "#route-glm-coding")
+        _shot(page, "glm-coding-refused-desktop.png", "#route-glm-coding")
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert before == {"route": False, "field": False, "unused": True}, before
+    assert before == {"route": True, "unused": False}, before
+    assert "different keys" in said and CODING_KEY not in said, said
     assert asked is False, "nothing asks to confirm the shared key"
-    assert pk.saved_key("ZAI_CODING_API_KEY") == CODING_KEY
-    assert pk.saved_key("ZAI_API_KEY") == CODING_KEY, "the old GLM API key is left as it was, unused"
+    assert pk.saved_key("ZAI_CODING_API_KEY") is None, "the plan has no key"
+    assert pk.saved_key("ZAI_API_KEY") == CODING_KEY, "the GLM API key is left as it was"

@@ -143,7 +143,8 @@ class Adapter:
     # A connection Haskap no longer supports, as one sentence ("" while it is
     # supported). Declared still, so old runs that used it read as they did
     # (its name, models and prices); offered nowhere, never eligible, refused
-    # where a request would leave (``supported``).
+    # where a request would leave (``supported``). No adapter is marked so at
+    # present (the GLM API, once marked, is offered again).
     unsupported: str = ""
     # For a subscription run by a pinned runtime: the plan path's session
     # provider that runs it (``harness.subscription.broker.Session``), the
@@ -289,13 +290,19 @@ QWEN_API_REGIONS = (
 )
 
 
-# The GLM API key connection (Z.ai's pay-as-you-go endpoint) is not one Haskap offers;
-# the GLM Coding Plan is unaffected, and OpenRouter serves GLM-5.3 and GLM-5.3-Flash
-# (models.yaml openrouter/z-ai/...). Why it was dropped is recorded nowhere (it predates
-# the first commit, 0.2.0-alpha.1), so the message says only what holds. A saved choice
-# of a GLM API model stays saved, says this, and is never used or replaced by another.
-GLM_API_UNSUPPORTED = ("Haskap does not offer a GLM API key connection; choose GLM on the GLM "
-                       "Coding Plan, or through OpenRouter if you have it connected.")
+# Z.ai's pay-as-you-go GLM API, OpenAI-compatible, in two regions with separate accounts and
+# keys: International at https://api.z.ai/api/paas/v4 (docs.z.ai/api-reference/introduction:
+# "https://api.z.ai/api/paas/v4") and China at https://open.bigmodel.cn/api/paas/v4
+# (docs.bigmodel.cn/cn/api/introduction: "智谱开放平台的通用 API 端点"), both read 2026-11-20. Z.ai
+# documents no model list (its OpenAPI spec at docs.z.ai/openapi.json has no models path), so
+# its models are the ones pinned in models.yaml (``glm/...``) from its model pages, each
+# priced in config/prices.yaml from docs.z.ai/guides/overview/pricing. Standard API keys and
+# Coding Plan keys are separate ("API keys for the standard model API and GLM Coding Plan are
+# managed separately", docs.z.ai/devpack/notice/api-key-management): one is never saved as the
+# other (harness.runtime.provider_keys.SIBLINGS).
+GLM_API_NOTE = ("Pay per use: billed per token to your Z.ai balance. Z.ai has no model list to "
+                "read, so its models are the ones Haskap pins from Z.ai's docs (read "
+                "2026-11-20), at the prices on Z.ai's pricing page.")
 
 _ADAPTERS: tuple[Adapter, ...] = (
     Adapter(
@@ -364,11 +371,7 @@ _ADAPTERS: tuple[Adapter, ...] = (
         env="ZAI_API_KEY", key_prefix=0, client_prefix="openai",
         no_model_list="Z.ai", reports_stream_usage=True,
         output_limit_field="max_tokens", tool_stream=True, forwards_retry_after=True,
-        # Removed from Haskap (the GLM Coding Plan stays): kept declared for
-        # the records of runs that used it.
-        unsupported=GLM_API_UNSUPPORTED,
-        notes=(("Pay-as-you-go: billed to your Z.ai account balance per token, at the prices "
-                "Haskap pins for each run."),),
+        notes=(GLM_API_NOTE,),
         regions=ZAI_API_REGIONS),
     Adapter(
         id="glm-coding", name="GLM Coding Plan", card="glm", card_label="Subscription",

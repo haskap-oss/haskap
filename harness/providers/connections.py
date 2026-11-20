@@ -73,6 +73,21 @@ CONNECT: dict[str, dict] = {
                    "then API Key, then Create."),
                   "Choose that region below and paste the key. A key works only in its region.",
                   "Haskap checks it and reads its Qwen models and their prices."]},
+    # Z.ai's pay-per-use GLM API (providers.ZAI_API_REGIONS): where its Standard API Keys are
+    # made (docs.z.ai/devpack/notice/api-key-management, docs.bigmodel.cn/cn/api/introduction,
+    # read 2026-11-20), and the two things to know before pasting one.
+    "glm": {
+        "what": ("A pay-per-use key from Z.ai, for GLM models. Every request is billed per "
+                 "token to your Z.ai balance, within your spending cap."),
+        "steps": [("Open API Keys where your account is (International: "
+                   "z.ai/manage-apikey/apikey-list; China: "
+                   "bigmodel.cn/usercenter/proj-mgmt/apikeys), then create a Standard API Key."),
+                  "Choose that region below and paste the key. A key works only in its region.",
+                  "Haskap saves it. Its models are the ones listed in Haskap."],
+        "notes": [("A GLM Coding Plan key is a different key: it is not taken here. Use it on "
+                   "the GLM Coding Plan."),
+                  ("Z.ai has no model list to read, so Haskap pins its GLM models from Z.ai's "
+                   "docs (read 2026-11-20) at the prices on Z.ai's pricing page.")]},
 }
 
 
@@ -468,8 +483,8 @@ def key_options(a, saved: dict) -> dict | None:
     return out or None
 
 
-# Keys still saved for connections on ``card`` that Haskap no longer supports (the
-# GLM API's): kept, never used, each masked with a note and the way to delete it.
+# Keys still saved for connections on ``card`` that Haskap no longer supports (none at
+# present): kept, never used, each masked with a note and the way to delete it.
 def unused_keys(card: str, cwd: Path | None = None) -> list[dict]:
     from harness.runtime import provider_keys
 
@@ -518,11 +533,6 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
         # documented, free listing (no inference), only when the person asks.
         "lists_models": _lists_models(r),
     }
-    if a.id == "glm":
-        from harness.providers import zai
-
-        out["warning"] = (f"Billed per token to your Z.ai balance; web search costs "
-                          f"${float(zai.WEB_SEARCH_PRICE_USD):.2f} per use.")
     if a.env:
         from harness.runtime import provider_keys
 
@@ -562,8 +572,8 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
             label, url = USAGE_PAGE_ONLY[a.id]
             out["usage_page"] = {"label": label, "url": url}
     if a.route == providers.SUBSCRIPTION and (left := unused_keys(a.card, cwd)):
-        # A key saved for a removed connection on the same card (the GLM API
-        # beside the GLM Coding Plan): said once on the card that remains.
+        # A key saved for a removed connection on the same card: said once on
+        # the card that remains.
         out["unused_keys"] = left
     inst = _installed(a.id)
     if inst is not None:
@@ -638,7 +648,7 @@ def connections(rts: dict | None = None) -> list[dict]:
              "kind": r.adapter.route, "connected": r.connected, "usable": r.usable,
              "status": _status_text(r), "status_reason": availability.connection_status(r)["reason"],
              "detail": _detail(r)} for r in rts.values()
-            # A connection Haskap no longer supports (the GLM API) is offered
+            # A connection Haskap no longer supports (none at present) is offered
             # nowhere; a saved choice of it says so in its own entry.
             if not r.adapter.unsupported]
 

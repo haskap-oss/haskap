@@ -8,7 +8,7 @@
 const AGENT_SETTINGS_CSS = `
 .as-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0;margin-top:4px}
 .as-chip{position:relative;display:inline-flex;align-items:center;gap:4px;width:max-content;max-width:100%;padding:2px 7px;
-  border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-size:12px;font-weight:400;
+  border:1px solid var(--line);border-radius:min(6px,var(--r-cap));background:var(--panel);color:var(--ink);font-size:12px;font-weight:400;
   line-height:1.4;white-space:nowrap;cursor:default}
 .as-chip .as-k{color:var(--dim)} .as-chip .as-v{font-weight:600}
 .as-chip[data-value=auto],.as-chip[data-value=handoffs],.as-chip[data-value=notifies]{border-style:dashed}
@@ -21,11 +21,11 @@ const AGENT_SETTINGS_CSS = `
   box-shadow:var(--shadow-lg);font-size:12.5px;font-weight:400;line-height:1.5;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
 .as-tooltip a{pointer-events:auto}
 .as-tooltip h5{margin:0 0 5px;font-size:13px}.as-tooltip p{margin:5px 0}.as-tooltip .as-scale{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}
-.as-tooltip .as-scale span{flex:1 1 auto;text-align:center;padding:3px 6px;border:1px solid transparent;border-radius:6px;background:var(--panel);color:var(--dim);font-size:11px}
+.as-tooltip .as-scale span{flex:1 1 auto;text-align:center;padding:3px 6px;border:1px solid transparent;border-radius:min(6px,var(--r-cap));background:var(--panel);color:var(--dim);font-size:11px}
 .as-tooltip .as-scale span[aria-current=true]{background:var(--accent);color:var(--on-accent);font-weight:600}
 .as-tooltip .as-meta{color:var(--dim)}.as-tooltip .as-reason{color:var(--ink)}
 .as-warning{display:inline-flex;align-items:center;width:max-content;max-width:100%;margin-top:5px;padding:2px 7px;border:1px solid var(--st-warning);
-  border-radius:6px;color:var(--st-warning);background:var(--raised);font-size:12px;font-weight:600;line-height:1.4}
+  border-radius:min(6px,var(--r-cap));color:var(--st-warning);background:var(--raised);font-size:12px;font-weight:600;line-height:1.4}
 @media(max-width:520px){.as-tooltip{width:calc(100vw - 16px)}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'agent-settings-css'; s.textContent = AGENT_SETTINGS_CSS; document.head.append(s); })();

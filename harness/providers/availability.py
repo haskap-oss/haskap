@@ -339,8 +339,8 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
     if route is None:
         return _result(False, "route_mismatch", "That connection does not exist.")
     if route.state == "unsupported":
-        # A connection Haskap no longer supports (the GLM API): a saved choice
-        # of it stays saved, says this, and is never used or replaced.
+        # A connection Haskap no longer supports (none at present): a saved
+        # choice of it stays saved, says this, and is never used or replaced.
         return _result(False, "unsupported", route.reason)
     if route.state == "restricted":
         # The provider's rules do not let Haskap use it (route_policy): never
@@ -883,7 +883,7 @@ def _options(profile_id: str, rts=None) -> list[dict]:
     for route in rts.values():
         if route.state in ("restricted", "unsupported"):
             # Not offered: the provider's rules do not let Haskap use it
-            # (route_policy), or Haskap no longer supports it (the GLM API).
+            # (route_policy), or Haskap no longer supports it (none at present).
             # A saved entry on it stays saved, and says why.
             continue
         for ref in route_models(route.adapter.id):

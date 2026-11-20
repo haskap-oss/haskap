@@ -1,4 +1,6 @@
-// Checks for the Appearance studio's saved theme templates (Save as theme), run with Node.
+// Checks for the person's own themes (saved from the theme pop-up, page/theme_wizard.js): saved,
+// applied, edited, duplicated, deleted and kept, run with Node. The pop-up itself is exercised in
+// Chrome by tests/ui/test_theme_styles_ui.py; here a stand-in records what Settings asks it.
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const root = process.argv[2] || path.resolve(__dirname, '../..');
@@ -17,10 +19,12 @@ class Element {
   insertBefore(node, anchor) { if (node === anchor) return; if (node.parentElement) node.remove(); let index = anchor ? this.children.indexOf(anchor) : this.children.length; this.children.splice(index < 0 ? this.children.length : index, 0, node); node.parentElement = this; }
   remove() { if (this.parentElement) { const p = this.parentElement; p.children.splice(p.children.indexOf(this), 1); this.parentElement = null; } }
   replaceChildren(...nodes) { for (const n of [...this.children]) n.remove(); this.append(...nodes); }
+  replaceWith(node) { const p = this.parentElement; if (!p) return; p.insertBefore(node, this); this.remove(); }
   cloneNode(deep) { const node = new Element(this.tagName); node.className = this.className; node.dataset = {...this.dataset}; node.attributes = {...this.attributes}; node.textContent = this.textContent; node.value = this.value; if (deep) node.append(...this.children.map(c => (typeof c === 'object' ? c.cloneNode(true) : c))); return node; }
   setAttribute(k, v) { this.attributes[k] = String(v); } getAttribute(k) { return this.attributes[k] ?? null; } removeAttribute(k) { delete this.attributes[k]; }
   get id() { return this.attributes.id; } set id(v) { this.attributes.id = String(v); }
 }
+const opened = [];
 function boot(saved) {
   const values = new Map(saved ? [[saved[0], saved[1]]] : []), head = new Element('head'), html = new Element('html'), welcome = new Element(), run = new Element();
   for (const id of ['intro', 'setup', 'suggestions']) { const e = new Element(); e.dataset.appearanceRegion = id; welcome.append(e); }
@@ -38,7 +42,8 @@ function boot(saved) {
   const storage = {getItem: k => values.get(k) || null, setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k)};
   class ResizeObserver { constructor() {} observe() {} disconnect() {} }
   const context = vm.createContext({document, localStorage: storage,
-    window: {ResizeObserver, HaskapFontCatalog: [], matchMedia: () => ({matches: false})}, console,
+    window: {ResizeObserver, HaskapFontCatalog: [], matchMedia: () => ({matches: false}),
+      HaskapThemeWizard: {open: o => opened.push(o), openBackground: () => opened.push('background')}}, console,
     setTimeout: fn => 0, clearTimeout: () => {}});
   vm.runInContext(source, context);
   return {api: context.window.HaskapAppearance, values, head, html, body};
@@ -48,8 +53,7 @@ function descendants(node, predicate) {
 }
 let checks = 0;
 const container = new Element();
-{
-  // Save the appearance as it stands under a name, then bring it back after moving away.
+(async () => {
   const fixture = boot(), api = fixture.api;
   api.mount(container);
   const studio = () => container.children[container.children.length - 1];
@@ -58,60 +62,76 @@ const container = new Element();
   const tiles = () => descendants(studio(), isTileButton);
   const byAria = label => tiles().find(x => x.getAttribute('aria-label') === label);
   // Built-in themes only, in their own order, before anything is saved.
-  assert.equal(tiles().length, 12);
-  assert.equal(tiles()[0].getAttribute('aria-label'), 'Apply Pearl theme'); checks++;
-  // A name is required: an empty one is refused, nothing is saved.
-  const p = api.defaults(); p.colors.light.accent = '#31A96B'; p.text.fontSize = 17; p.material.radius = 21;
-  api.setPreferences(p);
-  withId('as-theme-name').value = '  ';
-  withId('as-save-theme').onclick();
-  assert.equal(api.getPreferences().savedThemes.length, 0);
-  assert(withId('as-theme-name-error').textContent.length > 0); checks++;
-  // Save: the theme is kept and its tile appears after every built-in one.
-  withId('as-theme-name').value = '  Harbour  ';
-  withId('as-save-theme').onclick();
+  assert.equal(tiles().length, 10);
+  assert.equal(tiles()[0].getAttribute('aria-label'), 'Use Opal · Pearl theme'); checks++;
+  // Create a theme and Change background open the pop-up; on a built-in theme the second
+  // button offers a copy of it.
+  withId('as-create-theme').onclick(); withId('as-change-background').onclick(); withId('as-customize-theme').onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [{}, 'background', {from: 'pearl'}]);
+  assert.equal(withId('as-customize-theme').textContent, 'Change a copy of this theme'); checks++;
+  // A theme with no name is refused; nothing is saved.
+  assert.equal(api.saveTheme({name: '  ', colors: {light: {}, dark: {}}}), '');
+  assert.equal(api.getPreferences().savedThemes.length, 0); checks++;
+  // Save: the theme is kept, applied, and its tile appears after every built-in one.
+  const id = api.saveTheme({name: '  Harbour  ', colors: {light: {accent: '#31A96B'}, dark: {accent: '#8FD9B0'}},
+    style: {material: 'flat', corners: 'sharp', borders: 'strong', shadows: 'none'}, text: {fontSize: 17}, material: {radius: 21}, background: {effect: 'off'}});
   const saved = api.getPreferences().savedThemes;
-  assert.equal(saved.length, 1); assert.equal(saved[0].name, 'Harbour');
-  assert(/^st-[a-z0-9]{4,}$/.test(saved[0].id)); checks++;
-  assert.equal(tiles().length, 13);
-  assert.equal(tiles()[11].getAttribute('aria-label'), 'Apply Contrast theme');
-  assert.equal(tiles()[12].getAttribute('aria-label'), 'Apply Harbour theme'); checks++;
-  // Move away to a built-in theme, then restore: every saved setting returns.
-  byAria('Apply Smoke theme').onclick();
+  assert.equal(saved.length, 1); assert.equal(saved[0].name, 'Harbour'); assert.equal(saved[0].id, id);
+  assert(/^st-[a-z0-9]{4,}$/.test(id)); assert.equal(api.current(), id); checks++;
+  assert.equal(tiles().length, 11);
+  assert.equal(tiles()[9].getAttribute('aria-label'), 'Use Poster theme');
+  assert.equal(tiles()[10].getAttribute('aria-label'), 'Use Harbour theme');
+  assert.equal(tiles()[10].getAttribute('aria-pressed'), 'true');
+  assert.equal(withId('as-customize-theme').textContent, 'Edit this theme'); checks++;
+  // Move away to a built-in theme, then restore: every saved setting returns, light and dark.
+  byAria('Use Opal · Smoke theme').onclick();
   const moved = api.getPreferences();
-  assert.equal(moved.theme, 'smoke'); assert.notEqual(moved.colors.light.accent, '#31A96B'); checks++;
-  byAria('Apply Harbour theme').onclick();
+  assert.equal(moved.theme, 'smoke'); assert.notEqual(moved.colors.light.accent, '#31A96B'); assert.equal(moved.style.corners, 'rounded'); checks++;
+  byAria('Use Harbour theme').onclick();
   const back = api.getPreferences();
-  assert.equal(back.theme, saved[0].id);
+  assert.equal(back.theme, id);
   assert.equal(back.colors.light.accent, '#31A96B');
-  assert.equal(back.colors.dark.accent, '#31A96B');
+  assert.equal(back.colors.dark.accent, '#8FD9B0');
+  assert.equal(back.style.corners, 'sharp'); assert.equal(back.style.material, 'flat');
   assert.equal(back.text.fontSize, 17); assert.equal(back.material.radius, 21);
+  assert.equal(fixture.html.getAttribute('data-corners'), 'sharp');
   assert(!('brandLogo' in back) && !('brandLogo' in saved[0])); checks++;
-  // Rename, then delete: the library follows, and built-ins are untouched throughout.
-  withId('as-rename-' + saved[0].id).onclick();
-  const input = descendants(studio(), x => (x.tagName || '').toLowerCase() === 'input' && (x.getAttribute('aria-label') || '').startsWith('New name for '))[0];
-  input.value = 'Harbour night';
-  descendants(input.parentElement, x => (x.tagName || '').toLowerCase() === 'button').find(b => b.textContent === 'Save').onclick();
+  // Edit opens the pop-up on that theme; saving under the same id changes it in place.
+  withId('as-edit-' + id).onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened.at(-1))), {edit: id});
+  api.saveTheme({...api.resolve(id), name: 'Harbour night', style: {...api.resolve(id).style, corners: 'pill'}});
+  assert.equal(api.getPreferences().savedThemes.length, 1);
   assert.equal(api.getPreferences().savedThemes[0].name, 'Harbour night');
-  assert.equal(tiles()[12].getAttribute('aria-label'), 'Apply Harbour night theme'); checks++;
-  withId('as-delete-' + saved[0].id).onclick();
-  assert.equal(api.getPreferences().savedThemes.length, 0);
+  assert.equal(tiles()[10].getAttribute('aria-label'), 'Use Harbour night theme');
+  assert.equal(fixture.html.getAttribute('data-corners'), 'pill'); checks++;
+  // Duplicate: a copy of one's own (or a built-in) theme, not applied.
+  await withId('as-duplicate-' + id).onclick();
+  assert.equal(api.getPreferences().savedThemes.length, 2);
+  assert.equal(api.getPreferences().savedThemes[1].name, 'Harbour night copy');
+  assert.equal(api.current(), id);
+  const builtinCopy = await api.duplicateTheme('terminal');
+  assert.equal(api.resolve(builtinCopy).name, 'Terminal copy'); assert.equal(api.resolve(builtinCopy).style.material, 'outlined'); checks++;
+  // Delete asks first, then removes; the theme in use goes back to Opal · Pearl.
+  withId('as-delete-' + id).onclick();
+  assert.equal(api.getPreferences().savedThemes.length, 3);
+  withId('as-delete-yes-' + id).onclick();
+  assert.equal(api.getPreferences().savedThemes.length, 2);
+  assert.equal(api.current(), 'pearl'); assert.equal(fixture.html.getAttribute('data-corners'), 'rounded');
   assert.equal(tiles().length, 12); checks++;
   // What was saved persists in the browser's storage, and a reload reads it again.
-  withId('as-theme-name').value = 'Kept';
-  withId('as-save-theme').onclick();
   const stored = fixture.values.get(api.storageKey);
   const again = boot([api.storageKey, stored]);
-  assert.equal(again.api.getPreferences().savedThemes[0].name, 'Kept'); checks++;
+  assert.equal(JSON.stringify(again.api.getPreferences().savedThemes.map(x => x.name)), JSON.stringify(['Harbour night copy', 'Terminal copy'])); checks++;
   // A saved theme holds only what a theme may hold: broken entries are dropped and
   // numbers are clamped exactly like the live preferences.
   const poisoned = again.api.defaults();
   poisoned.savedThemes = [{id: 'st-abc', name: '  '}, {id: '../evil', name: 'x'},
-    {id: 'st-abcdefghijklmnop', name: 'Good', colors: {light: {accent: '#31A96B'}}, text: {fontSize: 99}}];
+    {id: 'st-abcdefghijklmnop', name: 'Good', colors: {light: {accent: '#31A96B'}}, text: {fontSize: 99}, style: {corners: 'blob', material: 'flat'}}];
   again.api.setPreferences(poisoned);
   const kept = again.api.getPreferences().savedThemes;
   assert.equal(kept.map(x => x.name).join(','), 'Good');
   assert.equal(kept[0].text.fontSize, 20, 'a saved theme is clamped like the live values');
-  assert.equal(kept[0].colors.light.accent, '#31A96B'); checks++;
-}
-console.log(JSON.stringify({theme_library_checks: checks, browser: false}));
+  assert.equal(kept[0].colors.light.accent, '#31A96B');
+  assert.equal(kept[0].style.corners, 'rounded'); assert.equal(kept[0].style.material, 'flat'); checks++;
+  console.log(JSON.stringify({theme_library_checks: checks, browser: false}));
+})().catch(error => { console.error(error); process.exitCode = 1; });

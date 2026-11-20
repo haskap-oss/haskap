@@ -131,7 +131,7 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
             library: document.getElementById('nav-library').getAttribute('aria-current'),
             side: getComputedStyle(document.getElementById('side')).display,
             nav: document.getElementById('nav-profiles').innerText.trim(),
-            heading: document.getElementById('profiles-heading').innerText, title: document.getElementById('title').innerText,
+            heading: document.getElementById('profiles-heading').innerText, title: document.getElementById('title').textContent,
             libpage: document.getElementById('profiles-page').dataset.part === 'library-page'}""")
         outside_settings = no_settings(page)
         page.click("#agent-card-haskap [data-part=view-agent]")
@@ -140,7 +140,7 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
                         " document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return r")
         # The Library is a page beside it, in the same navigation.
         page.click("#nav-library")
-        page.js("await until(() => location.hash === '#library' && document.getElementById('title').innerText === 'Library'); return 1")
+        page.js("await until(() => location.hash === '#library' && document.getElementById('title').textContent === 'Library'); return 1")
         page.js(f"history.back(); await until(() => location.hash === '#agent-profiles' && {CARDS}); return 1")
         page.js("history.forward(); await until(() => location.hash === '#library'); return 1")
         page.js(f"history.back(); await until(() => location.hash === '#agent-profiles' && {CARDS}); return 1")
@@ -276,12 +276,13 @@ def test_haskap_s_choices_list_every_subscription_with_its_own_state(journey):
     assert "Sign in with Claude" in plans["claude-code"][0]["reason"], "the connection's own reason"
 
 
-# For Browser Acceptance, each GLM Coding Plan model is unavailable with the role's capability
-# reason, the GLM API is not offered, and saving one is refused with that reason.
+# For Browser Acceptance, each GLM Coding Plan and GLM API model is unavailable with the role's
+# capability reason (GLM reads no images), and saving one is refused with that reason.
 def test_a_choice_that_cannot_work_for_the_role_says_why_and_is_refused(journey):
     opts = availability.options("browser-acceptance")
     glm = [o for o in opts if o["route"] == "glm-coding"]
-    assert not [o for o in opts if o["route"] == "glm"]
+    api = [o for o in opts if o["route"] == "glm"]
+    assert api and all(not o["available"] and o["kind"] == "capability" for o in api), api
     assert len(glm) == 2 and all(not o["available"] and o["kind"] == "capability" and o["reason"]
                                  for o in glm), glm
     status, out = call(journey, "PUT", "/api/agent-profiles/browser-acceptance", {"primary": GLM_PLAN, "backups": []})

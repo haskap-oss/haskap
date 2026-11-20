@@ -15,7 +15,7 @@
 // index.html's own script, so it uses the page's helpers (el, sheet).
 
 const SETTINGS_KIT_CSS = `
-.set-card{background:var(--raised);border:1px solid var(--line-soft);border-radius:16px;margin:0 0 14px;min-width:0}
+.set-card{background:var(--raised);border:1px solid var(--line-soft);border-radius:min(16px,var(--r-cap));margin:0 0 14px;min-width:0}
 .set-card>.set-hd{padding:16px 20px 4px;font-weight:600;font-size:15px;margin:0}
 .set-card>.set-sub{padding:0 20px 10px;color:var(--dim);font-size:13px;margin:0}
 .set-row,.set-fold{border-top:1px solid var(--line-soft)}
@@ -29,9 +29,9 @@ const SETTINGS_KIT_CSS = `
 .set-t{font-weight:500;margin:0;overflow-wrap:anywhere}
 .set-d{font-size:12.5px;color:var(--dim);font-weight:400;margin:2px 0 0;overflow-wrap:anywhere}
 .set-d .link,.set-d a{font-size:inherit}
-.set-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--line)}
+.set-dot{width:8px;height:8px;border-radius:min(50%,var(--r-cap));flex:none;background:var(--line)}
 .set-dot.on{background:var(--st-completed)}.set-dot.warn{background:var(--st-warning)}.set-dot.bad{background:var(--st-failed)}
-.set-tag{font-size:11.5px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:1px 8px;white-space:nowrap;font-weight:400;line-height:1.5}
+.set-tag{font-size:11.5px;color:var(--dim);border:1px solid var(--line);border-radius:min(999px,var(--r-cap));padding:1px 8px;white-space:nowrap;font-weight:400;line-height:1.5}
 .set-tag.ok{color:var(--st-completed);border-color:color-mix(in srgb,var(--st-completed) 40%,transparent)}
 .set-tag.warn{color:var(--st-warning);border-color:color-mix(in srgb,var(--st-warning) 40%,transparent)}
 .set-field{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -82,30 +82,30 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 .proj-toggle>.ui-chev{width:12px;height:12px}
 @media(forced-colors:active){details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{background:CanvasText}}
 /* A list in a fold: one line each, with its state on the right. */
-.set-lines{list-style:none;margin:0;padding:0;border:1px solid var(--line-soft);border-radius:12px;overflow:hidden}
+.set-lines{list-style:none;margin:0;padding:0;border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));overflow:hidden}
 .set-lines>li{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;padding:7px 12px;border-top:1px solid var(--line-soft);flex-wrap:wrap;min-width:0}
 .set-lines>li:first-child{border-top:0}
 .set-kv{display:flex;justify-content:space-between;align-items:center;gap:6px 12px;flex-wrap:wrap;color:var(--dim)}
 .set-kv b{color:var(--ink);font-weight:500}
-.set-ask{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:10px 12px}
+.set-ask{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;border:1px solid var(--line);background:var(--panel);border-radius:min(12px,var(--r-cap));padding:10px 12px}
 .set-ask b{font-weight:600}
 /* A pop-up: the page's dialog with its title and a close button in one row. */
 .modal.set-pop .sheet{width:min(560px,100%);max-height:86vh}
 .modal.set-pop.set-wide .sheet{width:min(720px,100%)}
 .set-pop-head{display:flex;align-items:center;gap:12px;padding:18px 22px 4px}
 .modal.set-pop .set-pop-head h3{flex:1;min-width:0;margin:0;padding:0;border:0;font-size:18px;overflow-wrap:anywhere}
-.set-x{width:34px;height:34px;min-height:34px;padding:0;border:0;background:none;border-radius:8px;display:grid;place-items:center;color:var(--dim);flex:none}
+.set-x{width:34px;height:34px;min-height:34px;padding:0;border:0;background:none;border-radius:min(8px,var(--r-cap));display:grid;place-items:center;color:var(--dim);flex:none}
 .set-x:hover:not(:disabled){background:var(--panel)}
 .set-x svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .modal.set-pop .sheet>.body{padding:8px 22px 18px;gap:14px;font-size:13.5px}
 .modal.set-pop .sheet>.foot2:empty{display:none}
-.set-facts{display:grid;gap:6px;border:1px solid var(--line-soft);border-radius:12px;padding:12px 14px;background:var(--panel);font-size:13px;margin:0}
+.set-facts{display:grid;gap:6px;border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));padding:12px 14px;background:var(--panel);font-size:13px;margin:0}
 .set-facts>div{display:flex;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
 .set-facts dt{color:var(--dim);margin:0}.set-facts dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0}
 .set-steps{margin:0;padding-left:20px;display:grid;gap:6px}
 .set-choice{display:flex;gap:8px;flex-wrap:wrap;border:0;margin:0;padding:0}
 .set-choice legend{font-size:13px;font-weight:500;padding:0;margin-bottom:6px}
-.set-choice label{border:1px solid var(--line);border-radius:10px;padding:7px 12px;cursor:pointer;font-size:13px;display:flex;gap:6px;align-items:center}
+.set-choice label{border:1px solid var(--line);border-radius:min(10px,var(--r-cap));padding:7px 12px;cursor:pointer;font-size:13px;display:flex;gap:6px;align-items:center}
 .set-choice label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
 .set-choice input{width:auto;margin:0}
 .set-label{display:grid;gap:5px;font-size:13px;font-weight:500}
@@ -121,20 +121,14 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 .set-use .problem{flex-basis:100%;font-size:12.5px}
 .proute .usage-block{display:grid;gap:6px}
 .proute .usage-block h5{display:none}
-.proute .mstatus{list-style:none;margin:0;padding:0;border:1px solid var(--line-soft);border-radius:12px;overflow:hidden}
+.proute .mstatus{list-style:none;margin:0;padding:0;border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));overflow:hidden}
 .proute .mstatus>li{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;padding:7px 12px;border-top:1px solid var(--line-soft);flex-wrap:wrap}
 .proute .mstatus>li:first-child{border-top:0}
 .proute .mstatus .mwhy{flex-basis:100%;font-size:12.5px}
 .proute .models-box{display:grid;gap:8px}
 .proute .pline{margin:0}
-/* Voice and look: each theme a labelled swatch. */
-.set-swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:12px 8px;width:100%}
-.set-swatch{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0;border:0;background:none;min-height:0;font-weight:400;min-width:0}
-.set-swatch:hover:not(:disabled){background:none}
-.set-swatch-chip{display:block;height:34px;border-radius:9px;border:1px solid var(--line)}
-.set-swatch-name{font-size:11.5px;color:var(--dim);text-align:center;overflow-wrap:anywhere}
-.set-swatch[aria-pressed=true] .set-swatch-chip{box-shadow:0 0 0 2px var(--accent)}
-.set-swatch[aria-pressed=true] .set-swatch-name{color:var(--ink);font-weight:600}
+/* Voice and look: the theme tiles and their rows (page/appearance_studio.js) fill the card. */
+.set-row.set-appearance{display:block;padding:16px 20px 18px}
 /* Haskap's voice (page/voice_call.js's row): its name, the select and Listen on one line. */
 #haskap-voice-row .vc-voice-row{gap:8px 12px}
 #haskap-voice-row .vc-voice-row label{flex:1 1 160px;font-weight:500}
@@ -142,12 +136,9 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 #haskap-voice-row .vc-voice-row button{min-height:34px}
 #haskap-voice-row .vc-voice-said{flex-basis:100%;font-size:12.5px;color:var(--dim)}
 #haskap-voice-row .vc-voice-said:empty{display:none}
-/* The appearance studio inside Customize: its own theme tiles are the swatches above. */
-#appearance-customize .appearance-studio{margin:0}
-#appearance-customize .as-theme-previews>.as-theme-tile{display:none}
-#appearance-customize .as-themes:not(:has(.as-theme-mine)){display:none}
 @media(max-width:620px){.set-fold-body{padding-left:20px}.set-row,.set-fold-head{padding-left:16px;padding-right:16px}
   .set-card>.set-hd{padding-left:16px;padding-right:16px}.set-card>.set-sub{padding-left:16px;padding-right:16px}
+  .set-row.set-appearance{padding:14px 16px 16px}
   .set-pop-head{padding:14px 16px 4px}.modal.set-pop .sheet>.body{padding:8px 16px 16px}.modal.set-pop{padding:12px}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'settings-kit-css'; s.textContent = SETTINGS_KIT_CSS; document.head.append(s); })();

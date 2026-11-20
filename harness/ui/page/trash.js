@@ -26,7 +26,7 @@ const TRASH_CSS = `
 @media (prefers-reduced-motion:reduce){.conv .conv-more{transition:none}}
 .conv .pin-mark{color:var(--dim);margin-right:5px;display:inline-block;vertical-align:-1px}
 .convmenu{position:fixed;z-index:60;min-width:220px;max-width:calc(100vw - 16px);background:var(--raised);
-  border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-md);padding:6px;list-style:none;margin:0}
+  border:1px solid var(--line);border-radius:min(10px,var(--r-cap));box-shadow:var(--shadow-md);padding:6px;list-style:none;margin:0}
 .convmenu .menu-item{display:block}
 .convmenu .menu-item.danger{color:var(--st-failed)}
 .convmenu hr{border:0;border-top:1px solid var(--line-soft);margin:4px 2px}

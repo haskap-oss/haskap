@@ -45,7 +45,7 @@ MAX_BACKUPS = POSITIONS - 1
 # provider's rules or its published retirement and runtime versions changed
 # after the person chose it, or the account's plan does not include the model
 # (``not_in_plan``), or Haskap does not support the connection
-# (``unsupported``: the GLM API), or the plan's context window for the model is smaller
+# (``unsupported``), or the plan's context window for the model is smaller
 # than the choice needs (``context_limited``), or the agent now needs what the model
 # lacks (``capability``: a custom agent given See images; the model is skipped when the
 # agent runs). A new choice of that kind is refused.

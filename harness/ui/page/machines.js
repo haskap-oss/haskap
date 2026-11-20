@@ -16,7 +16,7 @@ const MACHINES_CSS = `
 .mach-dialog label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;min-width:0}
 .mach-dialog input{min-width:0;width:100%;box-sizing:border-box}
 .mach-dialog .mach-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}
-.mach-dialog pre.mach-snippet{max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11.5px;margin:0;padding:8px;border:1px solid var(--line);border-radius:8px}
+.mach-dialog pre.mach-snippet{max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11.5px;margin:0;padding:8px;border:1px solid var(--line);border-radius:min(8px,var(--r-cap))}
 .mach-dialog p{margin:0}
 .mach-limits input{width:64px}
 @media(max-width:520px){.mach-dialog .mach-fields{grid-template-columns:1fr}}

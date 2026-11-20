@@ -8,12 +8,12 @@
 # - Moonshot's and Z.ai's international and China platforms are separate
 #   accounts and keys ("Mixing keys across platforms returns 401"): a key is
 #   saved with its region and sent to that region's endpoint only (the GLM
-#   Coding Plan's by its runtime; the GLM API is not supported).
+#   Coding Plan's by its runtime, the GLM API's by the egress proxy).
 # - OpenAI's OpenAI-Organization / OpenAI-Project and Anthropic's
 #   anthropic-workspace-id are optional identifiers saved beside the key and
 #   sent as those headers to that provider only.
-# - A GLM Coding Plan key never goes to Z.ai's pay-as-you-go endpoint, and
-#   nothing does; a Kimi Code membership key never goes to the Kimi Platform;
+# - A GLM Coding Plan key never goes to Z.ai's pay-as-you-go endpoint, which
+#   gets the GLM API key only; a Kimi Code membership key never goes to the Kimi Platform;
 #   no key goes to another provider or follows a redirect.
 # - Each documented refusal is its own kind with its own recovery.
 # Everything runs through the production path (provider_keys, the egress
@@ -290,14 +290,16 @@ def test_the_coding_plan_runs_against_its_regions_coding_endpoint_and_host_only(
         listener.close()
 
 
-# Regions are shown and asked only where they apply (the GLM Coding Plan and
-# Kimi Platform), identifiers only for OpenAI and Anthropic, none for the
-# sign-ins, and no key appears in the cards.
+# Regions are shown and asked only where they apply (the GLM Coding Plan, the
+# GLM API and Kimi Platform), identifiers only for OpenAI and Anthropic, none
+# for the sign-ins, and no key appears in the cards.
 def test_a_region_is_shown_and_asked_only_where_it_applies(here):
     pk.save("glm-coding", "zai-china-standin-key-000000000005", region="cn")
     pk.save("openai", OPENAI_KEY, ids={"project": "proj_standin1"})
     entries = {r["id"]: r for c in connections.cards() for r in c["routes"]}
-    assert "glm" not in entries, "the GLM API is no longer offered"
+    assert {g["id"] for g in entries["glm"]["key_options"]["regions"]} == {"global", "cn"}
+    assert entries["glm"]["key_options"]["region_note"] == connections.CHINA_PRICES, \
+        "the China platform's own prices are said"
     assert entries["glm-coding"]["key_options"]["region"] == "cn"
     assert {g["id"] for g in entries["glm-coding"]["key_options"]["regions"]} == {"global", "cn"}
     assert not entries["glm-coding"]["key_options"]["region_note"], "a plan has no prices to differ"
@@ -324,7 +326,7 @@ def test_the_guide_names_each_region_as_the_card_shows_it_and_where_requests_go(
     guide = " ".join((root / "docs" / "providers.md").read_text().split())
     help_text = (root / "harness" / "ui" / "index.html").read_text()
     entries = {r["id"]: r for c in connections.cards() for r in c["routes"]}
-    for route in ("kimi", "glm-coding"):
+    for route in ("kimi", "glm-coding", "glm"):
         adapter = providers.adapter(route)
         for shown in entries[route]["key_options"]["regions"]:
             assert f"{shown['label']} ({shown['host']})" in guide, (route, shown)
@@ -352,17 +354,21 @@ def test_settings_reach_a_sandboxed_process_for_their_own_key_only(here, monkeyp
 # ------------------------------------------------------------------ isolation
 
 
-# Boundary: Z.ai's pay-as-you-go endpoint. Grants for the Coding Plan and for
-# the unsupported GLM API are refused with 403 on every path, even with a GLM
-# API key in hand, and neither Z.ai site receives anything.
+# Boundary: Z.ai's pay-as-you-go endpoint. A Coding Plan grant is refused with
+# 403 on every path; a GLM API grant reaches the endpoint with the GLM API key
+# only, never the Coding Plan's, and only on its own protocol; the China site
+# receives nothing.
 def test_the_coding_plan_key_never_reaches_the_pay_as_you_go_endpoint(zai_sites, tmp_path):
     world, china = zai_sites
     pk.save("glm-coding", CODING_KEY)
     secrets = {"ZAI_API_KEY": world.key, "ZAI_CODING_API_KEY": CODING_KEY}
-    for adapter in ("glm-coding", "glm"):
-        for path, body in (GLM_CHAT, MESSAGES):
-            assert _call(adapter, secrets, path, body, tmp_path)[0] == 403, (adapter, path)
-    assert world.requests == [] and china.requests == []
+    for path, body in (GLM_CHAT, MESSAGES):
+        assert _call("glm-coding", secrets, path, body, tmp_path)[0] == 403, path
+    assert world.requests == []
+    assert _call("glm", secrets, *MESSAGES, tmp_path)[0] == 403, "not its protocol"
+    assert _call("glm", secrets, *GLM_CHAT, tmp_path)[0] == 200
+    assert [p["key"] for p in world.posts] == [world.key]
+    assert china.requests == []
     assert world.wrong_keys == [] and china.wrong_keys == []
 
 

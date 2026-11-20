@@ -95,7 +95,7 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
 # Settings opens on Models: what is connected (one row each, opening to its details) and what
 # can be connected (one line each, Connect opening a pop-up), each section with its own lead, in
 # the order Models, Machines, Memory, Voice and look, Access & devices, System; keyboard opening
-# moves focus to the heading, a theme swatch applies a theme kept in this browser; there is no
+# moves focus to the heading, a theme tile applies a theme kept in this browser; there is no
 # back button, and the bar shows no second page name.
 def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journey, tmp_path):
     page = _page(journey, tmp_path)
@@ -137,22 +137,24 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
             limits: document.querySelectorAll('#machine-limits input').length,
             tools: /used by/.test(document.querySelector('[data-part=settings]').innerText),
             disclosures: document.querySelectorAll('[data-part=settings] details').length}""")
-        # Voice and look: the themes as labelled swatches, Customize folded, the speech model.
+        # Voice and look: every theme as a tile drawn in its own style, Create a theme (a pop-up),
+        # the speech model.
         page.js("document.getElementById('settings-nav-look').click();"
                 " await until(() => document.getElementById('theme-smoke') && document.getElementById('voice-settings'), 15000); return 1")
         look = page.js("""return {hash: location.hash, title: document.getElementById('settings-heading').innerText,
-            swatches: [...document.querySelectorAll('#theme-swatches .set-swatch')].map(b => b.innerText),
-            customize: document.querySelector('#appearance-customize .set-fold-toggle').getAttribute('aria-expanded'),
+            tiles: [...document.querySelectorAll('#theme-tiles .as-theme-tile')].map(b => b.querySelector('.as-theme-name').innerText),
+            create: (document.getElementById('as-create-theme') || {}).textContent,
+            fold: !!document.getElementById('appearance-customize'),
             voice: !!document.querySelector('#settings-group-voice [data-part=haskap-voice] select'),
-            studio: !!document.querySelector('#appearance-customize .appearance-studio')}""")
-        # A dark look is a theme of the swatches' own (Smoke, Midnight, ...), kept in this browser.
+            studio: !!document.querySelector('#settings-group-appearance .appearance-studio')}""")
+        # A dark look is a theme of its own (Opal · Smoke, Midnight, ...), kept in this browser.
         page.js("document.getElementById('theme-smoke').click(); return 1")
         appearance = page.js("""const bg = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number);
             return {dark: bg.reduce((a, b) => a + b, 0) < 3 * 96,
             stored: JSON.parse(localStorage.getItem('haskap.appearance.v1') || '{}').theme || '',
             pressed: document.getElementById('theme-smoke').getAttribute('aria-pressed'),
             hide: !document.getElementById('hideUnreadable')}""")
-        page.js("window.HaskapAppearance.choose('original'); return 1")
+        page.js("window.HaskapAppearance.choose('pearl'); return 1")
         # System: Conversations, Storage, This installation.
         page.js("document.getElementById('settings-nav-system').click();"
                 " await until(() => document.getElementById('ask-before-delete') && document.getElementById('system-checks'), 15000); return 1")
@@ -197,8 +199,8 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert machines["local"] and machines["add"] and machines["checker"] and machines["limits"] == 3
     assert not machines["tools"] and machines["disclosures"] == 0
     assert look["hash"] == "#settings/look" and look["title"] == "Voice and look"
-    assert look["swatches"][:3] == ["Original", "Pearl", "Smoke"] and len(look["swatches"]) == 13, look
-    assert look["customize"] == "false" and look["studio"] and look["voice"], look
+    assert look["tiles"][:3] == ["Opal · Pearl", "Opal · Smoke", "Opal · Midnight"] and len(look["tiles"]) == 10, look
+    assert look["create"] == "Create a theme" and not look["fold"] and look["studio"] and look["voice"], look
     assert system["hash"] == "#settings/system" and system["title"] == "System" and system["lead"] == ai["leads"]["system"]
     # (Installed entries comes last, and only when an installed entry has something to set up:
     # tests/ui/test_entry_setup_ui.py.)

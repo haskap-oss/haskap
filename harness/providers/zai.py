@@ -1,8 +1,7 @@
 # harness/providers/zai.py
 # Purpose: What Z.ai documents for the two GLM routes: endpoints, models, business error codes and how a refusal is classified.
 # Used by: harness.runtime.proxy (``finish_failure``), harness.subscription.claude_runtime and harness.ui.story
-#   (``error_of``, ``status_of``, ``classify``, ``CODES``), harness.providers.limits (``classify``),
-#   harness.providers.connections (``WEB_SEARCH_*``).
+#   (``error_of``, ``status_of``, ``classify``, ``CODES``), harness.providers.limits (``classify``).
 # Sources, read 2026-10-08 (provider rules are in docs/providers-policy.md):
 # docs.z.ai /devpack/usage-policy, /devpack/tool/others, /devpack/tool/claude,
 # /devpack/faq, /devpack/overview, /guides/overview/quick-start, /guides/llm/glm-5.3,
@@ -12,8 +11,8 @@
 # against ``https://api.z.ai/api/anthropic``, the endpoint Z.ai documents for Claude
 # Code ("Incorrect endpoint configuration will result in inability to use GLM Coding
 # Plan subscription quota"); the GLM API (pay-as-you-go, ``/api/paas/v4``) is billed
-# to the account balance and is not a connection Haskap offers
-# (``providers.GLM_API_UNSUPPORTED``; its entries stay for runs that used it). Z.ai's
+# per token to the account balance, through Haskap's egress proxy (``providers``
+# adapter ``glm``; Haskap does not use Z.ai's paid web search tool). Z.ai's
 # quick start says plan keys and standard API keys "are now managed separately"
 # (``zai-devpack`` in harness/catalog/models.yaml), so Haskap keeps one key per
 # connection and sends each only to its own endpoint. A leaf module: no harness
@@ -53,9 +52,6 @@ CODING_ANTHROPIC_BASE = "https://api.z.ai/api/anthropic"
 # The general API (OpenAI Chat Completions shape): usage is billed to the
 # account balance.
 API_BASE = "https://api.z.ai/api/paas/v4"
-WEB_SEARCH_URL = API_BASE + "/web_search"
-WEB_SEARCH_PRICE_USD = 0.01
-WEB_SEARCH_ENGINE = "search-prime"
 
 DOCS = {
     "keys": "https://z.ai/manage-apikey/apikey-list",

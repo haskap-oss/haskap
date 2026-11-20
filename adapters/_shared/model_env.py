@@ -42,3 +42,18 @@ def for_manifest(ctx: RunContext, model: str | None = None) -> dict[str, str]:
 def litellm_model(ctx: RunContext, protocol: str) -> str:
     bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
     return ("anthropic/" if protocol == "anthropic_messages" else "openai/") + bare
+
+
+# Returns: Whether ``ctx``'s connection is an API key whose provider speaks only Chat
+#   Completions (the Kimi Platform, the Qwen API, the GLM API): Haskap's proxy then reads a
+#   Messages or Responses client's requests in their own protocol and sends them as Chat
+#   Completions (harness.runtime.proxy, harness.entries.rehost), so Claude Code and Codex run
+#   there too.
+def chat_only(ctx: RunContext) -> bool:
+    from harness import providers
+
+    if ctx.connection != "api_key":
+        return False
+    a = providers.adapter_of(ctx.model)
+    return bool(a is not None and a.protocol_for("/chat/completions")
+                and not a.protocol_for("/v1/messages") and not a.protocol_for("/responses"))

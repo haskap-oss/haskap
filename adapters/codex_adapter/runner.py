@@ -178,8 +178,11 @@ class _Runner:
         # Re-hosted on a plan, its Responses requests are answered by the plan's own client
         # (harness.entries.rehost).
         rehosted = ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost"
+        # On a key whose provider speaks only Chat Completions, Haskap's proxy translates its
+        # Responses requests (model_env.chat_only).
         if a is None or wire.protocol_of(a.id) != wire.OPENAI_RESPONSES \
-                and not a.protocol_for("/responses") and not relayed and not rehosted:
+                and not a.protocol_for("/responses") and not relayed and not rehosted \
+                and not model_env.chat_only(ctx):
             raise ValueError("Codex speaks OpenAI's Responses API, which this connection's "
                              "model does not")
         task = ctx.inputs.get("task")

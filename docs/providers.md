@@ -16,6 +16,7 @@ another.
 | Kimi | Kimi Platform (API) | `KIMI_API_KEY` | Haskap's egress proxy | Experimental |
 | Kimi | Kimi Code | **Continue with Kimi** | Kimi Code CLI 2.1.1 | Experimental |
 | GLM (Z.ai) | GLM Coding Plan | `ZAI_CODING_API_KEY` | Claude Code 2.1.296 | Experimental |
+| GLM (Z.ai) | GLM API (pay per use; International (z.ai) or China (bigmodel.cn)) | `ZAI_API_KEY` | Haskap's egress proxy | Experimental, no real request made yet |
 | Qwen (Alibaba Cloud) | Qwen API (Model Studio, pay per use; International (Singapore) or China (Beijing)) | `DASHSCOPE_API_KEY` | Haskap's egress proxy | Experimental, no real request made yet |
 
 The Qwen API's models are the Qwen models Model Studio's own list gives for the key's
@@ -32,7 +33,7 @@ The runtime versions are pinned in `config/toolchains.yaml`. Every connection
 had real requests on 2026-10-17 on an earlier revision, not re-run on this
 release's source ([How far it was verified](capabilities.md#how-far-it-was-verified)).
 
-Not supported: the pay-as-you-go GLM API, Gemini and Vertex AI
+Not supported: Gemini and Vertex AI
 ([Unsupported connections](#unsupported-connections)).
 
 ## Before you connect
@@ -278,6 +279,43 @@ Extra Usage is a setting in your Kimi account that can charge use past the
 membership limit. The card's **Warning** says so; Haskap cannot read or change
 the setting.
 
+## GLM API
+
+The GLM API is Z.ai's pay-per-use API: every request is billed per token to
+your Z.ai balance (a usage bundle, where you bought one, is used first), and
+Haskap admits a request only within your spending cap. It is experimental: no
+real request to Z.ai has been made from this release.
+
+1. Create a **Standard API Key** where your account is: `z.ai/manage-apikey/apikey-list`
+   (International) or `bigmodel.cn/usercenter/proj-mgmt/apikeys` (China), and
+   top up the balance.
+2. In **Settings, Models**, under **Connect another**, choose **Connect** on
+   **GLM API**.
+3. Choose the **Region** the key was made on: **International (z.ai)** or
+   **China (bigmodel.cn)**.
+4. Paste the key and choose **Save key**.
+
+Haskap sends the requests of an International key to `api.z.ai/api/paas/v4`
+and those of a China key to `open.bigmodel.cn/api/paas/v4`, the endpoints
+docs.z.ai and docs.bigmodel.cn give. The China platform bills in CNY at its
+own prices; Haskap's spending limits use the international USD prices, so they
+are approximate for a China key, and the pop-up says so when China is chosen.
+
+A GLM Coding Plan key is a different key. Z.ai manages Standard API Keys and
+Coding Plan keys separately, and a plan key may not be used for direct API
+calls. Haskap does not save the key saved for one connection as the other's.
+
+Z.ai documents no model list, so nothing is read when you save a key. The
+models are the ones Haskap pins from Z.ai's model pages (read 2026-11-20):
+`glm-5.3`, `glm-5.3-flash`, `glm-5.3-flashx` and `glm-5.2` (1M window), and
+`glm-5.1`, `glm-5` and `glm-4.7` (200K window), each with a 128K output limit
+sent as `max_tokens`. Their prices are those on Z.ai's pricing page
+(`docs.z.ai/guides/overview/pricing`, in USD), in `config/prices.yaml`.
+Haskap does not use Z.ai's web search tool, so this connection has no web
+search. Haskap records no image input for GLM.
+
+**Disconnect** removes the saved key.
+
 ## GLM Coding Plan
 
 The GLM Coding Plan is experimental. Real requests to Z.ai (one Haskap
@@ -325,12 +363,6 @@ for reviewer independence.
 
 ## Unsupported connections
 
-* **GLM API** (Z.ai pay-as-you-go): not offered on any card, picker or setup.
-  A saved choice of a GLM API model says "Haskap does not offer a GLM API key
-  connection; choose GLM on the GLM Coding Plan, or through OpenRouter if you
-  have it connected." and is never used; nothing is put in its place.
-  A GLM API key saved before is kept, never sent, and the card offers
-  **Delete key**. The egress proxy refuses any request on it unsent.
 * **Gemini and Vertex AI**: a model of these providers is refused with the
   reason, and no other model is substituted.
 
@@ -405,7 +437,7 @@ Each read is free and sends no model request.
 | Anthropic API, OpenAI API, Kimi Platform | **Refresh model list** and **Refresh availability**; never when you save a key |
 | ChatGPT plan | after **Continue with ChatGPT**, on **Refresh model list** and **Refresh availability** |
 | Kimi Code | after **Continue with Kimi**, on **Refresh model list** and **Refresh availability** (with the tier) |
-| Claude subscription, GLM Coding Plan | never: neither documents a list, so the card lists the registry's models |
+| Claude subscription, GLM Coding Plan, GLM API | never: none documents a list, so the card lists the registry's models |
 
 A model the list does not name is Unavailable ("does not list this model for
 your account").
@@ -426,7 +458,7 @@ It sends no model request and uses no plan quota. The requests it sends:
 | Anthropic API, OpenAI API, Kimi Platform | 1 model list GET each |
 | ChatGPT plan | 1 model list GET (1 more when the sign-in token is renewed) |
 | Kimi Code | 1 model list read and 1 tier read, through the Kimi Code CLI |
-| Claude subscription, GLM Coding Plan | none |
+| Claude subscription, GLM Coding Plan, GLM API | none |
 
 A connection that is not connected, turned off, disconnected or restricted is
 not read. A refresh never turns a connection on or off, never approves
@@ -634,8 +666,8 @@ Points that affect a choice:
   GPT-5.4 (API only).
 * The Kimi Platform ids (`kimi-k3`, `kimi-k2.7-code`, …) and the Kimi Code ids
   (`k3`, `kimi-for-coding`, …) are separate.
-* The GLM Coding Plan serves `glm-5.3` and `glm-5.3-flash` only. The other
-  `glm/…` records are kept for the records of runs that used the GLM API.
+* The GLM Coding Plan serves `glm-5.3` and `glm-5.3-flash` only. The GLM API
+  serves every `glm/…` record.
 * Prices for the paid connections are in `config/prices.yaml`. A model with no
   known price is never admitted under an API spending limit.
 

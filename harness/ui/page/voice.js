@@ -23,9 +23,9 @@
 .vc-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .vc-btn[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
 .vc-btn:disabled{opacity:.55;cursor:default}
-.vc-dot{width:9px;height:9px;border-radius:50%;border:2px solid currentColor;box-sizing:border-box}
+.vc-dot{width:9px;height:9px;border-radius:min(50%,var(--r-cap));border:2px solid currentColor;box-sizing:border-box}
 .vc-btn[aria-pressed="true"] .vc-dot{background:currentColor}
-.vc-meter{position:relative;width:56px;height:6px;border-radius:3px;background:var(--line-soft);overflow:hidden}
+.vc-meter{position:relative;width:56px;height:6px;border-radius:min(3px,var(--r-cap));background:var(--line-soft);overflow:hidden}
 .vc-meter[hidden]{display:none}
 .vc-level{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent);transition:width 60ms linear}
 .vc-said{font-size:12.5px;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

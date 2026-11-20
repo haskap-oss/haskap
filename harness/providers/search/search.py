@@ -8,8 +8,8 @@
 
 # Haskap's own web search backend: Kimi Platform web search, sent by the Haskap process
 # with the run's Kimi Platform API key (KimiSearch). Without that key, or when the run may
-# not spend on Kimi Platform, the backend is UnavailableSearch, which sends nothing. The
-# GLM API is not supported, so Z.ai's paid search is not used. Fetching a known URL
+# not spend on Kimi Platform, the backend is UnavailableSearch, which sends nothing. Z.ai's
+# paid web search tool is not used, whatever GLM API key is saved. Fetching a known URL
 # (harness.research.fetch) needs no search backend.
 # Billing: Kimi bills KIMI_PRICE_USD for an HTTP 200 answer with a non-empty
 # search_results list; a failed or empty call is free. Each result and error carries its
@@ -41,8 +41,8 @@ MAX_LIMIT = 10
 MAX_QUERY = 500
 MAX_ANSWER = 2_000_000
 UNAVAILABLE = ("paid Kimi Platform web search is not available to this run (it needs its "
-               "selection, the Kimi Platform key and the API spending approval; the GLM API "
-               "is no longer supported); fetching a known URL works without it")
+               "selection, the Kimi Platform key and the API spending approval; Z.ai's web "
+               "search is not used); fetching a known URL works without it")
 
 
 # Returns the current UTC time as ISO 8601 text, in seconds.
@@ -377,8 +377,8 @@ def choose_backend(keys: Mapping[str, str], permitted: Collection[str], *,
                    base_url: str | None = None) -> KimiSearch | UnavailableSearch:
     kimi = providers.adapter(KIMI)
     kkey = ((keys.get(kimi.env) if kimi is not None else "") or "").strip()
-    # Z.ai's search is paid from the GLM API key; Haskap does not support the
-    # GLM API (``Adapter.unsupported``), so a key saved for it is not used.
+    # Z.ai's search would be paid from the GLM API key; Haskap does not use it,
+    # so a key saved for the GLM API never searches.
     if kkey and KIMI in permitted:
         return KimiSearch(kkey, base_url=base_url)
     if kkey:

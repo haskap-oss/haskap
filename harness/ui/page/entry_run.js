@@ -43,19 +43,19 @@ const ENTRY_RUN_CSS = `
 .er-output{max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:10px;background:var(--panel);border-radius:var(--r-box);font-size:12px}
 .er-status{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:14px}.er-status-facts{color:var(--dim);overflow-wrap:anywhere;min-width:0}
 .er-status-acts{display:inline-flex;gap:6px;margin-left:auto}
-.er-dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--pend)}
+.er-dot{width:9px;height:9px;border-radius:min(50%,var(--r-cap));flex:none;background:var(--pend)}
 .er-dot[data-state=working]{background:var(--link);animation:erPulse 1.6s ease-in-out infinite}.er-dot[data-state=waiting]{background:var(--st-warning)}
 .er-dot[data-state=completed]{background:var(--st-completed)}.er-dot[data-state=failed]{background:var(--st-failed)}
 @keyframes erPulse{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){.er-dot{animation:none!important}}
 /* The status line in a card of its own, and the tabs as the Catalog's (the mockup's run page). */
 .er-status{padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised)}
-.er-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:5px;border:1px solid var(--line);border-radius:14px;background:var(--panel);max-width:100%;box-sizing:border-box}
-.er-tab{border:0;border-radius:10px;background:transparent;padding:0 15px;min-height:36px;color:var(--dim);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.er-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:5px;border:1px solid var(--line);border-radius:min(14px,var(--r-cap));background:var(--panel);max-width:100%;box-sizing:border-box}
+.er-tab{border:0;border-radius:min(10px,var(--r-cap));background:transparent;padding:0 15px;min-height:36px;color:var(--dim);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
 .er-tab[aria-selected=true]{background:var(--raised);color:var(--ink);box-shadow:var(--shadow-sm);font-weight:600}
 .er-tab:hover{color:var(--ink)}
 /* A deliverable opened: the Catalog's pop-up, the name with Close beside it, the thing itself with
    no box round it. */
-.modal.er-pop .sheet{border-radius:18px}
+.modal.er-pop .sheet{border-radius:min(18px,var(--r-cap))}
 .er-pop-head{display:flex;align-items:center;gap:12px;padding:18px 20px 0}
 .modal.er-pop .er-pop-head h3{flex:1;min-width:0;padding:0;border:0;font-size:20px;overflow-wrap:anywhere}
 .er-pop-by{margin:0;padding:6px 20px 0;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
@@ -90,29 +90,29 @@ const ENTRY_RUN_CSS = `
 .er-chat{display:grid;gap:12px;padding:4px 2px}.er-msg{display:grid;gap:6px}
 .er-row{display:flex;gap:10px;align-items:flex-start}.er-row > .er-msg{flex:0 1 auto;max-width:min(680px,88%);min-width:0;overflow-wrap:anywhere}
 .er-row[data-kind=person]{justify-content:flex-end}
-.er-row[data-kind=person] > .er-msg{background:var(--bubble-me);border-color:transparent;border-radius:16px 16px 4px 16px}
-.er-row[data-kind=haskap] > .er-msg{background:var(--raised);border:1px solid var(--line);border-style:solid;color:var(--ink);font-size:inherit;border-radius:4px 16px 16px 16px}
-.er-av{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:700;margin-top:2px;background:var(--accent-fill);color:var(--on-accent)}
+.er-row[data-kind=person] > .er-msg{background:var(--bubble-me);border-color:transparent;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(4px,var(--r-cap)) min(16px,var(--r-cap))}
+.er-row[data-kind=haskap] > .er-msg{background:var(--raised);border:1px solid var(--line);border-style:solid;color:var(--ink);font-size:inherit;border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
+.er-av{flex:none;width:30px;height:30px;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;margin-top:2px;background:var(--accent-fill);color:var(--on-accent)}
 .er-decide{display:grid;gap:8px}.er-decide textarea{min-height:0;width:100%;box-sizing:border-box;font:inherit;font-size:13.5px}
-.er-note{display:grid;gap:2px;margin-top:8px;padding:8px 10px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 8px 8px 0;font-size:13px;overflow-wrap:anywhere}
+.er-note{display:grid;gap:2px;margin-top:8px;padding:8px 10px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;font-size:13px;overflow-wrap:anywhere}
 .er-note b{font-size:13.5px}.er-note > span{color:var(--dim)}.er-note .er-actions{margin-top:6px;gap:6px}
 .er-panel > .composer.cmp-own{position:sticky;bottom:0}
 .er-graph{height:min(640px,72vh);min-height:360px;display:flex;flex-direction:column;min-width:0}
 .er-dv-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.er-dv-bar input[type=search]{flex:1 1 220px;min-width:0}
 .er-dd{position:relative}.er-dd > summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:var(--r-ctl);padding:5px 10px;white-space:nowrap}
 .er-dd > summary::-webkit-details-marker{display:none}
-.er-dd-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;display:grid;min-width:220px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-md)}
-.er-dd-opt{display:block;text-align:left;border:0;background:transparent;padding:6px 10px;border-radius:6px;font:inherit;color:inherit;cursor:pointer}
+.er-dd-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;display:grid;min-width:220px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
+.er-dd-opt{display:block;text-align:left;border:0;background:transparent;padding:6px 10px;border-radius:min(6px,var(--r-cap));font:inherit;color:inherit;cursor:pointer}
 .er-dd-opt[aria-checked=true]{background:var(--accent-soft)}.er-dd-opt[role=menuitemcheckbox]::before{content:'☐ '}.er-dd-opt[role=menuitemcheckbox][aria-checked=true]::before{content:'☑ '}
 .er-totals{margin:0;font-size:13px}
 .er-dv{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:12px;min-width:0}
 .er-dv-list{display:grid;gap:4px;align-content:start;min-width:0;max-height:min(64dvh,640px);overflow:auto;border-right:1px solid var(--line-soft);padding-right:10px}
 .er-dv-grp > summary{cursor:pointer;padding:6px 2px;font-size:13.5px}
-.er-dv-row{display:grid;gap:1px;width:100%;justify-content:stretch;justify-items:start;text-align:left;border:0;border-radius:8px;padding:7px 10px;min-height:0;background:transparent;color:inherit;font:inherit;cursor:pointer;min-width:0}
+.er-dv-row{display:grid;gap:1px;width:100%;justify-content:stretch;justify-items:start;text-align:left;border:0;border-radius:min(8px,var(--r-cap));padding:7px 10px;min-height:0;background:transparent;color:inherit;font:inherit;cursor:pointer;min-width:0}
 .er-dv-row:hover{background:var(--panel)}.er-dv-row[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
 .er-dv-name{font-size:14px;color:var(--ink);font-weight:500}.er-dv-row .er-dv-prog{justify-self:stretch}
 .er-dv-row[data-pending] .er-dv-name{color:var(--dim)}.er-dv-meta{color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
-.er-dv-prog{display:block;height:4px;background:var(--line-soft);border-radius:2px;overflow:hidden}.er-dv-prog > span{display:block;height:100%;background:var(--accent)}
+.er-dv-prog{display:block;height:4px;background:var(--line-soft);border-radius:min(2px,var(--r-cap));overflow:hidden}.er-dv-prog > span{display:block;height:100%;background:var(--accent)}
 .er-dv-view{border:1px solid var(--line);border-radius:var(--r-card);padding:10px 12px;display:grid;gap:8px;align-content:start;min-width:0}
 .er-dv-vhead{display:grid;gap:2px}.er-dv-vhead h3{margin:0;font-size:15px}.er-dv-items{margin:0;padding-left:18px;font-size:13px;max-height:240px;overflow:auto}
 .er-feed{list-style:none;margin:0;padding:0;max-height:min(62dvh,640px);overflow:auto;border-top:1px solid var(--line-soft);font-size:13px}
