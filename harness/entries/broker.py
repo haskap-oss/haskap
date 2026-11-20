@@ -1624,7 +1624,7 @@ def _start_hold():
 # Returns: [the home entry ``entry`` keeps across its runs (harness.entries.homes)] when its
 #   manifest keeps one (sandbox.home), else [].
 def _homes(entry) -> list[Path]:
-    if not entry.manifest.sandbox.home:
+    if not getattr(entry.manifest.sandbox, "home", False):
         return []
     from harness.entries import homes
 

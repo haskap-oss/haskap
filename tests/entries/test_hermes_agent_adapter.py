@@ -12,7 +12,7 @@
 #   telemetry off); the shared hook checking what it types into a running process and the code
 #   it runs; and, where it is installed, the real broker and jail against a stand-in model and
 #   search service: it writes a file with its terminal, runs Python with its code execution
-#   inside the jail, searches with its own web_search through Haskap's search on the run's
+#   inside the jail, drives the browser Haskap runs for it through the relay, searches with its own web_search through Haskap's search on the run's
 #   grant, saves a note to its memory, a command Haskap's check refuses is blocked by its hook
 #   and never run, it is told why, and it finishes; a second run starts with that note in its
 #   memory; on an OpenAI key over Chat Completions and on an Anthropic key over Messages.
@@ -48,9 +48,11 @@ EIGHT = ("api_key", "openrouter", "local", "claude_sub", "chatgpt_sub", "kimi_su
          "copilot_sub")
 NOTE = "HASKAP-NOTE: this repository keeps its greeting in hello.txt"
 CODE = "open('code_ran.txt', 'w').write('ran inside the jail\\n')"
+BROWSE = "new_tab('about:blank'); print('BROWSER-OK', page_info())"
 STEPS = [("terminal", {"command": "printf 'hello from hermes\\n' > hello.txt"}),
          ("web_search", {"query": "hermes agent nous research"}),
          ("execute_code", {"code": CODE}),
+         ("browser_exec", {"code": BROWSE}),
          ("memory", {"action": "add", "target": "memory", "content": NOTE}),
          ("terminal", {"command": "touch blocked.txt"}),
          None]
@@ -580,9 +582,11 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
         "made its change": hello.is_file() and hello.read_text() == "hello from hermes\n",
         "its code execution ran inside the jail, in the working copy": _read(
             run_dir / "ws" / "code_ran.txt") == "ran inside the jail\n",
-        "its hook asked Haskap's check first, the code shown as Python": Checker.asked[:3] == [
+        "its hook asked Haskap's check first, the code shown as Python": Checker.asked[:4] == [
             "printf 'hello from hermes\\n' > hello.txt", "python3 -c " + _quoted(CODE),
-            "touch blocked.txt"],
+            "python3 -c " + _quoted(BROWSE), "touch blocked.txt"],
+        "its browser tool drove the browser Haskap runs, through the relay": "BROWSER-OK" in
+            results and "about:blank" in results,
         "the refused command never ran": not (run_dir / "ws" / "blocked.txt").exists(),
         "it was told why": "safety check did not allow" in results,
         "its own web_search went to Haskap's search on the run's grant": [
