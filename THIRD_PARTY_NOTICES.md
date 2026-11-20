@@ -15,14 +15,18 @@ its upstream folder. Which licences are free is decided by one list,
 
 ## Included in this repository
 
-**OpenHands Software Agent SDK**, in `vendor/openhands-sdk/`.
-Copyright (c) 2026 OpenHands contributors. MIT License; the full text is in
-[`vendor/openhands-sdk/LICENSE`](vendor/openhands-sdk/LICENSE). Source:
-https://github.com/OpenHands/software-agent-sdk at the commit recorded in
-[`vendor/.upstream-sha`](vendor/.upstream-sha). The files are unchanged. The
-upstream project's tests, examples, CI configuration and developer files are
-moved to `vendor/openhands-sdk/development/`, which is not part of the release
-archive.
+**OpenHands Software Agent SDK** (openhands-sdk, openhands-tools, openhands-workspace and
+openhands-agent-server, v1.42.1 and 27 commits), in `system_upstream/openhands-sdk/`,
+unmodified at the upstream commit its
+[`.haskap-upstream.json`](system_upstream/openhands-sdk/.haskap-upstream.json) records, with a
+hash of the whole tree checked by the test suite and before a release packs it. Copyright (c)
+2026 OpenHands contributors. MIT License; the full text is in
+`system_upstream/openhands-sdk/LICENSE`. Source: https://github.com/OpenHands/software-agent-sdk
+at d98fd95005fba2faf41983c3cec13282e27e8264: its four package folders and its top-level
+`LICENSE`, `README.md`, `pyproject.toml` and `.gitignore` (the upstream project's tests,
+examples, CI configuration and developer files are not imported). The repository keeps only the
+record; `./setup.sh` fetches the copy, and the release archive and the Linux and Mac desktop
+packages carry it.
 
 **models.dev**, a snapshot of its model data in `config/models-dev.json` (the providers Haskap
 connects to and some fields of each model: names, limits, prices, release dates), refreshed by
@@ -179,7 +183,7 @@ Python, so it needs no Homebrew or system Python. These are inside
 |---|---|---|---|
 | CPython, as python-build-standalone's relocatable `install_only_stripped` build | `python_runtime` in `config/toolchains.yaml` (3.12.16, release 20261026) | github.com/astral-sh/python-build-standalone releases, checked against the release's `SHA256SUMS` | Python Software Foundation License 2.0 (`python/lib/python3.12/LICENSE.txt`). The build statically links third-party libraries (OpenSSL, SQLite, XZ, zlib, bzip2, libffi, Tcl/Tk and others), each under its own licence; python-build-standalone lists them in the `PYTHON.json` of its full release archives (not in the `install_only` archive). A release build should copy those texts into the app; this development build does not yet |
 | Python packages in `requirements.lock` (212, less those in `config/lock-excludes.txt`) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
-| OpenHands Software Agent SDK packages | `vendor/openhands-sdk` | built from this repository | MIT |
+| OpenHands Software Agent SDK packages | `system_upstream/openhands-sdk` (d98fd95005fb) | built from the pinned upstream copy in this checkout | MIT |
 
 The uv that installs the packages is used at build time only and is not in the
 app. Electron and its Chromium are under their own licences, which

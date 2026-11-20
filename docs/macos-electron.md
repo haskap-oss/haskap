@@ -89,8 +89,9 @@ build) does this, using only the standard library and macOS's `curl`:
 2. Installs exactly `requirements.lock` with `--require-hashes --no-deps`
    (the lock is resolved for Linux; screeninfo's macOS-only Cython/PyObjC
    extras are deliberately not fetched unpinned), leaving out
-   `config/lock-excludes.txt`, then builds the vendored OpenHands SDK
-   offline. uv's console scripts (with build paths) are removed and all
+   `config/lock-excludes.txt`, then builds the OpenHands SDK offline from
+   its pinned copy, `system_upstream/openhands-sdk` (refused unless its tree
+   hash is its record's). uv's console scripts (with build paths) are removed and all
    bytecode is compiled as `unchecked-hash`, so nothing is written inside
    the app at run time.
 3. Imports the locked packages, runs the launcher's `--check`, and writes
@@ -128,8 +129,10 @@ python3 desktop/native-macos/runtime/bootstrap.py --install
 It downloads the uv pinned for this Mac (sha256 checked) into
 `~/Library/Application Support/Haskap Native/toolchains`, makes the
 environment with uv's own managed CPython (`--python-preference only-managed`,
-never Homebrew's), and installs the hashed dependencies plus the vendored SDK
-as editable packages from this checkout.
+never Homebrew's), and installs the hashed dependencies plus the OpenHands SDK
+from this checkout's pinned copy, `system_upstream/openhands-sdk` (fetched at
+its recorded commit when missing, used only when its tree hash is the
+record's, and built from a copy of it so the pinned tree is never written to).
 
 ### Toolchains, CAD tools and document readers on macOS
 

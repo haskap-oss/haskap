@@ -16,7 +16,10 @@ the checkout's files as a tarball, ``haskap-<version>.tar.gz``, with one
 top folder ``haskap-<version>/``. It holds the files git tracks and the
 new files git does not ignore (``git ls-files --cached --others
 --exclude-standard``) that exist as regular files (symbolic links are left
-out), less ``EXCLUDE``. A file that matches
+out), less ``EXCLUDE``, and the pinned upstream copies a release carries though
+git ignores them (harness.entries.upstream.BUNDLED: the OpenHands SDK, so a
+release installs with no connection), each only unchanged at its record's tree
+hash, otherwise the build stops. A file that matches
 ``REFUSE`` (a credential, Haskap's data) stops the build. The version is
 ``[project] version`` in pyproject.toml.
 
@@ -56,6 +59,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from harness.entries import upstream
 from harness.runtime.run_env import subprocess_env
 
 # Left out of the archive: generated, local or editor files.
@@ -65,10 +69,6 @@ EXCLUDE = (
     "*.swp", "*~", "*/.DS_Store", ".DS_Store", "*.log", ".demo/*", ".dev-state/*",
     ".scratch/*", "worktrees/*", "runs/*", "tickets/*", "snapshots/*", "traces/*",
     ".conversations/*", ".harness/*",
-    # The vendored SDK's own tests, examples, CI and developer files. Nothing
-    # in Haskap, its tests or ./setup.sh reads them; the SDK packages that are
-    # installed are its four package folders.
-    "vendor/openhands-sdk/development/*",
 )
 # Never in a release: the build stops and names the file.
 REFUSE = (
@@ -78,8 +78,8 @@ REFUSE = (
     "*id_ecdsa*",
 )
 # Names that read as internal development material (reports of a
-# development round, live-test plans), outside the vendored SDK.
-SUSPECT = re.compile(r"^(?!vendor/)(.*/)?(live-test-plan|round-?\d+|r\d{2}-|W-[a-z]+\d{2})[^/]*$",
+# development round, live-test plans), outside the pinned upstream copies.
+SUSPECT = re.compile(r"^(?!system_upstream/)(.*/)?(live-test-plan|round-?\d+|r\d{2}-|W-[a-z]+\d{2})[^/]*$",
                      re.IGNORECASE)
 
 
@@ -98,12 +98,18 @@ def _git_names(root: Path, *args: str) -> set[str]:
 
 # Returns: The paths, relative to root and sorted, of the files git tracks
 #   (with tracked_only) or tracks or does not ignore (otherwise) that exist as
-#   regular files (not symbolic links).
-# Errors: subprocess.CalledProcessError when git fails.
+#   regular files (not symbolic links), and the files of the pinned upstream copies
+#   a release carries (upstream.bundled_files).
+# Errors: subprocess.CalledProcessError when git fails; SystemExit when a bundled
+#   copy is not fetched or not unchanged at its record.
 def candidates(root: Path = ROOT, *, tracked_only: bool = False) -> list[str]:
     extra = () if tracked_only else ("--others", "--exclude-standard")
-    names = sorted(_git_names(root, "ls-files", "-z", "--cached", *extra))
-    return [n for n in names if (root / n).is_file() and not (root / n).is_symlink()]
+    names = _git_names(root, "ls-files", "-z", "--cached", *extra)
+    try:
+        names |= set(upstream.bundled_files(root))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"not built: {exc}") from exc
+    return [n for n in sorted(names) if (root / n).is_file() and not (root / n).is_symlink()]
 
 
 # Returns: The paths, relative to root, of the files git does not track and

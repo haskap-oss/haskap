@@ -56,7 +56,7 @@ def test_the_cli_and_the_client_identity_show_it():
 
 
 # Checks that `--version` prints only the version line, with an empty stderr, even
-# without OPENHANDS_SUPPRESS_BANNER set (no vendored SDK banner).
+# without OPENHANDS_SUPPRESS_BANNER set (no OpenHands SDK banner).
 def test_harness_version_prints_the_version_alone():
     env = {k: v for k, v in os.environ.items() if k != "OPENHANDS_SUPPRESS_BANNER"}
     out = subprocess.run([sys.executable, "-m", "harness.cli", "--version"], cwd=ROOT,

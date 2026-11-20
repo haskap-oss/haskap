@@ -161,7 +161,7 @@ there. The translation happens at the broker boundary, in
 3. Read-only inputs a worker UID cannot traverse are staged only when a
    request names them: the fixed readable places of `default_readable()`
    are split into world-readable system places (kept as they are) and owner
-   places such as the Haskap source or `vendor/`, which are copied read-only
+   places such as the Haskap source, which are copied read-only
    (without `__pycache__`); a write grant into one is refused. Python venvs
    are handled separately (see "Python venvs in a slot" below). The worker policy gets only the system places as its fixed
    readable set (`macos_seatbelt.profile(defaults=...)`), never an owner path.

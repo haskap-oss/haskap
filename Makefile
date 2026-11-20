@@ -67,8 +67,9 @@ help:
 setup:
 	./setup.sh --no-start
 
-# requirements.lock from pyproject.toml, with hashes. The vendored OpenHands
-# packages are installed from this checkout (./setup.sh), so they are left
+# requirements.lock from pyproject.toml, with hashes. The OpenHands packages
+# are installed from their pinned copy in this checkout,
+# system_upstream/openhands-sdk (./setup.sh puts it in place), so they are left
 # out of it; their dependencies are in it. The packages in
 # config/lock-excludes.txt are left out of it and never installed.
 lock:

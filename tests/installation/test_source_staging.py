@@ -130,3 +130,23 @@ def test_snapshot_preserves_canonical_source_and_stages_the_backend(tmp_path):
     digest = (destination / "desktop/package-revision.txt").read_text().strip()
     assert len(digest) == 64 and digest.isalnum()
     assert f'LABEL org.haskap.desktop.source="{digest}"' in (destination / "desktop/Dockerfile").read_text()
+
+
+# The pinned OpenHands SDK copy, which git ignores but for its record, is staged whole; one
+# changed since it was imported (a bytecode cache written into it) is refused.
+def test_the_pinned_sdk_copy_is_staged_only_unchanged(tmp_path):
+    repository(tmp_path, ["setup.sh"])
+    sdk = tmp_path / "system_upstream/openhands-sdk"
+    (sdk / "pkg").mkdir(parents=True)
+    (sdk / "pkg/a.py").write_text("print('a')\n")
+    upstream = stage_runtime._upstream()
+    upstream.write_record(sdk, repo="https://example.invalid/sdk", commit="a" * 40, tag="",
+                          licence="MIT", imported="2026-11-19")
+    (tmp_path / ".gitignore").write_text("/system_upstream/*/\n")
+    assert set(stage_runtime.source_files(tmp_path)) == {
+        Path(".gitignore"), Path("setup.sh"), Path("system_upstream/openhands-sdk/pkg/a.py"),
+        Path("system_upstream/openhands-sdk/.haskap-upstream.json")}
+    (sdk / "pkg/__pycache__").mkdir()
+    (sdk / "pkg/__pycache__/a.cpython-312.pyc").write_bytes(b"\0")
+    with pytest.raises(ValueError, match="changed since it was imported"):
+        stage_runtime.source_files(tmp_path)

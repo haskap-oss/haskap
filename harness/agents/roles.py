@@ -8,7 +8,7 @@
 #   harness.subscription.plan_role, scripts.negative_control.run, scripts.plan_probe;
 #   many tests.
 #
-# Where the policy layer meets the SDK. The vendored tree is not modified: per-role
+# Where the policy layer meets the SDK. The pinned SDK tree is not modified: per-role
 # model clients go through LLM(base_url=...), typed results through the FinishTool's
 # response_schema, path scoping through a PreToolUse hook that runs
 # harness/runtime/pathguard.py by absolute file path. Importing this module turns
@@ -1816,7 +1816,7 @@ async def run_role[T: BaseModel](
     # declares nor forwards it, so passing it raises TypeError on the first
     # real model call. The value is read lazily by `_budget_exceeded_detail`
     # on every iteration, so assigning it here is equivalent, and it leaves
-    # the vendored tree unmodified.
+    # the pinned SDK tree unmodified.
     if max_budget_usd is not None:
         if not hasattr(conversation, "max_budget_per_run"):
             # RemoteConversation (sandbox: docker) has no such attribute.

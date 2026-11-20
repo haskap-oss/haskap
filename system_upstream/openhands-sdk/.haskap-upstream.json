@@ -1,0 +1,18 @@
+{
+  "repo": "https://github.com/OpenHands/software-agent-sdk",
+  "commit": "d98fd95005fba2faf41983c3cec13282e27e8264",
+  "tag": "",
+  "licence": "MIT",
+  "imported": "2026-11-20",
+  "tree_sha256": "93eb5d27a3a4df57407ce934614200e45d25236cfee053dcf8d297678f5f148c",
+  "paths": [
+    ".gitignore",
+    "LICENSE",
+    "README.md",
+    "openhands-agent-server",
+    "openhands-sdk",
+    "openhands-tools",
+    "openhands-workspace",
+    "pyproject.toml"
+  ]
+}

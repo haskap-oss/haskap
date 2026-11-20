@@ -4,9 +4,10 @@
 # The copy can live under any directory name and gets its own `haskap-data`, never this
 # checkout's. It holds every tracked and untracked (not ignored) file as it is now (a
 # checkout without .git, as in the desktop app's backend image: every source file), so it runs
-# exactly the tree under test. The vendored SDK is imported from the copy (PYTHONPATH), as the
-# editable install would from a clone of its own, so a sandbox that binds only the copy still
-# finds it.
+# exactly the tree under test, and the pinned OpenHands SDK copy (system_upstream/openhands-sdk,
+# which git ignores but for its record), as a release carries it. The SDK is imported from the
+# copy (PYTHONPATH), as the editable install would from a clone of its own, so a sandbox that
+# binds only the copy still finds it.
 
 from __future__ import annotations
 
@@ -16,8 +17,8 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-VENDORED = ("vendor/openhands-sdk/openhands-sdk", "vendor/openhands-sdk/openhands-tools",
-            "vendor/openhands-sdk/openhands-workspace", "vendor/openhands-sdk/openhands-agent-server")
+VENDORED = tuple(f"system_upstream/openhands-sdk/{p}" for p in (
+    "openhands-sdk", "openhands-tools", "openhands-workspace", "openhands-agent-server"))
 
 
 # What a checkout that is not a git work tree (the desktop app's backend image, built from
@@ -30,7 +31,7 @@ UNTRACKED_PARTS = frozenset({
 
 
 # Lists the working tree's files relative to ROOT: git's tracked and untracked (not
-# ignored) files, or, where ROOT is not a git work tree, every file outside
+# ignored) files and the pinned copies a release carries (upstream.bundled_files), or, where ROOT is not a git work tree, every file outside
 # UNTRACKED_PARTS (symlinks not followed).
 # Errors: subprocess.CalledProcessError when git fails in a work tree.
 def _listed() -> list[str]:
@@ -46,8 +47,11 @@ def _listed() -> list[str]:
                     if os.path.islink(os.path.join(here, d))
                     and os.path.isdir(os.path.join(here, d))]
         return out
-    return subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", "-z"],
-                          capture_output=True, check=True).stdout.decode().split("\0")
+    from harness.entries import upstream
+
+    return [*subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard",
+                             "-z"], capture_output=True, check=True).stdout.decode().split("\0"),
+            *upstream.bundled_files(ROOT)]
 
 
 # Copies the working tree (_listed) to `dest`, which must not exist.
@@ -71,7 +75,7 @@ def copy_tree(dest: Path) -> Path:
     return dest
 
 
-# The PYTHONPATH for the copy: the copy itself and its vendored SDK packages.
+# The PYTHONPATH for the copy: the copy itself and its OpenHands SDK packages.
 def pythonpath(clone: Path) -> str:
     return os.pathsep.join([str(clone), *(str(clone / v) for v in VENDORED)])
 

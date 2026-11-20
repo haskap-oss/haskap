@@ -4,8 +4,9 @@
 With --runtime TAG (darwin-arm64 or darwin-x64) it also stages the Mac app's own Python:
 python-build-standalone's relocatable CPython pinned in config/toolchains.yaml
 (python_runtime), checked against its pinned sha256, with Haskap's requirements.lock
-installed by the pinned uv (also checked by sha256) with --require-hashes, the vendored
-OpenHands SDK packages built offline from this checkout, and a RUNTIME-MANIFEST.json that
+installed by the pinned uv (also checked by sha256) with --require-hashes, the OpenHands
+SDK packages built offline from this checkout's pinned copy (system_upstream/openhands-sdk,
+unchanged at its record's tree hash), and a RUNTIME-MANIFEST.json that
 records the sha256 of every file. --verify DIR re-checks a staged or packaged runtime
 against its manifest and the current pins. Only the Python standard library is used, so
 any Python 3.10+ can run it; downloads go through macOS's curl (system trust store).
@@ -44,6 +45,18 @@ def source_bytes(path: Path) -> bytes:
         return data.replace(b'\r\n', b'\n')
     return data
 VENDORED = ('openhands-sdk', 'openhands-tools', 'openhands-workspace', 'openhands-agent-server')
+# The pinned OpenHands SDK copy those packages are in (the repository keeps only its record).
+SDK = 'system_upstream/openhands-sdk'
+
+
+def _upstream():
+    """harness/entries/upstream.py, loaded by its path (standard library only, no harness
+    package import), for the pinned copies' tree hash."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('haskap_upstream', ROOT / 'harness/entries/upstream.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 # What the bundled Python must import before the runtime is accepted (the launcher's check
 # runs too, with this checkout as its source).
 IMPORTS = ('ssl', 'sqlite3', 'lzma', 'yaml', 'pydantic', 'litellm', 'openhands.sdk', 'certifi')
@@ -65,7 +78,9 @@ def verify_frontend(destination: Path, source: Path = ROOT) -> dict:
     return {'files': len(files), 'sha256': digest.hexdigest(), 'canonicalLinuxBytes': True}
 
 
-# Source staging for every desktop package: tracked, nonignored files only;
+# Source staging for every desktop package: tracked, nonignored files only, and the
+# pinned upstream copies a release carries though git ignores them (the OpenHands SDK:
+# harness.entries.upstream.BUNDLED), each only unchanged at its record's tree hash;
 # credential-like files are refused, generated trees and the separately shipped
 # developer implementations are excluded. (Previously scripts/build_macos_app.py,
 # the retired Swift bundle builder.)
@@ -80,6 +95,11 @@ def source_files(root: Path = ROOT) -> list[Path]:
     """Collect tracked and nonignored source only; refuse credential-like files."""
     names = subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z', '--cached',
                                      '--others', '--exclude-standard']).decode().split('\0')
+    # Not on Windows, whose file modes have no executable bit for the tree hash to check: a
+    # Windows package's backend container fetches the copy at its first start (setup.sh),
+    # which downloads its toolchains then anyway.
+    if os.name != 'nt':
+        names += _upstream().bundled_files(root)
     result = []
     for name in sorted(set(names)):
         if not name:
@@ -324,7 +344,7 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
             bin_before = {p.name for p in (destination / 'python' / 'bin').iterdir()}
             env = _build_env(work)
             # As setup.sh does on Linux: every package against its hash in requirements.lock,
-            # then the vendored SDK from this checkout, offline. --no-deps installs exactly the
+            # then the OpenHands SDK from this checkout's pinned copy, offline. --no-deps installs exactly the
             # locked set (the lock is resolved for Linux; a dependency's macOS-only extras, such
             # as screeninfo's Cython and PyObjC, are not in it and are not fetched unpinned),
             # as desktop/native-macos/runtime/bootstrap.py's `uv pip sync` does.
@@ -334,8 +354,12 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
             # as one under "Application Support", is not split anywhere).
             shutil.copyfile(lock, work / 'requirements.lock')
             shutil.copyfile(source / 'config/lock-excludes.txt', work / 'lock-excludes.txt')
+            sdk = _upstream()
+            why = sdk.refusal(source / SDK, sdk.read_record(source / SDK)['commit'])
+            if why:
+                raise ValueError(f'Refused: {why} (scripts/upstream_restore.py --system openhands-sdk).')
             for name in VENDORED:
-                shutil.copytree(source / 'vendor/openhands-sdk' / name, work / 'vendored' / name,
+                shutil.copytree(source / SDK / name, work / 'vendored' / name,
                                 ignore=shutil.ignore_patterns('__pycache__', '*.pyc', 'build',
                                                               '*.egg-info'))
             subprocess.run([str(uv), 'pip', 'install', '--quiet', *common, '--require-hashes',

@@ -18,7 +18,7 @@ dependencies = [
     "openhands-agent-server",
     # Pinned to upstream's tested matrix. Installing the SDK packages
     # individually otherwise resolves a newer litellm than upstream tests
-    # against (see vendor/openhands-sdk/pyproject.toml constraint-dependencies).
+    # against (see system_upstream/openhands-sdk/pyproject.toml constraint-dependencies).
     "litellm==1.93.0",
     # Pinned to the exact versions in requirements.lock: the proven, tested
     # matrix. `make lock` stays on these until a pin is deliberately bumped.
@@ -51,7 +51,7 @@ dev = ["pytest==9.1.1", "ruff==0.16.3", "websockets==16.1.1"]
 # The browser roles (browser acceptance, visual inspector, simulated user)
 # drive the installed Google Chrome through Playwright; no browser download.
 browser = ["playwright==1.63.0"]
-# What builds Haskap and the vendored OpenHands packages in place (their
+# What builds Haskap and the pinned OpenHands packages in place (their
 # build-system requires), so ./setup.sh installs them from the hashed lock and
 # builds without fetching anything unchecked (--no-build-isolation).
 build = ["editables==0.6", "hatchling==1.32.4", "setuptools==84.0.0", "wheel==0.48.0"]
@@ -59,13 +59,15 @@ build = ["editables==0.6", "hatchling==1.32.4", "setuptools==84.0.0", "wheel==0.
 [project.scripts]
 harness = "harness.cli:main"
 
+# The OpenHands SDK's packages, from its pinned upstream copy (system_upstream/openhands-sdk,
+# which ./setup.sh puts in place from its record).
 [tool.uv.sources]
-openhands-sdk = { path = "vendor/openhands-sdk/openhands-sdk", editable = true }
-openhands-tools = { path = "vendor/openhands-sdk/openhands-tools", editable = true }
-openhands-workspace = { path = "vendor/openhands-sdk/openhands-workspace", editable = true }
+openhands-sdk = { path = "system_upstream/openhands-sdk/openhands-sdk", editable = true }
+openhands-tools = { path = "system_upstream/openhands-sdk/openhands-tools", editable = true }
+openhands-workspace = { path = "system_upstream/openhands-sdk/openhands-workspace", editable = true }
 # Transitive (openhands-workspace depends on it). Declared so the lockfile
 # records a relative path instead of this machine's absolute one.
-openhands-agent-server = { path = "vendor/openhands-sdk/openhands-agent-server", editable = true }
+openhands-agent-server = { path = "system_upstream/openhands-sdk/openhands-agent-server", editable = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -469,14 +469,22 @@ else
 	fi
 	"$UV" venv --quiet --python "$PY_VERSION" --allow-existing .venv
 fi
+# The OpenHands SDK is installed from its pinned upstream copy,
+# system_upstream/openhands-sdk (the repository keeps only its record): fetched
+# at the recorded commit and used only when its tree hash is the record's. A
+# copy already unchanged is left alone.
+SDK=system_upstream/openhands-sdk
+sdk_line="$("$PY" -I scripts/upstream_restore.py --system openhands-sdk)" ||
+	fail "The OpenHands SDK could not be put in $SDK at its pinned commit (above). A copy that is missing or changed is fetched from GitHub: check the connection and run ./setup.sh again. If it says GitHub served a different tree, nothing was installed from it: report it."
+say "OpenHands SDK: ${sdk_line#openhands-sdk: }"
 # What is installed is recorded by the digest of what it was installed from,
 # so a rerun after a change (a pull, an upgrade) installs again, and an
 # unchanged one does not.
-LOCAL_PACKAGES=(vendor/openhands-sdk/openhands-sdk vendor/openhands-sdk/openhands-tools
-	vendor/openhands-sdk/openhands-workspace vendor/openhands-sdk/openhands-agent-server)
-# The checkout's own path too: the editable installs name it, so a checkout
-# that was moved or copied elsewhere installs them again for where it is now.
-want="$({ cat requirements.lock config/lock-excludes.txt pyproject.toml "${LOCAL_PACKAGES[@]/%//pyproject.toml}"; printf '%s\n' "$ROOT"; } | sha256sum | cut -d' ' -f1)"
+LOCAL_PACKAGES=("$SDK/openhands-sdk" "$SDK/openhands-tools" "$SDK/openhands-workspace"
+	"$SDK/openhands-agent-server")
+# The checkout's own path too: Haskap's editable install names it, so a checkout
+# that was moved or copied elsewhere installs it again for where it is now.
+want="$({ cat requirements.lock config/lock-excludes.txt pyproject.toml "$SDK/.haskap-upstream.json" "${LOCAL_PACKAGES[@]/%//pyproject.toml}"; printf '%s\n' "$ROOT"; } | sha256sum | cut -d' ' -f1)"
 if [ "$(cat .venv/.haskap-installed 2>/dev/null)" = "$want" ] && installed; then
 	say "Python packages: installed"
 else
@@ -489,10 +497,15 @@ else
 		fail "Installing the Python packages failed (above). Run ./setup.sh again: what was downloaded is kept."
 	"$UV" pip uninstall --quiet --python "$PY" -r config/lock-excludes.txt ||
 		fail "Removing the packages in config/lock-excludes.txt from .venv failed (above)."
-	editables=()
-	for p in "${LOCAL_PACKAGES[@]}" .; do editables+=(-e "$p"); done
-	"$UV" pip install --quiet --python "$PY" --no-deps --no-build-isolation "${editables[@]}" ||
-		fail "Installing Haskap into .venv failed (above). Run ./setup.sh again."
+	# The SDK's packages are built from a copy of the pinned tree, not in it (a
+	# build, or Python's bytecode, would write into it), and installed into .venv
+	# like any other package; Haskap itself is installed editable.
+	sdk_build="$(mktemp -d "${TMPDIR:-/tmp}/haskap-sdk.XXXXXX")"
+	for p in "${LOCAL_PACKAGES[@]}"; do cp -R "$p" "$sdk_build/"; done
+	"$UV" pip install --quiet --python "$PY" --no-deps --no-build-isolation \
+		"${LOCAL_PACKAGES[@]/#$SDK/$sdk_build}" -e . ||
+		{ rm -rf "$sdk_build"; fail "Installing Haskap into .venv failed (above). Run ./setup.sh again."; }
+	rm -rf "$sdk_build"
 	printf '%s\n' "$want" >.venv/.haskap-installed
 	say "  installed"
 fi

@@ -1302,7 +1302,7 @@ it.
 
 | Connection | How the helper runs | What keeps the provider's own sub-agents out |
 |---|---|---|
-| Anthropic API, OpenAI API, Kimi Platform | Haskap's agent loop (the vendored OpenHands SDK) through the egress proxy; the request carries Haskap's function tools only | Haskap gives no SDK sub-agent, task or delegate tool, turns off the SDK's plugin and profile discovery, and enables no provider multi-agent feature |
+| Anthropic API, OpenAI API, Kimi Platform | Haskap's agent loop (the pinned OpenHands SDK, `system_upstream/openhands-sdk`) through the egress proxy; the request carries Haskap's function tools only | Haskap gives no SDK sub-agent, task or delegate tool, turns off the SDK's plugin and profile discovery, and enables no provider multi-agent feature |
 | Claude subscription, GLM Coding Plan | its own session of the pinned, unmodified Claude Code, with Haskap's tools over MCP | no built-in tools, `--disallowedTools Agent`, `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS=1`, `--strict-mcp-config`; a session that reports a spawned sub-agent fails the call |
 | ChatGPT plan | its own session of the pinned Codex app-server, with Haskap's tools over MCP | `agents.enabled=false` |
 | Kimi Code | its own session of the pinned Kimi Code CLI over ACP (`kimi acp`), with Haskap's tools over MCP | the session's agent file allows only Haskap's tools and sets `subagents: []`; the CLI's own tools are off |

@@ -6,7 +6,7 @@
 # The MIT licence is stated in the package metadata and the notices; no package
 # from config/lock-excludes.txt (lmnr-claude-code-proxy, which is proprietary) is
 # in requirements.lock or installed by ./setup.sh; the SDK and Haskap work without
-# it; the release archive leaves out the vendored SDK's development files, lists
+# it; the release archive carries the pinned SDK copy only unchanged, lists
 # the files git does not track (refused by --strict unless --allow-untracked names
 # them), and with --tracked-only packs exactly the last commit.
 
@@ -62,7 +62,7 @@ def test_the_lock_leaves_out_the_excluded_packages():
     excluded = _excluded()
     assert "lmnr-claude-code-proxy" in excluded
     pinned = _pinned()
-    assert "lmnr" in pinned, "the vendored SDK needs lmnr itself"
+    assert "lmnr" in pinned, "the OpenHands SDK needs lmnr itself"
     assert [p for p in excluded if p.lower() in pinned] == []
     # Regenerating the lock keeps them out: both its recorded command and
     # `make lock` pass the file.
@@ -133,18 +133,36 @@ def _release_archive():
     return mod
 
 
-# Checks that release_archive.select excludes the vendored SDK's development/ files
-# and keeps the licences, the excludes file and the SDK package.
-def test_the_release_archive_leaves_out_the_sdk_development_files():
-    names = ["LICENSE", "THIRD_PARTY_NOTICES.md", "config/lock-excludes.txt",
-             "vendor/openhands-sdk/LICENSE",
-             "vendor/openhands-sdk/openhands-sdk/openhands/sdk/__init__.py",
-             "vendor/openhands-sdk/development/tests/sdk/test_agent.py",
-             "vendor/openhands-sdk/development/AGENTS.md"]
-    kept, excluded, refused, _ = _release_archive().select(names)
-    assert excluded == ["vendor/openhands-sdk/development/tests/sdk/test_agent.py",
-                        "vendor/openhands-sdk/development/AGENTS.md"]
-    assert kept == names[:5] and refused == []
+# The pinned OpenHands SDK copy (system_upstream/openhands-sdk), which git ignores but for
+# its record, is packed whole, so a release installs with no connection; with --tracked-only
+# too. A copy changed since it was imported, or not fetched, stops the build and names the fix.
+def test_the_release_archive_carries_the_pinned_sdk_copy_only_unchanged(tmp_path):
+    from harness.entries import upstream
+
+    ra = _release_archive()
+    repo = _checkout(tmp_path)
+    sdk = repo / "system_upstream/openhands-sdk"
+    (sdk / "pkg").mkdir(parents=True)
+    (sdk / "LICENSE").write_text("MIT\n")
+    (sdk / "pkg/a.py").write_text("print('a')\n")
+    upstream.write_record(sdk, repo="https://example.invalid/sdk", commit="a" * 40, tag="",
+                          licence="MIT", imported="2026-11-19")
+    (repo / ".gitignore").write_text("/system_upstream/*/\n")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "add", "-f", f"system_upstream/openhands-sdk/{upstream.RECORD}")
+    _git(repo, "commit", "-q", "-m", "pin the sdk")
+    want = [".gitignore", "harness/cli.py", "setup.sh",
+            *(f"system_upstream/openhands-sdk/{n}" for n in (upstream.RECORD, "LICENSE",
+                                                              "pkg/a.py"))]
+    assert _packed(ra.build(tmp_path / "out", root=repo)) == want
+    assert _packed(ra.build(tmp_path / "out2", root=repo, tracked_only=True)) == want
+    (sdk / "pkg/__pycache__").mkdir()
+    (sdk / "pkg/__pycache__/a.cpython-312.pyc").write_bytes(b"\0")
+    with pytest.raises(SystemExit) as refused:
+        ra.build(tmp_path / "out3", root=repo)
+    assert "changed since it was imported" in str(refused.value)
+    assert "scripts/upstream_restore.py --system openhands-sdk" in str(refused.value)
+    assert not (tmp_path / "out3").exists()
 
 
 # Runs git in repo with a fixed identity and a minimal environment.

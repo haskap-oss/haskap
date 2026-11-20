@@ -214,7 +214,6 @@ def default_readable():
         sys.base_prefix,
         str(HERE.parent),
         str(HERE.parents[1]),
-        str(HERE.parents[2] / "vendor"),
     ]
     return list(dict.fromkeys(_real(p) for p in paths if os.path.exists(p)))
 

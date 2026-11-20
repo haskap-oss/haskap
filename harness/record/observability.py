@@ -12,7 +12,7 @@
 # writer that recomputes every later hash is not detected. This is the only chained
 # artifact; audit.jsonl is plain append (docs/security.md and docs/artifacts.md).
 # Constructing a Tracer refuses to start when an environment variable would activate the
-# vendored SDK's Laminar/OTLP export (assert_no_phone_home) and sets the SDK's
+# OpenHands SDK's Laminar/OTLP export (assert_no_phone_home) and sets the SDK's
 # telemetry consent off.
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from harness.models import Role, Stage
 
-# Setting any of these makes the vendored SDK initialise Laminar and export
+# Setting any of these makes the OpenHands SDK initialise Laminar and export
 # traces to whatever they point at. Nothing here exports anything, so these
 # must stay unset, including OTEL_EXPORTER_OTLP_ENDPOINT, which is the
 # variable one would otherwise reach for to point OTel at a viewer.
@@ -87,7 +87,7 @@ def assert_no_phone_home(env: dict[str, str] | None = None) -> None:
         raise RuntimeError(
             "refusing to start tracing: "
             + ", ".join(sorted(live))
-            + " is set, which makes the vendored SDK export traces off-host. "
+            + " is set, which makes the OpenHands SDK export traces off-host. "
             "This project keeps its spans on disk, in the run directory; "
             "unset it."
         )

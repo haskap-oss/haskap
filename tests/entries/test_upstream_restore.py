@@ -101,9 +101,27 @@ def test_the_checkout_s_system_sources_are_well_formed_and_not_entries():
     root = Path(__file__).resolve().parents[2]
     system = {p.name for p in (root / upstream.SYSTEM).iterdir() if p.is_dir()}
     catalog = {p.name for p in (root / upstream.CATALOG).iterdir() if p.is_dir()}
-    assert {"sherpa-onnx", "langgraph", "ffmpeg", "incus", "ansible-core"} <= system
+    assert {"sherpa-onnx", "langgraph", "ffmpeg", "incus", "ansible-core",
+            "openhands-sdk"} <= system
     assert not system & catalog
     for name in system:
         rec = upstream.read_record(root / upstream.SYSTEM / name)
         assert rec["repo"].startswith("https://") and len(rec["commit"]) == 40
     assert all(ok for _line, ok in upstream.system_check(root))
+
+
+# The OpenHands SDK is installed from its pinned copy (system_upstream/openhands-sdk), built
+# from a copy of it by ./setup.sh: the installed modules are the pinned tree's files, and the
+# pinned tree itself is not where Python imports them from (nothing is written into it).
+def test_the_openhands_sdk_is_installed_from_its_pinned_copy_which_stays_unchanged():
+    import openhands.sdk
+    import openhands.tools
+
+    root = Path(__file__).resolve().parents[2]
+    sdk = root / upstream.SYSTEM / "openhands-sdk"
+    for module, package in ((openhands.sdk, "openhands-sdk"), (openhands.tools, "openhands-tools")):
+        installed = Path(module.__file__).resolve()
+        assert not installed.is_relative_to(sdk.resolve()), installed
+        pinned = sdk / package / "openhands" / installed.parent.name / "__init__.py"
+        assert installed.read_bytes() == pinned.read_bytes(), installed
+    assert upstream.refusal(sdk, upstream.read_record(sdk)["commit"]) == ""

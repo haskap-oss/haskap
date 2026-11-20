@@ -7,8 +7,11 @@ darwin-x64), checked against its pinned sha256, and lets that uv make the enviro
 its own managed CPython (uv checks the Python it downloads against digests built into it),
 never Homebrew's or another system Python. Packages come from requirements.lock with
 --require-hashes. This does not call setup.sh (which installs Linux execution tools), install
-browser binaries, or start Haskap. Native agent execution is still unavailable until the macOS
-confinement port is complete.
+browser binaries, or start Haskap. The OpenHands SDK is installed from the checkout's pinned
+copy, system_upstream/openhands-sdk (fetched at its record's commit and used only when its tree
+hash is the record's), built from a copy of it beside the environment so the pinned tree is
+never written to.
+Native agent execution is still unavailable until the macOS confinement port is complete.
 """
 from __future__ import annotations
 
@@ -22,8 +25,19 @@ import tarfile
 import tempfile
 
 
+SDK = Path("system_upstream/openhands-sdk")
+SDK_PACKAGES = ("openhands-sdk", "openhands-tools", "openhands-workspace",
+                "openhands-agent-server")
+
+
+def sdk_build(environment: Path) -> Path:
+    """Where the SDK's packages are copied to be built (prepare_sdk)."""
+    return environment.parent / "openhands-sdk-build"
+
+
 def commands(uv: str, source: Path, environment: Path, python: str) -> list[list[str]]:
     executable = environment / "bin" / "python"
+    build = sdk_build(environment)
     return [
         [uv, "venv", "--python", python, "--python-preference", "only-managed",
          str(environment)],
@@ -31,12 +45,20 @@ def commands(uv: str, source: Path, environment: Path, python: str) -> list[list
          str(source / "requirements.lock")],
         [uv, "pip", "install", "--python", str(executable), "--no-deps",
          "--no-build-isolation",
-         "-e", str(source / "vendor/openhands-sdk/openhands-sdk"),
-         "-e", str(source / "vendor/openhands-sdk/openhands-tools"),
-         "-e", str(source / "vendor/openhands-sdk/openhands-workspace"),
-         "-e", str(source / "vendor/openhands-sdk/openhands-agent-server"),
+         *(str(build / name) for name in SDK_PACKAGES),
          "-e", str(source)],
     ]
+
+
+def prepare_sdk(source: Path, executable: Path, environment: Path, env: dict) -> None:
+    """Before the SDK is installed: its pinned copy restored (left alone when unchanged),
+    and its packages copied to sdk_build(environment) to be built there."""
+    subprocess.run([str(executable), "-I", str(source / "scripts/upstream_restore.py"),
+                    "--system", SDK.name], cwd=source, env=env, check=True)
+    build = sdk_build(environment)
+    shutil.rmtree(build, ignore_errors=True)
+    for name in SDK_PACKAGES:
+        shutil.copytree(source / SDK / name, build / name)
 
 
 def _staging(source: Path):
@@ -99,7 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     env.setdefault("UV_CACHE_DIR", str(environment.parent / "download-cache"))
     env["UV_PYTHON_INSTALL_DIR"] = str(environment.parent / "python")
     for call in calls:
+        if "-e" in call:
+            prepare_sdk(source, environment / "bin" / "python", environment, env)
         subprocess.run(call, cwd=source, env=env, check=True)
+        if "-e" in call:
+            shutil.rmtree(sdk_build(environment), ignore_errors=True)
         if call[1] == "venv":
             marker.write_text("Haskap Native local API runtime, protocol 1\n")
     print("Local API runtime installed. Agent execution is not yet supported on macOS.")

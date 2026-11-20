@@ -3,8 +3,8 @@
 # Used by: every harness module (as their package); the version: harness.cli, harness.ui.server,
 #   harness.providers.wire, harness.subscription.codex_runtime.
 #
-# Haskap: a multi-agent code maintenance pipeline built on the vendored
-# OpenHands SDK (nothing in vendor/ is modified by this package).
+# Haskap: a multi-agent code maintenance pipeline built on the OpenHands SDK,
+# unmodified at its pinned commit in system_upstream/openhands-sdk.
 #
 # The version is written once, as [project] version in pyproject.toml (PEP 440,
 # for example 0.5.0a1). __version__ is that value and VERSION_LABEL its display
@@ -16,7 +16,7 @@ import re as _re
 import tomllib as _tomllib
 from pathlib import Path as _Path
 
-# The vendored SDK prints a banner on stderr when it is first imported: not
+# The OpenHands SDK prints a banner on stderr when it is first imported: not
 # in any Haskap process (``harness --version`` prints the version alone), and
 # not in the processes they start. A value already set is kept.
 _os.environ.setdefault("OPENHANDS_SUPPRESS_BANNER", "1")
