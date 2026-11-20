@@ -5,10 +5,8 @@
 #   with `service: true`, a messaging gateway), what it keeps in the home Haskap holds for it
 #   (harness.entries.homes: its memory and skill files, its scheduled jobs, the packages it
 #   installed, the Python extras added to it on demand, with what was refused and why), and the
-#   platforms it runs on. Uninstalling hides all of it; what the home holds
-#   stays until the person deletes it from the entry's page (delete_home).
-# Used by: harness.ui.entry_setup_routes, tests/entries/test_entry_setup.py,
-#   tests/ui/test_entry_setup_ui.py.
+#   platforms it runs on. Uninstalling hides all of it; what the home holds stays until the
+#   person deletes it from the entry's page (delete_home).
 #
 # What a home holds is the adapter's to say: its runner module may define
 #   home_listing(home: Path) -> {"memory": [rel .md], "skills": [rel SKILL.md],
@@ -21,7 +19,8 @@
 #   that adds extras on demand also defines add_extra(entry, home, request) -> [installed rows],
 #   raising ValueError with the reason for a refusal (see add_extra below).
 # Used by: harness.ui.entry_setup_routes (an entry's Setup, Settings' Installed entries row,
-#   Settings > Memory), harness.entries.schedules (the jobs Haskap fires), tests/entries.
+#   Settings > Memory), harness.entries.schedules (the jobs Haskap fires),
+#   tests/entries/test_entry_setup.py, tests/ui/test_entry_setup_ui.py.
 
 from __future__ import annotations
 
