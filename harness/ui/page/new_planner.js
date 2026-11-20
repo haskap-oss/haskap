@@ -29,6 +29,8 @@ const NEWPLAN_CSS = `
 .np-msg[data-who=person]{background:var(--panel)}.np-msg[data-who=haskap]{background:transparent;border-style:dashed;color:var(--dim);font-size:13px}
 .np-who{font-size:12px;color:var(--dim);margin-bottom:3px}
 .np-msgs > .np-msg[data-who=shared]{background:var(--raised);border:1px solid var(--line);border-left:3px solid var(--accent)}
+.np-ink-pic{display:block;max-width:100%;max-height:260px;border-radius:10px;border:1px solid var(--line-soft)}
+.np-deck-md{white-space:pre-wrap;font-size:12.5px;max-height:220px;overflow:auto;background:var(--code);color:var(--code-ink);border-radius:8px;padding:8px}
 .np-shared-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;padding:8px 10px;font-size:13px;color:var(--dim)}
 .np-q,.np-task,.np-guests{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
 .np-q h3,.np-task h3,.np-guests h3{margin:0;font-size:15px}
@@ -206,6 +208,20 @@ function npMessage(m){
   // Something a member showed on a voice call's stage (harness.voice.call): a card.
   if (m.who === 'system' && m.shared) { const d = el('div', 'np-msg'); d.dataset.who = 'shared'; d.dataset.part = 'np-shared';
     d.append(el('div', 'np-who', (m.shared.by || '') + ' · shared on the call'), el('div', 'np-shared-card', 'Shared: ' + (m.shared.title || ''))); return d; }
+  // A deck Haskap presented on a call: its title, its outline, and Present (again, here).
+  if (m.who === 'system' && m.deck) { const k = m.deck, d = el('div', 'np-msg'); d.dataset.who = 'shared'; d.dataset.part = 'np-deck';
+    d.append(el('div', 'np-who', (k.by || 'Haskap') + ' · presented on the call'));
+    const c = el('div', 'np-shared-card'); c.append(el('b', null, k.title || 'Slides'), ' · ' + (k.slides || 1) + ((k.slides || 1) === 1 ? ' slide' : ' slides'));
+    const more = el('details'); more.append(el('summary', null, 'Its outline'), el('pre', 'np-deck-md', k.markdown || ''));
+    const go = el('button', 'ghost small', 'Present'); go.type = 'button'; go.dataset.part = 'np-deck-present';
+    go.onclick = () => { if (window.HaskapCall && window.HaskapCall.presentDeck) window.HaskapCall.presentDeck((typeof view !== 'undefined' && view && view.id) || '', k); };
+    d.append(c, more, go); return d; }
+  // Ink drawn on the stage of a call: a picture of it.
+  if (m.who === 'system' && m.ink) { const d = el('div', 'np-msg'); d.dataset.who = 'shared'; d.dataset.part = 'np-ink';
+    d.append(el('div', 'np-who', m.text || 'Ink'));
+    if (/^data:image\/png;base64,/.test(m.ink.png || '')) { const img = el('img', 'np-ink-pic'); img.src = m.ink.png; img.alt = m.text || 'Ink'; d.append(img); }
+    else d.append(el('div', 'np-shared-card', (m.ink.count || 0) + ' marks'));
+    return d; }
   if (m.who === 'system') { const n = el('div', 'np-notice'); n.setAttribute('role', 'status'); n.dataset.part = 'np-notice';
     n.append(el('span', null, m.text || '')); return n; }
   const d = el('div', 'np-msg'); d.dataset.who = m.who;

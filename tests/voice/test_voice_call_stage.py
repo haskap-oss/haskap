@@ -239,6 +239,7 @@ def test_the_stage_tools_install_from_their_pinned_tarballs(tmp_path, monkeypatc
         "size": len(good), "sha256": hashlib.sha256(good).hexdigest(),
         "keep": ["dist/app.js", "dist/assets/", "LICENSE"]}}}
     monkeypatch.setattr(stage, "declared", lambda: pins)
+    stage._INSTALL.clear()
     assert stage.state()["state"] == "not_installed"
     stage.install()
     home = stage.find()

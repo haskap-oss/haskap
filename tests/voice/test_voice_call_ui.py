@@ -76,6 +76,10 @@ def world(monkeypatch):
     from harness.voice import speech
 
     monkeypatch.setattr(speech, "sample", lambda v: (16000, _tone(0.5)))
+    # (The stage's drawing and slide tools are not installed here: nothing is downloaded.)
+    from harness.voice import stage
+
+    monkeypatch.setattr(stage, "start_install", stage.state)
     eng = Engine()
     monkeypatch.setattr(call, "make_engine", lambda: eng)
     started = []
@@ -84,14 +88,13 @@ def world(monkeypatch):
     op, _made = opener(
         [[("call", "propose_task", TASK), ("text", "Proposed.")]],
         # Haskap on the call: shares the plan while it explains it; later replies to the guest.
-        [[("call", "share_on_stage", {"what": "plan", "point_at": "gitleaks"}),
+        [[("call", "share_on_stage", {"what": "plan"}),
           ("text", ("Here is the plan. It has two steps. Superpowers builds the fix. "
                     "Gitleaks checks it for secrets."))],
          [("call", "ask_person", {"action": "start_run", "why": "The Reviewer agrees."}),
           ("text", "Good point. Shall I start the run?")]],
-        # The Reviewer, invited by the person's words.
-        [[("call", "share_on_stage", {"what": "options"}),
-          ("call", "give_verdict", {"verdict": "agree", "summary": "Fine."}),
+        # The Reviewer, invited by the person's words: it only speaks.
+        [[("names",), ("call", "give_verdict", {"verdict": "agree", "summary": "Fine."}),
           ("text", "The plan looks sound to me.")]])
     agents = call.Agents
     monkeypatch.setattr(call, "Agents", lambda: agents(opener=op))
@@ -184,8 +187,6 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
         # The stage draws the chat's own Proposed plan card, to look at only (inert).
         _until(page, "!!document.querySelector('.vc-shown [data-part=plan-card]')", 20000)
         assert page.js("return document.querySelector('.vc-shown').inert") is True
-        assert page.js("return document.querySelector('[data-part=vc-pointer]').textContent") == \
-            "● Haskap is pointing at gitleaks"
         assert page.js("return !!document.querySelector('.vc-strip .vc-tile')")
         _shot(page, "sharing")
         # Talking over Haskap: it stops at once, and the pill says why.
@@ -199,25 +200,9 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
         assert len(eng.said) < 4                  # the rest of its reply was not made
         _shot(page, "stopped")
 
-        # A guest's share needs approval: "Ask me" (People, who approves a share).
-        page.click("[data-vc=people]")
-        _until(page, "!!document.querySelector('[data-part=vc-policy] select')")
-        page.js("const s = document.querySelector('[data-part=vc-policy] select'); s.value = 'ask';"
-                " s.dispatchEvent(new Event('change')); return 1")
-        _until(page, "window.HaskapCall.current().view.policy === 'ask'")
-        page.click("[data-vc=people]")
-        # "Invite the Reviewer": its tile, with a voice of its own. It raises its hand to show
-        # the options: the badge on its tile, answered there.
+        # "Invite the Reviewer": its tile, with a voice of its own. It only speaks: no stage tools.
         eng.segments.put(b"Invite the Reviewer.")
         _until(page, "!!document.querySelector('.vc-tile[data-member=reviewer]')", 30000)
-        _until(page, "!!document.querySelector('.vc-tile[data-member=reviewer] [data-part=vc-hand]')", 30000)
-        assert page.js("return document.querySelector('[data-part=vc-hand] .vc-hand-words')"
-                       ".textContent") == "wants to show: the options"
-        _shot(page, "hand")
-        page.click(".vc-tile[data-member=reviewer] [data-vc=hand-approve]")
-        # Haskap's plan is on the stage: the Reviewer's share waits its turn.
-        _until(page, "/Next: Reviewer, the options/.test((document.querySelector('[data-part=vc-next]')"
-                     " || {}).textContent || '')", 15000)
         # Then Haskap asks to start the run.
         _until(page, "!!document.querySelector('[data-part=vc-requests] [data-vc=approve]')", 30000)
         voices = page.js("return [...document.querySelectorAll('.vc-strip .vc-tile .vc-name .v')]"
@@ -229,10 +214,8 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
         _until(page, "!document.querySelector('[data-part=vc-requests]')", 15000)
         assert world["started"] == [(cid, {"task_version": 1, "workflow": "plan",
                                            "request_id": world["started"][0][1]["request_id"]})]
-        # The run's progress is on the stage (the person's); stopping it brings the next share.
-        _until(page, "!!document.querySelector('.vc-share[data-kind=run]')", 15000)
-        page.click("[data-vc=stop-share]")
-        _until(page, "!!document.querySelector('.vc-share[data-kind=options] .vc-shown [data-part=plan-card]')", 20000)
+        # Approving shows nothing by itself: Haskap shows what it chooses.
+        assert page.js("return window.HaskapCall.current().view.stage.kind") == "plan"
         # A tap on the stage opens the item in the chat; the call goes on, small, in the corner.
         page.click("[data-part=vc-canvas]")
         _until(page, "document.querySelector('.vcall').hidden && !!document.querySelector('[data-part=vc-mini]')")
@@ -240,6 +223,9 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
         _shot(page, "in-chat")
         page.click("[data-part=vc-mini] [data-vc=back]")
         _until(page, "!document.querySelector('.vcall').hidden && !document.querySelector('[data-part=vc-mini]')")
+        # Stop showing: the blank board is left.
+        page.click("[data-vc=stop-share]")
+        _until(page, "!!document.querySelector('[data-part=vc-board]')", 10000)
 
         # The chat panel: what was said, marked spoken with its voice; the shared plan as a card.
         page.click("[data-vc=chat]")
@@ -247,8 +233,7 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
         text = page.js("return document.querySelector('[data-part=vc-chat]').innerText")
         assert "spoken · Nora" in text and "Tell me the plan." in text, text
         assert "The plan looks sound to me." in text
-        assert "Reviewer raised a hand: wants to show the options" in text
-        assert "You let Reviewer show the options" in text
+        assert "You stopped Haskap's share" in text
         # Typing during the call is answered on the call.
         page.js("const i = document.querySelector('[data-part=vc-type]'); i.value = 'Thanks!';"
                 " i.form.requestSubmit(); return 1")

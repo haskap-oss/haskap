@@ -3756,6 +3756,29 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(found[0])
             return None
 
+        if path.startswith("/stage-frame/"):
+            # The voice call's stage frames (harness.ui.stage_view): Haskap's ink (Excalidraw)
+            # and its decks (reveal.js), fixed files and the pinned tools, no data (the page
+            # posts them what to draw), sandboxed by their own policy, embeddable by this
+            # server's page only.
+            from harness.ui import stage_view
+
+            found = stage_view.frame_file(path[len("/stage-frame/"):])
+            if found is None:
+                return self._json(404, {"error": "no such file"})
+            self.send_response(200)
+            self.send_header("Content-Type", found[1])
+            self.send_header("Content-Length", str(len(found[0])))
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Security-Policy", stage_view.POLICY)
+            self.end_headers()
+            self.wfile.write(found[0])
+            return None
+
         if path.startswith("/pdf-frame/"):
             # The Results tab's PDF viewer: fixed files and pdf.js pinned by sha256, no data
             # (the page sends it the PDF), sandboxed by its own policy (an opaque origin, no

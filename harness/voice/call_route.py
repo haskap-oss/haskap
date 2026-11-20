@@ -19,6 +19,7 @@
 #   typed        {text}: typed during the call, answered aloud
 #   mute         {on}
 #   invite       {guest};  remove {guest}
+#   stage_tools  the stage is shown: its tools install unless they are (harness.voice.stage)
 #   unshare      the person stops what is shown (Haskap alone shows things)
 #   page         {slide}: the person pages the deck shown
 #   ink          {key, elements, png}: the ink layer key as the page draws it now (Haskap's
@@ -100,9 +101,7 @@ def get(path: str, query: dict, state=None):
             after = int(one("after") or 0)
         except ValueError:
             after = 0
-        # The stage's tools install with the call's first stage (in the background).
-        tools = stage.state() if stage.find() is not None else stage.start_install()
-        return 200, {**c.view(after), "stage_tools": tools}
+        return 200, {**c.view(after), "stage_tools": stage.state()}
     if path == "/api/voice/call/clip":
         try:
             got = c.clip(int(one("n") or 0))
@@ -231,6 +230,11 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         if g is None or not c.remove(g.id):
             return 409, {"error": "That member is not on the call."}
         return 200, c.view(10 ** 9)
+    if op == "stage_tools":
+        # The stage was shown for the first time: its tools install (in the background).
+        from harness.voice import stage
+
+        return 200, {"stage_tools": stage.start_install()}
     if op == "unshare":
         c.stop_share()
         return 200, c.view(10 ** 9)

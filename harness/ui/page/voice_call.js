@@ -6,12 +6,13 @@
 //   People, Chat, Invite, Leave), the speaker's ring and sound bars, captions that name the
 //   speaker, the pill when the person talks over a member, and the actions a member asks the
 //   person to approve. Drawn with the page's theme tokens (every theme, light and dark).
-//   Sharing: one share on the stage at a time, drawn by the chat's own renderers and only to look
-//   at; a guest that wants to share raises its hand (a badge on its tile: "wants to show: ...",
-//   with Show it / Not now when the person approves shares; "go ahead" and "not now" said work
-//   too); who approves is the call's setting (People: Haskap approves, Ask me, Anyone can share);
-//   later shares wait in order ("Next: ..."); the person can stop a share or show the plan
-//   instead; a tap on the stage opens the item in the chat, the call going on small in a corner.
+//   The stage: Haskap is its only presenter. One thing is shown at a time (the content layer: an
+//   item drawn by the chat's own renderers, a reveal.js deck, or the blank board), and Haskap's
+//   ink (Excalidraw, a transparent layer over it, page/../stage_frame) is kept with what it was
+//   drawn on: each item and each slide its own. Haskap's ink comes as anchors and is laid out
+//   here (layoutOp), in its colour with its name; its cue marks fire as the sentence after them
+//   starts to play, and a barge-in drops the ones not reached. The person can page, stop, open
+//   the item in the chat (the call goes on small in a corner) and draw.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/composer.js starts it from
 //   the composer's voice controls (window.HaskapCall.start(conversation id)). Talks to
 //   /api/voice/call (harness.voice.call_route) and reads the conversation (/api/agents/c/<id>).
@@ -69,7 +70,6 @@
 .vc-share-head b{color:var(--ink);font-weight:600}
 .vc-share-head button{border:1px solid var(--line);background:transparent;border-radius:8px;padding:3px 10px;font-size:12px;cursor:pointer;min-height:28px}
 .vc-canvas{flex:1;padding:16px;display:grid;align-content:start;gap:12px;overflow:auto;min-height:0}
-.vc-pointer{justify-self:center;font-size:12.5px;color:var(--link);display:flex;align-items:center;gap:6px}
 .vc-pic{max-width:100%;max-height:60vh;justify-self:center;border-radius:10px;border:1px solid var(--line)}
 .vc-cap{align-self:center;max-width:min(820px,100%);background:color-mix(in srgb,var(--bg) 88%,transparent);border:1px solid var(--line-soft);border-radius:12px;padding:8px 14px;font-size:15px;text-align:center;box-shadow:var(--shadow-sm)}
 .vc-cap b{color:var(--link);font-weight:600;margin-right:6px}
@@ -120,18 +120,19 @@
 .vcall .vc-leave{background:var(--st-failed);color:var(--st-on);border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer;min-height:44px}
 .vc-wait{flex:1;display:grid;place-items:center;align-content:center;gap:12px;padding:24px;text-align:center;color:var(--dim)}
 .vc-wait progress{width:min(320px,80vw)}
-.vc-tile.hand{border-color:var(--st-warning)}
-.vc-hand{position:absolute;left:8px;right:8px;top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 8px;border-radius:10px;
-  background:color-mix(in srgb,var(--st-warning) 14%,var(--raised));border:1px solid color-mix(in srgb,var(--st-warning) 45%,var(--line));font-size:12px;z-index:1}
-.vc-hand-words{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vc-hand-words svg{width:15px;height:15px;flex:none;fill:none;stroke:var(--st-warning);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.vc-hand-acts{display:flex;gap:6px}.vc-hand-acts button{min-height:28px;padding:2px 10px;font-size:12px}
-.vc-tile.hand .vc-state{display:none}
-.vc-strip .vc-tile.hand{flex-basis:230px}
-.vc-strip .vc-hand{top:4px;left:4px;right:4px;padding:3px 6px}.vc-strip .vc-hand-acts button{padding:1px 6px}
-.vc-next{font-size:12px;color:var(--dim)}
-.vc-canvas{cursor:zoom-in}.vc-shown{display:grid;gap:12px;min-width:0}
-.vc-policy{display:grid;gap:6px;margin:4px 8px 8px;font-size:12.5px;color:var(--dim)}.vc-policy select{min-height:36px}
+.vc-canvas{cursor:zoom-in}.vc-canvas.drawing{cursor:default}.vc-shown{display:grid;gap:12px;min-width:0}
+.vc-wrap{position:relative;min-height:100%}
+.vc-ink{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;pointer-events:none;z-index:2}
+.vc-canvas.drawing .vc-ink{pointer-events:auto}
+.vc-board{min-height:max(360px,100%);border-radius:10px;background:var(--raised);
+  background-image:radial-gradient(color-mix(in srgb,var(--line) 70%,transparent) 1px,transparent 1px);background-size:22px 22px}
+.vc-deck{display:block;width:100%;aspect-ratio:16/10;max-height:calc(100vh - 260px);min-height:220px;border:0;border-radius:10px;background:var(--bg)}
+.vc-legend{display:inline-flex;gap:10px;align-items:center;font-size:12px;color:var(--dim)}
+.vc-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:middle}
+.vc-pages{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dim)}
+.vc-pages button{min-width:28px}
+.vc-share-head button[aria-pressed=true]{background:var(--accent-soft);color:var(--link);border-color:var(--accent)}
+.vc-present{display:grid;gap:8px}.vc-present .vc-deck{max-height:70vh}
 .vc-mini{position:fixed;right:max(16px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));z-index:69;display:flex;align-items:center;gap:10px;
   max-width:calc(100vw - 32px);padding:8px 10px 8px 14px;border-radius:999px;background:var(--raised);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow-lg);font-size:13px}
 .vc-mini > span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -151,7 +152,6 @@
     people: ['M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z', 'M3 20c0-3.5 3-6 6-6s6 2.5 6 6', 'M16 4.5a3.5 3.5 0 0 1 0 7', 'M18 14c2 .7 3 2.6 3 6'],
     chat: ['M4 5h16v11H9l-5 4Z'],
     invite: ['M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z', 'M3 20c0-3.5 3-6 6-6s6 2.5 6 6', 'M18 8v6', 'M15 11h6'],
-    hand: ['M8 13V6.5a1.5 1.5 0 0 1 3 0V12', 'M11 11V4.5a1.5 1.5 0 0 1 3 0V11', 'M14 11V5.5a1.5 1.5 0 0 1 3 0V13', 'M17 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.6-2.2L4.6 15.6a1.6 1.6 0 0 1 2.4-2.1L8 14.6'],
   };
   const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   function icon(paths, cls) {
@@ -189,6 +189,136 @@
 
   let current = null;
 
+  // Returns: the rectangle of anchor at inside wrap (in its own pixels: where the ink frame
+  //   draws), or null when what it names is not shown: a plan node (its step in the plan card),
+  //   lines or a file of a change (the diff's rows), a region of what is shown, a slide.
+  function anchorRect(at, wrap, holder, deckTitle) {
+    const box = wrap.getBoundingClientRect();
+    const rel = r => ({x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height});
+    const whole = (holder.querySelector('img.vc-pic,.vc-deck,.vc-board') || holder).getBoundingClientRect();
+    let m = /^node:(.+)$/.exec(at);
+    if (m) {
+      const items = [...holder.querySelectorAll('[data-part=plan-steps] li')];
+      const hit = /^\d+$/.test(m[1]) ? items[Number(m[1]) - 1] : items.find(li => (li.dataset.entry || '').toLowerCase() === m[1].toLowerCase());
+      if (!hit) return null;
+      // The step's own line (its entry and what it does), not the lines under it.
+      const range = document.createRange(); range.setStart(hit, 0);
+      const block = [...hit.childNodes].find(n => n.nodeType === 1 && /^(DIV|P|UL|OL|SECTION|DETAILS)$/.test(n.tagName));
+      if (block) range.setEndBefore(block); else range.selectNodeContents(hit);
+      const line = range.getBoundingClientRect();
+      return rel(line.width ? line : hit.getBoundingClientRect());
+    }
+    m = /^lines?:(?:(.+):)?(\d+)(?:-(\d+))?$/.exec(at);
+    if (m) {
+      const files = [...holder.querySelectorAll('[data-part=entry-run-diff-file]')];
+      const f = m[1] ? files.find(x => x.dataset.path === m[1]) : files[0];
+      if (!f) return null;
+      const a = Number(m[2]), b = Number(m[3] || m[2]);
+      const rows = [...f.querySelectorAll('[data-part=entry-run-diff-lines] > div')].filter(r => {
+        const ns = r.querySelectorAll('.n'), n = Number((ns[1] && ns[1].textContent) || (ns[0] && ns[0].textContent) || 0);
+        return n >= a && n <= b; });
+      if (!rows.length) return null;
+      const r1 = rows[0].getBoundingClientRect(), r2 = rows[rows.length - 1].getBoundingClientRect();
+      return rel({left: r1.left, top: r1.top, width: Math.max(r1.width, r2.width), height: r2.bottom - r1.top});
+    }
+    m = /^file:(.+)$/.exec(at);
+    if (m) { const f = [...holder.querySelectorAll('[data-part=entry-run-diff-file]')].find(x => x.dataset.path === m[1]);
+      const h = f && f.querySelector('.er-diff-fhead'); return h ? rel(h.getBoundingClientRect()) : null; }
+    const r = rel(whole);
+    m = /^region:(.+)$/.exec(at);
+    if (m) {
+      const third = {x: r.w / 3, y: r.h / 3};
+      const col = /left/.test(m[1]) ? 0 : /right/.test(m[1]) ? 2 : 1, row = /^top|title/.test(m[1]) ? 0 : /^bottom/.test(m[1]) ? 2 : 1;
+      if (m[1] === 'top' || m[1] === 'bottom') return {x: r.x + 12, y: r.y + row * third.y + 8, w: r.w - 24, h: third.y - 16};
+      if (m[1] === 'left' || m[1] === 'right') return {x: r.x + col * third.x + 8, y: r.y + 12, w: third.x - 16, h: r.h - 24};
+      if (m[1] === 'title') {
+        // A slide's title as its frame measured it; elsewhere the top of what is shown.
+        const deck = holder.querySelector('.vc-deck');
+        if (deck && deckTitle) { const d = rel(deck.getBoundingClientRect()); return {x: d.x + deckTitle.x, y: d.y + deckTitle.y, w: deckTitle.w, h: deckTitle.h}; }
+        return {x: r.x + 24, y: r.y + 12, w: r.w - 48, h: Math.min(70, r.h / 7)};
+      }
+      return {x: r.x + col * third.x + 8, y: r.y + row * third.y + 8, w: third.x - 16, h: third.y - 16};
+    }
+    if (/^slide:\d+$/.test(at)) return {x: r.x + 6, y: r.y + 6, w: r.w - 12, h: r.h - 12};
+    return null;
+  }
+
+  // Returns: the Excalidraw element skeletons of ink action op (shape on its anchors), in color,
+  //   with a small tag of who drew it; null when an anchor is not shown. Placement is fixed by the
+  //   anchors' rectangles: a circle and a box around, an underline below, a point arrow from the
+  //   upper left, an arrow from one anchor's edge to the other's, a label to the right.
+  function layoutOp(op, wrap, holder, color, name, deckTitle) {
+    const a = anchorRect(op.at, wrap, holder, deckTitle); if (!a) return null;
+    const pad = 8, style = {strokeColor: color, backgroundColor: 'transparent', strokeWidth: 2, roughness: 1};
+    const tag = (x, y) => ({type: 'text', x, y, text: name, fontSize: 12, strokeColor: color});
+    const out = [];
+    if (op.shape === 'circle') { out.push({type: 'ellipse', x: a.x - pad * 2, y: a.y - pad, width: a.w + pad * 4, height: a.h + pad * 2, ...style}); out.push(tag(a.x - pad * 2, a.y - pad - 16)); }
+    else if (op.shape === 'box') { out.push({type: 'rectangle', x: a.x - pad, y: a.y - pad, width: a.w + pad * 2, height: a.h + pad * 2, ...style}); out.push(tag(a.x - pad, a.y - pad - 16)); }
+    else if (op.shape === 'underline') { out.push({type: 'line', x: a.x, y: a.y + a.h + 3, points: [[0, 0], [a.w, 0]], ...style, strokeWidth: 3}); out.push(tag(a.x, a.y + a.h + 6)); }
+    else if (op.shape === 'point') { const ex = a.x - 4, ey = a.y + a.h / 2, sx = Math.max(4, ex - 70), sy = Math.max(4, ey - 44);
+      out.push({type: 'arrow', x: sx, y: sy, points: [[0, 0], [ex - sx, ey - sy]], endArrowhead: 'arrow', ...style}); out.push(tag(sx, sy - 16)); }
+    else if (op.shape === 'label') out.push({type: 'text', x: a.x + a.w + 10, y: a.y + Math.max(0, a.h / 2 - 10), text: op.label + ' · ' + name, fontSize: 16, strokeColor: color});
+    else if (op.shape === 'arrow') {
+      const b = anchorRect(op.to, wrap, holder, deckTitle); if (!b) return null;
+      const ac = {x: a.x + a.w / 2, y: a.y + a.h / 2}, bc = {x: b.x + b.w / 2, y: b.y + b.h / 2};
+      // Side by side: from the edge of one to the edge of the other. One above the other (a
+      // plan's steps): a bend out to the left, from one's start to the other's.
+      const across = Math.abs(bc.x - ac.x) * a.h > Math.abs(bc.y - ac.y) * a.w;
+      let s, points;
+      if (across) {
+        s = {x: bc.x > ac.x ? a.x + a.w + 4 : a.x - 4, y: ac.y};
+        const e = {x: bc.x > ac.x ? b.x - 4 : b.x + b.w + 4, y: bc.y};
+        points = [[0, 0], [e.x - s.x, e.y - s.y]];
+      } else {
+        s = {x: a.x - 6, y: ac.y};
+        const e = {x: b.x - 6, y: bc.y};
+        points = [[0, 0], [Math.min(0, e.x - s.x) - 36, (e.y - s.y) / 2], [e.x - s.x, e.y - s.y]];
+      }
+      const arrow = {type: 'arrow', x: s.x, y: s.y, points, endArrowhead: 'arrow', ...style};
+      if (op.label) arrow.label = {text: op.label, fontSize: 14, strokeColor: color};
+      out.push(arrow, tag(s.x, s.y - 18));
+    }
+    if (op.label && op.shape !== 'label' && op.shape !== 'arrow') out.push({type: 'text', x: a.x + a.w + 14, y: a.y, text: op.label, fontSize: 14, strokeColor: color});
+    return out;
+  }
+
+  // Returns: what a deck's embed marks describe ({plan: {steps}, change: {files}, run}), read from
+  //   the conversation (its plan, its latest run and that run's change) only when it embeds them.
+  async function deckEmbeds(cid, markdown) {
+    const want = new Set([...String(markdown || '').matchAll(/\[\[\s*embed\s+(plan|change|run)\s*\]\]/gi)].map(m => m[1].toLowerCase()));
+    if (!want.size) return {};
+    const conv = await call('/api/agents/c/' + encodeURIComponent(cid)).catch(() => null) || {};
+    const out = {};
+    if (want.has('plan')) out.plan = {steps: (conv.plan || []).map((s, i) => ({n: i + 1, entry: s.entry, does: s.does || ''}))};
+    const run = (conv.runs || []).slice(-1)[0];
+    if (run && want.has('run')) { const v = await call('/api/entry-runs/' + encodeURIComponent(run.run_id)).catch(() => ({})); out.run = {title: run.workflow || run.run_id, state: v.state || ''}; }
+    if (run && want.has('change')) { const ch = await call('/api/entry-runs/' + encodeURIComponent(run.run_id) + '/change').catch(() => ({}));
+      out.change = {files: (ch.files || []).map(f => ({path: f.path, added: f.added, removed: f.removed}))}; }
+    return out;
+  }
+
+  // Presents a deck again, outside a call (a deck card of the chat): its slides in the theme, in
+  //   a dialog, paged with its arrows and keys. Returns: the dialog's close.
+  function presentDeck(cid, deck) {
+    addStyle();
+    const open = typeof sheet === 'function' ? sheet(deck.title || 'Slides', 'wide') : null;
+    const body = open ? open.body : document.body;
+    const box = mk('div', 'vc-present'); box.dataset.part = 'vc-present';
+    const f = mk('iframe', 'vc-deck'); f.setAttribute('sandbox', 'allow-scripts'); f.title = deck.title || 'Slides';
+    const said = mk('p', 'dim'); said.setAttribute('role', 'status');
+    box.append(f, said); body.append(box);
+    const listen = async e => {
+      if (e.source !== f.contentWindow || !e.data) return;
+      if (e.data.type === 'ready') { const t = Call.prototype.themeVars.call({});
+        f.contentWindow.postMessage({type: 'deck', markdown: deck.markdown, slide: 1, vars: t.vars, dark: t.dark, embeds: await deckEmbeds(cid, deck.markdown)}, '*'); }
+      else if (e.data.type === 'slide') said.textContent = 'Slide ' + e.data.slide + ' of ' + e.data.total;
+    };
+    window.addEventListener('message', listen);
+    f.src = '/stage-frame/deck.html';
+    if (open) { const ok = mk('button', 'primary', 'Close'); ok.type = 'button'; ok.onclick = () => { window.removeEventListener('message', listen); open.close(); }; open.foot.append(ok); }
+    return () => { window.removeEventListener('message', listen); if (open) open.close(); };
+  }
+
   // Opens the call of conversation cid (starting it on the server), or the one already open.
   async function start(cid) {
     if (!cid) return null;
@@ -204,6 +334,12 @@
     constructor(cid) {
       this.cid = cid; this.seq = 0; this.view = null; this.layout = 'gallery'; this.panel = null; this.captions = true;
       this.muted = false; this.queue = []; this.playing = null; this.played = 0; this.dropped = new Set();
+      this.inks = {}; this.pendingOps = {}; this.afterCues = {}; this.drawing = false; this.slideNow = 1; this.inkWidth = {};
+      this.onMessage = e => this.message(e); window.addEventListener('message', this.onMessage);
+      this.onResize = () => { clearTimeout(this.fitTimer); this.fitTimer = setTimeout(() => this.refit(), 150); };
+      window.addEventListener('resize', this.onResize);
+      this.themeWatch = new MutationObserver(this.onResize);
+      this.themeWatch.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'style', 'class']});
       this.chunks = []; this.closed = false; this.caption = null; this.youCaption = null; this.conv = null;
       this.before = document.activeElement;
       this.build();
@@ -283,6 +419,9 @@
 
     accept(r) {
       this.view = r.call; this.seq = Math.max(this.seq, r.seq || 0);
+      if (r.stage_tools) this.tools = r.stage_tools;
+      for (const [k, v] of Object.entries(r.call.inks || {})) if (!(k in this.inks)) this.inks[k] = v.elements || [];
+      if (!this.seenSlide) { this.slideNow = r.call.slide || 1; this.seenSlide = true; }
       this.titleEl.textContent = this.view.title || 'Voice call';
       for (const e of r.events || []) this.event(e);
     }
@@ -326,7 +465,7 @@
     // ---- playing what members say
     out() { if (!this.player) { const Ctx = window.AudioContext || window.webkitAudioContext; this.player = new Ctx(); } if (this.player.state === 'suspended') this.player.resume().catch(() => {}); return this.player; }
     enqueue(e) {
-      const item = {id: e.id, member: e.member, name: e.name, text: e.text, utterance: e.utterance, buf: null};
+      const item = {id: e.id, member: e.member, name: e.name, text: e.text, utterance: e.utterance, buf: null, cues: e.cues || []};
       item.load = raw('/api/voice/call/clip?c=' + encodeURIComponent(this.cid) + '&n=' + e.id)
         .then(r => (r.ok ? r.arrayBuffer() : null)).then(b => (b ? this.out().decodeAudioData(b) : null)).catch(() => null);
       this.queue.push(item); this.pump();
@@ -337,9 +476,11 @@
       if (this.dropped.has(item.utterance)) { this.played = Math.max(this.played, item.id); this.pump(); return; }
       this.playing = item;
       this.caption = {name: item.name, text: item.text, member: item.member}; this.draw();
+      for (const c of item.cues) this.fire(c, item.member);
       const buf = await item.load;
       if (this.playing !== item) return;
-      const done = () => { if (this.playing !== item) return; this.playing = null; this.played = Math.max(this.played, item.id); this.pump(); };
+      const done = () => { if (this.playing !== item) return; this.playing = null; this.played = Math.max(this.played, item.id);
+        const after = this.afterCues[item.id]; delete this.afterCues[item.id]; if (after) after.cues.forEach(c => this.fire(c, after.member)); this.pump(); };
       if (!buf) { setTimeout(done, 300); return; }
       const ctx = this.out(), node = ctx.createBufferSource(); node.buffer = buf; node.connect(ctx.destination);
       node.onended = done; item.node = node; node.start();
@@ -351,6 +492,7 @@
       if (p && (!utterance || p.utterance === utterance)) { try { if (p.node) { p.node.onended = null; p.node.stop(); } } catch (e) { /* stopped */ }
         this.playing = null; this.played = Math.max(this.played, p.id); }
       this.queue = this.queue.filter(q => !this.dropped.has(q.utterance));
+      for (const [id, a] of Object.entries(this.afterCues)) if (this.dropped.has(a.utterance)) delete this.afterCues[id];
       this.caption = null; this.draw(); this.pump();
     }
 
@@ -362,7 +504,7 @@
       this.polling = false;
       if (!r || this.closed) return;
       if (!r.call) { this.say('The call has ended.'); this.close(); return; }
-      const parts = v => (v ? [v.members, v.stage, v.requests, v.hands, v.queue, v.policy] : null);
+      const parts = v => (v ? [v.members, v.stage, v.requests, v.slide] : null);
       const before = JSON.stringify(parts(this.view));
       this.accept(r);
       if (JSON.stringify(parts(this.view)) !== before) this.draw();
@@ -374,12 +516,15 @@
       if (e.type === 'clip') this.enqueue(e);
       else if (e.type === 'barge') { this.stopPlayback(e.utterance); this.say(e.text, 4000); }
       else if (e.type === 'caption' && e.member === 'you') { this.youCaption = {text: e.text, at: Date.now()}; this.draw(); }
-      else if (e.type === 'stage') { if (e.stage) this.layout = 'share'; else if (this.layout === 'share') this.layout = 'gallery'; }
+      else if (e.type === 'stage') { if (e.stage) this.layout = 'share'; this.slideNow = 1; }
+      else if (e.type === 'page') { this.slideNow = e.slide; this.gotoSlide(e.slide, false); }
+      else if (e.type === 'ink_op') this.inkOp(e.key, e.op, e.member);
+      else if (e.type === 'ink_clear') { if (e.key === this.inkKey()) this.clearInk(e.member); }
+      else if (e.type === 'cue') { if (!e.after || e.after <= this.played) e.cues.forEach(c => this.fire(c, e.member)); else this.afterCues[e.after] = {cues: e.cues, member: e.member, utterance: e.utterance}; }
       else if (e.type === 'notice') this.say(e.text, 6000);
       else if (e.type === 'joined') this.say(e.name + ' joined the call', 3000);
       else if (e.type === 'left') this.say(e.name + ' left the call', 3000);
       else if (e.type === 'request') this.say(e.request.text + ' Approve it on the stage.', 5000);
-      else if (e.type === 'hand' && this.view && this.view.policy === 'ask') this.say(e.hand.name + ' wants to show ' + e.hand.title + '. Say “go ahead” or “not now”.', 6000);
       else if (e.type === 'chat') { if (this.panel === 'chat') this.loadChat(); if (typeof npRefresh === 'function' && npRefresh) npRefresh(); }
       else if (e.type === 'ended') { this.close(); }
     }
@@ -415,22 +560,9 @@
       const name = mk('span', 'vc-name'); if (speaking) name.append(bars());
       name.append(document.createTextNode(m.name)); if (m.voice_name) name.append(mk('span', 'v', '· ' + m.voice_name));
       t.append(this.avatar(m), mk('span', 'vc-state', STATES[st] || 'Waiting'), name);
-      const hand = (this.view.hands || []).find(h => h.member === m.id);
-      if (hand) {
-        t.classList.add('hand');
-        const b = mk('div', 'vc-hand'); b.dataset.part = 'vc-hand'; b.dataset.hand = hand.id;
-        const line = mk('span', 'vc-hand-words'); line.append(icon(ICONS.hand), document.createTextNode('wants to show: ' + hand.title));
-        line.title = m.name + ' wants to show: ' + hand.title; b.append(line);
-        if (this.view.policy === 'ask') {
-          const answer = async ok => { b.querySelectorAll('button').forEach(x => { x.disabled = true; });
-            const out = await send({op: 'hand', c: this.cid, hand: hand.id, approve: ok}); if (out && out.error) this.say(out.error); this.poll(); };
-          const yes = mk('button', 'primary', 'Show it'); yes.type = 'button'; yes.dataset.vc = 'hand-approve'; yes.onclick = e => { e.stopPropagation(); answer(true); };
-          const no = mk('button', 'ghost', 'Not now'); no.type = 'button'; no.dataset.vc = 'hand-decline'; no.onclick = e => { e.stopPropagation(); answer(false); };
-          const row = mk('span', 'vc-hand-acts'); row.append(yes, no); b.append(row);
-        }
-        t.append(b);
-        t.setAttribute('aria-label', t.getAttribute('aria-label') + ', wants to show ' + hand.title);
-      }
+      return t;
+    }
+    draw() {
       return t;
     }
     draw() {
@@ -439,8 +571,12 @@
       this.drawTime();
       this.countEl.textContent = members.length + ' on the call';
       this.ccPill.hidden = !this.captions;
-      if (this.layout === 'share' && !v.stage) this.layout = 'gallery';
-      const stage = this.stage; stage.textContent = ''; stage.append(this.pill);
+      const stage = this.stage;
+      const keep = this.layout === 'share' ? this.shareBox() : null;
+      for (const ch of [...stage.children]) if (ch !== keep) ch.remove();
+      if (keep && keep.parentNode !== stage) stage.append(keep);
+      const put = n => (keep ? stage.insertBefore(n, keep) : stage.append(n));
+      put(this.pill);
       if ((v.requests || []).length) {
         const box = mk('div', 'vc-reqs'); box.dataset.part = 'vc-requests';
         for (const q of v.requests) {
@@ -453,11 +589,11 @@
           yes.onclick = () => decide(true); no.onclick = () => decide(false);
           r.append(p, yes, no); box.append(r);
         }
-        stage.append(box);
+        put(box);
       }
-      if (this.layout === 'share' && v.stage) {
+      if (keep) {
         const strip = mk('div', 'vc-strip'); strip.dataset.part = 'vc-strip'; members.forEach(m => strip.append(this.tile(m)));
-        stage.append(strip, this.shareView(v.stage));
+        put(strip);
       } else {
         const grid = mk('div', 'vc-grid'); grid.dataset.part = 'vc-grid'; members.forEach(m => grid.append(this.tile(m)));
         const inv = mk('button', 'vc-invite-tile'); inv.type = 'button'; inv.dataset.vc = 'invite-tile';
@@ -479,51 +615,204 @@
     }
 
     // ---- the stage
-    // One share at a time, drawn by the chat's own renderers (the Proposed plan card with its
-    // graph and alternatives, page/plan.js; a run as its chat line and status, a change file by
-    // file, page/entry_run.js; a Library file's card, page/library.js), and only to look at: the
-    // drawing is inert, and a tap on it opens the item in the chat (the call goes on, small, in
-    // the corner), where what it does goes through the conversation's own approval.
-    toggleShare() {
-      if (this.view && this.view.stage) { this.layout = this.layout === 'share' ? 'gallery' : 'share'; this.draw(); return; }
-      this.takeOver();
+    toggleShare() { this.layout = this.layout === 'share' ? 'gallery' : 'share'; if (this.layout !== 'share') this.setDrawing(false); this.draw(); }
+    // Returns: the key of the ink layer over what is shown (as the server keys it).
+    inkKey(st, slide) {
+      st = st === undefined ? (this.view && this.view.stage) : st;
+      if (!st || st.kind === 'board') return 'board';
+      if (st.kind === 'deck') return 'deck:' + st.deck + ':' + (slide || this.slideNow || 1);
+      const ref = st.run_id || st.file || '';
+      return st.kind + (ref ? ':' + ref : '');
     }
-    // The person shows the plan, taking the stage over from whoever shares.
-    takeOver() {
-      send({op: 'share', c: this.cid, what: 'plan'}).then(r => { if (r && r.error) this.say(r.error); else { this.layout = 'share'; this.poll(); } });
+    // The theme's colours for the frames (they read no style of this page).
+    themeVars() {
+      const cs = getComputedStyle(document.documentElement), get = n => cs.getPropertyValue(n).trim();
+      const vars = {'--hk-bg': get('--bg'), '--hk-ink': get('--ink'), '--hk-accent': get('--accent'), '--hk-panel': get('--panel'),
+        '--hk-raised': get('--raised'), '--hk-line': get('--line'), '--hk-dim': get('--dim'), '--hk-font': getComputedStyle(document.body).fontFamily};
+      const probe = mk('div'); probe.style.color = vars['--hk-bg']; document.body.append(probe);
+      const rgb = (getComputedStyle(probe).color.match(/[\d.]+/g) || [255, 255, 255]).slice(0, 3).map(Number); probe.remove();
+      return {vars, dark: (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) < 128};
     }
-    stageKey(st) { return JSON.stringify([st.kind, st.run_id, st.file, st.share, st.at]); }
-    shareView(st) {
-      const box = mk('div', 'vc-share'); box.dataset.part = 'vc-share'; box.dataset.kind = st.kind;
-      const head = mk('div', 'vc-share-head'); const who = mk('span');
-      who.append(mk('b', null, st.by || ''), document.createTextNode((st.by === 'You' ? ' are' : ' is') + ' showing: ' + (st.title || '')));
-      const btn = (label, part, fn) => { const b = mk('button', null, label); b.type = 'button'; b.dataset.vc = part; b.onclick = fn; return b; };
-      head.append(who, mk('span', 'vc-sp'));
-      const next = (this.view.queue || [])[0];
-      if (next) { const n = mk('span', 'vc-next', 'Next: ' + next.name + ', ' + next.title); n.dataset.part = 'vc-next'; head.append(n); }
-      head.append(btn('Open in chat', 'open-in-chat', () => this.openInChat(st)));
-      if (st.member !== 'you') head.append(btn('Show the plan instead', 'take-over', () => this.takeOver()));
-      head.append(btn(st.member === 'you' ? 'Stop sharing' : 'Stop showing', 'stop-share', () => send({op: 'unshare', c: this.cid}).then(() => this.poll())));
-      head.append(btn('Full screen', 'full', () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else if (box.requestFullscreen) box.requestFullscreen().catch(() => {}); }));
-      const canvas = mk('div', 'vc-canvas'); canvas.dataset.part = 'vc-canvas';
-      canvas.title = 'Open it in the chat'; canvas.onclick = () => this.openInChat(st);
-      box.append(head, canvas);
-      if (st.point && (st.kind === 'plan' || st.kind === 'options')) {
-        const p = mk('div', 'vc-pointer'); p.dataset.part = 'vc-pointer';
-        const step = (st.steps || []).find(x => String(x.n) === String(st.point) || x.entry.toLowerCase() === String(st.point).toLowerCase());
-        p.append(document.createTextNode('● ' + (st.by || '') + ' is pointing at '), mk('b', null, step ? step.entry : String(st.point)));
-        canvas.append(p);
+    // Returns: a member's ink colour: Haskap's the theme's accent, the person's the theme's warning.
+    inkColor(member) {
+      const cs = getComputedStyle(document.documentElement);
+      return (member === 'haskap' ? cs.getPropertyValue('--accent') : cs.getPropertyValue('--st-warning')).trim() || '#c2410c';
+    }
+    // The share box: its head (who shows what, the ink's legend, the slide, Draw, Open in chat,
+    // Stop showing, Full screen) and its canvas: the content, with the ink frame over it. The box
+    // and the ink frame stay while the stage is shown; only the content changes with the item.
+    shareBox() {
+      const st = (this.view && this.view.stage) || null;
+      if (!this.box) {
+        const box = this.box = mk('div', 'vc-share'); box.dataset.part = 'vc-share';
+        this.head = mk('div', 'vc-share-head');
+        const canvas = this.canvasEl = mk('div', 'vc-canvas'); canvas.dataset.part = 'vc-canvas';
+        canvas.onclick = () => { if (!this.drawing) { const s2 = this.view && this.view.stage; if (s2 && s2.kind !== 'board') this.openInChat(s2); } };
+        const wrap = this.wrap = mk('div', 'vc-wrap'); wrap.dataset.part = 'vc-wrap';
+        this.holder = mk('div', 'vc-holder');
+        const ink = this.inkFrame = mk('iframe', 'vc-ink'); ink.dataset.part = 'vc-ink';
+        ink.setAttribute('sandbox', 'allow-scripts'); ink.title = 'Ink'; ink.setAttribute('aria-hidden', 'true');
+        this.inkReady = false;
+        if (this.tools && this.tools.state === 'ready') ink.src = '/stage-frame/ink.html';
+        wrap.append(this.holder, ink); canvas.append(wrap); box.append(this.head, canvas);
       }
-      // The drawing is kept while the same share is on the stage (a graph keeps its state).
-      const key = this.stageKey(st);
-      if (!this.drawn || this.drawn.key !== key) { this.drawn = {key, node: mk('div', 'vc-shown')}; this.drawn.node.inert = true; this.render(this.drawn.node, st, key); }
-      canvas.append(this.drawn.node);
-      return box;
+      if (this.tools && this.tools.state === 'ready' && !this.inkFrame.getAttribute('src')) this.inkFrame.src = '/stage-frame/ink.html';
+      // Shown for the first time without its tools: they install now (the page follows them).
+      if (this.tools && this.tools.state === 'not_installed' && !this.askedTools) { this.askedTools = true; send({op: 'stage_tools', c: this.cid}); }
+      if (this.tools && this.tools.state === 'ready' && this.deckFrame && !this.deckFrame.getAttribute('src')) { this.deckFrame.src = '/stage-frame/deck.html'; [...this.holder.querySelectorAll('.dim')].forEach(n => n.remove()); }
+      this.box.dataset.kind = st ? st.kind : 'board';
+      this.drawHead(st);
+      const ckey = st ? JSON.stringify([st.kind, st.run_id, st.file, st.deck, st.share]) : 'board';
+      if (this.contentKey !== ckey) { this.contentKey = ckey; this.setDrawing(false); this.renderContent(st); }
+      this.showInk();
+      return this.box;
     }
-    // Draws share st into node with the chat's renderers (inert: display only).
+    drawHead(st) {
+      const head = this.head; head.textContent = '';
+      const btn = (label, part, fn, title) => { const b = mk('button', null, label); b.type = 'button'; b.dataset.vc = part; b.onclick = fn; if (title) b.title = title; return b; };
+      const who = mk('span');
+      if (st) who.append(mk('b', null, st.by || 'Haskap'), document.createTextNode(' is showing: ' + (st.title || '')));
+      else who.append(mk('b', null, 'The board'), document.createTextNode(' · nothing is shown; draw here'));
+      head.append(who);
+      const by = new Set((this.inks[this.inkKey()] || []).map(e => (e.customData && e.customData.member) || 'you'));
+      if (by.size) {
+        const lg = mk('span', 'vc-legend'); lg.dataset.part = 'vc-legend';
+        for (const m of by) { const x = mk('span'); const dot = mk('i'); dot.style.background = this.inkColor(m); x.append(dot, document.createTextNode(m === 'haskap' ? 'Haskap' : 'You')); lg.append(x); }
+        head.append(lg);
+      }
+      head.append(mk('span', 'vc-sp'));
+      if (st && st.kind === 'deck') {
+        const pg = mk('span', 'vc-pages'); pg.dataset.part = 'vc-pages';
+        const n = this.slideNow || 1, total = st.slides || 1;
+        const back = btn('‹', 'slide-back', e => { e.stopPropagation(); this.page(n - 1); }, 'Previous slide'); back.disabled = n <= 1;
+        const fwd = btn('›', 'slide-next', e => { e.stopPropagation(); this.page(n + 1); }, 'Next slide'); fwd.disabled = n >= total;
+        back.setAttribute('aria-label', 'Previous slide'); fwd.setAttribute('aria-label', 'Next slide');
+        const at = mk('span', null, n + ' of ' + total); at.dataset.part = 'vc-slide';
+        pg.append(back, at, fwd); head.append(pg);
+      }
+      const ready = this.tools && this.tools.state === 'ready';
+      const draw = btn(this.drawing ? 'Done' : 'Draw', 'draw', e => { e.stopPropagation(); this.setDrawing(!this.drawing); },
+        ready ? 'Draw on what is shown' : ((this.tools && this.tools.detail) || 'The drawing tools are installing'));
+      draw.setAttribute('aria-pressed', String(this.drawing)); draw.disabled = !ready || !this.inkReady; head.append(draw);
+      if (st && st.kind !== 'board') head.append(btn('Open in chat', 'open-in-chat', e => { e.stopPropagation(); this.openInChat(st); }));
+      if (st) head.append(btn('Stop showing', 'stop-share', e => { e.stopPropagation(); send({op: 'unshare', c: this.cid}).then(() => this.poll()); }));
+      head.append(btn('Full screen', 'full', e => { e.stopPropagation(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else if (this.box.requestFullscreen) this.box.requestFullscreen().catch(() => {}); }));
+    }
+    setDrawing(on) {
+      this.drawing = !!on;
+      if (this.canvasEl) this.canvasEl.classList.toggle('drawing', this.drawing);
+      this.postInk({type: 'mode', draw: this.drawing, color: this.inkColor('you')});
+      if (this.head) this.drawHead((this.view && this.view.stage) || null);
+    }
+    postInk(m) { if (this.inkReady && this.inkFrame && this.inkFrame.contentWindow) this.inkFrame.contentWindow.postMessage(m, '*'); }
+    postDeck(m) { if (this.deckFrame && this.deckFrame.contentWindow) this.deckFrame.contentWindow.postMessage(m, '*'); }
+    // Shows the ink of what is shown now (its layer's elements, then Haskap's actions that waited).
+    showInk() {
+      const key = this.inkKey();
+      if (!this.inkReady || this.inkShown === key) return;
+      this.inkShown = key;
+      this.postInk({type: 'scene', key, elements: this.inks[key] || [], zoom: this.zoomOf(key)});
+      setTimeout(() => this.applyPending(), 400);
+    }
+    // Returns: how much layer key is scaled now: the width it is shown at over the width it was
+    //   drawn at (a deck scales with its frame; the ink with it).
+    zoomOf(key) {
+      const w = this.wrap ? this.wrap.getBoundingClientRect().width : 0, at = this.inkWidth[key];
+      return w && at ? Math.max(0.2, Math.min(4, w / at)) : 1;
+    }
+    // The page's size or theme changed: the frames are told.
+    refit() {
+      if (!this.box) return;
+      const key = this.inkKey();
+      this.postInk({type: 'zoom', key, zoom: this.zoomOf(key)});
+      const t = this.themeVars();
+      this.postInk({type: 'theme', dark: t.dark, vars: t.vars}); this.postDeck({type: 'theme', vars: t.vars});
+    }
+    // Lays out Haskap's ink actions that waited for the layer shown now and its content.
+    applyPending() {
+      const key = this.inkKey();
+      if (!this.inkReady || this.inkShown !== key || this.readyKey !== this.contentKey) return;
+      const waiting = this.pendingOps[key] || []; delete this.pendingOps[key];
+      waiting.forEach(w => this.inkOp(key, w.op, w.member));
+    }
+    // Messages from the frames (only theirs).
+    message(e) {
+      const m = e.data || {};
+      if (this.inkFrame && e.source === this.inkFrame.contentWindow) {
+        if (m.type === 'ready') { this.inkReady = true; const t = this.themeVars(); this.postInk({type: 'theme', dark: t.dark, vars: t.vars}); this.inkShown = ''; setTimeout(() => { this.showInk(); this.drawHead((this.view && this.view.stage) || null); }, 50); }
+        else if (m.type === 'changed' && typeof m.key === 'string' && Array.isArray(m.elements)) {
+          this.inks[m.key] = m.elements;
+          if (!this.inkWidth[m.key] && this.wrap) this.inkWidth[m.key] = this.wrap.getBoundingClientRect().width / (Number(m.zoom) || 1);
+          send({op: 'ink', c: this.cid, key: m.key, elements: m.elements, png: typeof m.png === 'string' ? m.png : ''});
+          if (this.head) this.drawHead((this.view && this.view.stage) || null);
+        }
+      } else if (this.deckFrame && e.source === this.deckFrame.contentWindow) {
+        if (m.type === 'ready') this.loadDeck();
+        else if (m.type === 'slide' && Number(m.slide)) {
+          const t = m.title || null;
+          this.deckTitle = t && [t.x, t.y, t.w, t.h].every(Number.isFinite) ? {x: t.x, y: t.y, w: t.w, h: t.h} : null;
+          if (m.slide !== this.slideNow) this.page(m.slide);
+        }
+      }
+    }
+    // The content layer: the item drawn by the chat's own renderers (inert: to look at), the
+    // deck frame, or the blank board.
+    renderContent(st) {
+      const holder = this.holder; holder.textContent = ''; this.deckFrame = null;
+      if (!st || st.kind === 'board' || st.kind === 'deck') this.readyKey = this.contentKey;
+      if (!st || st.kind === 'board') { const b = mk('div', 'vc-board'); b.dataset.part = 'vc-board'; holder.append(b); return; }
+      if (st.kind === 'deck') {
+        const f = this.deckFrame = mk('iframe', 'vc-deck'); f.dataset.part = 'vc-deck'; f.title = st.title || 'Slides';
+        f.setAttribute('sandbox', 'allow-scripts'); holder.append(f);
+        if (this.tools && this.tools.state === 'ready') f.src = '/stage-frame/deck.html';
+        else holder.append(mk('div', 'dim', (this.tools && this.tools.detail) || 'The slide tools are installing…'));
+        return;
+      }
+      const node = mk('div', 'vc-shown'); node.inert = true; holder.append(node);
+      this.render(node, st, this.contentKey);
+    }
+    // Sends the deck shown to its frame, with what its embeds describe.
+    async loadDeck() {
+      const st = this.view && this.view.stage; if (!st || st.kind !== 'deck') return;
+      const embeds = await deckEmbeds(this.cid, st.markdown);
+      const t = this.themeVars();
+      this.postDeck({type: 'deck', markdown: st.markdown, slide: this.slideNow || 1, vars: t.vars, dark: t.dark, embeds});
+    }
+    gotoSlide(n, tell) {
+      const st = this.view && this.view.stage; if (!st || st.kind !== 'deck') return;
+      n = Math.max(1, Math.min(st.slides || 1, Number(n) || 1));
+      this.slideNow = n; this.postDeck({type: 'goto', slide: n});
+      if (tell) send({op: 'page', c: this.cid, slide: n, cue: true});
+      if (this.box) { this.drawHead(st); this.showInk(); }
+    }
+    // The person pages the deck.
+    page(n) { const st = this.view && this.view.stage; if (!st || st.kind !== 'deck') return; this.gotoSlide(n, true); }
+    // A cue of a member's speech, as its sentence starts to play (guests have none).
+    fire(c, member) {
+      if (!c || member !== 'haskap') return;
+      if (c.do === 'slide') this.gotoSlide(c.slide, true);
+      else if (c.do === 'clear') this.clearInk(member);
+      else if (c.do === 'ink') { this.layout = 'share'; this.draw(); this.inkOp(this.inkKey(), c, member); }
+    }
+    clearInk(member) { this.postInk({type: 'clear', key: this.inkKey(), member}); }
+    // Haskap's ink action op on layer key: laid out on its anchors in what is shown now, or kept
+    // until that layer is shown.
+    inkOp(key, op, member) {
+      if (!this.box || key !== this.inkKey() || !this.inkReady || this.inkShown !== key || this.readyKey !== this.contentKey) {
+        (this.pendingOps[key] = this.pendingOps[key] || []).push({op, member}); return; }
+      const skeletons = layoutOp(op, this.wrap, this.holder, this.inkColor(member), member === 'haskap' ? 'Haskap' : 'You', this.deckTitle);
+      if (!skeletons) { this.say('Haskap pointed at ' + op.at + ', which is not shown.', 4000); return; }
+      const z = this.zoomOf(key);
+      if (!this.inkWidth[key] && this.wrap) this.inkWidth[key] = this.wrap.getBoundingClientRect().width;
+      if (z !== 1) for (const k of skeletons) { k.x /= z; k.y /= z; if (k.width) k.width /= z; if (k.height) k.height /= z; if (k.points) k.points = k.points.map(([a, b]) => [a / z, b / z]); }
+      this.postInk({type: 'add', key, skeletons, member});
+    }
+    // Draws item st into node with the chat's own renderers (the Proposed plan card with its graph
+    // and alternatives, page/plan.js; a run as its chat line and status, a change file by file,
+    // page/entry_run.js; a Library file's card, page/library.js), inert: to look at only.
     async render(node, st, key) {
       node.dataset.part = 'vc-shown'; node.append(mk('div', 'dim', 'Loading…'));
-      const current = () => this.drawn && this.drawn.key === key;
+      const current = () => this.contentKey === key;
       const conv = await call('/api/agents/c/' + encodeURIComponent(this.cid)).catch(() => null);
       if (!current()) return;
       const out = [];
@@ -551,7 +840,10 @@
         out.push(item && typeof libraryCard === 'function' ? libraryCard(item) : mk('div', null, (st.name || '') + (st.label ? ' · ' + st.label : '')));
       }
       if (!out.length) out.push(mk('div', null, st.title || ''));
-      if (current()) node.replaceChildren(...out);
+      if (!current()) return;
+      node.replaceChildren(...out);
+      // Haskap's ink waits for what it is laid out on (a graph settles first).
+      setTimeout(() => { if (current()) { this.readyKey = key; this.applyPending(); } }, 500);
     }
     // Opens share st in the chat: the call goes on, small, in the corner; the conversation shows
     // the item (the plan card, the run's line, the run's page, the Library).
@@ -653,13 +945,7 @@
         r.append(n, b); more.append(r);
       }
       more.append(mk('div', 'vc-hint', left.length ? 'Or say “invite the Reviewer”. Each one joins with a voice of its own.' : 'Everyone who can join is on the call.'));
-      const pol = mk('label', 'vc-policy'); pol.dataset.part = 'vc-policy';
-      const sel = mk('select'); sel.setAttribute('aria-label', 'Who approves a share');
-      for (const [id, words] of [['haskap', 'Haskap approves'], ['ask', 'Ask me'], ['anyone', 'Anyone can share']]) { const o = mk('option', null, words); o.value = id; sel.append(o); }
-      sel.value = this.view.policy || 'haskap';
-      sel.onchange = async () => { const out = await send({op: 'share_policy', c: this.cid, policy: sel.value}); if (out && out.error) this.say(out.error); this.poll(); };
-      pol.append(mk('span', null, 'When a guest wants to show something'), sel);
-      box.replaceChildren(...rows, more, pol);
+      box.replaceChildren(...rows, more);
     }
 
     // ---- leaving
@@ -675,6 +961,8 @@
       try { if (this.proc) this.proc.onaudioprocess = null; } catch (e) { /* gone */ }
       if (this.stream) this.stream.getTracks().forEach(t => t.stop());
       for (const c of [this.mic, this.player]) if (c && c.state !== 'closed') c.close().catch(() => {});
+      window.removeEventListener('message', this.onMessage); window.removeEventListener('resize', this.onResize);
+      if (this.themeWatch) this.themeWatch.disconnect();
       this.root.remove();
       if (this.mini) { this.mini.remove(); this.mini = null; }
       if (current === this) current = null;
@@ -721,5 +1009,5 @@
     return row;
   }
 
-  window.HaskapCall = {start, current: () => current, haskapVoiceRow};
+  window.HaskapCall = {start, current: () => current, haskapVoiceRow, presentDeck};
 })();
