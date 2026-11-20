@@ -3,7 +3,8 @@
 #   as harness.subscription.token_enforcement says, with unknown usage counted as
 #   unknown and never 0, and no global context or output number.
 # Used by: pytest (scripts/run_tests.py collects it);
-#   tests/subscriptions/test_token_limit_in_flight.py imports _limit.
+#   tests/subscriptions/test_token_limit_in_flight.py imports _limit. Since 2026-11-20 the
+#   owner removed the limit for plans: a plan turn is sent whatever the task limit.
 # The setting is 8,000,000 by default, saved beside the request settings, a refused
 # value named by its field, and handed into a run. On API keys (the egress proxy) it is
 # hard: a request that would take the task past the limit is not sent, a request too
@@ -343,15 +344,18 @@ def test_a_retry_is_not_sent_once_a_compacted_session_is_still_over_its_window(
     assert request_limit.tokens_used()["input"] >= 560_000
 
 
-# Checks that no Codex turn is sent once the task's limit is used.
+# Checks the owner's decision (2026-11-20): a plan is never limited by Haskap's task token
+# limit, so a Codex turn is still sent once that number is used; the plan's own limits
+# and the model's window still apply.
 @pin
 @needs_codex()
 @landlock
-def test_no_turn_is_sent_once_the_tasks_limit_is_used(plan, codex_world, config,  # noqa: F811
-                                                      monkeypatch):
+def test_a_plan_turn_is_sent_whatever_the_tasks_token_limit(plan, codex_world, config,  # noqa: F811
+                                                            monkeypatch):
     _limit(monkeypatch, 500_000)
     request_limit.note_tokens("earlier", input=500_000)
-    with pytest.raises(plan_role.RequestBoundReached) as exc:
+    try:
         _run(codex_world, config)
-    assert exc.value.failure.code == token_enforcement.RUN_INPUT_CODE
-    assert plan["api"].responses() == [], "nothing was sent"
+    except plan_role.RequestBoundReached as exc:
+        assert exc.failure.code != token_enforcement.RUN_INPUT_CODE, "a plan is not held to the task limit"
+    assert plan["api"].responses(), "the turn was sent"

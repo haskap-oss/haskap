@@ -50,8 +50,9 @@ def test_refreshing_the_model_list_is_not_use_and_a_completed_request_is(cards, 
         before = _line(page, "openai")
         assert before == {"state": "not-used", "text": "Not yet used by Haskap."}, before
         assert page.js("return !!document.getElementById('list-models-openai')")
-        if size == "phone":   # a phone folds a card's models, web search and usage under one button
-            page.click("#details-toggle-openai")
+        # A connection's row opens with its chevron to show its models and Refresh model list.
+        if page.js("return document.getElementById('route-fold-openai-body').hidden"):
+            page.click('[aria-controls="route-fold-openai-body"]')
         page.click("#list-models-openai")
         page.js("await until(() => !document.getElementById('list-models-openai')?.disabled "
                 "&& document.getElementById('last-used-openai')); return 1")
