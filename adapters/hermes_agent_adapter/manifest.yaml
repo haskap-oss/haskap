@@ -8,8 +8,13 @@
 # Hermes Agent is a general, self-improving agent (its README: a terminal, files, code
 # execution, a browser, web search, vision, image and speech, sub-agents, cron, messaging
 # gateways, and a learning loop that writes memories and skills and improves them). Haskap runs
-# it whole: every tool of its CLI's own toolsets is offered, and what it learns (its memory and
-# the skills it writes) persists across runs in the home Haskap keeps for it (sandbox.home).
+# it whole: every tool of its CLI's own toolsets is offered; what it learns and keeps (its
+# memory, the skills it writes, its scheduled jobs, its session history and the packages it
+# installs on first use) persists across runs in the home Haskap keeps for it (sandbox.home);
+# its messaging gateways run as a long-lived service its page starts and stops (entry point
+# gateway); Haskap fires its scheduled jobs as runs of their own (entry point cron); its own
+# accounts (its bots, Nous Portal, fal.ai) are connected on its page; its computer use drives its
+# own virtual display with the pinned desktop driver.
 # Its risk tier says what that means; its jail is the boundary for whatever no check sees
 # (runner.py says how each control is delivered). The catalog has no group for a general
 # assistant, so it is shelved with the coding agents, the work it is most often given here.
@@ -18,8 +23,8 @@
 # It needs Python 3.14 (its pyproject.toml supports nothing older): its environment is built
 # from the Python 3.14 config/toolchains.yaml pins for entries (entry_python_3_14,
 # python-build-standalone, hash-checked), installed with it, so it never depends on the
-# computer's own Python. Its browser is the pinned Chrome Headless Shell behind Haskap's relay,
-# which Haskap builds for Linux x86-64 only, so it runs there (compute.platforms).
+# computer's own Python. Its browser is the one Haskap pins for its relay on every platform
+# (config/toolchains.yaml relay_browser).
 schema: 1
 id: hermes-agent
 name: Hermes Agent
@@ -41,21 +46,16 @@ upstream:
 source:
   path: catalog_upstream/hermes-agent
 install:
-  # Its own uv.lock, exported unchanged with its "mcp", "anthropic" and "edge-tts" extras
-  # (requirements.lock says how): 99 pins (some for Windows only), on the pinned Python 3.14.
+  # Its own uv.lock, exported unchanged with its "mcp", "anthropic", "edge-tts", "messaging"
+  # and "fal" extras (requirements.lock says how): 113 pins (some for Windows only), on the pinned
+  # Python 3.14.
   method: pip-venv
   lockfile: requirements.lock
   python: "3.14"
   source_use: path
-  data:
-    # Chrome Headless Shell 156.0.8078.4: the same pinned build, URL and sha256 as the
-    # browser-use, playwright-test, mermaid-cli and axe-core entries' (Linux x86-64); Haskap
-    # runs it in a jail of its own behind the browser relay (sandbox.browser).
-    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
-      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
-      unpack: zip
-      to: browser
-      strip: 1
+  # Computer use's desktop driver (cua-driver 0.52.0, the build its own package lock pins), put
+  # first on its PATH in its jail.
+  toolchains: [cua_driver]
 entry_points:
   - id: solve
     summary: Does the task it is given in the working copy, with all of its tools.
@@ -64,6 +64,22 @@ entry_points:
       - {name: task, kind: task}
     outputs:
       - {name: change, kind: files}
+    timeout_s: 3600
+  - id: gateway
+    summary: >-
+      Runs its messaging gateway as a long-lived service, answering you through the bots you
+      connected (Telegram, Discord, Slack) until you stop it.
+    argv: [hermes, gateway, run]
+    service: true
+    outputs:
+      - {name: report, kind: report, required: false}
+    timeout_s: 604800
+  - id: cron
+    summary: Runs its scheduled jobs that are due now (Haskap starts it at each one's time).
+    argv: [hermes, cron, tick]
+    scheduled: true
+    outputs:
+      - {name: report, kind: report, required: false}
     timeout_s: 3600
 # Its own accounts (harness.entries.accounts), connected on its page's Setup and handed to its
 # run only in its sealed .env: its messaging gateways' bots, Nous Portal's tool gateway and fal.ai
@@ -94,19 +110,22 @@ network:
   # address, ports 80 and 443, through the jail's one way out, each connection recorded and
   # counted against the run's web limit (harness.entries.way_out).
   web: public
+  # Its image generation: OpenAI's Images API through Haskap's proxy on the run's grant
+  # (harness.runtime.images), paid by the connection that makes images; or fal.ai, connected.
+  images: true
 sandbox:
   workspace: rw
-  # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay).
-  needs: [browser]
-  browser: browser/chrome-headless-shell
-  # Its memory and the skills it writes, kept across runs (harness.entries.homes).
+  # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay), the
+  # relay's pinned browser; a virtual display of its own for computer use.
+  needs: [browser, display]
+  # Its memory, skills, scheduled jobs, session history and packages, kept across runs
+  # (harness.entries.homes).
   home: true
 compute:
   local: true
   machine: true
   gpu: none
   memory_mb: 4096
-  platforms: [linux-x64]
 controls:
   pause: proxy-hold-and-stop
   resume: restart
@@ -124,6 +143,8 @@ risk:
     - It runs any command and any code it writes, in the working copy and its own home; each command and script is checked before it runs, but the programs a script starts are bounded only by its sandbox.
     - It reads the public web and drives a browser itself; logins and payments in the browser wait for you.
     - What it learns persists across runs in the home Haskap keeps for it, and shapes what it does next time.
+    - Once you connect a bot, its gateway answers whoever you allow on Telegram, Discord or Slack and can send messages there; its scheduled jobs run on their own at the times it set.
+    - Its computer use clicks and types in a virtual desktop of its own.
 tests:
   offline: [tests/entries/test_hermes_agent_adapter.py]
 # Its own steps, from Hermes Agent's agent loop (run_agent.py, agent/; its tools in tools/ and

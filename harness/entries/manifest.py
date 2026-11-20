@@ -248,6 +248,20 @@ class Install(_Strict):
     # More pinned downloads for one platform only, beside its build (a helper program
     #   the project runs and would otherwise download itself, such as ripgrep).
     extra: dict[str, tuple[Download, ...]] = Field(default_factory=dict)
+    # Pinned tools of config/toolchains.yaml it needs (harness.runtime.toolchains.PINNED_TOOLS:
+    #   computer use's desktop driver), installed with it for this machine and readable in its
+    #   jail; its adapter puts them where it looks for them.
+    toolchains: tuple[str, ...] = ()
+
+    @field_validator("toolchains")
+    @classmethod
+    def _tools(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        from harness.runtime.toolchains import PINNED_TOOLS
+
+        bad = [t for t in v if t not in PINNED_TOOLS]
+        if bad or len(set(v)) != len(v):
+            raise ValueError(f"install.toolchains names pinned tools once each: {bad}")
+        return v
 
     @model_validator(mode="after")
     def _complete(self) -> Install:
@@ -353,6 +367,12 @@ class EntryPoint(_Strict):
     # and its page says so. None: the entry's own.
     max_connections: Literal[1, 2] | None = None
     one_connection: str = ""
+    # A long-lived service its entry's page starts and stops (a messaging gateway): run with no
+    # task, under every control of a run, until the person stops it or timeout_s.
+    service: bool = False
+    # Started by Haskap when one of its entry's scheduled jobs (kept in its home) is due
+    # (harness.entries.schedules), with no task, under every control of a run.
+    scheduled: bool = False
     # A skill pack's entry point's own brief (a file of its adapter folder), placed before the
     # task instead of the pack's (pack.brief): one pack whose entry points each set its engine
     # up differently (godogen's targets). "": the pack's.
@@ -708,7 +728,8 @@ class Sandbox(_Strict):
     needs: tuple[Literal["display", "container", "gpu", "container-engine", "browser",
                          "service-stack"], ...] = ()
     # The pinned browser an entry that needs one is given (Chrome Headless Shell), as a path
-    # inside its installation; only with that need.
+    # inside its installation; only with that need. "": the browser Haskap pins for its relay on
+    # every platform (config/toolchains.yaml relay_browser), installed with the entry.
     browser: str = ""
     # The plan sign-in an entry that is the plan's own client keeps in its sandbox when it
     # runs on that plan natively: "claude-code" is Claude Code's own configuration folder
@@ -764,9 +785,9 @@ class Sandbox(_Strict):
         if "container-engine" in self.needs and "container" in self.needs:
             raise ValueError("an entry runs on a container image itself, or starts "
                              "containers of its own, not both")
-        if ("browser" in self.needs) != bool(self.browser):
-            raise ValueError("an entry that needs a browser names its pinned sandbox.browser "
-                             "(a path in its installation), and only such an entry does")
+        if self.browser and "browser" not in self.needs:
+            raise ValueError("only an entry that needs a browser names a pinned sandbox.browser "
+                             "(a path in its installation)")
         if self.browser:
             _inside(self.browser, "sandbox.browser")
         return self

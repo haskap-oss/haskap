@@ -69,6 +69,10 @@
 #                                           (harness.ui.memory_routes)
 # GET  /api/composer/models, POST /api/composer/model   the composer's model picker
 #                                           (harness.ui.model_picker)
+# GET/POST /api/entry-accounts...          catalog entries' own accounts
+#                                           (harness.ui.entry_accounts_routes)
+# GET  /api/entry-setup, /api/entry-memory, /api/entries/<id>/..., POST ...   an installed
+#                                           entry's Setup (harness.ui.entry_setup_routes)
 
 from __future__ import annotations
 
@@ -383,11 +387,13 @@ def opening_of(state, kind: str, pack: str = "") -> tuple[int, dict]:
 
 # Answers the GETs this module owns. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
-    from harness.ui import entry_accounts_routes, memory_routes, model_picker, plan_runs
+    from harness.ui import (entry_accounts_routes, entry_setup_routes, memory_routes,
+                            model_picker, plan_runs)
 
     if plan_runs.get(handler, path, query) or memory_routes.get(handler, path, query) \
             or model_picker.get(handler, path, query) \
-            or entry_accounts_routes.get(handler, path, query):
+            or entry_accounts_routes.get(handler, path, query) \
+            or entry_setup_routes.get(handler, path, query):
         return True
     if path == "/api/agents":
         handler._json(200, overview())
@@ -497,12 +503,14 @@ def call_conversation(state, body: dict) -> tuple[int, dict]:
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
     from harness.haskap_agents import groupchat, planner
-    from harness.ui import entry_accounts_routes, memory_routes, model_picker, plan_runs
+    from harness.ui import (entry_accounts_routes, entry_setup_routes, memory_routes,
+                            model_picker, plan_runs)
 
     body = body if isinstance(body, dict) else {}
     if plan_runs.post(handler, path, body) or memory_routes.post(handler, path, body) \
             or model_picker.post(handler, path, body) \
-            or entry_accounts_routes.post(handler, path, body):
+            or entry_accounts_routes.post(handler, path, body) \
+            or entry_setup_routes.post(handler, path, body):
         return True
     text = lambda k: str(body.get(k) or "").strip()  # one field as text
     if path == "/api/agents/planner/call":

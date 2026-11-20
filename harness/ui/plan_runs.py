@@ -286,7 +286,26 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                  "max_usd": host_runs.DEFAULT_USD, "max_usd_limit": host_runs.MAX_USD,
                  "approval": approval, "blockers": blockers,
                  "install_blockers": installing, "runs": v.get("runs") or [],
-                 "memory": memory_of_plan(v)}
+                 "memory": memory_of_plan(v),
+                 # The accounts its steps' entries can use that are not connected, each with a
+                 # Connect in place (harness.entries.accounts).
+                 "accounts_missing": accounts_missing(s.get("entry") for s in steps)}
+
+
+# Returns: [{"entry", "name", "accounts": [account status]}] for each installed entry of
+#   ``entry_ids`` (once each) with accounts it can use that the person has not connected.
+def accounts_missing(entry_ids) -> list[dict]:
+    from harness.entries import accounts, registry, setup
+
+    out = []
+    for i in dict.fromkeys(x for x in entry_ids if x):
+        e = registry.get(str(i))
+        if e is None or not e.manifest.accounts or not setup._installed(e):
+            continue
+        missing = [a for a in accounts.status(e.manifest.accounts) if not a["connected"]]
+        if missing:
+            out.append({"entry": e.id, "name": e.manifest.name, "accounts": missing})
+    return out
 
 
 # Returns: How a run of conversation view ``v``'s plan is set up, from Haskap's questions'

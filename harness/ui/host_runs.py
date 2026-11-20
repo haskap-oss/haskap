@@ -328,7 +328,16 @@ def start_form(state, entry_id: str) -> tuple[int, dict]:
                  "compute": compute,
                  "project": project, "max_usd": DEFAULT_USD, "max_usd_limit": MAX_USD,
                  "approval": approval, "risk": card["risk"], "blockers": blockers,
-                 "memory": memory_of_start(state, project), "web_search": web_search_of(m)}
+                 "memory": memory_of_start(state, project), "web_search": web_search_of(m),
+                 "accounts_missing": _accounts_missing(m.id)}
+
+
+# Returns: The entry's accounts the person has not connected, with a Connect in place
+#   (harness.ui.plan_runs.accounts_missing).
+def _accounts_missing(entry_id: str) -> list[dict]:
+    from harness.ui import plan_runs
+
+    return plan_runs.accounts_missing([entry_id])
 
 
 # Returns: What an entry's start form says of web search through Haskap for manifest ``m``:

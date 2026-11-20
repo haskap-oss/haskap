@@ -55,6 +55,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -408,11 +409,21 @@ class UIState:
         # Runs control_scan every CONTROL_SCAN_SECONDS until stopped; an error is printed to
         # stderr and the next scan tries again.
         def loop() -> None:
+            from harness.entries import schedules
+
+            fired = time.monotonic()
             while not self._control_stop.wait(self.CONTROL_SCAN_SECONDS):
                 try:
                     self.control_scan()
                 except Exception as exc:  # noqa: BLE001 - the next scan tries again
                     print(f"run control: {type(exc).__name__}: {exc}", file=sys.stderr)
+                if time.monotonic() - fired >= schedules.TICK_SECONDS:
+                    # The scheduled jobs catalog entries keep, started as runs when due.
+                    fired = time.monotonic()
+                    try:
+                        schedules.tick(self)
+                    except Exception as exc:  # noqa: BLE001 - the next tick tries again
+                        print(f"entry schedules: {type(exc).__name__}: {exc}", file=sys.stderr)
 
         self._control_thread = threading.Thread(target=loop, name="run-control", daemon=True)
         self._control_thread.start()

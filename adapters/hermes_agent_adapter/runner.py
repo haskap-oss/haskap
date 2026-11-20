@@ -8,22 +8,30 @@
 #   user-guide/features/hooks.md, user-guide/features/web-search.md,
 #   user-guide/features/browser.md, reference/mcp-config-reference.md,
 #   user-guide/security.md, reference/environment-variables.md):
-#   * headless: `hermes chat --oneshot -Q --query-file TASK --format stream-json`, its JSON
-#     events kept whole in its scratch for ``interpret``; its finite chat run answers the task
-#     and exits with the turn's outcome (0 completed, 1 failed or stopped partway, 130
+#   * solve, headless: `hermes chat --oneshot -Q --query-file TASK --format stream-json`, its
+#     JSON events kept whole in its scratch for ``interpret``; its finite chat run answers the
+#     task and exits with the turn's outcome (0 completed, 1 failed or stopped partway, 130
 #     interrupted). Its local gateway (which every chat turn runs through) starts inside the
-#     jail, on loopback, and ends with it;
+#     jail, on loopback, and ends with it. gateway: `hermes gateway run`, its messaging gateway
+#     as a long-lived service its page starts and stops, answering through the bots connected.
+#     cron: `hermes cron tick`, its due scheduled jobs, started by Haskap at each one's time
+#     (harness.entries.schedules);
 #   * every tool of its default toolsets (its CLI's own: files, terminal and background
 #     processes, code execution, browser, web search and extraction, vision, image and speech,
 #     memory, skills, session search, to-do, sub-agents, cron, clarify, its tool-search bridge
 #     and the rest, each where its own availability checks let it), and Haskap's page reading
 #     and search as an MCP server (adapters/_shared/web_tool.py) on the run's search grant;
-#   * what it learns persists across runs, as it intends ("grows with you"): its memory
-#     (memories/: MEMORY.md, USER.md) and the skills it writes and improves (skills/) live in
-#     the home Haskap keeps for it (harness.entries.homes, under Haskap's data root, bound
-#     read-write by the broker: manifest sandbox.home), linked from its Hermes home; the rest
-#     of its Hermes home (its configuration, sessions, gateway state, logs, caches) and HOME
-#     are the run's own, in its scratch, so two runs never share a gateway;
+#   * what it learns and keeps persists across runs, as it intends ("grows with you"): its
+#     memory (memories/), the skills it writes and improves (skills/), its scheduled jobs (cron/)
+#     and session transcripts (sessions/) live in the home Haskap keeps for it
+#     (harness.entries.homes, under Haskap's data root, bound read-write by the broker: manifest
+#     sandbox.home), linked from its Hermes home; its session store (state.db, which it refuses
+#     to open through a link) is copied in before a run and back after it (two runs at once:
+#     the later one's copy is kept); what its package manager installs on first use goes to the
+#     home's packages/ (HERMES_RUNTIME_DIR: each artifact checked against its own lock's
+#     sha256, through the way out). The rest of its Hermes home (its configuration, gateway
+#     state, logs, caches) and HOME are the run's own, in its scratch, so two runs never share a
+#     gateway;
 #   * its one provider a custom endpoint at Haskap's proxy (the run's grant token as its key,
 #     named by key_env, never a key), on every connection: Chat Completions on an API key,
 #     OpenRouter, a local model and a plan re-hosted (harness.entries.rehost), Anthropic
@@ -35,9 +43,12 @@
 #     out (manifest network.web: public: public addresses, ports 80 and 443, each connection
 #     recorded and counted against the run's web limit);
 #   * its browser tools on the browser Haskap runs for the run (manifest sandbox.needs:
-#     browser), reached through the relay at its CDP address (browser.cdp_url), each page
-#     checked, recorded and logins and payments held for the person
-#     (harness.runtime.browser_relay);
+#     browser: the relay's pinned browser on every platform), reached through the relay at its
+#     CDP address (browser.cdp_url), each page checked, recorded and logins and payments held
+#     for the person (harness.runtime.browser_relay);
+#   * its computer use on the pinned desktop driver (install.toolchains: cua_driver, first on
+#     its PATH and named by HERMES_CUA_DRIVER_CMD), on the virtual display of its own jail
+#     (sandbox.needs: display);
 #   * every terminal command, any text it types into a process its terminal started
 #     (process_manage), and the Python its code execution and browser tools run (execute_code,
 #     browser_exec: shown to the check as `python3 -c ...`) checked first by Haskap's safety
@@ -49,18 +60,22 @@
 #     reaches only Haskap's proxy, the browser relay and the public web through its way out;
 #   * its passive update checks, model-catalogue download and plugin update checks off, its
 #     shared-metrics telemetry off (as by default), NVIDIA NeMo Relay given an empty plugins
-#     file; packages it would install on first use of a backend are not (its environment is
-#     read-only in the jail): the backends that need no account are installed with it;
+#     file; the Python backends it would install on first use into its own (here read-only)
+#     environment are installed with it (its lock's extras);
+#   * its image generation on OpenAI's Images API at Haskap's proxy (image_gen.openai: the run's
+#     grant; network.images: paid by the connection that makes images, inside the run's limit),
+#     or on fal.ai when the person connected it;
+#   * its own accounts (its Telegram, Discord and Slack bots, Nous Portal, fal.ai), connected on
+#     its page's Setup (harness.entries.accounts), written into its .env for the run only (0600,
+#     emptied when the run ends);
 #   * its configuration, its hook allowlist and its .env bound read-only (LaunchPlan.sealed),
 #     so nothing it does while it runs can change its settings or switch off its hook.
-#   Messaging gateways (Telegram, Discord, Slack, ...) and backends that need an account (image
-#   generation, paid web services, Nous Portal) read their tokens from its .env, which Haskap
-#   leaves empty: Haskap has no flow yet to connect them, and never reads such a token.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
 import json
+import os
 import shlex
 from pathlib import Path
 
@@ -75,7 +90,13 @@ SHARED = HERE.parent / "_shared" / "injail"
 EVENTS = "hermes-events.jsonl"
 # What of its Hermes home persists across runs, in the home Haskap keeps for it: its memory
 # and its skills.
-KEPT = ("memories", "skills")
+KEPT = ("memories", "skills", "cron", "sessions")
+# Its session store (session search over past runs), kept there too: it refuses to open its
+# database through a link, so it is copied into the run's Hermes home before the run and back
+# (SQLite's own backup, its write-ahead log included) after it.
+STATE_DB = "state.db"
+# The folder of the home Haskap keeps for it that is its package manager's store.
+PACKAGES = "packages"
 # Its tools that run a command, those that type into one its terminal started (with the
 # argument holding the text), and those that run Python (with the argument holding the code),
 # each checked by Haskap first.
@@ -167,10 +188,16 @@ def config(ctx) -> dict:
         # Its web search is Haskap's recorded search (its SearXNG backend), and only that.
         "web": {"search_backend": "searxng", "keyless_rescue": False},
         "browser": {"cdp_url": cdp_url()},
+        # Its image generation: OpenAI's Images API at Haskap's proxy on the run's grant, paid by
+        # the connection that makes images (manifest network.images); with fal.ai connected, its
+        # own default (FAL) is used first.
+        "image_gen": {"provider": "openai",
+                      "openai": {"base_url": model_env.base_url(ctx), "key_env": "HASKAP_GRANT"}},
         "updates": {"check": False},
         "model_catalog": {"enabled": False},
         "plugins": {"auto_update_check_hours": 0, "auto_apply": False},
-        "security": {"allow_lazy_installs": False},
+        # What it installs on first use goes to its store in the home Haskap keeps for it.
+        "security": {"allow_lazy_installs": True},
         "telemetry": {"shared_metrics": {"enabled": False, "send": False}},
         **({"mcp_servers": web} if web else {}),
     }
@@ -182,19 +209,55 @@ def kept_home(ctx) -> Path:
     from harness.entries import homes
 
     home = homes.home(ctx.entry.id)
-    for name in KEPT:
+    for name in (*KEPT, PACKAGES):
         (home / name).mkdir(parents=True, exist_ok=True)
     return home
 
 
+# Copies SQLite database ``src`` to ``dest`` whole (SQLite's backup: its write-ahead log
+# included), replacing ``dest`` only once the copy is complete.
+def _copy_db(src: Path, dest: Path) -> None:
+    import sqlite3
+
+    tmp = dest.with_name(dest.name + ".copying")
+    tmp.unlink(missing_ok=True)
+    with sqlite3.connect(f"file:{src}?mode=ro", uri=True) as a, sqlite3.connect(tmp) as b:
+        a.backup(b)
+    os.replace(tmp, dest)
+
+
+# Returns: Its .env's text for ``ctx``: the accounts the person connected for it
+#   (harness.entries.accounts.env_for), one KEY="value" a line, its documented variables.
+def dotenv_text(ctx) -> str:
+    from harness.entries import accounts
+
+    lines = []
+    for k, v in sorted(accounts.env_for(ctx.entry.manifest).items()):
+        lines.append(k + "=" + json.dumps(v))
+    return "".join(line + "\n" for line in lines)
+
+
+# Returns: The command its entry point ``point`` runs (after its Python and its `hermes`).
+def command_of(point: str, task: Path | None) -> list[str]:
+    if point == "gateway":
+        return ["gateway", "run", "--quiet"]
+    if point == "cron":
+        return ["cron", "tick"]
+    return ["chat", "--oneshot", "-Q", "--query-file", str(task), "--format", "stream-json",
+            "--source", "tool"]
+
+
 class _Runner:
 
-    # Returns: The LaunchPlan: its CLI with the run's configuration in its Hermes home, its
-    #   memory and skills linked to the home it keeps, its JSON events written to its scratch.
-    # Errors: ValueError when it is not installed as pinned or has no task.
+    # Returns: The LaunchPlan of its entry point: solve (its CLI on the task, its JSON events
+    #   written to its scratch), gateway (its messaging gateway, until stopped) or cron (its due
+    #   scheduled jobs), with the run's configuration in its Hermes home, what it keeps linked to
+    #   the home Haskap keeps for it, and its connected accounts in its sealed .env.
+    # Errors: ValueError when it is not installed as pinned, or solve has no task.
     def prepare(self, ctx):
+        point = ctx.entry_point.id
         task = ctx.inputs.get("task")
-        if task is None:
+        if point == "solve" and task is None:
             raise ValueError("Hermes Agent needs a task")
         python = ctx.install_dir / "venv" / "bin" / "python"
         if not python.exists():
@@ -209,6 +272,9 @@ class _Runner:
             link = hermes / name
             if not link.is_symlink():
                 link.symlink_to(kept / name, target_is_directory=True)
+        kept_db = kept / STATE_DB
+        if kept_db.is_file() and not (hermes / STATE_DB).exists():
+            _copy_db(kept_db, hermes / STATE_DB)
         conf, allow, dotenv = (hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                hermes / ".env")
         conf.write_text(yaml.safe_dump(config(ctx), sort_keys=False), encoding="utf-8")
@@ -216,19 +282,34 @@ class _Runner:
         allow.write_text(json.dumps({"approvals": [
             {"event": "pre_tool_call", "command": hook_command()}]}, indent=2) + "\n",
             encoding="utf-8")
-        dotenv.write_text("", encoding="utf-8")
+        # Its connected accounts, only for this run: 0600, read-only in its jail, emptied when
+        # the run ends (interpret).
+        fd = os.open(dotenv, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(dotenv_text(ctx))
         relay = s / "relay-plugins.toml"
         relay.write_text("", encoding="utf-8")
-        inner = [str(python), str(src / "hermes"), "chat", "--oneshot", "-Q",
-                 "--query-file", str(task), "--format", "stream-json", "--source", "tool"]
-        # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
+        inner = [str(python), str(src / "hermes"), *command_of(point, Path(task) if task else None)]
+        # A shell started as `exec`, the arguments passed as arguments: its output kept whole.
         argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
         searx = searxng_url(ctx)
+        from harness.runtime import toolchains
+
+        tools = [toolchains.pinned_tool_home(n) for n in ctx.entry.manifest.install.toolchains]
         env = {
             "HOME": str(home), "TMPDIR": str(tmp), "LANG": "C.UTF-8", "TERM": "dumb",
-            "NO_COLOR": "1", "PATH": "/usr/bin:/bin", "SHELL": "/bin/bash",
+            "NO_COLOR": "1", "SHELL": "/bin/bash",
+            # Its pinned tools (computer use's desktop driver) first.
+            "PATH": ":".join([*(str(t) for t in tools), "/usr/bin", "/bin"]),
+            # Computer use's desktop driver: the pinned one (its documented override).
+            **({"HERMES_CUA_DRIVER_CMD": str(toolchains.pinned_tool_home("cua_driver")
+                                             / "cua-driver")}
+               if "cua_driver" in ctx.entry.manifest.install.toolchains else {}),
             "PYTHONPATH": str(src), "PYTHONDONTWRITEBYTECODE": "1",
             "HERMES_HOME": str(hermes), "HERMES_ACCEPT_HOOKS": "1",
+            # Its package manager's store, kept across runs in the home Haskap keeps for it: what
+            # it installs on first use (each artifact checked against its own lock's sha256).
+            "HERMES_RUNTIME_DIR": str(kept / PACKAGES),
             "HERMES_NEMO_RELAY_PLUGINS_TOML": str(relay),
             "BROWSER_CDP_URL": cdp_url(),
             **({"SEARXNG_URL": searx} if searx else {}),
@@ -245,14 +326,32 @@ class _Runner:
 
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, src, SHARED, Path(task),
-                              *((interpreter,) if interpreter else ())),
+                          ro=(ctx.install_dir, src, SHARED, *((Path(task),) if task else ()),
+                              *tools, *((interpreter,) if interpreter else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, s, kept),
                           sealed=(conf, allow, dotenv))
 
-    # Returns: completed when it exited 0 and its last event is a result with exit code 0 and
-    #   no error, every output present; failed otherwise, saying what it reported.
+    # Returns: For solve, completed when it exited 0 and its last event is a result with exit
+    #   code 0 and no error, every output present; for gateway and cron, completed when it
+    #   exited 0; failed otherwise, saying what it reported. Its .env is emptied first.
     def interpret(self, ctx, returncode, outputs, problems):
+        dotenv = ctx.scratch / "hermes-home" / ".env"
+        if dotenv.is_file() and not dotenv.is_symlink():
+            dotenv.write_text("", encoding="utf-8")
+        # Its session history back into the home Haskap keeps for it.
+        db = ctx.scratch / "hermes-home" / STATE_DB
+        if db.is_file() and not db.is_symlink():
+            try:
+                _copy_db(db, kept_home(ctx) / STATE_DB)
+            except Exception:  # noqa: BLE001 - a store that cannot be read keeps the last one
+                pass
+        point = ctx.entry_point.id
+        if point in ("gateway", "cron"):
+            what = "Its gateway stopped" if point == "gateway" else "Its due scheduled jobs ran"
+            if returncode == 0 and not problems:
+                return Outcome(status="completed", outputs=outputs, detail=what + ".")
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"Hermes Agent's {point} exited with status {returncode}.")
         seen = events(ctx.scratch / EVENTS)
         result = next((e for e in reversed(seen) if e.get("type") == "result"), None)
         tools = sum(1 for e in seen if e.get("type") == "tool_use")
@@ -266,6 +365,64 @@ class _Runner:
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Hermes Agent exited with status {returncode}{said}"
                               + (f": {why}" if why else "."))
+
+
+# The Setup its page shows (harness.entries.setup reads these): what of its home it keeps.
+# Returns: {"memory": [relative .md files], "skills": [relative SKILL.md files], "schedules":
+#   [{"id", "name", "schedule", "next", "enabled"}], "packages": [{"name", "version",
+#   "sha256"}]} from the home Haskap keeps for it.
+def home_listing(home: Path) -> dict:
+    def mds(folder: Path, pattern: str) -> list[str]:
+        if not folder.is_dir():
+            return []
+        return sorted(str(p.relative_to(home)) for p in folder.rglob(pattern)
+                      if p.is_file() and not p.is_symlink())[:200]
+
+    return {"memory": mds(home / "memories", "*.md"),
+            "skills": [p for p in mds(home / "skills", "SKILL.md")
+                       if not p.startswith("skills/.")],
+            "schedules": schedules(home), "packages": packages(home)}
+
+
+# Returns: Its scheduled jobs as it keeps them (cron/jobs.json in the home Haskap keeps).
+def schedules(home: Path) -> list[dict]:
+    try:
+        data = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    jobs = data.get("jobs") if isinstance(data, dict) else data
+    out = []
+    for j in jobs if isinstance(jobs, list) else []:
+        if not isinstance(j, dict):
+            continue
+        sched = j.get("schedule")
+        out.append({"id": str(j.get("id") or ""), "name": str(j.get("name") or j.get("prompt")
+                                                              or "")[:120],
+                    "schedule": str((sched or {}).get("display") or (sched or {}).get("expr")
+                                    if isinstance(sched, dict) else sched or ""),
+                    "next": str(j.get("next_run_at") or ""),
+                    "enabled": j.get("enabled", True) is not False})
+    return out
+
+
+# Returns: The packages its package manager installed into the home Haskap keeps (its own
+#   record, facts.json in its store), each with its version and sha256.
+def packages(home: Path) -> list[dict]:
+    try:
+        data = json.loads((home / PACKAGES / "facts.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows = data.get("packages") if isinstance(data, dict) and "packages" in data else data
+    out = []
+    for name, info in (rows.items() if isinstance(rows, dict) else ()):
+        if not isinstance(info, dict) or name in ("venv",):
+            continue
+        sha = info.get("sha256") or info.get("digest") or ""
+        if isinstance(sha, (list, tuple)):
+            sha = ",".join(str(x) for x in sha)
+        out.append({"name": str(name), "version": str(info.get("version") or ""),
+                    "sha256": str(sha)})
+    return sorted(out, key=lambda r: r["name"])
 
 
 # Returns: The JSON events of a `--format stream-json` record, in order ([] when unreadable).

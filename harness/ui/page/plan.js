@@ -260,6 +260,11 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     for (const c of f.chips) tags.append(el('span', 'plan-tag', c));
     node.append(tags);
   }
+  // An account a step's entry can use that is not connected: Connect, here (page/entry_setup.js).
+  if (typeof entryAccountsInline === 'function') {
+    const inline = entryAccountsInline(f.accounts_missing);
+    if (inline) node.append(inline);
+  }
   why.id = 'plan-blocked'; why.dataset.part = 'plan-blocked'; why.setAttribute('role', 'status');
   why.hidden = !(f.blockers || []).length; why.textContent = (f.blockers || []).join(' ');
   const acts = el('div', 'plan-acts');
