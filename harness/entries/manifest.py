@@ -708,6 +708,10 @@ class Sandbox(_Strict):
     # (its sign-in, which Haskap never reads), bound read-write by the broker, which names
     # the folder itself.
     signin: Literal["", "claude-code"] = ""
+    # Whether it keeps a home of its own across its runs (an agent that grows with use: what
+    # it learns, its memory and the skills it writes), held by Haskap under its data root
+    # (harness.entries.homes), bound read-write by the broker, which names the folder itself.
+    home: bool = False
     # The host agents an orchestrator drives in a terminal (interactively, in tmux panes:
     # adapters/_shared/host_agents.py ``interactive``). "codex": Codex's terminal, which
     # runs only with Haskap's checked shell as the jail's login shell (LaunchPlan

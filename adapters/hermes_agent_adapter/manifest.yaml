@@ -1,0 +1,191 @@
+# adapters/hermes_agent_adapter/manifest.yaml
+# Purpose: Hermes Agent: NousResearch/hermes-agent (Nous Research, MIT), unmodified at its
+#   v0.23.3 release in catalog_upstream/hermes-agent, its own CLI run headless on the run's
+#   model with all of its features.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/hermes_agent_adapter/runner.py, tests/entries/test_hermes_agent_adapter.py.
+#
+# Hermes Agent is a general, self-improving agent (its README: a terminal, files, code
+# execution, a browser, web search, vision, image and speech, sub-agents, cron, messaging
+# gateways, and a learning loop that writes memories and skills and improves them). Haskap runs
+# it whole: every tool of its CLI's own toolsets is offered, and what it learns (its memory and
+# the skills it writes) persists across runs in the home Haskap keeps for it (sandbox.home).
+# Its risk tier says what that means; its jail is the boundary for whatever no check sees
+# (runner.py says how each control is delivered). The catalog has no group for a general
+# assistant, so it is shelved with the coding agents, the work it is most often given here.
+# The import leaves out what never runs (--keep): its tests, its desktop app (apps/), its
+# website and its contributors' list; every file kept is the release's own.
+# It needs Python 3.14 (its pyproject.toml supports nothing older): its environment is built
+# from the Python 3.14 config/toolchains.yaml pins for entries (entry_python_3_14,
+# python-build-standalone, hash-checked), installed with it, so it never depends on the
+# computer's own Python. Its browser is the pinned Chrome Headless Shell behind Haskap's relay,
+# which Haskap builds for Linux x86-64 only, so it runs there (compute.platforms).
+schema: 1
+id: hermes-agent
+name: Hermes Agent
+summary: >-
+  Nous Research's self-improving general agent: it works in its terminal, files, a browser and
+  the web, runs code, delegates to sub-agents, and learns as it goes, keeping memories and
+  writing skills it reuses and improves from run to run, on the model you choose.
+outcome: Make this change to my code
+kind: own-client
+shelf: software
+group: coding-agents
+upstream:
+  repo: https://github.com/NousResearch/hermes-agent
+  commit: caafe5389ae585ef77387a962aee05b1bcf17029
+  tag: v0.23.3
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Nous Research
+source:
+  path: catalog_upstream/hermes-agent
+install:
+  # Its own uv.lock, exported unchanged with its "mcp", "anthropic" and "edge-tts" extras
+  # (requirements.lock says how): 99 pins (some for Windows only), on the pinned Python 3.14.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.14"
+  source_use: path
+  data:
+    # Chrome Headless Shell 156.0.8078.4: the same pinned build, URL and sha256 as the
+    # browser-use, playwright-test, mermaid-cli and axe-core entries' (Linux x86-64); Haskap
+    # runs it in a jail of its own behind the browser relay (sandbox.browser).
+    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+entry_points:
+  - id: solve
+    summary: Does the task it is given in the working copy, with all of its tools.
+    argv: [hermes, chat, --oneshot]
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+models:
+  # A custom endpoint at Haskap's proxy on every connection: Chat Completions on all but an
+  # Anthropic key, where it speaks Anthropic Messages (runner.py, api_mode). Its vision,
+  # title, compression and other side requests use the same model, through the same proxy.
+  protocol: openai-chat
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
+network:
+  models: proxy-only
+  # Its own web_search is Haskap's recorded search (its SearXNG backend at Haskap's
+  # SearXNG-shaped search), and Haskap's page reading and search are offered as an MCP server
+  # too (adapters/_shared/web_tool.py).
+  search: haskap
+  # Everything else it reads on the web itself (its web_extract's keyless extract services,
+  # its text-to-speech service, pages and files its terminal and code fetch): any public
+  # address, ports 80 and 443, through the jail's one way out, each connection recorded and
+  # counted against the run's web limit (harness.entries.way_out).
+  web: public
+sandbox:
+  workspace: rw
+  # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay).
+  needs: [browser]
+  browser: browser/chrome-headless-shell
+  # Its memory and the skills it writes, kept across runs (harness.entries.homes).
+  home: true
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 4096
+  platforms: [linux-x64]
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  # Its terminal's commands, text it types into a process its terminal started, and the Python
+  # its code execution and browser tools run are checked first by its own pre_tool_call shell
+  # hook (Claude Code's hook contract: exit 2 blocks), set to fail closed.
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - It runs any command and any code it writes, in the working copy and its own home; each command and script is checked before it runs, but the programs a script starts are bounded only by its sandbox.
+    - It reads the public web and drives a browser itself; logins and payments in the browser wait for you.
+    - What it learns persists across runs in the home Haskap keeps for it, and shapes what it does next time.
+tests:
+  offline: [tests/entries/test_hermes_agent_adapter.py]
+# Its own steps, from Hermes Agent's agent loop (run_agent.py, agent/; its tools in tools/ and
+# toolsets.py) as this adapter runs it (runner.py: hermes chat --oneshot with its CLI's own
+# toolsets and Haskap's web tools). One agent: each iteration is one model request and its tool
+# calls; it ends when it answers with no tool call (its turn limit is its own: none by
+# default, Haskap's run timeout bounds it). It compresses its context when it nears the
+# window, and between turns it may review what it learned into its memory and skills.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Hermes Agent
+          note: One model request a step
+          does: >-
+            Reads the task, its memory and skills index and the conversation so far, with the
+            last tools' results, and decides its next tool calls, or answers when the task is
+            done; near its context window it compresses the older turns.
+    - id: act
+      label: Act
+      steps:
+        - id: terminal
+          kind: tool
+          label: Terminal and code
+          note: Commands, Python
+          does: >-
+            Runs commands in the working copy, in the foreground or in the background, and
+            Python scripts that call its tools.
+        - id: files
+          kind: tool
+          label: Files
+          note: Read, write, patch, search
+          does: Reads, writes and patches files, and searches them by name or content.
+        - id: web
+          kind: tool
+          label: Web and browser
+          note: Search, pages, browser
+          does: >-
+            Searches the web through Haskap, reads pages, and drives a browser through
+            Haskap's relay.
+        - id: learn
+          kind: tool
+          label: Memory and skills
+          note: Kept across runs
+          does: >-
+            Saves notes to its memory and creates, improves or reads its skills, kept in its
+            home across runs; keeps a to-do list and searches its past sessions.
+        - id: subagents
+          kind: agent
+          label: Sub-agents
+          note: Delegated work
+          when: When it hands part of the work to a sub-agent.
+          when_tag: If it delegates
+          does: >-
+            A sub-agent with its own conversation and tools works on a part of the task and
+            reports back.
+  loops:
+    - {id: steps, rows: [think, act], label: "Steps until it answers"}
+  edges:
+    - {from: agent, to: [terminal, files, web, learn, subagents]}
+    - {from: terminal, to: agent, back: true, label: "The results: its next step"}
+    - {from: files, to: agent, back: true, label: "The results: its next step"}
+    - {from: web, to: agent, back: true, label: "The results: its next step"}
+    - {from: learn, to: agent, back: true, label: "The results: its next step"}
+    - {from: subagents, to: agent, back: true, label: "The results: its next step"}
+    - {from: agent, to: end, label: When it answers with no tool call}

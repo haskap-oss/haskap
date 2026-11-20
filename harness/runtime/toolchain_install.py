@@ -189,6 +189,52 @@ def install_uv() -> str:
     return f"uv {decl['version']} installed at {dest} (sha256 checked)"
 
 
+# Installs the pinned Python ``version`` a catalog entry's environment is built from
+# (config/toolchains.yaml entry_python_<major>_<minor>: python-build-standalone's relocatable
+# CPython) unless entry_python() already reports it.
+# Returns: The interpreter's path.
+# Errors: InstallError when no such Python is pinned (or none for this machine), the archive's
+# sha256 is not the pinned one (nothing unpacked) or it does not hold the declared binary;
+# network, tarfile and OSError errors propagate.
+# Side effects: Downloads into a temporary directory under install_root(), unpacks it with the
+# data filter, writes the marker with the pinned sha256 and renames it into place. Nothing it
+# holds is run here.
+def install_entry_python(version: str) -> Path:
+    found = toolchains.entry_python(version)
+    if found is not None:
+        return found
+    decl = toolchains.entry_python_decl(version)
+    if not decl.get("version"):
+        _refuse(f"refused: config/toolchains.yaml pins no Python {version} for catalog entries")
+    _require_pin(f"Python {version}", decl)
+    dest = toolchains.entry_python_home_dir(decl)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        archive = Path(tmp) / "python.tar.gz"
+
+        def attempt(url: str) -> None:
+            with urllib.request.urlopen(url, timeout=600) as resp, open(archive, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+            with archive.open("rb") as source:
+                got = hashlib.file_digest(source, "sha256").hexdigest()
+            if got != decl["sha256"]:
+                _refuse(f"refused: Python {decl['version']}'s archive has sha256 {got}, not "
+                        f"the pinned {decl['sha256']}")
+
+        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        unpacked = Path(tmp) / "unpacked"
+        with tarfile.open(archive) as tar:
+            tar.extractall(unpacked, filter="data")
+        if not (unpacked / decl["binary"]).is_file():
+            _refuse(f"refused: Python {decl['version']}'s archive does not hold "
+                    f"{decl['binary']}; nothing was installed")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        _note_fetched(unpacked, decl["url"], came)
+        shutil.rmtree(dest, ignore_errors=True)
+        unpacked.rename(dest)
+    return dest / decl["binary"]
+
+
 # Installs the pinned Codex package from its declared URL unless codex() already reports it.
 # Returns: A line for the person.
 # Errors: Through _install_package.
