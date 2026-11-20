@@ -103,10 +103,10 @@ def test_each_member_has_a_voice_no_other_member_has(tmp_path):
     assert len({v.id for v in got.values()}) == 6
     assert got["haskap"].id == speech.haskap_voice().id == pinned[0].id
     # Haskap's voice is the setting voice.haskap_voice; the guests' never take it.
-    speech.set_haskap_voice("slate")
-    assert choices.saved()["haskap_voice"] == "slate"
+    speech.set_haskap_voice("owen")
+    assert choices.saved()["haskap_voice"] == {"source": "local", "voice": "owen"}
     got = speech.assign(["critic", "haskap", "reviewer"])
-    assert got["haskap"].name == "Slate" and "slate" not in {got["critic"].id,
+    assert got["haskap"].name == "Owen" and "owen" not in {got["critic"].id,
                                                             got["reviewer"].id}
     # A voice kept for the call stays its member's when another joins.
     again = speech.assign(["haskap", "critic", "reviewer", "explainer"],
@@ -116,9 +116,13 @@ def test_each_member_has_a_voice_no_other_member_has(tmp_path):
     assert again["explainer"].id not in {v.id for v in got.values()}
     with pytest.raises(ValueError):
         speech.set_haskap_voice("nobody")
+    with pytest.raises(ValueError):
+        speech.set_haskap_voice("owen", source="nowhere")
+    # No local voice is named like another source's (ChatGPT's) voices.
+    assert not {v.name for v in pinned} & set(speech.OTHER_NAMES)
     # Choosing voice input's model keeps Haskap's voice (and the other way round).
     choices.mark_failed("whisper-small", "x")
-    assert choices.saved()["haskap_voice"] == "slate"
+    assert choices.saved()["haskap_voice"] == {"source": "local", "voice": "owen"}
 
     cid, op, made = _conversation(tmp_path, [[("text", "Hi.")]],
                                   [[("call", "give_verdict", VERDICT), ("text", "Hm.")]],
@@ -127,7 +131,7 @@ def test_each_member_has_a_voice_no_other_member_has(tmp_path):
     assert c.invite("critic") and c.invite("reviewer")
     rows = [m for m in c.view()["call"]["members"] if m["kind"] != "person"]
     assert [m["name"] for m in rows] == ["Haskap", "Critic", "Reviewer"]
-    assert rows[0]["voice_name"] == "Slate"
+    assert rows[0]["voice_name"] == "Owen"
     assert len({m["voice"] for m in rows}) == 3 and all(m["voice"] for m in rows)
     assert [m["initials"] for m in rows] == ["H", "C", "R"]
 
@@ -256,10 +260,10 @@ def test_everything_spoken_is_in_the_chat_marked_spoken_with_its_voice(tmp_path)
     you = next(m for m in msgs if m["text"] == "Can you add an art step?")
     assert you["who"] == "person" and you["spoken"] is True
     reply = msgs[-1]
-    assert (reply["who"], reply["spoken"], reply["voice"]) == ("planner", True, "Ember")
+    assert (reply["who"], reply["spoken"], reply["voice"]) == ("planner", True, "Nora")
     # What was said aloud is the reply, without its Markdown, as the captions show it.
-    assert eng.said == [("ember", "Sure."), ("ember", "I will add an art step.")] or \
-        eng.said == [("ember", "Sure. I will add an art step.")]
+    assert eng.said == [("nora", "Sure."), ("nora", "I will add an art step.")] or \
+        eng.said == [("nora", "Sure. I will add an art step.")]
     # Typing during the call is answered aloud too, the typed message not marked spoken.
     c.route("typed words", spoken=False)
     msgs = _messages(tmp_path, cid)
@@ -401,15 +405,21 @@ def test_the_routes_start_follow_and_leave_a_call(tmp_path, monkeypatch):
 
 def test_haskaps_voice_is_a_setting_with_a_sample(monkeypatch):
     status, v = call_route.get("/api/voice/voices", {})
-    assert status == 200 and v["haskap_voice"] == "ember"
-    assert [x["name"] for x in v["voices"]][:3] == ["Ember", "Juniper", "Slate"]
-    assert _post("/api/voice/voices", {"op": "haskap_voice", "voice": "juniper"}) == (
-        200, {"haskap_voice": "juniper", "name": "Juniper"})
-    assert call_route.get("/api/voice/voices", {})[1]["haskap_voice"] == "juniper"
+    assert status == 200 and v["haskap_voice"] == {"source": "local", "voice": "nora"}
+    assert [x["name"] for x in v["voices"]][:3] == ["Nora", "Iris", "Owen"]
+    assert _post("/api/voice/voices", {"op": "haskap_voice", "voice": "iris"}) == (
+        200, {"haskap_voice": {"source": "local", "voice": "iris"}, "name": "Iris"})
+    assert call_route.get("/api/voice/voices", {})[1]["haskap_voice"] == {
+        "source": "local", "voice": "iris"}
+    # An older setting (a plain voice id) is a local voice.
+    from harness.runtime import private_json
+
+    private_json.write_json(choices.settings_file(), {"version": 1, "haskap_voice": "owen"})
+    assert speech.haskap_voice().name == "Owen"
     assert _post("/api/voice/voices", {"op": "haskap_voice", "voice": "x"})[0] == 400
     monkeypatch.setattr(call_route, "ready", lambda: None)
     monkeypatch.setattr(speech, "sample", lambda v: (16000, b"\0\0" * 10))
-    status, out = _post("/api/voice/voices", {"op": "listen", "voice": "juniper"})
+    status, out = _post("/api/voice/voices", {"op": "listen", "voice": "iris"})
     import base64
 
     assert status == 200 and base64.b64decode(out["audio"])[:4] == b"RIFF"
@@ -431,3 +441,54 @@ def test_the_speech_pins_are_complete_and_apart_from_voice_inputs():
     assert speech.digest({**decl["speech"], "revision": "0" * 40}) != speech.digest()
     st = speech.state()
     assert st["state"] in ("no_engine", "not_installed", "ready")
+
+
+# A second voice source (as ChatGPT's realtime voice will be) plugs in as a VoiceSource: Haskap's
+# voice is saved as {source, voice}, the call opens that source once and says Haskap's words with
+# it; guests keep local voices; a source that cannot be used falls back to a local voice.
+def test_another_voice_source_says_haskaps_words(tmp_path, monkeypatch):
+    said = []
+
+    class Remote(speech.VoiceSource):
+        id, name = "remote", "Remote voice"
+        why = ""
+
+        def voices(self):
+            return [speech.Voice("vale", "Vale", 0, "", source="remote")]
+
+        def refusal(self):
+            return self.why
+
+        def open(self):
+            class Speaker:
+                def say(self, text, v, cancel):
+                    said.append((v.id, text))
+                    yield text, 24000, b"\0\0" * 4
+
+                def close(self):
+                    said.append("closed")
+            return Speaker()
+
+    src = Remote()
+    monkeypatch.setitem(speech.SOURCES, "remote", src)
+    speech.set_haskap_voice("vale", source="remote")
+    assert choices.saved()["haskap_voice"] == {"source": "remote", "voice": "vale"}
+    cid, op, made = _conversation(tmp_path, [[("text", "From afar.")], [("text", "Local now.")]])
+    eng = FakeEngine()
+    c = _start(tmp_path, cid, op, eng)
+    c.invite("critic")
+    assert c.member("haskap").voice.source == "remote"
+    assert c.member("critic").voice.source == "local"
+    c.route("Hello.", spoken=True)
+    assert said == [("vale", "From afar.")] and eng.said == []
+    assert _messages(tmp_path, cid)[-1]["voice"] == "Vale"
+    c.leave()
+    assert said[-1] == "closed"
+    # Not usable now: Haskap speaks with a local voice no member has, and the call says so.
+    src.why = "sign in to ChatGPT first"
+    assert speech.haskap_voice().source == "local"
+    c2 = call.Call(cid, engine=eng, agents=call.Agents(root=tmp_path, opener=op))
+    m = call.Member("haskap", "Haskap", "haskap", src.voices()[0])
+    c2.members = [m]
+    assert c2.speaker_for(m) is eng and m.voice.source == "local"
+    assert "sign in to ChatGPT first" in c2.events[0]["text"]

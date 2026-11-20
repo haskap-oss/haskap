@@ -40,6 +40,7 @@ from harness.runtime import private_json, toolchains
 from harness.voice import runtime
 
 PREFIX = "voice-speech-"
+LOCAL = "local"
 LAYOUT = 1
 MODEL = "model"
 VAD = "vad"
@@ -57,9 +58,43 @@ class Voice:
     speaker: int
     kokoro: str
     sounds: str = ""
+    # Which voice source says it (VoiceSource.id): "local", the Kokoro voices on this computer.
+    source: str = LOCAL
 
     def row(self) -> dict:
-        return {"id": self.id, "name": self.name, "sounds": self.sounds}
+        return {"id": self.id, "name": self.name, "sounds": self.sounds, "source": self.source}
+
+
+# A voice source: what says a member's words on a call. "local" is the Kokoro voices here
+#   (LocalEngine.say); another (a realtime session of a plan's own client, such as ChatGPT's
+#   voice through Codex's app-server) registers itself in SOURCES and gives its own voices,
+#   named apart from every local voice (OTHER_NAMES). A call opens the source of each member's
+#   voice once (open) and asks it to say each reply; guests always speak with local voices.
+class VoiceSource:
+    id = ""
+    name = ""
+
+    # Returns: The voices it offers (each Voice with source == self.id).
+    def voices(self) -> list[Voice]:
+        return []
+
+    # Returns: Why it cannot be used now ("" when it can): not signed in, not installed, ...
+    def refusal(self) -> str:
+        return ""
+
+    # Returns: A speaker for one call: an object with say(text, voice, cancel), yielding
+    #   (shown sentence, rate, 16-bit mono PCM) as each part is made and stopping once cancel is
+    #   set, and close().
+    def open(self):
+        raise NotImplementedError
+
+
+# The voice sources besides "local", by id (none is built yet; see VoiceSource).
+SOURCES: dict[str, VoiceSource] = {}
+# The voice names another source uses (ChatGPT's own voices through Codex's realtime voice):
+#   no local voice takes one, so no two members of a call are named alike whichever source
+#   Haskap's voice is from.
+OTHER_NAMES = ("Juniper", "Maple", "Spruce", "Ember", "Vale", "Breeze", "Arbor", "Sol", "Cove")
 
 
 # Returns: The voice.speech section of config/toolchains.yaml ({} when none).
@@ -317,26 +352,48 @@ def start_install() -> dict:
 
 # ---------------------------------------------------------------- Haskap's voice
 
-# Returns: Haskap's voice: the setting voice.haskap_voice when it names a pinned voice, else the
-#   first pinned voice (None when none is pinned).
+# Returns: The setting voice.haskap_voice as {"source", "voice"} ({"source": "local", "voice":
+#   ""} when unset; an older plain voice id is a local voice).
+def haskap_choice() -> dict:
+    from harness.voice import choices
+
+    raw = choices.saved().get("haskap_voice")
+    if isinstance(raw, str):
+        return {"source": LOCAL, "voice": raw}
+    if isinstance(raw, dict):
+        return {"source": str(raw.get("source") or LOCAL), "voice": str(raw.get("voice") or "")}
+    return {"source": LOCAL, "voice": ""}
+
+
+# Returns: Haskap's voice: the one voice.haskap_voice names when its source offers it and can be
+#   used now, else the first local voice (None when none is pinned).
 def haskap_voice() -> Voice | None:
+    got = haskap_choice()
+    if got["source"] != LOCAL:
+        src = SOURCES.get(got["source"])
+        if src is not None and not src.refusal():
+            found = next((v for v in src.voices() if v.id == got["voice"]), None)
+            if found is not None:
+                return found
+    return voice(got["voice"]) or (voices() or [None])[0]
+
+
+# Saves Haskap's voice as voice.haskap_voice: {"source", "voice"}.
+# Errors: ValueError when the source does not offer that voice.
+def set_haskap_voice(vid: str, source: str = LOCAL) -> Voice:
     from harness.voice import choices
 
-    chosen = voice(str(choices.saved().get("haskap_voice") or ""))
-    return chosen or (voices() or [None])[0]
-
-
-# Saves Haskap's voice. Errors: ValueError when it is not a pinned voice.
-def set_haskap_voice(vid: str) -> Voice:
-    from harness.voice import choices
-
-    v = voice(vid)
+    if source == LOCAL:
+        v = voice(vid)
+    else:
+        src = SOURCES.get(source)
+        v = next((x for x in src.voices() if x.id == vid), None) if src else None
     if v is None:
         raise ValueError(f"{vid!r} is not one of Haskap's voices.")
     with private_json.locked("voice.lock"):
         doc = choices.saved()
-        private_json.write_json(choices.settings_file(),
-                                {**doc, "version": 1, "haskap_voice": v.id})
+        private_json.write_json(choices.settings_file(), {
+            **doc, "version": 1, "haskap_voice": {"source": v.source, "voice": v.id}})
     return v
 
 
@@ -353,6 +410,7 @@ def assign(members: list[str], taken: dict[str, str] | None = None) -> dict[str,
     mine = haskap_voice()
     if "haskap" in members and mine is not None:
         out["haskap"] = mine
+    # (Guests speak with local voices only; Haskap's may be another source's.)
     for m in members:
         if m in out:
             continue

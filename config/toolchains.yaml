@@ -603,21 +603,23 @@ voice:
           size: 1807522
           sha256: a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28
     # The voices a call gives its members, each a Kokoro voice (speaker: its number in
-    # voices.bin, kokoro: its name there). Haskap speaks with the one chosen in Settings
+    # voices.bin, kokoro: its name there), each with a person's name no other voice source uses
+    # (harness.voice.speech.OTHER_NAMES: ChatGPT's voices are Juniper, Maple, Spruce, Ember,
+    # Vale, Breeze, Arbor, Sol and Cove). Haskap speaks with the one chosen in Settings
     # (voice.json's haskap_voice; the first by default); the others go to the guests in order.
     voices:
-      - {id: ember, name: Ember, speaker: 3, kokoro: af_heart, sounds: "Warm, American"}
-      - {id: juniper, name: Juniper, speaker: 21, kokoro: bf_emma, sounds: "Clear, British"}
-      - {id: slate, name: Slate, speaker: 16, kokoro: am_michael, sounds: "Calm and low, American"}
-      - {id: wren, name: Wren, speaker: 2, kokoro: af_bella, sounds: "Bright, American"}
-      - {id: flint, name: Flint, speaker: 14, kokoro: am_fenrir, sounds: "Deep, American"}
+      - {id: nora, name: Nora, speaker: 3, kokoro: af_heart, sounds: "Warm, American"}
+      - {id: iris, name: Iris, speaker: 21, kokoro: bf_emma, sounds: "Clear, British"}
+      - {id: owen, name: Owen, speaker: 16, kokoro: am_michael, sounds: "Calm and low, American"}
+      - {id: lena, name: Lena, speaker: 2, kokoro: af_bella, sounds: "Bright, American"}
+      - {id: hugo, name: Hugo, speaker: 14, kokoro: am_fenrir, sounds: "Deep, American"}
       - {id: hazel, name: Hazel, speaker: 6, kokoro: af_nicole, sounds: "Soft, American"}
       - {id: rowan, name: Rowan, speaker: 26, kokoro: bm_george, sounds: "Steady and low, British"}
-      - {id: robin, name: Robin, speaker: 18, kokoro: am_puck, sounds: "Lively and low, American"}
-      - {id: sage, name: Sage, speaker: 9, kokoro: af_sarah, sounds: "Even, American"}
-      - {id: ash, name: Ash, speaker: 25, kokoro: bm_fable, sounds: "Gentle and low, British"}
+      - {id: felix, name: Felix, speaker: 18, kokoro: am_puck, sounds: "Lively and low, American"}
+      - {id: mara, name: Mara, speaker: 9, kokoro: af_sarah, sounds: "Even, American"}
+      - {id: theo, name: Theo, speaker: 25, kokoro: bm_fable, sounds: "Gentle and low, British"}
       - {id: ivy, name: Ivy, speaker: 22, kokoro: bf_isabella, sounds: "Crisp, British"}
-      - {id: moss, name: Moss, speaker: 5, kokoro: af_kore, sounds: "Quiet, American"}
+      - {id: clara, name: Clara, speaker: 5, kokoro: af_kore, sounds: "Quiet, American"}
 # Machines (harness/machines, docs/machines.md): the steps of a run can be placed on this PC's
 # own Incus or on another machine's, each in an Incus instance of its own with the same controls
 # as here. Incus (Apache-2.0, github.com/lxc/incus; its source at this tag in

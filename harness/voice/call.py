@@ -226,6 +226,9 @@ class Call:
         self.mu = threading.RLock()
         self.title = ""
         self.guests_for_call: set[str] = set()
+        # The speakers of voice sources other than the engine's local voices, opened once each
+        #   (harness.voice.speech.VoiceSource).
+        self.speakers: dict[str, object] = {}
 
     # ---------------------------------------------------------------- the record
 
@@ -305,6 +308,9 @@ class Call:
             self.wake.notify_all()
         with contextlib.suppress(Exception):   # leaving never fails
             self.engine.close()
+        for sp in self.speakers.values():
+            with contextlib.suppress(Exception):
+                sp.close()
         for m in list(self.members):
             if m.kind == "guest":
                 self.agents.dismiss(self.cid, m.id)
@@ -577,6 +583,34 @@ class Call:
 
     # ---------------------------------------------------------------- speaking
 
+    # Returns: What says m's words: the engine for a local voice; for another source's voice
+    #   (harness.voice.speech.SOURCES) its speaker, opened once for the call. A source that
+    #   cannot be used now gives m the first local voice no member has, said on the call.
+    def speaker_for(self, m: Member):
+        from harness.voice import speech
+
+        src = getattr(m.voice, "source", speech.LOCAL)
+        if src == speech.LOCAL:
+            return self.engine
+        if src in self.speakers:
+            return self.speakers[src]
+        source = speech.SOURCES.get(src)
+        why = "it is not available here" if source is None else source.refusal()
+        if not why:
+            try:
+                self.speakers[src] = source.open()
+                return self.speakers[src]
+            except Exception as exc:  # noqa: BLE001 - said on the call, a local voice speaks
+                why = str(exc)[:200]
+        used = {getattr(x.voice, "id", "") for x in self.members if x is not m}
+        local = next((v for v in speech.voices() if v.id not in used), None)
+        self.emit("notice", text=f"{m.name}'s voice ({getattr(m.voice, 'name', '')}) cannot be "
+                                 f"used: {why}. {m.name} speaks with "
+                                 f"{getattr(local, 'name', 'a local voice')} instead.")
+        m.voice = local
+        self._members_changed()
+        return self.engine
+
     # m says text aloud: each sentence's clip offered to the page as it is made; returns once
     #   the page played the last one (or their length passed), or the person talked over it.
     def speak(self, m: Member | None, text: str) -> None:
@@ -591,7 +625,7 @@ class Call:
             self.talk = talk
         self._set_state(m, "speaking")
         try:
-            for shown, rate, pcm in self.engine.say(text, m.voice, cancel):
+            for shown, rate, pcm in self.speaker_for(m).say(text, m.voice, cancel):
                 if cancel.is_set() or self.ended:
                     break
                 with self.mu:

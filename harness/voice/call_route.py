@@ -9,7 +9,8 @@
 # GET  /api/voice/call/clip?c=<conversation>&n=<clip> a clip to play (audio/wav)
 # GET  /api/voice/call/file?c=<conversation>          the Library picture on the stage now
 # GET  /api/voice/voices                              the voices, Haskap's, and whether speech
-#                                                    is ready ({"voices", "haskap_voice",
+#                                                    is ready ({"voices", "haskap_voice":
+#                                                    {source, voice}, "chosen", "sources",
 #                                                    "speech"})
 # POST /api/voice/call {op, c, ...} (JSON, read here up to MAX_BODY):
 #   start        start the call (202 {"speech"} while the voices install on the first call)
@@ -20,7 +21,7 @@
 #   invite       {guest};  remove {guest}
 #   share        {what: "plan"}: the person shows the plan;  unshare
 #   decide       {request, approve}: the person's answer to an action a member asked for
-# POST /api/voice/voices {op: "haskap_voice", voice} saves Haskap's voice;
+# POST /api/voice/voices {op: "haskap_voice", voice, source ("local")} saves Haskap's voice;
 #                       {op: "listen", voice} -> {"audio": a WAV, base64} (202 {"speech"} while
 #                       the voices install)
 
@@ -66,7 +67,13 @@ def get(path: str, query: dict, state=None):
     if path == "/api/voice/voices":
         mine = speech.haskap_voice()
         return 200, {"voices": [v.row() for v in speech.voices()],
-                     "haskap_voice": mine.id if mine else "", "speech": speech.state()}
+                     # Haskap's voice as it is used now ({source, voice}) and as saved.
+                     "haskap_voice": {"source": mine.source, "voice": mine.id} if mine else None,
+                     "chosen": speech.haskap_choice(),
+                     "sources": [{"id": src.id, "name": src.name, "why": src.refusal(),
+                                  "voices": [v.row() for v in src.voices()]}
+                                 for src in speech.SOURCES.values()],
+                     "speech": speech.state()}
     if path not in ("/api/voice/call", "/api/voice/call/clip", "/api/voice/call/file"):
         return None
     c = call.get(_cid(one("c")))
@@ -124,10 +131,11 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
     if path == "/api/voice/voices":
         if op == "haskap_voice":
             try:
-                v = speech.set_haskap_voice(str(body.get("voice") or ""))
+                v = speech.set_haskap_voice(str(body.get("voice") or ""),
+                                            str(body.get("source") or speech.LOCAL))
             except ValueError as exc:
                 return 400, {"error": str(exc)}
-            return 200, {"haskap_voice": v.id, "name": v.name}
+            return 200, {"haskap_voice": {"source": v.source, "voice": v.id}, "name": v.name}
         if op == "listen":
             v = speech.voice(str(body.get("voice") or ""))
             if v is None:
