@@ -7,6 +7,9 @@
 #   with mode 0600 in a 0700 directory under a file lock, and hidden from every sandbox
 #   (harness.runtime.sandbox.secret_paths). Nothing here logs or prints a value, and the page is
 #   never sent one back: status carries only whether each field is set and a masked tail.
+# Used by: harness.entries.manifest, harness.entries.broker, harness.entries.setup,
+#   harness.runtime.sandbox, harness.ui.entry_accounts_routes, harness.ui.entries_routes,
+#   harness.ui.plan_runs, tests/entries/test_entry_accounts.py, tests/entries/test_entry_setup.py.
 #
 # The API (all an adapter or another part of Haskap needs):
 #   ACCOUNTS: {id: Account} every account kind Haskap knows; add one here to offer it.

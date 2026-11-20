@@ -6,6 +6,8 @@
 #   (harness.entries.homes: its memory and skill files, its scheduled jobs, the packages it
 #   installed), and the platforms it runs on. Uninstalling hides all of it; what the home holds
 #   stays until the person deletes it from the entry's page (delete_home).
+# Used by: harness.ui.entry_setup_routes, tests/entries/test_entry_setup.py,
+#   tests/ui/test_entry_setup_ui.py.
 #
 # What a home holds is the adapter's to say: its runner module may define
 #   home_listing(home: Path) -> {"memory": [rel .md], "skills": [rel SKILL.md],
