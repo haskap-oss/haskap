@@ -224,8 +224,13 @@
     const saveButton=make('button','primary',only?'Use this background':editing?'Save changes':'Save theme');saveButton.type='button';saveButton.id='tw-save';saveButton.onclick=()=>only?useBackground():save(false);
     pop.foot.append(cancel,gapNode,back,next,saveNew,saveButton);
     // Removes the draft picture, if any, and closes.
-    function close(){if(closed)return;closed=true;if(pictureURL)try{URL.revokeObjectURL(pictureURL);}catch(_){}pop.close();}
-    const observer=typeof MutationObserver==='function'?new MutationObserver(()=>{if(!pop.wrap.isConnected){observer.disconnect();if(!closed){closed=true;if(pictureURL)try{URL.revokeObjectURL(pictureURL);}catch(_){}}}}):null;
+    // Closing, saved or not: the preview's picture link is let go, and a picture chosen but not
+    // saved is removed from this browser.
+    function finish(){if(closed)return;closed=true;observer?.disconnect();if(pictureURL)try{URL.revokeObjectURL(pictureURL);}catch(_){}
+      if(!saved&&draft.background.image===DRAFT_IMAGE)B?.images?.remove(DRAFT_IMAGE);}
+    function close(){finish();pop.close();}
+    let saved=false;
+    const observer=typeof MutationObserver==='function'?new MutationObserver(()=>{if(!pop.wrap.isConnected)finish();}):null;
     observer?.observe(document.body,{childList:true});
     function paintSeg(){for(const k in segButtons)segButtons[k].setAttribute('aria-pressed',String(scheme===k));}
     // The picture for the preview: the draft's own key, loaded once.
@@ -308,7 +313,7 @@
       const b=draft.background;b.colors=b.colors||['#6F8F82','#72709C','#8296B5'];
       controls.append(make('p','tw-lead','None is the default. Animations move slowly, stop while the tab is hidden, and stay still when your system asks for reduced motion.'));
       const options=Object.fromEntries(Object.entries(EFFECT_ABOUT).map(([k,[name]])=>[k,name])),about=Object.fromEntries(Object.entries(EFFECT_ABOUT).map(([k,[,text]])=>[k,text]));
-      controls.append(radioCards('tw-effect','Background',options,b.effect==='image'&&!b.image?'image':b.effect,v=>{b.effect=v;if(v!=='image'||b.image)render();else render();},about));
+      controls.append(radioCards('tw-effect','Background',options,b.effect==='image'&&!b.image?'image':b.effect,v=>{b.effect=v;render();},about));
       if(['aurora','silk','tide','grid','fireflies'].includes(b.effect)){
         const g=make('div','tw-fields');
         g.append(slider('Strength',0,60,1,Math.round((b.intensity??.25)*100),'%',n=>{b.intensity=n/100;render(true);},'tw-intensity'),slider('One cycle takes',8,60,1,b.speed??24,' seconds',n=>{b.speed=n;render(true);},'tw-speed'));
@@ -324,7 +329,7 @@
         file.onchange=async()=>{const f=file.files&&file.files[0];if(!f)return;state.classList.remove('bad');state.textContent='Preparing the picture…';
           await usePicture(f,state);file.value='';};
         up.append(choose,file);
-        if(b.image){const remove=make('button','link small','Remove picture');remove.type='button';remove.id='tw-remove-picture';remove.onclick=()=>{b.image='';b.effect='off';pictureKey='';render();say('Picture removed.');};up.append(remove);}
+        if(b.image){const remove=make('button','link small','Remove picture');remove.type='button';remove.id='tw-remove-picture';remove.onclick=()=>{if(b.image===DRAFT_IMAGE)B?.images?.remove(DRAFT_IMAGE);b.image='';b.effect='off';pictureKey='';render();say('Picture removed.');};up.append(remove);}
         controls.append(up,state);
         if(b.image){const g=make('div','tw-fields');g.append(slider('Dim',0,80,1,b.dim??30,'%',n=>{b.dim=n;render(true);},'tw-dim'),slider('Blur',0,24,1,b.blur??0,' px',n=>{b.blur=n;render(true);},'tw-picture-blur'));controls.append(g);}
       }
@@ -361,17 +366,17 @@
       if(background.effect==='image'&&background.image){const key='img-'+id.slice(3);
         if(background.image!==key){const ok=await B?.images?.copy(background.image,key).catch(()=>false);if(!ok){if(err)err.textContent='The picture could not be kept on this browser. Choose None or an animation, or try again.';return '';}background.image=key;}}
       else if(background.effect==='image')background.effect='off';
-      const saved=A.saveTheme({id,name,colors:draft.colors,style:draft.style,text:draft.text,material:draft.material,background});
-      if(!saved){if(err)err.textContent='That theme could not be saved.';input?.focus();return '';}
-      if(draft.background.image===DRAFT_IMAGE)B?.images?.remove(DRAFT_IMAGE);
-      close();say(name+' theme saved and applied.');return saved;
+      const kept=A.saveTheme({id,name,colors:draft.colors,style:draft.style,text:draft.text,material:draft.material,background});
+      if(!kept){if(err)err.textContent='That theme could not be saved.';input?.focus();return '';}
+      saved=true;if(draft.background.image===DRAFT_IMAGE)B?.images?.remove(DRAFT_IMAGE);
+      close();say(name+' theme saved and applied.');return id;
     }
     // The background page alone: applies the chosen background to the look in use.
     async function useBackground(){
       const background=clone(draft.background);
       if(background.effect==='image'){if(!background.image){background.effect='off';}
-        else if(background.image===DRAFT_IMAGE){const ok=await B?.images?.copy(DRAFT_IMAGE,CURRENT_IMAGE).catch(()=>false);if(!ok){const s=controls.querySelector('#tw-picture-status');if(s){s.classList.add('bad');s.textContent='The picture could not be kept on this browser.';}return;}background.image=CURRENT_IMAGE;B?.images?.remove(DRAFT_IMAGE);}}
-      B?.apply?.({effect:'off',...background});close();say((EFFECT_ABOUT[background.effect]?.[0]||'No')+' background in use.');
+        else if(background.image===DRAFT_IMAGE){const ok=await B?.images?.copy(DRAFT_IMAGE,CURRENT_IMAGE).catch(()=>false);if(!ok){const s=controls.querySelector('#tw-picture-status');if(s){s.classList.add('bad');s.textContent='The picture could not be kept on this browser.';}return;}background.image=CURRENT_IMAGE;saved=true;B?.images?.remove(DRAFT_IMAGE);}}
+      saved=true;B?.apply?.({effect:'off',...background});close();say((EFFECT_ABOUT[background.effect]?.[0]||'No')+' background in use.');
     }
     render();if(!only)live.textContent='Step 1 of '+STEPS.length+': '+STEPS[0][2];
     setTimeout(()=>{if(!closed)(controls.querySelector('input:checked')||controls.querySelector('h4'))?.focus();},0);

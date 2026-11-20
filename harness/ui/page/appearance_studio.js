@@ -564,5 +564,7 @@
     lookCSS,paletteOf,contrast,onAccent,colorCSS,mode,builtinIds:()=>BUILTIN.map(t=>t.id),retired:()=>({...RETIRED}),
     choices:()=>clone(CHOICES),fonts:()=>Object.keys(FONTS).map(id=>({id,label:FONT_LABELS[id],family:FONTS[id],style:FONT_STYLES[id]||'normal'})),backgroundNames:()=>({...BACKGROUND_NAMES}),
     corners:()=>clone(CORNERS),schemeCSS,cornerCSS};
+  // The tiles follow the system's light or dark when the page follows it.
+  try{window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change',()=>apply());}catch(_){}
   apply();
 })();

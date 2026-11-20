@@ -412,6 +412,26 @@ def test_backgrounds_an_animation_and_a_picture_through_indexeddb(served, tmp_pa
                     hidden: l.hidden, dimmed: getComputedStyle(document.querySelector('.haskap-backdrop-dim')).opacity,
                     draft: !!(await HaskapBackdrop.images.get('img-draft'))}""")
         _shot(page, "background-picture-home")
+        # A theme of one's own with a picture keeps a copy of its own; deleting the theme removes it.
+        _look(page)
+        page.click("#as-create-theme")
+        page.js("await until(() => document.getElementById('tw-step-background')); document.getElementById('tw-step-background').click();"
+                " await until(() => document.getElementById('tw-effect-image')); return 1")
+        page.click("label:has(#tw-effect-image)")
+        page.js(PICK % BIG_PNG)
+        page.click("#tw-step-name")
+        page.js("document.getElementById('tw-name').focus(); return 1")
+        page.type("Photo")
+        page.click("#tw-save")
+        page.js("await until(() => !document.querySelector('[data-part=theme-wizard]') && HaskapAppearance.getPreferences().savedThemes.length === 1); return 1")
+        themed = page.js("""const t = HaskapAppearance.getPreferences().savedThemes[0], b = HaskapBackdrop.get();
+            return {id: t.id, key: t.background.image, effect: t.background.effect, now: b.image, kept: !!(await HaskapBackdrop.images.get(t.background.image)),
+                    draft: !!(await HaskapBackdrop.images.get('img-draft'))}""")
+        page.js("await until(() => document.getElementById('as-delete-' + " + json.dumps("") + " + HaskapAppearance.getPreferences().savedThemes[0].id)); return 1")
+        page.click(f"#as-delete-{themed['id']}")
+        page.click(f"#as-delete-yes-{themed['id']}")
+        page.js("await until(() => HaskapAppearance.getPreferences().savedThemes.length === 0); await new Promise(r => setTimeout(r, 200)); return 1")
+        gone = page.js(f"return [!!(await HaskapBackdrop.images.get({json.dumps(themed['key'])})), HaskapBackdrop.get().effect]")
         assert page.errors == [], page.errors
     finally:
         page.close()
@@ -425,6 +445,9 @@ def test_backgrounds_an_animation_and_a_picture_through_indexeddb(served, tmp_pa
     assert max(picture["w"], picture["h"]) <= 2560 and picture["size"] <= 3 * 1024 * 1024, picture
     assert (picture["dim"], picture["blur"], picture["dimmed"]) == (40, 6, "0.4"), picture
     assert picture["alpha"] == 255 and not picture["draft"], picture
+    assert themed["key"] == "img-" + themed["id"][3:] and themed["effect"] == "image" and themed["now"] == themed["key"], themed
+    assert themed["kept"] and not themed["draft"], themed
+    assert gone == [False, "off"], gone
 
 
 # Storage that refuses Haskap (the appearance keys and IndexedDB both throw): the page still opens,
