@@ -1142,9 +1142,20 @@ def plan_limits(route_id: str, *, key_mode: bool | None = None, cwd: Path | None
             out[str(mid)] = {**st, "reason": limit_reason(a, st) if st["limited"] else ""}
     from harness.providers import client_models
 
+    # ChatGPT: the plans Codex's own catalogue lists for each model, which its model list
+    # (read with no sign-in of the account's) does not say (availability.codex_plan_refusal).
+    # When OpenAI listed the account's own models with its sign-in (openai_signin.
+    # refresh_models), that list says it, model by model, and these are not used.
+    codex_plans = availability.codex_plans() if route_id == "chatgpt" \
+        and not _chatgpt_account_models() else {}
     for ref in availability.route_models(route_id):
         mid = providers.split(ref)[1]
         if mid in out or (offered is not None and mid not in offered):
+            continue
+        if codex_plans and (why := availability.codex_plan_refusal(ref, level, codex_plans)):
+            out[mid] = {**limit_state(None), "limited": True, "problem": PLAN if level else TIER,
+                        "scope": "model", "persistent": True, "source": "documented",
+                        **({"level": level} if level else {}), "model": ref, "reason": why}
             continue
         if client_models.listed(route_id, ref):
             # The account's own client lists it: the plan includes it, whatever tier Haskap's
@@ -1165,6 +1176,17 @@ def plan_limits(route_id: str, *, key_mode: bool | None = None, cwd: Path | None
                         "persistent": True, "source": "documented", "level": level,
                         "model": ref, "reason": why}
     return out
+
+
+# The models OpenAI listed for the signed-in ChatGPT account (kept with the sign-in), or [].
+def _chatgpt_account_models() -> list:
+    try:
+        from harness.subscription import store
+
+        got = store.public("openai").get("models")
+    except Exception:  # noqa: BLE001 - a record that cannot be read lists nothing
+        return []
+    return got if isinstance(got, list) else []
 
 
 # A model id as an API key's record keys it (``openai/gpt-x`` becomes ``gpt-x``).

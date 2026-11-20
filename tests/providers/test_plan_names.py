@@ -26,9 +26,11 @@ from harness.providers import plan_names
     ("claude-code", {"tier": "pro", "plan_tier": "pro"}, "Claude Pro", "Pro"),
     ("claude-code", {"tier": "", "plan_tier": "default_claude_max_20x"}, "Claude Ultra", "Ultra"),
     ("claude-code", {"tier": "team", "plan_tier": "team_premium"}, "Claude Team", "Team"),
-    ("chatgpt", {"tier": "pro"}, "ChatGPT Pro", "Pro"),
+    # Codex 0.171.0 tells the Pro sizes apart: prolite $100, pro $200, promax $500.
+    ("chatgpt", {"tier": "pro"}, "ChatGPT Pro (200)", "Pro"),
     ("chatgpt", {"tier": "plus"}, "ChatGPT Plus", "Plus"),
     ("chatgpt", {"tier": ""}, "ChatGPT", "ChatGPT"),
+    ("chatgpt", {"tier": "unknown"}, "ChatGPT", "ChatGPT"),
     ("kimi-code", {"tier": "Allegretto"}, "Kimi Code · Allegretto", "Allegretto"),
     ("glm-coding", {"tier": "max"}, "GLM Coding Max", "Max"),
     ("glm-coding", {"tier": "Max"}, "GLM Coding Max", "Max"),
@@ -75,3 +77,56 @@ def test_an_unknown_tier_is_title_cased_as_it_is(route, facts, name):
     got = plan_names.plan(route, facts)
     assert got["name"] == name, got
     assert got["tier"] and got["tier"][0].isupper(), got
+
+
+# Every plan type the pinned Codex 0.171.0 can report (its app-server schema's PlanType, and
+# the aliases its from_raw_value takes), named as Codex's own status line names it.
+CODEX_PLAN_TYPES = {
+    "free": "ChatGPT Free", "go": "ChatGPT Go", "plus": "ChatGPT Plus",
+    "prolite": "ChatGPT Pro (100)", "pro": "ChatGPT Pro (200)", "promax": "ChatGPT Pro (500)",
+    "team": "ChatGPT Business", "self_serve_business_prolite": "ChatGPT Business Premium",
+    "self_serve_business_usage_based": "ChatGPT Business", "business": "ChatGPT Enterprise",
+    "ent26": "ChatGPT Enterprise", "enterprise_cbp_automation": "ChatGPT Enterprise (Automation)",
+    "enterprise_cbp_usage_based": "ChatGPT Enterprise", "enterprise": "ChatGPT Enterprise",
+    "hc": "ChatGPT Enterprise", "edu": "ChatGPT Edu", "education": "ChatGPT Edu",
+    "edu_plus": "ChatGPT Edu Plus", "edu_pro": "ChatGPT Edu Pro",
+    "sci": "ChatGPT Academic Researchers", "sci_plus": "ChatGPT Academic Researchers Plus",
+    "unknown": "ChatGPT",
+}
+
+
+@pytest.mark.parametrize("raw,name", sorted(CODEX_PLAN_TYPES.items()))
+def test_every_codex_plan_type_has_a_clear_name(raw, name):
+    assert plan_names.plan("chatgpt", {"tier": raw})["name"] == name
+    # Reported in any case, the same plan.
+    assert plan_names.plan("chatgpt", {"tier": raw.upper()})["name"] == name
+
+
+# The schema's PlanType enum and the names above cover the same plan types, so a plan type a
+# new Codex adds fails here until it is named.
+def test_the_names_cover_the_pinned_codex_plan_types():
+    enum = {"free", "go", "plus", "pro", "prolite", "promax", "team",
+            "self_serve_business_prolite", "self_serve_business_usage_based", "business", "ent26",
+            "enterprise_cbp_automation", "enterprise_cbp_usage_based", "enterprise", "edu",
+            "edu_plus", "edu_pro", "sci", "sci_plus", "unknown"}
+    assert enum <= set(plan_names.CHATGPT_TIERS)
+    assert set(plan_names.CHATGPT_TIERS) - enum == {"hc", "education"}
+
+
+# A Pro plan whose size is not said is "ChatGPT Pro"; the Pro sizes' short name is "Pro".
+def test_a_pro_plan_of_no_known_size_is_chatgpt_pro():
+    assert plan_names.plan("chatgpt", {"tier": "pro_annual"})["name"] == "ChatGPT Pro"
+    for raw in ("prolite", "pro", "promax"):
+        assert plan_names.plan("chatgpt", {"tier": raw})["short"] == "Pro"
+
+
+# The card's plan choice offers Free, Go, Plus, the three Pro sizes, Business and
+# Enterprise/Edu, in that order, each named by its price where it has one.
+def test_the_chatgpt_plan_choice_offers_every_plan():
+    from harness.providers import quota
+
+    got = quota.tier_choices("chatgpt")
+    assert got == ["free", "go", "plus", "prolite", "pro", "promax", "team", "enterprise"]
+    assert [plan_names.choice_name("chatgpt", c) for c in got] == [
+        "Free", "Go ($8)", "Plus ($20)", "Pro $100", "Pro $200", "Pro $500", "Business",
+        "Enterprise or Edu"]

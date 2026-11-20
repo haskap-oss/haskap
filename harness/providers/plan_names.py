@@ -13,12 +13,14 @@
 #                        ``initialize`` answer: ``account.subscriptionType`` ("Claude Max", no
 #                        multiplier). Kept in the sign-in record (claude_signin: ``subscription``,
 #                        ``plan_tier``) and with the last model list (client_models).
-#   Codex 0.160.0        ``account/read`` answers {"account": null, "requiresOpenaiAuth": false}
+#   Codex 0.171.0        ``account/read`` answers {"account": null, "requiresOpenaiAuth": false}
 #                        on Haskap's Codex, which holds no ChatGPT login of its own (the plan's
 #                        token is given to each turn only). The plan is the Sign in with ChatGPT
-#                        ID token's ``chatgpt_plan_type`` claim (free, go, plus, pro, team, ...),
-#                        kept as the sign-in record's ``plan`` (openai_signin); a sign-in whose
-#                        token carried none has no tier until the person chooses one on the card.
+#                        ID token's ``chatgpt_plan_type`` claim, or the ``planType`` Codex
+#                        reports with its usage windows (broker), kept as the sign-in record's
+#                        ``plan`` (openai_signin); a sign-in whose token carried none has no
+#                        tier until the person chooses one on the card. The strings are at
+#                        ``CHATGPT_TIERS``.
 #   Kimi Code CLI        ``/api/v1/oauth/userinfo`` ``userLevelName`` ("Allegretto", "Pro"), kept
 #                        as the sign-in record's ``level`` (kimi_signin). Kimi's own clients
 #                        show it as given, with no list or translation of their own (Kimi
@@ -136,6 +138,58 @@ PLAN_TIERS = {"free": "Free", "individual_edu": "Student", "individual": "Pro",
               "enterprise": "Enterprise"}
 
 
+# Every plan type the pinned Codex 0.171.0 knows (its app-server schema's PlanType enum, from
+# `codex app-server generate-json-schema`, and codex-rs/protocol/src/auth.rs ``PlanType::
+# from_raw_value`` at rust-v0.171.0, which also takes "hc" as Enterprise and "education" as
+# Edu), named as Codex's own status line names it (codex-rs/tui/src/subscription.rs,
+# ``SubscriptionDisplay::Status``, and its test ``plan_type_display_name_remaps_display_labels``):
+# the three Pro sizes are told apart, "prolite" ($100), "pro" ($200), "promax" ($500)
+# (ChatGPT Pro "Plans at $100, $200, or $500 USD per month", learn.chatgpt.com/docs/pricing);
+# "team" is ChatGPT Business, and Codex shows the workspace plan "business" as Enterprise.
+# "sci" and "sci_plus" are new in 0.171.0. "unknown" names no plan. Codex's bundled model
+# catalogue names some more backend plan words in its per-model plan lists (free_workspace,
+# k12, finserv, law, quorum, hc_consumption, enterprise_cbp_trial, rosalind_academic): shown
+# title-cased, like any other word.
+CHATGPT_TIERS = {
+    "free": "Free", "go": "Go", "plus": "Plus",
+    "prolite": "Pro (100)", "pro": "Pro (200)", "promax": "Pro (500)",
+    "team": "Business", "self_serve_business_usage_based": "Business",
+    "self_serve_business_prolite": "Business Premium",
+    "business": "Enterprise", "enterprise": "Enterprise", "hc": "Enterprise",
+    "ent26": "Enterprise", "enterprise_cbp_usage_based": "Enterprise",
+    "enterprise_cbp_automation": "Enterprise (Automation)",
+    "edu": "Edu", "education": "Edu", "edu_plus": "Edu Plus", "edu_pro": "Edu Pro",
+    "sci": "Academic Researchers", "sci_plus": "Academic Researchers Plus",
+    "unknown": "",
+}
+# The plans a person may choose for a ChatGPT sign-in that names none (the card's "Which
+# ChatGPT plan?"), in price order, with the words the choice shows. Each value is the plan
+# type Codex would report for it.
+CHATGPT_CHOICES = {"free": "Free", "go": "Go ($8)", "plus": "Plus ($20)",
+                   "prolite": "Pro $100", "pro": "Pro $200", "promax": "Pro $500",
+                   "team": "Business", "enterprise": "Enterprise or Edu"}
+
+
+# Returns: The ChatGPT plan's tier from the plan type Codex or the sign-in reports
+#   (``CHATGPT_TIERS``); "Pro" for a Pro plan whose size is not said ("pro_*" words Codex does
+#   not know); another word title-cased; "" for none or "unknown".
+def chatgpt_tier(raw: str) -> str:
+    w = str(raw or "").strip().lower()
+    if w in CHATGPT_TIERS:
+        return CHATGPT_TIERS[w]
+    if w.startswith("pro") and w[3:4] in ("", "_", "-", " "):
+        return "Pro"
+    return title(w)
+
+
+# Returns: The words a plan choice on route_id's card shows ("Pro $100" for "prolite"); the
+#   word title-cased where Haskap has none of its own.
+def choice_name(route_id: str, raw: str) -> str:
+    if route_id == "chatgpt":
+        return CHATGPT_CHOICES.get(str(raw or "").lower()) or chatgpt_tier(raw)
+    return title(raw)
+
+
 # Returns: GitHub Copilot's tier from what the client reports (``copilot_plan``,
 #   ``access_type_sku``): Free, Student, Pro, Pro+, Max, Business or Enterprise; another word
 #   title-cased.
@@ -200,12 +254,15 @@ def plan(route_id: str, got: dict | None = None) -> dict:
         tier = claude_tier(got.get("tier", ""), got.get("plan_tier", ""))
     elif route_id == "copilot":
         tier = copilot_tier(got.get("plan", ""), got.get("sku", ""))
+    elif route_id == "chatgpt":
+        tier = chatgpt_tier(got.get("tier", ""))
     else:
         tier = title(got.get("tier", ""))
     who = PROVIDER[route_id]
     if not tier:
         return {"name": NO_TIER[route_id], "short": NO_TIER[route_id], "tier": "", "provider": who}
-    # The short name is the tier without its multiplier ("Max" of "Max 20x").
-    short = re.sub(r"\s+\d+x$", "", tier) or tier
+    # The short name is the tier without its multiplier or size ("Max" of "Max 20x", "Pro" of
+    # "Pro (200)").
+    short = re.sub(r"\s+(?:\d+x|\(\d+\))$", "", tier) or tier
     return {"name": f"{who}{SEP.get(route_id, ' ')}{tier}", "short": short, "tier": tier,
             "provider": who}

@@ -257,6 +257,57 @@ def known_models(home: Path) -> dict[str, dict]:
             for m in catalog.get("models") or [] if m.get("slug")}
 
 
+# The ChatGPT plans each model is for, as the pinned Codex's own model catalogue says
+# (``available_in_plans`` of codex-rs/models-manager/models.json, which the binary carries as
+# it is; `codex debug models --bundled` leaves the field out, and model/list gives no plan):
+# {slug: [plan type, ...]}, read once per version from the binary into ``home``. {} when the
+# binary carries no such catalogue, or one whose models are not the ones its listing gives
+# (``known_models``): nothing is then said of any plan, never a guess.
+# Errors: none.
+def plan_lists(home: Path) -> dict[str, list[str]]:
+    home.mkdir(parents=True, exist_ok=True)
+    out = home / f"haskap-plans-{version()}.json"
+    with contextlib.suppress(OSError, ValueError):
+        got = json.loads(out.read_text())
+        if isinstance(got, dict):
+            return got
+    try:
+        found = _embedded_plans(binary())
+    except (OSError, ValueError, RuntimeUnavailable):
+        return {}
+    if not found or set(found) != set(known_models(home)):
+        found = {}
+    with contextlib.suppress(OSError):
+        tmp = out.with_suffix(".tmp")
+        tmp.write_text(json.dumps(found))
+        tmp.replace(out)
+    return found
+
+
+# The model catalogue the Codex binary at ``path`` carries ({"models": [...]}, found by its
+# first ``available_in_plans``), as {slug: plans}; {} without one.
+# Errors: OSError reading the file.
+def _embedded_plans(path: Path) -> dict[str, list[str]]:
+    import mmap
+
+    with open(path, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+        at = mm.find(b'"available_in_plans"')
+        head = mm.rfind(b'"models"', 0, at) if at >= 0 else -1
+        start = mm.rfind(b"{", 0, head) if head >= 0 else -1
+        if start < 0 or at - start > 1_000_000:
+            return {}
+        text = mm[start:start + 8_000_000].decode("utf-8", "replace")
+    try:
+        doc, _end = json.JSONDecoder().raw_decode(text)
+    except ValueError:
+        return {}
+    if not _catalog_shape(doc):
+        return {}
+    return {str(m["slug"]): [str(p).lower() for p in m["available_in_plans"]]
+            for m in doc.get("models") or []
+            if m.get("slug") and isinstance(m.get("available_in_plans"), list)}
+
+
 # ``value`` as a TOML literal for a ``-c`` override (JSON syntax).
 def _toml(value) -> str:
     return json.dumps(value)

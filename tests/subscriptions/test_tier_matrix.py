@@ -147,7 +147,7 @@ GPT = ("openai/gpt-6.1-sol", "openai/gpt-6-sol", "openai/gpt-6-astra", "openai/g
 ALL_GPT = frozenset(GPT)
 NO_61 = ALL_GPT - {"openai/gpt-6.1-sol"}
 LUNA = frozenset({"openai/gpt-6-luna"})
-# Codex 0.160.0's PlanType, each with the models Codex lists for such an account.
+# Codex 0.171.0's PlanType, each with the models Codex lists for such an account.
 CHATGPT_TIERS = {
     "free": LUNA, "go": LUNA, "plus": ALL_GPT, "prolite": ALL_GPT, "pro": ALL_GPT,
     "promax": ALL_GPT, "team": ALL_GPT, "self_serve_business_prolite": ALL_GPT,
@@ -157,7 +157,7 @@ CHATGPT_TIERS = {
     "galaxy_2027": ALL_GPT,
 }
 CHATGPT_NAMES = {"free": "ChatGPT Free", "go": "ChatGPT Go", "plus": "ChatGPT Plus",
-                 "pro": "ChatGPT Pro", "team": "ChatGPT Team", "business": "ChatGPT Business",
+                 "pro": "ChatGPT Pro (200)", "team": "ChatGPT Business", "business": "ChatGPT Enterprise",
                  "enterprise": "ChatGPT Enterprise", "edu": "ChatGPT Edu"}
 
 
@@ -182,7 +182,9 @@ def test_every_chatgpt_plan(monkeypatch, tier):
     assert accounts.plan_tier("chatgpt")["name"] == tier
     shown = plan_names.plan("chatgpt")
     assert shown["name"] == CHATGPT_NAMES.get(tier, shown["name"]), shown
-    assert shown["name"].startswith("ChatGPT ") and _shows(tier, shown["name"]), shown
+    # Named as Codex names the plan (plan_names.CHATGPT_TIERS); a word it does not know, as it is.
+    assert shown["name"].startswith("ChatGPT ") and (tier in plan_names.CHATGPT_TIERS
+                                                    or _shows(tier, shown["name"])), shown
     assert accounts.routes()["chatgpt"].state == "ready", accounts.routes()["chatgpt"].reason
     refs = [m for m in GPT if availability.catalogue_refusal("chatgpt", m) is None]
     got = _judge("chatgpt", refs)

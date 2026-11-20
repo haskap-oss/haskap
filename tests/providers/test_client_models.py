@@ -307,7 +307,7 @@ def test_every_connection_is_a_section_and_recent_is_the_last_three_chosen(clien
                                                           "chatgpt": {"tier": "pro"}}.get(rid, {}))
     view = model_picker.models()
     assert [(p["route"], p["name"], p["short"]) for p in view["plans"]] == [
-        ("claude-code", "Claude Ultra", "Ultra"), ("chatgpt", "ChatGPT Pro", "Pro")]
+        ("claude-code", "Claude Ultra", "Ultra"), ("chatgpt", "ChatGPT Pro (200)", "Pro")]
     assert view["several"] is True and view["recent"] == []
     for route, model in (("claude-code", "anthropic/claude-haiku-5-5"), ("chatgpt", "openai/gpt-7-nova"),
                          ("claude-code", "anthropic/claude-zephyr-9"), ("chatgpt", "openai/gpt-5.6-terra")):
@@ -318,7 +318,7 @@ def test_every_connection_is_a_section_and_recent_is_the_last_three_chosen(clien
     assert view["recent"] == [{"route": "claude-code", "model": "anthropic/claude-zephyr-9"},
                               {"route": "chatgpt", "model": "openai/gpt-7-nova"},
                               {"route": "claude-code", "model": "anthropic/claude-haiku-5-5"}]
-    assert view["current"]["plan"] == "ChatGPT Pro" and view["current"]["plan_short"] == "Pro"
+    assert view["current"]["plan"] == "ChatGPT Pro (200)" and view["current"]["plan_short"] == "Pro"
     # No section lists a model twice.
     for p in view["plans"]:
         ms = [r["model"] for r in p["listing"]["models"]]

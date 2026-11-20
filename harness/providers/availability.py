@@ -228,6 +228,62 @@ def plan_context(route_id: str, model: str, level: str) -> int | None:
     return got[1] if got else min(sizes)
 
 
+# The plans the pinned Codex's own catalogue lists for each ChatGPT plan model
+# (codex_runtime.plan_lists), read once per Codex version; {} when it cannot be read.
+def codex_plans() -> dict[str, list[str]]:
+    import contextlib
+
+    with contextlib.suppress(Exception):
+        from harness.paths import codex_home
+        from harness.subscription import codex_runtime
+
+        return codex_runtime.plan_lists(codex_home() / "models")
+    return {}
+
+
+# The personal ChatGPT plans, as Codex names them: the ones a sign-in whose plan is not known
+# may be on (models.yaml plans.chatgpt.personal).
+def _chatgpt_personal() -> list[str]:
+    from harness.catalog.enforcement import plan_ladders
+
+    return [n.lower() for n in plan_ladders("chatgpt").get("personal", [])]
+
+
+# Why ChatGPT plan ``level`` (a plan type, as Codex or the person's choice names it) does not
+# include ``model``, by the plans Codex's own catalogue lists for it (``plans``: codex_plans);
+# when ``level`` is "", why it cannot be counted on until the plan is known (some personal plan
+# is not listed for it). "" when it is listed, or Codex lists nothing for it.
+def codex_plan_refusal(model: str, level: str, plans: dict | None = None) -> str:
+    from harness.catalog.enforcement import model_info
+    from harness.providers import plan_names
+
+    plans = codex_plans() if plans is None else plans
+    slug = providers.split(model)[1] or model
+    listed = plans.get(slug)
+    if not listed:
+        return ""
+    name = str(model_info(model).get("name") or slug)
+    lvl = str(level or "").strip().lower()
+    if lvl:
+        # Codex reads "hc" as Enterprise and "education" as Edu (plan_names.CHATGPT_TIERS).
+        same = {lvl, {"hc": "enterprise", "enterprise": "hc", "education": "edu",
+                      "edu": "education"}.get(lvl, lvl)}
+        if same & set(listed):
+            return ""
+        if not same & {p for ps in plans.values() for p in ps}:
+            # A plan word Codex's catalogue names for no model: a plan Haskap cannot place,
+            # never taken as one without the model (plan_names: an unknown tier refuses nothing).
+            return ""
+        shown = plan_names.plan("chatgpt", {"tier": lvl})["name"]
+        return f"Not included in your {shown} plan: Codex lists {name} for other plans only."
+    missing = [p for p in _chatgpt_personal() if p not in listed]
+    if not missing:
+        return ""
+    words = ", ".join(plan_names.plan("chatgpt", {"tier": p})["name"] for p in missing)
+    return (f"Codex does not list {name} for {words}; your ChatGPT plan is not known. "
+            "Choose it on the connection's card.")
+
+
 # Why ``model`` cannot be counted on while the account's tier is not known: the
 # provider documents it (``plan_min``) only from a tier above the connection's entry
 # tier, so it is never assumed entitled. "" when every tier has it or no tiers are

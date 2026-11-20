@@ -538,6 +538,7 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
             # (also where only the choice can name the plan: ``plan_choice_offered``).
             out["tier"]["choice_matters"] = plan_matters(a.id)
             out["tier"]["choice_offered"] = plan_choice_offered(a.id)
+            out["tier"].update(tier_words(a.id, out["tier"]))
         if a.id in USAGE_PAGE_ONLY:
             label, url = USAGE_PAGE_ONLY[a.id]
             out["usage_page"] = {"label": label, "url": url}
@@ -621,3 +622,19 @@ def connections(rts: dict | None = None) -> list[dict]:
             # A connection Haskap no longer supports (the GLM API) is offered
             # nowhere; a saved choice of it says so in its own entry.
             if not r.adapter.unsupported]
+
+
+# The words a person reads for a connection's plan (``plan_tier``'s answer ``tier``): "label",
+# its tier as shown ("Pro (100)" for ChatGPT's "prolite"; absent when no tier is named), and
+# "choice_names", each plan choice's words ("Pro $100") (harness.providers.plan_names).
+def tier_words(route_id: str, tier: dict) -> dict:
+    from harness.providers import plan_names
+
+    out = {"choice_names": {c: plan_names.choice_name(route_id, c)
+                            for c in tier.get("choices") or []}}
+    name = str(tier.get("name") or "")
+    if name and route_id == "chatgpt":
+        out["label"] = plan_names.chatgpt_tier(name)
+    elif name:
+        out["label"] = plan_names.title(name)
+    return out

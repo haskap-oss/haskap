@@ -132,7 +132,7 @@ FACTS = {"claude-code": {"tier": "pro", "plan_tier": "pro"}, "chatgpt": {"tier":
          "kimi-code": {"tier": "Allegretto"}, "glm-coding": {"tier": "max"},
          "copilot": {"plan": "individual", "sku": "plus_monthly_subscriber_quota"}}
 SIX = ["claude-code", "chatgpt", "kimi-code", "glm-coding", "copilot", "openrouter"]
-NAMES = ["Claude Pro", "ChatGPT Pro", "Kimi Code · Allegretto", "GLM Coding Max",
+NAMES = ["Claude Pro", "ChatGPT Pro (200)", "Kimi Code · Allegretto", "GLM Coding Max",
          "GitHub Copilot Pro+", "OpenRouter"]
 
 
@@ -295,7 +295,7 @@ def test_six_connections_are_one_list_grouped_by_plan(six, tmp_path, width, heig
         assert not got["tabs"] and not got["numbers"], got
         # Recent: the three chosen before, newest first; Opus, in use, is ticked in its section only.
         assert [(r["route"], r["name"], r["line"]) for r in got["recent"]] == [
-            ("chatgpt", "GPT-6-Astra", "ChatGPT Pro"), ("glm-coding", "GLM-5.3", "GLM Coding Max"),
+            ("chatgpt", "GPT-6-Astra", "ChatGPT Pro (200)"), ("glm-coding", "GLM-5.3", "GLM Coding Max"),
             ("kimi-code", "Kimi K3", "Kimi Code · Allegretto")], got["recent"]
         claude = got["secs"][0]
         assert claude["open"] and [r["name"] for r in claude["rows"]] == [
@@ -471,8 +471,14 @@ def test_an_unnamed_chatgpt_plan_links_to_the_card_s_plan_choice(six, tmp_path, 
         page.click("[data-part=composer-model-plan-choice] a")
         _closed(page)
         focused = page.js("await until(() => document.activeElement && document.activeElement.id === 'tier-choice-chatgpt', 30000);"
-                          " return {hash: location.hash, options: [...document.activeElement.options].map(o => o.value)}")
-        assert focused["hash"] == "#settings/models/chatgpt" and "plus" in focused["options"], focused
+                          " return {hash: location.hash, options: [...document.activeElement.options].map(o => o.value),"
+                          " words: [...document.activeElement.options].map(o => o.textContent)}")
+        assert focused["hash"] == "#settings/models/chatgpt", focused
+        # Every ChatGPT plan, in price order, by the words the server gives (plan_names).
+        assert focused["options"] == ["", "free", "go", "plus", "prolite", "pro", "promax", "team",
+                                      "enterprise"], focused
+        assert focused["words"][1:] == ["Free", "Go ($8)", "Plus ($20)", "Pro $100", "Pro $200",
+                                        "Pro $500", "Business", "Enterprise or Edu"], focused
         # Settings asks it first on the ChatGPT row, opened: which plan, and why; its tag says so.
         ask = page.js("""const box = document.getElementById('tier-ask-chatgpt');
           return {text: box ? box.innerText : '', inside: !!box && box.contains(document.activeElement),
