@@ -53,9 +53,9 @@
       t.oncomplete=()=>{try{db.close();}catch(_){}resolve(out===undefined?null:out);};t.onerror=t.onabort=()=>{try{db.close();}catch(_){}resolve(undefined);};}catch(_){try{db.close();}catch(__){}resolve(undefined);}});}
   const images={
     // Returns: true when blob was kept under key.
-    async put(key,blob){if(!/^img-[a-z0-9-]{1,64}$/.test(key)||!(blob instanceof Blob))return false;const r=await inStore('readwrite',s=>s.put(blob,key));if(r!==undefined)forget(key);return r!==undefined;},
+    async put(key,blob){if(!/^img-[a-z0-9-]{1,64}$/.test(key)||typeof Blob==='undefined'||!(blob instanceof Blob))return false;const r=await inStore('readwrite',s=>s.put(blob,key));if(r!==undefined)forget(key);return r!==undefined;},
     // Returns: the picture kept under key, or null.
-    async get(key){if(!/^img-[a-z0-9-]{1,64}$/.test(key))return null;const r=await inStore('readonly',s=>s.get(key));return r instanceof Blob?r:null;},
+    async get(key){if(!/^img-[a-z0-9-]{1,64}$/.test(key))return null;const r=await inStore('readonly',s=>s.get(key));return typeof Blob!=='undefined'&&r instanceof Blob?r:null;},
     async remove(key){if(!/^img-[a-z0-9-]{1,64}$/.test(key))return false;forget(key);return (await inStore('readwrite',s=>s.delete(key)))!==undefined;},
     async copy(from,to){const blob=await images.get(from);return blob?images.put(to,blob):false;}
   };

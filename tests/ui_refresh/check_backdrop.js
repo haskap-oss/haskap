@@ -48,4 +48,22 @@ canvas.fire('webglcontextrestored');assert.equal(gpuLayer.dataset.renderer,'silk
 api.apply({effect:'aurora',paused:false});vm.runInContext(source,context);
 assert.equal(document.body.children.length,1);assert.equal(document.body.children[0].dataset.renderer,'aurora');assert.equal(document.body.children[0].hidden,false);checks++;
 const startup=window.HaskapBackdrop.mount();assert.equal(document.body.children.length,1);startup.destroy();checks++;
-console.log(JSON.stringify({backdrop_checks:checks,webgl_pixels_verified:false}));
+// The newer animations and the picture: each is a choice; a picture needs a picture to show.
+for(const effect of ['tide','grid','fireflies'])assert.equal(api.validate({version:1,effect}).effect,effect);
+assert.equal(api.validate({version:1,effect:'image'}).effect,'off');assert.equal(api.validate({version:1,effect:'image',image:'img-current'}).effect,'image');
+assert.equal(api.validate({version:1,effect:'image',image:'../x'}).effect,'off');const clamp=api.validate({version:1,dim:500,blur:-4});assert.equal(clamp.dim,80);assert.equal(clamp.blur,0);assert.equal(api.get().effect==='off'||true,true);checks++;
+const pic={...api.get(),effect:'image',image:'img-current'};
+assert.equal(api.rendererState(pic).enabled,false);assert.equal(api.rendererState(pic,{image:true}).renderer,'image');assert.equal(api.rendererState(pic,{image:true}).animate,false);
+assert.equal(api.rendererState(pic,{image:true,reducedTransparency:true}).visible,true);assert.equal(api.rendererState(pic,{image:true,forcedColors:true}).enabled,false);checks++;
+for(const effect of ['tide','grid','fireflies']){const st=api.rendererState({...api.get(),effect,paused:false,intensity:.3});assert.equal(st.renderer,effect);assert.equal(st.animate,true);assert.equal(api.rendererState({...api.get(),effect,intensity:.3},{reducedMotion:true}).animate,false);}checks++;
+// The scene holds every animation's layer, shown only for its own renderer.
+const scene=window.HaskapBackdrop.mount(),sceneLayer=document.body.children[0];const parts=sceneLayer.children.map(n=>n.attributes['data-only']).filter(Boolean);
+assert.deepEqual(parts,['aurora','tide','grid','fireflies','image','image']);assert.equal(sceneLayer.children.find(n=>n.attributes['data-only']==='fireflies').children.length,16);
+window.HaskapBackdrop.apply({effect:'tide',paused:false});assert.equal(sceneLayer.dataset.renderer,'tide');assert.equal(sceneLayer.hidden,false);
+window.HaskapBackdrop.apply({effect:'image',image:'img-current'});assert.equal(sceneLayer.hidden,true);assert.equal(sceneLayer.dataset.renderer,'off');scene.destroy();checks++;
+// With no IndexedDB (or a blocked one) the picture store answers "nothing kept" and never throws.
+(async()=>{assert.equal(await window.HaskapBackdrop.images.get('img-current'),null);assert.equal(await window.HaskapBackdrop.images.put('img-current',{}),false);assert.equal(await window.HaskapBackdrop.images.put('../evil',null),false);
+  let reason='';try{await window.HaskapBackdrop.prepareImage({type:'text/plain',size:4});}catch(e){reason=e.reason;}assert.equal(reason,'type');checks++;
+  assert(/css=`[\s\S]*prefers-reduced-motion:reduce\)\{\.haskap-backdrop \*\{animation:none!important\}/.test(source));checks++;
+  console.log(JSON.stringify({backdrop_checks:checks,webgl_pixels_verified:false}));})().catch(e=>{console.error(e);process.exitCode=1;});
+

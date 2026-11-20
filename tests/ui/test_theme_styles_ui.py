@@ -90,6 +90,18 @@ def _shot(page, name: str) -> None:
         page.shot(SHOTS / f"{name}.png")
 
 
+# WCAG 2.x contrast between two CSS rgb() colors.
+def _contrast(a: str, b: str) -> float:
+    import re
+
+    def lum(c):
+        v = [int(x) / 255 for x in re.findall(r"[\d.]+", c)[:3]]
+        v = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 # Every element on the page (or under `root`) with a rounded corner, but the logo loader's ring.
 ROUNDED = """(root => { const out = [];
   for (const e of (root || document).querySelectorAll('*')) {
@@ -137,6 +149,7 @@ def test_the_background_is_none_by_default_and_every_theme_is_a_tile(served, tmp
 # a chip, the composer, the sidebar and a pop-up, the sidebar's glass, the text and heading fonts.
 APPLIED = """const probe = document.createElement('div'); probe.innerHTML =
     '<div class="card" id="pr-card">Card</div><button id="pr-button">Go</button><input id="pr-input" type="text">' +
+    '<button class="primary" id="pr-primary">Start</button><a href="#x" id="pr-link">link</a>' +
     '<span class="chip" id="pr-chip">chip</span><div class="g-canvas"><svg><rect id="pr-rect" width="40" height="20" rx="8"></rect></svg></div>';
   document.body.append(probe);
   const s = sheet('Probe', 'set-pop'); const sh = s.wrap.querySelector('.sheet');
@@ -149,7 +162,9 @@ APPLIED = """const probe = document.createElement('div'); probe.innerHTML =
     rect: getComputedStyle(document.getElementById('pr-rect')).rx,
     glass: getComputedStyle(document.querySelector('.side')).backdropFilter,
     body: getComputedStyle(document.body).fontFamily, heading: getComputedStyle(document.querySelector('.empty h2, .brand')).fontFamily,
-    bg: getComputedStyle(document.body).backgroundColor};
+    bg: getComputedStyle(document.body).backgroundColor, ink: getComputedStyle(document.body).color,
+    primary: [getComputedStyle(document.getElementById('pr-primary')).color, getComputedStyle(document.getElementById('pr-primary')).backgroundColor],
+    link: getComputedStyle(document.getElementById('pr-link')).color};
   s.close(); probe.remove(); return out;"""
 
 
@@ -195,6 +210,9 @@ def test_every_theme_applies_its_corners_material_and_fonts(served, tmp_path, sc
             assert g["card"] != zero and g["sheet"] != zero, (theme, g)
         # Only Opal is glass.
         assert ("blur" in g["glass"]) == (material == "opal"), (theme, g["glass"])
+        # Readable as drawn: text and links on the page, the primary button's words on its fill.
+        assert _contrast(g["ink"], g["bg"]) >= 4.5 and _contrast(g["link"], g["bg"]) >= 4.5, (theme, g)
+        assert _contrast(*g["primary"]) >= 4.5, (theme, g["primary"])
     # Every theme is distinct at a glance: no two share background, material, corners and font.
     looks = {(got[t]["bg"], got[t]["material"], got[t]["corners"], got[t]["body"]) for t in BUILTIN}
     assert len(looks) == len(BUILTIN)

@@ -117,6 +117,9 @@
   }
   let prefs; try { const saved=JSON.parse(localStorage.getItem(KEY)||'null');prefs=validate(saved);if(saved?.version===1)try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){} } catch (_) { prefs=defaults(); }
   let host=null, status=null, drag=null, editing=false, hold=null, visibilityMenu=null, menuOpener=null, lastScheme='';
+  // Told when the list of themes changes or light and dark swap (the tiles are drawn again).
+  const themeWatchers=new Set();
+  function changedThemes(){for(const fn of [...themeWatchers])fn();try{document.dispatchEvent(new CustomEvent('haskap-appearance-themes'));}catch(_){}}
   const make=(tag,cls,text)=>{const n=document.createElement(tag); if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
   const setVar=(node,name,value)=>{if(node.style.setProperty)node.style.setProperty(name,value);else node.style[name]=value;};
   const style=make('style'); style.id='appearance-studio-css'; document.head.append(style);
@@ -290,7 +293,7 @@
     if(live.textContent!==css)live.textContent=css;
     reorder('welcome');reorder('run');
     // The tiles show each theme in the scheme in use: drawn again when light and dark swap.
-    const scheme=mode();if(lastScheme&&scheme!==lastScheme){try{document.dispatchEvent(new CustomEvent('haskap-appearance-themes'));}catch(_){}}lastScheme=scheme;
+    const scheme=mode();const swapped=lastScheme&&scheme!==lastScheme;lastScheme=scheme;if(swapped)changedThemes();
   }
   function grip(label){
     const button=make('button','as-region-drag');button.type='button';button.draggable=false;
@@ -437,7 +440,6 @@
   function currentLook(){const t=resolve(prefs.theme);const background=window.HaskapBackdrop?.get?cleanBackground(window.HaskapBackdrop.get()):{effect:'off'};
     return {name:t?t.label:'Custom',colors:clone(prefs.colors),style:clone(prefs.style),text:clone(prefs.text),material:Object.fromEntries(Object.entries(prefs.material).filter(([k])=>k!=='sidebarWidth')),background};}
   function announce(text){const node=document.querySelector('#announce');if(node)node.textContent=text;}
-  function changedThemes(){try{document.dispatchEvent(new CustomEvent('haskap-appearance-themes'));}catch(_){}}
   // Applies theme id in full: colors, shape, type, its glass settings and its background.
   // Returns: true when the theme exists.
   function choose(id,quiet){
@@ -552,8 +554,8 @@
     const mine=host;
     // Redrawn in place when themes are saved, deleted or light and dark swap.
     function rebuild(){if(host!==mine||!mine.isConnected)return;const prior=mine,message=status?.textContent;mount(container);container.insertBefore(host,prior);prior.remove();if(message&&status)status.textContent=message;}
-    const onThemes=()=>{if(host!==mine||!mine.isConnected){document.removeEventListener?.('haskap-appearance-themes',onThemes);return;}rebuild();};
-    document.addEventListener('haskap-appearance-themes',onThemes);
+    const onThemes=()=>{themeWatchers.delete(onThemes);if(host===mine&&mine.isConnected)rebuild();};
+    themeWatchers.add(onThemes);
     const onApplied=()=>{if(host===mine&&mine.isConnected)updateTheme();};document.addEventListener('haskap-appearance',onApplied);
     return host;
   }
