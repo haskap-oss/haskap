@@ -222,18 +222,15 @@ def test_only_a_session_granted_search_runs_the_hook_and_only_for_codexs_search_
     assert 'matcher="^webrun$"' in hook and json.dumps(gate) in hook
 
 
-# Checks the ChatGPT search card's wording about where the limit is kept, and that the
-# other cards do not say the turn is stopped.
-def test_the_chatgpt_card_says_where_the_limit_is_kept_only_after_a_search_started(monkeypatch):
-    from harness.research import routes
+# Checks that no provider card speaks of a search limit: web search has none (the owner's
+# decision, 2026-11-20), so the cards say only how search is billed.
+def test_no_search_card_speaks_of_a_search_limit(monkeypatch):
     from harness.ui import search_view
     from tests.research_vision.test_search_routes import rts_of
 
     rts = rts_of(monkeypatch)
     line = search_view.card("chatgpt", rts)["line"]
     assert line.startswith("Web search: included in your ChatGPT plan usage.")
-    assert line.endswith(routes.LIMIT_NOTES["chatgpt"])
-    assert "refused before Codex sends them" in line and "hosted search tool" in line
-    # Said of Codex only: the others ask before every search.
-    for other in ("claude-code", "kimi-code", "glm-coding"):
-        assert "stops the turn" not in search_view.card(other, rts)["line"]
+    for c in ("chatgpt", "claude-code", "kimi-code", "glm-coding"):
+        got = search_view.card(c, rts)["line"]
+        assert "Search limit" not in got and "stops the turn" not in got, c

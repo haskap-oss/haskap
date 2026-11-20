@@ -80,7 +80,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # The programs its model writes and your evaluator run as its own child processes, so no
   # hook sees them first: every program it (or one of them) starts is checked at the kernel
   # before it runs, and refused ones fail with "Operation not permitted"; the jail has no

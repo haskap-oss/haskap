@@ -395,7 +395,7 @@ def test_import_refuses_unknown_keys_and_never_gains_chain_web_or_context():
     new = custom.import_agent(doc)
     assert new.id != src.id and new.version == 1 and new.enabled and not new.history
     assert not new.project_context and ap.get(new.id) is None
-    assert search_settings.current().mode_of(new.id) == "off"
+    # (It cannot search: an import never gains Web access, below.)
     assert set(new.capabilities) == set(src.capabilities) - custom.IMPORT_NEVER
     assert "web_access" in src.capabilities and "web_access" not in new.capabilities
 

@@ -78,7 +78,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: run-limit
+  search: recorded
   # The cells its model writes run in its own kernel process, so no hook can check a cell
   # before it runs: they run unchecked inside the sandbox. Every program a cell (or BambooAI)
   # starts is checked at the kernel before it runs, and refused ones fail with "Operation

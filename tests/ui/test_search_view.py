@@ -133,6 +133,12 @@ def _team(world, research):
     return v4.build_parameters(world["cfg"], ["prepare", "implement", "independent-review"])
 
 
+# The research agent's row of a team view (every agent may search now, so a team view lists
+# each of them; these cases are the researcher's).
+def _research_row(view):
+    return next(a for a in view["agents"] if a["agent"] == "research")
+
+
 # The team view says which route serves the researcher's search: a subscription when one
 # can, refused with its reason when none can, paid only when selected, approved and
 # enabled in settings, and nothing when search is off.
@@ -140,37 +146,37 @@ def _team(world, research):
 def test_a_team_says_the_route_each_agent_gets_and_warns_only_for_paid_search(world):
     p = _team(world, sel(KIMI_API, KIMI))
     # Automatic: a subscription that can search serves it, never paid.
-    [a] = search_view.team(p, world["rts"])["agents"]
+    a = _research_row(search_view.team(p, world["rts"]))
     assert a["resolution"]["ok"] and a["resolution"]["via"] == "helper"
     assert a["resolution"]["route"]["billing"] == "included"
     # With none that can: refused, and said why.
     bare = {**world["rts"], "claude-code": _off("claude-code"), "kimi-code": _off("kimi-code")}
     s = search_view.team(p, bare)
-    [a] = s["agents"]
+    a = _research_row(s)
     assert a["connection"] == KIMI_API and a["resolution"]["ok"] is False
     assert a["role"]["limitation"].startswith("Haskap's Kimi Platform API adapter")
-    assert s["paid"] is False and s["warning"] == "" and s["blocked"] == ""
+    assert s["paid"] is False and s["warning"] == ""
     # A subscription selected for the run: the Kimi researcher searches through it.
     s = search_view.team({**p, "search_connection": CLAUDE_SUB}, world["rts"])
-    [a] = s["agents"]
+    a = _research_row(s)
     assert a["resolution"]["ok"] is True and a["resolution"]["via"] == "helper"
     assert a["line"] == ("Searches through Claude subscription search (Claude Code WebSearch). "
                          "Included in your Claude subscription usage.")
     # Paid search selected: the warning, and the route waits for the spending cap.
     s = search_view.team({**p, "search_connection": KIMI_API}, world["rts"])
     assert s["paid"] is True and s["warning"] == routes.PAID_WARNING
-    assert "once you set the run's API spending limit" in s["agents"][0]["line"]
+    assert "once you set the run's API spending limit" in _research_row(s)["line"]
     # Approved, with paid search allowed in Settings → Web search: it runs.
     from harness.runtime import search_settings
 
     search_settings.save({"paid_enabled": True})
     s = search_view.team({**p, "search_connection": KIMI_API, "allowance_approved": True,
                           "run_usd": 2.0}, world["rts"])
-    assert s["agents"][0]["resolution"]["ok"] is True
-    assert s["agents"][0]["resolution"]["via"] == "paid"
+    assert _research_row(s)["resolution"]["ok"] is True
+    assert _research_row(s)["resolution"]["via"] == "paid"
     # Off for the run.
     s = search_view.team({**p, "search_mode": "disable"}, world["rts"])
-    assert s["off"] is True and s["agents"][0]["resolution"]["ok"] is False
+    assert s["off"] is True and _research_row(s)["resolution"]["ok"] is False
 
 
 # A plan that needs search with no usable route says why Start waits; a usable selected
@@ -181,7 +187,9 @@ def test_a_plan_that_needs_search_with_no_route_says_why_before_start(world):
     # No subscription that can search (one would serve Automatic).
     bare = {**world["rts"], "claude-code": _off("claude-code"), "kimi-code": _off("kimi-code")}
     s = search_view.team(p, bare)
-    assert s["blocked"].startswith("This task needs web search, and Research has no search")
+    # (Every agent may search now: the first one with no route is named.)
+    assert s["blocked"].startswith("This task needs web search, and ")
+    assert "has no search connection that can run" in s["blocked"]
     assert "Kimi Platform search" in s["blocked"] or "paid" in s["blocked"]
     # A route selected: nothing blocks.
     assert search_view.team({**p, "search_connection": "kimi-code"}, world["rts"])["blocked"] == ""
@@ -207,7 +215,7 @@ def test_the_same_route_says_the_same_billing_words_on_every_surface(world):
     assert line.endswith(" " + note)
     plan = line.removesuffix(" " + note)
     assert card == "Web search: " + plan[:1].lower() + plan[1:] + (
-        " Not yet confirmed for this sign-in. " + routes.LIMIT_NOTES["kimi-code"])
+        " Not yet confirmed for this sign-in.")
     assert "Extra Usage" not in card
     # Status agrees too: the turned-off route is unavailable on its card.
     assert search_view.card("glm-coding", world["rts"])["status"] == "disabled"
@@ -220,7 +228,7 @@ def test_provider_cards_say_search_from_the_record(world):
     # Offered, but not yet shown to work for this sign-in.
     assert search_view.card("claude-code", rts)["line"] == (
         "Web search: included in your Claude subscription usage. "
-        "Not yet confirmed for this sign-in. " + routes.LIMIT_NOTES["claude-code"])
+        "Not yet confirmed for this sign-in.")
     assert search_view.card("glm-coding", rts)["line"] == (
         "Web search: not used while this connection is turned off.")
     assert search_view.card("chatgpt", rts)["line"].startswith("Web search, once connected: included")

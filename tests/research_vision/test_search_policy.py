@@ -191,18 +191,18 @@ def test_the_planners_decision_wins_over_the_rules_and_required_means_search(wor
     got = sp.attach(p, planner=rec, task_text=EXAMPLES[0][0])
     assert got["search_task"] == {"search": False, "why": "Local refactor.", "by": "planner",
                                   "members": []}
-    assert got["search_policy"]["agents"]["research"]["reason"] == sp.AUTO_NOT_NEEDED
+    # (Web search is on for every agent, with no search limit: the decision is kept as the
+    # task's, and every agent may search because its profile allows it.)
+    assert got["search_policy"]["agents"]["research"]["reason"] == sp.PROFILE_ON
     got = sp.attach(p, planner={**rec, "search_required": True})
     assert got["search_task"]["search"] is True
     # No planner decision: the rules read the task.
     got = sp.attach(p, task_text=EXAMPLES[1][0])
     assert got["search_task"]["by"] == "rules"
-    assert got["search_policy"]["agents"]["research"]["reason"] == sp.AUTO_TASK
-    # A builder searches under Auto only when the decision names it.
+    assert got["search_policy"]["agents"]["research"]["reason"] == sp.PROFILE_ON
     got = sp.attach(p, planner={"search": {"use": True, "why": "x", "members": ["builder"]}})
     agents = got["search_policy"]["agents"]
-    assert agents["builder-a"]["reason"] == sp.AUTO_TASK
-    assert agents["research"]["reason"] == sp.AUTO_NOT_NEEDED
+    assert agents["builder-a"]["reason"] == agents["research"]["reason"] == sp.PROFILE_ON
     # The planner's own output reaches the recommendation.
     from harness.agents import schemas
 
@@ -215,32 +215,18 @@ def test_the_planners_decision_wins_over_the_rules_and_required_means_search(wor
 
 # ------------------------------------------------------------------ settings and migration
 
-# Reviewers and the Evaluator default to Off and the other listed roles to Auto; only values
-# the person saved are written, and invalid values or profiles are refused.
-def test_defaults_by_role_and_saved_values_are_kept(world):
+# Every agent's Web search is On, with no search limit (the owner's decision, 2026-11-20): the
+# declared Auto and Off defaults are not applied, and a per-agent choice cannot be saved.
+def test_every_agent_searches_and_no_per_agent_choice_is_saved(world):
     s = ss.current()
     assert s.fallback == "" and s.paid_enabled is False and "enabled" not in s.view()
-    assert s.limit_per_run == routes.MAX_SEARCHES_PER_RUN
-    from harness.catalog import agent_settings
-
-    declared_off = {p.id for p in ap.PROFILES if agent_settings.declared_web_search(p.id) == "off"}
-    assert {p.id for p in ap.PROFILES if s.mode_of(p.id) == "off"} == declared_off
-    for pid in ("research", "lead-researcher", "spec", "builder", "lead-builder",
-                "documentation", "test-engineer"):
-        assert s.mode_of(pid) == "auto"
-    # A value the person saved is kept, defaults included (an explicit Auto
-    # for a reviewer stays Auto); nothing else is written for them.
-    assert ss.save_profile("reviewer-security", "auto")["ok"]
-    assert ss.save_profile("research", "off")["ok"]
+    assert s.limit_per_run is None is routes.MAX_SEARCHES_PER_RUN
+    assert {s.mode_of(p.id) for p in ap.PROFILES} == {"on"}
+    for mode in ("auto", "off", "on"):
+        assert not ss.save_profile("reviewer-security", mode)["ok"]
     from harness.runtime import private_json
 
-    doc = json.loads((private_json.config_dir() / ss.NAME).read_text())
-    assert doc["profiles"] == {"research": "off", "reviewer-security": "auto"}
-    s = ss.current()
-    assert s.mode_of("reviewer-security") == "auto" and s.mode_of("research") == "off"
-    assert s.mode_of("reviewer-architecture") == "off"
-    assert not ss.save_profile("research", "sometimes")["ok"]
-    assert not ss.save_profile("nobody", "on")["ok"]
+    assert not (private_json.config_dir() / ss.NAME).exists()
 
 
 # Changing or clearing a profile's models keeps its web search setting.
@@ -254,43 +240,42 @@ def test_switching_models_never_changes_web_search(world):
     assert ss.current().mode_of("research") == "on"
 
 
-# Settings refuse a fallback search or a limit outside 1 to 100 and keep valid values. A
-# legacy enabled value is preserved but ignored without a settings problem.
+# Settings refuse a fallback search they cannot hold and keep valid values. The retired
+# searches-per-run limit and Strict search limits are ignored; a legacy enabled value is
+# preserved but ignored without a settings problem.
 def test_settings_refuse_what_they_cannot_hold(world):
     bad = ss.save({"fallback": "kimi"}, rts=world["rts"])
     assert not bad["ok"] and "never a fallback" in bad["errors"]["fallback"]
     assert not ss.save({"fallback": "openai"}, rts=world["rts"])["ok"]
-    assert not ss.save({"limit_per_run": 0})["ok"]
-    assert not ss.save({"limit_per_run": 101})["ok"]
+    assert ss.save({"limit_per_run": 0})["ok"] and ss.current().limit_per_run is None
     from harness.runtime import private_json
 
     path = private_json.config_dir() / ss.NAME
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"enabled": "yes"}))
-    assert ss.save({"strict": True})["ok"]
-    assert ss.current().limit_per_run == routes.MAX_SEARCHES_PER_RUN
+    assert ss.save({"strict": True})["ok"] and ss.current().strict is False
+    assert ss.current().limit_per_run is None
     assert ss.current().problems == ()
     saved = json.loads(path.read_text())
     assert saved["enabled"] == "yes" and ss.current().problems == ()
     assert ss.save({"enabled": False, "limit_per_run": 5, "paid_enabled": True})["ok"]
     s = ss.current()
-    assert (s.limit_per_run, s.paid_enabled) == (5, True)
+    assert (s.limit_per_run, s.paid_enabled) == (None, True)
 
 
 # Inside the sandbox, where the configuration folder is hidden, the run reads the
 # settings its supervisor handed in, with each built-in profile's Downloads value (a run
 # started inside the sandbox keeps it from there, search_policy.compute).
 def test_a_sandboxed_run_reads_the_settings_its_supervisor_handed_in(world, monkeypatch):
-    ss.save_profile("research", "off")
     assert ss.save_profile_settings("builder", {"downloads": "open"})["ok"]
     handed = ss.handoff()
     # Inside the sandbox the configuration folder is hidden: an empty one here, read as the
     # profile defaults.
     monkeypatch.setenv("XDG_CONFIG_HOME", str(world["tmp"] / "hidden"))
-    assert ss.current().mode_of("research") == "auto"
+    assert ss.current().mode_of("research") == "on"
     monkeypatch.setenv(ss.ENV, handed)
     s = ss.current()
-    assert s.mode_of("research") == "off"
+    assert s.mode_of("research") == "on"
     assert s.trait_of("builder", "downloads") == "open"
     assert sp.network_profiles({"builder-a": {"profile": "builder"}}, s) == ["builder"]
 
@@ -306,7 +291,7 @@ def test_the_team_keeps_its_permissions_and_the_run_level_controls_them(world):
     p = sp.attach(p, task_text=EXAMPLES[1][0])
     pol = p["search_policy"]
     assert pol["agents"]["research"]["search"] is True
-    assert pol["agents"]["security-reviewer"]["reason"] == sp.PROFILE_OFF
+    assert pol["agents"]["security-reviewer"]["reason"] == sp.PROFILE_ON
     assert pol["agents"]["research"]["capable"] is True
     # A builder can be given web search when the run allows (as every role can).
     assert pol["agents"]["builder-a"]["capable"] is True
@@ -317,19 +302,7 @@ def test_the_team_keeps_its_permissions_and_the_run_level_controls_them(world):
     assert not any(e["search"] or e["fetch"] for e in off["search_policy"]["agents"].values())
     back = sp.attach({**off, "search_mode": "profile"})
     assert not routes.selection(back).off and back["search_policy"]["agents"]["research"]["search"]
-    # A profile Off is listed for the person to allow, never allowed for them.
-    ss.save_profile("research", "off")
-    on = sp.attach({**p, "search_mode": "enable"})
-    assert on["search_policy"]["agents"]["research"]["reason"] == sp.PROFILE_OFF
-    # (The reviewers, Off by their role's default, are listed too: every
-    # role can be given web search, and only the person can allow it.)
-    assert sp.affected(on) == [
-        {"agent": "research", "profile": "research", "allowed": False},
-        {"agent": "security-reviewer", "profile": "reviewer-security", "allowed": False},
-        {"agent": "design-reviewer", "profile": "reviewer-architecture", "allowed": False}]
-    ok = sp.attach({**on, "search_overrides": ["research"]})
-    assert ok["search_policy"]["agents"]["research"]["reason"] == sp.OVERRIDE
-    assert sp.affected(ok)[0]["allowed"] is True
+    ok = sp.attach({**p, "search_mode": "enable"})
     # Every field validates; a forged record does not.
     assert v4.check_parameters(ok, world["cfg"], tw.CONFIG) == []
     forged = {**ok, "search_policy": {"agents": {"research": {"search": "yes"}}}}
@@ -355,24 +328,19 @@ def test_paid_search_is_never_implied_and_needs_settings_and_the_run(world):
     assert not r.ok and "approval" in r.refusal
 
 
-# A run's kept record is not widened or narrowed by later profile changes or by the legacy
-# global switch's saved value.
+# A run's kept record is not widened by later changes of its run level or by the legacy global
+# switch's saved value: a run kept with search off stays off.
 @pytest.mark.usefixtures("web_search_on")
-def test_later_changes_never_widen_a_kept_record_and_global_off_narrows_it(world):
-    ss.save_profile("research", "off")
-    p = sp.attach(_team(world), task_text=EXAMPLES[1][0])
+def test_later_changes_never_widen_a_kept_record(world):
+    p = sp.attach({**_team(world), "search_mode": "disable"}, task_text=EXAMPLES[1][0])
     definition = {"parameters": p}
     assert sp.for_run(definition).allows("web_search", "research") is False
-    # The person turns research On and enables a run level elsewhere: this
-    # run's record is what it was.
-    ss.save_profile("research", "on")
-    kept = sp.for_run(definition)
+    later = {"parameters": {**p, "search_mode": "profile"}}
+    kept = sp.for_run(later)
     assert kept.allows("web_search", "research") is False
     assert kept.allows("fetch_url", "research") is False
-    ss.save_profile("research", "auto")
     p2 = sp.attach(_team(world), task_text=EXAMPLES[1][0])
     assert sp.for_run({"parameters": p2}).allows("web_search", "research") is True
-    # The retired global value is ignored rather than narrowing a running run.
     ss.save({"enabled": False})
     current = sp.for_run({"parameters": p2})
     assert current.allows("web_search", "research")
@@ -391,13 +359,13 @@ def test_a_fresh_run_keeps_its_record_and_a_reviewed_one_is_never_changed(world,
     fresh = sp.for_new_run(d, ticket=str(t))
     assert fresh["parameters"]["search_task"]["search"] is False
     assert fresh["parameters"]["search_policy"]["agents"]["research"]["reason"] \
-        == sp.AUTO_NOT_NEEDED
+        == sp.PROFILE_ON
     assert sp.for_new_run(fresh, objective="Research the latest release notes") is fresh
     # A definition from before records were kept: worked out, narrowing only.
     older = {"version": 4, "parameters": {k: v for k, v in p.items() if k != "search_policy"}}
     assert sp.for_run(older).allows("web_search", "research") is True
-    ss.save_profile("research", "off")
-    assert sp.for_run(older).allows("web_search", "research") is False
+    off = {"version": 4, "parameters": {**older["parameters"], "search_mode": "disable"}}
+    assert sp.for_run(off).allows("web_search", "research") is False
 
 
 # A call's web tools follow its permission, never more than declared; an unnamed call is
@@ -421,10 +389,16 @@ def test_what_a_call_may_have_follows_its_permission(reason, search, fetch):
 
 # ------------------------------------------------------------------ required search
 
-# Returns: The team's parameters with search required and extra, the policy attached.
+# Returns: The team's parameters with search required and extra, the policy attached, kept
+#   with research the only agent allowed to search (every agent may search now, so the
+#   causes below are each research's own).
 def _required(world, research=None, **extra):
     p = _team(world, research=research)
-    return sp.attach({**p, "search_required": True, **extra}, task_text="x")
+    got = sp.attach({**p, "search_required": True, **extra}, task_text="x")
+    for aid, e in got["search_policy"]["agents"].items():
+        if aid != "research":
+            e["search"] = False
+    return got
 
 
 # Each cause of a required search that cannot run (disabled, profile restricted, no
@@ -448,11 +422,9 @@ def test_each_cause_of_a_required_search_that_cannot_run_has_its_code(world):
     assert code(_required(world)) is None
     c = code(_required(world, search_mode="disable"))
     assert c[0] == sp.USER_DISABLED and "for this run" in c[1] and c[2] == sp.RUN_AT
+    # (No profile restricts search now: a saved Off is ignored.)
     ss.save_profile("research", "off")
-    c = code(_required(world))
-    assert c[0] == sp.PROFILE_RESTRICTED and "Research" in c[1] and "Allow it" in c[1]
-    assert code(_required(world, search_overrides=["research"])) is None
-    ss.save_profile("research", "auto")
+    assert code(_required(world)) is None
     # The research agent's subscription disconnected, and no other
     # subscription that could search for it (Automatic) is connected.
     alone = {**rts, **{c: tw.route(c, "not_connected", "x")
@@ -475,7 +447,7 @@ def test_each_cause_of_a_required_search_that_cannot_run_has_its_code(world):
     assert c[0] == sp.UNSUPPORTED
     # Paid search selected: off in Settings, then not approved.
     c = code(_required(world, research=[sel(OPENAI_API, GPT)], search_connection="kimi"))
-    assert c[0] == sp.PAID_NOT_AUTHORIZED and "Settings" in c[1]
+    assert c[0] == sp.PAID_NOT_AUTHORIZED and "paid search is off" in c[1]
     ss.save({"paid_enabled": True})
     c = code(_required(world, research=[sel(OPENAI_API, GPT)], search_connection="kimi"))
     assert c[0] == sp.PAID_NOT_AUTHORIZED and "approval" in c[1]
@@ -487,20 +459,19 @@ def test_each_cause_of_a_required_search_that_cannot_run_has_its_code(world):
                                    sp.LIMIT_EXCEEDED, sp.UNSUPPORTED, sp.PAID_NOT_AUTHORIZED}
 
 
-# Start's availability check refuses a required search with research Off with the
-# policy's reason and fix, as the search view says.
+# Start's availability check refuses a required search in a run turned off for itself with
+# the policy's reason and fix, as the search view says.
 @pytest.mark.usefixtures("web_search_on")
 def test_start_is_refused_with_the_policys_reason_and_its_fix(world):
     from harness.workflow import agents
 
-    ss.save_profile("research", "off")
-    p = _required(world)
+    p = _required(world, search_mode="disable")
     got = agents.availability(agents.derive(p), world["rts"])["problems"]
     req = [x for x in got if x.code == "search_required_no_route"]
-    assert len(req) == 1 and "web search Off in its profile" in req[0].message
+    assert len(req) == 1 and "disabled" in req[0].message
     assert req[0].anchor == sp.RUN_AT
     view = sp.view(p, rts=world["rts"])
-    assert view["unavailable"]["code"] == sp.PROFILE_RESTRICTED
+    assert view["unavailable"]["code"] == sp.USER_DISABLED
     from harness.ui import search_view
 
     assert search_view.team(agents.derive(p), world["rts"])["blocked"] == \

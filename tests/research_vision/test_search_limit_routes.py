@@ -84,29 +84,22 @@ def test_a_route_that_can_fail_open_is_never_labelled_hard():
 
 # ------------------------------------------------------------------ strict search limits
 
-# Strict limits are on by default, kept with the run's policy, refused for a non-boolean
-# value, can be turned off, and survive saving another setting.
-def test_strict_limits_are_on_by_default_kept_with_the_run_and_can_be_turned_off():
+# Strict search limits are retired with the search limits (2026-11-20): off for every new run
+# whatever was saved, and not saved again; an older run that kept them on keeps its own value.
+def test_strict_limits_are_off_for_new_runs_and_an_old_run_keeps_its_own():
     from harness.research import search_policy
     from harness.runtime import search_settings
 
-    assert search_settings.current().strict is True
-    assert routes.strict_of({}) is True
-    kept = search_policy.compute(_team("openai/gpt-5.5")["parameters"])
-    assert kept["strict"] is True
-    assert search_settings.save({"strict": "yes"})["ok"] is False
-    out = search_settings.save({"strict": False})
-    assert out["ok"] and out["settings"]["strict"] is False
-    assert json.loads(search_settings.handoff())["strict"] is False
-    assert routes.strict_of({}) is False
-    # A run keeps the value it started with; its own setting wins.
-    assert routes.strict_of({"search_policy": kept}) is True
-    assert routes.strict_of({"search_policy": kept, "search_strict": False}) is False
-    # Saving another setting keeps it.
-    search_settings.save_profile("research", "on")
     assert search_settings.current().strict is False
-    search_settings.save({"strict": True})
-    assert search_settings.current().strict is True
+    assert routes.strict_of({}) is False
+    kept = search_policy.compute(_team("openai/gpt-5.5")["parameters"])
+    assert kept["strict"] is False and kept["limit"] is None
+    assert search_settings.save({"strict": True})["ok"] is True
+    assert search_settings.current().strict is False
+    assert "strict" not in json.loads(search_settings.handoff())
+    old = {**kept, "strict": True}
+    assert routes.strict_of({"search_policy": old}) is True
+    assert routes.strict_of({"search_policy": old, "search_strict": False}) is False
 
 
 # Under strict limits a GPT-5.5 researcher gets Haskap's web_search through a hooked
@@ -128,12 +121,12 @@ def test_strict_limits_give_a_gpt_5_5_researcher_a_hooked_helper_never_its_hoste
     assert meta["model"] == "openai/gpt-6-luna"
     assert routes.enforcement("chatgpt", meta["model"]).kind == routes.HOOKED
     # A model that asks its hook keeps its own search.
-    assert pol.own_grant("chatgpt", "gpt-6-luna") == routes.MAX_SEARCHES_PER_RUN
+    assert pol.own_grant("chatgpt", "gpt-6-luna") is True
     # Best effort accepted (strict off): its own hosted search, as before.
     loose = research_run.policy_for(_team("openai/gpt-5.5", search_strict=False), None)
     loose.rts = rts
     assert loose.resolve("chatgpt", "gpt-5.5").via == routes.OWN
-    assert loose.own_grant("chatgpt", "gpt-5.5") == routes.MAX_SEARCHES_PER_RUN
+    assert loose.own_grant("chatgpt", "gpt-5.5") is True
     # A role call set up as a run sets one up: its own runtime gets no
     # search on gpt-5.5, and its sessions are opened under strict limits.
     from harness.research.tools import native_grant, uninstall
@@ -149,7 +142,7 @@ def test_strict_limits_give_a_gpt_5_5_researcher_a_hooked_helper_never_its_hoste
     try:
         assert native_grant(handle, "chatgpt", "gpt-5.5") == (handle, None)
         own, cap = native_grant(handle, "chatgpt", "gpt-6-luna")
-        assert cap == routes.MAX_SEARCHES_PER_RUN
+        assert cap is True
         assert plan_role._search_args(own, "chatgpt").get("search_strict") is True
     finally:
         uninstall(handle)
@@ -172,7 +165,7 @@ def test_a_best_effort_helper_model_is_refused_under_strict_limits_with_the_reas
     assert isinstance(backend, UnavailableSearch)
     assert "strict search limits are on" in backend.reason and "hosted search" in backend.reason
     why = routes.start_refusal(team["parameters"], rts=rts)
-    assert "strict search limits are on" in why and "Settings → Web search" in why
+    assert "strict search limits are on" in why and "new runs have no search limit" in why
     team["parameters"]["search_strict"] = False
     assert routes.start_refusal(team["parameters"], rts=rts) == ""
 
@@ -229,35 +222,17 @@ def test_a_helper_whose_search_was_withdrawn_at_the_start_check_sends_nothing(mo
 
 # ------------------------------------------------------------------ the cards
 
-# Each provider card says how its limit is kept in its own words, and a refused route
-# shows its refusal with Check again instead.
-def test_each_card_says_how_the_limit_is_kept_and_a_refusal_keeps_check_again(monkeypatch):
+# No provider card speaks of a search limit now (web search has none), and a refused route
+# still shows its refusal with Check again.
+def test_no_card_speaks_of_a_search_limit_and_a_refusal_keeps_check_again(monkeypatch):
     from harness.research import refusals
     from harness.ui import search_view
 
     rts = rts_of(monkeypatch)
     cards = {c: search_view.card(c, rts) for c in (*routes.SUBSCRIPTION_ROUTES, "kimi")}
-    gpt = cards["chatgpt"]["line"]
-    assert "refused before Codex sends them" in gpt and "hosted search tool" in gpt
-    assert "best effort and not used under Strict search limits" in gpt
-    assert [r["label"] for r in cards["chatgpt"]["limits"]] == [
-        "Hard while Haskap's hook answers", "Best effort"]
-    assert [r["under_strict"] for r in cards["chatgpt"]["limits"]] == [
-        routes.STRICT_CHECKED, routes.STRICT_DISABLED]
-    assert "Search limit: hard" in cards["claude-code"]["line"]
-    assert "up to 8 backend searches" in cards["claude-code"]["line"]
-    assert "Haskap cannot cap" in cards["claude-code"]["line"]
-    assert "Search limit: hard" in cards["glm-coding"]["line"]
-    kimi_code = cards["kimi-code"]["line"]
-    assert "while Haskap's search hook answers" in kimi_code
-    # (its Extra Usage charge is the card's Warning, said once: not in the search line)
-    assert "Extra Usage" not in kimi_code and "Kimi Platform" not in kimi_code
-    # Kimi Platform: its own route, paid, hard; never Kimi Code's words.
-    assert "paid per search" in cards["kimi"]["line"] and "Search limit: hard" in \
-        cards["kimi"]["line"] and "Extra Usage" not in cards["kimi"]["line"]
-    for c in ("claude-code", "glm-coding", "kimi-code", "kimi"):
-        assert "best effort" not in cards[c]["line"].lower()
-    # A refused route keeps its refusal and Check again; no limit words then.
+    for c, card in cards.items():
+        assert "Search limit" not in card["line"] and "Strict" not in card["line"], c
+    assert "paid per search" in cards["kimi"]["line"]
     refusals.record("chatgpt", "http 401 Unauthorized: rejected_by_hardened_oauth_boundary")
     refused = search_view.card("chatgpt", rts)
     assert refused["check_again"] and refused["status"] == routes.REFUSED
@@ -265,18 +240,18 @@ def test_each_card_says_how_the_limit_is_kept_and_a_refusal_keeps_check_again(mo
     assert "rejected_by_hardened_oauth_boundary" in refused["line"]
 
 
-# Settings say what strict limits keep and lose, and the page script has the Strict
-# search limits switch.
-def test_settings_say_what_strict_limits_keep_and_lose():
+# The search settings have no Strict search limits now, and the Settings page no Web search
+# section (its script is gone).
+def test_settings_have_no_strict_limits_and_no_web_search_section():
+    from pathlib import Path
+
     from harness.ui import search_settings_view
 
     v = search_settings_view.view(rts={})
-    assert v["strict"] is True
-    assert "hosted search tool is then not used" in v["strict_line"] and "helper turn" in v["strict_line"]
-    js = (routes.__file__.rsplit("/harness/", 1)[0] + "/harness/ui/page/websearch.js")
-    with open(js, encoding="utf-8") as fh:
-        text = fh.read()
-    assert "'ws-strict', 'Strict search limits'" in text and "({strict: v})" in text
+    assert "strict" not in v and "strict_line" not in v
+    root = Path(routes.__file__).resolve().parents[3]
+    assert not (root / "harness/ui/page/websearch.js").exists()
+    assert "drawWebSearchSettings" not in (root / "harness/ui/index.html").read_text()
 
 
 # ------------------------------------------------------------------ the hook and its check

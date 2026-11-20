@@ -209,7 +209,7 @@ def test_its_manifest_and_upstream_copy():
     m = e.manifest
     assert m.upstream.licence == "Apache-2.0" and m.upstream.tag == "v0.7.1"
     assert m.risk.tier == "R0"
-    assert m.network.search == "none" and m.controls["search_cap"] == "blocked"
+    assert m.network.search == "none" and m.controls["search"] == "blocked"
     assert m.controls["risky_commands"] == "no-commands"
     for ep in m.entry_points:
         assert [(o.name, o.kind) for o in ep.outputs] == [("report", "report"),

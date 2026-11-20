@@ -13,8 +13,8 @@
 # What RuntimeSearch enforces itself: one normalized query per call; refusal, unsent,
 # when the connection is limited or unavailable now, the call is cancelled, or the run's
 # SearchCounter is used up; a place on the account within the time limit; a session
-# with no Haskap tool socket (no repository, shell or files), search on and a search cap
-# of one; the helper's turn bounded by HELPER_TIMEOUT_SECONDS and HELPER_MAX_REQUESTS and
+# with no Haskap tool socket (no repository, shell or files), search on with no search
+# limit (each search it runs is counted); the helper's turn bounded by HELPER_TIMEOUT_SECONDS and HELPER_MAX_REQUESTS and
 # reserved from the run's model-request limit (request_limit); cancellation passed to the
 # turn. The search itself is sent by the runtime with its own sign-in.
 # The results are the ones the runtime reported for its search (harness.research.native),
@@ -69,40 +69,41 @@ class SearchRefused(SearchUnavailable):
     provider_reason: str = ""
 
 
-# How many searches a run has made against its limit. Thread-safe (one lock). Shared by
+# How many searches a run has made, and its limit when it has one (None, the default:
+# no limit, so every search is taken and only counted). Thread-safe (one lock). Shared by
 # the searches of a run that take from it: helper turns here and runtime sessions
 # (harness.subscription.search_cap stamps searches with token so they are counted once).
 @dataclass
 class SearchCounter:
-    limit: int = routes.MAX_SEARCHES_PER_RUN
+    limit: int | None = routes.MAX_SEARCHES_PER_RUN
     used: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     # Stamped on a search a runtime session took from this counter as it
     # started (``search_cap.Allowance.stamp``): counted then, not again.
     token: str = field(default_factory=lambda: uuid.uuid4().hex[:16])
 
-    # Takes n searches about to be sent: all of them, or none when that would pass the
-    # limit. Returns whether they were taken.
+    # Takes n searches about to be sent: all of them, or none when that would pass a
+    # limit. Returns whether they were taken (always, with no limit).
     def take(self, n: int = 1) -> bool:
         with self._lock:
-            if self.used + n > self.limit:
+            if self.limit is not None and self.used + n > self.limit:
                 return False
             self.used += n
             return True
 
     # Counts n searches a runtime already made (a negative n gives searches back).
-    # Returns: how many of them were over the limit.
+    # Returns: how many of them were over the limit (0 with no limit).
     def count(self, n: int = 1) -> int:
         with self._lock:
-            over = max(0, self.used + n - max(self.limit, self.used))
+            over = 0 if self.limit is None else max(0, self.used + n - max(self.limit, self.used))
             self.used += n
             return over
 
-    # Returns the searches left under the limit (never below 0).
+    # Returns the searches left under the limit (never below 0); None with no limit.
     @property
-    def left(self) -> int:
+    def left(self) -> int | None:
         with self._lock:
-            return max(0, self.limit - self.used)
+            return None if self.limit is None else max(0, self.limit - self.used)
 
 
 # Maps a helper turn's failure view and status to (the SearchError subclass to raise,
@@ -283,7 +284,7 @@ class RuntimeSearch:
             sess, opened = self._session(provider=provider,
                                          model=plan_model(self.model), instructions=INSTRUCTIONS,
                                          tools_socket=None, max_steps=self.max_requests,
-                                         search=True, search_cap=1,
+                                         search=True, search_cap=None,
                                          **({"search_mode": self.search_mode}
                                             if self.search_mode == routes.CODEX_LIVE else {}),
                                          **({"search_strict": True} if self.strict else {}))
@@ -356,6 +357,9 @@ class RuntimeSearch:
             # The turn ran no search at all (or only ones stopped before
             # they were sent): not one of the run's searches.
             self.counter.count(-1)
+        elif len(searches) > 1:
+            # One taken before the turn; the turn's others are counted too.
+            self.counter.count(len(searches) - 1)
         if out.get("status") != "completed" and not any(i.get("status") == "completed"
                                                         for i in searches):
             cls, why = _failure_class(out.get("failure"), str(out.get("status") or ""))

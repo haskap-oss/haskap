@@ -165,13 +165,14 @@ def set_connection(handle: str, connection: str) -> None:
 # searches with that runtime's own search tool instead of Haskap's web_search.
 # Returns: (a new handle, cap) when granted: the new setup is a copy without
 #   web_search and with its own cancel event (ending this grant must not stop a search
-#   of the call's next chain entry, which keeps handle), and cap is the run's searches
-#   left (SearchPolicy.own_grant), further limited by the call's own allowance. Else
+#   of the call's next chain entry, which keeps handle), and cap is True (no search
+#   limit, the default) or, under a limit an older run kept, the searches left
+#   (SearchPolicy.own_grant), further limited by the call's own allowance. Else
 #   (handle, None): no handle, no policy, no web_search given, or own_grant refuses
 #   (for example under strict limits where the tool keeps the limit only after sending).
 # Side effects: sets the setup's connection; installs the derived setup.
 def native_grant(handle: str | None, connection: str,
-                 model: str = "") -> tuple[str | None, int | None]:
+                 model: str = "") -> tuple[str | None, int | bool | None]:
     if not handle:
         return handle, None
     with _SETUPS_LOCK:
@@ -184,7 +185,7 @@ def native_grant(handle: str | None, connection: str,
     if cap and setup.per_call is not None:
         # Within the role's own allowance for this call (search_cap.PER_CALL):
         # the session's cap is checked before each search is dispatched.
-        cap = min(cap, setup.per_call.left)
+        cap = setup.per_call.left if cap is True else min(cap, setup.per_call.left)
     if not cap:
         return handle, None
     # Its own cancel: ending this call's grant must not stop a search of the

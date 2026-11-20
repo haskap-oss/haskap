@@ -97,7 +97,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # It runs no commands of a model's: the only programs it starts are the pinned Node (its
   # static server and Lighthouse) and the pinned Chrome it measures in.
   risky_commands: no-commands

@@ -1,9 +1,10 @@
 // harness/ui/page/agent_settings.js
-// Purpose: Shared agent-setting labels and tooltips (Web search, Downloads, Communication,
-//   Interrupts), shown where a workflow's agent says them. Only shown here: the saved values keep
+// Purpose: Shared agent-setting labels and tooltips (Downloads, Communication, Interrupts),
+//   shown where a workflow's agent says them. Web search has no setting: it is on for every
+//   agent that can search, with no search limit. Only shown here: the saved values keep
 //   applying as saved, and no page edits them now (an agent's own editor, which did, is gone).
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/graph.js agent details
-//   (workflowAgentSettings); page/websearch.js.
+//   (workflowAgentSettings).
 const AGENT_SETTINGS_CSS = `
 .as-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0;margin-top:4px}
 .as-chip{position:relative;display:inline-flex;align-items:center;gap:4px;width:max-content;max-width:100%;padding:2px 7px;
@@ -29,7 +30,7 @@ const AGENT_SETTINGS_CSS = `
 `;
 (() => { const s = document.createElement('style'); s.id = 'agent-settings-css'; s.textContent = AGENT_SETTINGS_CSS; document.head.append(s); })();
 
-const AGENT_SETTING_KEYS = ['web_search', 'downloads', 'communication', 'interrupts'];
+const AGENT_SETTING_KEYS = ['downloads', 'communication', 'interrupts'];
 const AGENT_SOURCE_WORDS = {profile: 'From the agent profile', workflow: 'Set by this workflow', run: 'Changed for this run', recorded: 'Recorded for this run'};
 let agentSettingTipId = 0, agentSettingOpenTip = null;
 

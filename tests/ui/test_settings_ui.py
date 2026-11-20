@@ -164,10 +164,11 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     # The section opens on the provider cards, each with its routes (which cards and routes,
     # in which order, is test_provider_cards_ui's).
     assert ai["routes"] and all(ai["routes"].values()), ai["routes"]
-    # Provider, search, voice input, usage, checker and "Before and after a run" groups keep the
-    # merged page scannable; the last holds what was Approval's card.
-    assert ai["disclosures"] == 6
-    assert ai["groups"] == [["providers", "Model providers"], ["search", "Web search"],
+    # Provider, voice input, usage, checker and "Before and after a run" groups keep the merged
+    # page scannable (no Web search group: search has no controls now); the last holds what was
+    # Approval's card.
+    assert ai["disclosures"] == 5
+    assert ai["groups"] == [["providers", "Model providers"],
                             ["voice", "Voice input"], ["usage", "Usage limits"],
                             ["checker", "Safety checks"], ["run-help", "Before and after a run"]], ai["groups"]
     assert ai["runHelp"]

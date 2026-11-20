@@ -1240,7 +1240,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # It runs no commands: it reads Mermaid sources and writes pictures; the only programs
   # it starts are the pinned Node and the pinned Chrome it draws in.
   risky_commands: no-commands

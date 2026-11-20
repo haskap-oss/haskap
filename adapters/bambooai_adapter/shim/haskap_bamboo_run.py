@@ -12,8 +12,8 @@
 #   makes goes through Haskap's search service (HASKAP_SEARCH_URL) instead of its Gemini
 #   search, which needs a key: the orchestrator object its constructor makes
 #   (`_search_orchestrator`, called as (prompts, log, output, chain id, messages) -> (text,
-#   links)) is this module's HaskapSearch. Each search is counted and capped by the run's
-#   search limit and recorded by Haskap; each result's page is opened through Haskap's fetch
+#   links)) is this module's HaskapSearch. Each search is recorded by Haskap (there is no
+#   search limit); each result's page is opened through Haskap's fetch
 #   while the run's fetches last.
 # Used by: adapters/bambooai_adapter/runner.py (this folder is on PYTHONPATH inside the jail;
 #   run as ``python -m haskap_bamboo_run`` in the run's scratch, where it writes its own

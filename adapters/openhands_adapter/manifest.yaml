@@ -72,7 +72,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Its terminal's commands are checked first by its own PreToolUse hook (the SDK's hook
   # contract, Claude Code's: exit 2 blocks).
   risky_commands: hooks

@@ -246,7 +246,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Each Claude Code session's shell commands through its PreToolUse hook (interactive
   # sessions too); each Codex terminal's through its own hook and, for its "!command"
   # escape, through Haskap's checked shell as the jail's login shell. Gas City's own

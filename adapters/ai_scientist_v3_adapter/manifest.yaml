@@ -422,7 +422,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Its agents' every shell command through Claude Code's PreToolUse hook (Headless's
   # --allow yolo is dropped by the wrapper); the commands agsci runs itself (its evaluators,
   # git, pdflatex) are its own code, inside the jail.

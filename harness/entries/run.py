@@ -573,8 +573,8 @@ def _through_gate(m, connection: str) -> bool:
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                  call_id: str) -> tuple[str, str]:
     rehosted = m.models.connections.get(connection) == "rehost"
-    # The provider's own web search only where its manifest allows it (counted against the
-    # run's search limit by the proxy); every other provider-hosted tool is refused.
+    # The provider's own web search only where its manifest allows it (recorded by the
+    # proxy); every other provider-hosted tool is refused.
     hosted = frozenset({"web_search"}) if getattr(m.network, "hosted_search", False) \
         else frozenset()
     return proxy_state.mint(role=f"entry:{entry_id}", entry_id=entry_id, adapter=provider,

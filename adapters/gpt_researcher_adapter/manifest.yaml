@@ -1,13 +1,13 @@
 # adapters/gpt_researcher_adapter/manifest.yaml
 # GPT Researcher: plans a research question, gathers context from the web through Haskap's
-# search service (its retriever; every search counted and capped by the run's search limit)
+# search service (its retriever; every search recorded, with no search limit)
 # and from the documents it is given, and writes a cited report.
 schema: 1
 id: gpt-researcher
 name: GPT Researcher
 summary: >-
   An autonomous research agent: it plans the questions to answer, searches the web for each
-  through Haskap's search (within your run's search limit) and reads the documents it is
+  through Haskap's search (each search recorded) and reads the documents it is
   given, and writes a report that cites them.
 outcome: Research a question
 kind: own-client
@@ -68,7 +68,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: run-limit
+  search: recorded
   # It runs no commands: it reads documents and calls its model, nothing else.
   risky_commands: no-commands
   result_checks: by-output-kind

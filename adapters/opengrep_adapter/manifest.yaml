@@ -83,7 +83,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   risky_commands: no-commands
   result_checks: by-output-kind
   approval: settings-mode

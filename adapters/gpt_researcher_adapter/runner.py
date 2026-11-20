@@ -3,8 +3,8 @@
 #   from the pinned upstream folder on its pinned installation) and reads how it ended.
 #   Everything is set through its documented options and configuration variables: a
 #   research report from the web through Haskap's search service when the run has a search
-#   grant (its search provider the retriever plugin "haskap": every search counted, capped
-#   by the run's search limit and recorded by Haskap; --report_source web, or hybrid with
+#   grant (its search provider the retriever plugin "haskap": every search counted and
+#   recorded by Haskap, with no search limit; --report_source web, or hybrid with
 #   documents given too), else from local documents only (--report_source local, DOC_PATH,
 #   the retriever plugin that searches nothing), keyword ranking of passages instead of
 #   embeddings (CONTEXT_FILTER=keyword: no embeddings endpoint is needed), its three models the

@@ -129,7 +129,7 @@ def test_its_manifest_upstream_copy_and_lockfile():
     assert e.source_refusal() == ""
     m = e.manifest
     assert (m.upstream.tag, m.upstream.licence) == ("v2.7.4", "MIT")
-    assert m.network.search == "haskap" and m.controls["search_cap"] == "run-limit"
+    assert m.network.search == "haskap" and m.controls["search"] == "recorded"
     assert m.controls["risky_commands"] == "execve-audit"
     assert {o.kind for o in m.entry_points[0].outputs} == {"report", "image", "data"}
     for connection in ("api_key", "openrouter", "claude_sub", "chatgpt_sub"):

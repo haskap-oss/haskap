@@ -332,9 +332,9 @@ def start_form(state, entry_id: str) -> tuple[int, dict]:
 
 
 # Returns: What an entry's start form says of web search through Haskap for manifest ``m``:
-#   {"offered" (it, or a skill pack's host, uses Haskap's search or fetch), "searches" (the
-#   searches a run may make: Settings, Web search's searches per run), "pages" (the pages it
-#   may have Haskap open)}. A run started with it turned off gets neither
+#   {"offered" (it, or a skill pack's host, uses Haskap's search or fetch), "searches" (None:
+#   a run's searches have no limit, each is recorded), "pages" (the pages it may have Haskap
+#   open)}. A run started with it turned off gets neither
 #   (`harness host run --no-search`).
 def web_search_of(m) -> dict:
     from harness.entries import registry, search_service
@@ -795,6 +795,9 @@ def event_words(r: dict, calls_model: bool = True) -> str:
             # (An entry's own ending is said by its adapter_finished event.)
             return ""
         return f"Step {step} ended {r.get('outcome')}" + (f": {detail}." if detail else ".")
+    if ev == "host_step_moved":
+        # A step its model declined (its safety rules): moved, or stopped (harness.host.refusals).
+        return str(r.get("words") or "")[:600]
     if ev == "host_result_check":
         # Shown in the run page's checks section (result_checks_of), not as a line here.
         return ""

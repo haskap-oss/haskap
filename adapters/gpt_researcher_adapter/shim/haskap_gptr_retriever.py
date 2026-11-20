@@ -4,8 +4,8 @@
 #   registered by the dist-info folder beside this file):
 #   * haskap: Haskap's search service (harness.entries.search_service), reached on the run's
 #     one way out with the run's search grant (HASKAP_SEARCH_URL, HASKAP_SEARCH_TOKEN). Each
-#     search is counted and capped by the run's search limit and recorded by Haskap; a search
-#     past the limit, or one that fails, gives no results, and the research goes on with what
+#     search is counted and recorded by Haskap (there is no search limit); a search that is
+#     refused or fails gives no results, and the research goes on with what
 #     it has. Each result's page is then opened through Haskap's fetch (HASKAP_FETCH_URL, on
 #     the same grant and way out, counted against the run's fetch limit; Haskap saves the page
 #     and refuses private or local addresses), and its text is the result's content; once the

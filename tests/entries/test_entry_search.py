@@ -131,7 +131,9 @@ def test_the_search_route_is_the_runs_own_plan_else_the_settings_fallback(monkey
     # An API key's run: a connected plan searches for it (Automatic), never a paid route.
     r, why = search_service.route_for("anthropic", rts)
     assert r is not None and r.connection in ("chatgpt", "claude-code") and not why
-    assert search_service.run_limit() == 7 and search_service.run_limit(3) == 3
+    # No search limit by default (an old saved "searches per run" is not applied); only a
+    # run started with --max-searches has one.
+    assert search_service.run_limit() is None and search_service.run_limit(3) == 3
 
 
 # ------------------------------------------------------------------ provider-hosted search
@@ -272,18 +274,18 @@ def _m(**over):
 def test_the_search_need_and_route_are_validated():
     def controls(cap):
         d = _m()
-        d["controls"] = {**d["controls"], "search_cap": cap}
+        d["controls"] = {**d["controls"], "search": cap}
         return d
 
-    ok = controls("run-limit")
+    ok = controls("recorded")
     ok["network"] = {"search": "haskap"}
     assert manifest.EntryManifest.model_validate(ok).network.search == "haskap"
-    with pytest.raises(ValueError, match="run-limit"):
+    with pytest.raises(ValueError, match="search as recorded"):
         manifest.EntryManifest.model_validate(_m(network={"hosted_search": True}))
-    bad = controls("run-limit")
+    bad = controls("recorded")
     with pytest.raises(ValueError, match="without search"):
         manifest.EntryManifest.model_validate(bad)
-    hosted = controls("run-limit")
+    hosted = controls("recorded")
     hosted["network"] = {"hosted_search": True}
     protocol = hosted["models"]["protocol"]
     if protocol in ("anthropic-messages", "openai-responses"):
@@ -304,7 +306,7 @@ def test_gpt_researcher_searches_through_haskap_and_its_plugin_posts_to_the_serv
 
     e = registry.entries()["gpt-researcher"]
     assert e.manifest.network.search == "haskap" and not e.manifest.network.hosted_search
-    assert e.manifest.controls["search_cap"] == "run-limit"
+    assert e.manifest.controls["search"] == "recorded"
     shim = Path(e.adapter_dir) / "shim"
     eps = (shim / "haskap_gptr_retriever-1.0.dist-info" / "entry_points.txt").read_text()
     assert "haskap = haskap_gptr_retriever:HaskapSearch" in eps
@@ -341,7 +343,8 @@ def test_the_support_matrix_says_where_an_entry_can_search(monkeypatch):
     m = registry.entries()["gpt-researcher"].manifest
     rows = {s["id"]: s["search"] for s in entries_routes.support_of(m)}
     assert rows["claude_sub"]["works"] and "Claude Code WebSearch" in rows["claude_sub"]["how"]
-    assert "search limit" in rows["claude_sub"]["how"]
+    assert "each search recorded" in rows["claude_sub"]["how"]
+    assert "limit" not in rows["claude_sub"]["how"]
     assert not rows["api_key"]["works"] and "No search connection" in rows["api_key"]["how"]
     # An entry that does not search says nothing of search.
     m2 = registry.entries()["gitleaks"].manifest

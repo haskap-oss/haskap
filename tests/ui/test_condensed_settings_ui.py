@@ -23,18 +23,19 @@ def test_merged_pages_keep_former_cards_and_save_new_controls(journey, tmp_path,
         page.size(width, height)
         models = page.js("""location.hash = '#settings/models';
           await until(() => document.querySelector('#provider-cards [data-part=provider-route]')
-            && document.getElementById('web-search-settings') && document.getElementById('risk-checker-enabled'), 15000);
+            && document.getElementById('risk-checker-enabled'), 15000);
           return {hash: location.hash,
             groups: [...document.querySelectorAll('[data-part=settings-fold]')].map(x => [x.dataset.group, x.open]),
             providers: !!document.querySelector('[data-part=provider-card]'),
             requests: !!document.querySelector('[data-part=request-ceiling]'),
             tokens: !!document.querySelector('[data-part=token-limits]'),
-            searchVisible: !!document.getElementById('ws-fallback').offsetParent}""")
+            searchGone: !document.getElementById('web-search-settings')}""")
         assert models["hash"] == "#settings/models" and models["providers"]
-        assert models["groups"] == [["providers", True], ["search", True], ["voice", True], ["usage", True],
+        # (No Web search group: search has no controls now, 2026-11-20.)
+        assert models["groups"] == [["providers", True], ["voice", True], ["usage", True],
                                     ["checker", True],
                                     ["run-help", True]]
-        assert models["searchVisible"] and models["requests"] and models["tokens"]
+        assert models["searchGone"] and models["requests"] and models["tokens"]
         checker = page.js("""const box = document.getElementById('risk-checker-enabled'); box.click();
           await until(() => document.getElementById('risk-checker-status').textContent.includes('are off'));
           const off = await api('/api/risk-checker'); box.click();

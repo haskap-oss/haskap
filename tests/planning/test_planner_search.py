@@ -147,14 +147,15 @@ def _message(apis) -> str:
 
 # ------------------------------------------------------------------ the decision
 
-# The decision follows the global switch, then the profile's mode, then the request (Auto), and
-# records its reason; paid search is never enabled and the scope is the conversation.
+# Web search is on with no search limit (the owner's decision, 2026-11-20): whatever a profile
+# once saved and whatever the request, the planner may search, for the reason that its profile
+# allows it; paid search is never enabled and the scope is the conversation.
 @pytest.mark.parametrize("mode,enabled,objective,searches,reason", [
-    ("auto", True, LATEST, True, "auto_task"),
-    ("auto", True, REFACTOR, False, "auto_not_needed"),
-    ("auto", True, "Is requests still compatible with urllib3 now?", True, "auto_task"),
+    ("auto", True, LATEST, True, "profile_on"),
+    ("auto", True, REFACTOR, True, "profile_on"),
+    ("auto", True, "Is requests still compatible with urllib3 now?", True, "profile_on"),
     ("on", True, REFACTOR, True, "profile_on"),
-    ("off", True, LATEST, False, "profile_off"),
+    ("off", True, LATEST, True, "profile_on"),
     ("on", False, LATEST, True, "profile_on"),
 ])
 def test_each_turn_is_decided_by_the_switch_then_the_profile_then_the_request(
@@ -168,16 +169,14 @@ def test_each_turn_is_decided_by_the_switch_then_the_profile_then_the_request(
     assert ps.allowed(rec) is searches
 
 
-# Haskap's profile defaults to Auto, and Auto reads only the person's messages, not the
-# planner's own replies.
+# Haskap's Web search is On (no Auto, On or Off choice now): it may search on every turn, a
+# request that names nothing current included.
 @pytest.mark.usefixtures("web_search_on")
-def test_the_task_planner_is_auto_by_default_and_reads_only_the_persons_words(home):
-    assert ss.current().mode_of("spec") == "auto"
+def test_the_task_planner_may_search_on_every_turn(home):
+    assert ss.current().mode_of("spec") == "on"
     s = _session(REFACTOR)
-    # The planner's own reply mentioning "latest" is not the person's request.
+    assert ps.allowed(ps.decide(s)) is True
     spec_session.append(s, "spec", "Should I also check the latest httpx docs?")
-    assert ps.allowed(ps.decide(s)) is False
-    spec_session.append(s, "human", "Yes: which is the latest httpx release?")
     assert ps.allowed(ps.decide(s)) is True
 
 
@@ -213,23 +212,24 @@ def test_auto_on_a_latest_version_request_searches_records_it_and_hands_the_cite
     assert "untrusted pages from the web" in notes and "(searched: httpx latest version; page not read)" in notes
 
 
-# Auto on a refactor request offers no web tools, mentions no web search, records nothing and
-# adds no web sources.
-def test_auto_on_a_refactor_request_gives_no_web_tools_and_records_nothing(
+# A refactor request is offered the web tools too (search is on); a turn that does not search
+# records nothing and adds no web sources.
+def test_a_refactor_request_is_offered_search_and_records_nothing_when_it_does_not_search(
         home, apis, tmp_path, monkeypatch):
     apis.replies["openai"] = [{"tool": "finish", "args": {
         **READY, "notes": "", "ticket": {**TICKET, "problem": "Split export() in two.",
                                          "expected_files": ["src/export.py"]}}}]
     s, backend = _turn(tmp_path, monkeypatch, _session(REFACTOR))
-    assert not ({"web_search", "fetch_url"} & _offered(apis)[0])
-    assert "WEB SEARCH" not in _message(apis)
+    assert {"web_search", "fetch_url"} <= _offered(apis)[0]
+    assert "WEB SEARCH: you may search the web" in _message(apis)
     assert backend.queries == [] and s.web_sources == []
     assert not (tmp_path / "runs" / "spec-turn-1" / "research.jsonl").exists()
     assert "Web sources" not in ticket_doc.parse(Path(s.ticket_path).read_text())[0].notes
 
 
-# On offers the web tools; Off on the profile offers none. The legacy global value is ignored.
-@pytest.mark.parametrize("mode,enabled,offered", [("on", True, True), ("off", True, False),
+# Every turn is offered the web tools: a profile's old saved Off and the legacy global value are
+# ignored.
+@pytest.mark.parametrize("mode,enabled,offered", [("on", True, True), ("off", True, True),
                                                    ("on", False, True)],
                          ids=["on", "off", "legacy-global-off"])
 def test_on_off_and_the_global_switch_decide_what_the_turn_is_given(
@@ -244,11 +244,11 @@ def test_on_off_and_the_global_switch_decide_what_the_turn_is_given(
 
 # ------------------------------------------------------------------ the limit
 
-# The search limit covers the whole conversation counted from its earlier turns' records: at the
-# limit Haskap's search is refused before a session opens, and in a sandboxed turn the
-# supervisor's count is used.
+# The conversation has no search limit (an old saved "searches per run" is not applied); its
+# searches are still counted from its earlier turns' records, and in a sandboxed turn the
+# supervisor's count is used. Its own runtime is granted search with no cap.
 @pytest.mark.usefixtures("web_search_on")
-def test_one_limit_for_the_whole_conversation_counted_from_its_earlier_turns(
+def test_the_conversation_has_no_search_limit_and_counts_its_earlier_turns(
         home, tmp_path, monkeypatch):
     ss.save({"limit_per_run": 2})
     runs = tmp_path / "runs"
@@ -260,31 +260,10 @@ def test_one_limit_for_the_whole_conversation_counted_from_its_earlier_turns(
     s = _session(LATEST, run_ids=["spec-a", "spec-b", "spec-c"])
     assert ps.searched_before(runs, s, "spec-c") == 2
     r = ps.research_for(s, runs_root=runs, run_id="spec-c")
-    assert (r.policy.counter.limit, r.policy.counter.used, r.policy.counter.left) == (2, 2, 0)
-    # Its own runtime is granted nothing more, and Haskap's search is refused
-    # before anything is sent (the helper's session is never opened).
+    assert (r.policy.counter.limit, r.policy.counter.used, r.policy.counter.left) == (None, 2, None)
     rts = tw.routes(monkeypatch, connected=("claude-code", "openai"))
     r.policy.rts = rts
-    opened: list = []
-    r.policy.session = lambda **k: opened.append(k)
-    assert r.policy.own_grant("claude-code") is None
-    from harness.research.tools import (
-        HaskapWebSearchAction,
-        WebSearchExecutor,
-        _setup,
-        uninstall,
-    )
-
-    handle, _ctx = r.install(web=research_run.WEB_TOOLS, label="spec", stage="spec",
-                             role="spec", ledger=None)
-    try:
-        out = WebSearchExecutor(_setup(handle))(HaskapWebSearchAction(query="httpx latest"))
-    finally:
-        uninstall(handle)
-    assert out.is_error and opened == []
-    [fail] = [x for x in (runs / "spec-c" / "research.jsonl").read_text().splitlines()
-              if '"failure"' in x]
-    assert json.loads(fail)["failure"] == "limit"
+    assert r.policy.own_grant("claude-code") is True
     # Inside a sandboxed turn, the supervisor's count is the one used.
     monkeypatch.setenv(ps.SEARCHED_ENV, "1")
     assert ps.research_for(s, runs_root=runs, run_id="spec-c").policy.counter.used == 1
@@ -293,7 +272,7 @@ def test_one_limit_for_the_whole_conversation_counted_from_its_earlier_turns(
 # ------------------------------------------------------------------ routing
 
 # Routing is the planner runtime's own search, else a subscription helper, never paid; the turn's
-# broker may grant only the planner's connections, and none with the profile Off.
+# broker may grant only the planner's connections (a profile's Off cannot be saved now).
 @pytest.mark.usefixtures("web_search_on")
 def test_routing_is_the_planners_own_search_else_a_subscription_helper_never_paid(
         home, monkeypatch):
@@ -315,47 +294,28 @@ def test_routing_is_the_planners_own_search_else_a_subscription_helper_never_pai
     assert research_run.research_agents(params) == ["spec"]
     grants, helpers = routes.broker_grants(params, rts=rts)
     assert grants == {"claude-code"} and helpers
-    ss.save_profile("spec", "off")
+    assert ss.save_profile("spec", "off")["ok"] is False
     off = {**params, **ps.parameters(ps.decide(s))}
-    assert routes.broker_grants(off, rts=rts) == (set(), set())
+    assert routes.broker_grants(off, rts=rts) == (grants, helpers)
 
 
-# The conversation's search keeps Settings' Strict search limits as a run does: its record
-# and policy say strict; GPT-5.5's own hosted search (best effort) is refused for a helper
-# turn on a model that asks Haskap's hook; a Codex or Kimi Code session is opened strict
-# (the hook start check). With strict limits off in Settings the hosted search is its own
-# again. The runtimes' own behaviour: tests/subscriptions/test_search_strict.py.
+# Strict search limits are retired with the search limits: the conversation's record and
+# policy say not strict, and GPT-5.5's own hosted search is the planner's own (no limit to keep
+# before a search is sent), even where an old saved "strict" says on.
 @pytest.mark.usefixtures("web_search_on")
-def test_the_conversations_search_keeps_strict_search_limits_as_settings_say(home, monkeypatch):
-    from harness.research import tools as research_tools
-    from harness.subscription import plan_role
-
+def test_the_conversations_search_has_no_strict_limits(home, monkeypatch):
     rts = tw.routes(monkeypatch, connected=("chatgpt", "kimi-code", "claude-code"))
+    ss.save({"strict": True})
     s = _session(LATEST)
-    assert ps.decide(s)["strict"] is True
+    assert ps.decide(s)["strict"] is False
     r = ps.research_for(s, runs_root=home / "runs", run_id="x")
     r.policy.rts = rts
-    assert r.policy.strict is True
-    hosted = r.policy.resolve("chatgpt", "gpt-5.5")
-    assert hosted.ok and hosted.via == routes.HELPER
-    assert r.policy.own_grant("chatgpt", "gpt-5.5") is None
-    handle, _ctx = r.install(web=research_run.WEB_TOOLS, label="spec", stage="spec",
-                             role="spec", ledger=None)
-    try:
-        for conn, model in (("chatgpt", "gpt-5.6-terra"), ("kimi-code", "kimi-code/kimi-for-coding")):
-            own, cap = research_tools.native_grant(handle, conn, model)
-            assert cap and plan_role._search_args(own, conn).get("search_strict") is True, conn
-    finally:
-        research_tools.uninstall(handle)
-    ss.save({"strict": False})
-    loose = ps.research_for(s, runs_root=home / "runs", run_id="y")
-    loose.policy.rts = rts
-    assert loose.policy.strict is False
-    assert loose.policy.resolve("chatgpt", "gpt-5.5").via == routes.OWN
+    assert r.policy.strict is False
+    assert r.policy.resolve("chatgpt", "gpt-5.5").via == routes.OWN
 
 
 # cli._planner_search hands the turn the search parameters, the settings and the conversation's
-# earlier search count; with the profile Off it hands no parameters.
+# earlier search count.
 @pytest.mark.usefixtures("web_search_on")
 def test_the_supervisor_hands_the_turn_the_settings_and_the_conversations_count(
         home, tmp_path, monkeypatch):
@@ -372,9 +332,10 @@ def test_the_supervisor_hands_the_turn_the_settings_and_the_conversations_count(
     params, env = cli._planner_search(args)
     assert params[ps.MARK] is True and params["search_policy"]["agents"]["spec"]["search"]
     assert env[ps.SEARCHED_ENV] == "1" and "enabled" not in json.loads(env[ss.ENV])
-    ss.save_profile("spec", "off")
+    # (A profile's Off cannot be saved now: the turn is still given search.)
+    assert ss.save_profile("spec", "off")["ok"] is False
     params, env = cli._planner_search(args)
-    assert params == {} and ss.ENV in env
+    assert params[ps.MARK] is True and ss.ENV in env
 
 
 # ------------------------------------------------------------------ the page

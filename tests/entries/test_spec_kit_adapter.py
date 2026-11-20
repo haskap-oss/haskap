@@ -105,7 +105,7 @@ def test_its_manifest_calls_no_model_and_checks_every_program_it_starts():
     assert m.models.protocol == "none"
     assert set(m.models.connections.values()) == {"unsupported"}
     assert m.controls["risky_commands"] == "execve-audit"
-    assert m.controls["search_cap"] == "blocked" and m.network.hosts == ()
+    assert m.controls["search"] == "blocked" and m.network.hosts == ()
     assert m.sandbox.workspace == "rw" and m.risk.tier == "R1"
     assert m.install.method == "pip-venv" and m.install.source_use == "package"
     (point,) = m.entry_points

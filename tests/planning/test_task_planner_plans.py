@@ -468,8 +468,10 @@ def test_kimi_code_runs_the_task_planner_through_its_cli_signed_in_not_with_a_ke
         tickets_root=tickets, drive=drive))
     assert done.status in ("awaiting_human", "ready")
     [req] = seen
+    # Its own web search (on for every agent, with no search limit), then Haskap's tools.
     assert [t for t in req["tools"] if t != "mcp__haskap__read_document"] == [
-        "mcp__haskap__code_search", "mcp__haskap__delegate", "mcp__haskap__file_editor",
+        "WebSearch", "mcp__haskap__code_search", "mcp__haskap__delegate",
+        "mcp__haskap__fetch_url", "mcp__haskap__file_editor",
         "mcp__haskap__git_history", "mcp__haskap__inspect_archive", "mcp__haskap__query_data"]
     assert "fix total" in req["transcript"]
     assert set(req["schema"]["properties"]) == set(schema.strict(SpecOut)["properties"])

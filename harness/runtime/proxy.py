@@ -297,11 +297,14 @@ class CallRecord:
     # recorded; "" when unknown. And the provider-hosted tools it asked for.
     family: str = ""
     hosted_tools: list[str] = field(default_factory=list)
-    # The web searches the provider ran for it, counted against the run's search limit
+    # The web searches the provider ran for it, recorded on the run's search count
     # (harness.entries.search_service.settle_hosted; 0 for a request that asked for none).
     searches: int = 0
     # What an error answer was (harness.providers.limits), or None.
     failure: dict | None = None
+    # How the answer said the model declined (wire.refusal: "refusal", "content_filter",
+    # "sensitive"), or "" (harness.host.refusals reads it).
+    refusal: str = ""
     # When the request's bytes were written upstream (``time.monotonic``, the
     # host's clock), under the lease on its connection's switch; None when it
     # was not sent. And whether the connection was turned off while it was
@@ -1209,8 +1212,8 @@ class _Handler(BaseHTTPRequestHandler):
         from harness.entries import search_service
 
         if search_service.claims(self):
-            # A web search on an entry's search grant: Haskap's search service, counted
-            # against the run's search limit (harness.entries.search_service).
+            # A web search on an entry's search grant: Haskap's search service, each search
+            # recorded (harness.entries.search_service).
             return search_service.handle(self)
         token = self._presented_token()
         grant = self.state.grant_for(token) if token else None
@@ -1324,8 +1327,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._reject(400, "provider-hosted tools are not allowed for this "
                                          "entry: " + ", ".join(barred), call)
             if "web_search" in call.hosted_tools:
-                # Its manifest allows the provider's own web search: capped at what is left
-                # of the run's searches, and counted from the answer.
+                # Its manifest allows the provider's own web search: bounded per request so
+                # its cost can be reserved, and counted from the answer.
                 from harness.entries import search_service
 
                 body, self._hosted_search, why = search_service.admit_hosted(
@@ -1479,6 +1482,7 @@ class _Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError):
             doc = None
         call.answered_model = wire.answered_model(doc)
+        call.refusal = wire.refusal(answer.protocol, doc)
         failure = limits.classify_http(answer.provider, status, doc,
                                        limits.reset_from_headers(headers))
         if failure is not None:

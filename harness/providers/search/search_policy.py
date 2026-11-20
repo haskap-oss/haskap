@@ -83,13 +83,12 @@ UNAVAILABLE = {
                       "on its Model providers card, or choose another search connection.",
     ALLOWANCE_EXHAUSTED: "The search connection is at its usage limit. Wait for it to "
                          "reset, or choose another search connection.",
-    LIMIT_EXCEEDED: "This run has used all the searches its limit allows. Raise the "
-                    "limit in Settings → Web search for the next run.",
+    LIMIT_EXCEEDED: "This run has used all the searches the limit it was started with "
+                    "allows. New runs have no search limit.",
     UNSUPPORTED: "The agent's connection cannot search here. Choose a search connection "
                  "that can, or give the agent a model on one.",
-    PAID_NOT_AUTHORIZED: "Paid search needs paid search turned on in Settings → Web "
-                         "search, and this run's API spending approval with a cap above "
-                         "zero.",
+    PAID_NOT_AUTHORIZED: "Paid search needs paid search allowed, and this run's API "
+                         "spending approval with a cap above zero.",
 }
 # A runtime failure kind (``research.jsonl`` ``failure``) as one of the codes.
 FAILURE_CODES = {"refused": PROVIDER_REFUSED, "quota": ALLOWANCE_EXHAUSTED,
@@ -461,9 +460,8 @@ def check_params(params: Mapping) -> list[tuple[str, str]]:
             out.append(("search_policy", "is not a record of search permissions"))
         elif params.get("search_connection") == _paid_connection() \
                 and not pol.get("paid_enabled"):
-            out.append(("search_connection", ("Paid search is off in Settings → Web search: "
-                                              "turn it on there to choose Kimi Platform "
-                                              "search for a run.")))
+            out.append(("search_connection", ("Paid search is off, so Kimi Platform "
+                                              "search cannot be chosen for a run.")))
     return out
 
 
@@ -876,8 +874,8 @@ def required_unavailable(params: Mapping | None, *, rts=None,
     paid_on = settings.paid_enabled if settings is not None else bool(pol.get("paid_enabled"))
     if sel.connection == routes.KIMI_PLATFORM and not paid_on:
         return Unavailable(PAID_NOT_AUTHORIZED, "This task needs web search through paid Kimi "
-                                                "Platform search, and paid search is off in "
-                                                "Settings → Web search.", fix=SETTINGS_AT)
+                                                "Platform search, and paid search is off.",
+                           fix=PROVIDERS_AT)
     # The connections: the first agent allowed to search with no route that works.
     from harness.agents import chain as chain_mod
 

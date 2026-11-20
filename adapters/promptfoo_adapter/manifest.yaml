@@ -100,7 +100,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Its judge runs nothing; a promptfooconfig.yaml may name script assertions or providers
   # it runs as its own child processes, so every program it starts is checked at the kernel
   # before it runs, and refused ones fail with "Operation not permitted".

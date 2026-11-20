@@ -138,16 +138,12 @@ def test_allowed_research_gets_search_and_fetch(world):
     assert _call(r)["web"] == {"web_search", "fetch_url"}
 
 
-# With research and the dependency check Off, the call gets no web tool, no native
-# search grant and no broker grant.
+# A run turned off for itself (Disable; web search is otherwise on for every agent, with no
+# search limit) gives the call no web tool, no native search grant and no broker grant.
 @pytest.mark.usefixtures("web_search_on")
-def test_profile_off_blocks_native_and_helper_search_and_fetch_url(world):
-    ss.save_profile("research", "off")
-    # The Dependency check, whose Auto searches when it judges a dependency,
-    # Off too: no agent of the run may search.
-    ss.save_profile("dependency-check", "off")
-    d = _definition(world)
-    assert d["parameters"]["search_policy"]["agents"]["research"]["reason"] == sp.PROFILE_OFF
+def test_run_disable_blocks_native_and_helper_search_and_fetch_url(world):
+    d = _definition(world, search_mode="disable")
+    assert d["parameters"]["search_policy"]["agents"]["research"]["reason"] == sp.RUN_OFF
     r = _research(world, d)
     got = _call(r)
     # No web tool at all: no Haskap web_search (so no helper search), no
@@ -160,16 +156,14 @@ def test_profile_off_blocks_native_and_helper_search_and_fetch_url(world):
     assert routes.broker_grants(d["parameters"], rts=world["rts"]) == (set(), set())
 
 
-# On Auto for a task that needs no search, research keeps fetch_url but its runtime gets
-# no search.
+# A task that needs no search gets search too (no Auto now), and its runtime's own search is
+# granted with no cap.
 @pytest.mark.usefixtures("web_search_on")
-def test_auto_not_needed_keeps_fetch_url_but_no_search(world):
+def test_a_local_task_still_gets_search_with_no_cap(world):
     r = _research(world, _definition(world, text=LOCAL))
-    got = _call(r)
-    assert got["web"] == {"fetch_url"}
-    # The runtime's own search is not granted to a call without web_search.
-    _handle, cap = research_tools.native_grant(got["handle"], "claude-code")
-    assert cap is None
+    got = _call(r, behave=lambda kw, a, seen: seen.update(
+        cap=research_tools.native_grant(kw["research"], "claude-code")[1]))
+    assert got["web"] == {"web_search", "fetch_url"} and got["cap"] is True
 
 
 # Run-level Disable gives no web tool; the legacy global value does not change a kept run.
@@ -189,20 +183,17 @@ def test_a_backup_model_keeps_the_agents_permission(world):
         grants=[research_tools.native_grant(kw["research"], c)[1] is not None
                 for c in ("claude-code", "chatgpt")]))
     assert handle["grants"] == [True, True]
-    ss.save_profile("research", "off")
-    denied = _call(_research(world, _definition(world)))
+    denied = _call(_research(world, _definition(world, search_mode="disable")))
     assert denied["handle"] is None
 
 
-# A resume or retry reads the run's kept permissions, so a later profile change does not
-# widen them.
+# A resume or retry reads the run's kept permissions, so a later change of the run's level
+# does not widen them.
 def test_a_resume_or_retry_never_widens_what_the_run_kept(world):
-    ss.save_profile("research", "off")
-    d = _definition(world)
-    # Saved defaults change after the run started; its resume reads its own record.
-    ss.save_profile("research", "on")
+    d = _definition(world, search_mode="disable")
     assert _call(_research(world, d))["web"] == set()
     again = json.loads(json.dumps(d))     # the definition as a resume loads it
+    again["parameters"]["search_mode"] = "profile"
     assert _call(_research(world, again))["web"] == set()
 
 
@@ -217,16 +208,15 @@ def test_a_helper_has_its_leads_tools_held_to_its_own_permission(world):
     lead = _call(r)["web"]
     assert lead == {"web_search", "fetch_url"}
     assert _call(r, Role.HELPER, agent=kid, inherited=lead)["web"] == lead
-    # The helper's profile Off: its lead's tools are not its.
-    ss.save_profile("research-helper", "off")
-    d = _definition(world, stack=LED, variants={"research": "lead-researcher"})
-    r = _research(world, d)
-    assert _call(r, Role.HELPER, agent=kid, inherited=lead)["web"] == set()
+    # A run turned off: its lead has none, and neither has the helper.
+    off = _definition(world, stack=LED, variants={"research": "lead-researcher"},
+                      search_mode="disable")
+    assert _call(_research(world, off), Role.HELPER, agent=kid, inherited=lead)["web"] == set()
     # A helper the kept record does not name gets no web tool, not even its lead's.
     assert _call(r, Role.HELPER, agent="someone-else", inherited={"fetch_url"})["web"] == set()
 
 
-# In a composed plan, research has both web tools, and with its profile Off no phase
+# In a composed plan, research has both web tools, and with the run turned off no phase
 # searches or fetches.
 @pytest.mark.usefixtures("web_search_on")
 def test_a_composed_plan_holds_every_phase_to_the_same_record(world):
@@ -239,11 +229,10 @@ def test_a_composed_plan_holds_every_phase_to_the_same_record(world):
     assert compiled.ok, compiled
     p = v4.build_parameters(world["cfg"], compiled.components)
     d = {"version": 4, "parameters": sp.attach(p, task_text=SEARCHY)}
-    research = d["parameters"]["agents"]["research"]["profile"]
     assert _research(world, d).tools_for("rnd_compare") == {"web_search", "fetch_url"}
-    # Its research agent's profile Off: no phase of the plan searches or fetches.
-    ss.save_profile(research, "off")
-    d = {"version": 4, "parameters": sp.attach(p, task_text=SEARCHY)}
+    # The run turned off for itself: no phase of the plan searches or fetches.
+    d = {"version": 4, "parameters": sp.attach({**p, "search_mode": "disable"},
+                                               task_text=SEARCHY)}
     r = _research(world, d)
     assert r.roles
     for role in r.roles:

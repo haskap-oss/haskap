@@ -19,6 +19,7 @@ def test_new_run_records_the_effective_values_at_start():
     params = agent_settings.attach({"agents": {"builder-a": {"profile": "builder"}}})
     search_settings.save_profile("builder", "off")
     row = agent_settings.recorded(params)["builder-a"]
-    assert row["web_search"] == agent_settings.AUTO
+    # (Web search is On for every agent: no per-agent choice, 2026-11-20.)
+    assert row["web_search"] == agent_settings.ON
     assert row["communication"] == agent_settings.HANDOFFS
     assert row["interrupts"] == agent_settings.SILENT

@@ -1463,13 +1463,9 @@ def _field_named(p: dict) -> dict:
 # and the run allows.
 # Returns: The new CustomAgent.
 # Errors: AgentRefused with parse_import()'s problems (nothing written); OSError.
-# Side effects: Writes the record; saves the agent's Web search mode as off.
+# Side effects: Writes the record. It searches only once given Web access (its tools).
 def import_agent(doc: Any) -> CustomAgent:
-    from harness.runtime import search_settings
-
     got = parse_import(doc)
     if not got["ok"]:
         raise AgentRefused(got["problems"])
-    agent = create(got["agent"])
-    search_settings.save_profile(agent.id, search_settings.OFF)
-    return agent
+    return create(got["agent"])

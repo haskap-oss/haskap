@@ -194,11 +194,12 @@ def test_a_builder_on_auto_searches_with_claude_codes_own_tool_when_the_task_nee
 @needs_claude_code()
 def test_a_builder_on_auto_gets_no_search_when_the_task_does_not_need_it(
         claude, tmp_path, monkeypatch):
+    # Search is on for every agent (no Auto now): the builder is offered Claude Code's own
+    # WebSearch even when the planner said the task needs none; what it searched is counted.
     out, offered, searched, r = _claude_builder(claude, tmp_path, monkeypatch, NOT_NEEDED)
     assert out is not None
-    assert offered and not any("WebSearch" in o or "mcp__haskap__fetch_url" in o
-                               or "mcp__haskap__web_search" in o for o in offered)
-    assert searched == [] and _rows(r.run_dir) == [] and r.policy.counter.used == 0
+    assert offered and all("WebSearch" in o for o in offered)
+    assert r.policy.counter.used == len(searched)
 
 
 # ------------------------------------------------------------------ Codex
@@ -304,6 +305,6 @@ def test_a_builder_on_auto_searches_with_codexs_own_tool_only_when_the_task_need
         assert (row["role"], row["via"], row["connection"]) == ("builder", "own", "chatgpt")
         assert r.policy.counter.used == 1
     else:
-        assert not [t for t in tools if t == "web" or t.startswith("web.")
-                    or t.endswith(("web_search", "fetch_url"))], tools
+        # Search is on for every agent (no Auto now): offered, and nothing sent unasked.
+        assert "web.run" in tools and "mcp__haskap.fetch_url" in tools, tools
         assert codex["search"] == [] and r.policy.counter.used == 0

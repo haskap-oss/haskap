@@ -90,7 +90,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # The scripts its model writes run inside its own process (a forked child exec()s each
   # one), so no hook can check a script before it runs: the scripts themselves run
   # unchecked inside the sandbox. Every program a script (or AIDE) starts is checked at the

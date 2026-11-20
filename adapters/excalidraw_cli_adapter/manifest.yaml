@@ -99,7 +99,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: run-limit
+  search: recorded
   risky_commands: hooks
   result_checks: by-output-kind
   approval: settings-mode

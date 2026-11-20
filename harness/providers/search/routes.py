@@ -387,9 +387,9 @@ def strict_refusal(connection: str, model: str = "", *, strict: bool = True) -> 
     if e is None or e.under_strict != STRICT_DISABLED:
         return ""
     on = f" on {_slug(model)}" if model else ""
-    return (f"strict search limits are on, and Codex's search{on} uses OpenAI's hosted search "
-            "tool, which Haskap can only stop after it is sent; turn off Strict search limits "
-            "in Settings → Web search to allow it")
+    return (f"strict search limits are on for this run, and Codex's search{on} uses OpenAI's "
+            "hosted search tool, which Haskap can only stop after it is sent; new runs have no "
+            "search limit")
 
 
 # Returns (status, reason) for a connection from its accounts.Route record r (None when
@@ -660,10 +660,11 @@ def granted_here(provider: str) -> bool:
         return False
 
 
-# Bounds of search, per run unless said: how many searches a run may make (its
-# own runtime's and its helper turns' together), how long one helper turn may
-# take, and the most model requests a helper turn may make.
-MAX_SEARCHES_PER_RUN = 20
+# Bounds of search, per run unless said: how many searches a run may make (None: no
+# limit; web search is on with no search limit, by the owner's decision, 2026-11-20:
+# every search is still recorded), how long one helper turn may take, and the most
+# model requests a helper turn may make.
+MAX_SEARCHES_PER_RUN: int | None = None
 HELPER_TIMEOUT_SECONDS = 180
 HELPER_MAX_REQUESTS = 4
 
@@ -691,10 +692,10 @@ EGRESS = {
 
 
 # Returns the most searches a run may make: parameters.search_limit when it is a
-# positive int, else the kept search_policy.limit when it is one, else
-# MAX_SEARCHES_PER_RUN; capped at 100. Callers build the run's SearchCounter with it
-# (harness.research.run, planner_search, the broker); search_switch may lower it.
-def search_limit(params: Mapping | None) -> int:
+# positive int (an older run's record), else the kept search_policy.limit when it is
+# one, else MAX_SEARCHES_PER_RUN (None: no limit); capped at 100. Callers build the run's
+# SearchCounter with it (harness.research.run, planner_search, the broker).
+def search_limit(params: Mapping | None) -> int | None:
     if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
         params = params["parameters"]
     raw = params.get("search_limit") if isinstance(params, Mapping) else None

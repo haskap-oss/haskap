@@ -118,7 +118,7 @@ def test_check_again_keeps_the_providers_words_not_the_sentence_shown_about_them
                "error": {"message": REASON}}
     session, opened = session_factory(items=[refused])
     out = refusals.check_again("chatgpt", session=session, rts=rts)
-    assert out["outcome"] == "refused" and len(opened) == 1 and opened[0]["search_cap"] == 1
+    assert out["outcome"] == "refused" and len(opened) == 1 and opened[0]["search_cap"] is None
     kept = refusals.current("chatgpt")
     assert kept["reason"] == REASON and kept["source"] == "check"
     # The sentence is said about them, once.

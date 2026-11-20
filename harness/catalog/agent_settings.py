@@ -50,7 +50,10 @@ class Trait:
 
 
 TRAITS = {
-    "web_search": Trait("web_search", "Web search", AUTO, (
+    # Web search is on for every agent that can search, with no search limit (the owner's
+    # decision, 2026-11-20): Auto and Off are kept only to read older records, and a
+    # profile's or a workflow's choice is not applied (effective, workflow_view).
+    "web_search": Trait("web_search", "Web search", ON, (
         Choice(AUTO, "Auto", "Searches when the task needs current outside information."),
         Choice(ON, "On", "May search the web when the run allows it."),
         Choice(OFF, "Off", "Does not search unless this run explicitly allows it."),
@@ -178,7 +181,7 @@ def workflow_view(profile_id: str, parameters: Mapping | None, *, settings=None)
     reasons = {key: "" for key in FIELDS}
     mine = parameters or {}
     for key in FIELDS:
-        if mine.get(key) in TRAITS[key].values:
+        if key != "web_search" and mine.get(key) in TRAITS[key].values:
             values[key] = mine[key]
             sources[key] = WORKFLOW
             reasons[key] = str(mine.get("reason") or "")[:REASON_MAX]
@@ -194,8 +197,6 @@ def effective(params: Mapping | None, *, settings=None) -> dict[str, dict]:
     agents = params.get("agents") if isinstance(params.get("agents"), Mapping) else {}
     overrides = params.get("agent_parameters") \
         if isinstance(params.get("agent_parameters"), Mapping) else {}
-    legacy = params.get("search_overrides") \
-        if isinstance(params.get("search_overrides"), list) else []
     out = {}
     for aid, raw in agents.items():
         if not isinstance(raw, Mapping):
@@ -207,19 +208,12 @@ def effective(params: Mapping | None, *, settings=None) -> dict[str, dict]:
         mine = overrides.get(aid) if isinstance(overrides.get(aid), Mapping) else {}
         for key in FIELDS:
             value = mine.get(key)
-            if value in TRAITS[key].values:
+            if key != "web_search" and value in TRAITS[key].values:
                 values[key] = value
                 sources[key] = WORKFLOW
                 reasons[key] = str(mine.get("reason") or "")[:REASON_MAX]
-        if aid in legacy and "web_search" not in mine:
-            values["web_search"] = ON
-            sources["web_search"] = RUN
-            reasons["web_search"] = "Allowed for this run."
-        if run_mode == search_policy.ENABLE and values["web_search"] != OFF:
-            values["web_search"] = ON
-            sources["web_search"] = RUN
-            reasons["web_search"] = "Enabled for this run."
-        elif run_mode == search_policy.DISABLE:
+        if run_mode == search_policy.DISABLE:
+            # The person turned search off for this one run (`--no-search`).
             values["web_search"] = OFF
             sources["web_search"] = RUN
             reasons["web_search"] = "Turned off for this run."

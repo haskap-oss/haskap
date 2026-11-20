@@ -369,9 +369,12 @@ def host_agent_for(route: str) -> str:
 # too) or an extracted node (an extracted agent, run by harness.host.extracted.Runner on
 # its entry's entry point, its provenance recorded first as host_extracted), once, through
 # harness.entries.step.run_in. A finished run journalled earlier is taken up instead. A step
-# the run's allowance does not admit waits for it (wait_for_allowance).
+# the run's allowance does not admit waits for it (wait_for_allowance). A step its model
+# declined under its own safety rules is moved, this once, to a connected provider of another
+# model family (harness.host.refusals; ``_moved``: that move, for the step run again).
 # Returns: The node's result (for an extracted agent, with its credit and typed outputs).
-def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
+def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
+               _moved: dict | None = None) -> dict:
     from harness.entries import registry, support
     from harness.entries import step as entry_step
     from harness.host import journal as journal_mod
@@ -420,7 +423,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
     if as_check is not None:
         # A check of the run's working copy works in it; one of results, on their copies.
         shared = not as_check.of
-    folder = run.host_dir / "nodes" / f"{node.id}-{visit}"
+    folder = run.host_dir / "nodes" / f"{node.id}-{visit}{'-moved' if _moved else ''}"
     if shared and run.workspace is None:
         return _failed(f"{node.id} works in the run's copy of the repository, and this run "
                        "has none")
@@ -433,6 +436,10 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
     from harness.host import modifiers as mods
 
     chosen = (mods.of(run, "model", node.id) or {}).get("model") or node.model
+    if _moved:
+        # This step alone, on the provider it was moved to; the run's other steps, and a later
+        # visit of this one, keep the model the person chose.
+        chosen = _moved["model"]
     route, model = (chosen.split("/", 1)[0], chosen) if chosen else (run.route, run.model)
     limit = (mods.of(run, "time_limit", node.id) or {}).get("seconds")
     cap = mods.of(run, "spending_cap", node.id)
@@ -473,11 +480,16 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
         if isinstance(offered, dict):
             return offered
     task = "\n\n".join(t for t in (node.task.strip(), _handoff(run, node, results)) if t)
-    journal.start(oid, "entry", node=node.id, entry=entry_id)
+    if not _moved:
+        journal.start(oid, "entry", node=node.id, entry=entry_id)
     runner = None
     if agent is not None:
         runner = hx.Runner(agent, node.settings)
         _record_extracted(run, node, visit, agent, staged)
+    # What the step's own record is read from for a refusal (harness.host.refusals): the
+    # proxy's records of its requests, and whether it changed the working copy it shares.
+    calls_before = len(getattr(getattr(run.proxy, "state", None), "calls", None) or ())
+    copy_before = snapshot(workspace) if shared else None
     while True:
         refused = len(getattr(ledger, "refusals", None) or ())
         controls, watching = _held_while_paused(Path(run.run_dir), node.id)
@@ -514,6 +526,17 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
                                         f"out: {later[-1]}")
             continue
         break
+    if not rec.get("blocker") and m.models is not None \
+            and getattr(m.models, "protocol", "") != "none":
+        moved = _declined(run, node, visit, m, entry_id, model, rec, calls_before, copy_before,
+                          workspace, _moved)
+        if moved is not None and moved.get("model"):
+            # The same step, the same task, word for word, on another family's provider.
+            return _run_entry(run, journal, node, visit, results, _moved=moved)
+        if moved is not None:
+            # No other family connected: the step stops here, and says so.
+            rec = {**rec, "status": "failed", "blocker": "refused",
+                   "detail": moved["words"]}
     result = {"status": rec["status"], "outcome": rec["status"],
               "detail": str(rec.get("detail") or "")[:4000],
               "outputs": list(rec.get("outputs") or []),
@@ -524,6 +547,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
               # (A skill pack has no models of its own: its host's requests are its own.)
               "rehosted": m.models is not None
               and m.models.connections.get(support.connection_of(route)) == "rehost"}
+    if _moved:
+        result["moved"] = {k: _moved[k] for k in ("from_model", "model", "reason")}
     if agent is not None:
         result["agent"] = agent.id
         result["credit"] = hx.credit(agent)
@@ -538,6 +563,10 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
     if rec.get("blocker"):
         # Refused before it started: not journalled, so a resume tries it again.
         result["blocker"] = rec["blocker"]
+        if rec["blocker"] == "refused":
+            # Declined by its model with no other family connected: the run stops here, and
+            # a resume asks the step's own model first again.
+            result["halt"] = {"kind": "external_blocker", "detail": result["detail"]}
         return result
     if node.type == "agent" and node.verdict_file and result["status"] == "completed":
         result["verdict"], result["note"] = _verdict(workspace, node.verdict_file)
@@ -546,6 +575,42 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
         _decide_as_check(run, node, visit, point, result)
     journal.finish(oid, result)
     return result
+
+
+# Sees whether the step's model declined it under its own safety rules (harness.host.refusals
+# .detect, on the step's own record) and, when it did: says so in the run's Chat and records it
+# (audit event host_step_moved, host/refusals.json, the state folder's refusals.jsonl), and
+# chooses a connected provider of another model family for this one step.
+# Never re-prompts the declining model, and never adds words meant to get any model past its
+# own safety rules: the step moves to another provider with exactly the task it had.
+# Returns: None when it was not declined; else {"model" (the provider's "route/model"; "" when
+#   none is connected, or when it was declined again after its one move), "from_model",
+#   "reason", "words"}.
+def _declined(run: HostRun, node, visit: int, m, entry_id: str, model: str, rec: dict,
+              calls_before: int, copy_before, workspace: Path, moved: dict | None):
+    from harness.host import refusals
+
+    calls = list(getattr(getattr(run.proxy, "state", None), "calls", None) or ())[calls_before:]
+    changed = copy_before is not None and snapshot(workspace) != copy_before
+    found = refusals.detect(rec, calls, Path(run.run_dir), changed=changed)
+    if found is None:
+        return None
+    if moved:
+        # Declined on the second family too: no third try (and never back to the first);
+        # the step stops, said and recorded like a step with nowhere to go.
+        alt, why = "", (f"It was already moved here from {refusals.family_words(moved['from_model'])}"
+                        ", and Haskap moves a step once")
+    else:
+        alt, why = refusals.alternative(model, m, pool=[run.second_model, *run.reviewers])
+    said = refusals.words(node.id, model, moved_to=alt, why_none=why)
+    refusals.remember(run.host_dir, {"step": node.id, "entry": entry_id, "visit": visit,
+                                     "from_model": model, "to_model": alt,
+                                     "reason": found.reason, "how": found.how,
+                                     "code": found.code})
+    run.record(events.HostStepMoved(node=node.id, visit=visit, entry=entry_id,
+                                    from_model=model, to_model=alt, reason=found.reason,
+                                    how=found.how, words=said))
+    return {"model": alt, "from_model": model, "reason": found.reason, "words": said}
 
 
 # Copies the outputs of the nodes ``of`` names (their last results) into ``dest``, each as

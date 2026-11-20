@@ -846,7 +846,8 @@ async def run_role_on_plan(
                 if scratch is not None else None)
     # Web search on this runtime (harness.research.routes): granted, the role
     # searches with the runtime's own tool and Haskap's web_search is not
-    # offered beside it; ``search_cap`` is the run's searches left.
+    # offered beside it; ``search_cap`` is True (no search limit) or the searches left
+    # under a limit an older run kept.
     from harness.providers.search import routes as search_routes
     from harness.research import tools as research_tools
 
@@ -995,7 +996,8 @@ async def run_role_on_plan(
 
         pins = continuity.CallPins(
             task=message, role=role.value, writes=not reads_only and role not in TOOL_LESS_ROLES,
-            search=(f"allowed, at most {search_cap} searches in this call" if search_cap else ""),
+            search=("" if not search_cap else "allowed" if search_cap is True
+                    else f"allowed, at most {search_cap} searches in this call"),
             connection=f"{_ROUTE_NAMES.get(provider, provider)} (subscription)",
             run_id=run_id, stage=str(stage or ""),
             continues=next((p.name for p in Path(replay_from).parents

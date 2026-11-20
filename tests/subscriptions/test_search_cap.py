@@ -248,28 +248,22 @@ class _Session:
         self.server.close()
 
 
-# Checks that a helper session granted one search keeps its first result, records the
-# second as a limit failure without results, and counts one run search.
+# Checks that a helper session has no search cap (web search has no search limit, by the
+# owner's decision of 2026-11-20): it keeps its first result, its second search runs too, no
+# limit failure is recorded, and both are counted as the run's searches.
 @pytest.mark.usefixtures("web_search_on")
-def test_a_helper_search_keeps_its_first_result_and_records_the_excess_as_a_limit(tmp_path):
+def test_a_helper_search_has_no_cap_and_counts_every_search_it_ran(tmp_path):
     opened: list = []
     setup = _researcher(tmp_path, {"search_connection": "chatgpt"})
     setup.policy.session = _Session(tmp_path / "rt", TWO, LATE_DONE, opened)
     out = WebSearchExecutor(setup)(HaskapWebSearchAction(query="haskap berry", limit=3))
     assert not out.is_error, out.text
-    assert "example.org/haskap" in out.text and "example.org/late" not in out.text
-    # The helper session was granted one search.
-    assert [(o["search"], o["search_cap"]) for o in opened] == [(True, 1)]
-    search, limit = _rows(tmp_path)
-    assert (search["kind"], search["via"], search["connection"]) == ("search", "helper", "chatgpt")
-    assert search["result_count"] == 1 and not search.get("over_limit")
-    assert search["usage"]["searches"] == 1 and search["usage"]["searches_stopped"] == 1
-    assert (limit["kind"], limit["failure"], limit["target"]) == ("failure", "limit",
-                                                                  "haskap again")
-    assert limit["refused"] is False and "allowance" in limit["reason"]
-    assert limit["connection"] == "chatgpt" and "example.org" not in json.dumps(limit)
-    # One of the run's searches (the call's), not two.
-    assert setup.policy.counter.used == 1
+    assert "example.org/haskap" in out.text
+    assert [(o["search"], o["search_cap"]) for o in opened] == [(True, None)]
+    rows = _rows(tmp_path)
+    assert [r["kind"] for r in rows] == ["search"]
+    assert rows[0]["via"] == "helper" and not rows[0]["usage"].get("searches_stopped")
+    assert setup.policy.counter.used == rows[0]["usage"]["searches"] == 2
 
 
 # Checks that a role's own Codex granted the run's one remaining search is stopped at
@@ -377,22 +371,19 @@ def plan(tmp_path, monkeypatch):
     auth.close()
 
 
-# Checks with the pinned Codex that a helper turn is stopped at its second search,
-# recording one search and one limit failure; prints what was sent for inspection.
+# Checks with the pinned Codex that a helper turn is not stopped at its second search (no
+# search cap): one search record, no limit failure.
 @pytest.mark.usefixtures("web_search_on")
 @needs_codex()
 @pytest.mark.toolchain
-def test_the_pinned_codex_helper_turn_is_stopped_at_its_second_search(plan):
+def test_the_pinned_codex_helper_turn_has_no_search_cap(plan):
     setup = _researcher(plan["tmp"], {"search_connection": "chatgpt"})
     out = WebSearchExecutor(setup)(HaskapWebSearchAction(query="haskap berry", limit=3))
     assert not out.is_error, out.text
     rows = _rows(plan["tmp"])
-    assert [(r["kind"], r.get("failure")) for r in rows] == [("search", None),
-                                                            ("failure", "limit")]
-    assert rows[0]["result_count"] == 1 and rows[0]["usage"]["searches"] == 1
-    # Its query, when Codex reported it after the stop; never the call's own.
-    assert rows[1]["target"] in ("haskap 1", "")
-    print("PINNED_CODEX_LIMIT_TARGET", repr(rows[1]["target"]))
+    # No search cap: no limit failure, every search it ran counted.
+    assert [(r["kind"], r.get("failure")) for r in rows] == [("search", None)]
+    assert rows[0]["result_count"] >= 1 and rows[0]["usage"]["searches"] >= 1
     print("PINNED_CODEX_SENT", len(plan["sent"]))
 
 

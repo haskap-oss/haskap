@@ -507,6 +507,12 @@ class Planner(Conversation):
                 + [{"question": q["question"], "answer": (s.get("answers") or [None] * 99)[i]}
                    for s in self.doc.get("surveys") or [] if s.get("answers")
                    for i, q in enumerate(s["questions"])]}
+            # A planned entry its model declined before (its safety rules), said on the step
+            # and to the person (harness.host.refusals: the earlier runs' record).
+            for s in steps:
+                said = _refused_before(s, str(self.doc.get("connection") or ""))
+                if said:
+                    s["refused_before"] = said
             self.doc["plan"] = steps
             self.doc["alternatives"] = alternatives
             self.doc.update(workflow=wf, workflow_sha256=sha, workflow_from="plan",
@@ -521,6 +527,8 @@ class Planner(Conversation):
                    "there until the person starts the plan." if placed else "")
                 + (" Your own workflow was for the earlier plan, so it is replaced: call "
                    "propose_workflow again if this plan still needs one." if had_own else "")
+                + ("".join(f" Tell the person: step {s['n']}: {s['refused_before']}"
+                           for s in steps if s.get("refused_before")))
                 + (" Note what does not work on this connection: " + "; ".join(notes)
                    if notes else ""), False)
 
@@ -950,6 +958,20 @@ def _offered() -> list[str]:
 
 # Returns: What Haskap is told of the models a run can be set to (_offered), or "" when none
 #   are known.
+def _refused_before(step: dict, model: str) -> str:
+    # Returns: What to tell the person of a planned step whose entry the planned model (the
+    #   step's own, else the conversation's) declined in an earlier run, or "".
+    try:
+        from harness.host import refusals
+
+        model = str(step.get("model") or model)
+        return refusals.planning_note(str(step.get("entry") or ""),
+                                      str(step.get("name") or step.get("entry") or ""), model) \
+            if model else ""
+    except Exception:  # noqa: BLE001 - a note, never a reason the plan is not recorded
+        return ""
+
+
 def models_text() -> str:
     offered = _offered()
     return ("The models the person has connected, the only values a `sets: model` (or "

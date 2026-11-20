@@ -400,6 +400,13 @@ def collect(run_dir: Path) -> dict:
                                                               "spending_cap", "web_limit"):
             add("audit", i, run, at=at, kind="control", control=str(r.get("control")),
                 text=f"{r.get('control')}: {str(r.get('reason') or '')[:300]}".rstrip(": "))
+        elif e == "host_step_moved":
+            # A step its model declined (its safety rules), moved to another family's
+            # provider for that one step, or stopped (harness.host.refusals).
+            add("audit", i, None, node=str(r.get("node") or ""), entry=str(r.get("entry") or ""),
+                at=at, kind="control", control="model_moved",
+                from_model=str(r.get("from_model") or ""), to_model=str(r.get("to_model") or ""),
+                text=str(r.get("words") or "")[:600])
         elif e == "host_result_check":
             add("audit", i, None, node=str(r.get("node") or ""), entry="", at=at, kind="check",
                 check=str(r.get("check") or ""), verdict=str(r.get("status") or ""),

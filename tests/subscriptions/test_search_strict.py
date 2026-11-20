@@ -461,51 +461,16 @@ def _planner_search_args(tmp, monkeypatch, connection: str, model: str, *,
         research_tools.uninstall(handle)
 
 
-# Checks that a turn of Haskap on Codex keeps Settings' strict limits: its session is
-# opened strict, so a hook that cannot start means no search is offered or sent; with
-# strict limits turned off in Settings its session is opened without them.
-@pytest.mark.usefixtures("web_search_on")
-@needs_codex()
-def test_a_task_planner_codex_session_runs_the_hook_start_check_under_strict_limits(
-        codex, monkeypatch):  # noqa: F811
-    args = _planner_search_args(codex["tmp"], monkeypatch, "chatgpt", "gpt-5.6-terra")
-    assert args.get("search_strict") is True
-    monkeypatch.setattr(codex_runtime, "system_python", lambda: "/nonexistent/python3")
-    seen = _script(codex, [_web("httpx latest release")])
-    a = _server(codex, "planner", strict=args.get("search_strict", False))
-    a.start()
-    try:
-        tid = a.start_thread(model="gpt-5.6-terra", instructions="R")["id"]
-        a.run_turn(tid, [{"type": "text", "text": "find it"}], output_schema=None, timeout=120)
-    finally:
-        a.close()
-    assert "search hook did not start or did not ask" in a.withdrawn
-    assert "web" not in _offered(seen[0]) and codex["search"] == []
-    loose = _planner_search_args(codex["tmp"], monkeypatch, "chatgpt", "gpt-5.6-terra",
-                                 strict=False)
-    assert "search_strict" not in loose
+# Checks that a turn of Haskap is never opened under Strict search limits now (retired with the
+# search limits, 2026-11-20), on Codex and on the Kimi Code CLI, whatever an old saved
+# "strict" says: its own runtime's search is granted with no cap.
+@pytest.mark.parametrize("connection,model", [("chatgpt", "gpt-5.6-terra"),
+                                              ("kimi-code", "kimi-code/kimi-for-coding")])
+def test_a_task_planner_session_is_not_opened_under_strict_limits(
+        tmp_path, monkeypatch, connection, model):
+    from harness.runtime import search_settings as ss
 
-
-# Checks that a turn of Haskap on the Kimi Code CLI keeps Settings' strict limits: a
-# hook that cannot start means no WebSearch is offered and nothing reaches Kimi.
-@pytest.mark.usefixtures("web_search_on")
-@needs_real_cli()
-def test_a_task_planner_kimi_session_runs_the_hook_start_check_under_strict_limits(
-        kimi, monkeypatch, tmp_path):
-    from harness.subscription import kimi_server as ks
-
-    args = _planner_search_args(tmp_path, monkeypatch, "kimi-code", "kimi-code/kimi-for-coding")
-    assert args.get("search_strict") is True
-    kimi.real()
-    searched = _serve_kimi_search(kimi.world)
-    kimi.sign_in()
-    monkeypatch.setattr(ks, "_system_python", lambda: "/nonexistent/python3")
-    asked = _kimi_script(kimi)
-    s = _kimi_session(strict=args.get("search_strict", False))
-    try:
-        opened = s.open()
-        s.turn(text="find it", images=[], output_schema=None)
-    finally:
-        s.close()
-    assert "search hook did not start or did not ask" in opened["search_withdrawn"]
-    assert not any("WebSearch" in n for n in asked) and searched == []
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "planner-cfg"))
+    ss.save({"strict": True})
+    args = _planner_search_args(tmp_path, monkeypatch, connection, model)
+    assert "search_strict" not in args

@@ -478,7 +478,8 @@ def test_an_api_route_in_any_chain_needs_the_approved_allowance(world, monkeypat
                            rts=world["rts"])
     assert team["routing"]["requires_allowance"] is True and team["allowance"]["required"] is True
     assert team["routing"]["api_assigned"] == [] and team["routing"]["subscription_with_backup"] == []
-    assert [r["kind"] for r in team["routing"]["possible_api_routes"]] == ["web_search"]
+    # (Each agent may search now, so each agent's search is that paid route: search alone.)
+    assert {r["kind"] for r in team["routing"]["possible_api_routes"]} == {"web_search"}
     assert team["routing"]["web_search_note"] == ""
     # With no search key held there is nothing to approve.
     bare = tw.routes(monkeypatch, connected=("chatgpt", "claude-code", "glm-coding"))

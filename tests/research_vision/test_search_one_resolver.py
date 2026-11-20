@@ -92,7 +92,8 @@ def test_who_searches_is_the_resolvers_answer_everywhere(world):
         # The Dependency check under Auto may search (when it judges a
         # dependency, if the task does not already have it search): its
         # runtime is granted it.
-        dep_auto = mode != "disable" and dependency == "auto"
+        # (Every agent may search now, a saved Off ignored: only the run's Disable stops it.)
+        dep_auto = mode != "disable"
         assert ("dependency-check" in allowed | sp.dependency_searchers(p)) is dep_auto, case
         grants, _ = routes.broker_grants(p, rts=rts)
         if dep_auto and connection != "kimi":

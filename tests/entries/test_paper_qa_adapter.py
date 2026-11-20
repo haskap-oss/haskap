@@ -134,7 +134,7 @@ def test_its_manifest_and_upstream_copy():
     assert e.source_refusal() == ""
     m = e.manifest
     # One search per question through Haskap's search service, under the run's limits.
-    assert m.network.search == "haskap" and m.controls["search_cap"] == "run-limit"
+    assert m.network.search == "haskap" and m.controls["search"] == "recorded"
     assert m.controls["risky_commands"] == "no-commands"
     assert [o.kind for o in m.entry_points[0].outputs] == ["report", "data"]
     for connection in ("api_key", "openrouter", "claude_sub", "chatgpt_sub"):

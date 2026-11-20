@@ -285,7 +285,7 @@ def test_saving_or_changing_selections_never_probes_and_check_again_is_one_searc
     state = server.UIState.__new__(server.UIState)
     code, out = state.search_check_again({"connection": "chatgpt"}, session=session)
     assert code == 200 and out["ok"] and out["outcome"] == "searched"
-    assert len(sent) == 1 and len(opened) == 1 and opened[0]["search_cap"] == 1
+    assert len(sent) == 1 and len(opened) == 1 and opened[0]["search_cap"] is None
     assert refusals.current("chatgpt") is None
     assert out["search"]["status"] == routes.AVAILABLE
     # A route that is not refused is not probed.

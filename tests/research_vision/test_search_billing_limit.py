@@ -49,7 +49,7 @@ def test_kimi_code_search_says_what_past_the_membership_limit_may_be_charged_to(
     assert row["billing_line"] == "Included in your Kimi Code membership usage. " + NOTE
     assert search_view.card("kimi-code", rts)["line"] == (
         "Web search: included in your Kimi Code membership usage."
-        + " Not yet confirmed for this sign-in. " + routes.LIMIT_NOTES["kimi-code"])
+        + " Not yet confirmed for this sign-in.")
     [aux] = rc.aux_routes(rts, research=True)
     line, gap = rc.search_aux_line(aux, excluded=True)
     assert not gap and "Kimi Code membership search" in line and line.endswith(NOTE)

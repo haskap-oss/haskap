@@ -174,7 +174,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search: blocked
   # Each agent's shell commands through its PreToolUse hook (interactive sessions too). Gas
   # Town's own bookkeeping (git, bd, dolt, tmux) runs inside the same jail, with no network.
   risky_commands: hooks
