@@ -3695,10 +3695,10 @@ async function drawSystemSection(page, mine, tab){
   conv.append(...convSettingsRows(), ...projSettingsRows());
   conv.append(openTrashRow());
   page.append(conv);
-  // The installed catalog entries with something to set up, each a link to its Setup
-  // (page/entry_accounts.js); no row when there is none.
-  if (typeof drawInstalledEntriesRow === 'function') await drawInstalledEntriesRow(page);
   if (typeof drawSystemSettings === 'function') await drawSystemSettings(page);
+  // The installed catalog entries with something to set up, each a link to its Setup
+  // (page/entry_setup.js); no row when there is none.
+  if (typeof drawInstalledEntriesRow === 'function') await drawInstalledEntriesRow(page);
 }
 // Settings, Voice and look: the themes, each a labelled swatch, with Customize (the appearance
 // studio) folded under them; then the speech model voice input uses (page/voice_settings.js) and

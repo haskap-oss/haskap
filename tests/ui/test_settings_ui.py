@@ -200,7 +200,10 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert look["swatches"][:3] == ["Original", "Pearl", "Smoke"] and len(look["swatches"]) == 13, look
     assert look["customize"] == "false" and look["studio"] and look["voice"], look
     assert system["hash"] == "#settings/system" and system["title"] == "System" and system["lead"] == ai["leads"]["system"]
-    assert system["cards"] == ["Conversations", "Storage", "This installation"], system
+    # (Installed entries comes last, and only when an installed entry has something to set up:
+    # tests/ui/test_entry_setup_ui.py.)
+    assert [c for c in system["cards"] if c != "Installed entries"] == [
+        "Conversations", "Storage", "This installation"], system
     assert not system["look"], "the appearance studio moved to Voice and look"
     assert appearance["dark"] and appearance["stored"] == "smoke" and appearance["pressed"] == "true" and appearance["hide"], appearance
     assert chrome == {"back": False, "title": "hidden", "tab": "Settings"}, chrome
