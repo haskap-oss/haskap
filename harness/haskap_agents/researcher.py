@@ -458,6 +458,7 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
                       "results": [{"title": x["title"], "url": x["url"]} for x in srcs
                                   if x["found"]]})
         engine.update(entry=QUICK, name="Vane", run_id=got.get("run_id", ""))
+        turn["question"] = q              # the card says the question as it was answered
         turn["searches"] = turn.get("searches", 0) + len(rows)
         return untrusted({"answer": got.get("answer"), "sources": srcs,
                           "note": "Check each claim cites one of these sources before you give "
@@ -476,6 +477,7 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
         record(conv, {"kind": "engine", "entry": DEEP, "question": q, "status": "started",
                       "run_id": got["run_id"]})
         engine.update(entry=DEEP, name="GPT Researcher", run_id=got["run_id"])
+        turn["question"] = q
         turn["card"] = _card(q, "", [], status="researching", depth="deep", engine=dict(engine),
                              asked=turn.get("asked", "person"))
         return ("Started: GPT Researcher is researching it in depth (its run "

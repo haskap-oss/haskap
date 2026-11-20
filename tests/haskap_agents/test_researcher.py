@@ -216,7 +216,7 @@ def test_a_follow_up_keeps_the_thread(tmp_path, engines):
     view = _ask(tmp_path, cid, op, "@Researcher and when does it ripen?")
     seen = made[2].texts[0]
     assert "Your earlier answers in this conversation" in seen
-    assert "Q: how cold-hardy is the haskap berry?" in seen and WIKI in seen
+    assert "Q: How hardy is haskap?" in seen and WIKI in seen
     assert "and when does it ripen?" in seen
     assert len(view["answers"]) == 2
 
