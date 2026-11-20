@@ -1259,6 +1259,10 @@ class EntryManifest(_Strict):
     # jail (harness.entries.broker), and a plan's own client among them lets it use that
     # plan natively (harness.entries.support). () for every other entry.
     agents: tuple[str, ...] = ()
+    # The third-party accounts of its own it can use (harness.entries.accounts.ACCOUNTS ids: a
+    # messaging bot, an image service's key), connected in Settings and handed to its run only
+    # at run time; () for none.
+    accounts: tuple[str, ...] = ()
     network: Network = Network()
     sandbox: Sandbox = Sandbox()
     compute: Compute = Compute()
@@ -1284,6 +1288,18 @@ class EntryManifest(_Strict):
     # The run modifiers its adapter does not honour on purpose, each with its reason
     # (harness.host.modifiers; held by tests/entries/test_modifiers.py as connections are).
     modifiers: ModifierSupport | None = None
+
+    # Returns: ``v`` when each account is one Haskap knows (harness.entries.accounts), once.
+    @field_validator("accounts")
+    @classmethod
+    def _accounts(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        from harness.entries.accounts import ACCOUNTS
+
+        unknown = [a for a in v if a not in ACCOUNTS]
+        if unknown or len(set(v)) != len(v):
+            raise ValueError(f"accounts must name known accounts once each (unknown: {unknown}; "
+                             f"known: {', '.join(ACCOUNTS)})")
+        return v
 
     # Returns: self when its injection points and signal rules name steps of its graph.
     @model_validator(mode="after")

@@ -135,7 +135,10 @@ def secret_paths() -> list[Path]:
     )
     from harness.runtime import legacy_names
 
+    from harness.entries.accounts import store_path as entry_accounts_path
+
     out = [token_path(), token_path().parent, provider_keys_path(), subscriptions_path(),
+           entry_accounts_path(),
            kimi_code_home(), codex_home(), claude_code_home(),
            glm_coding_home(), *legacy_names.legacy_secret_dirs()]
     # Entries' own accounts with their vendors (harness.entries.vendor_signins): each bound only
