@@ -566,6 +566,11 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   explain-simply, for Explain Simply): MIT, Copyright (c) 2026 Mohit Aggarwal.
 * ui-ux-pro-max-skill v2.15.0 (part: its ui-ux-pro-max skill), commit a38d04c3: MIT,
   Copyright (c) 2024 Next Level Builder. Its search tool uses Python's standard library only.
+* impeccable skill-v4.10.0 (part: its impeccable skill, LICENSE and NOTICE.md), commit
+  b49177d3: Apache-2.0, Copyright 2025 Paul Bakaus. Its NOTICE is kept in
+  `catalog_upstream/impeccable/NOTICE.md`; its iOS and Android references are distilled from
+  ehmo's platform-design-skills (MIT). Its separate engine binary, which its launcher would
+  download from the project's releases, is neither carried nor fetched by Haskap.
 
 ## Catalog entries: documents and diagrams
 

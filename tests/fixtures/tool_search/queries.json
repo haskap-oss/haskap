@@ -1618,5 +1618,25 @@
   "id": "trail-of-bits-skills/sharp-edges",
   "kind": "indirect",
   "query": "Other teams keep misusing our internal crypto library, and I want to find the functions and defaults that make those mistakes easy."
+ },
+ {
+  "id": "impeccable/impeccable",
+  "kind": "direct",
+  "query": "Critique the design of my pricing page and then polish it: the type, spacing and colours feel generic."
+ },
+ {
+  "id": "impeccable/impeccable",
+  "kind": "direct",
+  "query": "Make the settings screen of my web app quieter, it is too loud and busy, and write the design system up as a DESIGN.md."
+ },
+ {
+  "id": "impeccable/impeccable",
+  "kind": "indirect",
+  "query": "Our landing page looks like every other AI-generated startup site and nobody remembers it."
+ },
+ {
+  "id": "impeccable/impeccable",
+  "kind": "indirect",
+  "query": "We ship the dashboard on Friday and the empty states, error messages and mobile layout still feel unfinished."
  }
 ]
