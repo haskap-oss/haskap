@@ -198,8 +198,8 @@ project does not do something on its own, its adapter makes it work. Today:
 | | API key | OpenRouter | Claude plan | ChatGPT plan | Kimi Code, GLM plans | Local model |
 |---|---|---|---|---|---|---|
 | mini-swe-agent | Yes | Yes | Yes, re-hosted | Yes, re-hosted | Re-hosted; not yet run live | Yes; not yet run live |
-| Codex CLI | Yes (OpenAI) | Translated; not yet run live | Yes, re-hosted | Yes, as the plan's own client | Re-hosted; not yet run live | Translated; not yet run live |
-| Claude Code | Yes (Anthropic) | Translated; not yet run live | Yes, as the plan's own client | Yes, re-hosted | Re-hosted; not yet run live | Translated; not yet run live |
+| Codex CLI | Yes (OpenAI); translated on a Chat Completions key (GLM, Kimi Platform, Qwen), not yet run live | Translated; not yet run live | Yes, re-hosted | Yes, as the plan's own client | Re-hosted; not yet run live | Translated; not yet run live |
+| Claude Code | Yes (Anthropic); translated on a Chat Completions key (GLM, Kimi Platform, Qwen), not yet run live | Translated; not yet run live | Yes, as the plan's own client | Yes, re-hosted | Re-hosted; not yet run live | Translated; not yet run live |
 | OpenCode | Not yet run live | Not yet run live | Yes, re-hosted | Yes, re-hosted | Re-hosted; not yet run live | Not yet run live |
 | AIDE | Not yet run live (OpenAI models given a Haskap name) | Not yet run live | Yes, re-hosted | Yes, re-hosted (its OpenAI models under a Haskap name) | Re-hosted; not yet run live | Not yet run live |
 | GPT Researcher | Not yet run live (Anthropic key tested offline) | Not yet run live | Yes, re-hosted | Yes, re-hosted | Re-hosted; not yet run live | Not yet run live |
@@ -276,9 +276,10 @@ There are three ways an entry runs on a plan. Each is checked against that plan'
   which runs it in its own sandbox under Haskap's command check. The entry's result answers
   the waiting call, and the same turn goes on. Chat Completions, Messages and the Responses
   API are all answered.
-* **Translated.** On OpenRouter and on a local model's server, which speak only Chat
-  Completions, Codex's Responses requests and Claude Code's Messages requests are translated by
-  Haskap's proxy, sent on the ordinary path, and their answers translated back.
+* **Translated.** On OpenRouter, on a local model's server and on an API key whose provider
+  speaks only Chat Completions (the GLM API, the Kimi Platform, the Qwen API), Codex's
+  Responses requests and Claude Code's Messages requests are translated by Haskap's proxy,
+  sent on the ordinary path, and their answers translated back.
 
 **AIDE on the ChatGPT plan.** AIDE sends any model named `gpt-*`, `o1`..`o9` or
 `codex-mini-latest` to OpenAI's own address, whatever its base URL says. Its adapter gives it

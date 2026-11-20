@@ -1,6 +1,6 @@
 # tests/entries/test_routes_by_kind.py
-# Purpose: Every connection Haskap offers that is not connected here (an API key, OpenRouter,
-#   the Kimi Code and GLM Coding plans, a local model), checked offline for one entry of each
+# Purpose: Every connection Haskap offers that is not connected here (an API key, the GLM API's
+#   key, OpenRouter, the Kimi Code and GLM Coding plans, a local model), checked offline for one entry of each
 #   kind: a host agent (Claude Code; Codex on an OpenAI key), an entry with a client of its own
 #   (mini-swe-agent), a skill pack (Marketing Skills, on the host it chooses) and an
 #   orchestrator (Bernstein, through the agent it chooses). For each: the support matrix
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import threading
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -34,12 +35,17 @@ from tests.providers.test_openrouter import REF as OPENROUTER_MODEL
 
 KEYS = {"ANTHROPIC_API_KEY": "sk-ant-fixture-never-real-0123456789",
         "OPENAI_API_KEY": "sk-fixture-never-real-0123456789abcd",
-        "OPENROUTER_API_KEY": OPENROUTER_KEY}
+        "OPENROUTER_API_KEY": OPENROUTER_KEY,
+        "ZAI_API_KEY": "zai-api-fixture-never-real-0123456789",
+        "KIMI_API_KEY": "sk-kimi-fixture-never-real-0123456789"}
 # Each route: (connection kind, provider route, a model on it).
 ROUTES = {
     "anthropic-key": ("api_key", "anthropic", "anthropic/claude-haiku-4-5"),
     "openai-key": ("api_key", "openai", "openai/gpt-5.5"),
     "openrouter": ("openrouter", "openrouter", OPENROUTER_MODEL),
+    # Z.ai's pay-per-use GLM API: Chat Completions only, sent with max_tokens.
+    "glm-key": ("api_key", "glm", "glm/glm-5.3"),
+    "kimi-key": ("api_key", "kimi", "kimi/kimi-k3"),
     "kimi-plan": ("kimi_sub", "kimi-code", "kimi-code/kimi-for-coding"),
     "glm-plan": ("glm_sub", "glm-coding", "glm-coding/glm-5.3"),
     "local": ("local", "local", "local/qwen3-coder:30b"),
@@ -50,6 +56,9 @@ KINDS = {"host-agent": "claude-code", "own-client": "mini-swe-agent",
          "skill-pack": "marketing-skills", "orchestrator": "bernstein"}
 CASES = [(kind, entry_id if not (route == "openai-key" and kind == "host-agent") else "codex",
           route) for kind, entry_id in KINDS.items() for route in ROUTES]
+# On a key whose provider speaks only Chat Completions (the GLM API, the Kimi Platform), Codex
+# too: Haskap's proxy translates its Responses requests, as it does Claude Code's Messages.
+CASES += [("host-agent", "codex", "glm-key"), ("host-agent", "codex", "kimi-key")]
 
 
 # The stand-in for every provider at once: Messages, Chat Completions and the Responses API,
@@ -102,7 +111,8 @@ def stand_in(monkeypatch):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
-    for route, path in (("anthropic", ""), ("openai", "/v1"), ("openrouter", "/api/v1")):
+    for route, path in (("anthropic", ""), ("openai", "/v1"), ("openrouter", "/api/v1"),
+                        ("glm", "/api/paas/v4"), ("kimi", "/v1")):
         monkeypatch.setitem(proxy.UPSTREAM, route, base + path)
     local_models.save(base + "/v1", ["qwen3-coder:30b"])
 
@@ -225,7 +235,58 @@ def test_each_route_works_offline_for_each_kind(stand_in, tmp_path, kind, entry_
     auth = headers.get("authorization", "") + headers.get("x-api-key", "")
     assert token not in json.dumps(sent)
     want = {"anthropic": KEYS["ANTHROPIC_API_KEY"], "openai": KEYS["OPENAI_API_KEY"],
-            "openrouter": OPENROUTER_KEY, "local": ""}[provider]
+            "openrouter": OPENROUTER_KEY, "glm": KEYS["ZAI_API_KEY"],
+            "kimi": KEYS["KIMI_API_KEY"], "local": ""}[provider]
     assert (want in auth) if want else auth == "", (route, auth)
-    if provider in ("openrouter", "local"):
+    if provider in ("openrouter", "local", "glm", "kimi"):
         assert sent["path"].endswith("/chat/completions")
+    if provider == "glm":
+        # Z.ai's endpoint, its output limit as max_tokens (the only field Z.ai documents).
+        assert sent["path"] == "/api/paas/v4/chat/completions", sent["path"]
+        assert "max_completion_tokens" not in sent["body"], sent["body"]
+
+
+# The GLM API is an API key connection like any other: the support matrix's api_key cell
+# (held for every listed entry by tests/entries/test_contract.py) is the one it is judged by,
+# and a run's grant on it is billed per token, never as a plan.
+def test_the_glm_api_is_held_to_the_every_connection_rule_as_an_api_key():
+    from harness import providers
+
+    assert providers.supported("glm") and providers.adapter("glm").route == providers.API
+    assert support.connection_of("glm") == "api_key"
+    assert "api_key" in support.AVAILABLE_CONNECTIONS
+
+
+# Posts ``body`` to ``path`` on proxy ``p`` with ``token``; returns (status, JSON answer).
+def _post(p, token: str, path: str, body: dict) -> tuple[int, dict]:
+    req = urllib.request.Request(p.base_url + path, data=json.dumps(body).encode(),
+                                 headers={"Authorization": f"Bearer {token}", "x-api-key": token,
+                                          "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        return exc.code, {}
+
+
+# Boundary: the real proxy. On a key whose provider speaks only Chat Completions (the GLM API,
+# the Kimi Platform), an entry's Messages and Responses requests (Claude Code's, Codex's) are
+# sent as Chat Completions with the route's own key and answered in the client's protocol; a
+# request that is not an entry's (Haskap's own client) is not translated and is refused.
+@pytest.mark.parametrize("provider,model", [("glm", "glm/glm-5.3"), ("kimi", "kimi/kimi-k3")])
+def test_a_messages_or_responses_client_on_a_chat_only_key_is_translated(stand_in, provider,
+                                                                         model):
+    Provider.seen = []
+    with proxy.Proxy(dict(KEYS), generations={}) as p:
+        for protocol, kind in (("anthropic-messages", "message"),
+                               ("openai-responses", "response")):
+            token, _ = p.state.mint(role="entry:x", entry_id="x", adapter=provider,
+                                    call_id="call-" + kind)
+            status, answer = _post(p, token, *_request(protocol, model))
+            assert status == 200 and answer.get("type", answer.get("object")) == kind, answer
+            assert "stand-in ok" in json.dumps(answer)
+        own, _ = p.state.mint(role="builder", adapter=provider, call_id="call-own")
+        assert _post(p, own, *_request("anthropic-messages", model))[0] == 403
+    assert [s["path"].rsplit("/", 1)[-1] for s in Provider.seen] == ["completions"] * 2
+    key = KEYS["ZAI_API_KEY" if provider == "glm" else "KIMI_API_KEY"]
+    assert all(key in s["headers"].get("Authorization", "") for s in Provider.seen)

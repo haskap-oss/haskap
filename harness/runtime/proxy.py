@@ -1253,14 +1253,22 @@ class _Handler(BaseHTTPRequestHandler):
         # A Chat Completions request on a route that speaks only Anthropic Messages (an
         # entry's OpenAI-compatible client on an Anthropic API key): read as Chat
         # Completions, sent as Messages, answered as Chat Completions (chat_messages).
-        bridged = False
+        bridged = crossed = False
         if grant is not None and grant.adapter:
             a = providers.adapter(grant.adapter)
             bridged = bool(a is not None and not grant.rehost and route == "/chat/completions"
                            and a.protocol_for(route) is None
                            and a.protocol_for("/v1/messages") == wire.ANTHROPIC)
+            # The other way: an entry's Messages or Responses client (Claude Code, Codex) on
+            # a key whose provider speaks only Chat Completions (the Kimi Platform, the Qwen
+            # API, the GLM API): read in its own protocol and sent as Chat Completions, as on
+            # OpenRouter (harness.entries.rehost), its answer translated back.
+            crossed = bool(a is not None and not grant.rehost and grant.entry_id
+                           and route in _rehost_paths() and a.protocol_for(route) is None
+                           and not relayed_protocol(grant, route)
+                           and a.protocol_for("/chat/completions") == wire.OPENAI_CHAT)
             provider = (a.id if a is not None and (
-                a.protocol_for(route) or relayed_protocol(grant, route) or bridged
+                a.protocol_for(route) or relayed_protocol(grant, route) or bridged or crossed
                 or (grant.rehost and route in _rehost_paths())) else None)
         else:
             a = None
@@ -1371,7 +1379,7 @@ class _Handler(BaseHTTPRequestHandler):
         # its own protocol (and checked for hosted tools so), then sent as Chat Completions
         # through this same path, and the answer translated back (harness.entries.rehost).
         translated = None
-        if grant.rehost:
+        if grant.rehost or crossed:
             from harness.entries import rehost
 
             protocol = rehost.PATHS[route]
@@ -1396,7 +1404,7 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._reject(400, why, call)
         # Steering notes for its step (harness.entries.steering), in its client's protocol.
         body = self._steer_body(grant, call, protocol, body)
-        if grant.rehost:
+        if grant.rehost or crossed:
             try:
                 doc = json.loads(body or b"{}")
                 translated = rehost.parse(protocol, doc if isinstance(doc, dict) else {})
