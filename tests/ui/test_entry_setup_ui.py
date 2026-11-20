@@ -1,0 +1,151 @@
+# tests/ui/test_entry_setup_ui.py
+# Purpose: Checks in a real Chrome an installed catalog entry's Setup and where its pieces show
+#   (page/entry_setup.js): an entry that is not installed shows its facts, Risk and Install and no
+#   Setup, and Settings has no Installed entries row; once installed, its pop-up has Setup with its
+#   accounts (Connect opens the Connect pop-up; a pasted stand-in token is saved, the row says
+#   Connected, the token never comes back to the page), its gateway service with Start, its
+#   scheduled jobs, what it keeps (a memory file opening rendered as Markdown) and where it runs;
+#   Settings > System has the one Installed entries row linking to it; Settings > Memory shows its
+#   memory under its name below Haskap's own; and the Connect in place (entryAccountsInline) for
+#   an account a plan's entry can use but is not connected opens the same Connect pop-up and goes
+#   once it is connected. Every token is a stand-in; the host is never run.
+# Used by: pytest (scripts/run_tests.py collects it). A browser test: run this file alone.
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from harness.entries import accounts, homes, install_queue, setup
+from harness.runtime import confine
+from tests.journeys.test_ui_journey import CAN, CHROME, WHY
+from tests.ui.test_entry_run_ui import _page
+
+pytestmark = [pytest.mark.browser,
+              pytest.mark.skipif(CHROME is None, reason="no headless Chrome here"),
+              pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}"),
+              pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
+
+TOKEN = "stand-in-telegram-token-7777"
+POP = ("await until(() => document.querySelector('[data-part=entry-workflow-sheet]"
+       " [data-part=catalog-credit] dd'), 15000);")
+
+
+def _installed(monkeypatch, tmp_path):
+    from harness import paths
+
+    real = install_queue.state_of
+    monkeypatch.setattr(install_queue, "state_of", lambda e: {**real(e), "installed": True}
+                        if e.id == "hermes-agent" else real(e))
+    monkeypatch.setattr(setup, "_installed", lambda e: e.id == "hermes-agent")
+    monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(accounts, "store_path", lambda: tmp_path / "cfg" / "entry-accounts.json")
+    h = homes.home("hermes-agent")
+    (h / "memories").mkdir()
+    (h / "memories" / "MEMORY.md").write_text("# Notes\n\nIt keeps its **greeting** in hello.txt.\n")
+    (h / "cron").mkdir()
+    (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
+        {"id": "j1", "name": "Morning summary", "schedule": {"display": "every day at 08:00"},
+         "next_run_at": "2999-01-01T08:00:00+00:00", "enabled": True}]}))
+
+
+def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_path, monkeypatch):
+    monkeypatch.setattr(setup, "_installed", lambda e: False)
+    real = install_queue.state_of
+    monkeypatch.setattr(install_queue, "state_of", lambda e: {**real(e), "installed": False,
+                                                              "state": "not_installed"})
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#catalog/hermes-agent'; return 1")
+        page.js(POP + " await new Promise(r => setTimeout(r, 800)); return 1")
+        got = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
+            return {setup: !!s.querySelector('[data-part=entry-setup]'),
+                    facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
+                    text: s.innerText}""")
+        assert not got["setup"] and got["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], got
+        assert "Telegram" not in got["text"] and "Uninstall" not in got["text"], got
+        page.js("location.hash = '#settings/system';"
+                " await until(() => document.querySelector('[data-part=settings-card]'), 15000);"
+                " await new Promise(r => setTimeout(r, 800)); return 1")
+        assert not page.js("return !!document.querySelector('[data-part=installed-entries]')")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp_path,
+                                                                    monkeypatch):
+    _installed(monkeypatch, tmp_path)
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#catalog/hermes-agent'; return 1")
+        page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup]'), 15000);"
+                " return 1")
+        got = page.js("""const s = document.querySelector('[data-part=entry-setup]');
+            return {accounts: [...s.querySelectorAll('[data-part=entry-account]')].map(r => [r.dataset.account, r.dataset.connected]),
+                    services: [...s.querySelectorAll('[data-part=entry-service]')].map(r => r.dataset.service),
+                    start: !!s.querySelector('[data-part=entry-service-start]'),
+                    jobs: s.querySelector('[data-part=entry-setup-schedules]').innerText,
+                    files: [...s.querySelectorAll('[data-part=entry-home-file]')].map(b => b.dataset.path),
+                    runs: s.querySelector('[data-part=entry-setup-platforms]').innerText}""")
+        assert ["telegram", "0"] in got["accounts"] and len(got["accounts"]) == 5, got
+        assert got["services"] == ["gateway"] and got["start"], got
+        assert "Morning summary" in got["jobs"] and got["files"] == ["memories/MEMORY.md"], got
+        assert "Linux (ARM64)" in got["runs"] and "Mac (Apple silicon)" in got["runs"], got
+        # Connect Telegram: its Connect pop-up, a stand-in token pasted and saved.
+        page.js("""document.querySelector('[data-part=entry-account][data-account=telegram] [data-part=entry-account-connect]').click();
+            await until(() => document.querySelector('[data-part=entry-account-pop]'), 5000);
+            const f = [...document.querySelectorAll('[data-part=entry-account-pop] [data-part=entry-account-field]')];
+            f[0].value = '%s'; f[1].value = '12345';
+            document.querySelector('[data-part=entry-account-save]').click();
+            await until(() => document.querySelector('[data-part=entry-account][data-account=telegram][data-connected="1"]'), 10000);
+            return 1""" % TOKEN)
+        assert accounts.connected("telegram")
+        assert TOKEN not in page.js("return document.documentElement.outerHTML")
+        # A memory file opens rendered as Markdown.
+        page.js("""document.querySelector('[data-part=entry-home-file]').click();
+            await until(() => document.querySelector('[data-part=entry-home-doc] strong'), 5000); return 1""")
+        assert page.js("return document.querySelector('[data-part=entry-home-doc] strong').textContent") == "greeting"
+        # Settings > System: one row of the installed entries to set up, linking to its Setup.
+        page.js("location.hash = '#settings/system';"
+                " await until(() => document.querySelector('[data-part=installed-entry-link]'), 15000); return 1")
+        assert page.js("return [...document.querySelectorAll('[data-part=installed-entry-link]')].map(b => b.dataset.entry)") == ["hermes-agent"]
+        # Settings > Memory: its memory under its name, below Haskap's own.
+        page.js("location.hash = '#settings/memory';"
+                " await until(() => document.querySelector('[data-part=memory-entry]'), 15000); return 1")
+        got = page.js("""const c = document.querySelector('[data-part=memory-entries]');
+            const own = document.querySelector('[data-part=memory-projects]');
+            return {name: c.querySelector('[data-part=memory-entry]').innerText,
+                    below: own.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING}""")
+        assert "Hermes Agent" in got["name"] and got["below"], got
+        page.size(390, 844)
+        assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+def test_the_connect_in_place_opens_the_connect_pop_up(journey, tmp_path, monkeypatch):
+    _installed(monkeypatch, tmp_path)
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#settings/system';"
+                " await until(() => document.querySelector('[data-part=settings-card]'), 15000); return 1")
+        page.js("""const d = await api('/api/entry-accounts?entry=hermes-agent');
+            const missing = [{entry: 'hermes-agent', name: 'Hermes Agent', accounts: d.accounts.filter(a => a.id === 'discord')}];
+            const box = entryAccountsInline(missing); box.id = 'inline-probe';
+            document.querySelector('[data-part=settings-body]').prepend(box); return 1""")
+        assert "Hermes Agent can use your Discord bot" in page.js(
+            "return document.getElementById('inline-probe').innerText")
+        page.js("""document.querySelector('#inline-probe [data-part=entry-account-inline-connect]').click();
+            await until(() => document.querySelector('[data-part=entry-account-pop]'), 5000);
+            const f = [...document.querySelectorAll('[data-part=entry-account-pop] [data-part=entry-account-field]')];
+            f[0].value = 'stand-in-discord-token-1234'; f[1].value = '42';
+            document.querySelector('[data-part=entry-account-save]').click();
+            await until(() => !document.querySelector('#inline-probe [data-part=entry-account-inline]'), 10000);
+            return 1""")
+        assert accounts.connected("discord")
+        assert not page.errors, page.errors
+    finally:
+        page.close()

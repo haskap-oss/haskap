@@ -1,0 +1,133 @@
+# tests/entries/test_entry_setup.py
+# Purpose: Checks an installed catalog entry's Setup (harness.entries.setup): nothing for an entry
+#   not installed (its stored data kept), its accounts, services, platforms and what its home holds
+#   once installed (memory and skill files, scheduled jobs, packages with their sha256, through
+#   the adapter's home_listing); the Settings row listing only installed entries with something to
+#   set up; Settings > Memory's entries' memory; a home file shown only from its memory or skill
+#   folders, never through a link or outside them; deleting what the home holds; Haskap firing a
+#   due scheduled job as a run of the entry's scheduled entry point, once per due time, with a
+#   connection the entry works on; and the routes answering the same (404 when not installed).
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+from harness.entries import homes, registry, schedules, setup
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    from harness import paths
+
+    monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(setup, "_installed", lambda e: e.id == "hermes-agent")
+    from harness.entries import accounts
+
+    monkeypatch.setattr(accounts, "config_dir", lambda: tmp_path / "config")
+    h = homes.home("hermes-agent")
+    (h / "memories").mkdir()
+    (h / "memories" / "MEMORY.md").write_text("# Notes\nIt keeps its greeting in hello.txt.\n")
+    (h / "skills" / "greet").mkdir(parents=True)
+    (h / "skills" / "greet" / "SKILL.md").write_text("---\nname: greet\n---\nSay hello.\n")
+    (h / "cron").mkdir()
+    (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
+        {"id": "j1", "name": "Morning summary", "schedule": {"display": "every day at 08:00"},
+         "next_run_at": "2026-01-01T08:00:00+00:00", "enabled": True},
+        {"id": "j2", "name": "Later", "schedule": {"display": "every week"},
+         "next_run_at": "2999-01-01T08:00:00+00:00", "enabled": True},
+        {"id": "j3", "name": "Off", "next_run_at": "2026-01-01T07:00:00+00:00",
+         "enabled": False}]}))
+    (h / "packages").mkdir()
+    (h / "packages" / "facts.json").write_text(json.dumps({
+        "ripgrep": {"version": "14.1.1", "sha256": "ab" * 32}}))
+    return h
+
+
+def test_an_installed_entry_has_its_setup_and_an_uninstalled_one_none(home, monkeypatch):
+    e = registry.get("hermes-agent")
+    s = setup.setup_of(e)
+    assert [a["id"] for a in s["accounts"]] == list(e.manifest.accounts)
+    assert [x["id"] for x in s["services"]] == ["gateway"]
+    assert s["memory"] == ["memories/MEMORY.md"] and s["skills"] == ["skills/greet/SKILL.md"]
+    assert [j["name"] for j in s["schedules"]] == ["Morning summary", "Later", "Off"]
+    assert s["packages"] == [{"name": "ripgrep", "version": "14.1.1", "sha256": "ab" * 32}]
+    assert s["has_data"] and "linux-arm64" in s["platforms"]
+    # Uninstalled: no Setup at all, and what it keeps stays.
+    monkeypatch.setattr(setup, "_installed", lambda e: False)
+    assert setup.setup_of(e) is None and setup.installed_with_setup() == []
+    assert setup.memories() == [] and (home / "memories" / "MEMORY.md").is_file()
+
+
+def test_settings_lists_only_installed_entries_with_something_to_set_up(home):
+    (row,) = setup.installed_with_setup()
+    assert row["id"] == "hermes-agent"
+    assert {"accounts", "services", "memory", "schedules", "packages"} <= set(row["parts"])
+    assert "Telegram bot" in row["missing"]
+    (mem,) = setup.memories()
+    assert mem["name"] == "Hermes Agent"
+    assert {f["path"] for f in mem["files"]} == {"memories/MEMORY.md", "skills/greet/SKILL.md"}
+
+
+def test_a_home_file_is_shown_only_from_its_memory_and_skills(home):
+    e = registry.get("hermes-agent")
+    assert "greeting" in setup.home_file(e, "memories/MEMORY.md")
+    os.symlink("/etc/passwd", home / "memories" / "leak.md")
+    for bad in ("memories/leak.md", "../config/x.md", "/etc/passwd", "cron/jobs.json",
+                "packages/facts.json", "memories/nope.md"):
+        with pytest.raises(ValueError):
+            setup.home_file(e, bad)
+    assert setup.delete_home(e) and not home.exists() and not setup.delete_home(e)
+
+
+class _State:
+    pass
+
+
+def test_a_due_job_starts_one_run_of_its_scheduled_entry_point(home, monkeypatch):
+    from harness.ui import host_runs
+
+    started = []
+    monkeypatch.setattr(schedules, "_model_for", lambda state, i: "openai/gpt-4.1-mini")
+    monkeypatch.setattr(host_runs, "start", lambda state, i, body: (
+        started.append((i, body)) or (202, {"run_id": "r-1"})))
+    now = 1_800_000_000.0
+    ((e, point, jobs),) = schedules.due(now)
+    assert (e.id, point, [j["id"] for j in jobs]) == ("hermes-agent", "cron", ["j1"])
+    assert schedules.tick(_State(), now) == [("hermes-agent", "r-1", "")]
+    (i, body), = started
+    assert body["entry_point"] == "cron" and body["model"] == "openai/gpt-4.1-mini"
+    assert body["request_id"] == "schedule-hermes-agent-2026-01-01T08:00:00+00:00"
+    # No connection it works on: nothing starts, and it says why.
+    monkeypatch.setattr(schedules, "_model_for", lambda state, i: "")
+    assert schedules.tick(_State(), now)[0][2].startswith("no connection")
+
+
+class _Handler:
+    state = _State()
+
+    def __init__(self):
+        self.out = None
+
+    def _json(self, status, doc):
+        self.out = (status, doc)
+
+
+def test_the_setup_routes(home, monkeypatch):
+    from harness.ui import entry_setup_routes as r
+
+    monkeypatch.setattr(r, "running_services", lambda state, i: {})
+    h = _Handler()
+    assert r.get(h, "/api/entry-setup", {}) and h.out[1]["entries"][0]["id"] == "hermes-agent"
+    assert r.get(h, "/api/entries/hermes-agent/setup", {}) and h.out[1]["setup"]["services"]
+    assert r.get(h, "/api/entries/hermes-agent/home-file", {"path": ["memories/MEMORY.md"]})
+    assert "greeting" in h.out[1]["text"]
+    assert r.get(h, "/api/entries/goose/setup", {}) and h.out[0] == 404
+    assert r.get(h, "/api/entry-memory", {}) and h.out[1]["entries"][0]["id"] == "hermes-agent"
+    assert r.post(h, "/api/entries/hermes-agent/home/delete", {}) and h.out[0] == 400
+    assert r.post(h, "/api/entries/hermes-agent/services/solve/start", {}) and h.out[0] == 404
+    assert r.post(h, "/api/entries/hermes-agent/home/delete", {"confirm": True})
+    assert h.out[1] == {"deleted": True}

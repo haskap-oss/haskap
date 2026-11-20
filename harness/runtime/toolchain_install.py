@@ -235,6 +235,76 @@ def install_entry_python(version: str) -> Path:
     return dest / decl["binary"]
 
 
+# Installs pinned tool ``name`` (toolchains.PINNED_TOOLS: config/toolchains.yaml's url, sha256,
+# unpack and binary for this machine) unless pinned_tool() already reports it.
+# Returns: Its program's path.
+# Errors: InstallError when it is not a pinned tool, has no build for this machine, its archive's
+# sha256 is not the pinned one (nothing unpacked) or it does not hold the declared program;
+# network, archive and OSError errors propagate.
+# Side effects: Downloads into a temporary directory under install_root(), unpacks it (zip
+# members checked to stay inside, tar with the data filter), writes the marker and renames it
+# into place. Nothing it holds is run here.
+def install_pinned_tool(name: str) -> Path:
+    import zipfile
+
+    if name not in toolchains.PINNED_TOOLS:
+        _refuse(f"refused: {name} is not a pinned tool")
+    found = toolchains.pinned_tool(name)
+    if found is not None:
+        return found
+    decl = toolchains.declared().get(name) or {}
+    _require_pin(name, decl)
+    dest = toolchains.pinned_tool_home(name, decl)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        archive = Path(tmp) / "download"
+
+        def attempt(url: str) -> None:
+            with urllib.request.urlopen(url, timeout=900) as resp, open(archive, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+            with archive.open("rb") as source:
+                got = hashlib.file_digest(source, "sha256").hexdigest()
+            if got != decl["sha256"]:
+                _refuse(f"refused: {name}'s download has sha256 {got}, not the pinned "
+                        f"{decl['sha256']}")
+
+        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
+        unpacked = Path(tmp) / "unpacked"
+        unpacked.mkdir()
+        if decl.get("unpack") == "zip":
+            with zipfile.ZipFile(archive) as z:
+                for info in z.infolist():
+                    target = (unpacked / info.filename).resolve()
+                    if unpacked.resolve() not in target.parents and target != unpacked.resolve():
+                        _refuse(f"refused: {name}'s archive names a path outside it")
+                    kind = (info.external_attr >> 16) & 0o170000
+                    if kind == 0o120000:
+                        # A link (a macOS app bundle's frameworks): kept as a link, only one
+                        # that stays inside the archive.
+                        link = z.read(info).decode("utf-8")
+                        if os.path.isabs(link) or (unpacked.resolve() not in (
+                                target.parent / link).resolve().parents):
+                            _refuse(f"refused: {name}'s archive links outside it")
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        os.symlink(link, target)
+                        continue
+                    z.extract(info, unpacked)
+                    mode = (info.external_attr >> 16) & 0o777
+                    if mode and not info.is_dir():
+                        os.chmod(target, mode)
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpacked, filter="data")
+        if not (unpacked / decl["binary"]).is_file():
+            _refuse(f"refused: {name}'s archive does not hold {decl['binary']}; nothing was "
+                    "installed")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        _note_fetched(unpacked, decl["url"], came)
+        shutil.rmtree(dest, ignore_errors=True)
+        unpacked.rename(dest)
+    return dest / decl["binary"]
+
+
 # Installs the pinned Codex package from its declared URL unless codex() already reports it.
 # Returns: A line for the person.
 # Errors: Through _install_package.

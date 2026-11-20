@@ -136,7 +136,9 @@ def test_its_manifest_upstream_copy_lockfile_and_support():
     m = e.manifest
     assert (m.upstream.tag, m.upstream.licence, m.upstream.commit[:8]) == ("1.0.5", "MIT",
                                                                            "e717df18")
-    assert m.sandbox.needs == ("browser",) and m.sandbox.browser == "browser/chrome-headless-shell"
+    # Its browser is Haskap's pinned relay browser, on every platform.
+    assert m.sandbox.needs == ("browser",) and m.sandbox.browser == ""
+    assert m.platforms == ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64")
     assert m.controls["risky_commands"] == "execve-audit" and m.risk.tier == "R2"
     # Every connection and compute: the browser stays on this computer with its relay, and a
     # run on a machine reaches it through the tunnel home.
@@ -146,9 +148,7 @@ def test_its_manifest_upstream_copy_lockfile_and_support():
                 "cdp-use==1.4.5", "mcp==2.3.0"):
         assert pin in lock, pin
     assert "--hash=sha256:" in lock
-    # Its browser is the catalog's pinned Chrome Headless Shell, the same as axe-core's.
-    axe = registry.entries()["axe-core"].manifest.install.data[0]
-    assert m.install.data[0].sha256 == axe.sha256 and m.install.data[0].url == axe.url
+    assert not m.install.data
 
 
 def test_its_settings(tmp_path):

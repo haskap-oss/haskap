@@ -100,8 +100,9 @@ def report(m: EntryManifest) -> dict[str, str]:
 
 
 # Installs what ``entry``'s needs can have installed: its pinned container image (pulled
-# by digest, every blob's sha256 checked) and, for a display, the pinned Xvfb when this
-# computer has no X server for it.
+# by digest, every blob's sha256 checked), for a display the pinned Xvfb when this
+# computer has no X server for it, for a browser with none of its own the relay's pinned browser,
+# and the pinned tools it names (install.toolchains), each checked against its sha256.
 # Returns: One line per thing installed or found ([] when it needs nothing installable).
 # Errors: container.ImageError or display.DisplayError naming what was refused; OSError.
 def install_for(entry) -> list[str]:
@@ -125,4 +126,11 @@ def install_for(entry) -> list[str]:
         from harness.runtime import display
 
         out.append(display.install())
+    from harness.runtime import toolchain_install
+
+    if "browser" in m.sandbox.needs and not m.sandbox.browser:
+        # The browser Haskap pins for its relay on every platform.
+        out.append(f"Its browser: {toolchain_install.install_pinned_tool('relay_browser')}")
+    for name in m.install.toolchains:
+        out.append(f"{name}: {toolchain_install.install_pinned_tool(name)}")
     return out

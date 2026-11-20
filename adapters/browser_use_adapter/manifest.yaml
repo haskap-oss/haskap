@@ -33,15 +33,6 @@ install:
   # built. Its dependencies are exactly the ten its pyproject.toml pins, with what they need:
   # 59 wheels, every one hash-pinned (requirements.in says how they were compiled).
   source_use: path
-  data:
-    # Chrome Headless Shell 156.0.8078.4: the same pinned build, URL and sha256 as the
-    # playwright-test, mermaid-cli and axe-core entries' (Linux x86-64); Haskap runs it in a
-    # jail of its own behind the browser relay (sandbox.browser).
-    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
-      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
-      unpack: zip
-      to: browser
-      strip: 1
 entry_points:
   - id: browse
     summary: Does the task on the websites it names, in a headless browser, and answers with what it found or did.
@@ -83,13 +74,12 @@ network:
 sandbox:
   workspace: none
   # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay).
+  # Its browser is the one Haskap pins for its relay on every platform (config/toolchains.yaml
+  # relay_browser), installed with it.
   needs: [browser]
-  browser: browser/chrome-headless-shell
 compute:
   local: true
   machine: true
-  # Its pinned Chrome Headless Shell is a Linux x86-64 build, so it runs only there.
-  platforms: [linux-x64]
   gpu: none
   memory_mb: 4096
 controls:
