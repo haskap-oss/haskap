@@ -95,6 +95,24 @@ def test_every_download_is_pinned_to_the_projects_own_builds():
     assert all(d.to.startswith("packages/node_modules/") for d in m.data)
     assert m.extra["linux-x64"][0].only == ("node-v24.21.0-linux-x64/bin/node",
                                             "node-v24.21.0-linux-x64/LICENSE")
+    # The same, for every platform: Chrome for Testing's headless shell and Node's own builds,
+    # each by the sha256 its project's published files have (Node's SHASUMS256.txt, as
+    # config/toolchains.yaml pins it).
+    import yaml
+
+    node = yaml.safe_load((Path(__file__).resolve().parents[2] / "config"
+                           / "toolchains.yaml").read_text())["node"]
+    shas = {"linux-x64": node["sha256"], "linux-arm64": node["aarch64"]["sha256"],
+            "darwin-x64": node["darwin-x64"]["sha256"],
+            "darwin-arm64": node["darwin-arm64"]["sha256"]}
+    tags = {"linux-x64": "linux64", "linux-arm64": "linux-arm64", "darwin-x64": "mac-x64",
+            "darwin-arm64": "mac-arm64"}
+    for p in shas:
+        assert m.release[p].url.endswith(
+            f"/156.0.8078.4/{tags[p]}/chrome-headless-shell-{tags[p]}.zip"), p
+        assert m.extra[p][0].sha256 == shas[p], p
+    assert _pw().manifest.platforms == ("linux-x64", "linux-arm64", "darwin-x64",
+                                        "darwin-arm64")
 
 
 def test_the_brief_is_filled_in_for_the_run(tmp_path, monkeypatch):

@@ -157,9 +157,13 @@ def test_its_manifest_calls_no_model_and_draws_typed_pictures():
 
 def test_it_pins_the_same_chrome_and_node_as_playwright_test():
     mine, theirs = _entry().manifest.install, registry.entries()["playwright-test"].manifest.install
-    assert sorted(mine.release) == ["linux-x64"]
-    assert mine.release["linux-x64"] == theirs.release["linux-x64"]
-    assert mine.extra["linux-x64"] == theirs.extra["linux-x64"]
+    # On every platform: Chrome Headless Shell and Node for each.
+    every = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]
+    assert sorted(mine.release) == every and sorted(mine.extra) == every
+    for p in every:
+        assert mine.release[p] == theirs.release[p] and mine.extra[p] == theirs.extra[p], p
+    assert _entry().manifest.platforms == ("linux-x64", "linux-arm64", "darwin-x64",
+                                           "darwin-arm64")
 
 
 def test_every_package_of_its_lockfile_is_pinned_where_npm_places_it():

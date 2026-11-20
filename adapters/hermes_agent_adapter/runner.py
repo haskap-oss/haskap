@@ -26,10 +26,15 @@
 #     and session transcripts (sessions/) live in the home Haskap keeps for it
 #     (harness.entries.homes, under Haskap's data root, bound read-write by the broker: manifest
 #     sandbox.home), linked from its Hermes home; its session store (state.db, which it refuses
-#     to open through a link) is copied in before a run and back after it (two runs at once:
-#     the later one's copy is kept); what its package manager installs on first use goes to the
-#     home's packages/ (HERMES_RUNTIME_DIR: each artifact checked against its own lock's
-#     sha256, through the way out). The rest of its Hermes home (its configuration, gateway
+#     to open through a link) is copied in before a run and what the run added or changed is
+#     merged back after it, so overlapping runs both keep theirs (sessions.py); what its
+#     package manager installs on first use goes to the home's packages/ (HERMES_RUNTIME_DIR:
+#     each artifact checked against its own lock's sha256, through the way out), and its Python
+#     extras on demand to the home's python-extras/ (extras.py: a writable layer on its
+#     PYTHONPATH over its read-only environment, filled only from its own uv.lock, each wheel
+#     checked against the sha256 there, by its page's Setup or by `pip install` in a run: the pip
+#     on its PATH is extras.py; anything not in its lock is refused, saying why, to it and in
+#     the run's outcome, and listed in Setup). The rest of its Hermes home (its configuration, gateway
 #     state, logs, caches) and HOME are the run's own, in its scratch, so two runs never share a
 #     gateway;
 #   * its one provider a custom endpoint at Haskap's proxy (the run's grant token as its key,
@@ -91,10 +96,15 @@ EVENTS = "hermes-events.jsonl"
 # What of its Hermes home persists across runs, in the home Haskap keeps for it: its memory
 # and its skills.
 KEPT = ("memories", "skills", "cron", "sessions")
+# Its Python extras' layer and the pip on its PATH that fills it (extras.py).
+EXTRAS_BIN = "extras-bin"
+EXTRAS_LOG = "extras-refused.jsonl"
 # Its session store (session search over past runs), kept there too: it refuses to open its
-# database through a link, so it is copied into the run's Hermes home before the run and back
-# (SQLite's own backup, its write-ahead log included) after it.
+# database through a link, so each run works on a copy, and what it added or changed is merged
+# back when it ends, never copied over another run's (adapters/hermes_agent_adapter/sessions.py).
 STATE_DB = "state.db"
+# The run's baseline copy of it, in its scratch (what its merge compares against).
+STATE_BASE = "state.base.db"
 # The folder of the home Haskap keeps for it that is its package manager's store.
 PACKAGES = "packages"
 # Its tools that run a command, those that type into one its terminal started (with the
@@ -214,18 +224,6 @@ def kept_home(ctx) -> Path:
     return home
 
 
-# Copies SQLite database ``src`` to ``dest`` whole (SQLite's backup: its write-ahead log
-# included), replacing ``dest`` only once the copy is complete.
-def _copy_db(src: Path, dest: Path) -> None:
-    import sqlite3
-
-    tmp = dest.with_name(dest.name + ".copying")
-    tmp.unlink(missing_ok=True)
-    with sqlite3.connect(f"file:{src}?mode=ro", uri=True) as a, sqlite3.connect(tmp) as b:
-        a.backup(b)
-    os.replace(tmp, dest)
-
-
 # Returns: Its .env's text for ``ctx``: the accounts the person connected for it
 #   (harness.entries.accounts.env_for), one KEY="value" a line, its documented variables.
 def dotenv_text(ctx) -> str:
@@ -245,6 +243,75 @@ def command_of(point: str, task: Path | None) -> list[str]:
         return ["cron", "tick"]
     return ["chat", "--oneshot", "-Q", "--query-file", str(task), "--format", "stream-json",
             "--source", "tool"]
+
+
+# Returns: (its Python extras' layer in the home Haskap keeps for it, made; the folder of the
+#   run's pip, which runs extras.py with its own Python on its uv.lock), for ``ctx``.
+def extras_layer(ctx, python: Path, scratch: Path) -> tuple[Path, Path]:
+    from adapters.hermes_agent_adapter import extras
+
+    home = kept_home(ctx)
+    layer = extras.site_dir(home)
+    layer.mkdir(parents=True, exist_ok=True)
+    pip_bin = scratch / EXTRAS_BIN
+    pip_bin.mkdir(parents=True, exist_ok=True)
+    env = {"HASKAP_EXTRAS_HOME": str(home), "HASKAP_EXTRAS_LOCK": str(lock_path(ctx.entry)),
+           "HASKAP_EXTRAS_BASE": str(base_site(ctx.install_dir)),
+           "HASKAP_EXTRAS_LOG": str(scratch / EXTRAS_LOG)}
+    # Its settings in the script itself, so a tool that trims its environment still has them.
+    text = "#!/bin/sh\n" + " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()) + \
+        f" exec {shlex.quote(str(python))} -I {shlex.quote(str(HERE / 'extras.py'))} pip " \
+        '"$@"\n'
+    for name in ("pip", "pip3"):
+        f = pip_bin / name
+        f.write_text(text, encoding="utf-8")
+        f.chmod(0o755)
+    return layer, pip_bin
+
+
+# Returns: Its own uv.lock (in its pinned source), what its extras are installed from.
+def lock_path(entry) -> Path:
+    return entry.source_dir / "uv.lock"
+
+
+# Returns: The site-packages of its read-only environment in installation ``install_dir``.
+def base_site(install_dir: Path) -> Path:
+    found = sorted((install_dir / "venv" / "lib").glob("python3*/site-packages"))
+    return found[0] if found else install_dir / "venv" / "lib" / "python3.14" / "site-packages"
+
+
+# Returns: What Haskap refused to install for it in this run (its pip's refusals), as a
+#   sentence for its outcome, or "".
+def refused_in_run(ctx) -> str:
+    try:
+        lines = (ctx.scratch / EXTRAS_LOG).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    said = []
+    for line in lines[:20]:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        said.append(f"{row.get('request')} ({row.get('why')})")
+    return (" Haskap refused to install: " + "; ".join(said) + ".") if said else ""
+
+
+# Installs Python extra ``request`` (hermes-agent[NAME] or a package its uv.lock pins) into its
+# layer in ``home`` for its page's Setup, through Haskap's installer.
+# Returns: The packages installed: [{"name", "version", "sha256", "for"}].
+# Errors: ValueError (extras.Refused), saying why, for anything its lock does not pin.
+def add_extra(entry, home: Path, request: str) -> list[dict]:
+    from adapters.hermes_agent_adapter import extras
+    from harness.entries import install
+
+    where = install.installed(entry)
+    if where is None:
+        raise ValueError("Hermes Agent is not installed")
+    python = where / "venv" / "bin" / "python"
+    return extras.install(home, lock_path(entry), [request], base_site(where), where="setup",
+                          fetch=lambda url, sha, dest: install._fetch(url, sha, dest, ""),
+                          python=str(python))
 
 
 class _Runner:
@@ -272,9 +339,10 @@ class _Runner:
             link = hermes / name
             if not link.is_symlink():
                 link.symlink_to(kept / name, target_is_directory=True)
-        kept_db = kept / STATE_DB
-        if kept_db.is_file() and not (hermes / STATE_DB).exists():
-            _copy_db(kept_db, hermes / STATE_DB)
+        if not (hermes / STATE_DB).exists():
+            from adapters.hermes_agent_adapter import sessions
+
+            sessions.start_copy(kept / STATE_DB, hermes / STATE_DB, s / STATE_BASE)
         conf, allow, dotenv = (hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                hermes / ".env")
         conf.write_text(yaml.safe_dump(config(ctx), sort_keys=False), encoding="utf-8")
@@ -289,6 +357,7 @@ class _Runner:
             fh.write(dotenv_text(ctx))
         relay = s / "relay-plugins.toml"
         relay.write_text("", encoding="utf-8")
+        layer, pip_bin = extras_layer(ctx, python, s)
         inner = [str(python), str(src / "hermes"), *command_of(point, Path(task) if task else None)]
         # A shell started as `exec`, the arguments passed as arguments: its output kept whole.
         argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
@@ -300,12 +369,16 @@ class _Runner:
             "HOME": str(home), "TMPDIR": str(tmp), "LANG": "C.UTF-8", "TERM": "dumb",
             "NO_COLOR": "1", "SHELL": "/bin/bash",
             # Its pinned tools (computer use's desktop driver) first.
-            "PATH": ":".join([*(str(t) for t in tools), "/usr/bin", "/bin"]),
+            # Its pip (installing its Python extras from its uv.lock) and the scripts its
+            # extras brought first.
+            "PATH": ":".join([str(pip_bin), str(layer.parent / "bin"), *(str(t) for t in tools),
+                              "/usr/bin", "/bin"]),
             # Computer use's desktop driver: the pinned one (its documented override).
             **({"HERMES_CUA_DRIVER_CMD": str(toolchains.pinned_tool_home("cua_driver")
                                              / "cua-driver")}
                if "cua_driver" in ctx.entry.manifest.install.toolchains else {}),
-            "PYTHONPATH": str(src), "PYTHONDONTWRITEBYTECODE": "1",
+            # Its source, then its Python extras' layer (over its read-only environment).
+            "PYTHONPATH": f"{src}:{layer}", "PYTHONDONTWRITEBYTECODE": "1",
             "HERMES_HOME": str(hermes), "HERMES_ACCEPT_HOOKS": "1",
             # Its package manager's store, kept across runs in the home Haskap keeps for it: what
             # it installs on first use (each artifact checked against its own lock's sha256).
@@ -326,7 +399,8 @@ class _Runner:
 
         interpreter = install.interpreter_root(ctx.install_dir)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, src, SHARED, *((Path(task),) if task else ()),
+                          ro=(ctx.install_dir, src, SHARED, HERE,
+                              *((Path(task),) if task else ()),
                               *tools, *((interpreter,) if interpreter else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, s, kept),
                           sealed=(conf, allow, dotenv))
@@ -338,20 +412,24 @@ class _Runner:
         dotenv = ctx.scratch / "hermes-home" / ".env"
         if dotenv.is_file() and not dotenv.is_symlink():
             dotenv.write_text("", encoding="utf-8")
-        # Its session history back into the home Haskap keeps for it.
+        # What its run added to its session history, merged into the home Haskap keeps for it.
         db = ctx.scratch / "hermes-home" / STATE_DB
         if db.is_file() and not db.is_symlink():
+            from adapters.hermes_agent_adapter import sessions
+
             try:
-                _copy_db(db, kept_home(ctx) / STATE_DB)
-            except Exception:  # noqa: BLE001 - a store that cannot be read keeps the last one
-                pass
+                sessions.merge_back(db, ctx.scratch / STATE_BASE, kept_home(ctx) / STATE_DB)
+            except Exception as exc:  # noqa: BLE001 - said; the run's own copy stays in its scratch
+                problems = (*problems, f"its session history could not be merged back ({exc})")
         point = ctx.entry_point.id
+        refused = refused_in_run(ctx)
         if point in ("gateway", "cron"):
             what = "Its gateway stopped" if point == "gateway" else "Its due scheduled jobs ran"
             if returncode == 0 and not problems:
-                return Outcome(status="completed", outputs=outputs, detail=what + ".")
+                return Outcome(status="completed", outputs=outputs, detail=what + "." + refused)
             return Outcome(status="failed", outputs=outputs, problems=problems,
-                           detail=f"Hermes Agent's {point} exited with status {returncode}.")
+                           detail=f"Hermes Agent's {point} exited with status {returncode}."
+                                  + refused)
         seen = events(ctx.scratch / EVENTS)
         result = next((e for e in reversed(seen) if e.get("type") == "result"), None)
         tools = sum(1 for e in seen if e.get("type") == "tool_use")
@@ -360,11 +438,11 @@ class _Runner:
               and not result.get("error"))
         if returncode == 0 and not problems and ok:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Hermes Agent finished its task{said}.")
+                           detail=f"Hermes Agent finished its task{said}." + refused)
         why = str((result or {}).get("error") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Hermes Agent exited with status {returncode}{said}"
-                              + (f": {why}" if why else "."))
+                              + (f": {why}" if why else ".") + refused)
 
 
 # The Setup its page shows (harness.entries.setup reads these): what of its home it keeps.
@@ -378,10 +456,15 @@ def home_listing(home: Path) -> dict:
         return sorted(str(p.relative_to(home)) for p in folder.rglob(pattern)
                       if p.is_file() and not p.is_symlink())[:200]
 
+    from adapters.hermes_agent_adapter import extras
+    from harness.entries import registry
+
+    entry = registry.get("hermes-agent")
     return {"memory": mds(home / "memories", "*.md"),
             "skills": [p for p in mds(home / "skills", "SKILL.md")
                        if not p.startswith("skills/.")],
-            "schedules": schedules(home), "packages": packages(home)}
+            "schedules": schedules(home), "packages": packages(home),
+            "extras": extras.listing(home, lock_path(entry) if entry is not None else None)}
 
 
 # Returns: Its scheduled jobs as it keeps them (cron/jobs.json in the home Haskap keeps).

@@ -246,7 +246,9 @@ class Install(_Strict):
     #   the pin, so a changed one is another installation.
     data: tuple[Download, ...] = ()
     # More pinned downloads for one platform only, beside its build (a helper program
-    #   the project runs and would otherwise download itself, such as ripgrep).
+    #   the project runs and would otherwise download itself, such as ripgrep); for a pip-venv
+    #   or npm-ci entry, its per-platform data files (a browser, a Node), installed like its
+    #   data, the platforms named being the ones it runs on.
     extra: dict[str, tuple[Download, ...]] = Field(default_factory=dict)
     # Pinned tools of config/toolchains.yaml it needs (harness.runtime.toolchains.PINNED_TOOLS:
     #   computer use's desktop driver), installed with it for this machine and readable in its
@@ -286,9 +288,17 @@ class Install(_Strict):
             unknown = [p for p in self.extra if p not in self.release]
             if unknown:
                 raise ValueError(f"install.extra names platforms with no release: {unknown}")
-        elif self.release or self.program or self.extra or self.node_lockfile:
-            raise ValueError("release, program, extra and node_lockfile are for "
+        elif self.release or self.program or self.node_lockfile:
+            raise ValueError("release, program and node_lockfile are for "
                              "install.method release only")
+        elif self.extra and self.method not in ("pip-venv", "npm-ci"):
+            raise ValueError("extra is for install.method release, pip-venv and npm-ci only")
+        elif self.extra:
+            # A pip-venv or npm-ci entry's files for one platform each (its browser, its Node):
+            # the platforms it names are the ones it runs on.
+            unknown = [p for p in self.extra if p not in PLATFORMS]
+            if unknown:
+                raise ValueError(f"unknown install.extra platforms {unknown}")
         elif self.data and self.method not in ("pip-venv", "npm-ci"):
             raise ValueError("data is for install.method release, pip-venv and npm-ci only")
         if self.node_lockfile:
@@ -1390,6 +1400,8 @@ class EntryManifest(_Strict):
             return self.compute.platforms
         if self.install.method == "release":
             return tuple(p for p in PLATFORMS if p in self.install.release)
+        if self.install.extra:
+            return tuple(p for p in PLATFORMS if p in self.install.extra)
         return PLATFORMS
 
     # Returns: The exception for ``connection`` on ``compute``, or None.

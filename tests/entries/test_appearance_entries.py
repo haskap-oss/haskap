@@ -49,7 +49,11 @@ def test_its_manifest_calls_no_model_and_can_act_as_a_check(eid):
     assert m.install.method == "npm-ci" and m.sandbox.workspace == "ro"
     point = m.entry_points[0]
     assert point.check is not None and point.check.findings == "findings"
-    assert any(d.to == "browser" for d in m.install.data)
+    # Its browser and Node for every platform (install.extra), so it runs on every one.
+    assert sorted(m.install.extra) == ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]
+    assert all(any(d.to == "browser" for d in ds) and any(d.to == "node" for d in ds)
+               for ds in m.install.extra.values())
+    assert m.platforms == ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64")
 
 
 def _site(tmp_path):

@@ -4,18 +4,23 @@
 #   (harness.entries.accounts), the long-lived services its page starts and stops (entry points
 #   with `service: true`, a messaging gateway), what it keeps in the home Haskap holds for it
 #   (harness.entries.homes: its memory and skill files, its scheduled jobs, the packages it
-#   installed), and the platforms it runs on. Uninstalling hides all of it; what the home holds
-#   stays until the person deletes it from the entry's page (delete_home).
-# Used by: harness.ui.entry_setup_routes, tests/entries/test_entry_setup.py,
-#   tests/ui/test_entry_setup_ui.py.
+#   installed, the Python extras added to it on demand, with what was refused and why), and the
+#   platforms it runs on. Uninstalling hides all of it; what the home holds stays until the
+#   person deletes it from the entry's page (delete_home).
 #
 # What a home holds is the adapter's to say: its runner module may define
 #   home_listing(home: Path) -> {"memory": [rel .md], "skills": [rel SKILL.md],
 #                                "schedules": [{"id", "name", "schedule", "next", "enabled"}],
-#                                "packages": [{"name", "version", "sha256"}]}
-#   (any key left out is empty); without it, the home's Markdown files are its memory.
+#                                "packages": [{"name", "version", "sha256"}],
+#                                "extras": {"available": [extra names], "installed": [{"name",
+#                                           "version", "sha256", "for"}], "refused": [{"request",
+#                                           "why", "where", "when"}]}}
+#   (any key left out is empty); without it, the home's Markdown files are its memory. A runner
+#   that adds extras on demand also defines add_extra(entry, home, request) -> [installed rows],
+#   raising ValueError with the reason for a refusal (see add_extra below).
 # Used by: harness.ui.entry_setup_routes (an entry's Setup, Settings' Installed entries row,
-#   Settings > Memory), harness.entries.schedules (the jobs Haskap fires), tests/entries.
+#   Settings > Memory), harness.entries.schedules (the jobs Haskap fires),
+#   tests/entries/test_entry_setup.py, tests/ui/test_entry_setup_ui.py.
 
 from __future__ import annotations
 
@@ -66,7 +71,7 @@ def _adapter_module(entry):
 
 # Returns: The adapter's home listing of ``home`` (home_listing, see the header), each key there.
 def listing(entry, home: Path | None) -> dict:
-    out = {"memory": [], "skills": [], "schedules": [], "packages": []}
+    out = {"memory": [], "skills": [], "schedules": [], "packages": [], "extras": {}}
     if home is None:
         return out
     got = None
@@ -79,7 +84,7 @@ def listing(entry, home: Path | None) -> dict:
         got = {"memory": sorted(str(p.relative_to(home)) for p in home.rglob("*.md")
                                 if p.is_file() and not p.is_symlink())[:200]}
     for k in out:
-        if isinstance(got.get(k), list):
+        if isinstance(got.get(k), type(out[k])):
             out[k] = got[k]
     return out
 
@@ -87,7 +92,7 @@ def listing(entry, home: Path | None) -> dict:
 # Returns: Entry ``entry``'s Setup, or None when it is not installed or has nothing to set up:
 #   {"accounts": [status], "services": [{"id", "summary"}], "home": bool (it keeps one),
 #   "has_data": bool (its home holds something), "memory", "skills", "schedules", "packages",
-#   "platforms": [platform keys]}.
+#   "extras", "platforms": [platform keys]}.
 def setup_of(entry) -> dict | None:
     m = entry.manifest
     if not _installed(entry):
@@ -162,6 +167,20 @@ def home_file(entry, rel: str) -> str:
     if real.stat().st_size > MAX_FILE:
         raise ValueError("the file is too big to show")
     return real.read_text(encoding="utf-8", errors="replace")
+
+
+# Adds Python extra ``request`` to the entry's home through its adapter's add_extra (its own
+# lock's packages only, each checked against the sha256 there), making its home if need be.
+# Returns: The packages installed: [{"name", "version", "sha256", "for"}] ([] when all were there).
+# Errors: ValueError, saying why, when it adds no extras on demand or refused the request (the
+#   refusal is also recorded in its home, so Setup lists it).
+def add_extra(entry, request: str) -> list[dict]:
+    fn = getattr(_adapter_module(entry), "add_extra", None)
+    if fn is None or not entry.manifest.sandbox.home:
+        raise ValueError(f"{entry.manifest.name} takes no Python extras here")
+    from harness.entries import homes
+
+    return fn(entry, homes.home(entry.id), str(request or "").strip())
 
 
 # Deletes everything the entry's home holds (its memory, skills, jobs, history, packages).

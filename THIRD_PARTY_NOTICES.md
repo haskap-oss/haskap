@@ -450,9 +450,8 @@ are Haskap's own, written from the skills' descriptions.
   BSD-3-Clause); certifi (MPL-2.0); cffi (MIT-0); pillow (MIT-CMU); griffelib (ISC); regex
   (Apache-2.0 AND CNRI-Python); sniffio (MIT OR Apache-2.0); typing-extensions (PSF-2.0);
   h11 (MIT).
-* Its browser is the catalog's pinned Chrome Headless Shell 156.0.8078.4 (see Playwright Test
-  below: Google's licence terms and its `LICENSE.headless_shell`, run unmodified), downloaded at
-  install and not redistributed.
+* Its browser is the browser relay's pinned Chrome for Testing 156.0.8078.80 (see Chrome for
+  Testing above), downloaded at install and not redistributed.
 * Its telemetry (PostHog, also browser-harness's) and update check are off by its own settings
   (`ANONYMIZED_TELEMETRY=false`, `BROWSER_USE_NO_UPDATE_CHECK=1`); its jail has no network
   but Haskap's proxy and browser relay either way.
@@ -1002,7 +1001,9 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   © Microsoft Corporation. Its `LICENSE` and `NOTICE` are in `catalog_upstream/playwright-test`.
 * **Chrome Headless Shell** 156.0.8078.4 (Chrome for Testing): under Google's licence
   terms, plus the `LICENSE.headless_shell` shipped in its archive. Downloaded at install,
-  not redistributed.
+  not redistributed. For Linux x86-64 and ARM64 and macOS (Intel and Apple silicon), each build
+  by the sha256 of the zip Chrome for Testing publishes (its MD5 checked against Google's own
+  record); Node.js likewise for each, as `config/toolchains.yaml` pins it.
 * **Node.js** 24.21.0: MIT. Its `LICENSE` is kept in the installation.
 
 **Ralph Orchestrator** v2.12.0 (https://github.com/mikeyobrien/ralph-orchestrator, commit

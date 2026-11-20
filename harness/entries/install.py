@@ -135,7 +135,7 @@ def lock_sha256(entry: Entry) -> str:
         return ""
     lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
     interpreter = _pinned_interpreter(m.python)
-    if not m.data and not m.build and not interpreter:
+    if not m.data and not m.build and not interpreter and not m.extra:
         # (Unchanged for an environment without data files, a build or a pinned interpreter,
         # so no existing pin moves.)
         return lock
@@ -146,6 +146,11 @@ def lock_sha256(entry: Entry) -> str:
         pinned["interpreter"] = interpreter
     if m.data:
         pinned["data"] = [d.model_dump(exclude_defaults=True) for d in m.data]
+    if m.extra:
+        # Its per-platform data files, every platform's (the folder is named the same on every
+        # computer).
+        pinned["extra"] = {p: [d.model_dump(exclude_defaults=True) for d in ds]
+                           for p, ds in sorted(m.extra.items())}
     if m.build:
         # The build scripts selected change what the installation holds, so they pin it too
         # (the scripts' own code is in the pinned source commit).
@@ -185,9 +190,16 @@ def _marker(entry: Entry) -> dict:
     if entry.manifest.install.method == "release":
         out["platform"] = platform_key()
         out["downloads"] = [d.sha256 for d in _downloads(entry)]
-    elif entry.manifest.install.data:
-        out["data"] = [d.sha256 for d in entry.manifest.install.data]
+    elif _data_of(entry):
+        out["data"] = [d.sha256 for d in _data_of(entry)]
     return out
+
+
+# Returns: A pip-venv or npm-ci entry's data files for this computer: its data, then its
+#   install.extra for this platform.
+def _data_of(entry: Entry) -> list:
+    m = entry.manifest.install
+    return [*m.data, *m.extra.get(platform_key(), ())]
 
 
 # Writes the marker of ``entry``'s new installation ``work``: what it holds (_marker) and,
@@ -249,7 +261,7 @@ def installed(entry: Entry) -> Path | None:
 #   kept as a file is there with its pinned size (checked against its sha256 when it was
 #   installed; this only catches one removed or cut since, cheaply, for a listing).
 def _data_present(entry: Entry, dest: Path) -> bool:
-    for d in entry.manifest.install.data:
+    for d in _data_of(entry):
         if d.unpack != "file":
             continue
         f = dest / d.to
@@ -834,9 +846,9 @@ def _sha256_of(path: Path) -> str:
 # ``fetched`` (when given) records where each came from (_stored).
 def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
                 fetched: dict[str, str] | None = None) -> None:
-    if entry.manifest.install.data:
+    if _data_of(entry):
         _say("Downloading its data files")
-    for d in entry.manifest.install.data:
+    for d in _data_of(entry):
         if d.after_packages:
             continue                      # placed after npm ci (_place_after_packages)
         kept = _stored(d, tmp, data_url, fetched)
@@ -1064,15 +1076,18 @@ def uninstall(entry: Entry) -> Path | None:
 def _prune_data(entry: Entry, entries_root: Path) -> None:
     from harness.entries import registry
 
-    mine = {d.sha256 for d in entry.manifest.install.data}
+    def every(m) -> set[str]:
+        return {d.sha256 for d in (*m.data, *(x for ds in m.extra.values() for x in ds))}
+
+    mine = every(entry.manifest.install)
     if not mine:
         return
     try:
         others = registry.entries()
     except ValueError:
         return
-    pinned = {d.sha256 for i, e in others.items() if i != entry.id
-              for d in e.manifest.install.data}
+    pinned = {sha for i, e in others.items() if i != entry.id
+              for sha in every(e.manifest.install)}
     store = Path(entries_root) / ".data"
     for sha in sorted(mine - pinned):
         kept = store / sha

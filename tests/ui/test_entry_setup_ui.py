@@ -4,7 +4,8 @@
 #   Setup, and Settings has no Installed entries row; once installed, its pop-up has Setup with its
 #   accounts (Connect opens the Connect pop-up; a pasted stand-in token is saved, the row says
 #   Connected, the token never comes back to the page), its gateway service with Start, its
-#   scheduled jobs, what it keeps (a memory file opening rendered as Markdown) and where it runs;
+#   scheduled jobs, what it keeps (a memory file opening rendered as Markdown), its Python extras
+#   (what was added, what was refused and why, an extra from its lock to add) and where it runs;
 #   Settings > System has the one Installed entries row linking to it; Settings > Memory shows its
 #   memory under its name below Haskap's own; and the Connect in place (entryAccountsInline) for
 #   an account a plan's entry can use but is not connected opens the same Connect pop-up and goes
@@ -48,6 +49,14 @@ def _installed(monkeypatch, tmp_path):
     (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
         {"id": "j1", "name": "Morning summary", "schedule": {"display": "every day at 08:00"},
          "next_run_at": "2999-01-01T08:00:00+00:00", "enabled": True}]}))
+    # Its Python extras' layer: one added from its lock, one request refused in a run.
+    (h / "python-extras").mkdir()
+    (h / "python-extras" / "installed.json").write_text(json.dumps([
+        {"name": "defusedxml", "version": "0.7.1", "sha256": "a3" * 32,
+         "for": "hermes-agent[wecom]"}]))
+    (h / "python-extras" / "refused.json").write_text(json.dumps([
+        {"request": "left-pad-not-locked", "why": "left-pad-not-locked is not in Hermes Agent's "
+         "own uv.lock", "where": "run", "when": "2026-11-20T10:00:00Z"}]))
 
 
 def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_path, monkeypatch):
@@ -93,6 +102,24 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
         assert got["services"] == ["gateway"] and got["start"], got
         assert "Morning summary" in got["jobs"] and got["files"] == ["memories/MEMORY.md"], got
         assert "Linux (ARM64)" in got["runs"] and "Mac (Apple silicon)" in got["runs"], got
+        # Its Python extras: what was added (with its sha256), what was refused and why, and an
+        # extra from its lock to add (a refusal said in place).
+        def refuse(e, req):
+            raise ValueError(f"stand-in refusal of {req}")
+
+        monkeypatch.setattr(setup, "add_extra", refuse)
+        got = page.js("""const x = document.querySelector('[data-part=entry-setup-extras]');
+            const pick = x.querySelector('[data-part=entry-extra-pick]');
+            pick.value = 'voice';
+            x.querySelector('[data-part=entry-extra-add]').click();
+            await until(() => /stand-in refusal/.test(x.querySelector('[data-part=entry-extra-msg]').textContent), 10000);
+            return {text: x.innerText, options: [...pick.options].map(o => o.value),
+                    refused: x.querySelector('[data-part=entry-extra-refused]').textContent,
+                    msg: x.querySelector('[data-part=entry-extra-msg]').textContent}""")
+        assert "defusedxml 0.7.1" in got["text"], got
+        assert "voice" in got["options"] and "stt-whisper" in got["options"], got
+        assert "left-pad-not-locked (asked in a run)" in got["refused"], got
+        assert got["msg"] == "stand-in refusal of hermes-agent[voice]", got
         # Connect Telegram: its Connect pop-up, a stand-in token pasted and saved.
         page.js("""document.querySelector('[data-part=entry-account][data-account=telegram] [data-part=entry-account-connect]').click();
             await until(() => document.querySelector('[data-part=entry-account-pop]'), 5000);

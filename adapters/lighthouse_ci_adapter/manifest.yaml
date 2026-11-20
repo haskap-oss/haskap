@@ -32,21 +32,60 @@ install:
   method: npm-ci
   lockfile: package-lock.json
   node: "24.21.0"
-  data:
-    # Chrome Headless Shell 156.0.8078.4: the same pinned build, URL and sha256 as the
-    # mermaid-cli, playwright-test and axe-core entries' (Linux x86-64).
-    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
-      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
-      unpack: zip
-      to: browser
-      strip: 1
-    # Node 24.21.0, as config/toolchains.yaml pins it: its program and licence only.
-    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
-      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
-      unpack: tar.xz
-      to: node
-      strip: 1
-      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+  # Its browser and its Node, for each platform: Chrome Headless Shell 156.0.8078.4 (the build
+  # Playwright 1.64.1 pins; Chrome for Testing has it for Linux x86-64 and ARM64 and macOS), each
+  # sha256 that of the zip at Playwright's CDN and at Google's own storage.googleapis.com/
+  # chrome-for-testing-public/156.0.8078.4/ (whose published MD5 matched), and Node 24.21.0 as
+  # config/toolchains.yaml pins it (nodejs.org's SHASUMS256.txt): its program and licence only.
+  extra:
+    linux-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+    linux-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+    darwin-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
+        sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+        sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-x64/bin/node, node-v24.21.0-darwin-x64/LICENSE]
+    darwin-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
+        sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+        sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
 entry_points:
   - id: check
     summary: >-
@@ -89,9 +128,6 @@ sandbox:
 compute:
   local: true
   machine: true
-  # Its pinned Node and Chrome Headless Shell are Linux x86-64 builds, so it runs only
-  # there.
-  platforms: [linux-x64]
   gpu: none
   memory_mb: 3072
 controls:

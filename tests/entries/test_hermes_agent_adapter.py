@@ -19,7 +19,10 @@
 #   why, and it finishes with its connected account in its .env only for the run; a second run
 #   starts with that note in its memory; on an OpenAI key over Chat Completions and on an
 #   Anthropic key over Messages. Its gateway runs as a service until stopped, and its cron
-#   entry point runs.
+#   entry point runs. Its session history is merged back into its home after each run, so two
+#   overlapping runs (unit and jailed) both keep their sessions. Its Python extras on demand
+#   come only from its own uv.lock (each wheel checked against its sha256) into a layer in its
+#   home, by Setup or by the pip on its PATH in a run; anything else is refused, saying why.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed runs are skipped where Hermes
 #   Agent is not installed (test mode hides the toolchains folder: `harness entries install
 #   hermes-agent`, then `.venv/bin/python scripts/verify_entry.py hermes-agent` runs them
@@ -27,6 +30,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -310,7 +314,8 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
 
     assert plan.env["HERMES_RUNTIME_DIR"] == str(kept / "packages")
     tool = toolchains.pinned_tool_home("cua_driver")
-    assert plan.env["PATH"].split(":")[0] == str(tool) and tool in plan.ro
+    # (after its pip and its extras' scripts: test_its_launch_puts_its_extras_layer_and_pip_first)
+    assert plan.env["PATH"].split(":")[2] == str(tool) and tool in plan.ro
     assert plan.env["HERMES_CUA_DRIVER_CMD"] == str(tool / "cua-driver")
     assert runner.config(ctx)["security"]["allow_lazy_installs"] is True
     conf = yaml.safe_load((hermes / "config.yaml").read_text())
@@ -408,6 +413,8 @@ class StandIn(BaseHTTPRequestHandler):
     searched: ClassVar[list[dict]] = []
     images: ClassVar[list[dict]] = []
     steps: ClassVar[list] = STEPS
+    # When set, each run's first model turn waits here for the other's (overlapping runs).
+    gate: ClassVar[threading.Barrier | None] = None
 
     def log_message(self, *a):
         pass
@@ -417,7 +424,7 @@ class StandIn(BaseHTTPRequestHandler):
         if parts.path.startswith("/haskap/searxng/"):
             token = parts.path[len("/haskap/searxng/"):].split("/")[0]
             q = parse_qs(parts.query)
-            StandIn.searched.append({"token": token, "query": (q.get("q") or [""])[0]})
+            self.searched.append({"token": token, "query": (q.get("q") or [""])[0]})
             return self._json({"query": (q.get("q") or [""])[0], "number_of_results": 1,
                                "results": [{"title": "Hermes Agent", "content": "SEARCH-HIT",
                                             "url": "https://example.org/hermes"}],
@@ -439,22 +446,24 @@ class StandIn(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization")
         if self.path == "/images/generations":
             # OpenAI's Images API, as Haskap's proxy serves it: one tiny PNG.
-            StandIn.images.append({"auth": auth, "body": body})
+            self.images.append({"auth": auth, "body": body})
             png = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQ"
                    "AAAABJRU5ErkJggg==")
             return self._json({"created": 0, "data": [{"b64_json": png}],
                                "usage": {"input_tokens": 5, "output_tokens": 10,
                                          "total_tokens": 15}})
         if self.path == "/haskap/search":
-            StandIn.searched.append({"token": str(auth).removeprefix("Bearer "),
+            self.searched.append({"token": str(auth).removeprefix("Bearer "),
                                      "query": body.get("query")})
             return self._json({"results": [{"title": "Hermes Agent", "snippet": "SEARCH-HIT",
                                             "url": "https://example.org/hermes"}],
                                "left": None, "limit": None, "note": "untrusted"})
-        n = sum(1 for s in StandIn.seen if s["body"].get("tools"))
-        StandIn.seen.append({"path": self.path, "auth": auth or self.headers.get("x-api-key"),
+        n = sum(1 for s in self.seen if s["body"].get("tools"))
+        self.seen.append({"path": self.path, "auth": auth or self.headers.get("x-api-key"),
                              "body": body})
-        steps = StandIn.steps
+        if n == 0 and body.get("tools") and self.gate is not None:
+            self.gate.wait(timeout=180)
+        steps = self.steps
         step = steps[min(n, len(steps) - 1)] if body.get("tools") else None
         if self.path == "/v1/messages":
             return self._messages(body, step, n)
@@ -467,7 +476,7 @@ class StandIn(BaseHTTPRequestHandler):
                 "function": {"name": name, "arguments": json.dumps(args)}}]}
             finish = "tool_calls"
         usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
-        head = {"id": f"chatcmpl-{len(StandIn.seen)}", "created": 0,
+        head = {"id": f"chatcmpl-{len(self.seen)}", "created": 0,
                 "model": body.get("model", "m")}
         if not body.get("stream"):
             msg = dict(delta)
@@ -495,7 +504,7 @@ class StandIn(BaseHTTPRequestHandler):
             name, args = step
             block = {"type": "tool_use", "id": f"toolu_{n}", "name": name, "input": args}
             stop = "tool_use"
-        msg = {"id": f"msg_{len(StandIn.seen)}", "type": "message", "role": "assistant",
+        msg = {"id": f"msg_{len(self.seen)}", "type": "message", "role": "assistant",
                "model": body.get("model", "m"), "stop_sequence": None}
         if not body.get("stream"):
             return self._json({**msg, "content": [block], "stop_reason": stop,
@@ -544,9 +553,55 @@ class Checker:
     asked: ClassVar[list[str]] = []
 
     async def check(self, action, **kw):
-        Checker.asked.append(action.command)
+        self.asked.append(action.command)
         ok = "blocked.txt" not in action.command
         return risk_checker.Decision(ok, "fine" if ok else "this file is off limits")
+
+
+# Haskap around a run, standing in: its accounts store under ``config`` (``connected`` in it), a
+#   search grant for Haskap's search, and the home Haskap keeps for it at ``kept``.
+@contextlib.contextmanager
+def haskap(config: Path, kept: Path, connected: dict):
+    granted, home_of, store = entry_run._search_grant, homes.home, accounts.store_path
+    config.mkdir(parents=True, exist_ok=True)
+    kept.mkdir(parents=True, exist_ok=True)
+    accounts.store_path = lambda: config / "entry-accounts.json"
+    (config / "entry-accounts.json").write_text(json.dumps({"accounts": connected}))
+    entry_run._search_grant = lambda *a, **kw: ("hx-search-grant", "grant-s", "")
+    homes.home = lambda entry_id: kept
+    try:
+        yield
+    finally:
+        entry_run._search_grant, homes.home, accounts.store_path = granted, home_of, store
+
+
+# Runs Hermes Agent's ``point`` in its jail against the stand-in model ``handler`` (its own
+#   server) on an API key route of ``provider`` (``model``), given ``task``, with ``checker`` as
+#   Haskap's check.
+# Returns: Its Outcome.
+def run_once(run_dir: Path, handler, checker, provider: str = "openai",
+             model: str = "openai/gpt-4.1-mini", point: str = "solve",
+             timeout_s: int | None = None,
+             task: str = "Create hello.txt containing 'hello from hermes'.\n"):
+    run_dir.mkdir(parents=True, exist_ok=True)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    (run_dir / "task.md").write_text(task)
+    (run_dir / "ws").mkdir(exist_ok=True)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
+    try:
+        return entry_run.run_entry(
+            "hermes-agent", point, proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider=provider, workspace=run_dir / "ws",
+            outputs_dir=run_dir / "out", scratch=run_dir / "scratch",
+            inputs={"task": run_dir / "task.md"} if point == "solve" else {},
+            connection="api_key", model=model, checker=checker,
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, timeout_s=timeout_s)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
 
 
 # Runs Hermes Agent's "solve" in its jail against the stand-in on an API key route of
@@ -560,38 +615,12 @@ def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4
     StandIn.seen, StandIn.searched, StandIn.steps, Checker.asked = [], [], steps, []
     StandIn.images = []
     run_dir.mkdir(parents=True, exist_ok=True)
-    kept = kept or run_dir / "kept"
-    kept.mkdir(parents=True, exist_ok=True)
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), StandIn)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    task = run_dir / "task.md"
-    task.write_text("Create hello.txt containing 'hello from hermes'.\n")
-    (run_dir / "ws").mkdir(exist_ok=True)
-    ptmp = Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
-    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
-    granted, home_of, store = entry_run._search_grant, homes.home, accounts.store_path
-    # Its accounts: a stand-in Telegram bot connected, so its run's sealed .env carries it.
-    accounts.store_path = lambda: run_dir / "config" / "entry-accounts.json"
-    (run_dir / "config").mkdir(exist_ok=True)
     if connected is None:
+        # Its accounts: a stand-in Telegram bot connected, so its run's sealed .env carries it.
         connected = {"telegram": {"TELEGRAM_BOT_TOKEN": STANDIN_TOKEN,
                                   "TELEGRAM_ALLOWED_USERS": "12345"}}
-    (run_dir / "config" / "entry-accounts.json").write_text(json.dumps({"accounts": connected}))
-    entry_run._search_grant = lambda *a, **kw: ("hx-search-grant", "grant-s", "")
-    homes.home = lambda entry_id: kept
-    try:
-        outcome = entry_run.run_entry(
-            "hermes-agent", point, proxy_state=proxy.ProxyState({}, generations={}),
-            proxy_port=srv.server_address[1], provider=provider, workspace=run_dir / "ws",
-            outputs_dir=run_dir / "out", scratch=run_dir / "scratch",
-            inputs={"task": task} if point == "solve" else {},
-            connection="api_key", model=model, checker=Checker(),
-            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, timeout_s=timeout_s)
-    finally:
-        entry_run._search_grant, homes.home, accounts.store_path = granted, home_of, store
-        b.stop()
-        srv.shutdown()
-        shutil.rmtree(ptmp, ignore_errors=True)
+    with haskap(run_dir / "config", kept or run_dir / "kept", connected):
+        outcome = run_once(run_dir, StandIn, Checker(), provider, model, point, timeout_s)
     return outcome, list(StandIn.seen), list(StandIn.searched)
 
 
@@ -749,3 +778,361 @@ def test_its_gateway_runs_as_a_service_and_its_cron_entry_point_runs(tmp_path):
                           steps=[None])
     cron, _s, _q = scenario(tmp_path / "cron", point="cron", connected={}, steps=[None])
     assert failures_services(gw, tmp_path / "gw", cron, tmp_path / "cron") == [], (gw, cron)
+
+
+# Its session store's tables as Hermes declares them where the merge reads them (a session per
+# text id, messages by an autoincrement id with a message_uid, the search index kept by a
+# trigger, the display order derived from the id by another, its titles unique).
+SESSION_DDL = """
+CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, message_count INTEGER DEFAULT 0);
+CREATE UNIQUE INDEX idx_sessions_title_unique ON sessions(title) WHERE title IS NOT NULL;
+CREATE TABLE system_prompts (hash TEXT PRIMARY KEY, text TEXT);
+CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+    role TEXT NOT NULL, content TEXT, display_order INTEGER, message_uid TEXT);
+CREATE VIRTUAL TABLE messages_fts USING fts5(content, content='messages', content_rowid='id');
+CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content); END;
+CREATE TRIGGER messages_display_order_insert AFTER INSERT ON messages
+    WHEN new.display_order IS NULL BEGIN
+    UPDATE messages SET display_order = new.id WHERE id = new.id; END;
+"""
+
+
+def _add_session(path: Path, sid: str, texts: list[str], ddl: bool = False,
+                 title: str | None = None) -> None:
+    import sqlite3
+    import uuid
+
+    con = sqlite3.connect(path)
+    if ddl:
+        con.executescript(SESSION_DDL)
+    con.execute("INSERT INTO sessions (id, title, message_count) VALUES (?, ?, ?)",
+                (sid, title or sid, len(texts)))
+    for t in texts:
+        con.execute("INSERT INTO messages (session_id, role, content, message_uid) "
+                    "VALUES (?, 'user', ?, ?)", (sid, t, uuid.uuid4().hex))
+    con.commit()
+    con.close()
+
+
+def test_two_overlapping_runs_both_keep_their_sessions(tmp_path):
+    import sqlite3
+    import threading
+
+    from adapters.hermes_agent_adapter import sessions
+
+    kept = tmp_path / "kept" / "state.db"
+    kept.parent.mkdir()
+    _add_session(kept, "old", ["an earlier run's question"], ddl=True)
+    # Two runs start from the same store, overlapping: each its copy and its baseline.
+    runs = []
+    for name in ("a", "b"):
+        d = tmp_path / name
+        d.mkdir()
+        sessions.start_copy(kept, d / "state.db", d / "state.base.db")
+        runs.append(d)
+    # Both name their session alike (a title the home keeps unique).
+    _add_session(runs[0] / "state.db", "session-a", ["alpha one", "alpha two"], title="Greeting")
+    _add_session(runs[1] / "state.db", "session-b", ["bravo one", "bravo two", "bravo three"],
+                 title="Greeting")
+    # The first run changes the earlier session too (its title); the second leaves it.
+    con = sqlite3.connect(runs[0] / "state.db")
+    con.execute("UPDATE sessions SET title = 'renamed by a' WHERE id = 'old'")
+    con.commit()
+    con.close()
+    # Both end at once: their merges take the lock in turn; neither waits for the other run.
+    errors = []
+
+    def merge(d):
+        try:
+            sessions.merge_back(d / "state.db", d / "state.base.db", kept)
+        except Exception as exc:  # noqa: BLE001 - asserted below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=merge, args=(d,)) for d in runs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    con = sqlite3.connect(kept)
+    got = {sid: [c for (c,) in con.execute(
+        "SELECT content FROM messages WHERE session_id = ? ORDER BY id", (sid,))]
+           for (sid,) in con.execute("SELECT id FROM sessions").fetchall()}
+    assert got == {"old": ["an earlier run's question"], "session-a": ["alpha one", "alpha two"],
+                   "session-b": ["bravo one", "bravo two", "bravo three"]}
+    # Every message has its own id and display order, and its search finds each run's.
+    ids = [i for (i,) in con.execute("SELECT id FROM messages")]
+    assert len(ids) == len(set(ids)) == 6
+    assert con.execute("SELECT count(*) FROM messages WHERE display_order = id").fetchone()[0] == 6
+    for word in ("alpha", "bravo", "earlier"):
+        assert con.execute("SELECT count(*) FROM messages_fts WHERE messages_fts MATCH ?",
+                           (word,)).fetchone()[0] >= 1, word
+    assert con.execute("SELECT title FROM sessions WHERE id = 'old'").fetchone()[0] == \
+        "renamed by a"
+    # The later of the two alike titles takes the next in its lineage, as Hermes names it.
+    assert sorted(t for (t,) in con.execute(
+        "SELECT title FROM sessions WHERE id LIKE 'session-%'")) == ["Greeting", "Greeting #2"]
+    con.close()
+    # A home with no store yet takes the run's whole.
+    fresh = tmp_path / "fresh" / "state.db"
+    sessions.merge_back(runs[0] / "state.db", None, fresh)
+    con = sqlite3.connect(fresh)
+    assert con.execute("SELECT count(*) FROM sessions").fetchone()[0] == 2
+    con.close()
+
+
+# Returns: Every session in Hermes's store at ``db``, as {its id: the text of its messages}.
+def _sessions_in(db: Path) -> dict[str, str]:
+    import sqlite3
+
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        return {sid: " ".join(str(c) for (c,) in con.execute(
+            "SELECT content FROM messages WHERE session_id = ? ORDER BY id", (sid,)))
+            for (sid,) in con.execute("SELECT id FROM sessions").fetchall()}
+    finally:
+        con.close()
+
+
+# Returns: How many of Hermes's own session-search rows match ``word`` in the store at ``db``.
+def _found(db: Path, word: str) -> int:
+    import sqlite3
+
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        return con.execute("SELECT count(*) FROM messages_fts WHERE messages_fts MATCH ?",
+                           (word,)).fetchone()[0]
+    finally:
+        con.close()
+
+
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_two_overlapping_jailed_runs_both_keep_their_sessions(tmp_path):
+    kept = tmp_path / "kept"
+    # A first run alone, so the home has a store the next two both start from.
+    first, _seen, _q = scenario(tmp_path / "first", kept=kept, steps=AGAIN, connected={})
+    assert first.status == "completed", first
+    assert len(_sessions_in(kept / "state.db")) == 1
+    # Two more at once: each with its own stand-in model, each one's first turn held until the
+    # other's has begun, so both run on copies of the same store.
+    gate = threading.Barrier(2)
+    handlers = [type(f"StandIn{n}", (StandIn,), {"seen": [], "searched": [], "images": [],
+                                                 "steps": [None], "gate": gate})
+                for n in "ab"]
+    checkers = [type(f"Checker{n}", (Checker,), {"asked": []})() for n in "ab"]
+    outcomes: dict[str, object] = {}
+
+    def run(i: int, name: str):
+        try:
+            outcomes[name] = run_once(tmp_path / name, handlers[i], checkers[i],
+                                      task=f"Say hello, run OVERLAP{name.upper()}.\n")
+        except Exception as exc:  # noqa: BLE001 - asserted below
+            outcomes[name] = exc
+
+    with haskap(tmp_path / "config", kept, {}):
+        threads = [threading.Thread(target=run, args=(i, n)) for i, n in enumerate("ab")]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=600)
+    assert all(getattr(o, "status", None) == "completed" for o in outcomes.values()), outcomes
+    assert sorted(outcomes) == ["a", "b"]
+    got = _sessions_in(kept / "state.db")
+    # Every run's session is in the home's store, each with its own messages, and Hermes's own
+    # session search finds both overlapping runs'.
+    assert len(got) == 3, got
+    assert sum("OVERLAPA" in text for text in got.values()) == 1, got
+    assert sum("OVERLAPB" in text for text in got.values()) == 1, got
+    assert _found(kept / "state.db", "OVERLAPA") >= 1
+    assert _found(kept / "state.db", "OVERLAPB") >= 1
+
+
+# Its Python extras on demand (extras.py): a stand-in lock in its uv.lock's shape, wheels made
+# here, its read-only environment holding one package already.
+def _wheel(folder: Path, name: str, version: str, body: str = "X = 1\n",
+           script: bool = False) -> Path:
+    import zipfile
+
+    f = folder / f"{name}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(f, "w") as z:
+        z.writestr(f"{name}/__init__.py", body)
+        z.writestr(f"{name}-{version}.dist-info/METADATA",
+                   f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
+        if script:
+            z.writestr(f"{name}-{version}.data/scripts/{name}-tool", "#!python\nprint('hi')\n")
+    return f
+
+
+def _sha(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _extras_fixture(tmp_path: Path):
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    made = {n: _wheel(wheels, n, v, script=(n == "alpha"))
+            for n, v in (("alpha", "1.0"), ("beta", "2.0"), ("already", "3.0"),
+                         ("gamma", "1.0"))}
+    url = {n: f"https://files.example.org/{f.name}" for n, f in made.items()}
+
+    def pkg(n, v, deps=()):
+        d = ", ".join(f'{{ name = "{x}" }}' for x in deps)
+        return (f'[[package]]\nname = "{n}"\nversion = "{v}"\n'
+                f'source = {{ registry = "https://pypi.org/simple" }}\n'
+                f"dependencies = [{d}]\n"
+                f'wheels = [{{ url = "{url[n]}", hash = "sha256:{_sha(made[n])}" }}]\n\n')
+
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        'version = 1\nrequires-python = ">=3.11"\n\n'
+        '[[package]]\nname = "hermes-agent"\nversion = "0.23.3"\nsource = { editable = "." }\n'
+        '[package.optional-dependencies]\n'
+        'voice = [{ name = "alpha" }, { name = "winonly", marker = "sys_platform == \'win32\'" }]\n'
+        'tampered = [{ name = "gamma" }]\nsource-only = [{ name = "srconly" }]\n\n'
+        + pkg("alpha", "1.0", ("beta", "already")) + pkg("beta", "2.0") + pkg("already", "3.0")
+        + pkg("gamma", "1.0")
+        + '[[package]]\nname = "srconly"\nversion = "1.0"\n'
+          'source = { registry = "https://pypi.org/simple" }\n'
+          'sdist = { url = "https://files.example.org/srconly-1.0.tar.gz", hash = "sha256:'
+        + "0" * 64 + '" }\n')
+    base = tmp_path / "base"
+    (base / "already-3.0.dist-info").mkdir(parents=True)
+    by_url = {u: made[n] for n, u in url.items()}
+    fetched = []
+
+    def fetch(u, sha, dest):
+        fetched.append(u)
+        data = by_url[u].read_bytes()
+        if "gamma" in u:
+            data += b"tampered"
+        dest.write_bytes(data)
+
+    return lock, base, fetch, fetched
+
+
+def test_its_python_extras_come_only_from_its_lock_each_wheel_checked(tmp_path):
+    import re
+
+    from adapters.hermes_agent_adapter import extras
+
+    lock, base, fetch, fetched = _extras_fixture(tmp_path)
+    home = tmp_path / "home"
+    got = extras.install(home, lock, ["hermes-agent[voice]"], base, fetch=fetch,
+                         python="/x/python")
+    # Its closure from the lock: what its environment has and what this platform's markers
+    # leave out are not installed.
+    assert [(r["name"], r["version"]) for r in got] == [("alpha", "1.0"), ("beta", "2.0")]
+    site = extras.site_dir(home)
+    assert (site / "alpha" / "__init__.py").is_file() and (site / "beta").is_dir()
+    assert not (site / "already").exists() and len(fetched) == 2
+    tool = home / extras.LAYER / "bin" / "alpha-tool"
+    assert tool.read_text().startswith("#!/x/python\n") and os.access(tool, os.X_OK)
+    listed = extras.listing(home, lock)
+    assert listed["available"] == ["source-only", "tampered", "voice"]
+    assert [r["name"] for r in listed["installed"]] == ["alpha", "beta"]
+    assert all(len(r["sha256"]) == 64 for r in listed["installed"])
+    # Again: nothing to do.
+    assert extras.install(home, lock, ["alpha"], base, fetch=fetch) == []
+    # Refused whole, saying why, and recorded for Setup: a package or version or extra its lock
+    # does not pin, a wheel whose sha256 is not its lock's, one with no wheel, a URL.
+    for request, why in (("requests", "is not in Hermes Agent's own uv.lock"),
+                         ("alpha==9.9", "pins alpha 1.0, not ==9.9"),
+                         ("hermes-agent[nope]", "declares no extra nope"),
+                         ("hermes-agent[tampered]", "does not match the sha256"),
+                         ("hermes-agent[source-only]", "does not build one from source"),
+                         ("x @ https://evil.example/x.whl", "names a URL")):
+        with pytest.raises(extras.Refused, match=re.escape(why)):
+            extras.install(home, lock, [request], base, where="run", fetch=fetch)
+    assert not (site / "gamma").exists()
+    refused = extras.listing(home, lock)["refused"]
+    assert [r["request"] for r in refused][:2] == ["x @ https://evil.example/x.whl",
+                                                  "hermes-agent[source-only]"]
+    assert all(r["where"] == "run" and r["why"] for r in refused)
+
+
+def test_its_pip_in_a_run_installs_from_its_lock_and_says_why_it_refuses(tmp_path, monkeypatch,
+                                                                          capsys):
+    from adapters.hermes_agent_adapter import extras, runner
+
+    lock, base, _fetch, _seen = _extras_fixture(tmp_path)
+    home, scratch = tmp_path / "home", tmp_path / "scratch"
+    scratch.mkdir()
+    for k, v in (("HASKAP_EXTRAS_HOME", home), ("HASKAP_EXTRAS_LOCK", lock),
+                 ("HASKAP_EXTRAS_BASE", base),
+                 ("HASKAP_EXTRAS_LOG", scratch / runner.EXTRAS_LOG)):
+        monkeypatch.setenv(k, str(v))
+    assert extras.pip_main(["install", "left-pad-not-locked"]) == 1
+    assert "not in Hermes Agent's own uv.lock" in capsys.readouterr().err
+    assert extras.pip_main(["install", "--index-url", "https://evil.example", "alpha"]) == 1
+    assert extras.pip_main(["download", "alpha"]) == 2
+    ctx = type("C", (), {"scratch": scratch})()
+    said = runner.refused_in_run(ctx)
+    assert said.startswith(" Haskap refused to install: left-pad-not-locked (")
+    assert "--index-url" in said
+    assert len(extras.listing(home, lock)["refused"]) == 2
+
+
+def test_every_extra_of_its_real_lock_resolves_to_its_own_pinned_wheels():
+    from adapters.hermes_agent_adapter import extras
+
+    lock = extras.load_lock(_entry().source_dir / "uv.lock")
+    env, tags = extras._environment(), extras.supported_tags()
+    declared = extras.declared(lock)
+    assert {"voice", "stt-whisper", "documents", "bedrock"} <= set(declared)
+    for extra in ("voice", "documents", "bedrock"):
+        pkgs, _ = extras.resolve(lock, [f"hermes-agent[{extra}]"], env)
+        assert pkgs
+        for p in pkgs:
+            w = extras.wheel_for(p, tags)
+            assert f"sha256:{w['sha256']}" in {x["hash"] for x in p["wheels"]}
+
+
+def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
+    from adapters.hermes_agent_adapter import extras, runner
+
+    ctx = _ctx(tmp_path)
+    kept = tmp_path / "kept-home"
+    monkeypatch.setattr(homes, "home", lambda entry_id: kept)
+    inst = ctx.install_dir / "venv" / "bin"
+    inst.mkdir(parents=True, exist_ok=True)
+    (inst / "python").write_text("")
+    plan = runner.RUNNER.prepare(ctx)
+    layer = extras.site_dir(kept)
+    assert plan.env["PYTHONPATH"].split(":") == [str(ctx.entry.source_dir), str(layer)]
+    path = plan.env["PATH"].split(":")
+    assert path[0] == str(ctx.scratch / runner.EXTRAS_BIN)
+    pip = (ctx.scratch / runner.EXTRAS_BIN / "pip").read_text()
+    assert str(runner.HERE / "extras.py") in pip and str(kept) in pip
+    assert "uv.lock" in pip and os.access(ctx.scratch / runner.EXTRAS_BIN / "pip3", os.X_OK)
+    assert runner.HERE in plan.ro and kept in plan.rw
+
+
+PROBE = "import haskap_probe; open('probe.txt', 'w').write(haskap_probe.SAID)"
+EXTRAS_STEPS = [("terminal", {"command": "pip install left-pad-not-locked"}),
+                ("execute_code", {"code": PROBE}),
+                None]
+
+
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_in_its_jail_its_extras_layer_imports_and_its_pip_refuses_what_its_lock_lacks(tmp_path):
+    from adapters.hermes_agent_adapter import extras
+
+    kept = tmp_path / "kept"
+    site = extras.site_dir(kept)
+    site.mkdir(parents=True)
+    # A package in its layer (as Setup or its pip puts one there) is importable in its run.
+    (site / "haskap_probe.py").write_text("SAID = 'from the extras layer'\n")
+    outcome, seen, _q = scenario(tmp_path / "run", kept=kept, steps=EXTRAS_STEPS, connected={})
+    results = " ".join(tool_results(seen))
+    assert outcome.status == "completed", outcome
+    assert _read(tmp_path / "run" / "ws" / "probe.txt") == "from the extras layer"
+    # Its pip refused what its lock does not pin, saying why, to it and in the run's outcome,
+    # and Setup lists the refusal.
+    assert "not in Hermes Agent's own uv.lock" in results, results
+    assert "Haskap refused to install: left-pad-not-locked" in outcome.detail
+    refused = extras.listing(kept, None)["refused"]
+    assert refused and refused[0]["request"] == "left-pad-not-locked"
+    assert refused[0]["where"] == "run"
