@@ -1161,6 +1161,30 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
 
+    # Answers the one GET the proxy serves: a web search in SearxNG's shape on an entry's
+    # search grant (harness.entries.search_service.handle_searxng), recorded as every search
+    # is; anything else is 404 and sends nothing.
+    def do_GET(self) -> None:
+        from harness.entries import search_service
+
+        if not search_service.claims_get(self):
+            payload = b'{"error": {"message": "not found"}}'
+            with contextlib.suppress(OSError):
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            return
+        self.state.busy(True)
+        self._held_tokens = ""
+        self._steer = None
+        self._hosted_search = None
+        try:
+            search_service.handle_searxng(self)
+        finally:
+            self.state.busy(False)
+
     # Handles one model request (_post), with this thread marked busy until it is
     # recorded, so a stopping proxy can end it and wait for it (cut_upstream).
     def do_POST(self) -> None:

@@ -67,6 +67,7 @@ entries:
   - text-to-cad
   # research
   - gpt-researcher
+  - vane
   - paper-qa
   - scientific-skills
   - scientific-writer

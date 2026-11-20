@@ -375,6 +375,17 @@ are Haskap's own, written from the skills' descriptions.
   LICENSE file is Apache-2.0.
 * Kept unmodified in catalog_upstream/gpt-researcher.
 
+**Vane (formerly Perplexica)**
+
+* Source: https://github.com/ItzCrazyKns/Vane, commit
+  3b8d8be6761949cf9034d6b3d9ec82a78115cb81 (v1.12.1).
+* Copyright ItzCrazyKns and the Vane contributors.
+* Licence: MIT (LICENSE).
+* Kept unmodified in catalog_upstream/vane. Built at install by its own `next build` from the
+  packages `adapters/vane_adapter/package-lock.json` pins (installed from the npm registry, not
+  redistributed; Next.js at 16.0.11, MIT), on Node 22.23.4 (from nodejs.org, MIT and others),
+  with better-sqlite3's own prebuilt binding (v11.10.0, MIT) from its GitHub release.
+
 **PaperQA (paper-qa, paper-qa-pypdf)**
 
 * Source: https://github.com/Future-House/paper-qa, commit

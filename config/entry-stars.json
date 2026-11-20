@@ -462,6 +462,12 @@
    "repo": "vale-cli/vale",
    "stars": 6411
   },
+  "vane": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "ItzCrazyKns/Vane",
+   "stars": 38267
+  },
   "vhs": {
    "forge": "github",
    "read": "2026-11-20",

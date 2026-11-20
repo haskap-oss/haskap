@@ -415,7 +415,7 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
 # that the build wrote what it expected.
 # Returns: The completed process (its returncode and captured output).
 def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
-            timeout: float = 1800) -> subprocess.CompletedProcess:
+            timeout: float = 1800, extra_env: dict | None = None) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
     empty.write_text("")
     empty_global.write_text("")
@@ -427,6 +427,9 @@ def npm_run(work: Path, node_bin: Path, scratch: Path, script: str, *,
            "npm_config_offline": "true", "DO_NOT_TRACK": "1", "TURBO_TELEMETRY_DISABLED": "1",
            "NO_UPDATE_NOTIFIER": "1", "HUSKY": "0", "CI": "1",
            "LANG": os.environ.get("LANG", "C.UTF-8")}
+    # The entry's own build settings (install.build_env, checked by its manifest), never over
+    # Haskap's own above.
+    env = {**{str(k): str(v) for k, v in (extra_env or {}).items()}, **env}
     return subprocess.run([str(node_bin / "npm"), "run", script, "--offline", "--no-audit",
                            "--no-fund"],
                           cwd=work, env=subprocess_env(env, harness_tools=False),
