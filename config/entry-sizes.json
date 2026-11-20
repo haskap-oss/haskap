@@ -685,6 +685,15 @@
    "pin": "4ce91ef208b3-43ebf86693cd",
    "source": 3141632
   },
+  "vane": {
+   "basis": "measured",
+   "bytes": 2696357775,
+   "images": 0,
+   "install": 2658537294,
+   "measured": "2026-11-20",
+   "pin": "3b8d8be67619-b9b600faf699",
+   "source": 37820481
+  },
   "vhs": {
    "basis": "measured",
    "bytes": 381140992,
