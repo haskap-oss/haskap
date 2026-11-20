@@ -37,9 +37,6 @@ PACKS = {
     "devops-skills": ("https://github.com/wshobson/agents",
                       "42203085cfc5736204bf0f6d436dff7e1da0bf3f", "MIT",
                       "software", "skills", "R1", 23),
-    "education-skills": ("https://github.com/GarethManning/education-agent-skills",
-                         "135d6275e7db0657d70b147f46d3191c5430677d", "CC-BY-SA-4.0",
-                         "docs", "documents", "R0", 39),
     "trail-of-bits-skills": ("https://github.com/trailofbits/skills",
                              "149d7b21f4067765b82e67029730b42d228ef4b4", "CC-BY-SA-4.0",
                              "secure", "code", "R0", 7),
@@ -54,8 +51,6 @@ NOT_IMPORTED = {
                   "intended-vs-implemented"},
     "knowledge-work-data": {"data-context-extractor"},
     "devops-skills": {"connectivity-triage"},
-    "education-skills": {"progressive-hint-ladder", "teach-back-evaluator", "ai-claim-checker",
-                         "weekly-agency-review"},
     "trail-of-bits-skills": {"semgrep", "codeql", "supply-chain-risk-auditor", "rust-review"},
 }
 KEPT_NOT_OFFERED = {
@@ -126,14 +121,6 @@ def test_its_python_is_hash_locked_with_what_its_skills_need(pack_id):
     assert PYTHON[pack_id] <= pinned
     # Nothing that reaches a hosted service or starts a browser.
     assert not pinned & {"requests", "httpx", "kaleido", "openai", "anthropic"}
-
-
-def test_the_education_pack_is_its_six_areas():
-    e = registry.entries()["education-skills"]
-    assert sorted(p.name for p in (e.source_dir / "skills").iterdir()) == [
-        "curriculum-assessment", "explicit-instruction", "inclusive-design",
-        "memory-learning-science", "questioning-discussion", "self-regulated-learning"]
-    assert not (e.source_dir / "mcp-server").exists()
 
 
 def test_the_data_pack_gives_no_connector():

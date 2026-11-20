@@ -28,11 +28,11 @@ PERMISSIVE = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
 # published npm packages, unchanged; MLT (chosen by the owner on 2026-11-17), run as its
 # project's own published image, unchanged; Penpot (asked for by the owner on 2026-11-17, its
 # MPL-2.0 named), run as its project's own published images, unchanged.
-# Education Skills and Trail of Bits Skills (CC BY-SA 4.0, free as Debian has it, so in main;
+# Trail of Bits Skills (CC BY-SA 4.0, free as Debian has it, so in main;
 # chosen in the skill-pack additions of 2026-11-19), offered unmodified from their pinned
 # sources, credited to their authors.
 RUN_UNMODIFIED: dict[str, str] = {"strudel": "AGPL-3.0-or-later", "mlt": "LGPL-2.1",
-                                  "penpot": "MPL-2.0", "education-skills": "CC-BY-SA-4.0",
+                                  "penpot": "MPL-2.0",
                                   "trail-of-bits-skills": "CC-BY-SA-4.0"}
 # A non-free pack (harness.entries.areas), its source kept apart in nonfree_upstream/ and its
 # use asked about before a plan uses it: Academic Research Skills (CC BY-NC 4.0, asked for by

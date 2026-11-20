@@ -156,15 +156,6 @@
    "pin": "d54cbbe3df17-0c2d45ac140f",
    "source": 16384
   },
-  "education-skills": {
-   "basis": "measured",
-   "bytes": 1187840,
-   "images": 0,
-   "install": 0,
-   "measured": "2026-11-20",
-   "pin": "135d6275e7db",
-   "source": 1187840
-  },
   "excalidraw-cli": {
    "basis": "measured",
    "bytes": 445612032,

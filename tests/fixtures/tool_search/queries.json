@@ -1600,26 +1600,6 @@
   "query": "Checkout was down for two hours last night and the team wants a write-up of what happened and what we will change, without pointing fingers."
  },
  {
-  "id": "education-skills/spaced-practice-scheduler",
-  "kind": "direct",
-  "query": "Plan a revision timetable for my biology topics over the next eight weeks so each one comes back after longer and longer gaps."
- },
- {
-  "id": "education-skills/criterion-referenced-rubric-generator",
-  "kind": "direct",
-  "query": "Make a marking guide that describes what each level of performance looks like for a persuasive essay task."
- },
- {
-  "id": "education-skills/cognitive-load-analyser",
-  "kind": "indirect",
-  "query": "My students freeze when I hand out this multi-step science worksheet; there is too much going on at once and they don't know where to start."
- },
- {
-  "id": "education-skills/udl-lesson-auditor",
-  "kind": "indirect",
-  "query": "Some kids in my class can never get into my lessons, the dyslexic ones and the ones who can't sit still, and I want to know what in the lesson itself shuts them out."
- },
- {
   "id": "trail-of-bits-skills/differential-review",
   "kind": "direct",
   "query": "Check this pull request for security holes before we merge it into the payment service."
