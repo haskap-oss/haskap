@@ -587,10 +587,10 @@ function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd
 // /api/catalog): the project's line (catalogRepoLine), what it does, a thin line, then Pinned
 // version (its tag, else its commit's first 7 characters), Licence (its name, " · non-free" when it is not
 // free), Made by and Risk (its word, then under it what that means for this entry in dim text: the
-// tier's sentence and the manifest's reasons, risk.about, harness.ui.entries_routes.risk_about), and
-// for an entry that makes images, Images (which connection pays for them, or what to connect).
-// Nothing else: how it runs and where it works are its graph's and the start form's. Its footer has
-// a quiet Uninstall when it can be (catalogWorkflowFoot).
+// tier's sentence and the manifest's reasons, risk.about, harness.ui.entries_routes.risk_about).
+// Once it is installed, its Setup (catalogSetup): what only this entry needs, never in global
+// Settings. Nothing else: how it runs and where it works are its graph's and the start form's. Its
+// footer has a quiet Uninstall when it can be (catalogWorkflowFoot).
 function catalogWorkflow(body, e){
   const page = el('div', 'cat-entry'); page.dataset.part = 'catalog-entry'; page.dataset.entry = e.id;
   const c = e.credit || {};
@@ -604,17 +604,26 @@ function catalogWorkflow(body, e){
   if ((e.risk || {}).about) {
     const about = el('p', 'cat-risk-about', e.risk.about); about.dataset.part = 'catalog-risk-about'; risk.append(about);
   }
-  // Images (an entry that makes them): who pays for them, or what to connect.
-  if (e.images) catalogFact(dl, 'Images', e.images.how).dataset.part = 'catalog-images';
-  // Its own account with its vendor (Impeccable's): signed in or out, and the vendor's own
-  // sign-in command for the person to run in their own terminal (Haskap never runs it).
-  if (e.account) catalogAccount(catalogFact(dl, e.account.name, ''), e.account);
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
+  catalogSetup(page, e);
   // A skill pack: Use it.
   if (e.kind === 'skill-pack') { const use = el('section', 'cat-use'); use.dataset.part = 'catalog-use'; page.append(use); catalogUse(use, e); }
   body.append(page, foot);
   catalogWorkflowFoot(foot, e);
+}
+
+// An installed entry's Setup (into page): only what this entry needs, shown once it is
+// installed: Images (which connection pays for its pictures, or what to connect) and its own
+// account with its vendor (catalogAccount). Nothing for an entry that needs none of them.
+function catalogSetup(page, e){
+  if (!e.installed || !(e.images || e.account)) return;
+  const box = el('section', 'cat-setup'); box.dataset.part = 'catalog-setup';
+  const h = el('h4', null, 'Setup'); h.id = 'cat-setup-h-' + e.id; box.setAttribute('aria-labelledby', h.id);
+  const dl = el('dl', 'cat-facts'); box.append(h, dl);
+  if (e.images) catalogFact(dl, 'Images', e.images.how).dataset.part = 'catalog-images';
+  if (e.account) catalogAccount(catalogFact(dl, e.account.name, ''), e.account);
+  page.append(box);
 }
 
 // An entry's own account (into dd): "Signed in" with the sign-out command, or "Signed out" with
