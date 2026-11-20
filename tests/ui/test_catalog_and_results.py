@@ -234,6 +234,8 @@ def test_an_entry_that_makes_images_says_who_pays_or_what_to_connect(ui):
     status, e = call(ui, "GET", "/api/catalog/impeccable")
     assert status == 200
     assert e["images"] == {"works": False, "how": images.CONNECT}
+    # Its own account: signed out here, its sign-in a command for the person's own terminal.
+    assert e["account"]["name"] == "Impeccable account" and e["account"]["signed_in"] is False
 
 
 # ------------------------------------------------------------------ results

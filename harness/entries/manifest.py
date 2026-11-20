@@ -1046,6 +1046,41 @@ class PackPlugin(_Strict):
         return self
 
 
+# A pack's own account with its vendor (Impeccable's), kept in a folder of Haskap's for this
+# entry (harness.entries.accounts) that is bound read-write into its host's jail on every run,
+# its tools pointed at it by their own settings (``env``, "{account}" being the folder). The
+# person signs in by running the vendor's own sign-in command (``signin``) in their own
+# terminal, as Haskap shows it; Haskap never runs it and never reads the credential: it reads
+# only the vendor's own signed-in marker (``state_file``, a JSON file that holds no secret,
+# whose ``state_key`` is true when signed in).
+class PackAccount(_Strict):
+    # The account as the person reads it ("Impeccable account").
+    name: str
+    env: dict[str, str]
+    # The sign-in and sign-out commands, as words for the person's terminal: "{account}" is
+    #   the folder, "{install}" the pack's installation.
+    signin: str
+    signout: str = ""
+    # A glob in the folder for the vendor's signed-in marker, and its key.
+    state_file: str
+    state_key: str = "signed_in"
+
+    @model_validator(mode="after")
+    def _sound(self) -> PackAccount:
+        bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
+               or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)]
+        if bad or not self.env:
+            raise ValueError(f"pack.account env must name its tools' own settings: {bad}")
+        if not any("{account}" in v for v in self.env.values()):
+            raise ValueError("pack.account env points its tools at the account folder")
+        if not self.signin.strip():
+            raise ValueError("pack.account signin is the vendor's own sign-in command")
+        p = Path(self.state_file)
+        if not self.state_file or p.is_absolute() or ".." in p.parts:
+            raise ValueError("pack.account state_file is a file in the account folder")
+        return self
+
+
 class Pack(_Strict):
     hosts: tuple[str, ...]
     skills: tuple[PackSkill, ...] = ()
@@ -1097,6 +1132,9 @@ class Pack(_Strict):
     # Its Claude Code plugin's own agents and hooks (PackPlugin), for a pack that is one and
     #   runs on Claude Code; None for every other pack.
     plugin: PackPlugin | None = None
+    # Its own account with its vendor, kept for the person by Haskap (PackAccount); None for
+    #   a pack with none.
+    account: PackAccount | None = None
 
     @model_validator(mode="after")
     def _sound(self) -> Pack:

@@ -38,10 +38,12 @@ wherever the skill names `.agents/skills/impeccable/...` or `reference/...`, rea
   choice page, saved reports, the version check and its catalog of worlds), Google Fonts (for
   `font-fetch`) and public pages the task names, through Haskap, each connection recorded.
   Fetch a page, a font or a picture only through the engine or Haskap's fetch tool.
-- **The person's Impeccable account.** Where the engine says nobody is signed in and the
+- **The person's Impeccable account.** The engine uses the account the person signed in to
+  for Haskap (its folder is set for you). Where the engine says nobody is signed in and the
   skill suggests signing in (`npx impeccable login`), pass that on in one line in your
-  summary, as the skill does: it is the person's own free account, which keeps their
-  critiques and audits. You cannot sign in for them; everything else works without it.
+  summary, adding that Impeccable's page in Haskap's Catalog shows the command to sign in
+  with: it is the person's own free account, which keeps their critiques and audits. You
+  cannot sign in for them; everything else works without it.
 - **Its own sub-agents.** Where the skill asks to spawn one of its agents (finish reviewer,
   documenter, motion reviewer, asset producer, manual edit applier), give a fresh sub-agent
   that role's file in `reference/degraded/` as its instructions, with the inputs the skill

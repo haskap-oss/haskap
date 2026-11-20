@@ -553,6 +553,17 @@ class Broker:
                     if whole and not Path(v).exists():
                         continue
                 env.setdefault(k, v)
+            if pack_m.pack.account is not None and not remote:
+                # Its own account with its vendor (harness.entries.accounts): Haskap's folder
+                # for it, read-write in the jail at its own path, its tools pointed at it by
+                # their own settings. The sign-in stays on this computer: a machine's run has
+                # none, and its tools work signed out.
+                from harness.entries import accounts
+
+                where = accounts.ensure(pack_m.id).resolve()
+                mounts.append(("--bind", str(where), str(where)))
+                for k, v in accounts.env(pack_m.pack.account, where).items():
+                    env.setdefault(k, v)
         if pack_m is not None and pack_m.pack is not None and pack_m.pack.libraries:
             # The libraries its tools' builds link against (manifest pack.libraries): their
             # pkg-config files and the libraries themselves, read-only in its installation

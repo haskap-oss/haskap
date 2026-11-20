@@ -113,6 +113,21 @@ pack:
     # that sandbox needs a user namespace of its own, which cannot be made inside Haskap's
     # jail; the jail confines Chrome instead.
     PUPPETEER_DANGEROUS_NO_SANDBOX: "1"
+  # The person's own Impeccable account (its saved critiques and audits, design health, taste):
+  # kept in Haskap's folder for this entry, bound into its host's jail, the engine pointed at it
+  # by its own IMPECCABLE_HOME, its sign-in kept in a private file there
+  # (IMPECCABLE_CREDENTIAL_STORE=file: a jail has no keychain). The person signs in by running
+  # the engine's own `login` in their own terminal, as the entry's page shows it; Haskap never
+  # runs it and never reads the token, only the engine's signed-in marker (state.json, which
+  # holds no secret).
+  account:
+    name: Impeccable account
+    env:
+      IMPECCABLE_HOME: "{account}"
+      IMPECCABLE_CREDENTIAL_STORE: file
+    signin: "{install}/bin/impeccable login"
+    signout: "{install}/bin/impeccable logout"
+    state_file: account/*/state.json
   brief: brief.md
 entry_points:
   - id: design

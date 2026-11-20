@@ -606,12 +606,31 @@ function catalogWorkflow(body, e){
   }
   // Images (an entry that makes them): who pays for them, or what to connect.
   if (e.images) catalogFact(dl, 'Images', e.images.how).dataset.part = 'catalog-images';
+  // Its own account with its vendor (Impeccable's): signed in or out, and the vendor's own
+  // sign-in command for the person to run in their own terminal (Haskap never runs it).
+  if (e.account) catalogAccount(catalogFact(dl, e.account.name, ''), e.account);
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
   // A skill pack: Use it.
   if (e.kind === 'skill-pack') { const use = el('section', 'cat-use'); use.dataset.part = 'catalog-use'; page.append(use); catalogUse(use, e); }
   body.append(page, foot);
   catalogWorkflowFoot(foot, e);
+}
+
+// An entry's own account (into dd): "Signed in" with the sign-out command, or "Signed out" with
+// the vendor's own sign-in command to run in the person's own terminal, each with a Copy button;
+// "Install it first" while it is not installed. Haskap never runs either command.
+function catalogAccount(dd, a){
+  dd.dataset.part = 'catalog-account';
+  const state = el('span', null, a.signed_in ? 'Signed in' : 'Signed out'); state.dataset.part = 'catalog-account-state';
+  dd.append(state);
+  const cmd = a.signed_in ? a.signout : a.signin;
+  if (!cmd) { if (!a.signed_in) dd.append(el('p', 'cat-risk-about', 'Install it first; then its sign-in command is shown here.')); return; }
+  dd.append(el('p', 'cat-risk-about', a.signed_in ? 'To sign out, run this in your own terminal:' : 'To sign in, run this in your own terminal (it opens your browser):'));
+  const code = el('code', 'mono', cmd); code.dataset.part = 'catalog-account-command';
+  const copy = el('button', 'ghost small', 'Copy'); copy.type = 'button';
+  copy.addEventListener('click', () => { try { navigator.clipboard.writeText(cmd); copy.textContent = 'Copied'; } catch (_) {} });
+  dd.append(code, copy);
 }
 
 // A skill pack's Use it (into box), in its View workflow: Ask Haskap to use it (a new conversation
