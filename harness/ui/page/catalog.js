@@ -55,7 +55,7 @@ const CATALOG_CSS = `
 .cat-pop-foot:empty{display:none}
 .cat-pop-foot .entry-uninstall-ask{flex:1 1 100%}
 .cat-pop-foot .entry-uninstall-acts{justify-content:flex-end}
-.modal.cat-pop .sheet{width:min(820px,100%);max-height:min(86vh,860px);max-height:min(86dvh,860px);border-radius:18px}
+.modal.cat-pop .sheet{width:min(820px,100%);max-height:min(86vh,860px);max-height:min(86dvh,860px);border-radius:min(18px,var(--r-cap))}
 .modal.cat-pop.cat-pop-wide .sheet{width:min(1240px,100%)}
 .cat-pop-head{display:flex;align-items:flex-start;gap:12px;padding:18px 20px 0}
 .modal.cat-pop .cat-pop-head h3{flex:1;min-width:0;padding:0;border:0;font-size:20px;overflow-wrap:anywhere}
@@ -81,8 +81,8 @@ const CATALOG_CSS = `
 .cat-facts .mono{font-family:var(--mono);font-size:13px}
 .cat-facts p.cat-risk-about{margin:3px 0 0;font-size:13px;line-height:1.5;color:var(--dim);text-wrap:pretty}
 .entry-install{display:grid;gap:5px;font-size:12.5px;min-width:0}.entry-install:empty{display:none}
-.entry-install-bar{height:4px;border-radius:2px;background:var(--line-soft);overflow:hidden}
-.entry-install-bar>span{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .4s ease}
+.entry-install-bar{height:4px;border-radius:min(2px,var(--r-cap));background:var(--line-soft);overflow:hidden}
+.entry-install-bar>span{display:block;height:100%;width:0;background:var(--accent);border-radius:min(2px,var(--r-cap));transition:width .4s ease}
 .entry-install-bar.waiting>span{width:30%;opacity:.45;animation:entry-install-wait 1.4s ease-in-out infinite alternate}
 @keyframes entry-install-wait{from{transform:translateX(0)}to{transform:translateX(233%)}}
 .entry-install-said{color:var(--dim);overflow-wrap:anywhere}
@@ -91,8 +91,8 @@ const CATALOG_CSS = `
   .modal.cat-pop .sheet>.body{padding:10px 14px 14px}.cat-facts{gap:9px 16px}}
 /* All · Agents · Skill packs: the app's segmented control (the model menu's Effort, page/composer_models.js). */
 .cat-filter{display:grid;gap:8px;justify-items:start;min-width:0}
-.cat-seg{display:inline-flex;max-width:100%;overflow-x:auto;padding:2px;border-radius:9px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-soft)}
-.cat-seg button{flex:none;min-height:30px;margin:0;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--dim);
+.cat-seg{display:inline-flex;max-width:100%;overflow-x:auto;padding:2px;border-radius:min(9px,var(--r-cap));background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-soft)}
+.cat-seg button{flex:none;min-height:30px;margin:0;padding:0 12px;border:0;border-radius:min(7px,var(--r-cap));background:transparent;color:var(--dim);
   font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;transition:none}
 .cat-seg button:hover:not(:disabled){color:var(--ink);background:transparent}
 .cat-seg button[aria-pressed=true]{background:var(--raised);color:var(--ink);box-shadow:var(--shadow-sm),0 0 0 1px var(--line-soft)}

@@ -193,11 +193,15 @@ repositories. Export a portable copy with
 `python3 scripts/ui_preview.py --export preview/Preview-Haskap.html`;
 keep its generated `assets/` directory beside the HTML file.
 
-In **Settings → System → Appearance**, choose from a grid of twelve themes; every theme shows
-the same Haskap logo. The font picker shows searchable
-samples of fourteen local fonts. **Advanced** contains custom colors,
-heading fonts, reading size, density, glass, corners, sidebar width,
-and optional Aurora/Silk effects. Your colors and layout stay local.
+In **Settings → Voice and look**, every theme is a tile drawn in its own style. A theme is a
+whole style, not only colors: light and dark colors, a material (Opal glass, Flat, Solid or
+Outlined), corners (Sharp, Slight, Rounded or Pill), borders, shadows, fonts and spacing, and a
+background. Opal (Pearl, Smoke, Midnight, Ocean) is one family; Graphite, Parchment, Swiss,
+Terminal, Paper and Poster are others. **Create a theme** opens a pop-up that walks through six
+pages with a live preview; your own themes can be edited, duplicated or deleted. The background is
+none by default; **Change background** picks an animation (Aurora, Silk, Tide, Dot grid,
+Fireflies) or a picture of your own, kept in this browser. Every theme shows the same Haskap logo
+and uses the fonts bundled with Haskap. Your choices stay local.
 
 The new-conversation screen uses the existing 350 greetings, selected for your
 local time and retained while you work. Setup pills show what is complete and

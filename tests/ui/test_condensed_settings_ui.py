@@ -61,9 +61,9 @@ def test_every_card_has_its_place_and_its_controls_save(journey, tmp_path, width
 
         page.js("location.hash = '#settings/access'; await until(() => document.getElementById('access-devices')); return 1")
         assert page.js("return !!document.getElementById('access-signin')")
-        # Appearance's old address opens Voice and look, with the themes and Customize.
+        # Appearance's old address opens Voice and look, with the theme tiles and Create a theme.
         page.js("location.hash = '#settings/appearance'; await until(() => location.hash === '#settings/look'"
-                " && document.querySelector('#appearance-customize .appearance-studio')); return 1")
+                " && document.querySelector('#settings-group-appearance .appearance-studio #as-create-theme')); return 1")
         overflow = page.js("return {width: document.documentElement.scrollWidth, viewport: innerWidth}")
         assert overflow["width"] <= overflow["viewport"]
         assert not page.errors, page.errors

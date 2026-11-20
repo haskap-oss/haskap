@@ -158,7 +158,7 @@ const AW_CSS = `
 .aw-split > button.aw-more{width:34px;padding:0;display:grid;place-items:center}
 .aw-more svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s ease}
 .aw-more[aria-expanded=true] svg{transform:rotate(180deg)}
-.aw-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;display:grid;min-width:230px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-md)}
+.aw-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;display:grid;min-width:230px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
 .aw-menu button{justify-content:flex-start;text-align:left;border:0;background:transparent;min-height:36px;padding:0 12px;font-weight:400}
 .aw-menu button:hover,.aw-menu button:focus-visible{background:var(--accent-soft)}
 .aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px;margin-top:14px}
@@ -186,7 +186,7 @@ const AW_CSS = `
 .aw-graph-box{flex:1;min-height:320px;min-width:0;display:flex;flex-direction:column}
 /* View agent, View workflow and View graph: the Catalog's pop-up (page/catalog.js), sized to what
    it holds: the name with Close beside it, who made it under it, no bar above or below. */
-.modal.aw-pop .sheet{width:min(820px,100%);max-height:min(86vh,860px);max-height:min(86dvh,860px);border-radius:18px}
+.modal.aw-pop .sheet{width:min(820px,100%);max-height:min(86vh,860px);max-height:min(86dvh,860px);border-radius:min(18px,var(--r-cap))}
 .modal.aw-pop.aw-graph .sheet{width:min(1240px,100%);height:min(86vh,900px);height:min(86dvh,900px)}
 .aw-pop-head{display:flex;align-items:center;gap:12px;padding:18px 20px 0}
 .modal.aw-pop .aw-pop-head h3{flex:1;min-width:0;padding:0;border:0;font-size:20px;overflow-wrap:anywhere}
@@ -209,7 +209,7 @@ const AW_CSS = `
 .aw-agent .aw-change{min-height:0;padding:0 2px;margin-left:4px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
   text-decoration:underline;text-underline-offset:2px;cursor:pointer;vertical-align:baseline}
 .aw-agent .aw-change[aria-expanded=true]{text-decoration-thickness:2px}
-.aw-agent .aw-change:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:4px}
+.aw-agent .aw-change:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:min(4px,var(--r-cap))}
 .aw-maker{color:var(--link)}
 .aw-agent .aw-acts2 .aw-del{margin-left:auto}
 .aw-card{position:relative}
