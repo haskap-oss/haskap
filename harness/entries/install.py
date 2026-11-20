@@ -4,9 +4,11 @@
 #   hash-locked lockfile into an environment of its own, its pinned binary through the
 #   existing toolchain installer, or the project's own published build (a release: each
 #   download checked against its pinned sha256 before it is unpacked). One table of methods
-#   (METHODS) instead of a hand-written installer per tool.
+#   (METHODS) instead of a hand-written installer per tool. Uninstalls one too (uninstall:
+#   its own folder under toolchains/entries/<id>/ only, never its pinned source).
 # Used by: harness.cli (`harness entries install`), harness.entries.run (the installed
-#   environment an entry runs from), tests/entries.
+#   environment an entry runs from), harness.entries.install_queue (the Catalog's Install
+#   and Uninstall), tests/entries.
 #
 # An installation lives in toolchains.install_root()/entries/<id>/<commit12>-<lock12>/
 # with a marker naming exactly what it holds; it is never updated in place. A different
@@ -916,3 +918,93 @@ def _node_packages(entry: Entry, dest: Path, tmp: Path) -> None:
 
 METHODS = {"pip-venv": _pip_venv, "npm-ci": _npm_ci, "binary": _binary, "release": _release,
            "none": lambda entry, index_url="": f"{entry.manifest.name} needs no install"}
+
+
+# ------------------------------------------------------------------ uninstalling
+
+# The methods whose installation is a folder of the entry's own under toolchains/entries/<id>/,
+# which Uninstall removes. A binary's is Haskap's own pinned toolchain (its agents run it too)
+# and a skill pack's is its pinned source: neither is ever removed.
+REMOVABLE = ("pip-venv", "npm-ci", "release")
+
+
+# Returns: Whether ``entry``'s installation is one Uninstall can remove (its method keeps it in
+#   a folder of its own); whether it is installed now is installed()'s question.
+def removable(entry: Entry) -> bool:
+    return entry.manifest.install.method in REMOVABLE
+
+
+# Removes ``path`` and everything in it; a folder unpacked without write permission (a tar's
+# 0555 folder) is made writable first. Links are removed, never followed.
+def _remove_tree(path: Path) -> None:
+    import stat
+
+    def again(func, p, _exc):
+        for d in {os.path.dirname(p), p}:
+            if os.path.isdir(d) and not os.path.islink(d):
+                os.chmod(d, stat.S_IMODE(os.lstat(d).st_mode) | stat.S_IRWXU)
+        func(p)
+
+    shutil.rmtree(path, onexc=again)
+
+
+# Uninstalls ``entry`` (Uninstall on its card): removes its installations, every pin of it,
+# from its folder under toolchains/entries/ (install_dir's parent, named by its id), then each
+# of its pinned data files the shared data store beside it keeps that no installation links
+# any more and no other listed entry pins. The folder is first renamed aside, so a half-removed
+# installation is never taken for one. Never its pinned source (catalog_upstream/,
+# nonfree_upstream/), its container images, any run's records, or anything outside that
+# folder and its own data files. Whether a run uses it is the caller's question
+# (harness.entries.install_queue.uninstall).
+# Returns: The folder removed, or None when nothing of it was installed.
+# Errors: InstallError when its method keeps no folder of its own (a binary, a skill pack), or
+#   its folder is not where an entry's installations are kept (a link, another name, holding
+#   or inside its pinned source); OSError when it could not be removed.
+def uninstall(entry: Entry) -> Path | None:
+    name = entry.manifest.name
+    if not removable(entry):
+        _refuse(f"refused: {name} keeps no installation of its own to remove")
+    folder = install_dir(entry).parent
+    if folder.name != entry.id or folder.parent.name != "entries" or folder.is_symlink():
+        _refuse(f"refused: {folder} is not where {name}'s installation is kept")
+    if not folder.exists():
+        _prune_data(entry, folder.parent)
+        return None
+    if not folder.is_dir():
+        _refuse(f"refused: {folder} is not a folder")
+    real = folder.resolve()
+    if entry.source_dir is not None:
+        src = Path(entry.source_dir).resolve()
+        if src == real or real in src.parents or src in real.parents:
+            _refuse(f"refused: {folder} holds {name}'s pinned source, which is never removed")
+    aside = folder.with_name(f".removing-{entry.id}-{os.urandom(4).hex()}")
+    folder.rename(aside)
+    _remove_tree(aside)
+    _prune_data(entry, folder.parent)
+    return folder
+
+
+# Removes from the data store in ``entries_root`` (its .data folder) each of ``entry``'s pinned
+# data files that no installation links any more (one link: the store's own) and that no other
+# listed entry pins. Kept when the catalog cannot be read.
+def _prune_data(entry: Entry, entries_root: Path) -> None:
+    from harness.entries import registry
+
+    mine = {d.sha256 for d in entry.manifest.install.data}
+    if not mine:
+        return
+    try:
+        others = registry.entries()
+    except ValueError:
+        return
+    pinned = {d.sha256 for i, e in others.items() if i != entry.id
+              for d in e.manifest.install.data}
+    store = Path(entries_root) / ".data"
+    for sha in sorted(mine - pinned):
+        kept = store / sha
+        try:
+            st = kept.lstat()
+        except OSError:
+            continue
+        if kept.is_file() and not kept.is_symlink() and st.st_nlink == 1:
+            kept.unlink()

@@ -2,7 +2,7 @@
 # Purpose: Checks in a real Chrome the pages built around catalog entries: the home's shelf
 #   buttons, the Catalog page with its shelves as tabs, its View workflow and View graph pop-ups
 #   over it (light and dark, wide and on a phone), a non-free entry's word on its card and in
-#   its View workflow (harness.entries.areas), Settings (no copy of the approval
+#   its View workflow (harness.entries.areas), what View workflow says under its Risk row, Settings (no copy of the approval
 #   mode; its old Approval address opens Models & usage), the run page's Results tab with each viewer (report, image,
 #   findings table, a web build in a sandboxed frame, a changed file refused), and the
 #   conversation box taking voice. Nothing scrolls sideways on a phone.
@@ -188,6 +188,8 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
               order: [...s.querySelector('[data-part=catalog-entry]').children].map(c => c.dataset.part || c.className),
               facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
               values: [...s.querySelectorAll('[data-part=catalog-credit] dd')].map(d => d.textContent),
+              risk: s.querySelector('[data-part=catalog-risk]').textContent,
+              about: (s.querySelector('[data-part=catalog-risk-about]') || {}).textContent,
               heads: [...s.querySelectorAll('h4')].map(h => h.textContent),
               credit: !!s.querySelector('[data-part=entry-credit-line]'),
               text: s.innerText,
@@ -205,7 +207,8 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         assert entry["order"] == ["entry-repo", "entry-summary", "cat-sep", "catalog-credit"], entry
         assert entry["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], entry
         assert entry["values"][0] == "v2.4.6" and entry["values"][1] == "MIT", entry
-        assert entry["values"][3] == "Low", entry
+        assert entry["risk"] == "Low" and entry["values"][3] == "Low" + entry["about"], entry
+        assert entry["about"].startswith("It works only in its sandbox on your files."), entry
         assert not entry["heads"] and not entry["credit"] and entry["boxes"] == 0, entry
         assert not TIER_CODE.search(entry["text"]), entry["text"]
         for gone in ("What it is for", "Project", "On this computer", "What it does", "Takes:",
@@ -384,6 +387,54 @@ def test_view_graph_opens_the_entrys_graph_over_the_catalog(journey, tmp_path):
         assert not page.errors, page.errors
     finally:
         page.close()
+
+
+# View workflow says what its risk means under the Risk row's word, in the dim secondary text: the
+# tier's sentence without its word, then the manifest's reasons as plain sentences (Claude Code:
+# Low, no reasons; Gas City: Medium, with its reason), no bullets or boxes, nothing else changed.
+# At 1440 px and 390 px; with HASKAP_TEST_SHOTS set each is saved as a screenshot.
+def test_view_workflow_says_what_its_risk_means(journey, tmp_path):
+    page = _page(journey, tmp_path)
+    seen = {}
+    try:
+        for width, height in ((1440, 900), (390, 844)):
+            page.size(width, height)
+            for eid in ("claude-code", "gascity"):
+                page.js(f"location.hash = '#catalog/{eid}'; return 1")
+                page.js(DETAILS + " await new Promise(r => setTimeout(r, 300)); return 1")
+                seen[(eid, width)] = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
+                  const dd = s.querySelector('[data-part=catalog-risk]').closest('dd');
+                  const word = s.querySelector('[data-part=catalog-risk]'), about = s.querySelector('[data-part=catalog-risk-about]');
+                  const probe = document.createElement('span'); probe.style.color = 'var(--dim)'; document.body.append(probe);
+                  const dim = getComputedStyle(probe).color; probe.remove();
+                  const e = catalogData.entries.find(x => x.id === s.dataset.entry);
+                  return {word: word.textContent, about: about ? about.textContent : '', want: e.risk.about,
+                    color: about ? getComputedStyle(about).color : '', dim,
+                    below: about ? about.getBoundingClientRect().top >= word.getBoundingClientRect().bottom - 1 : false,
+                    inRow: about ? about.parentElement === dd : false,
+                    size: about ? parseFloat(getComputedStyle(about).fontSize) : 0,
+                    lists: s.querySelectorAll('ul,ol,li').length,
+                    boxed: about ? parseFloat(getComputedStyle(about).borderTopWidth) > 0 : true,
+                    facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
+                    text: s.innerText, wide: document.documentElement.scrollWidth > innerWidth + 1}""")
+                box = _box(page)
+                assert box["left"] >= 8 and box["right"] <= box["iw"] - 8 and box["bottom"] <= box["ih"] - 8, box
+                if SHOTS.name:
+                    page.shot(SHOTS / f"risk-{eid}-{width}.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    for (eid, width), got in seen.items():
+        assert got["about"] == got["want"] and got["about"], (eid, width, got)
+        assert got["color"] == got["dim"] and got["below"] and got["inRow"], (eid, width, got)
+        assert got["size"] < 14.5 and not got["lists"] and not got["boxed"] and not got["wide"], got
+        assert got["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], got
+        assert not TIER_CODE.search(got["text"]), got["text"]
+    assert seen[("claude-code", 1440)]["word"] == "Low"
+    assert seen[("claude-code", 1440)]["about"] == "It works only in its sandbox on your files."
+    assert seen[("gascity", 1440)]["word"] == "Medium"
+    assert seen[("gascity", 1440)]["about"].startswith(
+        "It can change things outside its sandbox that you can undo. Several agents change a copy")
 
 
 # The Catalog, a View graph pop-up and two View workflow pop-ups at 1440 px and 390 px, in light

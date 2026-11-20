@@ -4,14 +4,20 @@
 //   has them) its groups, each entry a card with View workflow and View graph, and, for an entry
 //   not installed on this computer, its size and Install: the install runs in the background, one
 //   at a time, its progress on the card (a thin bar with its percent or phase), an error in plain
-//   words with Try again (entryInstall*, also used by the plan card, page/plan.js). Each "View …" opens
+//   words with Try again (entryInstall*, also used by the plan card, page/plan.js). A card for an entry
+//   not installed is greyed (theme tokens only; Install stays at full strength). An installed entry
+//   whose installation is its own has a quiet Uninstall on its card and in View workflow's footer,
+//   asked inline first ("Uninstall Godogen? It frees about 2.1 GB. …"); afterwards its card says Not
+//   installed with Install again (entryUninstall*). Each "View …" opens
 //   a pop-up over the Catalog: View graph (#catalog/<id>/graph) draws the entry's own steps with
 //   Haskap's ring around them; View workflow (#catalog/<id>) is the entry's project on GitHub (its
 //   mark, owner / repo, linked at the pinned version), what it does, and four rows: pinned
-//   version, licence, who made it and its risk in a word (never the tier's code).
+//   version, licence, who made it and its risk in a word (never the tier's code) with what that
+//   means for it under the word, in dim text.
 // Used by: index.html (render, the popstate handler: catalogKeep); reads GET
 //   /api/catalog, /api/catalog/<id>/graph and /api/catalog/installs, and posts
-//   /api/catalog/<id>/install (harness.ui.entries_routes, harness.entries.install_queue), and
+//   /api/catalog/<id>/install and /api/catalog/<id>/uninstall (harness.ui.entries_routes,
+//   harness.entries.install_queue: the files are the installer's to remove, never this page's), and
 //   GET /api/entry-runs (harness.ui.host_runs). Graphs are drawn by page/graph.js
 //   (window.HaskapGraph.mountGraph); pop-ups are index.html's sheet().
 
@@ -27,6 +33,25 @@ const CATALOG_CSS = `
 .cat-card-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;align-self:end;padding-top:4px}
 .cat-card-acts .dim{font-size:12px}
 .cat-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--dim)}
+/* A card for an entry not installed here, greyed by the theme's own tokens (never opacity on the
+   card, which would dim Install too): the page's ground under it, a notch below a card's raised
+   one, a softer edge, its title and words dim. Install stays at full strength: it is the action. */
+.cat-card.cat-card-off{background:var(--bg);border-color:var(--line-soft);color:var(--dim)}
+.cat-card.cat-card-off h4{color:var(--dim);font-weight:550}
+.cat-card.cat-card-off>p,.cat-card.cat-card-off .cat-meta{color:var(--faint)}
+.cat-card.cat-card-off [data-part=catalog-install-button]{color:var(--ink);background:var(--raised);border-color:var(--faint)}
+/* Uninstall: quiet, a small text button after "Installed" on the card, a ghost one in View
+   workflow's footer; asked inline first. */
+.cat-meta .cat-uninstall{font-size:12px;color:var(--dim);font-weight:500;text-decoration:none}
+.cat-meta .cat-uninstall:hover:not(:disabled),.cat-meta .cat-uninstall:focus-visible{color:var(--ink);text-decoration:underline}
+.entry-uninstall-ask{display:grid;gap:8px;font-size:13px;min-width:0}
+.entry-uninstall-ask p{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.entry-uninstall-ask .problem{margin:0}
+.entry-uninstall-acts{display:flex;flex-wrap:wrap;gap:6px}
+.cat-pop-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin:20px 0 0;font-size:13px;color:var(--dim)}
+.cat-pop-foot:empty{display:none}
+.cat-pop-foot .entry-uninstall-ask{flex:1 1 100%}
+.cat-pop-foot .entry-uninstall-acts{justify-content:flex-end}
 .modal.cat-pop .sheet{width:min(820px,100%);max-height:min(86vh,860px);max-height:min(86dvh,860px);border-radius:18px}
 .modal.cat-pop.cat-pop-wide .sheet{width:min(1240px,100%)}
 .cat-pop-head{display:flex;align-items:flex-start;gap:12px;padding:18px 20px 0}
@@ -51,6 +76,7 @@ const CATALOG_CSS = `
 .cat-sep{height:1px;background:var(--line-soft);margin:18px 0 0}
 .cat-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 22px;font-size:14px;margin:16px 0 0}.cat-facts dt{color:var(--dim)}.cat-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .cat-facts .mono{font-family:var(--mono);font-size:13px}
+.cat-facts p.cat-risk-about{margin:3px 0 0;font-size:13px;line-height:1.5;color:var(--dim);text-wrap:pretty}
 .entry-install{display:grid;gap:5px;font-size:12.5px;min-width:0}.entry-install:empty{display:none}
 .entry-install-bar{height:4px;border-radius:2px;background:var(--line-soft);overflow:hidden}
 .entry-install-bar>span{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .4s ease}
@@ -176,6 +202,59 @@ function entryInstallShow(box, j, name, retry){
   const line = el('div', 'entry-install-said', said); line.dataset.part = 'entry-install-said'; line.setAttribute('role', 'status');
   box.append(bar, line);
 }
+// The entries uninstalled on this page (their cards say Install again).
+const entryUninstalled = new Set();
+// Whether entry e is installed and its installation is one Uninstall removes.
+const entryCanUninstall = e => !!(e && e.installed && e.removable);
+// Asks in box whether to uninstall entry e: "Uninstall Godogen? It frees about 2.1 GB. You can
+// install it again any time.", with Uninstall and Cancel (focus on Cancel; Escape is Cancel too).
+// Uninstall posts /api/catalog/<id>/uninstall; once done, e says it is not installed and done()
+// is called; a refusal (a run that uses it, its install under way) is said in box, in Haskap's
+// words. back(): Cancel, putting back what box showed.
+function entryUninstallAsk(box, e, done, back){
+  box.textContent = '';
+  const ask = el('div', 'entry-uninstall-ask'); ask.dataset.part = 'entry-uninstall-ask';
+  ask.setAttribute('role', 'group'); ask.setAttribute('aria-label', 'Uninstall ' + e.name);
+  const frees = (e.size || {}).frees || (e.size || {}).words;
+  const q = el('p', null, 'Uninstall ' + e.name + '?' + (frees ? ' It frees ' + frees + '.' : '')
+    + ' You can install it again any time.');
+  q.dataset.part = 'entry-uninstall-question';
+  const said = el('div'); said.dataset.part = 'entry-uninstall-said';
+  const acts = el('div', 'entry-uninstall-acts');
+  const yes = el('button', 'small', 'Uninstall'); yes.type = 'button'; yes.dataset.part = 'entry-uninstall-confirm';
+  yes.setAttribute('aria-label', 'Uninstall ' + e.name);
+  const no = el('button', 'ghost small', 'Cancel'); no.type = 'button'; no.dataset.part = 'entry-uninstall-cancel';
+  no.onclick = () => back();
+  ask.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape' || yes.disabled) return;
+    ev.preventDefault(); ev.stopPropagation(); back();
+  });
+  yes.onclick = async () => {
+    yes.disabled = true; no.disabled = true; said.className = 'entry-install-said'; said.removeAttribute('role');
+    said.textContent = 'Uninstalling ' + e.name + '…'; said.setAttribute('role', 'status');
+    const r = await post('/api/catalog/' + encodeURIComponent(e.id) + '/uninstall', {}).catch(err => reachError(err));
+    if (!r || r.error || r.state !== 'not_installed') {
+      said.className = 'problem'; said.setAttribute('role', 'alert');
+      said.textContent = sentence((r && r.error) || (e.name + ' could not be uninstalled.'));
+      yes.disabled = false; no.disabled = false; return;
+    }
+    e.installed = false; e.install = null; if (r.size) e.size = r.size;
+    entryUninstalled.add(e.id);
+    done(r);
+  };
+  acts.append(yes, no); ask.append(q, said, acts); box.append(ask);
+  setTimeout(() => { if (no.isConnected) no.focus(); }, 0);
+}
+// Draws entry e's card again where it is on the Catalog page, as e now says. focus: a part of
+// the new card to give focus ('install': its Install button). Returns nothing.
+function catalogCardRedraw(e, focus){
+  const old = document.querySelector('#thread [data-part=catalog-card][data-entry="' + e.id + '"]');
+  if (!old) return;
+  const c = catalogCard(e); old.replaceWith(c);
+  const f = focus === 'install' ? c.querySelector('[data-part=catalog-install-button]') : null;
+  if (f) f.focus();
+}
+
 // The words of an entry's state on this computer: "Installed", or "Not installed · about 2.1 GB"
 // ("· size not known" when it was never measured).
 function entryInstallWords(e){
@@ -185,26 +264,39 @@ function entryInstallWords(e){
 }
 
 // One entry's card on a shelf: name, what it does, credit, its risk ("Risk: Low") and whether installed (with
-// its size when not), with View workflow and View graph (each a pop-up; View graph disabled, said
-// why, when it is not drawn), and Install for one not installed, its progress under them.
+// its size when not, and a quiet Uninstall after "Installed" when it can be), with View workflow and
+// View graph (each a pop-up; View graph disabled, said why, when it is not drawn), and Install
+// (Install again once uninstalled here) for one not installed, its progress under them; that card
+// greyed (.cat-card-off).
 function catalogCard(e){
-  const c = el('div', 'cat-card'); c.dataset.entry = e.id; c.dataset.part = 'catalog-card';
+  const c = el('div', 'cat-card' + (e.installed ? '' : ' cat-card-off')); c.dataset.entry = e.id; c.dataset.part = 'catalog-card';
   c.dataset.installed = String(!!e.installed);
   c.append(el('h4', null, e.name), el('p', null, e.summary));
   const meta = el('div', 'cat-meta');
   const inst = el('span', null, entryInstallWords(e)); inst.dataset.part = 'catalog-installed';
   meta.append(el('span', null, e.credit.version + ' · ' + catalogLicence(e.credit)),
     el('span', null, 'Risk: ' + catalogRisk(e.risk)), inst);
+  const box = el('div', 'entry-install'); box.dataset.part = 'catalog-install';
+  if (entryCanUninstall(e)) {
+    const un = el('button', 'link small cat-uninstall', 'Uninstall'); un.type = 'button'; un.dataset.part = 'catalog-uninstall';
+    un.setAttribute('aria-label', 'Uninstall ' + e.name);
+    un.onclick = () => {
+      un.hidden = true;
+      entryUninstallAsk(box, e, () => catalogCardRedraw(e, 'install'),
+        () => { box.textContent = ''; un.hidden = false; un.focus(); });
+    };
+    meta.append(un);
+  }
   const acts = el('div', 'cat-card-acts');
   const wf = el('button', 'ghost small', 'View workflow'); wf.type = 'button'; wf.dataset.view = 'workflow';
   wf.setAttribute('aria-label', 'View workflow of ' + e.name); wf.onclick = () => catalogPopOpen(e.id, 'workflow', true);
   const gr = el('button', 'ghost small', 'View graph'); gr.type = 'button'; gr.dataset.view = 'graph';
   gr.setAttribute('aria-label', 'View graph of ' + e.name);
   acts.append(wf, gr);
-  const box = el('div', 'entry-install'); box.dataset.part = 'catalog-install';
   if (!e.installed) {
-    const ins = el('button', 'small', 'Install'); ins.type = 'button'; ins.dataset.part = 'catalog-install-button';
-    ins.setAttribute('aria-label', 'Install ' + e.name + ((e.size || {}).words ? ', ' + e.size.words : ''));
+    const again = entryUninstalled.has(e.id);
+    const ins = el('button', 'small', again ? 'Install again' : 'Install'); ins.type = 'button'; ins.dataset.part = 'catalog-install-button';
+    ins.setAttribute('aria-label', 'Install ' + e.name + (again ? ' again' : '') + ((e.size || {}).words ? ', ' + e.size.words : ''));
     // Starts its install (or Try again's), then follows it on the card.
     const go = async () => {
       ins.disabled = true;
@@ -232,7 +324,7 @@ function catalogCard(e){
 function catalogFollow(c, e, ins, box, go, j){
   const show = job => {
     if (job && job.state === 'installed') {
-      e.installed = true; e.install = null; e.size = e.size || {};
+      e.installed = true; e.install = null; e.size = e.size || {}; entryUninstalled.delete(e.id);
       if (c.isConnected) c.replaceWith(catalogCard(e));
       return false;
     }
@@ -418,8 +510,10 @@ function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd
 // View workflow's pop-up body (into body), the mockup's W2, from entry e's card (GET
 // /api/catalog): the project's line (catalogRepoLine), what it does, a thin line, then Pinned
 // version (its tag, else its commit's first 7 characters), Licence (its name, " · non-free" when it is not
-// free), Made by and Risk (its word). Nothing else: how it runs and where it works are its graph's
-// and the start form's.
+// free), Made by and Risk (its word, then under it what that means for this entry in dim text: the
+// tier's sentence and the manifest's reasons, risk.about, harness.ui.entries_routes.risk_about).
+// Nothing else: how it runs and where it works are its graph's and the start form's. Its footer has
+// a quiet Uninstall when it can be (catalogWorkflowFoot).
 function catalogWorkflow(body, e){
   const page = el('div', 'cat-entry'); page.dataset.part = 'catalog-entry'; page.dataset.entry = e.id;
   const c = e.credit || {};
@@ -428,9 +522,33 @@ function catalogWorkflow(body, e){
   catalogFact(dl, 'Pinned version', el('span', 'mono', c.tag || (c.commit || '').slice(0, 7) || c.version || ''));
   catalogFact(dl, 'Licence', c.licence_short || catalogLicence(c)).dataset.part = 'catalog-licence';
   if (c.authors) catalogFact(dl, 'Made by', c.authors);
-  catalogFact(dl, 'Risk', catalogRisk(e.risk)).dataset.part = 'catalog-risk';
+  const risk = catalogFact(dl, 'Risk', ''), word = el('span', null, catalogRisk(e.risk));
+  word.dataset.part = 'catalog-risk'; risk.append(word);
+  if ((e.risk || {}).about) {
+    const about = el('p', 'cat-risk-about', e.risk.about); about.dataset.part = 'catalog-risk-about'; risk.append(about);
+  }
+  const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
-  body.append(page);
+  body.append(page, foot);
+  catalogWorkflowFoot(foot, e);
+}
+
+// View workflow's footer (foot) for entry e: a quiet Uninstall when it is installed and can be
+// (entryCanUninstall), which asks inline first; once uninstalled it says so, and its card behind
+// is drawn again as not installed. Empty otherwise.
+function catalogWorkflowFoot(foot, e){
+  foot.textContent = '';
+  if (!entryCanUninstall(e)) return;
+  const un = el('button', 'ghost small', 'Uninstall'); un.type = 'button'; un.dataset.part = 'entry-workflow-uninstall';
+  un.setAttribute('aria-label', 'Uninstall ' + e.name);
+  un.onclick = () => entryUninstallAsk(foot, e, () => {
+    catalogCardRedraw(e);
+    foot.textContent = '';
+    const said = el('span', null, e.name + ' is uninstalled. Install it again from its card any time.');
+    said.dataset.part = 'entry-workflow-uninstalled'; said.setAttribute('role', 'status'); said.tabIndex = -1;
+    foot.append(said); said.focus();
+  }, () => { catalogWorkflowFoot(foot, e); const b = foot.querySelector('button'); if (b) b.focus(); });
+  foot.append(un);
 }
 
 // The popstate handler's question (index.html): moving between the Catalog page and one of its

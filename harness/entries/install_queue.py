@@ -6,7 +6,7 @@
 # Used by: harness.ui.entries_routes (POST /api/catalog/<id>/install, GET /api/catalog/installs,
 #   each card's install state), harness.haskap_agents.planner (the install question's answer),
 #   harness.ui.plan_runs (the plan card's steps), tests/entries/test_install_queue.py,
-#   tests/support/install_standin.py.
+#   tests/entries/test_uninstall.py, tests/support/install_standin.py.
 #
 # Before an entry is queued, and again when its turn comes, this computer's free space is checked
 # against its size (harness.entries.sizes; the entries waiting before it counted first): without
@@ -15,7 +15,8 @@
 # from a download's own bytes when its size is known; the phase from the installer
 # (install.reporting). A finished job is kept for this process's life, so a card can say
 # "Installed" or show its error with Try again; asking again after a failure queues it anew.
-# Nothing here removes an installation.
+# Uninstall (uninstall) removes one through the installer (install.uninstall), never while it is
+# being installed or a run uses it; its job is then dropped, so Install queues it anew.
 
 from __future__ import annotations
 
@@ -50,6 +51,8 @@ class Installs:
         self.wake = threading.Condition(self.mu)
         self.jobs: dict[str, dict] = {}
         self.order: list[str] = []
+        # The entries being uninstalled now (none of them is installed meanwhile).
+        self.removing: set[str] = set()
         self.worker: threading.Thread | None = None
 
     # Returns: The job of ``entry_id`` as the page shows it, or None: {"entry", "name", "state"
@@ -92,6 +95,10 @@ class Installs:
             return 404, {"error": "There is no such entry in the catalog."}
         with self.mu:
             active = (self.jobs.get(entry_id) or {}).get("state") in ACTIVE
+            removing = entry_id in self.removing
+        if removing:
+            return 409, {"error": f"{e.manifest.name} is being uninstalled. Install it again "
+                                  "once that is done.", "entry": entry_id}
         if active:
             return 200, self.view(entry_id)
         try:
@@ -120,6 +127,84 @@ class Installs:
                 self.worker.start()
             self.wake.notify_all()
         return 202, self.view(entry_id)
+
+    # Uninstalls ``entry_id`` (Uninstall on its card or in View workflow): refused while it is
+    #   queued, installing or already being uninstalled, and while a run uses it (``in_use``:
+    #   [{"run_id", "title"}], the running runs that use it, found by the caller); otherwise its
+    #   installation is removed by the installer (install.uninstall) and its job is dropped, so
+    #   its card says Not installed and Install queues it anew.
+    # Returns: (status, body): 200 {"entry", "name", "state": "not_installed", "size"
+    #   (sizes.estimate), "removed" (whether anything was there)}; 404 for an entry not in the
+    #   catalog; 409 {"error"} when refused or it could not be removed, in plain words.
+    def uninstall(self, entry_id: str, in_use=()) -> tuple[int, dict]:
+        from harness.entries import install, registry, sizes
+        from harness.runtime.toolchain_install import InstallError
+
+        try:
+            e = registry.get(entry_id)
+        except ValueError as exc:
+            return 409, {"error": f"The catalog could not be read: {str(exc)[:300]}"}
+        if e is None:
+            return 404, {"error": "There is no such entry in the catalog."}
+        name = e.manifest.name
+        if not install.removable(e):
+            why = ("is one of Haskap's own tools" if e.manifest.install.method == "binary"
+                   else "has nothing installed of its own to remove")
+            return 409, {"error": f"{name} {why}, so it can't be uninstalled here.",
+                         "entry": entry_id}
+        runs = [r for r in in_use if isinstance(r, dict)]
+        if runs:
+            said = " and ".join(f"\u201c{r.get('title') or r.get('run_id')}\u201d"
+                                for r in runs[:2])
+            more = f" and {len(runs) - 2} more" if len(runs) > 2 else ""
+            which = f"the run {said}" if len(runs) == 1 else f"the runs {said}{more}"
+            return 409, {"error": f"{name} can't be uninstalled while {which} "
+                                  f"{'uses' if len(runs) == 1 else 'use'} it. Uninstall it "
+                                  f"once {'that run ends' if len(runs) == 1 else 'they end'}.",
+                         "entry": entry_id, "runs": runs}
+        with self.mu:
+            if (self.jobs.get(entry_id) or {}).get("state") in ACTIVE:
+                return 409, {"error": f"{name} is being installed now. Uninstall it once that "
+                                      "is done.", "entry": entry_id}
+            if entry_id in self.removing:
+                return 409, {"error": f"{name} is being uninstalled already.",
+                             "entry": entry_id}
+            self.removing.add(entry_id)
+        gone = False
+        try:
+            removed = install.uninstall(e)
+        except InstallError as exc:
+            text = str(exc).strip().removeprefix("refused: ").strip()
+            return 409, {"error": f"{name} could not be uninstalled: {text.rstrip('.')}.",
+                         "entry": entry_id}
+        except OSError as exc:
+            why = str(exc)[:200] or type(exc).__name__
+            return 409, {"error": f"{name} could not be uninstalled: {why}. Check the folder's "
+                                  "permissions, then try again.",
+                         "entry": entry_id}
+        finally:
+            with self.mu:
+                self.removing.discard(entry_id)
+                try:
+                    gone = install.installed(e) is None
+                except Exception:  # noqa: BLE001 - an installation that cannot be read is not one
+                    gone = True
+                if gone and (self.jobs.get(entry_id) or {}).get("state") not in ACTIVE:
+                    self.jobs.pop(entry_id, None)
+                    if entry_id in self.order:
+                        self.order.remove(entry_id)
+        if not gone:
+            return 409, {"error": f"{name} is still installed: its installation is not where "
+                                  "Haskap keeps it, so it was left as it is.", "entry": entry_id}
+        try:
+            from harness.haskap_agents import tool_search
+
+            # Its skills leave Haskap's tool library with it.
+            tool_search._LIB.clear()
+        except Exception:  # noqa: BLE001, S110 - search reads the library afresh anyway
+            pass
+        return 200, {"entry": entry_id, "name": name, "state": "not_installed",
+                     "size": sizes.estimate(entry_id), "removed": removed is not None}
 
     # The worker: installs each queued entry in turn, then waits for more.
     def _work(self) -> None:
@@ -219,6 +304,11 @@ INSTALLS = Installs()
 # Returns: INSTALLS.request(entry_id).
 def request(entry_id: str) -> tuple[int, dict]:
     return INSTALLS.request(entry_id)
+
+
+# Returns: INSTALLS.uninstall(entry_id, in_use).
+def uninstall(entry_id: str, in_use=()) -> tuple[int, dict]:
+    return INSTALLS.uninstall(entry_id, in_use)
 
 
 # Returns: INSTALLS.view(entry_id).

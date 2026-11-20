@@ -77,14 +77,20 @@ def amount(n: int) -> str:
 # Returns: Entry ``entry_id``'s size as the Catalog and Haskap say it: {"bytes" (None when not
 #   known), "words" ("about 2.1 GB", or "" when not known), "known", "measured" (the date),
 #   "basis" ("measured": an installed copy; "earlier-pin": an earlier pin of it; "unknown"),
-#   "why" (when it is not known)}.
+#   "why" (when it is not known), "frees" (what uninstalling its installation frees, in
+#   words: its installation's part when measured, else its whole size; "" when not known)}.
 def estimate(entry_id: str) -> dict:
     d = data()
     row = (d.get("entries") or {}).get(entry_id) or {}
-    n = row.get("bytes")
-    n = int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) and n >= 0 else None
+
+    def count(v):
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 \
+            else None
+
+    n, own = count(row.get("bytes")), count(row.get("install"))
     out = {"bytes": n, "words": words(n), "known": n is not None,
-           "measured": str(d.get("measured") or ""), "basis": str(row.get("basis") or "unknown")}
+           "measured": str(d.get("measured") or ""), "basis": str(row.get("basis") or "unknown"),
+           "frees": words(own if own else n)}
     if n is None:
         out["why"] = str(row.get("why") or "Its size has not been measured yet.")
     return out

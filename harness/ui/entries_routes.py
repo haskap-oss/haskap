@@ -6,21 +6,24 @@
 # Used by: harness.ui.server (Handler.do_GET and _do_post hand these paths here first, after
 #   the owner's session was checked).
 #
-# Read only, except two writes a person asks for, each made by the module that owns it: the
-# approval mode (harness.runtime.approval_settings.save) and installing an entry (Install on its
+# Read only, except three writes a person asks for, each made by the module that owns it: the
+# approval mode (harness.runtime.approval_settings.save), installing an entry (Install on its
 # card: harness.entries.install_queue, one at a time, with the one installer, after this
-# computer's free space was checked against its size). Everything about an entry comes from its
+# computer's free space was checked against its size) and uninstalling one (Uninstall:
+# install_queue.uninstall, refused while a running run uses it, runs_using; only its own
+# installation folder is removed, by harness.entries.install). Everything about an entry comes from its
 # checked, pinned manifest (harness.entries.registry) and the support rules
 # (harness.entries.support), the same ones a run is refused by, so the page never says an
-# entry works where a run would be refused. Nothing here starts a run or calls a model, and an
-# installation is never removed: starting an entry from its page, and that run's page, are
-# harness.ui.host_runs (its paths are handed there first).
+# entry works where a run would be refused. Nothing here starts a run or calls a model:
+# starting an entry from its page, and that run's page, are harness.ui.host_runs (its paths are
+# handed there first).
 #
 # GET  /api/catalog                    the shelves and every entry, with its support
 # GET  /api/catalog/<entry id>         one entry's page
 # GET  /api/catalog/<entry id>/graph[?entry_point=<id>]   its graph (its own steps, drawn)
 # GET  /api/catalog/installs           the installs asked for in this process, by entry
 # POST /api/catalog/<entry id>/install  queues its installation (202 its job; 409 no room)
+# POST /api/catalog/<entry id>/uninstall  removes its installation (200; 409 refused, said why)
 # GET  /api/approval-mode              Settings > Approval
 # POST /api/approval-mode {mode}       saves it
 # GET  /api/run/<id>/results           what the run's entries produced, with each viewer
@@ -33,6 +36,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from urllib.parse import unquote
 
 from harness.entries import tiers
@@ -76,6 +80,39 @@ CONTROL_WORDS = {
 }
 # Risk tiers in words (harness.entries.tiers: the word first, "Low" ... "Very high").
 RISK_WORDS = tiers.RISK_WORDS
+# An aside in a risk reason, left out under View workflow's Risk row: "(network.hosts)", "(lhci
+# upload is never run)".
+_ASIDE = re.compile(r"\s*\([^()]*\)")
+# View workflow says under its Risk row at most RISK_SENTENCES sentences and, past the tier's
+# sentence and the first reason, no more than RISK_CHARS characters; a sentence longer than
+# RISK_LONG is cut at its first semicolon.
+RISK_SENTENCES, RISK_CHARS, RISK_LONG = 3, 340, 180
+
+
+# Returns: What View workflow says under its Risk row's word: tier ``tier``'s sentence without
+#   its leading word ("It works only in its sandbox on your files."), then ``reasons`` (the
+#   manifest's risk.reasons) as plain sentences, trimmed (RISK_SENTENCES, RISK_CHARS,
+#   RISK_LONG) and without their asides (_ASIDE).
+def risk_about(tier: str, reasons) -> str:
+    said = RISK_WORDS.get(tier, RISK_WORDS["R3"]).split(":", 1)[-1].strip()
+    out = [said[:1].upper() + said[1:]]
+    for r in reasons or ():
+        text, was = " ".join(str(r).split()), None
+        while text != was:     # an aside inside an aside: "(AIDE exec()s each script ...)"
+            text, was = _ASIDE.sub("", text), text
+        text = text.strip()
+        for part in re.split(r"(?<=[.!?])\s+(?=[A-Z])", text):
+            part = part.strip().rstrip(".!?")
+            if len(part) > RISK_LONG and ";" in part:
+                part = part.split(";", 1)[0].rstrip()
+            if not part:
+                continue
+            part = part[:1].upper() + part[1:] + "."
+            if len(out) >= RISK_SENTENCES or (
+                    len(out) >= 2 and len(" ".join(out)) + len(part) > RISK_CHARS):
+                return " ".join(out)
+            out.append(part)
+    return " ".join(out)
 
 _ENTRY = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _RUN = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
@@ -183,12 +220,14 @@ def support_of(m) -> list[dict]:
 #   authors, the repository at its pinned version), risk (its tier's code, kept for code; its
 #   word, name, and its sentence, words: the page shows only those), whether it is installed
 #   as pinned, its size once installed (harness.entries.sizes), its installation under way or
-#   failed (install: harness.entries.install_queue's job, or None), its
+#   failed (install: harness.entries.install_queue's job, or None), whether Uninstall can
+#   remove it once installed (removable: its installation is a folder of its own,
+#   harness.entries.install.removable), its
 #   support per connection (kept for Haskap's own checks: every listed entry works on every
 #   connection, tests/entries/test_every_connection.py, so a card says nothing of it), and
 #   whether its graph is drawn (has_graph).
 def card(e) -> dict:
-    from harness.entries import areas, install_queue
+    from harness.entries import areas, install, install_queue
     from harness.haskap_agents.catalog_view import pinned_url
 
     m = e.manifest
@@ -208,8 +247,10 @@ def card(e) -> dict:
                        "pinned_url": pinned_url(m.upstream)},
             "risk": {"tier": tier, "name": tiers.risk_name(tier),
                      "words": RISK_WORDS.get(tier, ""),
-                     "reasons": list(m.risk.reasons)},
+                     "reasons": list(m.risk.reasons),
+                     "about": risk_about(tier, m.risk.reasons)},
             "installed": installed, "install_command": f"harness entries install {m.id}",
+            "removable": install.removable(e),
             "size": st["size"], "install": st["job"] if not installed else None,
             "support": sup, "needs_model": _protocol(m) != "none",
             "has_graph": m.graph is not None}
@@ -410,6 +451,47 @@ def exceptions_of(m) -> list[dict]:
             for x in m.exceptions]
 
 
+# Returns: The entry ids a run's saved workflow names (each "entry" of its nodes or states, at
+#   any depth).
+def _entries_named(data) -> set[str]:
+    found, stack = set(), [data]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            v = x.get("entry")
+            if isinstance(v, str) and _ENTRY.match(v):
+                found.add(v)
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+    return found
+
+
+# Returns: The runs going now that use entry ``entry_id``: [{"run_id", "title"}]: each host run
+#   (every catalog and plan run, harness.ui.host_runs) a live process drives whose workflow has
+#   a step of it. Uninstall is refused while there is one. Never raises.
+def runs_using(state, entry_id: str) -> list[dict]:
+    from harness.host import graph
+    from harness.host import runs as host_list
+    from harness.ui import host_runs
+
+    out: list[dict] = []
+    try:
+        for r in host_list.list_runs(host_runs.root_of(state)):
+            if r.get("state") != "running":
+                continue
+            d = host_runs._describe(Path(r["folder"])) or {}
+            if d.get("state") != "running":
+                continue
+            wf = graph.read_json(Path(r["folder"]) / graph.HOST_DIR / graph.WORKFLOW)
+            if entry_id in _entries_named(wf):
+                out.append({"run_id": r["run_id"],
+                            "title": r.get("goal") or r.get("workflow") or r["run_id"]})
+    except Exception:  # noqa: BLE001, S110 - the host runs are checked when they can be read
+        pass
+    return out
+
+
 # Returns: The directory of run run_id (a run, or a host run started from the catalog:
 #   harness.ui.host_runs.run_dir), or None for an id that is not one or no such run.
 def _run_dir(state, run_id: str):
@@ -521,6 +603,16 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(404, {"error": "There is no such entry in the catalog."})
             return True
         handler._json(*install_queue.request(eid))
+        return True
+    m = re.match(r"^/api/catalog/([^/]+)/uninstall$", path)
+    if m:
+        from harness.entries import install_queue
+
+        eid = unquote(m.group(1))
+        if not _ENTRY.match(eid):
+            handler._json(404, {"error": "There is no such entry in the catalog."})
+            return True
+        handler._json(*install_queue.uninstall(eid, runs_using(handler.state, eid)))
         return True
     if path == "/api/approval-mode":
         from harness.runtime import approval_settings
