@@ -231,6 +231,27 @@ def test_no_web_search_is_refused_and_an_anthropic_key_works(tmp_path):
                           connection="claude_sub"))
 
 
+def test_the_task_chooses_its_mode_sources_and_instructions(tmp_path):
+    r = _runner()
+    ctx = _ctx(tmp_path)
+    ctx.inputs["task"].write_text("mode: quality\nsources: web, academic, web\n"
+                                  "instructions: Answer in French.\nHow hardy is haskap?\n")
+    plan = r.RUNNER.prepare(ctx)
+    assert (plan.env["VANE_MODE"], plan.env["VANE_SOURCES"]) == ("quality", "web,academic")
+    assert plan.env["VANE_INSTRUCTIONS"] == "Answer in French."
+    assert (tmp_path / "scratch" / "question.txt").read_text() == "How hardy is haskap?\n"
+    # By default, its API's own: speed and the web, no instructions.
+    q, s = r.read_task("How hardy is haskap?")
+    assert (q, s) == ("How hardy is haskap?", {"mode": "speed", "sources": ["web"],
+                                                "instructions": ""})
+    for bad in ("mode: turbo\nq", "sources: video\nq"):
+        with pytest.raises(ValueError, match="Vane's"):
+            r.read_task(bad)
+    # Its widgets and page reading reach the public web through Haskap's way out.
+    m = registry.load_one("vane").manifest
+    assert m.network.web == "public" and m.network.search == "haskap"
+
+
 def _ended(tmp_path, answer, sources, searched):
     r = _runner()
     ctx = _ctx(tmp_path)

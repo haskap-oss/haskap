@@ -6,17 +6,22 @@
 #   needed) names one model provider, "haskap", of its OpenAI type, at Haskap's proxy with the
 #   run's grant token and the run's model (as its chat and its embedding model; in this
 #   release only the chat model is asked), and its SearxNG URL, which is ask.mjs's relay to
-#   Haskap's search. ask.mjs asks the question on its API (POST /api/search, speed mode, the web
-#   only) and writes the answer with its sources.
+#   Haskap's search. ask.mjs asks the question on its API (POST /api/search) in the mode and
+#   with the sources the task names (settings lines before the question: ``mode:`` speed,
+#   balanced or quality; ``sources:`` any of web, discussions, academic; ``instructions:``,
+#   its system instructions; by default speed and the web, its API's own defaults) and writes
+#   the answer with its sources. Its widgets (weather, stocks, calculation) and its page
+#   reading reach the public web themselves (manifest network.web: public), through Haskap's
+#   way out, every connection recorded.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 #
-# Not used: its web UI, its uploads, its chat history (SQLite), its weather, stock and media
-# widgets (their direct requests have no way out of the jail and fail as Vane expects), its page
-# reading (scrape_url: the same), and its Transformers embeddings (a model it would download).
+# Its web UI, uploads and chat history belong to its interactive app (a person at its page): a
+# run asks one question on its API, the conversation so far given as its history.
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -28,6 +33,32 @@ SEARCH_NOTES = "haskap-searches.jsonl"
 # The loopback ports inside the jail (its own network: nothing else listens there).
 VANE_PORT, RELAY_PORT = 3001, 3002
 PROVIDER = "haskap"
+MODES = ("speed", "balanced", "quality")
+SOURCES = ("web", "discussions", "academic")
+_SETTING = re.compile(r"^\s*(mode|sources|instructions)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+
+
+# Returns: (the question, its settings {"mode", "sources", "instructions"}) from the task's
+#   text: its settings lines first, the question after them.
+# Errors: ValueError for a mode or a source Vane does not have.
+def read_task(text: str) -> tuple[str, dict]:
+    settings: dict = {"mode": "speed", "sources": ["web"], "instructions": ""}
+    lines = text.strip().splitlines()
+    while lines and (m := _SETTING.match(lines[0])):
+        key, value = m.group(1).lower(), m.group(2)
+        if key == "mode":
+            if value.lower() not in MODES:
+                raise ValueError(f"Vane's modes are {', '.join(MODES)}, not {value!r}")
+            settings["mode"] = value.lower()
+        elif key == "sources":
+            got = [v.strip().lower() for v in value.split(",") if v.strip()]
+            if not got or [v for v in got if v not in SOURCES]:
+                raise ValueError(f"Vane's sources are {', '.join(SOURCES)}, not {value!r}")
+            settings["sources"] = list(dict.fromkeys(got))
+        else:
+            settings["instructions"] = value
+        lines.pop(0)
+    return "\n".join(lines).strip(), settings
 
 
 # Returns: Vane's config file for ``ctx``: its one model provider at the proxy and its SearxNG
@@ -82,7 +113,7 @@ class _Runner:
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("Vane needs a question (the task)")
-        question = Path(task).read_text(encoding="utf-8").strip()
+        question, settings = read_task(Path(task).read_text(encoding="utf-8"))
         if not question:
             raise ValueError("the question is empty")
         if not ctx.search_token:
@@ -101,7 +132,10 @@ class _Runner:
             "PATH": "/usr/bin:/bin", "NO_COLOR": "1",
             "VANE_SERVER": str(server), "VANE_DATA": str(data), "VANE_PORT": str(VANE_PORT),
             "RELAY_PORT": str(RELAY_PORT), "VANE_QUESTION": str(qfile), "VANE_MODEL": bare,
-            "VANE_MODE": "speed", "OUTPUTS": str(ctx.outputs_dir),
+            "VANE_MODE": settings["mode"], "VANE_SOURCES": ",".join(settings["sources"]),
+            "OUTPUTS": str(ctx.outputs_dir),
+            **({"VANE_INSTRUCTIONS": settings["instructions"]} if settings["instructions"]
+               else {}),
             "HASKAP_SEARXNG": (model_env.base_url(ctx) + search_service.SEARXNG_PATH
                                + ctx.search_token),
             "HASKAP_SEARCH_NOTES": str(ctx.scratch / SEARCH_NOTES),

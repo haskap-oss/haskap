@@ -14,7 +14,7 @@
 // Environment (all set by the runner): VANE_SERVER (server.js), VANE_DATA (its DATA_DIR),
 // VANE_PORT, RELAY_PORT, HASKAP_SEARXNG (Haskap's SearxNG-shaped search, its grant in the
 // path), HASKAP_SEARCH_NOTES, VANE_QUESTION (a file), VANE_HISTORY (a file, optional),
-// VANE_MODEL, VANE_MODE, OUTPUTS.
+// VANE_MODEL, VANE_MODE, VANE_SOURCES (comma-separated), VANE_INSTRUCTIONS (optional), OUTPUTS.
 //
 // Writes OUTPUTS/answer.json {question, answer, sources: [{n, title, url, snippet}]} and
 // OUTPUTS/answer.md (the answer, then its numbered sources). Exits 0 when Vane answered, 1
@@ -127,8 +127,10 @@ async function main() {
     const r = await request('POST', port, '/api/search', {
       chatModel: { providerId: 'haskap', key: env.VANE_MODEL },
       embeddingModel: { providerId: 'haskap', key: env.VANE_MODEL },
-      optimizationMode: env.VANE_MODE || 'speed', sources: ['web'], query: question, history,
+      optimizationMode: env.VANE_MODE || 'speed',
+      sources: (env.VANE_SOURCES || 'web').split(',').filter(Boolean), query: question, history,
       stream: false,
+      ...(env.VANE_INSTRUCTIONS ? { systemInstructions: env.VANE_INSTRUCTIONS } : {}),
     }, ANSWER_MS);
     if (r.status !== 200) throw new Error(`Vane answered ${r.status}: ${r.text.slice(0, 400)}`);
     const doc = JSON.parse(r.text);
