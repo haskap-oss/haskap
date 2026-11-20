@@ -187,9 +187,12 @@ class _Runner:
             env["CLAUDE_CONFIG_DIR"] = str(ctx.scratch / "config")
             (ctx.scratch / "config").mkdir(parents=True, exist_ok=True)
             env.update(model_env.for_manifest(ctx))
-            if ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost":
-                # Re-hosted on another plan: its side requests (titles, summaries) go to
-                # the same model, not to a Claude model the plan does not serve.
+            if ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost" \
+                    or model_env.chat_only(ctx):
+                # Re-hosted on another plan, or translated onto a key whose provider speaks
+                # only Chat Completions (the GLM API, the Kimi Platform, the Qwen API): its
+                # side requests (titles, summaries) go to the same model, not to a Claude
+                # model that connection does not serve.
                 env.update({k: bare for k in ("ANTHROPIC_SMALL_FAST_MODEL",
                                               "ANTHROPIC_DEFAULT_HAIKU_MODEL",
                                               "ANTHROPIC_DEFAULT_SONNET_MODEL",

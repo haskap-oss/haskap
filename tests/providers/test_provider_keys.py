@@ -286,9 +286,8 @@ def test_the_api_saves_refreshes_and_disconnects_without_returning_a_key(journey
     assert r["ok"] and r["route"]["state"] == "ready"
     status, listing = _call(journey, "GET", "/api/providers")
     ids = [p["id"] for p in listing["providers"]]
-    # The GLM API is no longer supported: not offered (its card has the plan only); every other
-    # connection Haskap knows is.
-    assert "glm" not in ids and sorted(ids) == sorted(r for r in accounts.routes() if r != "glm"), ids
+    # Every connection Haskap knows is offered (the GLM API beside the GLM Coding Plan).
+    assert "glm" in ids and sorted(ids) == sorted(accounts.routes()), ids
     assert "glm" in [c["id"] for c in listing["cards"]]
     _no_secret([r, listing], GOOD, WRONG)
     status, r = _call(journey, "POST", "/api/providers/anthropic/disconnect")

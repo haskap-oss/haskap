@@ -232,7 +232,8 @@ def test_neither_a_glm_api_key_nor_the_coding_plans_key_is_used_for_search(kimi)
     assert isinstance(held, UnavailableSearch) and "may not spend" in held.reason
     assert held.reason == choose_backend({"KIMI_API_KEY": W.KEY}, {"glm"}).reason
     assert zai not in repr(held)
-    assert providers.adapter("glm").unsupported
+    # The GLM API is a connection Haskap offers; its key still never searches.
+    assert providers.supported("glm")
     assert kimi.seen == []
 
 

@@ -275,16 +275,19 @@ def handoff(keys: dict[str, str]) -> str:
 
 
 # The key is the one saved for the route's sibling with other billing (SIBLINGS); saved only
-# when the person confirms (save(shared=True)). With SIBLINGS holding only the Kimi pair, which
-# save() always refuses with KeyError_, it is not raised at present.
+# when the person confirms (save(shared=True)). With SIBLINGS holding only the Kimi and Z.ai
+# pairs, which save() always refuses with KeyError_, it is not raised at present.
 class SharedKey(KeyError_):
     pass
 
 
 # Routes of one provider with separate billing whose keys are told apart: Kimi Code's membership
-# key and a Kimi Platform key belong to separate accounts. The GLM API is not listed: it is
-# unsupported, so save() takes no new key for it, and one saved earlier is kept unused.
-SIBLINGS = {"kimi": "kimi-code", "kimi-code": "kimi"}
+# key and a Kimi Platform key belong to separate accounts; a GLM Coding Plan key and a Standard
+# API Key for the GLM API are "managed separately" (docs.z.ai/devpack/notice/api-key-management,
+# 2026-11-20: "the key type determines how calls are billed"), and a plan key may not be used
+# for direct API calls from an application (docs.z.ai/legal-agreement/subscription-terms). One
+# is never saved as the other.
+SIBLINGS = {"kimi": "kimi-code", "kimi-code": "kimi", "glm": "glm-coding", "glm-coding": "glm"}
 
 
 # Validates what is saved beside a route's key.
@@ -334,8 +337,8 @@ def save(pid: str, value: str, *, region: str | None = None, ids: dict | None = 
         raise KeyError_(f"no provider {pid!r}")
     a = _registry.adapter(pid)
     if a is not None and a.unsupported:
-        # No new key for a connection Haskap does not support (the GLM API); one already saved
-        # stays until the person deletes it.
+        # No new key for a connection Haskap does not support (none at present); one already
+        # saved stays until the person deletes it.
         raise KeyError_(a.unsupported.rstrip(".") + "; no key is saved for it")
     value = (value or "").strip()
     if not _KEY.match(value):
@@ -346,11 +349,13 @@ def save(pid: str, value: str, *, region: str | None = None, ids: dict | None = 
         if pid in ("kimi", "kimi-code"):
             raise KeyError_(f"this is the key saved for {sib.name}: Kimi Code membership keys "
                             "and Kimi Platform keys are separate, so it was not saved here")
+        if pid in ("glm", "glm-coding"):
+            raise KeyError_(f"this is the key saved for the {sib.name}: a GLM Coding Plan key "
+                            "and a GLM API key (Z.ai's Standard API Key) are different keys, so "
+                            "it was not saved here")
         if not shared:
-            raise SharedKey(f"this is the key saved for the {sib.name}. Saved here too, requests "
-                            f"through the {p.name} with it "
-                            + ("are billed to your Z.ai balance, not the plan" if pid == "glm"
-                               else "count against the plan's quota") + ". Confirm to save it.")
+            raise SharedKey(f"this is the key saved for the {sib.name}. Confirm to save it "
+                            "here too.")
     with _locked():
         data = _read_json(provider_keys_path())
         keys = {k: v for k, v in _section(data, "keys").items() if isinstance(v, dict)}

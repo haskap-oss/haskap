@@ -276,12 +276,13 @@ def test_haskap_s_choices_list_every_subscription_with_its_own_state(journey):
     assert "Sign in with Claude" in plans["claude-code"][0]["reason"], "the connection's own reason"
 
 
-# For Browser Acceptance, each GLM Coding Plan model is unavailable with the role's capability
-# reason, the GLM API is not offered, and saving one is refused with that reason.
+# For Browser Acceptance, each GLM Coding Plan and GLM API model is unavailable with the role's
+# capability reason (GLM reads no images), and saving one is refused with that reason.
 def test_a_choice_that_cannot_work_for_the_role_says_why_and_is_refused(journey):
     opts = availability.options("browser-acceptance")
     glm = [o for o in opts if o["route"] == "glm-coding"]
-    assert not [o for o in opts if o["route"] == "glm"]
+    api = [o for o in opts if o["route"] == "glm"]
+    assert api and all(not o["available"] and o["kind"] == "capability" for o in api), api
     assert len(glm) == 2 and all(not o["available"] and o["kind"] == "capability" and o["reason"]
                                  for o in glm), glm
     status, out = call(journey, "PUT", "/api/agent-profiles/browser-acceptance", {"primary": GLM_PLAN, "backups": []})

@@ -7,8 +7,8 @@
 #
 # Desktop width, the card also at phone width (it must fit; the setup page's phone
 # layout belongs to the phone sweep), and from the keyboard alone.
-# The GLM API is no longer supported: it is offered nowhere, and a GLM API key saved by
-# an earlier version is shown on the card as kept and unused, with Delete key.
+# The GLM API (Z.ai, pay per use) is its own connection beside the plan (its Connect pop-up:
+# tests/ui/test_glm_api_ui.py); a GLM API key saved by an earlier version is connected again.
 # Covered: connecting comes before explaining on the card; the plan's one Warning,
 # without a link, and a Learn more link to Help; a key saved, shown only masked,
 # replaced and disconnected; connecting sends nothing to the provider and no Check model
@@ -157,22 +157,12 @@ def _active(page):
     return page.js("return document.activeElement.id || document.activeElement.tagName")
 
 
-# Saves a GLM API key as an earlier version would have, while the GLM API was supported
-# (as tests/providers/test_glm_api_removed.py does), then restores this version's
-# provider registry.
+# Saves a GLM API key in the key file as an earlier version saved it (the file's format is
+# unchanged), before the page opens.
 # Returns: the saved key.
 @pytest.fixture
-def earlier_api_key(monkeypatch):
-    import dataclasses
-
-    from harness import providers
-
-    now = providers._ADAPTERS
-    monkeypatch.setattr(providers, "_ADAPTERS", tuple(
-        dataclasses.replace(a, unsupported="") if a.id == "glm" else a for a in now))
+def earlier_api_key():
     pk.save("glm", API_KEY)
-    monkeypatch.setattr(providers, "_ADAPTERS", now)
-    assert providers.adapter("glm").unsupported
     return API_KEY
 
 
@@ -191,9 +181,10 @@ def _no_secret(*things):
 
 # ---------------------------------------------------------------- the card
 
-# The GLM card offers only the Coding Plan: the key field before the disclosures, one
-# linkless Warning naming unverified automatic recharge, Learn more last, no GLM API and
-# no technical details; it fits at desktop and phone widths.
+# The Coding Plan's pop-up is the plan's alone: the key field before the disclosures, one
+# linkless Warning naming unverified automatic recharge, Learn more last, nothing of the GLM
+# API (its own line in Connect another) and no technical details; it fits at desktop and
+# phone widths.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_the_card_has_the_coding_plan_only_and_leads_with_connecting(glm, tmp_path, size):
     page = _open(glm, tmp_path, size)
@@ -221,7 +212,8 @@ def test_the_card_has_the_coding_plan_only_and_leads_with_connecting(glm, tmp_pa
     finally:
         page.close()
     assert heads == ["Connect GLM Coding Plan"] and order == ["route-glm-coding"]
-    assert api == [] and "glm" not in served, "the GLM API is offered nowhere"
+    assert api == [], "the GLM API is not in the plan's pop-up"
+    assert served["glm"]["route"] == "api" and not served["glm"]["connected"], served["glm"]
     assert chip == "Unavailable" and pwd == "password" and before is True
     assert cond["links"] == 0 and served["glm-coding"]["warning"] in cond["text"]
     assert card.count(served["glm-coding"]["warning"]) == 1
@@ -291,49 +283,36 @@ def test_a_key_is_saved_masked_replaced_and_disconnected_without_ever_being_show
     assert glm["spawned"] == [], "saving and removing a key starts no process and asks no model anything"
 
 
-# A GLM API key saved earlier is refused replacement, shown masked on the plan's route
-# as kept and unused with Delete key, and deleted through the confirmation while the
-# plan's key stays.
+# A GLM API key saved earlier is connected again: its own row in Connected, Available, the
+# key shown only masked, beside the plan's row; the plan says nothing of an unused key, and
+# disconnecting the GLM API leaves the plan's key.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
-def test_a_glm_api_key_saved_earlier_is_kept_unused_until_deleted_and_the_plan_key_stays(
+def test_a_glm_api_key_saved_earlier_is_connected_again_beside_the_plan(
         glm, tmp_path, size, earlier_api_key):
     status, r = _call(glm, "POST", "/api/providers/glm-coding/key", {"key": CODING_KEY})
     assert status == 200 and r["ok"] and r["route"]["id"] == "glm-coding" and r["route"]["connected"]
-    # A new GLM API key is refused, and the one saved earlier is not replaced.
-    _, r2 = _call(glm, "POST", "/api/providers/glm/key", {"key": API_KEY[:-4] + "0003"})
-    assert r2.get("ok") is False and "route" not in r2, r2
-    assert pk.saved_key("ZAI_API_KEY") == API_KEY
     listing = _call(glm, "GET", "/api/providers")[1]
-    _no_secret(r, r2, listing)
-    page = _open(glm, tmp_path, size)
+    _no_secret(r, listing)
+    page = _open(glm, tmp_path, size, route="glm")
     try:
-        line = page.js("""const p = document.getElementById('unused-key-glm');
-            return p && {text: p.innerText, in_route: !!p.closest('#route-glm-coding'),
-                         buttons: [...p.querySelectorAll('button')].map(b => [b.id, b.innerText.trim()])}""")
-        api = page.js("return ['route-glm', 'key-glm', 'state-glm'].filter(i => document.getElementById(i))")
+        page.js("await until(() => document.getElementById('route-h-glm')); return 1")
+        row = _text(page, "#route-h-glm")
+        chip = _text(page, "#state-glm")
+        unused = page.js("return !!document.getElementById('unused-key-glm')")
+        rows = page.js("return [...document.querySelectorAll('#provider-cards > [data-part=provider-route]')].map(r => r.id)")
         html = page.js("return document.documentElement.outerHTML")
         _fits(page)
-        _shot(page, f"glm-unused-api-key-{size}.png")
-        # Delete key, through the confirmation: only the GLM API key goes.
-        page.click("#unused-key-delete-glm")
-        sheet = _text(page, "[role=dialog]")
-        page.click("#unused-key-delete-glm-yes")
-        page.js("await until(() => !document.getElementById('unused-key-glm')"
-                " && !document.querySelector('[role=dialog]'), 30000); return 1")
-        after = _text(page, "#route-glm-coding")
-        html_after = page.js("return document.documentElement.outerHTML")
+        _shot(page, f"glm-api-key-earlier-{size}.png", target="route-glm")
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert line and line["in_route"] and "…0002" in line["text"] and API_KEY not in line["text"], line
-    assert line["buttons"] == [["unused-key-delete-glm", "Delete key"]], line
-    assert api == [], "the GLM API is not a connection of the card"
-    assert CODING_KEY not in html and API_KEY not in html and API_KEY not in html_after
-    assert "GLM Coding Plan" in sheet, "the dialog says the plan's key stays"
+    assert "GLM API" in row and "…0002" in row and API_KEY not in row, row
+    assert chip == "Available" and not unused, (chip, unused)
+    assert {"route-glm", "route-glm-coding"} <= set(rows), rows
+    assert CODING_KEY not in html and API_KEY not in html
+    out = _call(glm, "POST", "/api/providers/glm/disconnect")[1]
+    assert out["ok"], out
     assert pk.saved_key("ZAI_API_KEY") is None and pk.saved_key("ZAI_CODING_API_KEY") == CODING_KEY
-    assert "…0001" in after and "…0002" not in after
-    routes = {r["id"]: r for r in _call(glm, "GET", "/api/providers")[1]["providers"]}
-    assert routes["glm-coding"]["connected"] and "unused_keys" not in routes["glm-coding"]
     assert glm["spawned"] == []
 
 

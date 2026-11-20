@@ -175,6 +175,11 @@ def choose(ctx, offered: tuple[str, ...]) -> str:
         if a is not None and "codex" in offered and (
                 protocol == wire.OPENAI_RESPONSES or a.protocol_for("/responses")):
             return "codex"
+        # A key whose provider speaks only Chat Completions: either agent, its requests
+        # translated by Haskap's proxy (model_env.chat_only); Claude Code first.
+        if a is not None and a.protocol_for("/chat/completions") and not a.protocol_for(
+                "/v1/messages") and not a.protocol_for("/responses"):
+            return "claude-code" if "claude-code" in offered else offered[0]
         raise ValueError(f"none of its agents ({', '.join(offered)}) speaks the protocol of "
                          f"{ctx.model}")
     return offered[0]

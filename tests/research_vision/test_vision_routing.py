@@ -54,19 +54,14 @@ def test_the_catalogue_records_no_image_input_for_any_glm_model():
     assert VISION_MODELS and any(m.startswith(("openai/", "anthropic/")) for m in VISION_MODELS)
 
 
-# Every GLM model is unavailable for each image role (GLM API models as unsupported, GLM
-# Coding Plan models for capability with one reason), and the options offered hold no
-# GLM model.
+# Every GLM model, on the GLM API or the GLM Coding Plan, is unavailable for each image
+# role for capability with one reason, and the options offered hold no GLM model.
 @pytest.mark.parametrize("profile", IMAGE_ROLES)
 def test_no_glm_model_is_offered_for_a_role_that_works_from_images(profile):
     rts = routes("glm", "glm-coding", "anthropic", "openai")
     for model in GLM_MODELS:
         route = model.split("/")[0]
         a = availability.of(sel(route, model), ap.BY_ID[profile].needs, profile=profile, rts=rts)
-        if route == GLM_API:
-            # The GLM API is not supported: refused for that first.
-            assert not a["available"] and a["kind"] == "unsupported", model
-            continue
         assert not a["available"] and a["kind"] == "capability", model
         assert a["reason"] == f"{ap.BY_ID[profile].name} needs image input; this model does not offer it."
     offered = {o["model"] for o in availability.options(profile, rts=rts) if o["available"]}

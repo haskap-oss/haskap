@@ -73,6 +73,8 @@ KINDS = {
     "api_key:anthropic": ("anthropic/claude-haiku-5-5", "claude-code"),
     "api_key:openai": ("openai/gpt-6-luna", "codex"),
     "api_key:kimi": ("kimi/kimi-k2.5", "codex"),
+    "api_key:glm": ("glm/glm-5.3", "codex"),
+    "api_key:qwen": ("qwen/qwen3.8-max", "codex"),
     "openrouter": ("openrouter/anthropic/claude-haiku-5.5", "codex"),
     "local": ("local/qwen3-coder", "codex"),
 }

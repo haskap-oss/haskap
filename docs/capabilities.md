@@ -138,6 +138,10 @@ These work and are tested, but are less complete or less verified.
   chosen items ([workflows.md](workflows.md#feedback-from-github)). Tested
   against the local GitHub stand-in only.
 * **Kimi Platform API** ([providers.md](providers.md#kimi)).
+* **GLM API** (Z.ai, pay per use), through Haskap's egress proxy, with its
+  models pinned from Z.ai's docs (Z.ai has no model list); tested against the
+  local Z.ai stand-in only, no real request sent
+  ([providers.md](providers.md#glm-api)).
 * **GLM Coding Plan**, through Claude Code to Z.ai; one Haskap turn was
   sent to Z.ai on an earlier revision
   ([providers.md](providers.md#glm-coding-plan)).
@@ -181,8 +185,8 @@ These work and are tested, but are less complete or less verified.
 * **Fable models on the Claude subscription**: in non-interactive use, Claude
   Code bills a Fable request to usage credits without asking when the plan does
   not cover it, so Haskap never offers them there.
-* **GLM API (Z.ai pay-as-you-go) and Gemini**: removed; a configuration or saved
-  workflow that names them is refused.
+* **Gemini**: removed; a configuration or saved workflow that names it is
+  refused.
 * **Records of unsupported development versions** (runs, definitions,
   conversations, task files and publication records of other formats): not shown,
   converted, resumed, approved or published; their files stay on disk.

@@ -45,3 +45,15 @@ def test_an_entry_that_misses_a_connection_is_caught():
         "connections": {**m.models.connections, "kimi_sub": "unsupported"}})})
     assert support.adapter_refusal(off, "kimi_sub", "local")
     assert not support.adapter_refusal(m, "kimi_sub", "local")
+
+
+# Every connection Haskap offers is one of the eight kinds, so the rule above covers it: each
+# pay-per-use key (the GLM API's and the Qwen API's among them) is an API key's, each plan its
+# own kind.
+def test_every_offered_connection_is_one_of_the_eight_kinds():
+    from harness import providers
+
+    offered = [a.id for a in providers.registry().values() if providers.supported(a.id)]
+    assert "glm" in offered and "qwen" in offered
+    assert {support.connection_of(r) for r in offered} <= frozenset(EIGHT)
+    assert support.connection_of("glm") == support.connection_of("qwen") == "api_key"
