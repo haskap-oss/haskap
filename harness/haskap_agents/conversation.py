@@ -242,6 +242,11 @@ class Conversation:
     def specs(self) -> list[tools.Spec]:
         raise NotImplementedError
 
+    # Returns: What this turn is told before the person's words beyond the conversation (by
+    #   subclass: a voice call's note); "" when nothing.
+    def turn_note(self) -> str:
+        return ""
+
     # Returns: The connection kind entries are judged for (the conversation's own).
     def connection_kind(self) -> str:
         from harness.entries import support
@@ -492,7 +497,7 @@ class Conversation:
             if first:
                 cards = ""          # the transcript already holds every card, in order
             prompt = ((self.transcript() if first else "") + (cards + "\n\n" if cards else "")
-                      + text)
+                      + self.turn_note() + text)
             self._this_turn = {"asked": False}
             left = max(self.request_allowance() - self.requests_used(), 1)
             if stop_ev.is_set():

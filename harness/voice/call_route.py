@@ -1,0 +1,220 @@
+# harness/voice/call_route.py
+# Purpose: Answers the page's voice call requests: start, follow and leave a conversation's call, the microphone's pieces (barge-in), typing during it, muting, inviting and removing members, the shared stage, the person's answer to an action a member asked for, each clip to play; and Haskap's voice (the setting voice.haskap_voice, with a sample to listen to).
+# Used by: harness.ui.server (do_GET and _do_post hand these paths here after the Host check, the
+#   same-site rule and the owner's session, like every other read and write); page/voice_call.js,
+#   tests/voice/.
+#
+# GET  /api/voice/call?c=<conversation>&after=<seq>   the call and its events after seq
+#                                                    (404 {"call": null, "speech"} with none)
+# GET  /api/voice/call/clip?c=<conversation>&n=<clip> a clip to play (audio/wav)
+# GET  /api/voice/call/file?c=<conversation>          the Library picture on the stage now
+# GET  /api/voice/voices                              the voices, Haskap's, and whether speech
+#                                                    is ready ({"voices", "haskap_voice",
+#                                                    "speech"})
+# POST /api/voice/call {op, c, ...} (JSON, read here up to MAX_BODY):
+#   start        start the call (202 {"speech"} while the voices install on the first call)
+#   leave        end it; the conversation goes on as chat
+#   audio        {pcm: base64 16-bit mono at 16 kHz, playing, played} -> {speech, barge}
+#   typed        {text}: typed during the call, answered aloud
+#   mute         {on}
+#   invite       {guest};  remove {guest}
+#   share        {what: "plan"}: the person shows the plan;  unshare
+#   decide       {request, approve}: the person's answer to an action a member asked for
+# POST /api/voice/voices {op: "haskap_voice", voice} saves Haskap's voice;
+#                       {op: "listen", voice} -> {"audio": a WAV, base64} (202 {"speech"} while
+#                       the voices install)
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+
+# The largest request: a few seconds of microphone, base64-encoded, and the JSON around it.
+MAX_BODY = 512 * 1024
+
+
+# Returns: None when the speech a call needs is ready, else (status, body): 202 while it
+#   installs (started here the first time), 409 when voice input itself is missing or it failed.
+def ready() -> tuple[int, dict] | None:
+    from harness.voice import speech
+
+    st = speech.state()
+    if st["state"] == "ready":
+        return None
+    if st["state"] == "not_installed":
+        speech.start_install()
+        st = speech.state()
+    if st["state"] == "installing":
+        return 202, {"speech": st}
+    return 409, {"error": st.get("detail") or "Voice calls cannot start here.", "speech": st}
+
+
+def _cid(raw) -> str:
+    import re
+
+    cid = str(raw or "")
+    return cid if re.fullmatch(r"planner-[0-9a-f]{16}", cid) else ""
+
+
+# Answers the GETs. Returns: (status, body) for JSON, or (status, bytes, content type) for a clip
+#   or a picture; None when path is not one of these.
+def get(path: str, query: dict, state=None):
+    from harness.voice import call, speech
+
+    one = lambda k: (query.get(k) or [""])[0]
+    if path == "/api/voice/voices":
+        mine = speech.haskap_voice()
+        return 200, {"voices": [v.row() for v in speech.voices()],
+                     "haskap_voice": mine.id if mine else "", "speech": speech.state()}
+    if path not in ("/api/voice/call", "/api/voice/call/clip", "/api/voice/call/file"):
+        return None
+    c = call.get(_cid(one("c")))
+    if c is None:
+        return 404, {"call": None, "speech": speech.state(),
+                     "error": "There is no call in this conversation now."}
+    if path == "/api/voice/call":
+        try:
+            after = int(one("after") or 0)
+        except ValueError:
+            after = 0
+        return 200, c.view(after)
+    if path == "/api/voice/call/clip":
+        try:
+            got = c.clip(int(one("n") or 0))
+        except ValueError:
+            got = None
+        if got is None:
+            return 404, {"error": "That clip is gone."}
+        return 200, speech.wav(got[1], got[0]), "audio/wav"
+    from harness.voice import call_tools
+
+    st = c.stage or {}
+    if st.get("kind") != "file" or not st.get("image"):
+        return 404, {"error": "No picture is on the stage."}
+    f = call_tools.library_file(state or c.state, str(st.get("file") or ""))
+    ctype = call_tools.IMAGES.get(str((f or {}).get("label") or ""))
+    if f is None or ctype is None:
+        return 404, {"error": "That picture is not in the Library any more."}
+    try:
+        from pathlib import Path
+
+        data = Path(f["path"]).read_bytes()
+    except OSError:
+        return 404, {"error": "That picture cannot be read."}
+    return 200, data, ctype
+
+
+# Answers POST /api/voice/call and /api/voice/voices: length bytes of JSON read from stream.
+# Returns: (status, body).
+def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
+    from harness.haskap_agents.conversation import AgentError
+    from harness.voice import call, speech
+    from harness.voice.worker import WorkerError
+
+    if length <= 0 or length > MAX_BODY:
+        return 413 if length > 0 else 400, {"error": "The request could not be read."}
+    try:
+        body = json.loads(stream.read(length))
+        if not isinstance(body, dict):
+            raise TypeError("not an object")
+    except (ValueError, TypeError):
+        return 400, {"error": "The request could not be read."}
+    op = str(body.get("op") or "")
+    if path == "/api/voice/voices":
+        if op == "haskap_voice":
+            try:
+                v = speech.set_haskap_voice(str(body.get("voice") or ""))
+            except ValueError as exc:
+                return 400, {"error": str(exc)}
+            return 200, {"haskap_voice": v.id, "name": v.name}
+        if op == "listen":
+            v = speech.voice(str(body.get("voice") or ""))
+            if v is None:
+                return 400, {"error": "Choose one of the voices."}
+            wait = ready()
+            if wait is not None:
+                return wait
+            try:
+                rate, pcm = speech.sample(v)
+            except WorkerError as exc:
+                return 500, {"error": f"It could not be said: {exc}"}
+            return 200, {"audio": base64.b64encode(speech.wav(pcm, rate)).decode(),
+                         "voice": v.id}
+        return 400, {"error": "Unknown request."}
+    cid = _cid(body.get("c"))
+    if not cid:
+        return 404, {"error": "No such conversation."}
+    if op == "start":
+        if call.get(cid) is None:
+            wait = ready()
+            if wait is not None:
+                return wait
+        try:
+            c = call.start(cid, state=state)
+        except AgentError as exc:
+            return 404, {"error": str(exc)}
+        except WorkerError as exc:
+            return 500, {"error": f"The call could not start: {exc}"}
+        return 200, c.view(0)
+    c = call.get(cid)
+    if c is None:
+        return 404, {"call": None, "error": "There is no call in this conversation now."}
+    if op == "leave":
+        c.leave()
+        return 200, {"ended": True}
+    if op == "audio":
+        try:
+            pcm = base64.b64decode(str(body.get("pcm") or ""), validate=True)
+        except (ValueError, binascii.Error):
+            return 400, {"error": "The microphone's sound could not be read."}
+        try:
+            return 200, c.hear(pcm, int(body.get("playing") or 0), int(body.get("played") or 0))
+        except (WorkerError, ValueError, TypeError) as exc:
+            return 500, {"error": f"The call could not hear you: {exc}"}
+    if op == "played":
+        c.hear(b"", 0, int(body.get("played") or 0))
+        return 200, {"ok": True}
+    if op == "typed":
+        text = str(body.get("text") or "").strip()
+        if not text:
+            return 400, {"error": "Type something."}
+        c.typed(text[:8000])
+        return 202, {"accepted": True}
+    if op == "mute":
+        c.set_muted(body.get("on") is True)
+        return 200, c.view(10 ** 9)
+    if op == "invite":
+        from harness.catalog import agent_trash
+        from harness.haskap_agents import groupchat
+
+        g = groupchat.find(str(body.get("guest") or ""))
+        if g is None or agent_trash.guest_removed(g.id):
+            return 400, {"error": "Choose one of the agents that join conversations."}
+        if not c.invite(g.id):
+            return 409, {"error": f"{g.name} could not join."}
+        return 200, c.view(10 ** 9)
+    if op == "remove":
+        from harness.haskap_agents import groupchat
+
+        g = groupchat.find(str(body.get("guest") or ""))
+        if g is None or not c.remove(g.id):
+            return 409, {"error": "That member is not on the call."}
+        return 200, c.view(10 ** 9)
+    if op == "share":
+        from harness.voice import call_tools
+
+        doc = c.agents.conv(cid).doc
+        if not doc.get("task"):
+            return 409, {"error": "There is no plan yet to show."}
+        c.share({"kind": "plan", "title": "the plan",
+                 "task": str((doc["task"] or {}).get("title") or ""),
+                 "version": int((doc["task"] or {}).get("version") or 0),
+                 "steps": call_tools._steps(doc), "point": ""}, "You")
+        return 200, c.view(10 ** 9)
+    if op == "unshare":
+        c.unshare()
+        return 200, c.view(10 ** 9)
+    if op == "decide":
+        return c.decide(str(body.get("request") or ""), body.get("approve") is True, state)
+    return 400, {"error": "Unknown request."}

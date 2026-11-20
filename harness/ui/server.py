@@ -3828,6 +3828,17 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(*voice_route.status())
 
+        if path.startswith("/api/voice/call") or path == "/api/voice/voices":
+            # The voice call of a conversation (harness.voice.call_route): the call and its
+            # events, a clip to play, the picture on its stage; the voices.
+            from harness.voice import call_route
+
+            got = call_route.get(path, query, self.state)
+            if got is not None:
+                if len(got) == 3:
+                    return self._send(got[0], got[1], got[2])
+                return self._json(*got)
+
         if path == "/api/system/checks":
             if not self._is_local():
                 return self._json(403, {"error": "System checks are available on the execution computer only."})
@@ -4213,6 +4224,14 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(*voice_route.answer(
                 int(self.headers.get("Content-Length") or 0), self.rfile))
+        if path in ("/api/voice/call", "/api/voice/voices"):
+            # The voice call (harness.voice.call_route): JSON like every other write, the
+            # microphone's pieces base64-encoded; read there, before the small JSON body
+            # parser, up to its limit.
+            from harness.voice import call_route
+
+            return self._json(*call_route.post(
+                path, int(self.headers.get("Content-Length") or 0), self.rfile, self.state))
         if path == "/api/agents/import-workflows":
             # Import a workflow (Agents and workflows): read before the small JSON body parser,
             # as an import file may be larger (harness.ui.agents_page.import_workflows).

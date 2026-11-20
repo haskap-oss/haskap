@@ -1,0 +1,212 @@
+# harness/voice/speech_driver.py
+# Purpose: The confined speech worker of a voice call: says sentences aloud with Kokoro, or hears when someone starts and stops talking with Silero VAD, both on the pinned sherpa-onnx engine, for as long as the call lasts.
+# Used by: harness.voice.worker (copied with speakable.py into the worker's scratch folder as
+#   haskap_speech_driver.py and run as [python, -I, -S, -B, haskap_speech_driver.py] through
+#   harness.runtime.confine: Landlock, seccomp with no network), for harness.voice.speech.
+#
+# It imports nothing of Haskap's: the standard library, speakable (beside it) and sherpa_onnx
+# from the engine folder named in its first request. It talks in lines: each request is one
+# JSON line on stdin; each answer one line on stdout, MARK followed by JSON. The first request
+# is {"op": "load", "engine", "limits": [cpu s, memory MB, file MB], "tts": {model, voices,
+# tokens, lexicon, threads} | null, "vad": {model} | null}; it lowers its own limits, loads what
+# was named and answers {"op": "loaded", "rate", "speakers"} (or {"op": "failed", "error"}, then
+# exits). Then:
+#   {"op": "say", "id", "text", "sid", "speed"}  -> one {"op": "audio", "id", "n", "shown",
+#       "rate", "pcm": base64 16-bit mono} per sentence, as each is made, then {"op": "said",
+#       "id", "cancelled"}; {"op": "cancel", "id"} (read while it speaks) stops it after the
+#       sentence being made.
+#   {"op": "hear", "pcm": base64 16-bit mono at 16 kHz} -> {"op": "heard", "speech": bool (a
+#       voice now), "segments": [base64 16-bit, each a whole utterance that ended]}
+#   {"op": "reset"} -> {"op": "reset"} (what was heard so far is forgotten)
+#   {"op": "quit"} or the end of stdin ends it.
+
+from __future__ import annotations
+
+import array
+import base64
+import json
+import os
+import queue
+import resource
+import sys
+import threading
+
+MARK = "HASKAP_SPEECH "
+# What Silero VAD reads at a time, in samples at 16 kHz.
+RATE = 16000
+
+
+def _limit(limits) -> None:
+    try:
+        cpu, mem, fsize = (int(x) for x in limits)
+    except (TypeError, ValueError):
+        cpu, mem, fsize = 3600, 3072, 16
+    resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
+    for which, value in ((resource.RLIMIT_AS, mem * 1024 * 1024),
+                         (resource.RLIMIT_FSIZE, fsize * 1024 * 1024),
+                         (resource.RLIMIT_CORE, 0)):
+        try:
+            resource.setrlimit(which, (value, value))
+        except (ValueError, OSError):
+            pass
+
+
+_OUT = threading.Lock()
+
+
+def _answer(obj: dict) -> None:
+    with _OUT:
+        sys.stdout.write(MARK + json.dumps(obj) + "\n")
+        sys.stdout.flush()
+
+
+# Returns: floats in -1..1 as 16-bit little-endian PCM bytes.
+def _pcm(samples) -> bytes:
+    out = array.array("h", (int(max(-1.0, min(1.0, x)) * 32767) for x in samples))
+    if sys.byteorder != "little":
+        out.byteswap()
+    return out.tobytes()
+
+
+# Returns: 16-bit little-endian PCM bytes (base64) as floats in -1..1.
+def _floats(b64: str) -> list[float]:
+    pcm = array.array("h")
+    pcm.frombytes(base64.b64decode(b64))
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    return [x / 32768.0 for x in pcm]
+
+
+class Speaker:
+    def __init__(self, sherpa_onnx, cfg: dict):
+        self.sherpa = sherpa_onnx
+        self.tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(
+            model=sherpa_onnx.OfflineTtsModelConfig(
+                kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
+                    model=str(cfg["model"]), voices=str(cfg["voices"]),
+                    tokens=str(cfg["tokens"]), lexicon=str(cfg["lexicon"])),
+                num_threads=max(1, min(4, int(cfg.get("threads") or 2))), debug=False)))
+        with open(cfg["lexicon"], encoding="utf-8") as fh:
+            self.known = {line.split(" ", 1)[0] for line in fh if line.strip()}
+
+    def say(self, req: dict, cancelled) -> None:
+        # Beside this script (-I leaves its folder off the path).
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import speakable
+
+        rid = str(req.get("id") or "")
+        g = self.sherpa.GenerationConfig()
+        g.sid = int(req.get("sid") or 0)
+        g.speed = max(0.6, min(1.6, float(req.get("speed") or 1.0)))
+        stopped = False
+        for n, (shown, said) in enumerate(speakable.prepare(str(req.get("text") or ""),
+                                                            self.known)):
+            if rid in cancelled:
+                stopped = True
+                break
+            audio = self.tts.generate(said, g)
+            if rid in cancelled:
+                stopped = True
+                break
+            if len(audio.samples):
+                _answer({"op": "audio", "id": rid, "n": n, "shown": shown,
+                         "rate": int(audio.sample_rate),
+                         "pcm": base64.b64encode(_pcm(audio.samples)).decode()})
+        cancelled.discard(rid)
+        _answer({"op": "said", "id": rid, "cancelled": stopped})
+
+
+class Listener:
+    def __init__(self, sherpa_onnx, cfg: dict):
+        c = sherpa_onnx.VadModelConfig()
+        c.silero_vad.model = str(cfg["model"])
+        c.silero_vad.threshold = float(cfg.get("threshold") or 0.5)
+        c.silero_vad.min_silence_duration = float(cfg.get("min_silence") or 0.5)
+        c.silero_vad.min_speech_duration = float(cfg.get("min_speech") or 0.25)
+        c.silero_vad.max_speech_duration = float(cfg.get("max_speech") or 25.0)
+        c.sample_rate = RATE
+        self.window = int(c.silero_vad.window_size) or 512
+        self.vad = sherpa_onnx.VoiceActivityDetector(c, buffer_size_in_seconds=40)
+        self.left: list[float] = []
+
+    def hear(self, req: dict) -> None:
+        self.left.extend(_floats(str(req.get("pcm") or "")))
+        segments = []
+        while len(self.left) >= self.window:
+            self.vad.accept_waveform(self.left[:self.window])
+            del self.left[:self.window]
+            while not self.vad.empty():
+                segments.append(base64.b64encode(_pcm(self.vad.front.samples)).decode())
+                self.vad.pop()
+        _answer({"op": "heard", "speech": bool(self.vad.is_speech_detected()),
+                 "segments": segments})
+
+    def reset(self) -> None:
+        self.vad.reset()
+        self.left = []
+        _answer({"op": "reset"})
+
+
+def main() -> int:
+    first = sys.stdin.readline()
+    try:
+        req = json.loads(first)
+    except ValueError:
+        _answer({"op": "failed", "error": "the first request was not JSON"})
+        return 1
+    _limit(req.get("limits"))
+    try:
+        sys.path.append(str(req["engine"]))
+        import sherpa_onnx
+
+        speaker = Speaker(sherpa_onnx, req["tts"]) if req.get("tts") else None
+        listener = Listener(sherpa_onnx, req["vad"]) if req.get("vad") else None
+    except MemoryError:
+        _answer({"op": "failed", "error": "it ran out of its memory limit while loading"})
+        return 1
+    except Exception as exc:  # noqa: BLE001 - a model that does not load is the answer
+        _answer({"op": "failed", "error": f"{type(exc).__name__}: {str(exc)[:300]}"})
+        return 1
+    _answer({"op": "loaded", "rate": int(speaker.tts.sample_rate) if speaker else RATE,
+             "speakers": int(speaker.tts.num_speakers) if speaker else 0})
+
+    # Requests are read on their own thread, so a cancel reaches a sentence being made.
+    todo: queue.Queue = queue.Queue()
+    cancelled: set[str] = set()
+
+    def read() -> None:
+        for line in sys.stdin:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("op") == "cancel":
+                cancelled.add(str(r.get("id") or ""))
+                continue
+            todo.put(r)
+        todo.put({"op": "quit"})
+
+    threading.Thread(target=read, daemon=True).start()
+    while True:
+        r = todo.get()
+        op = r.get("op") if isinstance(r, dict) else ""
+        try:
+            if op == "quit":
+                return 0
+            if op == "say" and speaker is not None:
+                speaker.say(r, cancelled)
+            elif op == "hear" and listener is not None:
+                listener.hear(r)
+            elif op == "reset" and listener is not None:
+                listener.reset()
+            else:
+                _answer({"op": "error", "error": f"no {op!r} here"})
+        except MemoryError:
+            _answer({"op": "error", "id": r.get("id"), "error": "it ran out of its memory limit"})
+        except Exception as exc:  # noqa: BLE001 - every failure is an answer line
+            _answer({"op": "error", "id": r.get("id"),
+                     "error": f"{type(exc).__name__}: {str(exc)[:300]}"})
+
+
+if __name__ == "__main__":
+    sys.exit(main())

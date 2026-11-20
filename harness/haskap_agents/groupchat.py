@@ -281,15 +281,19 @@ def _speak(conv, row: dict, text: str, opener) -> dict:
             "kind": "rate_limit_unknown" if st.get("unknown_reset") else "allowance_exhausted",
             "reset_at": st.get("reset_at"), "detail": "the plan's usage limit stands"}}
     else:
+        from harness.voice import call_tools
+
         kind = support.connection_of(hosting.split(row["connection"])[0])
-        server = tools.Server(tools.guest_tools(give, kind))
+        # On a voice call it may also share on the stage, ask the person, invite (harness.voice).
+        server = tools.Server(tools.guest_tools(give, kind)
+                              + call_tools.specs(conv, g.name, guest=True))
         session = None
         try:
             session = hosting.open_session(row["connection"], instructions(g), server.path,
                                            opener, place=conv.place(),
                                            limit=conv.spend_allowance(), agent=f"guest-{g.id}")
-            r = session.turn(text=brief(conv.doc, text), images=[], output_schema=None,
-                             timeout=TURN_SECONDS)
+            r = session.turn(text=call_tools.note(conv.id, g.name) + brief(conv.doc, text),
+                             images=[], output_schema=None, timeout=TURN_SECONDS)
         except Exception as exc:  # noqa: BLE001 - a guest's failure is said, never hidden
             r = {"status": "failed", "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
         finally:
