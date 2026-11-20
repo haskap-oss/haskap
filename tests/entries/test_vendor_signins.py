@@ -1,5 +1,5 @@
-# tests/entries/test_entry_accounts.py
-# Purpose: Checks a skill pack's own account with its vendor (harness.entries.accounts,
+# tests/entries/test_vendor_signins.py
+# Purpose: Checks a skill pack's own account with its vendor (harness.entries.vendor_signins,
 #   manifest pack.account; Impeccable's): its folder in Haskap's state folder, private, among
 #   the sandbox's secret paths; bound read-write into its host's jail with the engine's own
 #   settings pointed at it, and not on a machine; the vendor's own sign-in and sign-out commands
@@ -14,7 +14,8 @@ import stat
 
 import pytest
 
-from harness.entries import accounts, broker, install, manifest, registry
+from harness.entries import broker, install, manifest, registry
+from harness.entries import vendor_signins as accounts
 from tests.entries.test_impeccable_pack import _standin_install
 
 

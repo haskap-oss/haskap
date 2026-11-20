@@ -557,11 +557,11 @@ class Broker:
                         continue
                 env.setdefault(k, v)
             if pack_m.pack.account is not None and not remote:
-                # Its own account with its vendor (harness.entries.accounts): Haskap's folder
+                # Its own account with its vendor (harness.entries.vendor_signins): Haskap's folder
                 # for it, read-write in the jail at its own path, its tools pointed at it by
                 # their own settings. The sign-in stays on this computer: a machine's run has
                 # none, and its tools work signed out.
-                from harness.entries import accounts
+                from harness.entries import vendor_signins as accounts
 
                 where = accounts.ensure(pack_m.id).resolve()
                 mounts.append(("--bind", str(where), str(where)))

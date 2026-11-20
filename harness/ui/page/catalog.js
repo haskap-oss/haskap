@@ -617,12 +617,12 @@ function catalogWorkflow(body, e){
 // installed: Images (which connection pays for its pictures, or what to connect) and its own
 // account with its vendor (catalogAccount). Nothing for an entry that needs none of them.
 function catalogSetup(page, e){
-  if (!e.installed || !(e.images || e.account)) return;
+  if (!e.installed || !(e.images || e.signin)) return;
   const box = el('section', 'cat-setup'); box.dataset.part = 'catalog-setup';
   const h = el('h4', null, 'Setup'); h.id = 'cat-setup-h-' + e.id; box.setAttribute('aria-labelledby', h.id);
   const dl = el('dl', 'cat-facts'); box.append(h, dl);
   if (e.images) catalogFact(dl, 'Images', e.images.how).dataset.part = 'catalog-images';
-  if (e.account) catalogAccount(catalogFact(dl, e.account.name, ''), e.account);
+  if (e.signin) catalogAccount(catalogFact(dl, e.signin.name, ''), e.signin);
   page.append(box);
 }
 

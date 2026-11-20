@@ -200,9 +200,9 @@ def images_of(m) -> dict | None:
     return {"works": bool(route), "how": images.payer_words(route)}
 
 
-# Returns: Entry e's own account (harness.entries.accounts.card), or None.
-def _account_of(e) -> dict | None:
-    from harness.entries import accounts
+# Returns: Entry e's own sign-in with its vendor (harness.entries.vendor_signins.card), or None.
+def _signin_of(e) -> dict | None:
+    from harness.entries import vendor_signins as accounts
 
     try:
         return accounts.card(e)
@@ -284,8 +284,8 @@ def card(e) -> dict:
             # Its images: who pays for them, or what to connect (None: it makes none).
             "images": images_of(m),
             # Its own account with its vendor: signed in or not, and the vendor's own sign-in
-            # command for the person's terminal (harness.entries.accounts; None: it has none).
-            "account": _account_of(e),
+            # command for the person's terminal (harness.entries.vendor_signins; None: it has none).
+            "signin": _signin_of(e),
             "has_graph": m.graph is not None,
             # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
             "skills": [s.name for s in m.pack.skills] if m.pack is not None else []}

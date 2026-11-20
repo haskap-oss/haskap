@@ -6,7 +6,7 @@
 #   terminal (as "Sign in with Claude" shows a command); and whether it is signed in, from the
 #   vendor's own signed-in marker. Haskap never runs the sign-in and never reads the credential.
 # Used by: harness.entries.broker (the folder and its settings in the host's jail),
-#   harness.ui.entries_routes (the entry's card), tests/entries/test_entry_accounts.py.
+#   harness.ui.entries_routes (the entry's card), tests/entries/test_vendor_signins.py.
 
 from __future__ import annotations
 

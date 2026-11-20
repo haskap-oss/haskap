@@ -1058,7 +1058,7 @@ class PackPlugin(_Strict):
 
 
 # A pack's own account with its vendor (Impeccable's), kept in a folder of Haskap's for this
-# entry (harness.entries.accounts) that is bound read-write into its host's jail on every run,
+# entry (harness.entries.vendor_signins) that is bound read-write into its host's jail on every run,
 # its tools pointed at it by their own settings (``env``, "{account}" being the folder). The
 # person signs in by running the vendor's own sign-in command (``signin``) in their own
 # terminal, as Haskap shows it; Haskap never runs it and never reads the credential: it reads
