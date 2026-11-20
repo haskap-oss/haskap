@@ -11,10 +11,11 @@
 #     (OPENAI_BASE_URL, Chat Completions);
 #   * its logs (journal.json, report.md, tree_plot.html, best_solution.py) go to the
 #     outputs folder; the best solution is also put into the workspace as the change;
-#   * its report is written on its Anthropic client only: on its OpenAI-compatible client
-#     v0.2.2 sends the report request's max_tokens as max_output_tokens (a Responses API
-#     parameter) to Chat Completions, which its OpenAI library refuses, so there
-#     generate_report is off and the run has its journal but no report.
+#   * its report is written on every client: on its OpenAI-compatible client v0.2.2 sends
+#     the report request's max_tokens as max_output_tokens (a Responses API parameter) to
+#     Chat Completions, which its OpenAI library refuses, so the shim gives that library's
+#     Chat Completions call the same limit as max_completion_tokens (AIDE's own files
+#     unchanged).
 #   A task may start with settings lines (steps:, drafts:, timeout:) before its
 #   description.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
@@ -47,8 +48,6 @@ _OWN_ADDRESS = re.compile(r"^(gpt-.*|o\d+(-.*)?|codex-mini-latest|gemini-.*)$")
 # script).
 _SETTING = re.compile(r"^\s*(steps|drafts|timeout)\s*:\s*(\d+)\s*$", re.IGNORECASE)
 BOUNDS = {"steps": (1, 100), "drafts": (1, 20), "timeout": (10, 3600)}
-# The model names AIDE sends through its Anthropic client (its determine_provider).
-_ANTHROPIC = re.compile(r"^claude-")
 # The name AIDE is given for a model it would otherwise send to its provider's own address:
 # none of its own patterns match it, so with OPENAI_BASE_URL set its determine_provider
 # sends it to its OpenAI-compatible client (Chat Completions) at the proxy.
@@ -126,7 +125,7 @@ class _Runner:
             f"exec.timeout={settings['timeout']}",
             f"agent.code.model={model}", f"agent.feedback.model={model}",
             f"report.model={model}",
-            f"generate_report={bool(_ANTHROPIC.match(model))}",
+            "generate_report=True",
         ]
         argv = (str(python), "-m", "haskap_aide_run", "--workspace", str(ctx.workspace),
                 "--", *options)
