@@ -1,0 +1,146 @@
+# adapters/trail_of_bits_skills_adapter/manifest.yaml
+# Trail of Bits Skills: security review skills from Trail of Bits (trailofbits/skills), run on
+# a host agent, unmodified at the pinned commit in catalog_upstream/trail-of-bits-skills.
+# A skill pack (harness.entries.packs): its skills are offered read-only to a host agent
+# entry, which does the work under the host's adapter and Haskap's controls. It installs
+# nothing; the skills offered are review methods, instructions only, that read the code in
+# the working copy and write their findings there. Its licence is CC BY-SA 4.0, a free
+# (DFSG) copyleft licence (harness.entries.areas: main); it is run unmodified.
+#
+# Imported in part (scripts/upstream_import.py --keep): 11 skill folders of its 60 plugins and
+# the licence; 7 offered. variant-analysis searches with grep and reading where Semgrep or
+# CodeQL is not installed (the catalog's Opengrep entry runs rules on their own).
+# Kept, not offered, each for its reason:
+# * audit-context-building, spec-to-code-compliance: each says not to do the work inline and
+#   routes it to its plugin's slash command and sub-agents (not imported) through Claude
+#   Code's Workflow tool.
+# * c-review: it runs its plugin's scripts (not imported) with uv and Claude Code's Workflow
+#   tool.
+# * dimensional-analysis: its steps are its plugin's sub-agent prompts (agents/, not imported).
+# Not offered (not imported), each for its reason:
+# * semgrep, codeql, semgrep-rule-creator, the testing handbook's fuzzers and sanitizers,
+#   constant-time-analysis, zeroize-audit, trailmark, mutation-testing, rust-review: they run
+#   tools Haskap does not install here (Semgrep, CodeQL, fuzzers, compilers, uv).
+# * supply-chain-risk-auditor, github-triage, gh-cli, agentic-actions-auditor,
+#   firebase-apk-scanner, second-opinion: they reach the network, GitHub or another model.
+# * the smart-contract scanners (building-secure-contracts, entry-point-analyzer): blockchain
+#   code, outside this pack's subject.
+# * the rest (devcontainer-setup, modern-python, modern-cpp, goal-prompt, let-fate-decide,
+#   culture-index, writing-lean-proofs and others): not security review.
+schema: 1
+id: trail-of-bits-skills
+name: Trail of Bits Skills
+summary: >-
+  Security review methods from Trail of Bits: review a change for security, rule out false
+  positives, find dangerous APIs and the other instances of a bug, write property-based
+  tests, score findings with CVSS and triage a report.
+outcome: Review my code's security
+kind: skill-pack
+shelf: secure
+group: code
+upstream:
+  repo: https://github.com/trailofbits/skills
+  commit: 149d7b21f4067765b82e67029730b42d228ef4b4
+  tag: ""
+  licence: CC-BY-SA-4.0
+  licence_files: [LICENSE]
+  authors: Trail of Bits
+source:
+  path: catalog_upstream/trail-of-bits-skills
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: cvss-scoring, path: plugins/cvss-scoring/skills/cvss-scoring, risk: R0}
+    - {name: differential-review, path: plugins/differential-review/skills/differential-review, risk: R0}
+    - {name: fp-check, path: plugins/fp-check/skills/fp-check, risk: R0}
+    - {name: property-based-testing, path: plugins/property-based-testing/skills/property-based-testing, risk: R0}
+    - {name: sharp-edges, path: plugins/sharp-edges/skills/sharp-edges, risk: R0}
+    - {name: variant-analysis, path: plugins/variant-analysis/skills/variant-analysis, risk: R0}
+    - {name: vulnerability-triage-brocards, path: plugins/vulnerability-triage-brocards/skills/vulnerability-triage-brocards, risk: R0}
+entry_points:
+  - id: review
+    summary: Reviews the code in the working copy for security as the task asks, following the pack's skills, and writes the findings there.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Its skills offered are review methods, instructions only; they read the code and write findings.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from its skills (catalog_upstream/trail-of-bits-skills/plugins/*/skills/):
+# differential-review's risk-ranked review of a change, sharp-edges' and variant-analysis' hunts, fp-check's
+# verdict of true or false positive for each suspected bug, then cvss-scoring and
+# vulnerability-triage-brocards for severity. Your agent picks skills by their descriptions.
+graph:
+  rows:
+    - id: context
+      label: Context
+      steps:
+        - id: auditor
+          kind: agent
+          label: Security reviewer
+          note: Your coding agent
+          does: >-
+            Picks the skills that fit the task and reads the code first: what changed, where
+            untrusted input enters and what each part relies on.
+    - id: hunt
+      label: Hunt
+      steps:
+        - id: find
+          kind: agent
+          label: Finds suspected bugs
+          note: Review, sharp edges, variants
+          does: >-
+            Reviews the change or the code for security bugs, dangerous APIs and settings,
+            and other instances of a bug already found.
+    - id: verify
+      label: Verify
+      steps:
+        - id: fp
+          kind: check
+          label: True or false positive
+          note: fp-check
+          does: >-
+            Checks each suspected bug against the code until it is a true or a false
+            positive, with the evidence for the verdict.
+        - id: score
+          kind: agent
+          label: Severity
+          note: CVSS, triage
+          when: When a finding needs a severity or a report is being triaged.
+          when_tag: If scoring
+          does: Scores each confirmed finding with CVSS v4 and its triage rules, in the report in the working copy.
+  edges:
+    - {from: auditor, to: find}
+    - {from: find, to: fp}
+    - {from: fp, to: score}

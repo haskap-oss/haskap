@@ -1498,5 +1498,145 @@
   "id": "scientific-skills/venue-templates",
   "kind": "indirect",
   "query": "My poster is due at a meeting next week and I don't know the size or layout they require, and my funding proposal has strict formatting too."
+ },
+ {
+  "id": "anthropic-skills/canvas-design",
+  "kind": "direct",
+  "query": "Make me a striking one-page print for our jazz night as a PDF, something that looks like it belongs in a gallery rather than a flyer template."
+ },
+ {
+  "id": "anthropic-skills/internal-comms",
+  "kind": "direct",
+  "query": "Draft this week's note to the executives on what my team shipped, what is at risk and what we need from them."
+ },
+ {
+  "id": "anthropic-skills/algorithmic-art",
+  "kind": "indirect",
+  "query": "My studio's homepage needs a mesmerising moving background that comes out different for every visitor, made with code instead of a video file."
+ },
+ {
+  "id": "anthropic-skills/frontend-design",
+  "kind": "indirect",
+  "query": "Every page our team builds ends up looking like the same bland template with a purple gradient, and I want our launch page to actually have a personality."
+ },
+ {
+  "id": "humanizer/humanizer",
+  "kind": "direct",
+  "query": "Go through my cover letter and take out everything that makes it read like ChatGPT wrote it, without changing my points."
+ },
+ {
+  "id": "humanizer/humanizer",
+  "kind": "direct",
+  "query": "Rewrite this blog draft so it sounds like a real person typed it instead of a bot."
+ },
+ {
+  "id": "humanizer/humanizer",
+  "kind": "indirect",
+  "query": "My manager says my report sounds robotic and is full of words like delve and tapestry, and I don't know how to fix it."
+ },
+ {
+  "id": "humanizer/humanizer",
+  "kind": "indirect",
+  "query": "Readers keep commenting that my newsletter feels machine-made, even though every fact in it is mine."
+ },
+ {
+  "id": "pm-skills/create-prd",
+  "kind": "direct",
+  "query": "Write the requirements doc for our new referral feature so engineering and design can start next sprint."
+ },
+ {
+  "id": "pm-skills/opportunity-solution-tree",
+  "kind": "direct",
+  "query": "Lay out our team's outcome, the customer needs underneath it and the ideas that might address each need, as a tree we can pick experiments from."
+ },
+ {
+  "id": "pm-skills/market-sizing",
+  "kind": "indirect",
+  "query": "Investors keep asking how big the market for our dog-walking app could be and I have no idea how to work that out."
+ },
+ {
+  "id": "pm-skills/north-star-metric",
+  "kind": "indirect",
+  "query": "Each of our teams chases different numbers and nobody agrees on the one number that says the product is winning."
+ },
+ {
+  "id": "knowledge-work-data/build-dashboard",
+  "kind": "direct",
+  "query": "Turn our monthly sales spreadsheet into a single web page with headline number tiles, a filterable table and charts I can email to my boss."
+ },
+ {
+  "id": "knowledge-work-data/validate-data",
+  "kind": "direct",
+  "query": "Before I present these churn numbers tomorrow, double-check my analysis for mistakes in the joins, the arithmetic and any bias."
+ },
+ {
+  "id": "knowledge-work-data/explore-data",
+  "kind": "indirect",
+  "query": "Someone dumped a 2 GB CSV export on me with 80 columns and no documentation, and I need to know what's in it and whether it's usable."
+ },
+ {
+  "id": "knowledge-work-data/analyze",
+  "kind": "indirect",
+  "query": "Signups dropped 30% last week and my boss wants to know why by the end of the day; the event exports are in the project folder."
+ },
+ {
+  "id": "devops-skills/helm-chart-scaffolding",
+  "kind": "direct",
+  "query": "Package our three microservices for Kubernetes as one reusable chart with separate values for staging and production."
+ },
+ {
+  "id": "devops-skills/terraform-module-library",
+  "kind": "direct",
+  "query": "Write reusable infrastructure-as-code modules for a network, a database and a storage bucket that work on both AWS and Google Cloud."
+ },
+ {
+  "id": "devops-skills/cost-optimization",
+  "kind": "indirect",
+  "query": "Our cloud bill has doubled since spring and finance wants to know which servers we can switch off or shrink."
+ },
+ {
+  "id": "devops-skills/postmortem-writing",
+  "kind": "indirect",
+  "query": "Checkout was down for two hours last night and the team wants a write-up of what happened and what we will change, without pointing fingers."
+ },
+ {
+  "id": "education-skills/spaced-practice-scheduler",
+  "kind": "direct",
+  "query": "Plan a revision timetable for my biology topics over the next eight weeks so each one comes back after longer and longer gaps."
+ },
+ {
+  "id": "education-skills/criterion-referenced-rubric-generator",
+  "kind": "direct",
+  "query": "Make a marking guide that describes what each level of performance looks like for a persuasive essay task."
+ },
+ {
+  "id": "education-skills/cognitive-load-analyser",
+  "kind": "indirect",
+  "query": "My students freeze when I hand out this multi-step science worksheet; there is too much going on at once and they don't know where to start."
+ },
+ {
+  "id": "education-skills/udl-lesson-auditor",
+  "kind": "indirect",
+  "query": "Some kids in my class can never get into my lessons, the dyslexic ones and the ones who can't sit still, and I want to know what in the lesson itself shuts them out."
+ },
+ {
+  "id": "trail-of-bits-skills/differential-review",
+  "kind": "direct",
+  "query": "Check this pull request for security holes before we merge it into the payment service."
+ },
+ {
+  "id": "trail-of-bits-skills/cvss-scoring",
+  "kind": "direct",
+  "query": "Give this vulnerability a standard severity vector string and score so we can report it to the vendor."
+ },
+ {
+  "id": "trail-of-bits-skills/fp-check",
+  "kind": "indirect",
+  "query": "Our scanner flagged 40 issues in the login code and I suspect most aren't real; I need to know which ones can actually be exploited."
+ },
+ {
+  "id": "trail-of-bits-skills/sharp-edges",
+  "kind": "indirect",
+  "query": "Other teams keep misusing our internal crypto library, and I want to find the functions and defaults that make those mistakes easy."
  }
 ]

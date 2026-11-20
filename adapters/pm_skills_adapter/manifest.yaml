@@ -1,0 +1,193 @@
+# adapters/pm_skills_adapter/manifest.yaml
+# PM Skills: Paweł Huryn's product management skills (phuryn/pm-skills, the PM Skills
+# Marketplace), run on a host agent, unmodified at its v2.3.0 release in
+# catalog_upstream/pm-skills.
+# A skill pack (harness.entries.packs): its skills are offered read-only to a host agent
+# entry, which does the work under the host's adapter and Haskap's controls. It installs
+# nothing; its skills are instructions and templates only.
+#
+# Imported in part (scripts/upstream_import.py --keep): 67 of its 72 skills and the licence,
+# all 67 offered: discovery, strategy, execution, market research, data and analytics,
+# go-to-market, marketing and growth, and its toolkit. Its reading lists link to the author's
+# articles; the skills work without them. Its skills that research the market
+# (competitor-analysis, competitive-battlecard, market-sizing) do it through their host's web
+# search and page reading, which are Haskap's, on the run's limits. survey-design and
+# prioritization-frameworks suggest the author's live-poll service for a room of people; a
+# written survey or score needs none. draft-nda and privacy-policy are drafts that say a
+# lawyer must review them.
+# Not offered (not imported), each for its reason:
+# * live-polls, live-qa: they run a poll or Q&A on AskOne, the author's own hosted service.
+# * code-review, intended-vs-implemented, shipping-artifacts (pm-ai-shipping): moved to
+#   phuryn/product-engineering; these copies only say where they went.
+schema: 1
+id: pm-skills
+name: PM Skills
+summary: >-
+  Product management skills: discovery and interviews, opportunity trees, strategy canvases,
+  PRDs, user stories, OKRs, roadmaps and prioritisation, market sizing, personas and
+  surveys, A/B test and cohort analysis, go-to-market and positioning.
+outcome: Write a PRD; plan my product
+kind: skill-pack
+shelf: research
+group: plans
+upstream:
+  repo: https://github.com/phuryn/pm-skills
+  commit: 9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef
+  tag: "v2.3.0"
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Paweł Huryn
+source:
+  path: catalog_upstream/pm-skills
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: ab-test-analysis, path: pm-data-analytics/skills/ab-test-analysis, risk: R0}
+    - {name: cohort-analysis, path: pm-data-analytics/skills/cohort-analysis, risk: R0}
+    - {name: sql-queries, path: pm-data-analytics/skills/sql-queries, risk: R0}
+    - {name: brainstorm-okrs, path: pm-execution/skills/brainstorm-okrs, risk: R0}
+    - {name: create-prd, path: pm-execution/skills/create-prd, risk: R0}
+    - {name: dummy-dataset, path: pm-execution/skills/dummy-dataset, risk: R0}
+    - {name: job-stories, path: pm-execution/skills/job-stories, risk: R0}
+    - {name: outcome-roadmap, path: pm-execution/skills/outcome-roadmap, risk: R0}
+    - {name: pre-mortem, path: pm-execution/skills/pre-mortem, risk: R0}
+    - {name: prioritization-frameworks, path: pm-execution/skills/prioritization-frameworks, risk: R0}
+    - {name: release-notes, path: pm-execution/skills/release-notes, risk: R0}
+    - {name: retro, path: pm-execution/skills/retro, risk: R0}
+    - {name: sprint-plan, path: pm-execution/skills/sprint-plan, risk: R0}
+    - {name: stakeholder-map, path: pm-execution/skills/stakeholder-map, risk: R0}
+    - {name: strategy-red-team, path: pm-execution/skills/strategy-red-team, risk: R0}
+    - {name: summarize-meeting, path: pm-execution/skills/summarize-meeting, risk: R0}
+    - {name: test-scenarios, path: pm-execution/skills/test-scenarios, risk: R0}
+    - {name: user-stories, path: pm-execution/skills/user-stories, risk: R0}
+    - {name: wwas, path: pm-execution/skills/wwas, risk: R0}
+    - {name: beachhead-segment, path: pm-go-to-market/skills/beachhead-segment, risk: R0}
+    - {name: competitive-battlecard, path: pm-go-to-market/skills/competitive-battlecard, risk: R0}
+    - {name: growth-loops, path: pm-go-to-market/skills/growth-loops, risk: R0}
+    - {name: gtm-motions, path: pm-go-to-market/skills/gtm-motions, risk: R0}
+    - {name: gtm-strategy, path: pm-go-to-market/skills/gtm-strategy, risk: R0}
+    - {name: ideal-customer-profile, path: pm-go-to-market/skills/ideal-customer-profile, risk: R0}
+    - {name: marketing-ideas, path: pm-marketing-growth/skills/marketing-ideas, risk: R0}
+    - {name: north-star-metric, path: pm-marketing-growth/skills/north-star-metric, risk: R0}
+    - {name: positioning-ideas, path: pm-marketing-growth/skills/positioning-ideas, risk: R0}
+    - {name: product-name, path: pm-marketing-growth/skills/product-name, risk: R0}
+    - {name: value-prop-statements, path: pm-marketing-growth/skills/value-prop-statements, risk: R0}
+    - {name: competitor-analysis, path: pm-market-research/skills/competitor-analysis, risk: R0}
+    - {name: customer-journey-map, path: pm-market-research/skills/customer-journey-map, risk: R0}
+    - {name: market-segments, path: pm-market-research/skills/market-segments, risk: R0}
+    - {name: market-sizing, path: pm-market-research/skills/market-sizing, risk: R0}
+    - {name: sentiment-analysis, path: pm-market-research/skills/sentiment-analysis, risk: R0}
+    - {name: survey-design, path: pm-market-research/skills/survey-design, risk: R0}
+    - {name: user-personas, path: pm-market-research/skills/user-personas, risk: R0}
+    - {name: user-segmentation, path: pm-market-research/skills/user-segmentation, risk: R0}
+    - {name: analyze-feature-requests, path: pm-product-discovery/skills/analyze-feature-requests, risk: R0}
+    - {name: brainstorm-experiments-existing, path: pm-product-discovery/skills/brainstorm-experiments-existing, risk: R0}
+    - {name: brainstorm-experiments-new, path: pm-product-discovery/skills/brainstorm-experiments-new, risk: R0}
+    - {name: brainstorm-ideas-existing, path: pm-product-discovery/skills/brainstorm-ideas-existing, risk: R0}
+    - {name: brainstorm-ideas-new, path: pm-product-discovery/skills/brainstorm-ideas-new, risk: R0}
+    - {name: identify-assumptions-existing, path: pm-product-discovery/skills/identify-assumptions-existing, risk: R0}
+    - {name: identify-assumptions-new, path: pm-product-discovery/skills/identify-assumptions-new, risk: R0}
+    - {name: interview-script, path: pm-product-discovery/skills/interview-script, risk: R0}
+    - {name: metrics-dashboard, path: pm-product-discovery/skills/metrics-dashboard, risk: R0}
+    - {name: opportunity-solution-tree, path: pm-product-discovery/skills/opportunity-solution-tree, risk: R0}
+    - {name: prioritize-assumptions, path: pm-product-discovery/skills/prioritize-assumptions, risk: R0}
+    - {name: prioritize-features, path: pm-product-discovery/skills/prioritize-features, risk: R0}
+    - {name: summarize-interview, path: pm-product-discovery/skills/summarize-interview, risk: R0}
+    - {name: ansoff-matrix, path: pm-product-strategy/skills/ansoff-matrix, risk: R0}
+    - {name: business-model, path: pm-product-strategy/skills/business-model, risk: R0}
+    - {name: lean-canvas, path: pm-product-strategy/skills/lean-canvas, risk: R0}
+    - {name: monetization-strategy, path: pm-product-strategy/skills/monetization-strategy, risk: R0}
+    - {name: pestle-analysis, path: pm-product-strategy/skills/pestle-analysis, risk: R0}
+    - {name: porters-five-forces, path: pm-product-strategy/skills/porters-five-forces, risk: R0}
+    - {name: pricing-strategy, path: pm-product-strategy/skills/pricing-strategy, risk: R0}
+    - {name: product-strategy, path: pm-product-strategy/skills/product-strategy, risk: R0}
+    - {name: product-vision, path: pm-product-strategy/skills/product-vision, risk: R0}
+    - {name: startup-canvas, path: pm-product-strategy/skills/startup-canvas, risk: R0}
+    - {name: swot-analysis, path: pm-product-strategy/skills/swot-analysis, risk: R0}
+    - {name: value-proposition, path: pm-product-strategy/skills/value-proposition, risk: R0}
+    - {name: draft-nda, path: pm-toolkit/skills/draft-nda, risk: R0}
+    - {name: grammar-check, path: pm-toolkit/skills/grammar-check, risk: R0}
+    - {name: privacy-policy, path: pm-toolkit/skills/privacy-policy, risk: R0}
+    - {name: review-resume, path: pm-toolkit/skills/review-resume, risk: R0}
+entry_points:
+  - id: plan
+    summary: Does the product work the task asks (a PRD, stories, a strategy, research, a launch plan), following the pack's skills, in the working copy.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Its skills are instructions and templates only.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from its skills (catalog_upstream/pm-skills/*/skills/): each skill's framework
+# (an opportunity solution tree, a lean canvas, RICE or Kano, a PRD's sections, job stories,
+# a survey's question rules), filled in from what the task and the working copy give, then its
+# own checklist. No router: your agent picks skills by their descriptions. Their questions to
+# you cannot be asked in a run; the task stands in for the answers.
+graph:
+  rows:
+    - id: frame
+      label: Frame
+      steps:
+        - id: pm
+          kind: agent
+          label: Product manager
+          note: Your coding agent
+          does: >-
+            Picks the skills that fit the task by their descriptions (discovery, strategy,
+            execution, research, analytics, go-to-market) and reads the product, its users
+            and its goal from the task and the working copy.
+    - id: work
+      label: Work
+      steps:
+        - id: framework
+          kind: agent
+          label: Applies the framework
+          note: The skill's own
+          does: >-
+            Works through the skill's framework step by step (an opportunity tree, a canvas,
+            a prioritisation score, a PRD's sections, stories with acceptance criteria) and
+            writes the result in the working copy.
+    - id: check
+      label: Check
+      steps:
+        - id: review
+          kind: check
+          label: Skill's checklist
+          note: Assumptions named
+          does: >-
+            Checks the result against the skill's own checklist and marks every assumption
+            it had to make where the task did not say.
+  edges:
+    - {from: pm, to: framework}
+    - {from: framework, to: review}

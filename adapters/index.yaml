@@ -19,6 +19,7 @@ entries:
   - superpowers
   - spec-kit
   - ui-ux-pro-max
+  - devops-skills
   # software / teams
   - bernstein
   - ralph-orchestrator
@@ -55,6 +56,8 @@ entries:
   - typst
   - marketing-skills
   - claude-seo
+  - anthropic-skills
+  - humanizer
   # games
   - godogen
   - godot-ai
@@ -72,17 +75,21 @@ entries:
   - promptfoo
   - premortem
   - plan-critique
+  - pm-skills
   # docs
   - docling
   - ocrmypdf
   - pdf-math-translate
   - explain-simply
+  - education-skills
   - duckdb
   - bambooai
+  - knowledge-work-data
   # secure
   - gitleaks
   - opengrep
   - bandit
+  - trail-of-bits-skills
   - osv-scanner
   - guarddog
   - codex-security

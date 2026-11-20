@@ -81,6 +81,13 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [Premortem](https://github.com/PabloNAX/premortem-skill) (skill pack) | Is this a good plan? A pre-mortem critique | MIT | Yes |
 | [Frontend Slides](https://github.com/zarazhangrui/frontend-slides) (skill pack) | Make a slide deck | MIT | Yes |
 | [Superpowers](https://github.com/obra/superpowers) (skill pack, part) | Plan, test first, debug systematically, verify before calling it done | MIT | Yes |
+| [Anthropic Skills](https://github.com/anthropics/skills) e4bb5d9 (skill pack, part) | Design a page or a poster; write an internal update: frontend-design, canvas-design (PDF or PNG, on its own Python with Pillow and reportlab), algorithmic-art, theme-factory and internal-comms. Not its document skills (they need LibreOffice, pandoc and Node packages) | Apache-2.0 (each skill's own LICENSE.txt) | Yes |
+| [Humanizer](https://github.com/blader/humanizer) a32f244 (skill pack) | Make this text sound less like AI: its catalogue of machine-writing tells found and rewritten, keeping what the text says | MIT | Yes |
+| [PM Skills](https://github.com/phuryn/pm-skills) v2.3.0 (skill pack, part) | Write a PRD; plan my product: 67 product management skills (discovery, strategy, PRDs and stories, OKRs, research, analytics, go-to-market). Not its live polls (the author's hosted service) | MIT | Yes |
+| [Knowledge Work Data](https://github.com/anthropics/knowledge-work-plugins) 0e0fcac (skill pack, part) | Analyse my data and chart it: 9 data skills on the files in your project, with its own Python (pandas, scipy, statsmodels, matplotlib, seaborn, plotly, DuckDB); no connector given | Apache-2.0 | Yes |
+| [Cloud and DevOps Skills](https://github.com/wshobson/agents) 4220308 (skill pack, part) | Write my Kubernetes, Terraform or CI setup: 23 skills of its cloud, Kubernetes, CI/CD, observability and incident plugins, written in your project, never applied to a cloud or cluster | MIT | Yes |
+| [Education Skills](https://github.com/GarethManning/education-agent-skills) 135d627 (skill pack, part) | Design a unit, a quiz or a rubric: 39 evidence-based teaching skills of six of its 20 areas (learning science, curriculum and assessment, explicit instruction, questioning, self-regulation, UDL) | CC BY-SA 4.0 (free, copyleft; run unmodified) | Yes |
+| [Trail of Bits Skills](https://github.com/trailofbits/skills) 149d7b2 (skill pack, part) | Review my code's security: 7 of its review methods (differential review, false-positive check, sharp edges, variant analysis, property-based testing, CVSS, triage) | CC BY-SA 4.0 (free, copyleft; run unmodified) | Yes |
 
 ## What every entry gets
 
@@ -153,7 +160,9 @@ Guidelines](https://www.debian.org/social_contract)):
   one anywhere else). A binary-only program (Claude Code) is never carried: it is downloaded
   from its publisher, pinned by its hash.
 * **Every entry ships its licence text word for word**, in its upstream folder (the tree hash
-  covers it; an import without a licence file at its root is refused).
+  covers it; an import without a licence file at its root is refused, unless it is imported in
+  part from a repository that licenses each folder on its own and each folder kept carries its
+  licence, as Anthropic Skills' skills each do).
 * **Haskap asks before using an entry whose licence limits its use.** When a plan names one
   (free for non-commercial use only), Haskap's questions panel asks, for example, "*id* is
   free for non-commercial use only. Is this work non-commercial?", with the free alternative
@@ -1687,9 +1696,14 @@ Pinned sources live in two folders. `catalog_upstream/<id>/` holds the catalog e
 (every entry with an adapter, listed or not). `system_upstream/<id>/` holds the sources of the
 open-source projects Haskap itself runs on, which are not catalog entries: the voice engine
 (sherpa-onnx), the workflow host (LangGraph), FFmpeg (the commit of the build Haskap's pinned
-wheel carries), and the machines layer (Incus, and ansible-core, which sets a machine up).
-Haskap runs their pinned builds from `config/toolchains.yaml`; the source is kept so it is
-always at hand, unmodified, under its own licence. The same tree hash checks both folders.
+wheel carries), the machines layer (Incus, and ansible-core, which sets a machine up), and
+the agent SDK (`system_upstream/openhands-sdk`: the OpenHands software-agent SDK's four
+packages). Haskap runs the others' pinned builds from `config/toolchains.yaml`; their source
+is kept so it is always at hand, unmodified, under its own licence. The SDK is run from its
+copy: `./setup.sh` fetches it from its record when missing and installs it in place, with
+Python's bytecode kept in `.venv/pycache/` (`config/pycache.pth`) so the copy stays
+unchanged, and the release archive and the Linux and Mac desktop packages carry it, so they
+install with no connection. The same tree hash checks both folders.
 One id names one pinned source: a project that is both (Kokoro is a catalog entry, and the
 voice does not use it) is kept only where it is used.
 

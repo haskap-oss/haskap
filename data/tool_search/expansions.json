@@ -46,6 +46,51 @@
     "People ask for this when references exported from PubMed, Web of Science, EndNote or Zotero need deduplicating and screening."
    ]
   },
+  "anthropic-skills/algorithmic-art": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when wanting generative art made with code, such as a p5.js sketch that draws something new from a random seed.",
+    "People ask for this when they want a moving or ever-changing artwork they can tweak with sliders instead of a single fixed picture.",
+    "People ask for this when asking for flow fields, particle systems, noise patterns or emergent shapes rendered in the browser.",
+    "People ask for this when they want an interactive HTML viewer where changing the seed or parameters gives a different piece each time."
+   ]
+  },
+  "anthropic-skills/canvas-design": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when wanting a poster, print or piece of static visual art delivered as a PNG or PDF file.",
+    "People ask for this when they need a striking one-page visual for a wall, event or cover and have no designer to make it.",
+    "People ask for this when asking for an original artwork built around form, colour and composition, with only a few words of text.",
+    "People ask for this when they want a design concept named and described first, then drawn out as a finished image."
+   ]
+  },
+  "anthropic-skills/frontend-design": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when building a web page or app screen and wanting it to look distinctive rather than like a stock template.",
+    "People ask for this when their site looks generic, like every other startup page, and they want a real visual point of view.",
+    "People ask for this when choosing the typography, colour palette, layout and hero section for a landing page or product UI.",
+    "People ask for this when reshaping the look of an existing front end so it fits the subject and audience it is for."
+   ]
+  },
+  "anthropic-skills/internal-comms": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when writing an internal message at work such as a status report, project update or leadership update.",
+    "People ask for this when they have to tell the whole company or their team what happened this week and want it in the usual format.",
+    "People ask for this when drafting a 3P update with progress, plans and problems, a company newsletter, or an incident report.",
+    "People ask for this when answering a list of common staff questions as an internal FAQ."
+   ]
+  },
+  "anthropic-skills/theme-factory": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when wanting a ready colour and font theme applied to a slide deck, document, report or landing page.",
+    "People ask for this when their presentation looks plain or mismatched and they want it to have one consistent, professional look.",
+    "People ask for this when picking from preset palettes like Ocean Depths or Modern Minimalist, with hex codes and font pairings.",
+    "People ask for this when asking for a new custom theme made on the spot and applied across something already made."
+   ]
+  },
   "claude-seo/seo": {
    "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
    "lines": [
@@ -278,6 +323,564 @@
     "People ask for this when diagnosing slow pages, Core Web Vitals, JavaScript rendering, mobile usability or structured data problems.",
     "People ask for this when setting up IndexNow or checking why pages are not indexed.",
     "People ask for this when the request is purely technical SEO, not content strategy or backlinks."
+   ]
+  },
+  "devops-skills/cost-optimization": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when trying to cut their AWS, Azure, GCP or Oracle cloud bill.",
+    "People ask for this when the cloud bill doubled and nobody knows which team or service is spending the money.",
+    "People ask for this when rightsizing oversized instances, buying reserved instances or savings plans, using spot or preemptible machines, and moving old S3 data to cheaper tiers.",
+    "People ask for this when setting up cost allocation tags, budget alerts and spending rules so costs stay under control."
+   ]
+  },
+  "devops-skills/deployment-pipeline-design": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing a multi-stage CI/CD pipeline that moves a build from dev to staging to production with approval gates in between.",
+    "People ask for this when releases keep breaking production and they want deploys that roll out to a few users first and roll back on their own.",
+    "People ask for this when setting up canary or blue-green rollouts, environment promotion, manual approvals and health-check gates.",
+    "People ask for this when a canary never promotes, the production job never starts, or a rollback leaves database migrations applied to old code."
+   ]
+  },
+  "devops-skills/distributed-tracing": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when adding distributed tracing with Jaeger or Grafana Tempo to follow one request across many microservices.",
+    "People ask for this when one API call is slow and it passes through ten services, so nobody knows where the time goes.",
+    "People ask for this when instrumenting code with OpenTelemetry, propagating trace context, choosing sampling rates and linking trace IDs into logs.",
+    "People ask for this when tracking down where an error started as it spreads across services."
+   ]
+  },
+  "devops-skills/github-actions-templates": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing a GitHub Actions workflow file to run tests, build and deploy on every push or pull request.",
+    "People ask for this when their repo is on GitHub and they want tests to run automatically before anyone can merge.",
+    "People ask for this when building a Docker image and pushing it to a registry, running a matrix across Node or Python versions, or deploying to Kubernetes from .github/workflows.",
+    "People ask for this when making a reusable workflow other repos can call, or adding security scans and environment approvals to GitHub Actions."
+   ]
+  },
+  "devops-skills/gitlab-ci-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing or fixing a .gitlab-ci.yml pipeline with build, test and deploy stages.",
+    "People ask for this when their code lives on GitLab and pipelines are slow because every job reinstalls dependencies from scratch.",
+    "People ask for this when configuring GitLab Runners, job caching, artifacts, child pipelines, or a Terraform plan and apply pipeline in GitLab.",
+    "People ask for this when deploying to Kubernetes or several environments from GitLab CI with protected branches."
+   ]
+  },
+  "devops-skills/gitops-workflow": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up GitOps with Argo CD or Flux so Kubernetes deploys come from what is in a Git repo.",
+    "People ask for this when people keep running kubectl by hand and the cluster has drifted from what anyone thinks is deployed.",
+    "People ask for this when writing Argo CD Applications, the app-of-apps pattern, Flux GitRepository and Kustomization objects, and auto-sync policies.",
+    "People ask for this when handling secrets in GitOps with Sealed Secrets or External Secrets, or progressive delivery with Argo Rollouts."
+   ]
+  },
+  "devops-skills/grafana-dashboards": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a Grafana dashboard for service, infrastructure or database metrics.",
+    "People ask for this when they have Prometheus data but the team cannot see at a glance whether production is healthy.",
+    "People ask for this when laying out panels with the RED and USE methods, stat panels, time series, heatmaps and template variables.",
+    "People ask for this when provisioning Grafana dashboards as code with JSON, Terraform or Ansible, or adding dashboard alerts."
+   ]
+  },
+  "devops-skills/helm-chart-scaffolding": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when creating a Helm chart to package a Kubernetes application.",
+    "People ask for this when they keep copying near-identical Kubernetes YAML for dev, staging and prod and want one template with different values.",
+    "People ask for this when laying out Chart.yaml, values.yaml, templates and helpers, chart dependencies, and linting or dry-running a chart.",
+    "People ask for this when helm install or upgrade fails on a template rendering error."
+   ]
+  },
+  "devops-skills/hybrid-cloud-networking": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when connecting an on-premises data center or office network to AWS, Azure, GCP or OCI.",
+    "People ask for this when moving to the cloud gradually and the old servers in the building still need to talk to the new ones safely.",
+    "People ask for this when choosing between site-to-site VPN and dedicated links like Direct Connect, ExpressRoute, Cloud Interconnect or FastConnect.",
+    "People ask for this when configuring BGP routing, dual VPN tunnels for failover, or a hub-and-spoke network between sites and clouds."
+   ]
+  },
+  "devops-skills/incident-runbook-templates": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing a runbook with step-by-step instructions for what to do when a service goes down.",
+    "People ask for this when new on-call engineers get paged at 3 AM and have no idea what to check first.",
+    "People ask for this when documenting severity levels, escalation paths, mitigation steps and customer communication for an outage.",
+    "People ask for this when writing database runbooks for connection pool exhaustion, replication lag or a full disk."
+   ]
+  },
+  "devops-skills/istio-traffic-management": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing Istio VirtualService, DestinationRule or Gateway config to route traffic between services.",
+    "People ask for this when they want to send 5 percent of users to a new version first, or stop one slow service from taking the whole system down.",
+    "People ask for this when setting up canary splits, circuit breakers, retries and timeouts, traffic mirroring or fault injection in an Istio mesh.",
+    "People ask for this when debugging why Istio routes are not taking effect, using istioctl to inspect effective routes and endpoints."
+   ]
+  },
+  "devops-skills/k8s-manifest-generator": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing Kubernetes YAML for a Deployment, Service, ConfigMap, Secret or PersistentVolumeClaim.",
+    "People ask for this when they have a container image and need it running on a cluster but do not know what files Kubernetes wants.",
+    "People ask for this when adding resource requests and limits, liveness and readiness probes, labels and a non-root security context to manifests.",
+    "People ask for this when a pod keeps crashing or will not schedule and they want the manifest checked against production conventions."
+   ]
+  },
+  "devops-skills/k8s-security-policies": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when locking down a Kubernetes cluster with NetworkPolicy, RBAC and Pod Security Standards.",
+    "People ask for this when any pod in the cluster can talk to the database and anyone with access can do anything.",
+    "People ask for this when writing default-deny network policies, least-privilege Roles and RoleBindings, or OPA Gatekeeper admission constraints.",
+    "People ask for this when securing a shared multi-tenant cluster or meeting the CIS Kubernetes Benchmark."
+   ]
+  },
+  "devops-skills/linkerd-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when installing and configuring the Linkerd service mesh on a Kubernetes cluster.",
+    "People ask for this when they want encrypted traffic between services and per-route metrics without the weight and complexity of Istio.",
+    "People ask for this when injecting the Linkerd proxy into a namespace, writing ServiceProfiles with retries, TrafficSplit canaries or Server authorization policies.",
+    "People ask for this when linking several clusters with Linkerd multi-cluster and checking live traffic with linkerd viz."
+   ]
+  },
+  "devops-skills/mtls-configuration": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when turning on mutual TLS so services inside the cluster prove who they are to each other.",
+    "People ask for this when an auditor says internal traffic must be encrypted for PCI-DSS or HIPAA and they need zero-trust between services.",
+    "People ask for this when setting up a certificate hierarchy, cert-manager or SPIFFE identities, and rotating service certificates.",
+    "People ask for this when service calls fail with TLS handshake errors after enabling strict mTLS in Istio or Linkerd."
+   ]
+  },
+  "devops-skills/multi-cloud-architecture": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing a system that runs across more than one cloud provider, such as AWS plus GCP.",
+    "People ask for this when they are worried about being locked into one cloud vendor or want to move off their current provider.",
+    "People ask for this when comparing equivalent compute, storage and database services across AWS, Azure, GCP and OCI for a workload.",
+    "People ask for this when planning disaster recovery in a second cloud or a phased migration between providers."
+   ]
+  },
+  "devops-skills/on-call-handoff-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing an on-call shift handoff note for the next engineer.",
+    "People ask for this when things keep getting dropped between shifts and the incoming person does not know what is still broken.",
+    "People ask for this when handing off in the middle of an active incident so a fresh incident commander can take over.",
+    "People ask for this when summarizing open incidents, ongoing investigations, recent deploys and watch items at the end of a rotation."
+   ]
+  },
+  "devops-skills/postmortem-writing": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing a postmortem or incident review after an outage.",
+    "People ask for this when something broke in production last week and they want to learn from it without blaming whoever pushed the change.",
+    "People ask for this when building an incident timeline, running a 5 Whys root cause analysis, and turning findings into owned action items.",
+    "People ask for this when facilitating a blameless postmortem meeting or writing a short postmortem for a minor incident."
+   ]
+  },
+  "devops-skills/prometheus-configuration": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up Prometheus to scrape metrics from servers, apps or Kubernetes.",
+    "People ask for this when they find out about outages from users because nothing collects metrics or fires alerts.",
+    "People ask for this when writing scrape configs, service discovery, recording rules and alerting rules in prometheus.yml.",
+    "People ask for this when a target shows as down in Prometheus or queries are slow because of too many label combinations."
+   ]
+  },
+  "devops-skills/secrets-management": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up a safe place for API keys, database passwords and certificates used by CI/CD pipelines, such as HashiCorp Vault or AWS Secrets Manager.",
+    "People ask for this when someone committed a password to the repo and they want credentials out of the code and config files for good.",
+    "People ask for this when pulling secrets into GitHub Actions or GitLab CI, using masked and protected variables, or rotating keys automatically.",
+    "People ask for this when choosing between Vault, AWS Secrets Manager, Azure Key Vault and Google Secret Manager with least-privilege access."
+   ]
+  },
+  "devops-skills/service-mesh-observability": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up tracing, metrics and dashboards for traffic inside an Istio or Linkerd service mesh.",
+    "People ask for this when calls between microservices are slow or failing and they cannot tell which hop is to blame.",
+    "People ask for this when tracking golden signals like latency, traffic, errors and saturation per service, or drawing a service dependency map with Kiali.",
+    "People ask for this when defining SLOs for service-to-service calls using mesh metrics."
+   ]
+  },
+  "devops-skills/slo-implementation": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when defining SLIs, SLOs and error budgets for a service.",
+    "People ask for this when teams argue about whether the service is reliable enough or whether it is safe to ship more features this week.",
+    "People ask for this when writing Prometheus recording rules and multi-window burn-rate alerts for availability and latency SLOs.",
+    "People ask for this when working out an error budget policy or explaining the difference between an SLA, SLO and SLI."
+   ]
+  },
+  "devops-skills/terraform-module-library": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing reusable Terraform modules for things like a VPC, EKS cluster, RDS database or S3 bucket.",
+    "People ask for this when every team copies and pastes the same Terraform and they want one standard way to create cloud resources.",
+    "People ask for this when laying out module inputs, outputs, variables and versions for AWS, Azure, GCP or OCI, and composing modules together.",
+    "People ask for this when testing Terraform modules with Terratest or setting organization-wide infrastructure-as-code conventions."
+   ]
+  },
+  "education-skills/assessment-validity-checker": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when wanting a test, exam or assignment checked for validity, reliability and fit with what it claims to measure.",
+    "People ask for this when worried an assessment is really testing reading speed or memory instead of the skill it is meant to assess.",
+    "People ask for this when quality-assuring an assessment before it goes out, checking construct validity and alignment to learning objectives.",
+    "People ask for this when asking whether the marking scheme will give consistent results across different markers."
+   ]
+  },
+  "education-skills/backwards-design-unit-planner": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when planning a whole teaching unit backwards, from the end goals to the evidence to the activities.",
+    "People ask for this when a unit is a pile of fun activities that do not clearly lead to what students are supposed to learn.",
+    "People ask for this when using Understanding by Design to set enduring understandings, essential questions and the final assessment first.",
+    "People ask for this when redesigning an existing unit so lessons line up with the standards and the assessment."
+   ]
+  },
+  "education-skills/checking-for-understanding-protocol-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when planning a set of understanding checks for each stage of a direct instruction lesson.",
+    "People ask for this when a teacher asks does everyone get it, hears silence, and moves on not knowing who is lost.",
+    "People ask for this when choosing cold call, show call, mini whiteboards or choral response for each part of explicit teaching.",
+    "People ask for this when wanting a whole-lesson protocol for checking all students, not a single hinge question or one quiz item."
+   ]
+  },
+  "education-skills/cognitive-load-analyser": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when checking a learning task or worksheet for cognitive load problems and how to fix them.",
+    "People ask for this when students are overwhelmed by a task, the instructions feel too complicated, or the slides are too busy.",
+    "People ask for this when spotting split attention, redundancy and extraneous load, then simplifying materials for novices.",
+    "People ask for this when reducing working memory demands in instructions or resources without making the content easier."
+   ]
+  },
+  "education-skills/competency-unpacker": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when wanting a broad curriculum standard broken into specific, assessable success criteria and sub-skills.",
+    "People ask for this when a teacher reads a vague standard and has no idea what students should actually be able to show.",
+    "People ask for this when writing learning objectives or I can statements from a competency descriptor.",
+    "People ask for this when unpacking a standard into the knowledge, skills and steps a student needs to meet it."
+   ]
+  },
+  "education-skills/criterion-referenced-rubric-generator": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when wanting a rubric written for an assignment or learning objective, with clear performance levels.",
+    "People ask for this when students keep asking what a good piece of work looks like and marking feels inconsistent.",
+    "People ask for this when writing a marking guide with descriptive criteria for each level instead of vague words like good or excellent.",
+    "People ask for this when building a criterion-referenced scoring guide that students can also use for self-assessment."
+   ]
+  },
+  "education-skills/curriculum-knowledge-architecture-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when mapping how knowledge in a subject is structured so a course or programme can be sequenced properly.",
+    "People ask for this when a curriculum feels like a list of disconnected topics and students never build on earlier learning.",
+    "People ask for this when analysing whether a subject is hierarchical or horizontal knowledge, using Bernstein, Maton or semantic waves.",
+    "People ask for this when restructuring a programme around which concepts are foundational and which build cumulatively on them."
+   ]
+  },
+  "education-skills/dialogic-teaching-move-generator": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when wanting follow-up moves to extend what a student just said in class discussion.",
+    "People ask for this when a student gives an interesting or half-right answer and the teacher does not know what to say next.",
+    "People ask for this when generating talk moves like press for reasoning, revoice, add on or invite a counter view.",
+    "People ask for this when deepening classroom dialogue from one specific student response."
+   ]
+  },
+  "education-skills/differentiation-adapter": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when adapting one classroom task for a particular learner while keeping the same learning objective.",
+    "People ask for this when a teacher has one student with dyslexia, ADHD or anxiety who cannot access the task as written.",
+    "People ask for this when modifying a task for SEND, EAL or gifted students without watering down what they learn.",
+    "People ask for this when needing support or extension versions of a single task for a named need, not three tiers of a whole lesson."
+   ]
+  },
+  "education-skills/discipline-specific-critical-thinking-task-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when designing critical thinking tasks that use real subject knowledge, like reasoning as a historian or scientist.",
+    "People ask for this when generic thinking skills lessons are not working and students cannot think critically about the actual content.",
+    "People ask for this when embedding higher-order thinking into a subject through evaluating evidence, sources or claims in that discipline.",
+    "People ask for this when wanting tasks where students need to know the content to reason well, not just follow a thinking template."
+   ]
+  },
+  "education-skills/discussion-protocol-selector": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when choosing a structured discussion format for a class, like a Socratic seminar or structured debate.",
+    "People ask for this when class discussions are dominated by a few loud students while everyone else sits silent.",
+    "People ask for this when picking fishbowl, think-pair-share, jigsaw or philosophical chairs to match the purpose and group size.",
+    "People ask for this when setting up roles, timing and rules for a discussion on a specific question."
+   ]
+  },
+  "education-skills/dual-coding-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when pairing a verbal explanation with a diagram, timeline or visual so students remember it better.",
+    "People ask for this when a teacher's explanation is all words on slides and students cannot picture the concept.",
+    "People ask for this when designing dual coding visuals such as flow charts, graphic organisers or whiteboard drawings for a lesson.",
+    "People ask for this when creating a teaching visual that a teacher can draw while explaining a complex idea."
+   ]
+  },
+  "education-skills/elaborative-interrogation-generator": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when wanting why and how questions that make students explain facts rather than just memorise them.",
+    "People ask for this when students can recite facts but cannot say why they are true or how they connect.",
+    "People ask for this when generating elaborative interrogation prompts that link new content to what students already know.",
+    "People ask for this when deepening understanding of a fact set with prompts like why would this be true."
+   ]
+  },
+  "education-skills/error-analysis-protocol": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when diagnosing the root cause of the mistakes in a student's work.",
+    "People ask for this when the same wrong answer keeps showing up and the teacher wants to know what students are actually thinking.",
+    "People ask for this when telling a slip from a misconception or a procedural error from a conceptual one, then planning feedback.",
+    "People ask for this when designing a routine for students to analyse and correct their own errors."
+   ]
+  },
+  "education-skills/explicit-instruction-sequence-builder": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when building an I do, we do, you do sequence to teach a new skill or procedure.",
+    "People ask for this when students try work on their own too soon and flounder because the teacher has not shown them how first.",
+    "People ask for this when planning teacher modelling, guided practice and independent work with gradual release of responsibility.",
+    "People ask for this when following Rosenshine's principles of instruction to teach a concept through direct instruction."
+   ]
+  },
+  "education-skills/feedback-quality-analyser": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when reviewing written feedback already given to students to see whether it is specific and useful.",
+    "People ask for this when a teacher writes lots of comments but students never act on them or improve.",
+    "People ask for this when judging feedback for specificity, actionability and focus on task, process or self-regulation.",
+    "People ask for this when improving teacher or peer feedback practice across a class or department."
+   ]
+  },
+  "education-skills/formative-assessment-technique-selector": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when choosing which formative assessment technique to use at a particular moment in a lesson.",
+    "People ask for this when a teacher does not know whether to use mini whiteboards, cold call, exit tickets or something else today.",
+    "People ask for this when matching a check to its purpose, the age group and when it happens: during explanation, after practice or between lessons.",
+    "People ask for this when comparing classroom assessment techniques to pick the best fit, rather than writing the questions themselves."
+   ]
+  },
+  "education-skills/gap-analysis-from-student-work": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when analysing a piece of student work against criteria to see exactly what is missing.",
+    "People ask for this when a teacher is marking a pile of essays and wants to know what each student needs to do next.",
+    "People ask for this when comparing current performance against the learning objective to plan targeted feedback.",
+    "People ask for this when diagnosing learning needs from a submission, separating what is secure from the specific gaps."
+   ]
+  },
+  "education-skills/goal-setting-protocol-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when designing a goal-setting routine for students at the start of a unit, project or term.",
+    "People ask for this when students set vague goals like do better and never follow through.",
+    "People ask for this when using SMART goals, implementation intentions or if-then plans with process and outcome goals.",
+    "People ask for this when building check-ins where students review and revise their goals over time."
+   ]
+  },
+  "education-skills/hinge-question-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when writing one multiple-choice hinge question to decide mid-lesson whether the class can move on.",
+    "People ask for this when a teacher needs a fast way to see if the whole class understood before teaching the next step.",
+    "People ask for this when designing a diagnostic question where each wrong answer points to a specific misconception.",
+    "People ask for this when planning the single key checkpoint in the middle of a direct instruction lesson, in any subject."
+   ]
+  },
+  "education-skills/interleaving-unit-planner": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when turning a block-by-block topic sequence into an interleaved plan that mixes related topics.",
+    "People ask for this when students do fine on a topic the week it is taught but cannot tell which method to use on a mixed test.",
+    "People ask for this when planning mixed practice across topics in a unit, homework schedule or revision programme.",
+    "People ask for this when reordering topics so similar problem types are mixed, while respecting prerequisites."
+   ]
+  },
+  "education-skills/kud-knowledge-type-mapper": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when sorting curriculum content into what students should Know, Understand and be able to Do.",
+    "People ask for this when a teacher assesses everything with the same test even though facts, concepts and skills need different checks.",
+    "People ask for this when building a KUD map so teaching and assessment methods match the type of knowledge.",
+    "People ask for this when classifying unit content as factual, conceptual or procedural before writing objectives."
+   ]
+  },
+  "education-skills/learning-progression-builder": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when building the step-by-step path from prerequisites to mastery for one target skill.",
+    "People ask for this when students are stuck on a topic and the teacher suspects they are missing something from earlier years.",
+    "People ask for this when mapping prerequisite gaps and designing a diagnostic for where each student is on the progression.",
+    "People ask for this when sequencing content into a learning trajectory with clear milestones along the way."
+   ]
+  },
+  "education-skills/lesson-opening-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when designing the first few minutes of a lesson that link last lesson's learning to today's.",
+    "People ask for this when students come into class cold and the teacher wants a starter that gets them thinking straight away.",
+    "People ask for this when planning a do now, retrieval opener, hook or advance organiser to activate prior knowledge.",
+    "People ask for this when wanting a short review at the start of a lesson that sets up the new content."
+   ]
+  },
+  "education-skills/metacognitive-prompt-library": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when wanting a bank of prompts that get students thinking about their own thinking during a task.",
+    "People ask for this when students rush through independent work without ever stopping to check whether it makes sense.",
+    "People ask for this when building planning, monitoring, evaluating or debugging prompts for a specific task and age group.",
+    "People ask for this when making question cards like what is my plan, how do I know this is right, what would I change."
+   ]
+  },
+  "education-skills/perspective-taking-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when designing activities where students understand how people in history, society or literature saw things.",
+    "People ask for this when empathy tasks turn into students imagining themselves in the past and projecting today's views.",
+    "People ask for this when building perspective-taking with sources and anti-projection guardrails, avoiding role play that trivialises.",
+    "People ask for this when teaching a sensitive topic like partition or a community dispute from several viewpoints."
+   ]
+  },
+  "education-skills/practice-problem-sequence-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when making a worksheet, homework set or independent practice with problems that get harder step by step.",
+    "People ask for this when students can do the first five identical questions but fall apart on anything slightly different.",
+    "People ask for this when designing graduated difficulty with strategic variation, mixed items and desirable difficulties.",
+    "People ask for this when building a practice set for one skill after it has been taught."
+   ]
+  },
+  "education-skills/project-brief-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when designing a project-based learning brief with a driving question, milestones and assessment criteria.",
+    "People ask for this when a teacher wants students doing a long project but worries it will be fun with no real learning in it.",
+    "People ask for this when planning a PBL unit, inquiry project or extended investigation with a public product at the end.",
+    "People ask for this when setting project checkpoints, scaffolds and how the final product will be assessed."
+   ]
+  },
+  "education-skills/retrieval-practice-generator": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when wanting retrieval practice questions on a topic at different difficulty levels.",
+    "People ask for this when a teacher says students forget everything by the test and wants quick low-stakes quizzes.",
+    "People ask for this when making a quiz starter, brain dump, flashcards or revision questions that make students recall from memory.",
+    "People ask for this when writing the actual recall questions themselves, not planning when to revisit topics."
+   ]
+  },
+  "education-skills/scope-and-sequence-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when designing a scope and sequence for a whole year or programme across a subject.",
+    "People ask for this when a department finds topics repeated across years while other topics are never taught.",
+    "People ask for this when checking vertical and horizontal coherence so each year builds on the last, with a spiral curriculum.",
+    "People ask for this when building a new programme or restructuring a subject so progression across grades is clear."
+   ]
+  },
+  "education-skills/self-regulation-scaffold-generator": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when making scaffolds that help students manage their own work on a long or independent task.",
+    "People ask for this when students cannot plan their time, lose track during a project, and never reflect afterwards.",
+    "People ask for this when building planning sheets, progress checklists and reflection tools for forethought, performance and reflection.",
+    "People ask for this when supporting self-regulated learning on homework or a multi-lesson task, then fading the support."
+   ]
+  },
+  "education-skills/socratic-questioning-sequence-generator": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when wanting a sequence of Socratic questions that leads students to understand a concept for themselves.",
+    "People ask for this when a teacher wants students to question their own assumptions instead of being told the answer.",
+    "People ask for this when planning a philosophical discussion or concept exploration with clarifying, probing and counterexample questions.",
+    "People ask for this when moving students from what they currently believe to a target understanding through guided inquiry."
+   ]
+  },
+  "education-skills/spaced-practice-scheduler": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when building a schedule that revisits topics at spaced intervals over a term or before an exam.",
+    "People ask for this when students cram and forget, and a teacher wants to plan when each topic comes back over the weeks.",
+    "People ask for this when spacing retrieval across a half-term timeline, lessons per week and an assessment date.",
+    "People ask for this when planning the timing of review sessions across a calendar, not writing the quiz questions."
+   ]
+  },
+  "education-skills/study-strategy-selector": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when advising a student on which study or revision strategies to use for a particular exam or task.",
+    "People ask for this when a student rereads notes and highlights for hours but still does badly on tests.",
+    "People ask for this when matching study techniques like self-testing, spacing or concept mapping to factual, conceptual or procedural material.",
+    "People ask for this when a student or parent asks how to study for an upcoming exam, essay or practical."
+   ]
+  },
+  "education-skills/think-aloud-script-generator": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when wanting a script for a teacher to think out loud while modelling how an expert does a task.",
+    "People ask for this when students cannot see how the teacher got to the answer because the thinking happens in the teacher's head.",
+    "People ask for this when modelling problem solving, essay writing, reading comprehension or analysis by narrating each decision.",
+    "People ask for this when making expert reasoning visible, including where to stop, check and fix a mistake."
+   ]
+  },
+  "education-skills/udl-barrier-anticipator": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when predicting what will stop some learners accessing a task before it is taught.",
+    "People ask for this when a teacher knows the class includes varied readers, language learners or attention needs and wants to spot problems in advance.",
+    "People ask for this when sorting Universal Design for Learning barriers into ones fixable by redesign and ones needing specialist support.",
+    "People ask for this when reviewing a planned task against a learner variability profile ahead of delivery."
+   ]
+  },
+  "education-skills/udl-lesson-auditor": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when wanting an existing lesson plan audited against Universal Design for Learning.",
+    "People ask for this when a lesson works for some students but others are always left out and the teacher wants to know why.",
+    "People ask for this when checking a lesson for engagement, representation, and action and expression, with fixes ranked by impact.",
+    "People ask for this when reviewing a finished unit or lesson for access barriers after it has been written."
+   ]
+  },
+  "education-skills/udl-options-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when generating several ways for students to engage with, take in and show their learning for one goal.",
+    "People ask for this when the lesson is read the textbook, watch a video, do a worksheet and the teacher wants real alternatives.",
+    "People ask for this when designing multiple means of engagement, representation, and action and expression under UDL.",
+    "People ask for this when wanting the single highest-impact change to make a learning goal accessible to more students."
+   ]
+  },
+  "education-skills/worked-example-fading-designer": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "lines": [
+    "People ask for this when designing a set of worked examples that gradually remove steps until students solve problems alone.",
+    "People ask for this when beginners are thrown straight into problems and get lost on a multi-step procedure.",
+    "People ask for this when building completion problems and faded worked examples for algorithms or procedures.",
+    "People ask for this when moving novices from full worked examples to partly worked ones to independent practice."
    ]
   },
   "explain-simply/explain-simply": {
@@ -1028,6 +1631,96 @@
     "People ask for this when creating lip-synced speech and animated sprites from video."
    ]
   },
+  "humanizer/humanizer": {
+   "pinned": "a32f24407364c74c812b43c15926d638bee1e072",
+   "lines": [
+    "People ask for this when wanting text rewritten so it no longer sounds like a chatbot wrote it, while keeping what it says.",
+    "People ask for this when an essay, email, post or reply they drafted with AI reads stiff and fake and they want it to sound like them.",
+    "People ask for this when removing AI tells like not X but Y contrasts, forced groups of three, dashes everywhere, and one-line closers.",
+    "People ask for this when cutting stock AI words, inflated claims, bold labels, chat wrappers and filler from any kind of prose."
+   ]
+  },
+  "knowledge-work-data/analyze": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "lines": [
+    "People ask for this when they have a business question about their data and want it answered, from a single number to a full report.",
+    "People ask for this when signups dropped last month and they want to know what is driving it from the CSV or Excel export they have.",
+    "People ask for this when comparing segments over time, breaking a metric down by region or channel, and sanity-checking the answer before sharing.",
+    "People ask for this when turning a data question into a short written finding for stakeholders with a chart or two."
+   ]
+  },
+  "knowledge-work-data/build-dashboard": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "lines": [
+    "People ask for this when building a self-contained HTML dashboard file with charts, filters and KPI cards from their data.",
+    "People ask for this when the boss wants a one-page overview they can open in a browser without logging into any BI tool.",
+    "People ask for this when turning query results or a spreadsheet into an interactive report with Chart.js, dropdown and date filters and sortable tables.",
+    "People ask for this when sharing a team monitoring snapshot as a single file someone can email around."
+   ]
+  },
+  "knowledge-work-data/create-viz": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "lines": [
+    "People ask for this when making a single chart from a DataFrame, CSV or query result with Python.",
+    "People ask for this when they have numbers in a table and need a clean plot for a slide or report by this afternoon.",
+    "People ask for this when picking between a line, bar, scatter or heatmap for a trend or comparison and saving it as PNG or an interactive Plotly chart.",
+    "People ask for this when formatting axis labels as percentages, currency or thousands and removing chart clutter."
+   ]
+  },
+  "knowledge-work-data/data-visualization": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "lines": [
+    "People ask for this when they want guidance on which chart type fits their business data and how to code it in matplotlib, seaborn or plotly.",
+    "People ask for this when a chart they made is confusing, misleading or unreadable for colorblind colleagues.",
+    "People ask for this when applying design rules: colorblind-safe palettes, sorted bars, small multiples, starting bar axes at zero and readable number formats.",
+    "People ask for this when asking when not to use a pie chart or dual axes."
+   ]
+  },
+  "knowledge-work-data/explore-data": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "lines": [
+    "People ask for this when profiling a new CSV, Excel, Parquet file or table to see what is in it before analysis.",
+    "People ask for this when someone handed them a data file they have never seen and they do not know what the columns mean or whether it can be trusted.",
+    "People ask for this when checking row counts, null rates, distinct values, column distributions, duplicates and suspicious values with pandas or DuckDB.",
+    "People ask for this when deciding which dimensions and metrics in a dataset are worth analyzing next."
+   ]
+  },
+  "knowledge-work-data/sql-queries": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "lines": [
+    "People ask for this when they need reference help with SQL syntax across Snowflake, BigQuery, Redshift, Databricks or PostgreSQL.",
+    "People ask for this when a query works in Postgres but breaks when moved to BigQuery or Snowflake because the date functions differ.",
+    "People ask for this when writing window functions, CTEs, cohort retention, funnel queries or deduplication with ROW_NUMBER.",
+    "People ask for this when debugging a slow or failing analytical query and fixing join fan-out or grouping errors."
+   ]
+  },
+  "knowledge-work-data/statistical-analysis": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "lines": [
+    "People ask for this when they need descriptive stats, trends, outliers or a quick significance check on business data like revenue or usage.",
+    "People ask for this when a metric jumped and they want to know if it is a real change or just noise before telling anyone.",
+    "People ask for this when choosing mean versus median for skewed data, computing moving averages, spotting seasonality or flagging anomalies with z-scores or IQR.",
+    "People ask for this when they want a warning about correlation versus causation, Simpson's paradox, survivorship bias or multiple comparisons in a business analysis."
+   ]
+  },
+  "knowledge-work-data/validate-data": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "lines": [
+    "People ask for this when they want an analysis checked before it goes to stakeholders.",
+    "People ask for this when the numbers in a report look too good and they are worried something is double counted or the conclusion does not hold.",
+    "People ask for this when spot-checking calculations, aggregation logic and SQL results for join explosion, incomplete periods or shifting denominators.",
+    "People ask for this when wanting a confidence rating of ready to share, share with caveats or needs revision for an analysis."
+   ]
+  },
+  "knowledge-work-data/write-query": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "lines": [
+    "People ask for this when they describe the data they need in plain words and want a SQL query written for it.",
+    "People ask for this when they know what report they want but not how to join the tables to get it.",
+    "People ask for this when building a multi-CTE query with joins and aggregations, or speeding one up against a large partitioned table.",
+    "People ask for this when getting the right dialect syntax for Snowflake, BigQuery, Postgres or DuckDB for a specific request."
+   ]
+  },
   "marketing-skills/ab-testing": {
    "pinned": "1f837447b20bb6f0e72d87b80ece1c221c362c7d",
    "lines": [
@@ -1521,6 +2214,609 @@
     "People ask for this when simulating hostile expert personas to find blind spots and dangerous risks before committing.",
     "People ask for this when wanting a pre-mortem plus a ranked list of risks and changes to strengthen the plan.",
     "People ask for this when getting tough criticism of a proposal from many angles."
+   ]
+  },
+  "pm-skills/ab-test-analysis": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when they have results from an A/B test that already ran and want to know whether the variant actually won.",
+    "People ask for this when an experiment shows a small lift and the team argues over whether to ship it, run it longer or kill it.",
+    "People ask for this when checking sample size, power, confidence intervals or sample ratio mismatch on a split test's numbers.",
+    "People ask for this when pasting a CSV of control and variant conversions and asking \"is this significant, should we ship?\"."
+   ]
+  },
+  "pm-skills/analyze-feature-requests": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when going through a pile of customer feature requests.",
+    "People ask for this when customers keep asking for different things and they need to see the common problems behind them.",
+    "People ask for this when grouping requests by theme and scoring impact, effort, risk and fit with product goals.",
+    "People ask for this when triaging a spreadsheet of requests from support or sales into a prioritized list."
+   ]
+  },
+  "pm-skills/ansoff-matrix": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when doing an Ansoff matrix for a product or business.",
+    "People ask for this when growth has stalled and they wonder whether to sell more to current customers, find new markets or build new products.",
+    "People ask for this when comparing market penetration, market development, product development and diversification.",
+    "People ask for this when evaluating expansion options and their risk."
+   ]
+  },
+  "pm-skills/beachhead-segment": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when choosing the first market segment to launch a new product into.",
+    "People ask for this when a startup could sell to many groups and needs to pick one to win first with limited resources.",
+    "People ask for this when scoring candidate segments on burning pain, willingness to pay, winnable share and referral potential.",
+    "People ask for this when planning market entry and the path from an initial niche to adjacent segments."
+   ]
+  },
+  "pm-skills/brainstorm-experiments-existing": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when designing experiments to test a feature idea in a product that already has users.",
+    "People ask for this when the team wants to know if a feature is worth building before spending weeks on it.",
+    "People ask for this when picking cheap tests like prototypes, fake door tests, A/B tests or technical spikes for each assumption.",
+    "People ask for this when planning what to measure and what result would count as success for a product experiment."
+   ]
+  },
+  "pm-skills/brainstorm-experiments-new": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when validating a brand new product idea with lean startup experiments before building it.",
+    "People ask for this when they have a startup idea and want to know if anyone would actually pay or sign up.",
+    "People ask for this when writing an XYZ hypothesis \"at least X% of Y will do Z\" and choosing pretotypes.",
+    "People ask for this when testing demand with a landing page, explainer video, pre-orders or a concierge test."
+   ]
+  },
+  "pm-skills/brainstorm-ideas-existing": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when brainstorming new feature ideas for a product that already exists.",
+    "People ask for this when the team has found a customer problem and wants many possible solutions before picking one.",
+    "People ask for this when wanting ideas from product manager, designer and engineer viewpoints, narrowed to the best five.",
+    "People ask for this when doing continuous discovery with a product trio and an opportunity solution tree."
+   ]
+  },
+  "pm-skills/brainstorm-ideas-new": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when brainstorming features for a new product or startup that does not exist yet.",
+    "People ask for this when starting from a blank page on a new product and unsure what the first version should do.",
+    "People ask for this when wanting feature ideas from PM, designer and engineer perspectives during initial discovery.",
+    "People ask for this when exploring what a new product could offer before validating whether it should exist."
+   ]
+  },
+  "pm-skills/brainstorm-okrs": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when drafting quarterly OKRs for a product team.",
+    "People ask for this when a team's goals feel disconnected from company strategy and they want objectives that line up with it.",
+    "People ask for this when wanting several alternative sets of objectives with three measurable key results each to discuss.",
+    "People ask for this when confused about how OKRs, KPIs and a North Star Metric relate and how to write a good key result."
+   ]
+  },
+  "pm-skills/business-model": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when creating a Business Model Canvas.",
+    "People ask for this when someone asks how the business actually makes money and they want it laid out on one page.",
+    "People ask for this when filling in the nine blocks: partners, activities, resources, value propositions, relationships, channels, segments, costs and revenue.",
+    "People ask for this when analyzing an existing company's business model."
+   ]
+  },
+  "pm-skills/cohort-analysis": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when they want retention broken down by signup month or cohort from their own usage data.",
+    "People ask for this when users keep dropping off after the first weeks and they want to see when and which groups leave.",
+    "People ask for this when building a retention heatmap or curves, or comparing feature adoption across cohorts over time.",
+    "People ask for this when investigating whether newer users stick around better or worse than older ones after a product change."
+   ]
+  },
+  "pm-skills/competitive-battlecard": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when making a sales battlecard against one specific competitor.",
+    "People ask for this when sales reps keep losing deals to a rival and need answers to \"why not competitor X?\".",
+    "People ask for this when wanting a quick comparison table, where we win, where they win, objection handling and landmines.",
+    "People ask for this when arming a sales team with a one-page competitive cheat sheet, not a full market analysis."
+   ]
+  },
+  "pm-skills/competitor-analysis": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when doing a competitor analysis or competitive landscape for a product.",
+    "People ask for this when they are unsure who they are really up against and where their product could stand out.",
+    "People ask for this when wanting five direct competitors with strengths, weaknesses and differentiation opportunities, researched on the web.",
+    "People ask for this when preparing a product team's competitive brief rather than a sales battlecard."
+   ]
+  },
+  "pm-skills/create-prd": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing a PRD or product requirements document for a feature or product.",
+    "People ask for this when engineers and designers need a short doc that says what to build first and why before they start.",
+    "People ask for this when filling in background, objective, segments, value propositions, solution and release sections of a spec.",
+    "People ask for this when reviewing an existing PRD to see what is missing before a decision on the first version."
+   ]
+  },
+  "pm-skills/customer-journey-map": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when creating a customer journey map for a product.",
+    "People ask for this when customers drop out somewhere between hearing about the product and becoming fans, and they want to find where.",
+    "People ask for this when mapping stages, touchpoints, emotions, pain points and opportunities from awareness to advocacy.",
+    "People ask for this when improving onboarding by laying out what a specific persona goes through at each step."
+   ]
+  },
+  "pm-skills/draft-nda": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when drafting a non-disclosure agreement.",
+    "People ask for this when about to share confidential plans with a partner, contractor or investor and wanting a contract first.",
+    "People ask for this when choosing mutual or one-way terms, information types, duration and jurisdiction for an NDA.",
+    "People ask for this when wanting a draft with plain-language notes and the clauses that need a lawyer's review flagged."
+   ]
+  },
+  "pm-skills/dummy-dataset": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when they need fake but realistic sample data for testing or a demo.",
+    "People ask for this when a prototype or test environment is empty and they want believable records to fill it.",
+    "People ask for this when generating mock customers, transactions or feedback rows as CSV, JSON, SQL inserts or a Python script.",
+    "People ask for this when the made-up data must follow business rules, value ranges or relationships between columns."
+   ]
+  },
+  "pm-skills/grammar-check": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when proofreading a draft for grammar mistakes.",
+    "People ask for this when a piece of writing reads awkwardly or the argument jumps around and they want targeted fixes, not a rewrite.",
+    "People ask for this when checking grammar, logic and flow errors against what the text is meant to achieve.",
+    "People ask for this when reviewing an investor update, product doc or email before sending it."
+   ]
+  },
+  "pm-skills/growth-loops": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when designing growth loops or a flywheel for a product.",
+    "People ask for this when growth depends on paid ads and they want users to bring in more users on their own.",
+    "People ask for this when comparing viral, usage, collaboration, user-generated content and referral loops for product-led growth.",
+    "People ask for this when analyzing how a competitor like Figma or Loom grows through sharing."
+   ]
+  },
+  "pm-skills/gtm-motions": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when choosing go-to-market motions or acquisition channels for a product.",
+    "People ask for this when deciding between inbound and outbound, or product-led growth vs a sales team.",
+    "People ask for this when comparing community, partners, paid digital, ABM and PLG with example tools and tactics for each.",
+    "People ask for this when building a go-to-market tool stack and a balanced mix of channels."
+   ]
+  },
+  "pm-skills/gtm-strategy": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing a go-to-market plan for a product launch.",
+    "People ask for this when a product is almost ready and nobody has decided how it will reach customers.",
+    "People ask for this when wanting channels, messaging, success metrics and a launch timeline in one GTM strategy.",
+    "People ask for this when launching into a new market and needing a go-live plan from scratch."
+   ]
+  },
+  "pm-skills/ideal-customer-profile": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when defining their ideal customer profile or ICP.",
+    "People ask for this when sales and marketing chase everyone and they want to know which customers stay, pay and expand.",
+    "People ask for this when analyzing product-market fit survey data to find the best-fit customers.",
+    "People ask for this when describing firmographics, behaviors, jobs to be done and needs of the best customers."
+   ]
+  },
+  "pm-skills/identify-assumptions-existing": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when listing the risky assumptions behind a new feature for an existing product.",
+    "People ask for this when a feature idea seems obvious to the team and they want a devil's advocate before building it.",
+    "People ask for this when checking value, usability, viability and feasibility risks from PM, designer and engineer views.",
+    "People ask for this when preparing for assumption mapping on a feature."
+   ]
+  },
+  "pm-skills/identify-assumptions-new": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when listing the risky assumptions behind a new product or startup idea.",
+    "People ask for this when about to quit a job or raise money for a venture and wanting to know what must be true for it to work.",
+    "People ask for this when covering eight risk areas including ethics, go-to-market, strategy and team, not just value and feasibility.",
+    "People ask for this when mapping assumptions for a new venture before choosing experiments."
+   ]
+  },
+  "pm-skills/interview-script": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing a customer interview script or discussion guide.",
+    "People ask for this when they have calls booked with users next week and do not know what to ask without leading them.",
+    "People ask for this when wanting warm-up, core and wrap-up questions that follow The Mom Test and probe jobs to be done.",
+    "People ask for this when planning discovery research that focuses on past behavior rather than pitching the idea."
+   ]
+  },
+  "pm-skills/job-stories": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing job stories in the \"When I..., I want to..., so I can...\" format.",
+    "People ask for this when user roles say little about the need and they want backlog items built around the situation instead.",
+    "People ask for this when turning a feature into Jobs to Be Done style backlog items with acceptance criteria.",
+    "People ask for this when wanting to capture a user's trigger, motivation and expected outcome for a feature rather than who they are."
+   ]
+  },
+  "pm-skills/lean-canvas": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when filling in a Lean Canvas for a new venture.",
+    "People ask for this when they have a startup idea and want its riskiest business guesses on one page.",
+    "People ask for this when wanting problem, solution, key metrics, unique value proposition, unfair advantage, channels, segments, costs and revenue.",
+    "People ask for this when testing a business hypothesis the Ash Maurya way rather than with a full business plan."
+   ]
+  },
+  "pm-skills/market-segments": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when identifying potential customer segments for a product.",
+    "People ask for this when unsure who the product is really for and wanting a few candidate audiences to compare.",
+    "People ask for this when wanting 3 to 5 segments with demographics, jobs to be done, pain points and product fit.",
+    "People ask for this when evaluating a new market or learning how to segment a market."
+   ]
+  },
+  "pm-skills/market-sizing": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when estimating TAM, SAM and SOM for a product.",
+    "People ask for this when an investor or boss asks how big the opportunity is and they need defensible numbers.",
+    "People ask for this when wanting both top-down and bottom-up market size estimates with growth projections and assumptions.",
+    "People ask for this when deciding whether a market is worth entering based on how much revenue is realistically reachable."
+   ]
+  },
+  "pm-skills/marketing-ideas": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when a product manager wants five quick, low-cost marketing ideas for their product.",
+    "People ask for this when a product has launched but few people know about it and there is little budget.",
+    "People ask for this when wanting each campaign idea with its channel, message and why it should get engagement.",
+    "People ask for this when brainstorming creative ways to promote a product feature without a full marketing plan."
+   ]
+  },
+  "pm-skills/metrics-dashboard": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when designing a product metrics dashboard.",
+    "People ask for this when the team has analytics data but no clear view of what to watch every week.",
+    "People ask for this when choosing KPIs, data sources, chart types and alert thresholds for product analytics.",
+    "People ask for this when setting up a data monitoring plan in a tool like Amplitude or Mixpanel and deciding what goes on it."
+   ]
+  },
+  "pm-skills/monetization-strategy": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when deciding how to make money from a product or feature.",
+    "People ask for this when a product has users but no revenue model yet.",
+    "People ask for this when comparing 3 to 5 revenue models such as subscription, freemium, usage-based, ads or marketplace fees.",
+    "People ask for this when wanting each monetization option with audience fit, risks and a cheap experiment to validate it."
+   ]
+  },
+  "pm-skills/north-star-metric": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when choosing a North Star Metric for a product.",
+    "People ask for this when the team tracks dozens of numbers and cannot agree which one shows customers get value.",
+    "People ask for this when wanting 3 to 5 input metrics under the North Star and the business game: attention, transaction or productivity.",
+    "People ask for this when checking whether a proposed key metric is customer-centric and not just revenue."
+   ]
+  },
+  "pm-skills/opportunity-solution-tree": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when building an opportunity solution tree.",
+    "People ask for this when the team keeps jumping to solutions and they want to map customer problems first.",
+    "People ask for this when linking a desired outcome to opportunities, solutions and experiments, following Teresa Torres.",
+    "People ask for this when deciding what to build next in continuous discovery."
+   ]
+  },
+  "pm-skills/outcome-roadmap": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when converting a feature-list roadmap into an outcome-based roadmap.",
+    "People ask for this when a roadmap is just a list of features and dates and leadership wants to see the impact behind it.",
+    "People ask for this when rewriting each roadmap initiative as the customer problem solved and the business metric it should move.",
+    "People ask for this when the team keeps committing to features instead of results and wants a more strategic roadmap."
+   ]
+  },
+  "pm-skills/pestle-analysis": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when doing a PESTLE analysis.",
+    "People ask for this when outside forces like regulation, the economy or social trends could hurt a product or market entry.",
+    "People ask for this when covering political, economic, social, technological, legal and environmental factors.",
+    "People ask for this when assessing the macro environment of a country or industry for strategic planning."
+   ]
+  },
+  "pm-skills/porters-five-forces": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when doing a Porter's Five Forces analysis.",
+    "People ask for this when wondering whether an industry is attractive or too crowded and squeezed to make money in.",
+    "People ask for this when assessing rivalry, supplier power, buyer power, substitutes and new entrants.",
+    "People ask for this when analyzing industry dynamics and profitability before entering a market."
+   ]
+  },
+  "pm-skills/positioning-ideas": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when brainstorming product positioning statements.",
+    "People ask for this when the product sounds like every competitor and they want a distinct angle.",
+    "People ask for this when wanting positioning options against the top competitors, each with its rationale.",
+    "People ask for this when looking for an open spot in the market to claim."
+   ]
+  },
+  "pm-skills/pre-mortem": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when running a pre-mortem on a PRD or product launch plan before it ships.",
+    "People ask for this when a launch is a couple of weeks away and the team wants to sort real risks from overblown worries.",
+    "People ask for this when sorting launch risks into Tigers, Paper Tigers and Elephants and marking each launch-blocking, fast-follow or track.",
+    "People ask for this when a product manager wants an action plan for the issues that should block a feature release."
+   ]
+  },
+  "pm-skills/pricing-strategy": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when a product manager is setting or changing a product's price.",
+    "People ask for this when unsure whether the product is underpriced, or whether to go freemium or paid only.",
+    "People ask for this when estimating willingness to pay, price elasticity and competitor pricing for a pricing model.",
+    "People ask for this when preparing a pricing change grounded in the value the product delivers."
+   ]
+  },
+  "pm-skills/prioritization-frameworks": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when choosing which prioritization framework to use for a product backlog.",
+    "People ask for this when comparing RICE vs ICE, Kano, MoSCoW or Opportunity Score and wanting the formulas and when each fits.",
+    "People ask for this when a team ranks ideas differently every meeting and wants one agreed method for scoring them.",
+    "People ask for this when learning how product prioritization methods work rather than ranking a specific list."
+   ]
+  },
+  "pm-skills/prioritize-assumptions": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when deciding which assumptions to test first.",
+    "People ask for this when the team has a long list of unknowns and limited time to validate them.",
+    "People ask for this when placing assumptions on an impact and risk matrix and suggesting an experiment for each.",
+    "People ask for this when applying an assumption prioritization canvas or ICE scoring to a list of assumptions."
+   ]
+  },
+  "pm-skills/prioritize-features": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when ranking a backlog of feature ideas and picking the top five.",
+    "People ask for this when there are too many features to build and the team must make scope decisions.",
+    "People ask for this when scoring features on impact, effort, risk and strategic fit.",
+    "People ask for this when wanting a recommended shortlist from a spreadsheet of product ideas."
+   ]
+  },
+  "pm-skills/privacy-policy": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when drafting a privacy policy for an app, website or service.",
+    "People ask for this when launching a product that collects user data and they have no privacy page yet.",
+    "People ask for this when covering data types, cookies, retention, user rights, jurisdiction and GDPR or CCPA considerations.",
+    "People ask for this when updating data protection documentation with clauses for legal review flagged."
+   ]
+  },
+  "pm-skills/product-name": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when they need name ideas for a new product or feature.",
+    "People ask for this when rebranding or renaming a product and the current name no longer fits.",
+    "People ask for this when wanting five memorable names with the reasoning behind each, matched to brand values and audience.",
+    "People ask for this when asking \"what should we call this?\" before a launch."
+   ]
+  },
+  "pm-skills/product-strategy": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing a product strategy.",
+    "People ask for this when the product team lacks a clear direction and keeps saying yes to everything.",
+    "People ask for this when filling in the 9-section Product Strategy Canvas: vision, segments, costs, value, trade-offs, metrics, growth, capabilities and defensibility.",
+    "People ask for this when defining how a product will compete, win and grow."
+   ]
+  },
+  "pm-skills/product-vision": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing or refining a product vision statement.",
+    "People ask for this when the team has lost a sense of why the product exists and needs something to rally around.",
+    "People ask for this when wanting a vision that is inspiring, achievable and emotional, not a list of features.",
+    "People ask for this when aligning stakeholders around a shared long-term direction."
+   ]
+  },
+  "pm-skills/release-notes": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing release notes or a changelog for users from tickets or a git log.",
+    "People ask for this when a list of Jira or Linear tickets needs turning into an update customers will actually understand.",
+    "People ask for this when grouping what shipped into new features, improvements, bug fixes, breaking changes and deprecations.",
+    "People ask for this when announcing a product update and wanting each change to lead with the user benefit, not the code change."
+   ]
+  },
+  "pm-skills/retro": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when running a sprint retrospective with the team.",
+    "People ask for this when a sprint went badly and they want to turn the team's complaints into a few concrete fixes.",
+    "People ask for this when picking a retro format like Start Stop Continue, 4Ls or Sailboat.",
+    "People ask for this when grouping sticky notes or survey feedback into themes and action items with owners and deadlines."
+   ]
+  },
+  "pm-skills/review-resume": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when reviewing a product manager resume.",
+    "People ask for this when applying for PM jobs and not getting interviews.",
+    "People ask for this when rewriting bullets with the XYZ+S formula and adding keywords from a job posting.",
+    "People ask for this when tailoring a resume to a specific product role and fixing its structure."
+   ]
+  },
+  "pm-skills/sentiment-analysis": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when running sentiment analysis on reviews, surveys or customer feedback.",
+    "People ask for this when they have hundreds of comments or app reviews and cannot tell what people love or hate.",
+    "People ask for this when wanting feedback grouped into segments with sentiment scores, jobs to be done and satisfaction drivers.",
+    "People ask for this when looking for satisfaction patterns and product improvement ideas in a feedback export."
+   ]
+  },
+  "pm-skills/sprint-plan": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when preparing for sprint planning with a team.",
+    "People ask for this when the team keeps overcommitting and wants to know how much work actually fits in the next two weeks.",
+    "People ask for this when estimating capacity from velocity and time off, then picking backlog stories up to that limit.",
+    "People ask for this when mapping dependencies between stories, the critical path and sprint risks before committing."
+   ]
+  },
+  "pm-skills/sql-queries": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when they need a SQL query written from a plain English question about their data.",
+    "People ask for this when a product manager wants numbers from the database but does not know the query syntax.",
+    "People ask for this when sharing a schema or table list and asking for a query in BigQuery, PostgreSQL, MySQL or Snowflake.",
+    "People ask for this when wanting joins, aggregations or a report query explained in plain words and checked for speed."
+   ]
+  },
+  "pm-skills/stakeholder-map": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when building a stakeholder map or power and interest grid.",
+    "People ask for this when too many people across teams care about a project and they do not know who to update, how often.",
+    "People ask for this when sorting stakeholders into manage closely, keep satisfied, keep informed and monitor.",
+    "People ask for this when writing a communication plan for executives, engineering, sales, legal and partners before a launch."
+   ]
+  },
+  "pm-skills/startup-canvas": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when filling in a Startup Canvas for a new product.",
+    "People ask for this when the Business Model Canvas or Lean Canvas mixes strategy and money in a way that does not suit them.",
+    "People ask for this when wanting the nine product strategy sections plus cost structure and revenue streams for a startup.",
+    "People ask for this when evaluating a startup concept end to end before launch."
+   ]
+  },
+  "pm-skills/strategy-red-team": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when red-teaming a product strategy, roadmap or PRD before it goes to executive review.",
+    "People ask for this when a plan only got polite feedback and they want someone to attack the claims it depends on.",
+    "People ask for this when wanting the load-bearing assumptions in a product plan ranked, with the cheapest test and kill criteria for each.",
+    "People ask for this when asking \"what would make this strategy fail\" and wanting a short list of real threats, not a long risk register."
+   ]
+  },
+  "pm-skills/summarize-interview": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when summarizing a customer interview transcript.",
+    "People ask for this when they did several user calls and need each one written up the same way to compare them.",
+    "People ask for this when pulling out jobs to be done, satisfaction signals and action items from an interview.",
+    "People ask for this when synthesizing discovery interviews from a recording, PDF or pasted transcript."
+   ]
+  },
+  "pm-skills/summarize-meeting": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when turning a meeting transcript into meeting notes or minutes.",
+    "People ask for this when they missed a meeting or have a long recording and need to know what was decided.",
+    "People ask for this when wanting participants, key decisions, summary points and action items with owners pulled out of a call.",
+    "People ask for this when recapping a team discussion so everyone who was not there can follow it."
+   ]
+  },
+  "pm-skills/survey-design": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing or reviewing a survey or questionnaire.",
+    "People ask for this when planning to email customers a form and wanting the answers to actually inform a decision.",
+    "People ask for this when designing NPS, CSAT, CES, pricing or in-app surveys and piloting the questions.",
+    "People ask for this when wondering whether to survey, interview, usability test or poll a room live, and how to report a small sample honestly."
+   ]
+  },
+  "pm-skills/swot-analysis": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when doing a SWOT analysis of a product or business.",
+    "People ask for this when needing a clear picture of where a product stands before a strategy meeting.",
+    "People ask for this when listing strengths, weaknesses, opportunities and threats with actionable recommendations.",
+    "People ask for this when weighing internal capabilities against market trends and competitors."
+   ]
+  },
+  "pm-skills/test-scenarios": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing QA test cases or test scenarios from a user story.",
+    "People ask for this when a feature is nearly built and someone needs to know exactly what to click to check it works.",
+    "People ask for this when wanting starting conditions, user roles, steps and expected outcomes for each acceptance criterion.",
+    "People ask for this when covering edge cases, invalid inputs and boundary conditions in a test plan for feature validation."
+   ]
+  },
+  "pm-skills/user-personas": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when creating user personas from research or survey data.",
+    "People ask for this when the team argues about who the user is and wants profiles grounded in real data.",
+    "People ask for this when wanting three personas with jobs to be done, pains, gains and unexpected insights.",
+    "People ask for this when turning interview transcripts or survey spreadsheets into persona profiles for product decisions."
+   ]
+  },
+  "pm-skills/user-segmentation": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when segmenting an existing user base from feedback or usage data.",
+    "People ask for this when feedback is all over the place because different kinds of users want different things.",
+    "People ask for this when wanting behavior and needs-based segments rather than demographics alone.",
+    "People ask for this when building a segmentation model from support tickets, logs or survey responses."
+   ]
+  },
+  "pm-skills/user-stories": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing user stories in the \"As a user, I want..., so that...\" format.",
+    "People ask for this when a feature is too big to build at once and they need it broken into backlog items.",
+    "People ask for this when checking stories against INVEST or the 3 C's: Card, Conversation, Confirmation.",
+    "People ask for this when adding acceptance criteria and design links to backlog items for the dev team."
+   ]
+  },
+  "pm-skills/value-prop-statements": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when turning an existing value proposition into short statements for marketing, sales and onboarding.",
+    "People ask for this when they know why the product is valuable but struggle to say it in a sales deck or welcome email.",
+    "People ask for this when writing segment-specific messaging lines that stress benefits over features.",
+    "People ask for this when needing ready-to-use value statements, not a new value proposition from scratch."
+   ]
+  },
+  "pm-skills/value-proposition": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when designing a value proposition for a product.",
+    "People ask for this when they cannot explain why a customer should pick their product over the alternatives.",
+    "People ask for this when using the six-part template: who, why, what before, how, what after and alternatives.",
+    "People ask for this when framing customer value around jobs to be done."
+   ]
+  },
+  "pm-skills/wwas": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when writing backlog items in Why-What-Acceptance format.",
+    "People ask for this when developers get tickets with no sense of why the work matters to the business.",
+    "People ask for this when breaking a feature into independent work items that each carry strategic context and high-level acceptance criteria.",
+    "People ask for this when asked for WWA items instead of user stories or job stories."
    ]
   },
   "ppt-master/ppt-master": {
@@ -2950,6 +4246,105 @@
     "People ask for this when verifying material, thickness, SKU and service availability for laser cutting, CNC routing and bending.",
     "People ask for this when checking tapping, countersinking, hardware insertion and finishing options on a sheet metal part order.",
     "People ask for this when wanting to know if a laser cut part will be accepted by the service."
+   ]
+  },
+  "trail-of-bits-skills/audit-context-building": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when starting a security audit on unfamiliar code and wanting to understand how it works before hunting for bugs.",
+    "People ask for this when they inherited a codebase to review and cannot judge any finding because nobody knows what each part assumes.",
+    "People ask for this when mapping what each function assumes, guarantees and depends on elsewhere, ahead of a threat model or architecture review.",
+    "People ask for this when they want a context map only, with no vulnerability verdicts, fixes or severity ratings yet."
+   ]
+  },
+  "trail-of-bits-skills/c-review": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when doing a security review of C or C++ code for memory safety bugs.",
+    "People ask for this when they ship a native daemon or service written in C and worry an attacker could crash it or run code through bad input.",
+    "People ask for this when hunting buffer overflows, integer overflows, use-after-free, double free, race conditions and type confusion in userspace C/C++.",
+    "People ask for this when auditing Linux or macOS daemons or Windows services written in C or C++, not kernel drivers or managed languages."
+   ]
+  },
+  "trail-of-bits-skills/cvss-scoring": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a CVSS v4.0 vector string for a vulnerability.",
+    "People ask for this when they have to put a severity on a security finding for a report and want it justified rather than guessed.",
+    "People ask for this when rating attack vector, attack complexity, privileges required, user interaction and impact on confidentiality, integrity and availability.",
+    "People ask for this when asking \"what's the CVSS for this?\" or comparing the severity of several findings."
+   ]
+  },
+  "trail-of-bits-skills/differential-review": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when reviewing a pull request, commit or diff for security problems.",
+    "People ask for this when a change touches login, payments or crypto and they want to know what else it could break before merging.",
+    "People ask for this when checking with git blame whether a change brings back a bug that was fixed before, and counting callers to size the blast radius.",
+    "People ask for this when finding which modified lines have no test covering them and writing up the security review as a markdown report."
+   ]
+  },
+  "trail-of-bits-skills/dimensional-analysis": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when auditing code for unit or decimal scaling bugs, such as mixing values with different units.",
+    "People ask for this when a DeFi protocol pays out a million times too much because one token has 6 decimals and another has 18.",
+    "People ask for this when checking WAD and RAY fixed-point math, the wrong token's decimals, or seconds mixed with milliseconds in formulas.",
+    "People ask for this when annotating a codebase with comments that record the unit and scale of each value."
+   ]
+  },
+  "trail-of-bits-skills/fp-check": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to know whether a specific reported bug is real or a false positive.",
+    "People ask for this when a scanner or another reviewer flagged a vulnerability and they doubt it can actually be reached or exploited.",
+    "People ask for this when tracing a suspected finding from attacker input to the dangerous code to reach a true positive or false positive verdict with evidence.",
+    "People ask for this when working through a batch of suspected findings to throw out the false alarms, not to find new bugs."
+   ]
+  },
+  "trail-of-bits-skills/property-based-testing": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when writing property-based tests with Hypothesis, fast-check, proptest, jqwik or rapid.",
+    "People ask for this when their hand-picked test examples keep passing but bugs still turn up on inputs nobody thought of.",
+    "People ask for this when testing that encode then decode round-trips, a parser or normalizer holds invariants, or a sort order is consistent.",
+    "People ask for this when writing Echidna or Medusa invariants for Solidity, or judging whether a shrunk counterexample is a wrong property or a real bug."
+   ]
+  },
+  "trail-of-bits-skills/sharp-edges": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when reviewing an API, library or config format for designs that make it easy for developers to make security mistakes.",
+    "People ask for this when users of their library keep misusing it in insecure ways and they wonder if the design itself is the problem.",
+    "People ask for this when finding footguns like dangerous defaults, algorithm choice left to the caller, silent failures and stringly-typed security settings.",
+    "People ask for this when checking whether a crypto or auth interface is secure by default and misuse-resistant."
+   ]
+  },
+  "trail-of-bits-skills/spec-to-code-compliance": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when checking whether code actually does what its whitepaper, protocol spec or design document says.",
+    "People ask for this when the docs promise one thing and they suspect the implementation quietly does something else.",
+    "People ask for this when listing which requirements hold, which the code contradicts, which are missing, and what the code does that no document mentions.",
+    "People ask for this when comparing a smart contract against its whitepaper or a service against its README guarantees."
+   ]
+  },
+  "trail-of-bits-skills/variant-analysis": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they found one bug and want to find every other place the same mistake appears in the codebase.",
+    "People ask for this when asking \"are there others like this?\" or \"is this the same bug?\" right after a vulnerability turns up in one file.",
+    "People ask for this when turning one known bug into a CodeQL or Semgrep query that matches its whole pattern family.",
+    "People ask for this when triaging a list of look-alike code sites against a known root cause."
+   ]
+  },
+  "trail-of-bits-skills/vulnerability-triage-brocards": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when triaging an incoming vulnerability report, CVE or bug bounty submission to decide whether it is valid.",
+    "People ask for this when they are flooded with security reports, many from automated tools, and need a quick way to dismiss the weak ones fairly.",
+    "People ask for this when applying rules of thumb like no vulnerability without a threat model, outside real usage, or from documented behavior.",
+    "People ask for this when deciding whether to accept, dismiss or ask for more information on a security finding before deeper analysis."
    ]
   },
   "ui-ux-pro-max/ui-ux-pro-max": {

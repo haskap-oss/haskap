@@ -1,0 +1,22 @@
+# adapters/knowledge_work_data_adapter/requirements.in
+# Purpose: The Python the data plugin's skills write and run (create-viz, data-visualization,
+#   statistical-analysis, validate-data and explore-data name pandas, numpy, matplotlib,
+#   seaborn, plotly and scipy's statistics), with DuckDB for its SQL skills on local files and
+#   openpyxl for spreadsheets, compiled into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-05 \
+#     requirements.in -o requirements.lock
+#   Each the newest release on PyPI two weeks before it was pinned; wheels only. Left out:
+#   kaleido (plotly's picture export starts a Chrome); its charts are saved as HTML or drawn
+#   with matplotlib.
+# Used by: maintainers, when the pin moves.
+pandas
+numpy
+scipy
+statsmodels
+matplotlib
+seaborn
+plotly
+duckdb
+openpyxl
+pyarrow

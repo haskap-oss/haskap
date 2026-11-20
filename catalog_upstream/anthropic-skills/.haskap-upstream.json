@@ -1,0 +1,15 @@
+{
+  "repo": "https://github.com/anthropics/skills",
+  "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+  "tag": "",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-20",
+  "tree_sha256": "7ca6180422428683aed753d70464d5e96649c6a2fb7a187eafd931dbf9ff0f66",
+  "paths": [
+    "skills/algorithmic-art",
+    "skills/canvas-design",
+    "skills/frontend-design",
+    "skills/internal-comms",
+    "skills/theme-factory"
+  ]
+}

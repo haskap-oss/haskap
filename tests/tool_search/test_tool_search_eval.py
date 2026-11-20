@@ -1,9 +1,10 @@
 # tests/tool_search/test_tool_search_eval.py
-# Purpose: Measures tool search with the real installed model on the 300 test requests of the tool-search experiment: the right skill must be in the top 20 for at least 95% of them.
+# Purpose: Measures tool search with the real installed model on the 300 test requests of the tool-search experiment and 4 for each pack added since: the right skill must be in the top 20 for at least 95% of them.
 # Used by: pytest (scripts/run_tests.py collects it; slow, and skipped where the model is not
 #   installed: ./setup.sh install tool-search).
 #
-# tests/fixtures/tool_search/queries.json: 300 requests a person might make, each naming the
+# tests/fixtures/tool_search/queries.json: 328 requests a person might make (the experiment's 300,
+# then 2 direct and 2 indirect for each skill pack added on 2026-11-19), each naming the
 # skill it should find ("<entry>/<name>"), half direct (they say what they want) and half
 # indirect (they only describe their situation). As in the experiment, a hit is that skill or a
 # skill of the same name from another entry. A request whose skill is not in the library (its entry unlisted, or not a skill pack)

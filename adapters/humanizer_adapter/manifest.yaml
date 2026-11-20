@@ -1,0 +1,108 @@
+# adapters/humanizer_adapter/manifest.yaml
+# Humanizer: Siqi Chen's humanizer skill (blader/humanizer), which rewrites AI-sounding prose
+# so it reads like its writer, run on a host agent, unmodified at the pinned commit in
+# catalog_upstream/humanizer (the whole repository: one skill at its root).
+# A skill pack (harness.entries.packs): its skill is offered read-only to a host agent entry,
+# which does the work under the host's adapter and Haskap's controls. It installs nothing.
+# Its scripts/validate-package.py is the repository's own check of its package files, not
+# part of the skill; agents/openai.yaml is Codex's display name for it.
+schema: 1
+id: humanizer
+name: Humanizer
+summary: >-
+  Rewrites text that sounds machine-written so it reads like a person wrote it, keeping what
+  it says: it finds the tells (stock words, staged openers, forced threes, dashes, filler)
+  and fixes them.
+outcome: Make this text sound less like AI
+kind: skill-pack
+shelf: content
+group: design-copy
+upstream:
+  repo: https://github.com/blader/humanizer
+  commit: a32f24407364c74c812b43c15926d638bee1e072
+  tag: ""
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Siqi Chen
+source:
+  path: catalog_upstream/humanizer
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: humanizer, path: ".", risk: R0}
+entry_points:
+  - id: rewrite
+    summary: Rewrites the text the task gives so it no longer reads as AI-written, in the working copy.
+    # Its host's entry point, run with the pack's skill offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 1800
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Its skill is instructions only.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from its skill (catalog_upstream/humanizer/SKILL.md: read the text and its
+# writer's voice, find each pattern of its catalogue, rewrite without changing what it says,
+# then its final read for patterns left or newly made), on your coding agent as this pack's
+# host. One model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following humanizer
+          does: Reads the text the task gives and how its writer sounds where the writer is known.
+    - id: rewrite
+      label: Rewrite
+      steps:
+        - id: fix
+          kind: agent
+          label: Rewrites the tells
+          note: The skill's patterns
+          does: >-
+            Finds the patterns that make text read as machine-written (stock words, staged
+            openers, forced threes, dashes, bold labels, filler) and rewrites them, keeping
+            every fact and claim.
+    - id: check
+      label: Check
+      steps:
+        - id: final
+          kind: check
+          label: Final read
+          note: Nothing new added
+          does: Reads the result again for patterns left or newly made, and that it still says the same thing.
+  edges:
+    - {from: agent, to: fix}
+    - {from: fix, to: final}

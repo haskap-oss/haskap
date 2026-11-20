@@ -94,6 +94,127 @@
     }
    ]
   },
+  "devops-skills": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "area": "main",
+   "skills": [
+    {
+     "name": "deployment-pipeline-design",
+     "description": "Design multi-stage CI/CD pipelines with approval gates, security checks, and deployment orchestration. Use this skill when designing zero-downtime deployment pipelines, implementing canary rollout strategies, setting up multi-environment promotion workflows, or debugging failed deployment gates in CI/CD.",
+     "path": "catalog_upstream/devops-skills/plugins/cicd-automation/skills/deployment-pipeline-design/SKILL.md"
+    },
+    {
+     "name": "github-actions-templates",
+     "description": "Create production-ready GitHub Actions workflows for automated testing, building, and deploying applications. Use when setting up CI/CD with GitHub Actions, automating development workflows, or creating reusable workflow templates.",
+     "path": "catalog_upstream/devops-skills/plugins/cicd-automation/skills/github-actions-templates/SKILL.md"
+    },
+    {
+     "name": "gitlab-ci-patterns",
+     "description": "Build GitLab CI/CD pipelines with multi-stage workflows, caching, and distributed runners for scalable automation. Use when implementing GitLab CI/CD, optimizing pipeline performance, or setting up automated testing and deployment.",
+     "path": "catalog_upstream/devops-skills/plugins/cicd-automation/skills/gitlab-ci-patterns/SKILL.md"
+    },
+    {
+     "name": "secrets-management",
+     "description": "Implement secure secrets management for CI/CD pipelines using Vault, AWS Secrets Manager, or native platform solutions. Use when handling sensitive credentials, rotating secrets, or securing CI/CD environments.",
+     "path": "catalog_upstream/devops-skills/plugins/cicd-automation/skills/secrets-management/SKILL.md"
+    },
+    {
+     "name": "cost-optimization",
+     "description": "Optimize cloud costs across AWS, Azure, GCP, and OCI through resource rightsizing, tagging strategies, reserved instances, and spending analysis. Use when reducing cloud expenses, analyzing infrastructure costs, or implementing cost governance policies.",
+     "path": "catalog_upstream/devops-skills/plugins/cloud-infrastructure/skills/cost-optimization/SKILL.md"
+    },
+    {
+     "name": "hybrid-cloud-networking",
+     "description": "Configure secure, high-performance connectivity between on-premises infrastructure and cloud platforms using VPN and dedicated connections. Use when building hybrid cloud architectures, connecting data centers to cloud, or implementing secure cross-premises networking.",
+     "path": "catalog_upstream/devops-skills/plugins/cloud-infrastructure/skills/hybrid-cloud-networking/SKILL.md"
+    },
+    {
+     "name": "istio-traffic-management",
+     "description": "Configure Istio traffic management including routing, load balancing, circuit breakers, and canary deployments. Use when implementing service mesh traffic policies, progressive delivery, or resilience patterns.",
+     "path": "catalog_upstream/devops-skills/plugins/cloud-infrastructure/skills/istio-traffic-management/SKILL.md"
+    },
+    {
+     "name": "linkerd-patterns",
+     "description": "Implement Linkerd service mesh patterns for lightweight, security-focused service mesh deployments. Use when setting up Linkerd, configuring traffic policies, or implementing zero-trust networking with minimal overhead.",
+     "path": "catalog_upstream/devops-skills/plugins/cloud-infrastructure/skills/linkerd-patterns/SKILL.md"
+    },
+    {
+     "name": "mtls-configuration",
+     "description": "Configure mutual TLS (mTLS) for zero-trust service-to-service communication. Use when implementing zero-trust networking, certificate management, or securing internal service communication.",
+     "path": "catalog_upstream/devops-skills/plugins/cloud-infrastructure/skills/mtls-configuration/SKILL.md"
+    },
+    {
+     "name": "multi-cloud-architecture",
+     "description": "Design multi-cloud architectures using a decision framework to select and integrate services across AWS, Azure, GCP, and OCI. Use when building multi-cloud systems, avoiding vendor lock-in, or leveraging best-of-breed services from multiple providers.",
+     "path": "catalog_upstream/devops-skills/plugins/cloud-infrastructure/skills/multi-cloud-architecture/SKILL.md"
+    },
+    {
+     "name": "service-mesh-observability",
+     "description": "Implement comprehensive observability for service meshes including distributed tracing, metrics, and visualization. Use when setting up mesh monitoring, debugging latency issues, or implementing SLOs for service communication.",
+     "path": "catalog_upstream/devops-skills/plugins/cloud-infrastructure/skills/service-mesh-observability/SKILL.md"
+    },
+    {
+     "name": "terraform-module-library",
+     "description": "Build reusable Terraform modules for AWS, Azure, GCP, and OCI infrastructure following infrastructure-as-code best practices. Use when creating infrastructure modules, standardizing cloud provisioning, or implementing reusable IaC components.",
+     "path": "catalog_upstream/devops-skills/plugins/cloud-infrastructure/skills/terraform-module-library/SKILL.md"
+    },
+    {
+     "name": "incident-runbook-templates",
+     "description": "Create structured incident response runbooks with step-by-step procedures, escalation paths, and recovery actions. Use this skill when building a service outage runbook for a payment processing system; creating database incident procedures covering connection pool exhaustion, replication lag, and disk space alerts; onboarding new on-call engineers who need step-by-step recovery guides written for a 3 AM brain; or standardizing escalation matrices across multiple engineering teams.",
+     "path": "catalog_upstream/devops-skills/plugins/incident-response/skills/incident-runbook-templates/SKILL.md"
+    },
+    {
+     "name": "on-call-handoff-patterns",
+     "description": "Master on-call shift handoffs with context transfer, escalation procedures, and documentation. Use this skill when transitioning on-call responsibilities between engineers and ensuring the incoming responder has full situational awareness, when writing a shift summary that captures active incidents, ongoing investigations, and recent changes, when handing off mid-incident so a fresh engineer can take over the incident commander role without losing context, when onboarding a new engineer to the on-call rotation for the first time, or when auditing and improving the quality of existing handoff processes across teams.",
+     "path": "catalog_upstream/devops-skills/plugins/incident-response/skills/on-call-handoff-patterns/SKILL.md"
+    },
+    {
+     "name": "postmortem-writing",
+     "description": "Write effective blameless postmortems with root cause analysis, timelines, and action items. Use when conducting incident reviews, writing postmortem documents, or improving incident response processes.",
+     "path": "catalog_upstream/devops-skills/plugins/incident-response/skills/postmortem-writing/SKILL.md"
+    },
+    {
+     "name": "gitops-workflow",
+     "description": "Implement GitOps workflows with ArgoCD and Flux for automated, declarative Kubernetes deployments with continuous reconciliation. Use when implementing GitOps practices, automating Kubernetes deployments, or setting up declarative infrastructure management.",
+     "path": "catalog_upstream/devops-skills/plugins/kubernetes-operations/skills/gitops-workflow/SKILL.md"
+    },
+    {
+     "name": "helm-chart-scaffolding",
+     "description": "Design, organize, and manage Helm charts for templating and packaging Kubernetes applications with reusable configurations. Use when creating Helm charts, packaging Kubernetes applications, or implementing templated deployments.",
+     "path": "catalog_upstream/devops-skills/plugins/kubernetes-operations/skills/helm-chart-scaffolding/SKILL.md"
+    },
+    {
+     "name": "k8s-manifest-generator",
+     "description": "Create production-ready Kubernetes manifests for Deployments, Services, ConfigMaps, and Secrets following best practices and security standards. Use when generating Kubernetes YAML manifests, creating K8s resources, or implementing production-grade Kubernetes configurations.",
+     "path": "catalog_upstream/devops-skills/plugins/kubernetes-operations/skills/k8s-manifest-generator/SKILL.md"
+    },
+    {
+     "name": "k8s-security-policies",
+     "description": "Implement Kubernetes security policies including NetworkPolicy, PodSecurityPolicy, and RBAC for production-grade security. Use when securing Kubernetes clusters, implementing network isolation, or enforcing pod security standards.",
+     "path": "catalog_upstream/devops-skills/plugins/kubernetes-operations/skills/k8s-security-policies/SKILL.md"
+    },
+    {
+     "name": "distributed-tracing",
+     "description": "Implement distributed tracing with Jaeger and Tempo to track requests across microservices and identify performance bottlenecks. Use when debugging microservices, analyzing request flows, or implementing observability for distributed systems.",
+     "path": "catalog_upstream/devops-skills/plugins/observability-monitoring/skills/distributed-tracing/SKILL.md"
+    },
+    {
+     "name": "grafana-dashboards",
+     "description": "Create and manage production Grafana dashboards for real-time visualization of system and application metrics. Use when building monitoring dashboards, visualizing metrics, or creating operational observability interfaces.",
+     "path": "catalog_upstream/devops-skills/plugins/observability-monitoring/skills/grafana-dashboards/SKILL.md"
+    },
+    {
+     "name": "prometheus-configuration",
+     "description": "Set up Prometheus for comprehensive metric collection, storage, and monitoring of infrastructure and applications. Use when implementing metrics collection, setting up monitoring infrastructure, or configuring alerting systems.",
+     "path": "catalog_upstream/devops-skills/plugins/observability-monitoring/skills/prometheus-configuration/SKILL.md"
+    },
+    {
+     "name": "slo-implementation",
+     "description": "Define and implement Service Level Indicators (SLIs) and Service Level Objectives (SLOs) with error budgets and alerting. Use when establishing reliability targets, implementing SRE practices, or measuring service performance.",
+     "path": "catalog_upstream/devops-skills/plugins/observability-monitoring/skills/slo-implementation/SKILL.md"
+    }
+   ]
+  },
   "playwright-test": {
    "pinned": "cfe490d941f992655948eee8fd4fd94e1c4234bf",
    "area": "main",
@@ -581,6 +702,48 @@
      "name": "seo-technical",
      "description": "Audit technical SEO across crawlability, indexability, security, URLs, mobile, Core Web Vitals, rendering, structured data, and IndexNow. Use when the user asks for a technical SEO audit or about crawling, indexing, rendering, or site speed. Exclude content strategy and backlinks.",
      "path": "catalog_upstream/claude-seo/skills/seo-technical/SKILL.md"
+    }
+   ]
+  },
+  "anthropic-skills": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "area": "main",
+   "skills": [
+    {
+     "name": "algorithmic-art",
+     "description": "Creating algorithmic art using p5.js with seeded randomness and interactive parameter exploration. Use this when users request creating art using code, generative art, algorithmic art, flow fields, or particle systems. Create original algorithmic art rather than copying existing artists' work to avoid copyright violations.",
+     "path": "catalog_upstream/anthropic-skills/skills/algorithmic-art/SKILL.md"
+    },
+    {
+     "name": "canvas-design",
+     "description": "Create beautiful visual art in .png and .pdf documents using design philosophy. You should use this skill when the user asks to create a poster, piece of art, design, or other static piece. Create original visual designs, never copying existing artists' work to avoid copyright violations.",
+     "path": "catalog_upstream/anthropic-skills/skills/canvas-design/SKILL.md"
+    },
+    {
+     "name": "frontend-design",
+     "description": "Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults.",
+     "path": "catalog_upstream/anthropic-skills/skills/frontend-design/SKILL.md"
+    },
+    {
+     "name": "internal-comms",
+     "description": "A set of resources to help me write all kinds of internal communications, using the formats that my company likes to use. Claude should use this skill whenever asked to write some sort of internal communications (status reports, leadership updates, 3P updates, company newsletters, FAQs, incident reports, project updates, etc.).",
+     "path": "catalog_upstream/anthropic-skills/skills/internal-comms/SKILL.md"
+    },
+    {
+     "name": "theme-factory",
+     "description": "Toolkit for styling artifacts with a theme. These artifacts can be slides, docs, reportings, HTML landing pages, etc. There are 10 pre-set themes with colors/fonts that you can apply to any artifact that has been creating, or can generate a new theme on-the-fly.",
+     "path": "catalog_upstream/anthropic-skills/skills/theme-factory/SKILL.md"
+    }
+   ]
+  },
+  "humanizer": {
+   "pinned": "a32f24407364c74c812b43c15926d638bee1e072",
+   "area": "main",
+   "skills": [
+    {
+     "name": "humanizer",
+     "description": "Rewrite AI-sounding text so it reads like the writer without changing what it says. Use when editing or reviewing prose for AI tells: not-X-but-Y contrasts, one-line closers, staged openers, forced triads, dashes everywhere, inflated claims, sales language, stock AI words, bold labels, or filler.",
+     "path": "catalog_upstream/humanizer/SKILL.md"
     }
    ]
   },
@@ -1792,6 +1955,347 @@
     }
    ]
   },
+  "pm-skills": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "area": "main",
+   "skills": [
+    {
+     "name": "ab-test-analysis",
+     "description": "Analyze A/B test results with statistical significance, sample size validation, confidence intervals, and ship/extend/stop recommendations. Use when evaluating experiment results, checking if a test reached significance, interpreting split test data, or deciding whether to ship a variant.",
+     "path": "catalog_upstream/pm-skills/pm-data-analytics/skills/ab-test-analysis/SKILL.md"
+    },
+    {
+     "name": "cohort-analysis",
+     "description": "Perform cohort analysis on user engagement data — retention curves, feature adoption trends, and segment-level insights. Use when analyzing user retention by cohort, studying feature adoption over time, investigating churn patterns, or identifying engagement trends.",
+     "path": "catalog_upstream/pm-skills/pm-data-analytics/skills/cohort-analysis/SKILL.md"
+    },
+    {
+     "name": "sql-queries",
+     "description": "Generate SQL queries from natural language descriptions. Supports BigQuery, PostgreSQL, MySQL, and other dialects. Reads database schemas from uploaded diagrams or documentation. Use when writing SQL, building data reports, exploring databases, or translating business questions into queries.",
+     "path": "catalog_upstream/pm-skills/pm-data-analytics/skills/sql-queries/SKILL.md"
+    },
+    {
+     "name": "brainstorm-okrs",
+     "description": "Brainstorm team-level OKRs aligned with company objectives — qualitative objectives with measurable key results. Use when setting quarterly OKRs, aligning team goals with company strategy, drafting objectives, or learning how to write effective OKRs.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/brainstorm-okrs/SKILL.md"
+    },
+    {
+     "name": "create-prd",
+     "description": "Create a lean, decision-ready Product Requirements Document with an 8-section template: summary, contacts, background, objective, market segments, value propositions (6-part JTBD template), solution, and release. Lean by default (about one to two pages), with a fuller spec on request. Use when writing a PRD, documenting product requirements, preparing a feature spec, or reviewing an existing PRD.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/create-prd/SKILL.md"
+    },
+    {
+     "name": "dummy-dataset",
+     "description": "Generate realistic dummy datasets for testing with customizable columns, constraints, and output formats (CSV, JSON, SQL, Python script). Use when creating test data, building mock datasets, or generating sample data for development and demos.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/dummy-dataset/SKILL.md"
+    },
+    {
+     "name": "job-stories",
+     "description": "Create job stories using the 'When [situation], I want to [motivation], so I can [outcome]' format with detailed acceptance criteria. Use when writing job stories, creating JTBD-style backlog items, or expressing user situations and motivations.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/job-stories/SKILL.md"
+    },
+    {
+     "name": "outcome-roadmap",
+     "description": "Transform an output-focused roadmap into an outcome-focused one that communicates strategic intent. Rewrites initiatives as outcome statements reflecting user and business impacts. Use when shifting to outcome roadmaps, making a roadmap more strategic, or rewriting feature lists as outcomes.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/outcome-roadmap/SKILL.md"
+    },
+    {
+     "name": "pre-mortem",
+     "description": "Run a pre-mortem risk analysis on a PRD or launch plan. Categorizes risks as Tigers (real problems), Paper Tigers (overblown concerns), and Elephants (unspoken worries), then classifies as launch-blocking, fast-follow, or track. Use when preparing for launch, stress-testing a product plan, or identifying what could go wrong.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/pre-mortem/SKILL.md"
+    },
+    {
+     "name": "prioritization-frameworks",
+     "description": "Reference guide to 9 prioritization frameworks with formulas, when-to-use guidance, and templates — RICE, ICE, Kano, MoSCoW, Opportunity Score, and more. Use when selecting a prioritization method, comparing frameworks like RICE vs ICE, or learning how different prioritization approaches work.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/prioritization-frameworks/SKILL.md"
+    },
+    {
+     "name": "release-notes",
+     "description": "Generate user-facing release notes from tickets, PRDs, or changelogs. Creates clear, engaging summaries organized by category (new features, improvements, fixes). Use when writing release notes, creating changelogs, announcing product updates, or summarizing what shipped.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/release-notes/SKILL.md"
+    },
+    {
+     "name": "retro",
+     "description": "Facilitate a structured sprint retrospective — what went well, what didn't, and prioritized action items with owners and deadlines. Use when running a retrospective, reflecting on a sprint, creating action items from team feedback, or learning how to run effective retros.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/retro/SKILL.md"
+    },
+    {
+     "name": "sprint-plan",
+     "description": "Plan a sprint with capacity estimation, story selection, dependency mapping, and risk identification. Use when preparing for sprint planning, estimating team capacity, selecting stories, or balancing sprint scope against velocity.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/sprint-plan/SKILL.md"
+    },
+    {
+     "name": "stakeholder-map",
+     "description": "Build a stakeholder map using a power/interest grid, identify communication strategies per quadrant, and generate a communication plan. Use when managing stakeholders, preparing for a launch, aligning cross-functional teams, or planning stakeholder engagement.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/stakeholder-map/SKILL.md"
+    },
+    {
+     "name": "strategy-red-team",
+     "description": "Red-team a PRD, roadmap, or strategy by attacking its load-bearing assumptions before reality does. Steelmans then attacks each claim, ranks failure modes by impact × likelihood × cheapness-to-test, and returns the cheapest test and kill criteria for each. Use when stress-testing a plan, pressure-testing a strategy, challenging assumptions, or preparing a doc for executive review.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/strategy-red-team/SKILL.md"
+    },
+    {
+     "name": "summarize-meeting",
+     "description": "Summarize a meeting transcript into structured notes with date, participants, topic, key decisions, summary points, and action items. Use when processing meeting recordings, creating meeting notes, writing meeting minutes, or recapping discussions.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/summarize-meeting/SKILL.md"
+    },
+    {
+     "name": "test-scenarios",
+     "description": "Create comprehensive test scenarios from user stories with test objectives, starting conditions, user roles, step-by-step actions, and expected outcomes. Use when writing QA test cases, creating test plans, defining acceptance tests, or preparing for feature validation.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/test-scenarios/SKILL.md"
+    },
+    {
+     "name": "user-stories",
+     "description": "Create user stories following the 3 C's (Card, Conversation, Confirmation) and INVEST criteria with descriptions, design links, and acceptance criteria. Use when writing user stories, breaking down features into backlog items, or defining acceptance criteria.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/user-stories/SKILL.md"
+    },
+    {
+     "name": "wwas",
+     "description": "Create product backlog items in Why-What-Acceptance format — independent, valuable, testable items with strategic context. Use when writing structured backlog items, breaking features into work items, or using the WWA format.",
+     "path": "catalog_upstream/pm-skills/pm-execution/skills/wwas/SKILL.md"
+    },
+    {
+     "name": "beachhead-segment",
+     "description": "Identify the first beachhead market segment for a product launch. Evaluates segments against burning pain, willingness to pay, winnable market share, and referral potential. Use when choosing a first market, targeting an initial customer segment, or planning market entry strategy.",
+     "path": "catalog_upstream/pm-skills/pm-go-to-market/skills/beachhead-segment/SKILL.md"
+    },
+    {
+     "name": "competitive-battlecard",
+     "description": "Create sales-ready competitive battlecards comparing your product against a specific competitor — positioning, feature comparison, objection handling, and win/loss patterns. Use when preparing sales teams, creating competitive materials, or responding to 'why not competitor X?'",
+     "path": "catalog_upstream/pm-skills/pm-go-to-market/skills/competitive-battlecard/SKILL.md"
+    },
+    {
+     "name": "growth-loops",
+     "description": "Identify growth loops (flywheels) for sustainable traction. Evaluates 5 loop types: Viral, Usage, Collaboration, User-Generated, and Referral. Use when designing growth mechanisms, building product-led traction, or understanding how growth loops work.",
+     "path": "catalog_upstream/pm-skills/pm-go-to-market/skills/growth-loops/SKILL.md"
+    },
+    {
+     "name": "gtm-motions",
+     "description": "Identify the best GTM motions and tools across 7 motion types: Inbound, Outbound, Paid Digital, Community, Partners, ABM, and PLG. Use when selecting marketing channels, choosing between inbound and outbound strategy, or planning cross-channel campaigns.",
+     "path": "catalog_upstream/pm-skills/pm-go-to-market/skills/gtm-motions/SKILL.md"
+    },
+    {
+     "name": "gtm-strategy",
+     "description": "Create a go-to-market strategy covering marketing channels, messaging, success metrics, and launch timeline. Use when planning a product launch, creating a GTM plan from scratch, or defining a launch strategy for a new market.",
+     "path": "catalog_upstream/pm-skills/pm-go-to-market/skills/gtm-strategy/SKILL.md"
+    },
+    {
+     "name": "ideal-customer-profile",
+     "description": "Identify the Ideal Customer Profile (ICP) from research data with demographics, behaviors, JTBD, and needs. Use when defining your ICP, analyzing PMF survey data, or understanding who your best customers are.",
+     "path": "catalog_upstream/pm-skills/pm-go-to-market/skills/ideal-customer-profile/SKILL.md"
+    },
+    {
+     "name": "competitor-analysis",
+     "description": "Analyze competitors with strengths, weaknesses, and differentiation opportunities. Identifies direct competitors and maps the competitive landscape. Use when doing competitive research, preparing a competitive brief, or finding differentiation opportunities.",
+     "path": "catalog_upstream/pm-skills/pm-market-research/skills/competitor-analysis/SKILL.md"
+    },
+    {
+     "name": "customer-journey-map",
+     "description": "Create an end-to-end customer journey map with stages, touchpoints, emotions, pain points, and opportunities. Use when mapping the customer experience, identifying friction points, improving onboarding, or visualizing the user journey.",
+     "path": "catalog_upstream/pm-skills/pm-market-research/skills/customer-journey-map/SKILL.md"
+    },
+    {
+     "name": "market-segments",
+     "description": "Identify 3-5 potential customer segments with demographics, JTBD, and product fit analysis. Use when exploring market segments, identifying target audiences, evaluating new markets, or learning how to segment a market.",
+     "path": "catalog_upstream/pm-skills/pm-market-research/skills/market-segments/SKILL.md"
+    },
+    {
+     "name": "market-sizing",
+     "description": "Estimate market size using TAM, SAM, and SOM with top-down and bottom-up approaches. Use when sizing a market opportunity, estimating addressable market, preparing for investor pitches, or evaluating market entry.",
+     "path": "catalog_upstream/pm-skills/pm-market-research/skills/market-sizing/SKILL.md"
+    },
+    {
+     "name": "sentiment-analysis",
+     "description": "Analyze user feedback data to identify segments with sentiment scores, JTBD, and product satisfaction insights. Use when analyzing user feedback at scale, running sentiment analysis on reviews or surveys, or identifying satisfaction patterns.",
+     "path": "catalog_upstream/pm-skills/pm-market-research/skills/sentiment-analysis/SKILL.md"
+    },
+    {
+     "name": "survey-design",
+     "description": "Writing or reviewing a survey or questionnaire: customer feedback, NPS, CSAT, CES, pricing, market research, an in-app survey. Starts from the decision, asks about facts, pilots it, and reports the sample honestly.",
+     "path": "catalog_upstream/pm-skills/pm-market-research/skills/survey-design/SKILL.md"
+    },
+    {
+     "name": "user-personas",
+     "description": "Create refined user personas from research data — 3 personas with JTBD, pains, gains, and unexpected insights. Use when building personas from survey data, creating user profiles from research, or segmenting users for product decisions.",
+     "path": "catalog_upstream/pm-skills/pm-market-research/skills/user-personas/SKILL.md"
+    },
+    {
+     "name": "user-segmentation",
+     "description": "Segment users from feedback data based on behavior, JTBD, and needs. Identifies at least 3 distinct user segments. Use when segmenting a user base, analyzing diverse user feedback, or building a segmentation model.",
+     "path": "catalog_upstream/pm-skills/pm-market-research/skills/user-segmentation/SKILL.md"
+    },
+    {
+     "name": "marketing-ideas",
+     "description": "Generate 5 creative, cost-effective marketing ideas with channels, messaging, and engagement rationale. Use when brainstorming marketing campaigns, planning product promotion, or looking for creative marketing tactics.",
+     "path": "catalog_upstream/pm-skills/pm-marketing-growth/skills/marketing-ideas/SKILL.md"
+    },
+    {
+     "name": "north-star-metric",
+     "description": "Define a North Star Metric and 3-5 supporting input metrics that form a metrics constellation. Classify the business game (Attention, Transaction, Productivity) and validate against 7 criteria for an effective North Star. Use when choosing a North Star Metric, setting up a metrics framework, learning about the North Star Framework, or deciding what to measure.",
+     "path": "catalog_upstream/pm-skills/pm-marketing-growth/skills/north-star-metric/SKILL.md"
+    },
+    {
+     "name": "positioning-ideas",
+     "description": "Brainstorm product positioning ideas differentiated from competitors. Identifies top competitors and generates positioning statements with rationale. Use when developing product positioning, differentiating from competitors, or crafting brand positioning strategy.",
+     "path": "catalog_upstream/pm-skills/pm-marketing-growth/skills/positioning-ideas/SKILL.md"
+    },
+    {
+     "name": "product-name",
+     "description": "Brainstorm 5 unique, memorable product names with rationale aligned to brand values and target audience. Use when naming a new product, rebranding, or exploring product name ideas.",
+     "path": "catalog_upstream/pm-skills/pm-marketing-growth/skills/product-name/SKILL.md"
+    },
+    {
+     "name": "value-prop-statements",
+     "description": "Generate value proposition statements for marketing, sales, and onboarding from existing value propositions. Use when writing marketing copy, creating sales messaging, or crafting onboarding messages.",
+     "path": "catalog_upstream/pm-skills/pm-marketing-growth/skills/value-prop-statements/SKILL.md"
+    },
+    {
+     "name": "analyze-feature-requests",
+     "description": "Analyze and prioritize a list of feature requests by theme, strategic alignment, impact, effort, and risk. Use when reviewing customer feature requests, triaging a backlog, or making prioritization decisions.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/analyze-feature-requests/SKILL.md"
+    },
+    {
+     "name": "brainstorm-experiments-existing",
+     "description": "Design experiments to test assumptions for an existing product — prototypes, A/B tests, spikes, and other low-effort validation methods. Use when validating assumptions, testing feature ideas cheaply, or planning product experiments.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/brainstorm-experiments-existing/SKILL.md"
+    },
+    {
+     "name": "brainstorm-experiments-new",
+     "description": "Design lean startup experiments (pretotypes) for a new product. Creates XYZ hypotheses and suggests low-effort validation methods like landing pages, explainer videos, and pre-orders. Use when validating a new product idea, creating pretotypes, or testing market demand.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/brainstorm-experiments-new/SKILL.md"
+    },
+    {
+     "name": "brainstorm-ideas-existing",
+     "description": "Brainstorm product ideas for an existing product using multi-perspective ideation from PM, Designer, and Engineer viewpoints. Use when generating new feature ideas, brainstorming solutions for an identified opportunity, or ideating with a product trio.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/brainstorm-ideas-existing/SKILL.md"
+    },
+    {
+     "name": "brainstorm-ideas-new",
+     "description": "Brainstorm feature ideas for a new product in initial discovery from PM, Designer, and Engineer perspectives. Use when starting product discovery for a new product, exploring features for a startup idea, or doing initial ideation.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/brainstorm-ideas-new/SKILL.md"
+    },
+    {
+     "name": "identify-assumptions-existing",
+     "description": "Identify risky assumptions for a feature idea in an existing product across Value, Usability, Viability, and Feasibility. Uses multi-perspective devil's advocate thinking. Use when stress-testing a feature idea, doing risk assessment, or preparing for assumption mapping.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/identify-assumptions-existing/SKILL.md"
+    },
+    {
+     "name": "identify-assumptions-new",
+     "description": "Identify risky assumptions for a new product idea across 8 risk categories including Go-to-Market, Strategy, and Team. Use when evaluating startup risks, assessing a new product concept, or mapping assumptions for a new venture.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/identify-assumptions-new/SKILL.md"
+    },
+    {
+     "name": "interview-script",
+     "description": "Create a structured customer interview script with JTBD probing questions, warm-up, core exploration, and wrap-up sections. Follows The Mom Test principles — no leading questions, no pitching, focus on past behavior. Use when preparing for user interviews, creating interview guides, or planning discovery research.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/interview-script/SKILL.md"
+    },
+    {
+     "name": "metrics-dashboard",
+     "description": "Define and design a product metrics dashboard with key metrics, data sources, visualization types, and alert thresholds. Use when creating a metrics dashboard, defining KPIs, setting up product analytics, or building a data monitoring plan.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/metrics-dashboard/SKILL.md"
+    },
+    {
+     "name": "opportunity-solution-tree",
+     "description": "Build an Opportunity Solution Tree (OST) to structure product discovery — map a desired outcome to opportunities, solutions, and experiments. Based on Teresa Torres' Continuous Discovery Habits. Use when structuring discovery work, mapping opportunities to solutions, or deciding what to build next.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/opportunity-solution-tree/SKILL.md"
+    },
+    {
+     "name": "prioritize-assumptions",
+     "description": "Prioritize assumptions using an Impact × Risk matrix and suggest experiments for each. Use when triaging a list of assumptions, deciding what to test first, or applying the assumption prioritization canvas.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/prioritize-assumptions/SKILL.md"
+    },
+    {
+     "name": "prioritize-features",
+     "description": "Prioritize a backlog of feature ideas based on impact, effort, risk, and strategic alignment with top 5 recommendations. Use when prioritizing a feature backlog, making scope decisions, or ranking product ideas.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/prioritize-features/SKILL.md"
+    },
+    {
+     "name": "summarize-interview",
+     "description": "Summarize a customer interview transcript into a structured template with JTBD, satisfaction signals, and action items. Use when processing interview recordings or transcripts, synthesizing discovery interviews, or creating interview summaries.",
+     "path": "catalog_upstream/pm-skills/pm-product-discovery/skills/summarize-interview/SKILL.md"
+    },
+    {
+     "name": "ansoff-matrix",
+     "description": "Generate an Ansoff Matrix analysis mapping growth strategies across market penetration, market development, product development, and diversification. Use when considering growth options, planning market expansion, or evaluating strategic growth paths.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/ansoff-matrix/SKILL.md"
+    },
+    {
+     "name": "business-model",
+     "description": "Generate a Business Model Canvas with all 9 building blocks. Use when creating a business model, documenting how a business creates value, or analyzing an existing business model.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/business-model/SKILL.md"
+    },
+    {
+     "name": "lean-canvas",
+     "description": "Generate a Lean Canvas with problem, solution, metrics, cost structure, UVP, unfair advantage, channels, segments, and revenue. Use when exploring a lean startup canvas, testing a business hypothesis, or modeling a new venture.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/lean-canvas/SKILL.md"
+    },
+    {
+     "name": "monetization-strategy",
+     "description": "Brainstorm 3-5 monetization strategies with audience fit, risks, and validation experiments. Use when exploring revenue models, evaluating pricing strategies, or deciding how to monetize a product.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/monetization-strategy/SKILL.md"
+    },
+    {
+     "name": "pestle-analysis",
+     "description": "Perform a PESTLE analysis covering Political, Economic, Social, Technological, Legal, and Environmental factors. Use when assessing the macro environment, doing strategic planning, or evaluating external factors affecting your business.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/pestle-analysis/SKILL.md"
+    },
+    {
+     "name": "porters-five-forces",
+     "description": "Perform Porter's Five Forces analysis — competitive rivalry, supplier power, buyer power, threat of substitutes, and threat of new entrants. Use when analyzing industry dynamics, assessing competitive forces, or evaluating market attractiveness.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/porters-five-forces/SKILL.md"
+    },
+    {
+     "name": "pricing-strategy",
+     "description": "Analyze and design pricing strategies including pricing models, competitive pricing analysis, willingness-to-pay estimation, and price elasticity. Use when setting prices, evaluating pricing models, preparing for a pricing change, or comparing freemium vs paid approaches.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/pricing-strategy/SKILL.md"
+    },
+    {
+     "name": "product-strategy",
+     "description": "Create a comprehensive product strategy using the 9-section Product Strategy Canvas — vision, segments, costs, value propositions, trade-offs, metrics, growth, capabilities, and defensibility. Use when building a product strategy, creating a strategic plan, or defining product direction.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/product-strategy/SKILL.md"
+    },
+    {
+     "name": "product-vision",
+     "description": "Brainstorm an inspiring, achievable, and emotional product vision that motivates teams and aligns stakeholders. Use when defining or refining a product vision, creating a vision statement, or aligning the team around a shared direction.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/product-vision/SKILL.md"
+    },
+    {
+     "name": "startup-canvas",
+     "description": "Generate a Startup Canvas combining Product Strategy (9 sections) and Business Model (costs + revenue) for a new product. An alternative to BMC and Lean Canvas that separates strategy from business model. Use when launching a new product or evaluating a startup concept.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/startup-canvas/SKILL.md"
+    },
+    {
+     "name": "swot-analysis",
+     "description": "Perform a detailed SWOT analysis — strengths, weaknesses, opportunities, and threats with actionable recommendations. Use when doing strategic assessment, competitive analysis, or evaluating a product or business position.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/swot-analysis/SKILL.md"
+    },
+    {
+     "name": "value-proposition",
+     "description": "Design a detailed value proposition using a 6-part JTBD template — Who, Why, What before, How, What after, Alternatives. Use when creating a value proposition, analyzing customer value delivery, or articulating why customers should choose your product.",
+     "path": "catalog_upstream/pm-skills/pm-product-strategy/skills/value-proposition/SKILL.md"
+    },
+    {
+     "name": "draft-nda",
+     "description": "Draft a detailed Non-Disclosure Agreement between two parties covering information types, jurisdiction, and clauses needing legal review. Use when creating confidentiality agreements or preparing an NDA for a partnership.",
+     "path": "catalog_upstream/pm-skills/pm-toolkit/skills/draft-nda/SKILL.md"
+    },
+    {
+     "name": "grammar-check",
+     "description": "Identify grammar, logical, and flow errors in text and suggest targeted fixes without rewriting the entire text. Use when proofreading content, checking writing quality, or reviewing a draft.",
+     "path": "catalog_upstream/pm-skills/pm-toolkit/skills/grammar-check/SKILL.md"
+    },
+    {
+     "name": "privacy-policy",
+     "description": "Draft a detailed privacy policy covering data types, jurisdiction, GDPR and compliance considerations, and clauses needing legal review. Use when creating a privacy policy, updating data protection documentation, or preparing for compliance.",
+     "path": "catalog_upstream/pm-skills/pm-toolkit/skills/privacy-policy/SKILL.md"
+    },
+    {
+     "name": "review-resume",
+     "description": "Comprehensive PM resume review and tailoring against 10 best practices including XYZ+S formula, keyword optimization, job-specific tailoring, and structure. Use when reviewing a PM resume, preparing for job applications, or improving resume impact.",
+     "path": "catalog_upstream/pm-skills/pm-toolkit/skills/review-resume/SKILL.md"
+    }
+   ]
+  },
   "explain-simply": {
    "pinned": "e0009a385c480fb0b5687e7412df67c7c64f7cee",
    "area": "main",
@@ -1800,6 +2304,319 @@
      "name": "explain-simply",
      "description": "Explain anything in plain language — a contract clause, a medical term, a tax rule, a tech acronym, a news story — layered from a one-liner to as much depth as you want. Use when asked to explain like I'm 5, explain this simply, break this down in plain English, or what does this even mean. Produces the one-sentence version, a plain-language explanation with a concrete analogy, the 'why it matters to you,' and an honest note on anything genuinely uncertain or oversimplified.",
      "path": "catalog_upstream/explain-simply/skills/explain-simply/SKILL.md"
+    }
+   ]
+  },
+  "education-skills": {
+   "pinned": "135d6275e7db0657d70b147f46d3191c5430677d",
+   "area": "main",
+   "skills": [
+    {
+     "name": "assessment-validity-checker",
+     "description": "Audit a proposed assessment for construct validity, reliability, and alignment to learning objectives. Use when reviewing or quality-assuring assessments before deployment.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/assessment-validity-checker/SKILL.md"
+    },
+    {
+     "name": "backwards-design-unit-planner",
+     "description": "Plan a unit using backwards design from desired outcomes through assessment evidence to learning activities. Use when starting a new unit or redesigning an existing one from standards.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/backwards-design-unit-planner/SKILL.md"
+    },
+    {
+     "name": "competency-unpacker",
+     "description": "Unpack a broad standard or competency descriptor into specific, assessable success criteria and sub-skills. Use when interpreting curriculum standards or writing learning objectives.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/competency-unpacker/SKILL.md"
+    },
+    {
+     "name": "criterion-referenced-rubric-generator",
+     "description": "Generate a criterion-referenced rubric with descriptive performance levels for a task or objective. Use for marking guides and general curriculum contexts. For Manning programmes where Competent = success, use coherent-rubric-logic-builder instead.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/criterion-referenced-rubric-generator/SKILL.md"
+    },
+    {
+     "name": "curriculum-knowledge-architecture-designer",
+     "description": "Map the epistemic structure of a subject to determine knowledge types and inform curriculum sequencing. Use when designing courses, restructuring programmes, or analysing knowledge architecture.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/curriculum-knowledge-architecture-designer/SKILL.md"
+    },
+    {
+     "name": "differentiation-adapter",
+     "description": "Adapt a classroom task for specific learner needs while preserving the core learning objective intact. Use when differentiating for SEND, EAL, gifted, ADHD, dyslexia, or anxiety.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/differentiation-adapter/SKILL.md"
+    },
+    {
+     "name": "discipline-specific-critical-thinking-task-designer",
+     "description": "Design discipline-specific critical thinking tasks grounded in knowledge-contingent reasoning rather than generic skills. Use when embedding higher-order thinking into subject content.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/discipline-specific-critical-thinking-task-designer/SKILL.md"
+    },
+    {
+     "name": "formative-assessment-technique-selector",
+     "description": "Select the right formative assessment technique for a specific learning moment, purpose, and age group. Use when choosing how to check understanding during, between, or after lessons.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/formative-assessment-technique-selector/SKILL.md"
+    },
+    {
+     "name": "gap-analysis-from-student-work",
+     "description": "Analyse student work against criteria to identify specific gaps between current performance and learning objectives. Use when reviewing submissions, planning feedback, or diagnosing learning needs.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/gap-analysis-from-student-work/SKILL.md"
+    },
+    {
+     "name": "kud-knowledge-type-mapper",
+     "description": "Classify curriculum content into Know, Understand, and Do categories to align teaching and assessment approaches. Use when planning units, writing objectives, or selecting assessment methods.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/kud-knowledge-type-mapper/SKILL.md"
+    },
+    {
+     "name": "learning-progression-builder",
+     "description": "Build a learning progression showing prerequisite-to-mastery steps for a target skill or understanding. Use when sequencing content, designing diagnostics, or mapping prerequisite gaps.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/learning-progression-builder/SKILL.md"
+    },
+    {
+     "name": "project-brief-designer",
+     "description": "Design a project-based learning brief with a driving question, milestones, and assessment criteria. Use when planning PBL units, inquiry projects, or extended investigations.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/project-brief-designer/SKILL.md"
+    },
+    {
+     "name": "scope-and-sequence-designer",
+     "description": "Design a scope and sequence showing vertical and horizontal curriculum coherence across a programme or year. Use when building new programmes, restructuring subjects, or ensuring progression.",
+     "path": "catalog_upstream/education-skills/skills/curriculum-assessment/scope-and-sequence-designer/SKILL.md"
+    },
+    {
+     "name": "checking-for-understanding-protocol-designer",
+     "description": "Design a checking-for-understanding protocol with specific techniques for each lesson stage. Use when planning systematic comprehension checks during explicit or direct instruction.",
+     "path": "catalog_upstream/education-skills/skills/explicit-instruction/checking-for-understanding-protocol-designer/SKILL.md"
+    },
+    {
+     "name": "explicit-instruction-sequence-builder",
+     "description": "Build a complete explicit instruction sequence from teacher modelling through guided practice to independent work. Use when teaching new skills, procedures, or concepts through direct instruction.",
+     "path": "catalog_upstream/education-skills/skills/explicit-instruction/explicit-instruction-sequence-builder/SKILL.md"
+    },
+    {
+     "name": "lesson-opening-designer",
+     "description": "Design a lesson opening that activates prior knowledge and connects previous learning to today's content. Use when planning lesson starters, retrieval openers, or advance organisers.",
+     "path": "catalog_upstream/education-skills/skills/explicit-instruction/lesson-opening-designer/SKILL.md"
+    },
+    {
+     "name": "practice-problem-sequence-designer",
+     "description": "Generate a scaffolded sequence of practice problems with graduated difficulty and strategic variability. Use when creating worksheets, homework sets, or independent practice materials.",
+     "path": "catalog_upstream/education-skills/skills/explicit-instruction/practice-problem-sequence-designer/SKILL.md"
+    },
+    {
+     "name": "think-aloud-script-generator",
+     "description": "Script a teacher think-aloud demonstrating expert reasoning processes for a specific task. Use when modelling problem-solving, writing, reading comprehension, or analytical processes.",
+     "path": "catalog_upstream/education-skills/skills/explicit-instruction/think-aloud-script-generator/SKILL.md"
+    },
+    {
+     "name": "udl-barrier-anticipator",
+     "description": "Predicts access barriers in a learning task before delivery, given a learner variability profile. Distinguishes between barriers addressable through design and those requiring specialist support.",
+     "path": "catalog_upstream/education-skills/skills/inclusive-design/udl-barrier-anticipator/SKILL.md"
+    },
+    {
+     "name": "udl-lesson-auditor",
+     "description": "Audits an existing lesson against UDL's three principles — engagement, representation, and action/expression. Identifies specific access barriers and suggests concrete modifications ranked by impact.",
+     "path": "catalog_upstream/education-skills/skills/inclusive-design/udl-lesson-auditor/SKILL.md"
+    },
+    {
+     "name": "udl-options-designer",
+     "description": "Generates multiple means of engagement, representation, and action/expression for a given learning goal. Produces specific, practical alternatives — not generic options — and recommends the highest-impact single change.",
+     "path": "catalog_upstream/education-skills/skills/inclusive-design/udl-options-designer/SKILL.md"
+    },
+    {
+     "name": "cognitive-load-analyser",
+     "description": "Analyse a learning task for cognitive load problems and recommend specific design improvements. Use when tasks overwhelm students, instructions feel complex, or materials need simplifying.",
+     "path": "catalog_upstream/education-skills/skills/memory-learning-science/cognitive-load-analyser/SKILL.md"
+    },
+    {
+     "name": "dual-coding-designer",
+     "description": "Design a visual complement to verbal content using dual coding principles for stronger encoding. Use when creating slides, diagrams, posters, or visual explanations of complex concepts.",
+     "path": "catalog_upstream/education-skills/skills/memory-learning-science/dual-coding-designer/SKILL.md"
+    },
+    {
+     "name": "elaborative-interrogation-generator",
+     "description": "Generate elaborative interrogation prompts that deepen encoding through targeted why and how questions. Use when students memorise without understanding or need deeper processing of content.",
+     "path": "catalog_upstream/education-skills/skills/memory-learning-science/elaborative-interrogation-generator/SKILL.md"
+    },
+    {
+     "name": "feedback-quality-analyser",
+     "description": "Analyse existing written feedback for quality, specificity, actionability, and impact on student learning. Use when reviewing teacher or peer feedback to improve feedback practices.",
+     "path": "catalog_upstream/education-skills/skills/memory-learning-science/feedback-quality-analyser/SKILL.md"
+    },
+    {
+     "name": "interleaving-unit-planner",
+     "description": "Redesign a blocked topic sequence into an interleaved plan with mixed practice across related topics. Use when planning units, homework schedules, or revision programmes.",
+     "path": "catalog_upstream/education-skills/skills/memory-learning-science/interleaving-unit-planner/SKILL.md"
+    },
+    {
+     "name": "retrieval-practice-generator",
+     "description": "Generate retrieval practice questions at varied difficulty levels for a topic or concept. Use when creating quiz starters, revision activities, or low-stakes testing materials.",
+     "path": "catalog_upstream/education-skills/skills/memory-learning-science/retrieval-practice-generator/SKILL.md"
+    },
+    {
+     "name": "spaced-practice-scheduler",
+     "description": "Design a spaced retrieval schedule for any topic list and timeline. Use when planning units, term sequences, or revision programmes.",
+     "path": "catalog_upstream/education-skills/skills/memory-learning-science/spaced-practice-scheduler/SKILL.md"
+    },
+    {
+     "name": "worked-example-fading-designer",
+     "description": "Design a worked example fading sequence from fully worked examples through to independent practice. Use when teaching procedures, algorithms, or multi-step processes to novice learners.",
+     "path": "catalog_upstream/education-skills/skills/memory-learning-science/worked-example-fading-designer/SKILL.md"
+    },
+    {
+     "name": "dialogic-teaching-move-generator",
+     "description": "Generate follow-up teaching moves that extend student thinking after a specific classroom response. Use when a student says something worth exploring and the teacher wants to deepen the dialogue.",
+     "path": "catalog_upstream/education-skills/skills/questioning-discussion/dialogic-teaching-move-generator/SKILL.md"
+    },
+    {
+     "name": "discussion-protocol-selector",
+     "description": "Select and configure a structured discussion protocol matched to the purpose, topic, and group readiness. Use when planning classroom discussions, Socratic seminars, or structured debate.",
+     "path": "catalog_upstream/education-skills/skills/questioning-discussion/discussion-protocol-selector/SKILL.md"
+    },
+    {
+     "name": "hinge-question-designer",
+     "description": "Design a diagnostic hinge question that reveals whether students understand enough to move on. Use when planning key checkpoints mid-lesson during explicit or direct instruction.",
+     "path": "catalog_upstream/education-skills/skills/questioning-discussion/hinge-question-designer/SKILL.md"
+    },
+    {
+     "name": "perspective-taking-designer",
+     "description": "Design structured perspective-taking activities with anti-projection guardrails. Develops genuine understanding of complexity across history, social sciences, and literature — not performed empathy.",
+     "path": "catalog_upstream/education-skills/skills/questioning-discussion/perspective-taking-designer/SKILL.md"
+    },
+    {
+     "name": "socratic-questioning-sequence-generator",
+     "description": "Generate a Socratic questioning sequence that develops conceptual understanding through guided inquiry. Use when facilitating philosophical discussions, concept exploration, or critical examination.",
+     "path": "catalog_upstream/education-skills/skills/questioning-discussion/socratic-questioning-sequence-generator/SKILL.md"
+    },
+    {
+     "name": "error-analysis-protocol",
+     "description": "Design an error analysis protocol to diagnose the root cause of student mistakes and misconceptions. Use when error patterns appear in student work and targeted feedback is needed.",
+     "path": "catalog_upstream/education-skills/skills/self-regulated-learning/error-analysis-protocol/SKILL.md"
+    },
+    {
+     "name": "goal-setting-protocol-designer",
+     "description": "Design a structured goal-setting protocol using SMART or implementation-intention frameworks for students. Use when launching units, projects, or developing student self-direction habits.",
+     "path": "catalog_upstream/education-skills/skills/self-regulated-learning/goal-setting-protocol-designer/SKILL.md"
+    },
+    {
+     "name": "metacognitive-prompt-library",
+     "description": "Build a library of metacognitive prompts targeting planning, monitoring, or evaluation for a specific task. Use when developing students' thinking-about-thinking during independent work.",
+     "path": "catalog_upstream/education-skills/skills/self-regulated-learning/metacognitive-prompt-library/SKILL.md"
+    },
+    {
+     "name": "self-regulation-scaffold-generator",
+     "description": "Generate scaffolds supporting student self-regulation across planning, monitoring, and evaluation phases. Use when students struggle to manage their own learning during extended or independent tasks.",
+     "path": "catalog_upstream/education-skills/skills/self-regulated-learning/self-regulation-scaffold-generator/SKILL.md"
+    },
+    {
+     "name": "study-strategy-selector",
+     "description": "Select evidence-based study strategies matched to material type, learning goal, and student habits. Use when advising students on revision techniques, homework, or independent study approaches.",
+     "path": "catalog_upstream/education-skills/skills/self-regulated-learning/study-strategy-selector/SKILL.md"
+    }
+   ]
+  },
+  "knowledge-work-data": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "area": "main",
+   "skills": [
+    {
+     "name": "analyze",
+     "description": "Answer data questions -- from quick lookups to full analyses. Use when looking up a single metric, investigating what's driving a trend or drop, comparing segments over time, or preparing a formal data report for stakeholders.",
+     "path": "catalog_upstream/knowledge-work-data/data/skills/analyze/SKILL.md"
+    },
+    {
+     "name": "build-dashboard",
+     "description": "Build an interactive HTML dashboard with charts, filters, and tables. Use when creating an executive overview with KPI cards, turning query results into a shareable self-contained report, building a team monitoring snapshot, or needing multiple charts with filters in one browser-openable file.",
+     "path": "catalog_upstream/knowledge-work-data/data/skills/build-dashboard/SKILL.md"
+    },
+    {
+     "name": "create-viz",
+     "description": "Create publication-quality visualizations with Python. Use when turning query results or a DataFrame into a chart, selecting the right chart type for a trend or comparison, generating a plot for a report or presentation, or needing an interactive chart with hover and zoom.",
+     "path": "catalog_upstream/knowledge-work-data/data/skills/create-viz/SKILL.md"
+    },
+    {
+     "name": "data-visualization",
+     "description": "Create effective data visualizations with Python (matplotlib, seaborn, plotly). Use when building charts, choosing the right chart type for a dataset, creating publication-quality figures, or applying design principles like accessibility and color theory.",
+     "path": "catalog_upstream/knowledge-work-data/data/skills/data-visualization/SKILL.md"
+    },
+    {
+     "name": "explore-data",
+     "description": "Profile and explore a dataset to understand its shape, quality, and patterns. Use when encountering a new table or file, checking null rates and column distributions, spotting data quality issues like duplicates or suspicious values, or deciding which dimensions and metrics to analyze.",
+     "path": "catalog_upstream/knowledge-work-data/data/skills/explore-data/SKILL.md"
+    },
+    {
+     "name": "sql-queries",
+     "description": "Write correct, performant SQL across all major data warehouse dialects (Snowflake, BigQuery, Databricks, PostgreSQL, etc.). Use when writing queries, optimizing slow SQL, translating between dialects, or building complex analytical queries with CTEs, window functions, or aggregations.",
+     "path": "catalog_upstream/knowledge-work-data/data/skills/sql-queries/SKILL.md"
+    },
+    {
+     "name": "statistical-analysis",
+     "description": "Apply statistical methods including descriptive stats, trend analysis, outlier detection, and hypothesis testing. Use when analyzing distributions, testing for significance, detecting anomalies, computing correlations, or interpreting statistical results.",
+     "path": "catalog_upstream/knowledge-work-data/data/skills/statistical-analysis/SKILL.md"
+    },
+    {
+     "name": "validate-data",
+     "description": "QA an analysis before sharing -- methodology, accuracy, and bias checks. Use when reviewing an analysis before a stakeholder presentation, spot-checking calculations and aggregation logic, verifying a SQL query's results look right, or assessing whether conclusions are actually supported by the data.",
+     "path": "catalog_upstream/knowledge-work-data/data/skills/validate-data/SKILL.md"
+    },
+    {
+     "name": "write-query",
+     "description": "Write optimized SQL for your dialect with best practices. Use when translating a natural-language data need into SQL, building a multi-CTE query with joins and aggregations, optimizing a query against a large partitioned table, or getting dialect-specific syntax for Snowflake, BigQuery, Postgres, etc.",
+     "path": "catalog_upstream/knowledge-work-data/data/skills/write-query/SKILL.md"
+    }
+   ]
+  },
+  "trail-of-bits-skills": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "area": "main",
+   "skills": [
+    {
+     "name": "audit-context-building",
+     "description": "Understand a codebase before looking for bugs in it - what each function assumes, what it guarantees, and what it depends on elsewhere. Use when starting an audit, threat model, or architecture review on unfamiliar code, and before any vulnerability-hunting pass.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/audit-context-building/skills/audit-context-building/SKILL.md"
+    },
+    {
+     "name": "c-review",
+     "description": "Performs comprehensive C/C++ security review for memory corruption, integer overflows, race conditions, and platform-specific vulnerabilities. Use when auditing native C/C++ applications, reviewing daemons or services for memory safety, or hunting integer overflow / use-after-free / race conditions in userspace code.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/c-review/skills/c-review/SKILL.md"
+    },
+    {
+     "name": "cvss-scoring",
+     "description": "Produces CVSS v4.0 vector strings from plain-text vulnerability descriptions by systematically evaluating base metrics. Use when scoring a vulnerability, generating a CVSS vector, or estimating severity.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/cvss-scoring/skills/cvss-scoring/SKILL.md"
+    },
+    {
+     "name": "differential-review",
+     "description": "Performs security-focused differential review of code changes. Adapts analysis depth to codebase size, uses git blame for context, calculates blast radius by counting callers, checks test coverage of modified code, and generates a markdown report. Use when reviewing a PR, commit, or diff for security vulnerabilities, checking whether a change re-introduces a previously fixed bug, asking what else a change could break, or finding which modified code has no test covering it.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/differential-review/skills/differential-review/SKILL.md"
+    },
+    {
+     "name": "dimensional-analysis",
+     "description": "Audits code for unit and decimal-scaling bugs and annotates it with dimensional comments recording the units of each value. Use when someone asks to audit or review code for unit confusion, decimals or scaling mismatches, WAD/RAY scale errors, or the wrong token's decimals; to annotate units in a codebase; or to perform a dimensional analysis of a DeFi protocol, offchain code, or other arithmetic-heavy codebase. Catches formulas that combine values carrying different units or scales.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/dimensional-analysis/skills/dimensional-analysis/SKILL.md"
+    },
+    {
+     "name": "fp-check",
+     "description": "Systematically verifies suspected security bugs to eliminate false positives, producing a TRUE POSITIVE or FALSE POSITIVE verdict with documented evidence for each. Use when asked whether a specific finding is real, exploitable, or a false positive, or to verify or validate a suspected vulnerability — not for hunting or discovering new bugs.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/fp-check/skills/fp-check/SKILL.md"
+    },
+    {
+     "name": "property-based-testing",
+     "description": "Writes, reviews, and debugs property-based tests — Hypothesis, fast-check, proptest, jqwik, rapid, and Echidna or Medusa for Solidity invariants. Use whenever tests should cover a whole input domain instead of a hand-picked list of examples: encode/decode and serialize/deserialize pairs, parsers, canonicalizers and normalizers, validators, numeric and Decimal types, comparators and sort order, data structures, and smart-contract state invariants. Also use when adding cases to an existing @given, fast-check, or proptest suite, when judging whether existing property tests assert anything real, and when a generator has shrunk a counterexample and you need to tell a wrong property from a genuine bug. Not for coverage-guided binary fuzzing (libFuzzer, AFL), mutation-testing campaigns, static analysis, benchmarking, or end-to-end UI tests.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/property-based-testing/skills/property-based-testing/SKILL.md"
+    },
+    {
+     "name": "sharp-edges",
+     "description": "Identifies error-prone APIs, dangerous configurations, and footgun designs that enable security mistakes. Use when reviewing API designs, configuration schemas, cryptographic library ergonomics, or evaluating whether code follows 'secure by default' and 'pit of success' principles. Triggers: footgun, misuse-resistant, secure defaults, API usability, dangerous configuration.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/sharp-edges/skills/sharp-edges/SKILL.md"
+    },
+    {
+     "name": "spec-to-code-compliance",
+     "description": "Check code against the documentation that specifies it - which requirements hold, which the code contradicts, which are absent, and what the code does that no document mentions. Use when comparing an implementation against a whitepaper, protocol spec, or design document.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/spec-to-code-compliance/skills/spec-to-code-compliance/SKILL.md"
+    },
+    {
+     "name": "variant-analysis",
+     "description": "Hunts for the other instances of a bug already found — the variants of one root cause across a codebase. Use immediately after a vulnerability, logic bug, or bad pattern turns up in a specific file and the question becomes where else it occurs, including the bare conversational form (\"are there others like this?\", \"is this the same bug?\"). Also for generalizing one known instance into a CodeQL or Semgrep query for its whole pattern family, and for triaging a set of look-alike candidates against a known root cause. Not for initial discovery with no bug in hand.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/variant-analysis/skills/variant-analysis/SKILL.md"
+    },
+    {
+     "name": "vulnerability-triage-brocards",
+     "description": "This skill should be used when the user asks to \"triage a vulnerability report\", \"assess a CVE\", \"evaluate a bug bounty submission\", \"decide if a finding is valid\", \"review a security finding\", \"dismiss a vulnerability\", \"should we fix this CVE\", \"prioritize a vulnerability report\", or needs to determine whether an incoming vulnerability report warrants investigation. Applies 7 brocards (rules of thumb) to systematically accept, dismiss, or request more information on vulnerability reports, or needs to filter raw findings from agentic vulnerability discovery pipelines before human review.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/vulnerability-triage-brocards/skills/vulnerability-triage-brocards/SKILL.md"
     }
    ]
   },

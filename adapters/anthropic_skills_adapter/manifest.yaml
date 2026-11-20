@@ -1,0 +1,171 @@
+# adapters/anthropic_skills_adapter/manifest.yaml
+# Anthropic Skills: five of Anthropic's own example skills (anthropics/skills) for design and
+# writing, run on a host agent, unmodified at the pinned commit in
+# catalog_upstream/anthropic-skills.
+# A skill pack (harness.entries.packs): its skills are offered read-only to a host agent
+# entry, which does the work under the host's adapter and Haskap's controls.
+#
+# Imported in part (scripts/upstream_import.py --keep): the five skills' folders, each with
+# its own LICENSE.txt (Apache-2.0; the repository has none at its root). canvas-design draws
+# its .png and .pdf pieces with code its host writes, on a small hash-locked Python
+# environment (requirements.in: Pillow, reportlab, numpy), first on its host's PATH
+# (pack.python). algorithmic-art's page loads p5.js from cdnjs when you open it in your
+# browser; the run itself reaches nothing.
+# Not offered (not imported), each for its reason:
+# * docx, xlsx, pptx, pdf: they need LibreOffice, pandoc and Node packages Haskap does not
+#   install (the catalog's Docling, OCRmyPDF and ppt-master cover documents and decks).
+# * skill-creator: its evaluations run model turns of their own (claude -p).
+# * web-artifacts-builder: it installs npm packages from the network at run time.
+# * webapp-testing: a browser and Playwright for Python (the catalog's Playwright Test does it).
+# * slack-gif-creator: made for Slack's emoji and GIF limits.
+# * brand-guidelines: Anthropic's own brand, not yours.
+# * doc-coauthoring: its folder carries no licence file.
+# * claude-api, mcp-builder, academy-guide, discernment-nudge: about building on or learning
+#   Anthropic's products, not a person's task.
+schema: 1
+id: anthropic-skills
+name: Anthropic Skills
+summary: >-
+  Anthropic's own skills for design and writing: distinctive web page design, posters and
+  art as PDF or PNG, generative art you can tune, ready-made colour and font themes, and
+  internal updates, newsletters and FAQs.
+outcome: Design a page or a poster; write an internal update
+kind: skill-pack
+shelf: content
+group: design-copy
+upstream:
+  repo: https://github.com/anthropics/skills
+  commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+  tag: ""
+  licence: Apache-2.0
+  licence_files:
+    - skills/frontend-design/LICENSE.txt
+    - skills/canvas-design/LICENSE.txt
+    - skills/algorithmic-art/LICENSE.txt
+    - skills/theme-factory/LICENSE.txt
+    - skills/internal-comms/LICENSE.txt
+  authors: Anthropic
+source:
+  path: catalog_upstream/anthropic-skills
+install:
+  # canvas-design's drawing packages as a hash-locked Python environment (requirements.in
+  # says which and why): 4 wheels on Haskap's pinned Python 3.12.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Nothing is built from the source: its skills are read from the read-only upstream folder.
+  source_use: path
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: frontend-design, path: skills/frontend-design, risk: R0}
+    # Its host runs the drawing code it writes, in the sandbox; each command is checked.
+    - {name: canvas-design, path: skills/canvas-design, risk: R1}
+    - {name: algorithmic-art, path: skills/algorithmic-art, risk: R0}
+    - {name: theme-factory, path: skills/theme-factory, risk: R0}
+    - {name: internal-comms, path: skills/internal-comms, risk: R0}
+  python: venv
+  brief: brief.md
+entry_points:
+  - id: design
+    summary: Designs or writes what the task asks, following the pack's skills, in the working copy.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - canvas-design's host runs the drawing code it writes, in the sandbox; every command is checked.
+    - Its other skills are instructions only. No network.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from its skills (catalog_upstream/anthropic-skills/skills/): frontend-design's
+# aesthetic direction before any code, canvas-design's design philosophy written first and
+# then expressed on one page, algorithmic-art's philosophy then a seeded p5.js sketch with its
+# own controls, theme-factory's ten themes (or a new one), and internal-comms' formats for
+# status updates, newsletters and FAQs. Your agent picks skills by their descriptions; their
+# questions to you cannot be asked in a run, so it works from the task.
+graph:
+  rows:
+    - id: direction
+      label: Direction
+      steps:
+        - id: designer
+          kind: agent
+          label: Designer
+          note: Your coding agent
+          does: >-
+            Picks the skill that fits the task and decides a clear direction first: an
+            aesthetic for a page, a design philosophy for a poster or art piece, a theme, or
+            the format of an internal update.
+    - id: make
+      label: Make
+      steps:
+        - id: page
+          kind: agent
+          label: Page or theme
+          note: frontend-design, theme-factory
+          when: When the task is a web page or styling an artifact.
+          when_tag: If a page or theme
+          does: Writes the page or applies the theme's colours and fonts in the working copy.
+        - id: canvas
+          kind: tool
+          label: Draws the piece
+          note: canvas-design, Python
+          when: When the task is a poster or a static piece of art.
+          when_tag: If a poster or art
+          does: Draws the piece as a PDF or PNG with code it writes, using the skill's own fonts.
+        - id: art
+          kind: agent
+          label: Generative art
+          note: algorithmic-art
+          when: When the task is art made by code.
+          when_tag: If generative art
+          does: Writes one HTML page with a seeded p5.js sketch and controls to tune it.
+        - id: comms
+          kind: agent
+          label: Internal update
+          note: internal-comms
+          when: When the task is a status report, newsletter or FAQ.
+          when_tag: If an update
+          does: Writes it in the format the skill gives for that kind of update.
+    - id: polish
+      label: Polish
+      steps:
+        - id: refine
+          kind: check
+          label: Second pass
+          note: The skills' own refinement
+          does: Goes back over the result to refine it, as each skill asks, before it is done.
+  edges:
+    - {from: designer, to: [page, canvas, art, comms]}
+    - {from: page, to: refine}
+    - {from: canvas, to: refine}
+    - {from: art, to: refine}
+    - {from: comms, to: refine}
