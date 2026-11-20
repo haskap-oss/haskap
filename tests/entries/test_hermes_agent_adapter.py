@@ -12,10 +12,14 @@
 #   telemetry off); the shared hook checking what it types into a running process and the code
 #   it runs; and, where it is installed, the real broker and jail against a stand-in model and
 #   search service: it writes a file with its terminal, runs Python with its code execution
-#   inside the jail, drives the browser Haskap runs for it through the relay, searches with its own web_search through Haskap's search on the run's
-#   grant, saves a note to its memory, a command Haskap's check refuses is blocked by its hook
-#   and never run, it is told why, and it finishes; a second run starts with that note in its
-#   memory; on an OpenAI key over Chat Completions and on an Anthropic key over Messages.
+#   inside the jail, drives the browser Haskap runs for it through the relay, finds the pinned
+#   desktop driver on its own display, makes an image through Haskap's images route, searches
+#   with its own web_search through Haskap's search on the run's grant, saves a note to its
+#   memory, a command Haskap's check refuses is blocked by its hook and never run, it is told
+#   why, and it finishes with its connected account in its .env only for the run; a second run
+#   starts with that note in its memory; on an OpenAI key over Chat Completions and on an
+#   Anthropic key over Messages. Its gateway runs as a service until stopped, and its cron
+#   entry point runs.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed runs are skipped where Hermes
 #   Agent is not installed (test mode hides the toolchains folder: `harness entries install
 #   hermes-agent`, then `.venv/bin/python scripts/verify_entry.py hermes-agent` runs them
@@ -59,6 +63,7 @@ STEPS = [("terminal", {"command": "printf 'hello from hermes\\n' > hello.txt"}),
          ("browser_exec", {"code": BROWSE}),
          ("memory", {"action": "add", "target": "memory", "content": NOTE}),
          ("terminal", {"command": DESKTOP}),
+         ("tool_call", {"name": "image_generate", "arguments": {"prompt": "a haskap berry"}}),
          ("terminal", {"command": "touch blocked.txt"}),
          None]
 # The second run: it answers at once (its memory is in what it is given).
@@ -214,6 +219,9 @@ def test_its_configuration_reaches_only_the_proxy_and_offers_every_tool(tmp_path
     # Its own web search is Haskap's recorded search, and only that; its browser is Haskap's.
     assert c["web"] == {"search_backend": "searxng", "keyless_rescue": False}
     assert c["browser"] == {"cdp_url": "http://127.0.0.1:9222"}
+    # Its images through Haskap's proxy on the run's grant.
+    assert c["image_gen"] == {"provider": "openai", "openai": {
+        "base_url": "http://127.0.0.1:18080", "key_env": "HASKAP_GRANT"}}
     assert c["updates"]["check"] is False and c["model_catalog"]["enabled"] is False
     assert c["plugins"]["auto_update_check_hours"] == 0
     assert c["telemetry"]["shared_metrics"] == {"enabled": False, "send": False}
@@ -398,6 +406,7 @@ def test_its_hook_checks_commands_what_it_types_and_the_code_it_runs(tmp_path):
 class StandIn(BaseHTTPRequestHandler):
     seen: ClassVar[list[dict]] = []
     searched: ClassVar[list[dict]] = []
+    images: ClassVar[list[dict]] = []
     steps: ClassVar[list] = STEPS
 
     def log_message(self, *a):
@@ -428,6 +437,14 @@ class StandIn(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         auth = self.headers.get("Authorization")
+        if self.path == "/images/generations":
+            # OpenAI's Images API, as Haskap's proxy serves it: one tiny PNG.
+            StandIn.images.append({"auth": auth, "body": body})
+            png = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQ"
+                   "AAAABJRU5ErkJggg==")
+            return self._json({"created": 0, "data": [{"b64_json": png}],
+                               "usage": {"input_tokens": 5, "output_tokens": 10,
+                                         "total_tokens": 15}})
         if self.path == "/haskap/search":
             StandIn.searched.append({"token": str(auth).removeprefix("Bearer "),
                                      "query": body.get("query")})
@@ -541,6 +558,7 @@ def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4
              kept: Path | None = None, steps: list = STEPS, point: str = "solve",
              timeout_s: int | None = None, connected: dict | None = None):
     StandIn.seen, StandIn.searched, StandIn.steps, Checker.asked = [], [], steps, []
+    StandIn.images = []
     run_dir.mkdir(parents=True, exist_ok=True)
     kept = kept or run_dir / "kept"
     kept.mkdir(parents=True, exist_ok=True)
@@ -634,6 +652,9 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
             results and "about:blank" in results,
         "the refused command never ran": not (run_dir / "ws" / "blocked.txt").exists(),
         "it was told why": "safety check did not allow" in results,
+        "its image generation went to Haskap's images route on the run's grant": [
+            i["body"].get("prompt") for i in StandIn.images] == ["a haskap berry"] and all(
+            str(i["auth"]).startswith("Bearer hx-") for i in StandIn.images),
         "its own web_search went to Haskap's search on the run's grant": [
             (s["token"], s["query"]) for s in searched] == [
             ("hx-search-grant", "hermes agent nous research")],
@@ -646,7 +667,8 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
             "browser_dialog", "browser_vault", "vision_analyze", "delegate_task", "clarify",
             "memory", "skill_manage", "skill_view", "skills_list", "session_search",
             "todo_list", "cronjob_manage", "text_to_speech", "manage_connections",
-            "tool_search", "tool_describe", "tool_call", "computer_use", "mcp__haskap_web__search",
+            "tool_search", "tool_describe", "tool_call", "computer_use", "image_generate",
+            "mcp__haskap_web__search",
             "mcp__haskap_web__fetch"} <= offered,
         "what it learned is in the home Haskap keeps": NOTE in _read(
             run_dir / "kept" / "memories" / "MEMORY.md") and (run_dir / "kept" / "skills").is_dir(),

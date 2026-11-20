@@ -62,6 +62,9 @@
 #     shared-metrics telemetry off (as by default), NVIDIA NeMo Relay given an empty plugins
 #     file; the Python backends it would install on first use into its own (here read-only)
 #     environment are installed with it (its lock's extras);
+#   * its image generation on OpenAI's Images API at Haskap's proxy (image_gen.openai: the run's
+#     grant; network.images: paid by the connection that makes images, inside the run's limit),
+#     or on fal.ai when the person connected it;
 #   * its own accounts (its Telegram, Discord and Slack bots, Nous Portal, fal.ai), connected on
 #     its page's Setup (harness.entries.accounts), written into its .env for the run only (0600,
 #     emptied when the run ends);
@@ -185,6 +188,11 @@ def config(ctx) -> dict:
         # Its web search is Haskap's recorded search (its SearXNG backend), and only that.
         "web": {"search_backend": "searxng", "keyless_rescue": False},
         "browser": {"cdp_url": cdp_url()},
+        # Its image generation: OpenAI's Images API at Haskap's proxy on the run's grant, paid by
+        # the connection that makes images (manifest network.images); with fal.ai connected, its
+        # own default (FAL) is used first.
+        "image_gen": {"provider": "openai",
+                      "openai": {"base_url": model_env.base_url(ctx), "key_env": "HASKAP_GRANT"}},
         "updates": {"check": False},
         "model_catalog": {"enabled": False},
         "plugins": {"auto_update_check_hours": 0, "auto_apply": False},

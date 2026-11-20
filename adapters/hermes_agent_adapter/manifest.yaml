@@ -110,6 +110,9 @@ network:
   # address, ports 80 and 443, through the jail's one way out, each connection recorded and
   # counted against the run's web limit (harness.entries.way_out).
   web: public
+  # Its image generation: OpenAI's Images API through Haskap's proxy on the run's grant
+  # (harness.runtime.images), paid by the connection that makes images; or fal.ai, connected.
+  images: true
 sandbox:
   workspace: rw
   # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay), the
