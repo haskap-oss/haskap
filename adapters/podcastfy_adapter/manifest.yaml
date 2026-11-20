@@ -117,6 +117,9 @@ network:
   # read-aloud service), through the public-web way out within the run's web limit, each
   # connection recorded.
   web: public
+# Its own accounts (harness.entries.accounts), connected on its page's Setup: ElevenLabs for its
+# ElevenLabs voices, its key written only into the run's own .env.
+accounts: [elevenlabs]
 sandbox:
   # It only reads the workspace (its documents when none are given); it writes into its
   # outputs folder.

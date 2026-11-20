@@ -11,8 +11,10 @@
 #     on loopback in the jail with the pinned Kokoro-82M weights, one Kokoro voice per host;
 #     or, with ``voices: edge`` (optionally two Edge voice names after it), its own free
 #     default, Edge TTS, which sends the script to Microsoft's read-aloud service through the
-#     public-web way out. ElevenLabs, OpenAI's own voices and Google's need the person's own
-#     account with each, which Haskap cannot connect yet;
+#     public-web way out; or, with ``voices: elevenlabs`` (optionally two of its voice
+#     names), ElevenLabs on the person's own ElevenLabs account (harness.entries.accounts,
+#     connected on its page; its key only in the run's own .env). OpenAI's own voices and
+#     Google's are its other providers' (see the manifest);
 #   * its two LangChain Hub prompts are served on loopback from pinned copies
 #     (LANGSMITH_ENDPOINT), never pulled from LangChain Hub;
 #   * the pages the task names are read through Haskap's fetch; its documents are the
@@ -63,6 +65,8 @@ _VOICE = re.compile(r"^[abefhijpz][fm]_[a-z]+$")
 # An Edge voice's name (en-US-JennyNeural), and its two voices by default (its own config's).
 _EDGE_VOICE = re.compile(r"^[a-z]{2,3}-[A-Z]{2,4}-[A-Za-z]+Neural$")
 EDGE_VOICES = ("en-US-JennyNeural", "en-US-EricNeural")
+# ElevenLabs' two voices by default (its own config's).
+ELEVENLABS_VOICES = ("Chris", "Jessica")
 # The links its own YouTube transcriber reads (its config's youtube_url_patterns).
 _YOUTUBE = re.compile(r"^https?://(www\.|m\.)?(youtube\.com/(watch|shorts|live)|youtu\.be/)")
 
@@ -101,7 +105,14 @@ def parse_task(text: str) -> dict:
         raise ValueError("transcript-only: must be yes or no")
     tts = "openai"
     said = settings.get("voices", "").strip()
-    if said.lower().startswith("edge"):
+    if said.lower().startswith("elevenlabs"):
+        tts = "elevenlabs"
+        names = tuple(v.strip() for v in said[10:].split(",") if v.strip())
+        voices = names or ELEVENLABS_VOICES
+        if len(voices) != 2:
+            raise ValueError("voices: elevenlabs names two of its voices after it, such as "
+                             "elevenlabs Chris, Jessica (or none, for its own)")
+    elif said.lower().startswith("edge"):
         tts = "edge"
         names = tuple(v.strip() for v in said[4:].split(",") if v.strip())
         voices = names or EDGE_VOICES
@@ -153,9 +164,9 @@ def conversation(req: dict) -> dict:
                                       "audio": "data/audio"},
                "temp_audio_dir": "data/audio/tmp/",
                "audio_format": "mp3",
-               **({"edge": {"default_voices": {"question": req["voices"][0],
-                                               "answer": req["voices"][1]}}}
-                  if req.get("tts") == "edge" else
+               **({req["tts"]: {"default_voices": {"question": req["voices"][0],
+                                                   "answer": req["voices"][1]}}}
+                  if req.get("tts") in ("edge", "elevenlabs") else
                   {"openai": {"default_voices": {"question": req["voices"][0],
                                                  "answer": req["voices"][1]},
                               "model": "kokoro"}})}}
@@ -216,7 +227,19 @@ class _Runner:
         # Its documented .env (its Config reads keys from there): the placeholder key its
         # "openai" voice requires, for Kokoro, which takes none. (Haskap passes no *_API_KEY
         # variable but the run's grant token into a jail.)
-        (work / ".env").write_text("OPENAI_API_KEY=kokoro\n", encoding="utf-8")
+        from harness.entries import accounts
+
+        keys = accounts.env_for(ctx.entry.manifest)
+        if req["tts"] == "elevenlabs" and not keys.get("ELEVENLABS_API_KEY"):
+            raise ValueError("its ElevenLabs voices need your ElevenLabs account: connect it "
+                             "on Podcastfy's page (Setup)")
+        # The person's ElevenLabs key, when its voices are asked for: only in this run's own
+        # .env (its Config reads it there), never in its environment.
+        env_file = "OPENAI_API_KEY=kokoro\n" + (
+            f"ELEVENLABS_API_KEY={keys['ELEVENLABS_API_KEY']}\n"
+            if req["tts"] == "elevenlabs" else "")
+        (work / ".env").write_text(env_file, encoding="utf-8")
+        (work / ".env").chmod(0o600)
         python = install / "venv" / "bin" / "python"
         argv = [str(python), "-m", "haskap_podcastfy_run",
                 "--request", str(work / "request.json"),

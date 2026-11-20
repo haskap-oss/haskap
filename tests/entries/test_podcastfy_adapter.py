@@ -144,6 +144,12 @@ def test_edge_voices_and_youtube_links_are_its_own():
     named = m.parse_task("voices: edge en-GB-SoniaNeural, en-GB-RyanNeural\nnotes\n")
     assert named["voices"] == ["en-GB-SoniaNeural", "en-GB-RyanNeural"]
     assert m.parse_task("notes\n")["tts"] == "openai"
+    eleven = m.parse_task("voices: elevenlabs\nnotes\n")
+    assert (eleven["tts"], eleven["voices"]) == ("elevenlabs", list(m.ELEVENLABS_VOICES))
+    conv = m.conversation(eleven)["text_to_speech"]
+    assert conv["default_tts_model"] == "elevenlabs"
+    assert conv["elevenlabs"]["default_voices"] == {"question": "Chris", "answer": "Jessica"}
+    assert registry.load_one("podcastfy").manifest.accounts == ("elevenlabs",)
     assert m.is_youtube("https://youtu.be/abc") and m.is_youtube(
         "https://m.youtube.com/watch?v=x") and not m.is_youtube("https://example.org/watch")
 
