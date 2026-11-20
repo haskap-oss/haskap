@@ -511,7 +511,7 @@
    "source": 1433600
   },
   "ppt-master": {
-   "basis": "measured",
+   "basis": "earlier-pin",
    "bytes": 283541504,
    "images": 0,
    "install": 199888896,
