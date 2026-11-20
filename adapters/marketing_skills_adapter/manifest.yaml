@@ -14,8 +14,13 @@
 # against the run's web limit). conversion-tracking's recipe scripts are standard-library
 # Python. Each skill's optional connectors (an ads platform's, analytics', an SEO data
 # provider's, Firecrawl's) need an account and are never given one: the skills say how they
-# work without them. Not offered: image and video, whose making is through generation
-# services that need a key (out of Haskap's scope).
+# work without them. Every skill is offered: image makes its pictures with OpenAI's image
+# models through Haskap's proxy (network.images: paid by the person's OpenAI API key, inside
+# the run's spending limit) or by design in code, and video makes its videos in code
+# (Remotion or Hyperframes, their packages fetched through the public-web way out); the AI
+# video and avatar services it names (Veo, Sora, HeyGen, Runway) need the person's own
+# account with each, which Haskap cannot connect yet, so the host says so and makes the video
+# in code.
 schema: 1
 id: marketing-skills
 name: Marketing Skills
@@ -88,6 +93,14 @@ pack:
     - {name: schema, path: skills/schema, risk: R0}
     - {name: customer-research, path: skills/customer-research, risk: R0}
     - {name: ad-creative, path: skills/ad-creative, risk: R0}
+    - {name: image, path: skills/image, risk: R1}
+    - name: video
+      path: skills/video
+      risk: R1
+      note: >-
+        Its AI video and avatar services (Veo, Sora, HeyGen, Runway, Kling) need your own
+        account with each, which Haskap cannot connect yet: it makes the video in code
+        (Remotion or Hyperframes) instead and says so.
     - {name: ads, path: skills/ads, risk: R0}
     - {name: ai-seo, path: skills/ai-seo, risk: R0}
     - {name: analytics, path: skills/analytics, risk: R0}
@@ -140,6 +153,9 @@ network:
   search: none
   # Its collectors' fetches through Haskap's public-web way out, within the run's web limit.
   web: public
+  # Its image skill's pictures: OpenAI's image models through Haskap's proxy, paid by the
+  # person's OpenAI API key (harness.runtime.images).
+  images: true
 sandbox:
   workspace: rw
 compute:
@@ -162,6 +178,7 @@ risk:
   reasons:
     - Two skills run the scripts they bundle (Node.js, standard-library Python); every command its host runs is checked.
     - "Its collectors read public pages and archives through the public-web way out (network.web: public): the sites a teardown names see the requests, as when the skill is run by hand."
+    - "Its image skill makes pictures with OpenAI's image models, paid by your OpenAI API key inside the run's spending limit; its video skill fetches its video framework's packages from the public web and renders in the sandbox; every command is checked."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_marketing_skills_pack.py]
   live: [claude_sub, chatgpt_sub]

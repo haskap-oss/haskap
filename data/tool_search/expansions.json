@@ -948,6 +948,15 @@
     "People ask for this when wanting a free utility to attract organic traffic."
    ]
   },
+  "marketing-skills/image": {
+   "pinned": "1f837447b20bb6f0e72d87b80ece1c221c362c7d",
+   "lines": [
+    "People ask for this when needing a blog hero, social graphic, banner or OG image for marketing.",
+    "People ask for this when generating or editing marketing pictures with an AI image model.",
+    "People ask for this when deciding whether to generate, design or photograph a marketing image.",
+    "People ask for this when making product mockups or profile banners at the right sizes."
+   ]
+  },
   "marketing-skills/influencer-marketing": {
    "pinned": "1f837447b20bb6f0e72d87b80ece1c221c362c7d",
    "lines": [
@@ -1198,6 +1207,15 @@
     "People ask for this when asking what to post, which format to favor, writing threads, carousels, short video scripts or content calendars.",
     "People ask for this when turning commits into build-in-public posts or social listening.",
     "People ask for this when planning a posting schedule across platforms."
+   ]
+  },
+  "marketing-skills/video": {
+   "pinned": "1f837447b20bb6f0e72d87b80ece1c221c362c7d",
+   "lines": [
+    "People ask for this when making a product demo, explainer or social clip video.",
+    "People ask for this when building templated or data-driven videos in code with Remotion.",
+    "People ask for this when choosing between screen recording, AI avatars, generated video or templates.",
+    "People ask for this when making marketing videos repeatably for recurring content."
    ]
   },
   "plan-critique/assumption-audit": {
