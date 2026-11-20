@@ -321,7 +321,7 @@
       }
       const label = opts.model.label() || '';
       picker.hidden = !label;
-      picker.textContent = label + ' '; picker.append(make('span', 'dim', '▾'));
+      picker.textContent = label;
       picker.title = (opts.model.title && opts.model.title()) || label;
     }
 

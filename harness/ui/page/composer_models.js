@@ -18,8 +18,9 @@
 //   (harness.ui.model_picker).
 //
 // API (window.HaskapModelPicker):
-//   label(cid) -> string          the model in use, short ("Opus 5.5"; "Opus 5.5 · Max" when more
-//                                 than one plan is connected; "· high" with an effort chosen), as
+//   label(cid) -> string          the model in use and its effort, never the plan ("Opus 5.5 · high";
+//                                 "Opus 5.5 · default" for the client's own effort; no effort part
+//                                 for a model without effort levels), as
 //                                 the list names it (else the name Haskap kept; never its id), or
 //                                 '' until the last lists were read (load(cid) reads them, cheaply)
 //   title(cid) -> string          the chip's tooltip: the plan's full name and the model's id
@@ -152,8 +153,10 @@
     // kept for it (harness.ui.model_picker._name); never its id, which is only in the tooltip.
     const base = (at && at.row && at.row.name) || String(cur.name || '');
     if (!base) return '';
-    const short = v.several ? ((at && at.sec && at.sec.short) || cur.plan_short || '') : '';
-    return [base, short, e].filter(Boolean).join(' · ');
+    // The model and its effort only ("Opus 5.5 · high"; "· default" when the client's own
+    // effort is used); never the plan, which the picker and the tooltip name.
+    const levels = (at && at.row && at.row.efforts) || [];
+    return [base, e || (levels.length ? 'default' : '')].filter(Boolean).join(' · ');
   }
   // The model's own id ("claude-opus-5-5"); '' until read.
   function modelId(cid) {

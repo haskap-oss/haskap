@@ -1426,6 +1426,7 @@ textarea,input{caret-color:var(--accent)}
 .side .foot{margin:0 14px 13px;padding-top:12px}.side .foot .repo-switch{border-radius:9px}.settings-link{font-size:12px}
 .hdr{padding:0 20px 0 9px;min-height:47px;border:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:0}
 .main > .hdr .title{font-size:12px;font-weight:500;letter-spacing:0;color:var(--dim)}
+.hdr .title.page-named{visibility:hidden}
 .main:has([data-part=welcome]) > .hdr .title{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:23px;letter-spacing:-.02em;color:var(--ink)}
 .hdr .chip{font-size:11px;background:transparent;border-color:var(--line-soft)}
 .thread{max-width:930px;padding:0 46px;gap:28px}.main:has([data-part=welcome]) .thread{max-width:820px}
@@ -3381,8 +3382,6 @@ function open(kind, id, tab, opts){
   const want = hashOf(view);
   if (location.hash !== want) history.pushState(null, '', want || location.pathname);
   render(); loadSidebar(); }
-// Opens the last conversation, task setup or run (the empty page when none).
-function backToWork(){ const w = workView || {kind: 'none'}; open(w.kind, w.id, w.tab); }
 // The view the current address names; an unknown address is the empty page. Only selects what to
 // read: no address starts or changes anything.
 function fromHash(){
@@ -3558,6 +3557,9 @@ async function render(){
   const th = $('#thread'); th.textContent = ''; th.classList.remove('wide');
   const bar = $('#actionbar'); bar.textContent = ''; bar.hidden = true;
   $('#hdrright').textContent = '';
+  // A page with its own heading (Catalog, Agents and workflows, Library, Help, Settings) shows no
+  // second, small name in the bar; the name stays in #title for the browser tab.
+  $('#title').classList.toggle('page-named', ['catalog', 'profiles', 'library', 'help', 'settings'].includes(view.kind));
   if (view.kind === 'session') await renderSession(view.id);
   else if (view.kind === 'library') await renderLibrary();
   else if (view.kind === 'catalog') await renderCatalog(view.id, view.tab);
@@ -3656,12 +3658,6 @@ const SETTINGS = {
 };
 // The execution computer's name from meta, or a generic phrase.
 const hostName = () => meta.host_name || (nativeMac() ? 'this Mac' : 'the execution computer');
-// The back button's words (Settings, Workflows, Agent profiles, Help) for the work view it returns to.
-function backLabel(){
-  const k = (workView || {}).kind;
-  return k === 'session' ? 'Back to the conversation' : k === 'run' ? 'Back to the run'
-    : 'Back to Haskap';
-}
 // Opens Settings at section id (pushing its address) and focuses its heading.
 async function goSection(id){
   view = {kind: 'settings', id, tab: ''}; lastLiveKey = '';
@@ -3736,8 +3732,6 @@ async function renderSettings(section, tab){
   $('#title').textContent = 'Settings';
   const wrap = el('div', 'settings'); wrap.dataset.part = 'settings';
   const nav = el('nav', 'settings-nav'); nav.setAttribute('aria-label', 'Settings sections'); nav.dataset.part = 'settings-nav';
-  const back = el('button', 'ghost back', '← ' + backLabel()); back.type = 'button'; back.id = 'settings-back';
-  back.onclick = backToWork;
   const ul = el('ul');
   for (const id of SETTINGS_SECTIONS) {
     const a = el('a', null, SETTINGS[id].title); a.href = hashOf({kind: 'settings', id}); a.id = 'settings-nav-' + id;
@@ -3745,7 +3739,7 @@ async function renderSettings(section, tab){
     a.onclick = e => { e.preventDefault(); goSection(id); };
     const li = el('li'); li.append(a); ul.append(li);
   }
-  nav.append(back, ul);
+  nav.append(ul);
   const body = el('section', 'settings-body'); body.setAttribute('aria-labelledby', 'settings-heading'); body.dataset.part = 'settings-body';
   const h = el('h2', null, SETTINGS[section].title); h.id = 'settings-heading'; h.tabIndex = -1;
   body.append(h, el('p', 'lead', SETTINGS[section].lead)); body.lastChild.dataset.part = 'settings-lead';
@@ -5097,9 +5091,8 @@ const HELP = [
 function renderHelp(topic){
   $('#title').textContent = 'Help';
   const page = el('div', 'page helppage'); page.id = 'help-page';
-  const back = el('button', 'ghost back', '← ' + backLabel()); back.type = 'button'; back.id = 'help-back'; back.onclick = backToWork;
   const h = el('h2', null, 'Help'); h.id = 'help-heading'; h.tabIndex = -1;
-  page.append(back, h);
+  page.append(h);
   // The topics (a topic and the questions under it): one topic is shown at a time.
   const groups = [];
   for (const x of HELP) if (!x.sub || !groups.length) groups.push([x]); else groups[groups.length - 1].push(x);
