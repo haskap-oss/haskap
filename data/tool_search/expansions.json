@@ -2999,6 +2999,23 @@
     "People ask for this when wanting developer slides instead of PowerPoint."
    ]
   },
+  "superpowers/brainstorming": {
+   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
+   "lines": [
+    "People ask for this when shaping a new feature or idea before building it.",
+    "People ask for this when turning a rough idea into a clear design with its trade-offs.",
+    "People ask for this when planning something new and wanting options weighed first.",
+    "People ask for this when exploring requirements and approaches before writing code."
+   ]
+  },
+  "superpowers/diagnosing-superpowers": {
+   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
+   "lines": [
+    "People ask for this when an agent session went wrong and they want to know why.",
+    "People ask for this when work was repeated, a plan was ignored or a skill did not fire.",
+    "People ask for this when a run took too long or cost too much and they want the cause found."
+   ]
+  },
   "superpowers/dispatching-parallel-agents": {
    "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
    "lines": [
@@ -3006,6 +3023,22 @@
     "People ask for this when delegating separate problems to subagents with isolated context to speed things up.",
     "People ask for this when many unrelated test failures or bugs can be investigated in parallel.",
     "People ask for this when crafting focused instructions for several agents at once."
+   ]
+  },
+  "superpowers/executing-plans": {
+   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
+   "lines": [
+    "People ask for this when carrying out a written implementation plan step by step themselves.",
+    "People ask for this when working through a plan's tasks in order, checking each before the next.",
+    "People ask for this when executing a plan in this session without handing tasks to sub-agents."
+   ]
+  },
+  "superpowers/finishing-a-development-branch": {
+   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
+   "lines": [
+    "People ask for this when the work on a branch is done and the tests pass, and it needs merging.",
+    "People ask for this when deciding how to integrate a finished branch: merge, pull request or keep it.",
+    "People ask for this when wrapping up a feature branch and cleaning up its worktree."
    ]
   },
   "superpowers/receiving-code-review": {
@@ -3053,6 +3086,22 @@
     "People ask for this when practicing TDD discipline and being tempted to write the code before the test."
    ]
   },
+  "superpowers/using-git-worktrees": {
+   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
+   "lines": [
+    "People ask for this when starting feature work that should be isolated from the current checkout.",
+    "People ask for this when setting up a git worktree for a branch before implementing a plan.",
+    "People ask for this when keeping work in progress apart from the main working copy."
+   ]
+  },
+  "superpowers/using-superpowers": {
+   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
+   "lines": [
+    "People ask for this when wanting the agent to find and use the right skill before answering.",
+    "People ask for this when starting a task and making sure the relevant skills are followed.",
+    "People ask for this when working with a skill library and wanting each skill applied when it fits."
+   ]
+  },
   "superpowers/verification-before-completion": {
    "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
    "lines": [
@@ -3069,6 +3118,14 @@
     "People ask for this when writing a plan for an engineer who has not seen the codebase, with exact interfaces and tests.",
     "People ask for this when breaking a feature into step-by-step tasks.",
     "People ask for this when planning work from requirements and turning a spec into ordered, concrete steps."
+   ]
+  },
+  "superpowers/writing-skills": {
+   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
+   "lines": [
+    "People ask for this when creating a new agent skill or editing an existing one.",
+    "People ask for this when testing that a skill actually changes the agent's behaviour before using it.",
+    "People ask for this when writing a SKILL.md with its description and checks."
    ]
   },
   "text-to-cad/cad": {
