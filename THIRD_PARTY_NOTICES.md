@@ -67,6 +67,14 @@ licence.
   [`catalog_upstream/goose/LICENSE`](catalog_upstream/goose/LICENSE). Every crate its Cargo.lock names was
   checked at crates.io to be under an open-source licence
   (`adapters/goose_adapter/crate-licences.jsonl`).
+- **Hermes Agent** v0.23.3, in `catalog_upstream/hermes-agent/` (everything but its tests, its
+  desktop app, its website and its contributors' list). Copyright (c) 2025 Nous Research. MIT
+  License; the full text is in
+  [`catalog_upstream/hermes-agent/LICENSE`](catalog_upstream/hermes-agent/LICENSE). Source:
+  https://github.com/NousResearch/hermes-agent at caafe5389ae585ef77387a962aee05b1bcf17029. Its
+  90 locked dependencies (with its mcp and anthropic extras) are all under open-source licences
+  (MIT, Apache-2.0, BSD, ISC, MPL-2.0, PSF-2.0, MIT-CMU), NVIDIA's NeMo Relay (Apache-2.0)
+  among them; left out is psutil built from a git commit for Android only.
 
 **three.js** 0.184.0 (the 3D viewer of glTF results), in
 `harness/ui/model3d_frame/three-0.184.0/`. Copyright 2010-2026 three.js authors.

@@ -91,7 +91,34 @@ def opencode() -> bool:
     return all(checks.values())
 
 
-SCENARIOS = {"mini-swe-agent": mini_swe_agent, "codex": codex, "opencode": opencode}
+def hermes_agent() -> bool:
+    from tests.entries.test_hermes_agent_adapter import failures, scenario
+
+    ok = True
+    for provider, model, path in (("openai", "openai/gpt-4.1-mini", "/chat/completions"),
+                                  ("anthropic", "anthropic/claude-haiku-5-5", "/v1/messages")):
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
+            run = Path(t)
+            (run / "ws").mkdir()
+            outcome, seen, searched = scenario(run, provider, model)
+            failed = failures(run, outcome, seen, searched, path)
+            asked = [s for s in seen if s["path"] == path]
+            side = [s for s in asked if not s["body"].get("tools")]
+            print(f"{provider} key: {len(asked)} model requests ({len(side)} side requests "
+                  f"such as its session title), {len(seen) - len(asked)} other posts (its "
+                  f"local-server probes), {len(searched)} searches")
+        for name in failed:
+            print(f"FAIL {name}")
+        if not failed:
+            print("ok   every expectation held")
+        if outcome.status != "completed":
+            print(outcome.detail)
+        ok = ok and not failed
+    return ok
+
+
+SCENARIOS = {"mini-swe-agent": mini_swe_agent, "codex": codex, "opencode": opencode,
+             "hermes-agent": hermes_agent}
 
 
 def main(argv: list[str]) -> int:

@@ -19,9 +19,14 @@
 #   reason to the model. Anything that cannot be decided (unreadable input, no answer) blocks:
 #   the pinned Codex was seen to let a call run on any exit code other than 2, so this never
 #   exits otherwise for a shell command.
-# Used by: adapters/codex_adapter/runner.py (hooks.PreToolUse) and
-#   adapters/claude_code_adapter/runner.py (--settings hooks.PreToolUse). Standard library
-#   only, run with the system python and -I.
+#   Hermes Agent's shell hooks take the same payload and contract (its pre_tool_call: exit 2
+#   blocks; set fail_closed so a hook that cannot run blocks too); its process_manage tool,
+#   which types text into a process its terminal started, is checked through
+#   HASKAP_INPUT_TOOLS (the text shown to the check as the command line it may be).
+# Used by: adapters/codex_adapter/runner.py (hooks.PreToolUse),
+#   adapters/claude_code_adapter/runner.py (--settings hooks.PreToolUse),
+#   adapters/openhands_adapter/runner.py and adapters/hermes_agent_adapter/runner.py (its
+#   hooks.pre_tool_call). Standard library only, run with the system python and -I.
 
 import json
 import os
@@ -52,8 +57,16 @@ def main() -> int:
         # The host's shell tools by name: Claude Code's and Codex's "Bash", else as the
         # runner names them (HASKAP_SHELL_TOOLS: OpenHands' "terminal").
         shell_tools = json.loads(os.environ.get("HASKAP_SHELL_TOOLS") or '["Bash"]')
+        # Tools that type into a process a shell tool started (HASKAP_INPUT_TOOLS: {tool name:
+        # the argument holding the text}, Hermes Agent's process_manage "data"): the text is
+        # checked as the command line it may be; a call that types nothing is not a command.
+        input_tools = json.loads(os.environ.get("HASKAP_INPUT_TOOLS") or "{}")
         if tool in code_tools:
             command = _shown(code_tools[tool], event.get("tool_input") or {})
+        elif tool in input_tools:
+            command = (event.get("tool_input") or {}).get(input_tools[tool])
+            if command is None or command == "":
+                return 0
         elif tool not in shell_tools:
             return 0
         else:
