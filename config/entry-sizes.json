@@ -283,13 +283,10 @@
    "source": 155648
   },
   "impeccable": {
-   "basis": "measured",
-   "bytes": 2514944,
-   "images": 0,
-   "install": 0,
+   "basis": "unknown",
+   "bytes": null,
    "measured": "2026-11-20",
-   "pin": "b49177d32788",
-   "source": 2514944
+   "why": "Its engine and its browser are downloaded when it is installed, and it has not been measured installed yet."
   },
   "knowledge-work-data": {
    "basis": "unknown",

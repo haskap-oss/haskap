@@ -300,3 +300,105 @@ def workflow_problems(wf, base: Path | None = None) -> list[str]:
                 if why:
                     problems.append(f"node {node.id}: {why}")
     return problems
+
+
+# ----------------------------------------------------------------- a skill pack's skills
+# An agent given a skill from the catalog (a guest, harness.haskap_agents.groupchat; an agent of
+# the person's, harness.catalog.custom) is given its SKILL.md, unmodified at the pack's pinned
+# commit, with the pack's credit above it: the same text and the same check for both.
+
+# Entries whose source was checked as the pinned commit in this process.
+_CHECKED: set[str] = set()
+
+
+# A skill that cannot be given: ``kind`` is "unlisted" (no such listed skill pack), "source"
+# (its source is not the pinned commit, or not fetched) or "offered" (the pack does not offer
+# it); ``why`` the reason in words.
+class SkillUnavailable(ValueError):
+    def __init__(self, kind: str, why: str):
+        super().__init__(why)
+        self.kind, self.why = kind, why
+
+
+# Returns: Whether entry ``e`` is installed on this computer (harness.entries.install.installed;
+#   for a skill pack, its pinned source fetched here). An installation that cannot be read is
+#   not one.
+def pack_installed(e) -> bool:
+    from harness.entries import install
+
+    try:
+        return install.installed(e) is not None
+    except Exception:  # noqa: BLE001 - an installation that cannot be read is not one
+        return False
+
+
+# Returns: Why ``skill`` of entry ``entry_id`` cannot be given to an agent of the person's, or
+#   "": the entry must be a listed skill pack whose manifest offers the skill (pack.skills)
+#   and, with ``installed``, be installed on this computer.
+def skill_problem(entry_id, skill, *, installed: bool = True, base: Path | None = None) -> str:
+    try:
+        e = registry.get(str(entry_id), base)
+    except ValueError:
+        e = None
+    if e is None:
+        return f"{entry_id!r} is not in this catalog."
+    m = e.manifest
+    if m.kind != "skill-pack" or m.pack is None:
+        return f"{m.name} is not a skill pack."
+    if not any(s.name == skill for s in m.pack.skills):
+        return f"{m.name} does not offer the skill {skill!r}."
+    if installed and not pack_installed(e):
+        return f"{m.name} is not installed here. Install it from the Catalog first."
+    return ""
+
+
+# Returns: ``skill``'s SKILL.md of skill pack ``entry_id``, unmodified at its pinned commit (the
+#   entry's source checked once per process).
+# Errors: SkillUnavailable.
+def skill_text(entry_id: str, skill: str, base: Path | None = None) -> str:
+    e = registry.get(entry_id, base)
+    if e is None or e.manifest.pack is None or e.source_dir is None:
+        raise SkillUnavailable("unlisted", f"{entry_id} is not a listed skill pack")
+    if entry_id not in _CHECKED:
+        why = e.source_refusal()
+        if why:
+            raise SkillUnavailable("source", why)
+        _CHECKED.add(entry_id)
+    s = next((s for s in e.manifest.pack.skills if s.name == skill), None)
+    if s is None:
+        raise SkillUnavailable("offered", f"{e.manifest.name} does not offer the skill {skill}")
+    return (e.source_dir / s.path / "SKILL.md").read_text(encoding="utf-8")
+
+
+# Returns: What an agent is given for ``skill`` of skill pack ``entry_id``: a line naming the
+#   skill and its pack's credit (repository, licence, pinned version), then its SKILL.md.
+# Errors: SkillUnavailable.
+def skill_block(entry_id: str, skill: str, base: Path | None = None) -> str:
+    text = skill_text(entry_id, skill, base)
+    c = credit(registry.get(entry_id, base))
+    return (f"--- Skill from the catalog: {skill}, from {c['name']} ({c['repo']}, "
+            f"{c['licence']}, pinned {c['version']}) ---\n\n{text}")
+
+
+# Returns: ``skill`` of skill pack ``entry_id`` as a person is shown it: {"entry", "skill",
+#   "pack" (its name), "repo", "pinned_url", "licence" (in short), "risk" (a word: the higher of
+#   the pack's own tier and the skill's), "installed", "problem" (skill_problem, "" when it can be
+#   given)}; for an entry this catalog does not list, its ids and the problem only.
+def skill_facts(entry_id: str, skill: str, base: Path | None = None) -> dict:
+    out = {"entry": str(entry_id), "skill": str(skill), "pack": str(entry_id), "repo": "",
+           "pinned_url": "", "licence": "", "risk": "", "installed": False,
+           "problem": skill_problem(entry_id, skill, base=base)}
+    try:
+        e = registry.get(str(entry_id), base)
+    except ValueError:
+        e = None
+    if e is None:
+        return out
+    m, c = e.manifest, credit(e)
+    s = next((s for s in (m.pack.skills if m.pack else ()) if s.name == skill), None)
+    order = ("R0", "R1", "R2", "R3")
+    tier = max((m.risk.tier, s.risk if s is not None else m.risk.tier), key=order.index)
+    out.update(pack=m.name, repo=c["repo"], pinned_url=c["pinned_url"],
+               licence=c["licence_short"] or c["licence"], risk=tiers.risk_name(tier),
+               installed=pack_installed(e))
+    return out

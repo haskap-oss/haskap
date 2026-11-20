@@ -89,6 +89,11 @@ network:
   models: proxy-only
   # Haskap's search service is its SearxNG (adapters/vane_adapter/ask.mjs relays it).
   search: haskap
+  # Its widgets (the weather from Open-Meteo and OpenStreetMap's place search, stock prices
+  # from Yahoo Finance) and its page reading (scrapeURL in balanced and quality modes) reach
+  # the public web themselves: through Haskap's one way out, within the run's web limit,
+  # every connection recorded.
+  web: public
 sandbox:
   workspace: ro
 compute:
@@ -107,13 +112,16 @@ controls:
   credit: graph-node
 risk:
   tier: R0
+  reasons:
+    - "It only reads: Haskap's search, and public pages and data services (weather, stock prices) through Haskap's way out, every connection recorded; it changes nothing outside its sandbox."
 tests:
   offline: [tests/entries/test_vane_adapter.py]
   live: []
 # Its own steps, from Vane's answer path at v1.12.1 (src/app/api/search/route.ts;
 # src/lib/agents/search/api.ts: classify, Researcher.research, the writer;
-# researcher/actions/webSearch.ts in speed mode: one search of up to three queries, its
-# results' snippets; scrapeURL.ts is offered too, and its direct fetch fails in the jail).
+# researcher/actions/webSearch.ts in speed mode, its default: one search of up to three
+# queries, its results' snippets; balanced and quality modes, chosen by the task, search more
+# and read pages with scrapeURL.ts, through the public web; its widgets run beside the search).
 graph:
   rows:
     - id: understand

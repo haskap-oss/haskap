@@ -224,8 +224,8 @@ def support_of(m) -> list[dict]:
 #   remove it once installed (removable: its installation is a folder of its own,
 #   harness.entries.install.removable), its
 #   support per connection (kept for Haskap's own checks: every listed entry works on every
-#   connection, tests/entries/test_every_connection.py, so a card says nothing of it), and
-#   whether its graph is drawn (has_graph).
+#   connection, tests/entries/test_every_connection.py, so a card says nothing of it),
+#   whether its graph is drawn (has_graph), and a skill pack's skills by name (skills).
 def card(e) -> dict:
     from harness.entries import areas, install, install_queue
     from harness.haskap_agents.catalog_view import pinned_url
@@ -253,7 +253,9 @@ def card(e) -> dict:
             "removable": install.removable(e),
             "size": st["size"], "install": st["job"] if not installed else None,
             "support": sup, "needs_model": _protocol(m) != "none",
-            "has_graph": m.graph is not None}
+            "has_graph": m.graph is not None,
+            # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
+            "skills": [s.name for s in m.pack.skills] if m.pack is not None else []}
 
 
 # Returns: GET /api/catalog: {"shelves": [{"id", "title", "short", "blurb", "count", "groups": [{"id",

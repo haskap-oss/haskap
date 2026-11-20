@@ -1,8 +1,9 @@
 // harness/ui/page/myagents.js
 // Purpose: Agents and workflows (the sidebar's page, #agent-profiles): every agent and workflow as
 //   a card; View agent (with Change for its model, Delete, and Duplicate and Export for an agent
-//   of the person's); View workflow and View graph; the split button's New agent (made through
-//   Haskap, in a conversation), Import and Export; and the import and export dialogs.
+//   of the person's, and the skills it carries); View workflow and View graph; the split button's
+//   New agent and New workflow (made through Haskap, in a conversation that opens with Haskap's own
+//   message: page/new_planner.js), Import and Export; and the import and export dialogs.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html renderProfilesPage
 //   (drawAgentsAndWorkflows) and the links that change Haskap's model (awOpenAgent);
 //   page/new_planner.js (awOpenAgent, customAgentsData); page/trash.js (customAgentsData).
@@ -309,6 +310,22 @@ function awViewAgent(a, opts){
     return line;
   });
   if (runs.length) row('Runs', ...runs).dataset.part = 'agent-runs';
+  // Skills: the skills an agent of the person's carries, one line each: the GitHub mark and the
+  // skill's name linked to its pack at the pinned version, then its pack, licence and risk,
+  // dimmed ("· from Premortem · MIT · Risk: Low"), and what stops it when its pack is gone.
+  const skills = (a.skills || []).map(s => {
+    const line = el('span', 'aw-run'); line.dataset.part = 'agent-skill';
+    const gh = typeof repoParts === 'function' && repoParts(s.repo).host === 'github.com';
+    if (s.pinned_url) {
+      const link = el('a', null, s.skill); link.href = s.pinned_url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      if (gh && typeof ghMark === 'function') line.append(ghMark('sm'));
+      line.append(link);
+    } else line.append(el('span', null, s.skill));
+    line.append(' ', el('span', 'dim', ['· from ' + s.pack, s.licence, s.risk ? 'Risk: ' + s.risk : ''].filter(Boolean).join(' · ')));
+    if (s.problem) { const p = el('span', 'dim aw-skill-problem', s.problem); p.dataset.part = 'agent-skill-problem'; line.append(el('br'), p); }
+    return line;
+  });
+  if (skills.length) row('Skills', ...skills).dataset.part = 'agent-skills';
   let change = null;
   if (a.model) {
     const line = el('span', 'aw-model-line', a.model); line.dataset.part = 'agent-model-line';
@@ -520,7 +537,9 @@ function awSplit(page, rerender){
   const label = () => { const agents = awState.tab === 'agents'; main.textContent = agents ? 'New agent' : 'New workflow';
     more.setAttribute('aria-label', agents ? 'More agent actions' : 'More workflow actions'); };
   label();
-  main.onclick = () => { if (awState.tab === 'agents') { if (typeof npStartAgent === 'function') npStartAgent(); } else open('none'); };
+  // Each opens a new conversation with Haskap's own first message (page/new_planner.js).
+  main.onclick = () => { if (awState.tab === 'agents') { if (typeof npStartAgent === 'function') npStartAgent(); }
+    else if (typeof npStartWorkflow === 'function') npStartWorkflow(); else open('none'); };
   // Apply recommended setup and Restore previous models (page/defaults.js), kept out of sight:
   // the menu presses them.
   const hidden = el('div'); hidden.hidden = true; page.append(hidden);

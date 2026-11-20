@@ -352,11 +352,19 @@ def agent_tool(handler) -> Spec:
         "capabilities": {"type": "array", "items": {"type": "string", "enum": list(caps)},
                          "description": "The tools it may use; only these decide what it may "
                          "do: " + "; ".join(f"{k}: {v.label} ({v.summary.rstrip('.')})"
-                                            for k, v in caps.items())}},
+                                            for k, v in caps.items())},
+        "skills": {"type": "array", "maxItems": 12, "items": _obj(
+            {"entry": {**_STR, "description": "The skill pack's entry id (search_tools' entry)"},
+             "skill": {**_STR, "description": "One of the skills that pack offers (search_tools' "
+                       "skill)"}}, ["entry", "skill"]),
+            "description": "Skills it carries from skill packs installed here, found with "
+                           "search_tools: each is given to it as written when it runs. Only a "
+                           "pack that is installed; never one search_tools did not return"}},
         ["name", "purpose", "capabilities"])
     return Spec("propose_agent", "Propose an agent of the person's own: its name, purpose, "
-                "instructions and the tools it may use. Haskap checks it and shows it; the person "
-                "saves it. Call again to revise it.", schema, handler)
+                "instructions, the tools it may use and the skills it carries from installed "
+                "skill packs. Haskap checks it and shows it; the person saves it. Call again to "
+                "revise it.", schema, handler)
 
 
 REMEMBER_SCHEMA = _obj({

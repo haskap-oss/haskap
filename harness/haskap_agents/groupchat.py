@@ -118,30 +118,23 @@ def source_of(g: Guest) -> dict:
     return {"skill": g.skill, **catalog_view.credit(e)}
 
 
-_CHECKED: set[str] = set()
-
-
 # Returns: Guest ``g``'s skill text: the catalog skill's SKILL.md, unmodified at its pinned
-#   commit (the entry's source checked once per process).
+#   commit (the entry's source checked once per process: catalog_view.skill_text, the same
+#   text and check an agent of the person's is given its skills with).
 # Errors: AgentError when the entry is not listed, its source is not the pinned commit, or
 #   the pack does not offer the skill.
 def skill_text(g: Guest) -> str:
-    from harness.entries import registry
-
     if g.own_skill:
         return skill(g.own_skill)
-    e = registry.get(g.entry)
-    if e is None or e.manifest.pack is None or e.source_dir is None:
-        raise AgentError(f"the {g.name}'s catalog entry {g.entry} is not a listed skill pack")
-    if g.entry not in _CHECKED:
-        why = e.source_refusal()
-        if why:
-            raise AgentError(f"the {g.name}'s skill cannot be used: {why}")
-        _CHECKED.add(g.entry)
-    s = next((s for s in e.manifest.pack.skills if s.name == g.skill), None)
-    if s is None:
-        raise AgentError(f"{e.manifest.name} does not offer the skill {g.skill}")
-    return (e.source_dir / s.path / "SKILL.md").read_text(encoding="utf-8")
+    try:
+        return catalog_view.skill_text(g.entry, g.skill)
+    except catalog_view.SkillUnavailable as exc:
+        if exc.kind == "unlisted":
+            raise AgentError(f"the {g.name}'s catalog entry {g.entry} is not a listed skill "
+                             "pack") from None
+        if exc.kind == "source":
+            raise AgentError(f"the {g.name}'s skill cannot be used: {exc.why}") from None
+        raise AgentError(exc.why) from None
 
 
 # Returns: Haskap's short guest frame (skills/guest.md) with guest ``g``'s name in it: what its

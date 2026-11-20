@@ -573,8 +573,10 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * impeccable skill-v4.10.0 (part: its impeccable skill, LICENSE and NOTICE.md), commit
   b49177d3: Apache-2.0, Copyright 2025 Paul Bakaus. Its NOTICE is kept in
   `catalog_upstream/impeccable/NOTICE.md`; its iOS and Android references are distilled from
-  ehmo's platform-design-skills (MIT). Its separate engine binary, which its launcher would
-  download from the project's releases, is neither carried nor fetched by Haskap.
+  ehmo's platform-design-skills (MIT). Its engine binary (engine-v0.1.27, Apache-2.0, the
+  project's own build), which its launcher would download from the project's releases, is
+  downloaded by Haskap's installer instead, checked against the sha256 the skill records, and
+  run unmodified; it is not carried in this repository.
 
 ## Catalog entries: documents and diagrams
 

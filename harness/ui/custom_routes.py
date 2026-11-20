@@ -216,12 +216,16 @@ def _import(state, body: dict) -> tuple[int, dict]:
 
             fields = parsed.get("agent") or {}
             chosen = [c for c in fields.get("capabilities") or () if c in caps]
+            # The skills it keeps (from skill packs installed here), and each it leaves out.
+            skills = [f"{s['skill']} skill" for s in fields.get("skills") or ()
+                      if isinstance(s, dict)]
             return 200, {"ok": True, "preview": {
                 "kind": "agent", "name": fields.get("name", ""),
                 "agents": [{"name": fields.get("name", ""), "capabilities": chosen,
-                            "can": [caps[c].label for c in chosen]}],
+                            "can": [caps[c].label for c in chosen] + skills}],
                 "lines": [("It gets no model, Web search Off, project context Off, and no "
                            "Web access, and Downloads set to Package registries."),
+                          *(parsed.get("left_out") or []),
                           "Nothing runs until you use it in a task."]}}
         try:
             a = custom.import_agent(_freely_named(doc))

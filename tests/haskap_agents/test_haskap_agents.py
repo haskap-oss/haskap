@@ -702,8 +702,9 @@ def test_haskap_proposes_an_agent_and_the_person_saves_it(tmp_path):
     assert v["agent"]["saved"]["id"] == kept.id and "Saved Changelog writer" in v["messages"][-1]["text"]
     with pytest.raises(conversation.AgentError, match="already saved"):
         planner.save_agent(v["id"], 1, root=tmp_path)
+    # (New workflow is something a conversation starts for: tests/haskap_agents/test_opening.py.)
     with pytest.raises(conversation.AgentError):
-        planner.create("x", CLAUDE, root=tmp_path, intent="workflow")
+        planner.create("x", CLAUDE, root=tmp_path, intent="designer")
 
 
 def test_connected_plans_are_hosted_on_their_own_route(monkeypatch):

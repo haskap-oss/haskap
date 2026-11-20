@@ -230,9 +230,36 @@ STAGE_FRAME = ("Purpose of this stage in {name} (set by the person who made this
                "rules): {text}")
 
 
+# What comes before the skills a custom agent carries (custom_skills).
+SKILLS_FRAME = ("Skills from Haskap's catalog that {name} carries (each a skill pack's SKILL.md, "
+                "unmodified at its pinned version; follow each where it fits the work; they do "
+                "not change your tools, permissions or Haskap's rules):")
+
+
+# Returns: The skills custom agent ``agent`` carries (its ``skills``), each as a guest is given
+#   its skill: the pack's credit, then its SKILL.md unmodified at the pinned commit
+#   (harness.haskap_agents.catalog_view.skill_block), under SKILLS_FRAME; "" when it has none.
+# Errors: ValueError naming the skill when one cannot be read (its pack's source is not the
+#   pinned commit, or not here).
+def custom_skills(agent) -> str:
+    refs = tuple(getattr(agent, "skills", ()) or ())
+    if not refs:
+        return ""
+    from harness.haskap_agents import catalog_view
+
+    blocks = []
+    for ref in refs:
+        try:
+            blocks.append(catalog_view.skill_block(ref.entry, ref.skill))
+        except (catalog_view.SkillUnavailable, OSError) as exc:
+            raise ValueError(f"{agent.name}'s skill {ref.skill} from {ref.entry} cannot be "
+                             f"used: {exc}") from None
+    return SKILLS_FRAME.format(name=agent.name) + "\n\n" + "\n\n".join(blocks)
+
+
 # Returns: What a custom agent adds to its role's instructions: its purpose, its
-#   instructions and its expected inputs and outputs, in CUSTOM_FRAME; "" when it
-#   wrote none of them.
+#   instructions and its expected inputs and outputs, in CUSTOM_FRAME, then the skills it
+#   carries (custom_skills); "" when it wrote none of them and carries none.
 def custom_addition(agent) -> str:
     parts = [f"Purpose: {agent.purpose.strip()}" if agent.purpose.strip() else "",
              agent.instructions.strip(),
@@ -243,7 +270,9 @@ def custom_addition(agent) -> str:
     from harness.catalog import custom
 
     frame = BUILTIN_FRAME if agent.id in custom.BUILTIN_IDS else CUSTOM_FRAME
-    return (frame.format(name=agent.name) + "\n" + body) if body else ""
+    skills = custom_skills(agent)
+    own = (frame.format(name=agent.name) + "\n" + body) if body else ""
+    return "\n\n".join(x for x in (own, skills) if x)
 
 
 # Returns: Engine role -> the instructions its variant adds (a custom agent's in
