@@ -38,6 +38,9 @@ GUEST_FACTS, GUEST_CHARS = 12, 3000
 REMEMBER_WORDS = ("remember", "keep in mind", "don't forget", "do not forget", "note that",
                   "from now on", "for next time", "for future", "always ", "never ")
 MAX_FILE_BYTES = 64 * 1024 * 1024
+# Memory kept for every project ("Everywhere" in Settings): only what the person asks Haskap to
+# remember, given with each project's own facts while memory is on for both.
+EVERYWHERE = "*"
 
 _STORES: dict[str, SqliteStore] = {}
 _MU = threading.Lock()
@@ -60,6 +63,8 @@ def store(path: Path | None = None) -> SqliteStore:
 def project_key(path) -> str:
     if not path:
         return ""
+    if path == EVERYWHERE:
+        return EVERYWHERE
     try:
         return str(Path(str(path)).expanduser().resolve())
     except (OSError, RuntimeError):
@@ -170,7 +175,7 @@ def refresh(project: str, *, db: SqliteStore | None = None) -> list[Fact]:
     project = project_key(project)
     out = []
     for f in db.facts(project):
-        if f.stale is None and f.files and Path(project).is_dir():
+        if f.stale is None and f.files and project != EVERYWHERE and Path(project).is_dir():
             changed = [x["path"] for x in f.files if file_sha(project, x["path"]) != x["sha256"]]
             if changed:
                 f = db.update(f.id, stale={"at": time.time(), "files": changed}) or f
@@ -187,7 +192,11 @@ def current(project: str, kinds: tuple[str, ...] | None = None, *,
     if not settings.is_on(project, now):
         return []
     on = set(settings.kinds_on(now)) & set(kinds or KINDS)
-    return [f for f in refresh(project, db=db) if f.stale is None and f.kind in on]
+    out = [f for f in refresh(project, db=db) if f.stale is None and f.kind in on]
+    # What the person asked to be remembered everywhere, while that is on too.
+    if project != EVERYWHERE and settings.is_on(EVERYWHERE, now):
+        out += [f for f in (db or store()).facts(EVERYWHERE) if f.stale is None and f.kind in on]
+    return out
 
 
 # Returns: ``facts`` ranked for ``query`` (best first), at most ``limit`` and ``chars`` long.
@@ -363,16 +372,17 @@ def remember(project: str, conversation: str, messages: list[dict], text: str,
 # Returns: The fact.  Errors: ValueError.
 def add_note(project: str, text: str, files=None, *, db: SqliteStore | None = None) -> Fact:
     project = project_key(project)
-    if not project or not Path(project).is_dir():
+    if not project or (project != EVERYWHERE and not Path(project).is_dir()):
         raise ValueError("choose a project first")
+    everywhere = project == EVERYWHERE
     text = str(text or "").strip()
     if not text:
         raise ValueError("type what Haskap should remember")
     key = "remembered:" + hashlib.sha256(_norm(text).encode()).hexdigest()[:16]
     got = (db or store()).put(Fact(project=project, kind="remembered", key=key, text=text[:1000],
                                    source={"type": "person", "at": time.time()},
-                                   code_version=head(project),
-                                   files=_project_files(project, files)))
+                                   code_version="" if everywhere else head(project),
+                                   files=[] if everywhere else _project_files(project, files)))
     if got is None:
         raise ValueError("that note is kept already")
     return got
@@ -395,8 +405,10 @@ def confirm(fid: int, *, db: SqliteStore | None = None) -> Fact:
     f = db.get(fid)
     if f is None:
         raise ValueError("there is no such fact")
-    files = [{"path": x["path"], "sha256": file_sha(f.project, x["path"])} for x in f.files]
-    got = db.update(fid, files=files, code_version=head(f.project) or f.code_version,
+    files = ([{"path": x["path"], "sha256": file_sha(f.project, x["path"])} for x in f.files]
+             if f.project != EVERYWHERE else [])
+    got = db.update(fid, files=files, code_version=(head(f.project) if f.project != EVERYWHERE
+                                                    else "") or f.code_version,
                     stale=None, confirmed=time.time())
     assert got is not None
     return got
@@ -419,12 +431,75 @@ def view(project: str, *, db: SqliteStore | None = None) -> dict:
         v.update(source_words=source_words(f, you=True, version=False), kept_now=f.kind in on_kinds,
                  code_version_short=f.code_version[:10])
         rows.append(v)
-    return {"project": project, "name": Path(project).name if project else "",
+    return {"project": project, "name": project_name(project),
             "on": settings.is_on(project, now), "facts": rows,
-            "head": head(project) if project and os.path.isdir(project) else ""}
+            "files": files(rows),
+            "head": head(project) if project and project != EVERYWHERE and os.path.isdir(project)
+            else ""}
 
 
-__all__ = ("FACT_KINDS", "KINDS", "add_note", "asks_to_remember", "by_refs", "confirm",
-           "current", "delete", "edit", "file_sha", "for_guests", "for_planner", "head",
-           "notes_for", "project_key", "refresh", "remember", "settings", "source_words",
-           "step_text", "store", "sync", "view")
+# Returns: How Settings names ``project``: "Everywhere", or its folder's name.
+def project_name(project: str) -> str:
+    if project == EVERYWHERE:
+        return "Everywhere"
+    return Path(project).name if project else ""
+
+
+# The files Settings shows a project's memory as, each built from its facts (view()'s rows,
+# newest first): facts.md (what Haskap checked in runs, by kind), decisions.md (the person's
+# decisions on runs) and notes.md (what the person asked to be remembered), as Markdown, each
+# fact with where it came from; an out-of-date fact is marked so. Only the files that have a
+# fact are given.
+FILES = (("facts.md", "fact", "Checked facts",
+          "Each one Haskap saw hold in a run, from the run's own records."),
+         ("decisions.md", "decision", "Your decisions", "What you decided on runs."),
+         ("notes.md", "note", "Notes", "What you asked Haskap to remember."))
+
+
+# Returns: [{"name", "group", "count", "bytes", "text"}] for ``rows`` (view()'s facts).
+def files(rows: list[dict]) -> list[dict]:
+    out = []
+    for name, group, title, lead in FILES:
+        mine = [r for r in rows if r.get("group") == group]
+        if not mine:
+            continue
+        lines = [f"# {title}", "", lead, ""]
+        if group == "fact":
+            for kind, (kind_name, kind_group, _sources) in KINDS.items():
+                of = [r for r in mine if r.get("kind") == kind]
+                if kind_group != "fact" or not of:
+                    continue
+                lines += [f"## {kind_name}", ""]
+                lines += [_file_line(r) for r in of]
+                lines.append("")
+        else:
+            lines += [_file_line(r) for r in mine]
+            lines.append("")
+        text = "\n".join(lines).rstrip() + "\n"
+        out.append({"name": name, "group": group, "count": len(mine),
+                    "bytes": len(text.encode("utf-8")), "text": text})
+    return out
+
+
+# Returns: One fact as a Markdown list item: its text, then where it came from.
+def _file_line(r: dict) -> str:
+    text = " ".join(str(r.get("text") or "").split())
+    where = str(r.get("source_words") or "")
+    if r.get("code_version_short"):
+        where += f", code version `{r['code_version_short']}`"
+    stale = " *(out of date)*" if r.get("stale") else ""
+    return f"- {text}{stale}" + (f" ({where})" if where else "")
+
+
+# The person forgets ``project``'s memory (every project's when it is None): each fact is
+#   deleted as delete() does, so harvesting the same runs again does not bring it back.
+# Returns: How many facts were deleted.
+def forget(project: str | None = None, *, db: SqliteStore | None = None) -> int:
+    return (db or store()).forget(project_key(project) if project else None)
+
+
+__all__ = ("EVERYWHERE", "FACT_KINDS", "FILES", "KINDS", "add_note", "asks_to_remember",
+           "by_refs", "confirm", "current", "delete", "edit", "file_sha", "files", "for_guests",
+           "for_planner", "forget", "head", "notes_for", "project_key", "project_name",
+           "refresh", "remember", "settings", "source_words", "step_text", "store", "sync",
+           "view")

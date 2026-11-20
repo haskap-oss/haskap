@@ -1207,19 +1207,12 @@ async def run_role_on_plan(
                     plan.fail(failure)
                     save(status="paused", failure=failure.view())
                     _raise_for(failure, plan, message, role, stage)
-                # The task token usage limit (token_enforcement): no turn once
-                # the task's known usage reached it; and no further turn (a
-                # retry, a nudge, a follow-up) of a session its runtime
-                # compacted that is still over the window this agent keeps
-                # to (its context strategy's): nothing is cut.
-                got_tokens = request_limit.tokens_used()
-                used_input = got_tokens["input"]
-                why_tokens = (token_enforcement.run_input_words(
-                    used_input, token_enforcement.run_input_limit(), before=got_tokens["before"],
-                    unknown=int(got_tokens.get("unknown") or 0))
-                    if used_input >= token_enforcement.run_input_limit() else "")
-                code = token_enforcement.RUN_INPUT_CODE
-                if not why_tokens and not fresh:
+                # No further turn (a retry, a nudge, a follow-up) of a session
+                # its runtime compacted that is still over the window this agent
+                # keeps to (its context strategy's): nothing is cut. (A plan has
+                # no task token usage limit: Haskap does not cap a plan's use.)
+                why_tokens, code = "", token_enforcement.CONTEXT_CODE
+                if not fresh:
                     why_tokens, code = (token_enforcement.over_context(plan.context,
                                                                        strategy.working),
                                         token_enforcement.CONTEXT_CODE)

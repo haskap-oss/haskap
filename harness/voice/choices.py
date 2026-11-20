@@ -1,6 +1,6 @@
 # harness/voice/choices.py
 # Purpose: The speech models one may choose for voice input: the pinned list, which one is in use, installing one when chosen, falling back to the default, and removing one.
-# Used by: harness.voice.route (Settings, Models & usage, Voice input: /api/voice/status and the
+# Used by: harness.voice.route (Settings, Voice and look, Voice: /api/voice/status and the
 #   ops "choose", "remove" of /api/voice/transcribe), harness.voice.transcribe (the model in use;
 #   the fallback), tests/voice/test_voice_choices.py.
 #

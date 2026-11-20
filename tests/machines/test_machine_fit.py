@@ -152,7 +152,8 @@ def test_check_now_reads_them_again_with_the_gpus_memory_from_the_machine(tmp_pa
     assert card["share"]["memory_mb"] == 8192 and card["free"]["memory_mb"] == 6144
     assert card["free"]["disk_mb"] == 40960
     js = (Path(__file__).resolve().parents[2] / "harness/ui/page/machines.js").read_text()
-    assert "Haskap's share of it: " in js and "free now" in js
+    # Shown in each machine's Details pop-up: what Haskap may use of it, and what is free of that now.
+    assert "Haskap may use " in js and "free now" in js
 
 
 # ---------------------------------------------------------------- the fit check

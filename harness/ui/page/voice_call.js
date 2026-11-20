@@ -12,7 +12,11 @@
 //   drawn on: each item and each slide its own. Haskap's ink comes as anchors and is laid out
 //   here (layoutOp), in its colour with its name; its cue marks fire as the sentence after them
 //   starts to play, and a barge-in drops the ones not reached. The person can page, stop, open
-//   the item in the chat (the call goes on small in a corner) and draw.
+//   the item in the chat (the call goes on small in a corner) and draw. All ink is kept on its
+//   anchor (the anchor and where it sits as fractions of the anchor's box), never in page
+//   pixels, and laid out again when what it is on is resized or reflows. A slide shows a chat
+//   item as a simple diagram, or as the real card (a picture made once) or the plan's graph
+//   (vector); ink on a slide lands on the steps and rows measured in those pictures.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/composer.js starts it from
 //   the composer's voice controls (window.HaskapCall.start(conversation id)). Talks to
 //   /api/voice/call (harness.voice.call_route) and reads the conversation (/api/agents/c/<id>).
@@ -188,35 +192,95 @@
   }
 
   let current = null;
+  // What the stage made, for tests and Troubleshooting: how many pictures of cards and graphs it
+  // made for slides and how long each took (ms), and how long each new layout of ink took.
+  const STATS = {pictures: 0, pictureMs: [], relayouts: 0, relayoutMs: []};
+  const keepMs = (list, ms) => { list.push(Math.round(ms * 10) / 10); if (list.length > 50) list.shift(); };
 
-  // Returns: the rectangle of anchor at inside wrap (in its own pixels: where the ink frame
-  //   draws), or null when what it names is not shown: a plan node (its step in the plan card),
-  //   lines or a file of a change (the diff's rows), a region of what is shown, a slide.
-  function anchorRect(at, wrap, holder, deckTitle) {
+  // ---- anchors: where Haskap's ink goes, by what it names (never coordinates)
+
+  // Returns: how much of box a (left, top, width, height) lies inside box b, 0 to 1.
+  function inside(a, b) {
+    const w = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
+    const h = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
+    return a.width > 0 && a.height > 0 && w > 0 && h > 0 ? (w * h) / (a.width * a.height) : 0;
+  }
+  // Returns: the box of a plan step's own line (its entry and what it does), not the lines under it.
+  function stepLine(li) {
+    const range = document.createRange(); range.setStart(li, 0);
+    const block = [...li.childNodes].find(n => n.nodeType === 1 && /^(DIV|P|UL|OL|SECTION|DETAILS)$/.test(n.tagName));
+    if (block) range.setEndBefore(block); else range.selectNodeContents(li);
+    const line = range.getBoundingClientRect();
+    return line.width ? line : li.getBoundingClientRect();
+  }
+  // Returns: the box of plan node id's card (an entry, or a step's number) in the plan's graph
+  //   inside holder (page/plan.js names each step's cards), when it is drawn there and mostly
+  //   within the graph's view; else null.
+  function graphCard(id, holder) {
+    const gbox = holder.querySelector('[data-part=plan-workflow-graph]'); if (!gbox) return null;
+    let steps = [], cards = {};
+    try { steps = JSON.parse(gbox.dataset.steps || '[]'); cards = JSON.parse(gbox.dataset.cards || '{}'); } catch (e) { return null; }
+    const entry = /^\d+$/.test(id) ? steps[Number(id) - 1] : Object.keys(cards).find(k => k.toLowerCase() === id.toLowerCase());
+    const view = gbox.getBoundingClientRect();
+    for (const c of cards[entry] || []) {
+      const el = gbox.querySelector('.g-node[data-node="' + window.CSS.escape(c) + '"]') || gbox.querySelector('.g-group[data-group="' + window.CSS.escape(c) + '"] .g-gbox');
+      const r = el && el.getBoundingClientRect();
+      if (r && r.width > 4 && r.height > 4 && inside(r, view) >= 0.6) return r;
+    }
+    return null;
+  }
+  // Returns: the rows of a change's file f whose line numbers are lo to hi.
+  function diffRows(f, lo, hi) {
+    return [...f.querySelectorAll('[data-part=entry-run-diff-lines] > div')].filter(r => {
+      const ns = r.querySelectorAll('.n'), n = Number((ns[1] && ns[1].textContent) || (ns[0] && ns[0].textContent) || 0);
+      return n >= lo && n <= hi; });
+  }
+  // Returns: the box of a region of box r (what is shown), a slide or the whole of it, or null;
+  //   title: the box of a slide's title, when known.
+  function regionOf(at, r, title) {
+    if (at === 'whole') return {...r, on: ''};
+    if (/^slide:\d+$/.test(at)) return {x: r.x + 6, y: r.y + 6, w: r.w - 12, h: r.h - 12, on: ''};
+    const m = /^region:(.+)$/.exec(at); if (!m) return null;
+    const third = {x: r.w / 3, y: r.h / 3};
+    const col = /left/.test(m[1]) ? 0 : /right/.test(m[1]) ? 2 : 1, row = /^top|title/.test(m[1]) ? 0 : /^bottom/.test(m[1]) ? 2 : 1;
+    if (m[1] === 'top' || m[1] === 'bottom') return {x: r.x + 12, y: r.y + row * third.y + 8, w: r.w - 24, h: third.y - 16, on: ''};
+    if (m[1] === 'left' || m[1] === 'right') return {x: r.x + col * third.x + 8, y: r.y + 12, w: third.x - 16, h: r.h - 24, on: ''};
+    if (m[1] === 'title') return title ? {...title, on: 'title'} : {x: r.x + 24, y: r.y + 12, w: r.w - 48, h: Math.min(70, r.h / 7), on: ''};
+    return {x: r.x + col * third.x + 8, y: r.y + row * third.y + 8, w: third.x - 16, h: third.y - 16, on: ''};
+  }
+  // Returns: the box {x, y, w, h, on} of anchor at in the ink layer's own pixels (ctx.wrap's), or
+  //   null when what it names is not shown. ctx: {wrap, holder, canvas (the stage's view), deck
+  //   (where the slide's title and pictures are in the deck frame), pictures (the deck's, with
+  //   their regions), prefer (what it was on before: "graph", "step" or "card")}.
+  //   A plan node is its card in the plan's graph while the graph shows it, else its step's line
+  //   in the plan card; lines or a file of a change are the diff's rows; on a slide, the same in
+  //   the slide's picture of the graph or the card (their places measured when it was made). A
+  //   region of what is shown, a slide; "whole": all that is shown. "on" says which it is.
+  function anchorRect(at, ctx) {
+    const {wrap, holder} = ctx;
     const box = wrap.getBoundingClientRect();
-    const rel = r => ({x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height});
-    const whole = (holder.querySelector('img.vc-pic,.vc-deck,.vc-board') || holder).getBoundingClientRect();
+    const rel = (r, on) => ({x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height, on: on || ''});
+    const deckEl = holder.querySelector('.vc-deck');
+    if (deckEl) return deckAnchor(at, ctx, rel(deckEl.getBoundingClientRect()));
     let m = /^node:(.+)$/.exec(at);
     if (m) {
       const items = [...holder.querySelectorAll('[data-part=plan-steps] li')];
       const hit = /^\d+$/.test(m[1]) ? items[Number(m[1]) - 1] : items.find(li => (li.dataset.entry || '').toLowerCase() === m[1].toLowerCase());
-      if (!hit) return null;
-      // The step's own line (its entry and what it does), not the lines under it.
-      const range = document.createRange(); range.setStart(hit, 0);
-      const block = [...hit.childNodes].find(n => n.nodeType === 1 && /^(DIV|P|UL|OL|SECTION|DETAILS)$/.test(n.tagName));
-      if (block) range.setEndBefore(block); else range.selectNodeContents(hit);
-      const line = range.getBoundingClientRect();
-      return rel(line.width ? line : hit.getBoundingClientRect());
+      const line = hit ? stepLine(hit) : null, card = graphCard(m[1], holder);
+      if (card && line) {
+        // Laid out again: on what it was on. First drawn: on the graph, unless the graph is out
+        // of the stage's view while the step is in it.
+        let on = ctx.prefer;
+        if (on !== 'graph' && on !== 'step') { const seen = (ctx.canvas || wrap).getBoundingClientRect(); on = inside(card, seen) >= 0.6 || inside(line, seen) < 0.6 ? 'graph' : 'step'; }
+        return on === 'graph' ? rel(card, 'graph') : rel(line, 'step');
+      }
+      return card ? rel(card, 'graph') : line ? rel(line, 'step') : null;
     }
     m = /^lines?:(?:(.+):)?(\d+)(?:-(\d+))?$/.exec(at);
     if (m) {
       const files = [...holder.querySelectorAll('[data-part=entry-run-diff-file]')];
       const f = m[1] ? files.find(x => x.dataset.path === m[1]) : files[0];
-      if (!f) return null;
-      const a = Number(m[2]), b = Number(m[3] || m[2]);
-      const rows = [...f.querySelectorAll('[data-part=entry-run-diff-lines] > div')].filter(r => {
-        const ns = r.querySelectorAll('.n'), n = Number((ns[1] && ns[1].textContent) || (ns[0] && ns[0].textContent) || 0);
-        return n >= a && n <= b; });
+      const rows = f ? diffRows(f, Number(m[2]), Number(m[3] || m[2])) : [];
       if (!rows.length) return null;
       const r1 = rows[0].getBoundingClientRect(), r2 = rows[rows.length - 1].getBoundingClientRect();
       return rel({left: r1.left, top: r1.top, width: Math.max(r1.width, r2.width), height: r2.bottom - r1.top});
@@ -228,42 +292,136 @@
     m = /^source:(\d+)$/.exec(at);
     if (m) { const li = holder.querySelector('[data-part=sources-list] li[data-n="' + m[1] + '"]');
       return li ? rel(li.getBoundingClientRect()) : null; }
-    const r = rel(whole);
-    m = /^region:(.+)$/.exec(at);
+    return regionOf(at, rel((holder.querySelector('img.vc-pic,.vc-board') || holder).getBoundingClientRect()), null);
+  }
+  // Returns: the box of anchor at on the deck's slide shown (d: the deck frame's box), or null.
+  function deckAnchor(at, ctx, d) {
+    const a = ctx.deck || {}, pics = ctx.pictures || {};
+    const title = a.title ? {x: d.x + a.title.x, y: d.y + a.title.y, w: a.title.w, h: a.title.h} : null;
+    // A region r of the slide's picture of kind and form (its own pixels), in the ink layer's.
+    const onPic = (kind, form, r) => {
+      const p = (a.pics || []).find(x => x.kind === kind && x.form === form), pic = pics[kind + ' ' + form];
+      if (!p || !pic || !r || !pic.w) return null;
+      const k = p.w / pic.w;
+      return {x: d.x + p.x + r[0] * k, y: d.y + p.y + r[1] * k, w: r[2] * k, h: r[3] * k, on: form};
+    };
+    const regions = (kind, form) => (pics[kind + ' ' + form] || {}).regions || {};
+    let m = /^node:(.+)$/.exec(at);
     if (m) {
-      const third = {x: r.w / 3, y: r.h / 3};
-      const col = /left/.test(m[1]) ? 0 : /right/.test(m[1]) ? 2 : 1, row = /^top|title/.test(m[1]) ? 0 : /^bottom/.test(m[1]) ? 2 : 1;
-      if (m[1] === 'top' || m[1] === 'bottom') return {x: r.x + 12, y: r.y + row * third.y + 8, w: r.w - 24, h: third.y - 16};
-      if (m[1] === 'left' || m[1] === 'right') return {x: r.x + col * third.x + 8, y: r.y + 12, w: third.x - 16, h: r.h - 24};
-      if (m[1] === 'title') {
-        // A slide's title as its frame measured it; elsewhere the top of what is shown.
-        const deck = holder.querySelector('.vc-deck');
-        if (deck && deckTitle) { const d = rel(deck.getBoundingClientRect()); return {x: d.x + deckTitle.x, y: d.y + deckTitle.y, w: deckTitle.w, h: deckTitle.h}; }
-        return {x: r.x + 24, y: r.y + 12, w: r.w - 48, h: Math.min(70, r.h / 7)};
+      for (const form of ctx.prefer === 'card' ? ['card', 'graph'] : ['graph', 'card']) {
+        const r = onPic('plan', form, (regions('plan', form).node || {})[m[1].toLowerCase()]); if (r) return r;
       }
-      return {x: r.x + col * third.x + 8, y: r.y + row * third.y + 8, w: third.x - 16, h: third.y - 16};
+      return null;
     }
-    if (/^slide:\d+$/.test(at)) return {x: r.x + 6, y: r.y + 6, w: r.w - 12, h: r.h - 12};
-    return null;
+    m = /^lines?:(?:(.+):)?(\d+)(?:-(\d+))?$/.exec(at);
+    if (m) {
+      const lines = regions('change', 'card').lines || [], path = m[1] || (lines[0] && lines[0][0]);
+      const lo = Number(m[2]), hi = Number(m[3] || m[2]), rows = lines.filter(l => l[0] === path && l[1] >= lo && l[1] <= hi);
+      if (!rows.length) return null;
+      const x = Math.min(...rows.map(l => l[2])), y = Math.min(...rows.map(l => l[3]));
+      return onPic('change', 'card', [x, y, Math.max(...rows.map(l => l[2] + l[4])) - x, Math.max(...rows.map(l => l[3] + l[5])) - y]);
+    }
+    m = /^file:(.+)$/.exec(at);
+    if (m) return onPic('change', 'card', (regions('change', 'card').file || {})[m[1]]);
+    return regionOf(at, d, title);
   }
 
-  // Returns: the Excalidraw element skeletons of ink action op (shape on its anchors), in color,
-  //   with a small tag of who drew it; null when an anchor is not shown. Placement is fixed by the
-  //   anchors' rectangles: a circle and a box around, an underline below, a point arrow from the
-  //   upper left, an arrow from one anchor's edge to the other's, a label to the right.
-  function layoutOp(op, wrap, holder, color, name, deckTitle) {
-    const a = anchorRect(op.at, wrap, holder, deckTitle); if (!a) return null;
+  // ---- ink kept on its anchor: where an element sits as fractions of its anchor's box
+  //
+  // Each element's customData.anc: {at, on (what the anchor was on), aw, ah (the anchor's size
+  // then), fx, fy (its top left as fractions of the anchor's box), w0, h0, pts0, fs0 (its size,
+  // points and font size then)}; with fit, its size follows the box (fw, fh: fractions of it: a
+  // circle or box around, an underline); an arrow between two anchors also has to, ton, bw, bh,
+  // tx, ty (its end on the other anchor's box). A label on an arrow: {bound, at, aw, fs0}. On a
+  // slide everything scales with the slide (u: the anchor's width now over then); elsewhere words
+  // keep their size and only move with the anchor.
+
+  let idSeq = 0;
+  const newId = () => 'hk' + Math.random().toString(36).slice(2, 9) + (++idSeq).toString(36);
+  // Returns: the extent {w, h} of points.
+  const extent = pts => ({w: Math.max(...pts.map(p => p[0])) - Math.min(...pts.map(p => p[0])), h: Math.max(...pts.map(p => p[1])) - Math.min(...pts.map(p => p[1]))});
+  // Returns: where element e sits on its anchor (spec: {at, on, fit, to, ton}), by rectOf(at, on)
+  //   (the anchor's box now), or null when an anchor is not shown.
+  function anchorOf(e, spec, rectOf) {
+    const a = rectOf(spec.at, spec.on); if (!a) return null;
+    const pts = Array.isArray(e.points) && e.points.length ? e.points.map(p => [p[0], p[1]]) : null;
+    const size = pts ? extent(pts) : {w: e.width || 0, h: e.height || 0};
+    const out = {at: spec.at, on: a.on || '', aw: a.w, ah: a.h, fx: (e.x - a.x) / (a.w || 1), fy: (e.y - a.y) / (a.h || 1),
+      w0: size.w, h0: size.h, pts0: pts, fs0: e.fontSize || null};
+    if (spec.fit) Object.assign(out, {fit: true, fw: size.w / (a.w || 1), fh: size.h / (a.h || 1)});
+    if (spec.to) {
+      const b = rectOf(spec.to, spec.ton); if (!b || !pts) return null;
+      const last = pts[pts.length - 1];
+      Object.assign(out, {to: spec.to, ton: b.on || '', bw: b.w, bh: b.h, tx: (e.x + last[0] - b.x) / (b.w || 1), ty: (e.y + last[1] - b.y) / (b.h || 1)});
+    }
+    return out;
+  }
+  // Returns: element e laid out again on its anchor (anc) as shown now, or e as it is when its
+  //   anchor is not shown. deck: on a slide (everything scales with it).
+  function placeOn(e, anc, rectOf, deck) {
+    const a = rectOf(anc.at, anc.on); if (!a) return e;
+    const u = deck && anc.aw ? a.w / anc.aw : 1;
+    const out = {...e, x: a.x + anc.fx * a.w, y: a.y + anc.fy * a.h, version: (e.version || 1) + 1, versionNonce: Math.floor(Math.random() * 2 ** 31)};
+    const pts0 = anc.pts0;
+    if (anc.to && pts0) {
+      const b = rectOf(anc.to, anc.ton); if (!b) return e;
+      const last = pts0[pts0.length - 1], dx = b.x + anc.tx * b.w - out.x, dy = b.y + anc.ty * b.h - out.y;
+      out.points = pts0.map(([px, py]) => [Math.abs(last[0]) > 1 ? px * dx / last[0] : px * u, Math.abs(last[1]) > 1 ? py * dy / last[1] : py * u]);
+    } else if (anc.fit) {
+      const w = anc.fw * a.w, h = anc.fh * a.h;
+      if (pts0) out.points = pts0.map(([px, py]) => [anc.w0 ? px * w / anc.w0 : px, anc.h0 ? py * h / anc.h0 : py]);
+      else { out.width = w; out.height = h; }
+    } else if (pts0) out.points = pts0.map(([px, py]) => [px * u, py * u]);
+    else if (e.type !== 'text') { out.width = anc.w0 * u; out.height = anc.h0 * u; }
+    if (e.type === 'text') {
+      const fs = (anc.fs0 || e.fontSize || 16) * u, k = e.fontSize ? fs / e.fontSize : 1;
+      Object.assign(out, {fontSize: fs, width: e.width * k, height: e.height * k}, e.baseline ? {baseline: e.baseline * k} : {});
+    }
+    if (out.points) { const s = extent(out.points); out.width = s.w; out.height = s.h; }
+    return out;
+  }
+  // Returns: label t of arrow c (as laid out now) at the arrow's middle, its words scaled by u.
+  function labelOn(t, c, u) {
+    const p = c.points && c.points.length ? c.points : [[0, 0]], n = p.length;
+    const mid = n % 2 ? p[(n - 1) / 2] : [(p[n / 2 - 1][0] + p[n / 2][0]) / 2, (p[n / 2 - 1][1] + p[n / 2][1]) / 2];
+    const anc = (t.customData && t.customData.anc) || {}, fs = (anc.fs0 || t.fontSize || 14) * u, k = t.fontSize ? fs / t.fontSize : 1;
+    const w = t.width * k, h = t.height * k;
+    return {...t, fontSize: fs, width: w, height: h, x: c.x + mid[0] - w / 2, y: c.y + mid[1] - h / 2, version: (t.version || 1) + 1};
+  }
+  // Returns: elements laid out again on their anchors as shown now (labels with their arrows).
+  function placeAll(elements, rectOf, deck) {
+    const out = elements.map(e => { const anc = e.customData && e.customData.anc; return anc && !anc.bound ? placeOn(e, anc, rectOf, deck) : e; });
+    const by = new Map(out.map(e => [e.id, e]));
+    return out.map(e => {
+      const anc = e.customData && e.customData.anc;
+      if (!anc || !anc.bound || !e.containerId || !by.has(e.containerId)) return e;
+      const c = by.get(e.containerId), ca = (c.customData && c.customData.anc) || {}, a = deck && ca.aw ? rectOf(ca.at, ca.on) : null;
+      return labelOn(e, c, a ? a.w / ca.aw : 1);
+    });
+  }
+  // Returns: "x,y,w,h" of an element, to tell whether it was moved.
+  const where = e => [e.x, e.y, e.width, e.height].map(v => Math.round((Number(v) || 0) * 2) / 2).join(',');
+
+  // Returns: {skeletons, anc} of ink action op: the Excalidraw element skeletons of its shape on
+  //   its anchors (in color, with a small tag of who drew it), each with its id, and where each
+  //   sits on its anchor (anc, by id); null when an anchor is not shown. Placement is fixed by the
+  //   anchors' boxes: a circle and a box around, an underline below, a point arrow from the upper
+  //   left, an arrow from one anchor's edge to the other's, a label to the right.
+  function layoutOp(op, rectOf, color, name) {
+    const a = rectOf(op.at, ''); if (!a) return null;
+    const b = op.shape === 'arrow' ? rectOf(op.to, '') : null;
+    if (op.shape === 'arrow' && !b) return null;
     const pad = 8, style = {strokeColor: color, backgroundColor: 'transparent', strokeWidth: 2, roughness: 1};
     const tag = (x, y) => ({type: 'text', x, y, text: name, fontSize: 12, strokeColor: color});
     const out = [];
-    if (op.shape === 'circle') { out.push({type: 'ellipse', x: a.x - pad * 2, y: a.y - pad, width: a.w + pad * 4, height: a.h + pad * 2, ...style}); out.push(tag(a.x - pad * 2, a.y - pad - 16)); }
-    else if (op.shape === 'box') { out.push({type: 'rectangle', x: a.x - pad, y: a.y - pad, width: a.w + pad * 2, height: a.h + pad * 2, ...style}); out.push(tag(a.x - pad, a.y - pad - 16)); }
-    else if (op.shape === 'underline') { out.push({type: 'line', x: a.x, y: a.y + a.h + 3, points: [[0, 0], [a.w, 0]], ...style, strokeWidth: 3}); out.push(tag(a.x, a.y + a.h + 6)); }
+    let main = null;
+    if (op.shape === 'circle') { out.push(main = {type: 'ellipse', x: a.x - pad * 2, y: a.y - pad, width: a.w + pad * 4, height: a.h + pad * 2, ...style}); out.push(tag(a.x - pad * 2, a.y - pad - 16)); }
+    else if (op.shape === 'box') { out.push(main = {type: 'rectangle', x: a.x - pad, y: a.y - pad, width: a.w + pad * 2, height: a.h + pad * 2, ...style}); out.push(tag(a.x - pad, a.y - pad - 16)); }
+    else if (op.shape === 'underline') { out.push(main = {type: 'line', x: a.x, y: a.y + a.h + 3, points: [[0, 0], [a.w, 0]], ...style, strokeWidth: 3}); out.push(tag(a.x, a.y + a.h + 6)); }
     else if (op.shape === 'point') { const ex = a.x - 4, ey = a.y + a.h / 2, sx = Math.max(4, ex - 70), sy = Math.max(4, ey - 44);
       out.push({type: 'arrow', x: sx, y: sy, points: [[0, 0], [ex - sx, ey - sy]], endArrowhead: 'arrow', ...style}); out.push(tag(sx, sy - 16)); }
     else if (op.shape === 'label') out.push({type: 'text', x: a.x + a.w + 10, y: a.y + Math.max(0, a.h / 2 - 10), text: op.label + ' · ' + name, fontSize: 16, strokeColor: color});
     else if (op.shape === 'arrow') {
-      const b = anchorRect(op.to, wrap, holder, deckTitle); if (!b) return null;
       const ac = {x: a.x + a.w / 2, y: a.y + a.h / 2}, bc = {x: b.x + b.w / 2, y: b.y + b.h / 2};
       // Side by side: from the edge of one to the edge of the other. One above the other (a
       // plan's steps): a bend out to the left, from one's start to the other's.
@@ -278,26 +436,262 @@
         const e = {x: b.x - 6, y: bc.y};
         points = [[0, 0], [Math.min(0, e.x - s.x) - 36, (e.y - s.y) / 2], [e.x - s.x, e.y - s.y]];
       }
-      const arrow = {type: 'arrow', x: s.x, y: s.y, points, endArrowhead: 'arrow', ...style};
-      if (op.label) arrow.label = {text: op.label, fontSize: 14, strokeColor: color};
-      out.push(arrow, tag(s.x, s.y - 18));
+      main = {type: 'arrow', x: s.x, y: s.y, points, endArrowhead: 'arrow', ...style};
+      if (op.label) main.label = {text: op.label, fontSize: 14, strokeColor: color};
+      out.push(main, tag(s.x, s.y - 18));
     }
     if (op.label && op.shape !== 'label' && op.shape !== 'arrow') out.push({type: 'text', x: a.x + a.w + 14, y: a.y, text: op.label, fontSize: 14, strokeColor: color});
-    return out;
+    // Each kept on its anchor: the shape around or under it sized by it; the arrow between two
+    // anchors from one to the other; the rest (tags, words, a pointer) beside it.
+    const at = {...a}, to = b ? {...b} : null;
+    const fixed = (x, on) => (x === op.at ? at : x === op.to ? to : rectOf(x, on));
+    const anc = {};
+    for (const k of out) {
+      k.id = newId();
+      const spec = {at: op.at, on: a.on, fit: k === main && op.shape !== 'arrow' && op.shape !== 'point', to: k === main && op.shape === 'arrow' ? op.to : '', ton: b ? b.on : ''};
+      const where2 = anchorOf(k, spec, fixed);
+      if (where2) anc[k.id] = where2;
+    }
+    return {skeletons: out, anc};
   }
 
-  // Returns: what a deck's embed marks describe ({plan: {steps}, change: {files}, run}), read from
-  //   the conversation (its plan, its latest run and that run's change) only when it embeds them.
-  async function deckEmbeds(cid, markdown) {
-    const want = new Set([...String(markdown || '').matchAll(/\[\[\s*embed\s+(plan|change|run)\s*\]\]/gi)].map(m => m[1].toLowerCase()));
+  // ---- pictures of the real cards and the plan's graph, for slides
+  //
+  // A slide shows an item of the chat as a simple diagram ([[embed plan]]), or as the real thing:
+  // the plan's graph as vector ([[embed plan graph]]: its SVG, page/graph.js exportSvg, cleaned in
+  // the deck frame), or a picture of the card ([[embed plan card]], change card, run card: the
+  // chat's own card drawn out of sight, copied with its styles into an SVG foreignObject and
+  // drawn once into a PNG). Each is made once per item and version (and theme), kept in PICTURES:
+  // paging, and showing the deck again, use it as made. Where each step, row and file is on it is
+  // measured when it is made (its regions, in its own pixels), so ink lands on them on the slide.
+
+  const PICTURES = new Map(), CARD_W = 760, CARD_MAX_H = 1400;
+  // Returns: a short hash of text (FNV-1a), for the version of what a picture shows.
+  const hash = text => { let h = 0x811c9dc5; const s = String(text); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); };
+  // The computed styles a card's picture keeps (what draws it), and those its children inherit.
+  const LOOK = ('display position top right bottom left float clear z-index box-sizing width height min-width min-height max-width max-height '
+    + 'margin-top margin-right margin-bottom margin-left padding-top padding-right padding-bottom padding-left '
+    + 'border-top-width border-right-width border-bottom-width border-left-width border-top-style border-right-style border-bottom-style border-left-style '
+    + 'border-top-color border-right-color border-bottom-color border-left-color border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius '
+    + 'overflow-x overflow-y flex-direction flex-wrap flex-grow flex-shrink flex-basis order justify-content align-items align-content align-self justify-items justify-self '
+    + 'row-gap column-gap grid-template-columns grid-template-rows grid-auto-flow grid-auto-rows grid-auto-columns grid-column-start grid-column-end grid-row-start grid-row-end '
+    + 'vertical-align color font-family font-size font-weight font-style font-variant-numeric line-height letter-spacing word-spacing text-align '
+    + 'text-decoration-line text-decoration-color text-decoration-style text-decoration-thickness text-underline-offset text-transform text-indent text-overflow '
+    + 'white-space overflow-wrap word-break tab-size list-style-type list-style-position background-color background-image opacity box-shadow visibility '
+    + 'transform transform-origin fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray fill-opacity stroke-opacity').split(' ');
+  const INHERITED = new Set(('color font-family font-size font-weight font-style font-variant-numeric line-height letter-spacing word-spacing text-align '
+    + 'text-transform text-indent white-space overflow-wrap word-break tab-size list-style-type list-style-position visibility fill stroke stroke-width '
+    + 'stroke-linecap stroke-linejoin fill-opacity stroke-opacity').split(' '));
+  // Tags the browser's own sheet styles (their inherited values are always written).
+  const UA = /^(H[1-6]|B|STRONG|SMALL|CODE|PRE|KBD|SAMP|A|BUTTON|INPUT|SELECT|TEXTAREA|SUB|SUP|EM|I|MARK|SUMMARY|TH|DT|LABEL)$/;
+  // Returns: a copy of node src for a picture: each element with its computed look inlined (and
+  //   nothing it does: no image from elsewhere, no frame), or null for what is not drawn.
+  function lookCopy(src, parent) {
+    if (src.nodeType === 3) return src.cloneNode(false);
+    if (src.nodeType !== 1 || /^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|VIDEO|AUDIO|CANVAS|TEMPLATE)$/.test(src.tagName)) return null;
+    if (src.tagName === 'IMG' && !/^data:image\//.test(src.getAttribute('src') || '')) return null;
+    const cs = getComputedStyle(src);
+    if (cs.display === 'none') return null;
+    const out = src.cloneNode(false);
+    for (const a of [...out.attributes]) if (/^on/i.test(a.name) || a.name === 'id' || (a.name === 'href' && src.tagName !== 'A')) out.removeAttribute(a.name);
+    if (src.tagName === 'A') out.removeAttribute('href');
+    let css = '';
+    const always = !parent || UA.test(src.tagName);
+    for (const p of LOOK) {
+      const v = cs.getPropertyValue(p);
+      if (!v || (!always && INHERITED.has(p) && parent.getPropertyValue(p) === v) || (p === 'background-image' && /url\(/.test(v))) continue;
+      css += p + ':' + v + ';';
+    }
+    out.setAttribute('style', css);
+    if (src.tagName === 'INPUT' && src.checked) out.setAttribute('checked', '');
+    for (const c of src.childNodes) { const k = lookCopy(c, cs); if (k) out.append(k); }
+    return out;
+  }
+  const FONTS = new Map();
+  // Returns: the page's @font-face rules for families (lower case), their fonts inlined as data:
+  //   addresses (a picture loads nothing), read once each.
+  async function fontsFor(families) {
+    const out = [];
+    for (const fam of families) {
+      if (!FONTS.has(fam)) {
+        FONTS.set(fam, (async () => {
+          const rules = [];
+          for (const sheet of document.styleSheets) {
+            let list = []; try { list = sheet.cssRules || []; } catch (e) { continue; }
+            for (const r of list) {
+              if (!(r instanceof CSSFontFaceRule) || r.style.getPropertyValue('font-family').replace(/["']/g, '').trim().toLowerCase() !== fam) continue;
+              let css = r.cssText;
+              for (const m of [...css.matchAll(/url\(["']?([^"')]+)["']?\)/g)]) {
+                if (m[1].startsWith('data:')) continue;
+                try {
+                  const buf = new Uint8Array(await (await fetch(m[1], {cache: 'force-cache'})).arrayBuffer());
+                  let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+                  css = css.split(m[0]).join('url("data:font/woff2;base64,' + btoa(bin) + '")');
+                } catch (e) { css = ''; }
+              }
+              if (css) rules.push(css);
+            }
+          }
+          return rules.join('\n');
+        })());
+      }
+      out.push(await FONTS.get(fam));
+    }
+    return out.join('\n');
+  }
+  const twoFrames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  // Returns: {png (a Blob), w, h, regions} of card node: drawn out of sight at CARD_W, measured by
+  //   measure(node, box) (its regions, in its own pixels from its top left), copied with its look
+  //   into an SVG foreignObject and drawn into a PNG at twice its size; null when the browser did
+  //   not draw it.
+  async function cardPicture(node, measure) {
+    const hold = mk('div'); hold.setAttribute('aria-hidden', 'true'); hold.inert = true;
+    hold.style.cssText = 'position:fixed;left:-100000px;top:0;width:' + CARD_W + 'px;pointer-events:none;contain:layout paint';
+    node.style.margin = '0'; hold.append(node); document.body.append(hold);
+    try {
+      await document.fonts.ready; await twoFrames();
+      const box = node.getBoundingClientRect(), w = CARD_W, h = Math.min(CARD_MAX_H, Math.ceil(box.height));
+      const rect = r => [r.left - box.left, r.top - box.top, r.width, r.height].map(v => Math.round(v * 10) / 10);
+      const regions = measure(node, rect, h);
+      const copy = lookCopy(node, null);
+      copy.style.margin = '0';
+      const families = new Set();
+      for (const e of [node, ...node.querySelectorAll('*')]) { const f = getComputedStyle(e).fontFamily.split(',')[0].replace(/["']/g, '').trim().toLowerCase(); if (f) families.add(f); }
+      const wrap = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+      wrap.setAttribute('style', 'width:' + w + 'px;height:' + h + 'px;overflow:hidden'); wrap.append(copy);
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '"><style>'
+        + (await fontsFor([...families].slice(0, 4))).replace(/<\//g, '<\\/') + '</style><foreignObject x="0" y="0" width="' + w + '" height="' + h + '">'
+        + new XMLSerializer().serializeToString(wrap) + '</foreignObject></svg>';
+      const img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      await img.decode();
+      const k = 2, c = document.createElement('canvas'); c.width = w * k; c.height = h * k;
+      const ctx = c.getContext('2d'); ctx.scale(k, k); ctx.drawImage(img, 0, 0, w, h);
+      const png = await new Promise((res, rej) => { try { c.toBlob(b => (b ? res(b) : rej(new Error('not drawn'))), 'image/png'); } catch (e) { rej(e); } });
+      c.width = c.height = 0;
+      return {png, w, h, regions};
+    } catch (e) { return null; } finally { hold.remove(); }
+  }
+  // Returns: the regions of a plan card: each step's line, by its entry and by its number.
+  function planRegions(node, rect) {
+    const out = {node: {}};
+    [...node.querySelectorAll('[data-part=plan-steps] li')].forEach((li, i) => {
+      const r = rect(stepLine(li)); out.node[String(i + 1)] = r;
+      const e = (li.dataset.entry || '').toLowerCase(); if (e && !out.node[e]) out.node[e] = r;
+    });
+    return out;
+  }
+  // Returns: the regions of a change's card: each file's head (by its path) and each row (by its
+  //   path and line number), those within height h.
+  function changeRegions(node, rect, h) {
+    const out = {lines: [], file: {}};
+    for (const f of node.querySelectorAll('[data-part=entry-run-diff-file]')) {
+      const p = f.dataset.path || '', head = f.querySelector('.er-diff-fhead');
+      if (head) { const r = rect(head.getBoundingClientRect()); if (r[1] < h) out.file[p] = r; }
+      for (const row of f.querySelectorAll('[data-part=entry-run-diff-lines] > div')) {
+        const ns = row.querySelectorAll('.n'), n = Number((ns[1] && ns[1].textContent) || (ns[0] && ns[0].textContent) || 0);
+        const r = rect(row.getBoundingClientRect()); if (n && r[1] + r[3] <= h) out.lines.push([p, n, ...r]);
+      }
+    }
+    return out;
+  }
+  // Returns: the workflow a plan's card shows (the one chosen on it, else the first that can run).
+  function planFlow(cid, f) {
+    const flows = (f && f.workflows) || [], ch = typeof hostPlanChoices === 'object' && hostPlanChoices.get ? hostPlanChoices.get(cid) : null;
+    return flows.find(w => ch && w.id === ch.workflow && w.current) || flows.find(w => w.current) || null;
+  }
+  // Returns: picture key's promise, made by make() once (a failure is not kept, so it is tried
+  //   again the next time).
+  function picture(key, make) {
+    if (!PICTURES.has(key)) {
+      const t0 = performance.now();
+      const p = make().then(pic => { if (!pic) { PICTURES.delete(key); return null; } STATS.pictures += 1; keepMs(STATS.pictureMs, performance.now() - t0); return pic; },
+        () => { PICTURES.delete(key); return null; });
+      PICTURES.set(key, p);
+      while (PICTURES.size > 24) PICTURES.delete(PICTURES.keys().next().value);
+    }
+    return PICTURES.get(key);
+  }
+  // Returns: the picture of the real thing a slide embeds (kind plan, change or run; form card,
+  //   or graph for the plan), made once for what it shows now and the theme; null when there is
+  //   nothing to show or it could not be drawn (the slide shows the simple diagram).
+  async function embedPicture(cid, kind, form, conv, theme) {
+    const t = hash(JSON.stringify(theme));
+    if (kind === 'plan') {
+      const f = await call('/api/agents/c/' + encodeURIComponent(cid) + '/plan').catch(() => null);
+      if (!f || f.error || !conv.task) return null;
+      if (form === 'graph') {
+        const w = planFlow(cid, f); if (!w || !w.graph || !window.HaskapGraph || !window.HaskapGraph.exportSvg) return null;
+        return picture(['plan graph', cid, hash(JSON.stringify(w.graph)), t].join(':'), async () => {
+          const hold = mk('div'); hold.setAttribute('aria-hidden', 'true');
+          hold.style.cssText = 'position:fixed;left:-100000px;top:0;width:960px;height:600px;visibility:hidden;pointer-events:none';
+          document.body.append(hold);
+          const gk = 'stage-picture-' + cid + '-' + (++idSeq);
+          try {
+            window.HaskapGraph.mountGraph(hold, w.graph, {key: gk, preview: true, remember: false, poll: false, fill: true});
+            for (let i = 0; i < 100 && !(window.HaskapGraph.state(gk) || {}).bounds; i++) await new Promise(r => setTimeout(r, 30));
+            // Laid out for the slide's room under its heading (about 900 by 430).
+            const g = await window.HaskapGraph.exportSvg(gk, {dark: theme.dark, box: [900, 430]});
+            if (!g) return null;
+            // Each step's cards in the drawing (all its groups open): by entry and by number.
+            const node = {}, steps = (f.steps || []).map(s => s.entry), cards = {};
+            for (const n of w.workflow.nodes || []) if (n.entry && !cards[n.entry]) cards[n.entry] = ['grp:' + n.id, 'wf:' + n.id];
+            for (const [entry, ids] of Object.entries(cards)) { const b = ids.map(i => g.boxes[i]).find(Boolean); if (b) node[entry.toLowerCase()] = b; }
+            steps.forEach((e, i) => { if (node[String(e).toLowerCase()]) node[String(i + 1)] = node[String(e).toLowerCase()]; });
+            return {svg: g.svg, w: g.width, h: g.height, alt: 'The plan’s workflow graph', regions: {node}};
+          } finally { window.HaskapGraph.unmount(gk); hold.remove(); }
+        });
+      }
+      if (typeof hostPlanCard !== 'function') return null;
+      return picture(['plan card', cid, hash(JSON.stringify([f, conv.task, conv.alternatives])), t].join(':'), async () => {
+        const card = hostPlanCard(conv, {say: () => {}, scope: 'picture', picture: true}); card.removeAttribute('id');
+        await card.filled;
+        // What the slide shows of it: the plan, not what is done with it.
+        card.querySelectorAll('[data-part=plan-workflow],.plan-acts,[data-part=plan-start-said],[data-part=plan-blocked],[data-part=plan-step-install],details.plan-more,[data-part=plan-alternative],[data-part=plan-runs]').forEach(n => n.remove());
+        const pic = await cardPicture(card, planRegions);
+        return pic && {...pic, alt: 'The proposed plan'};
+      });
+    }
+    const run = (conv.runs || []).slice(-1)[0]; if (!run) return null;
+    const rid = encodeURIComponent(run.run_id);
+    if (kind === 'change') {
+      const ch = await call('/api/entry-runs/' + rid + '/change').catch(() => null);
+      const files = (ch && ch.files) || []; if (!files.length || typeof erDiffFile !== 'function') return null;
+      return picture(['change card', run.run_id, hash(JSON.stringify(files)), t].join(':'), async () => {
+        const box = mk('div'); box.style.cssText = 'display:grid;gap:12px;background:var(--bg);padding:8px;border-radius:12px';
+        files.forEach(f => box.append(erDiffFile(f)));
+        const pic = await cardPicture(box, changeRegions);
+        return pic && {...pic, alt: 'The run’s change'};
+      });
+    }
+    const v = await call('/api/entry-runs/' + rid).catch(() => null);
+    if (!v || v.error || typeof hostPlanStarted !== 'function') return null;
+    return picture(['run card', run.run_id, hash(JSON.stringify([run, v.state, v.status, v.steps, v.deliverables])), t].join(':'), async () => {
+      const box = mk('div'); box.style.cssText = 'display:grid;gap:8px;background:var(--bg);padding:8px;border-radius:12px';
+      box.append(hostPlanStarted(run));
+      if (typeof erStatus === 'function') { const line = mk('div', 'er-status'); erStatus(line, v, {steps: {}, all: []}, mk('span'), () => {}); box.append(line); }
+      const pic = await cardPicture(box, () => ({}));
+      return pic && {...pic, alt: 'The run'};
+    });
+  }
+
+  // Returns: what a deck's embed marks describe ({plan: {steps}, change: {files}, run, pictures:
+  //   {"<kind> <form>": picture}}), read from the conversation (its plan, its latest run and that
+  //   run's change) only when it embeds them; theme: the colours the pictures are drawn in.
+  async function deckEmbeds(cid, markdown, theme) {
+    const marks = [...String(markdown || '').matchAll(/\[\[\s*embed\s+(plan|change|run)(?:\s+(card|graph))?\s*\]\]/gi)].map(m => [m[1].toLowerCase(), (m[2] || '').toLowerCase()]);
+    const want = new Set(marks.map(m => m[0]));
     if (!want.size) return {};
     const conv = await call('/api/agents/c/' + encodeURIComponent(cid)).catch(() => null) || {};
-    const out = {};
+    const out = {pictures: {}};
     if (want.has('plan')) out.plan = {steps: (conv.plan || []).map((s, i) => ({n: i + 1, entry: s.entry, does: s.does || ''}))};
     const run = (conv.runs || []).slice(-1)[0];
     if (run && want.has('run')) { const v = await call('/api/entry-runs/' + encodeURIComponent(run.run_id)).catch(() => ({})); out.run = {title: run.workflow || run.run_id, state: v.state || ''}; }
     if (run && want.has('change')) { const ch = await call('/api/entry-runs/' + encodeURIComponent(run.run_id) + '/change').catch(() => ({}));
       out.change = {files: (ch.files || []).map(f => ({path: f.path, added: f.added, removed: f.removed}))}; }
+    const forms = [...new Set(marks.filter(m => m[1]).map(m => m[0] + ' ' + m[1]))];
+    const made = await Promise.all(forms.map(k => embedPicture(cid, k.split(' ')[0], k.split(' ')[1], conv, theme || {}).catch(() => null)));
+    forms.forEach((k, i) => { if (made[i]) out.pictures[k] = made[i]; });
     return out;
   }
 
@@ -314,7 +708,7 @@
     const listen = async e => {
       if (e.source !== f.contentWindow || !e.data) return;
       if (e.data.type === 'ready') { const t = Call.prototype.themeVars.call({});
-        f.contentWindow.postMessage({type: 'deck', markdown: deck.markdown, slide: 1, vars: t.vars, dark: t.dark, embeds: await deckEmbeds(cid, deck.markdown)}, '*'); }
+        f.contentWindow.postMessage({type: 'deck', markdown: deck.markdown, slide: 1, vars: t.vars, dark: t.dark, embeds: await deckEmbeds(cid, deck.markdown, t)}, '*'); }
       else if (e.data.type === 'slide') said.textContent = 'Slide ' + e.data.slide + ' of ' + e.data.total;
     };
     window.addEventListener('message', listen);
@@ -338,9 +732,14 @@
     constructor(cid) {
       this.cid = cid; this.seq = 0; this.view = null; this.layout = 'gallery'; this.panel = null; this.captions = true;
       this.muted = false; this.queue = []; this.playing = null; this.played = 0; this.dropped = new Set();
-      this.inks = {}; this.pendingOps = {}; this.afterCues = {}; this.drawing = false; this.slideNow = 1; this.inkWidth = {};
+      this.inks = {}; this.pendingOps = {}; this.afterCues = {}; this.drawing = false; this.slideNow = 1;
+      // The ink's layout: each scene or layout sent to the ink frame is a generation (layoutGen);
+      // where each element was last laid out (placedAt: id -> "x,y,w,h"), to tell the person moved
+      // it; the deck's slide as its frame measured it (deckAnchors) and its pictures (deckPictures).
+      this.layoutGen = 0; this.placedAt = new Map(); this.deckAnchors = null; this.deckPictures = {};
       this.onMessage = e => this.message(e); window.addEventListener('message', this.onMessage);
-      this.onResize = () => { clearTimeout(this.fitTimer); this.fitTimer = setTimeout(() => this.refit(), 150); };
+      // The page's size or theme changed: the ink is laid out again once it settles (debounced).
+      this.onResize = () => { this.relayoutDue = true; clearTimeout(this.fitTimer); this.fitTimer = setTimeout(() => this.refit(), 120); };
       window.addEventListener('resize', this.onResize);
       this.themeWatch = new MutationObserver(this.onResize);
       this.themeWatch.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'style', 'class']});
@@ -567,9 +966,6 @@
       return t;
     }
     draw() {
-      return t;
-    }
-    draw() {
       if (!this.view) return;
       const v = this.view, members = v.members || [];
       this.drawTime();
@@ -659,6 +1055,8 @@
         this.inkReady = false;
         if (this.tools && this.tools.state === 'ready') ink.src = '/stage-frame/ink.html';
         wrap.append(this.holder, ink); canvas.append(wrap); box.append(this.head, canvas);
+        // What is shown reflows (a card at another width, a graph drawn): its ink follows.
+        if (window.ResizeObserver) { this.reflow = new ResizeObserver(() => this.scheduleRelayout()); this.reflow.observe(this.holder); this.reflow.observe(wrap); }
       }
       if (this.tools && this.tools.state === 'ready' && !this.inkFrame.getAttribute('src')) this.inkFrame.src = '/stage-frame/ink.html';
       // Shown for the first time without its tools: they install now (the page follows them).
@@ -688,8 +1086,9 @@
       if (st && st.kind === 'deck') {
         const pg = mk('span', 'vc-pages'); pg.dataset.part = 'vc-pages';
         const n = this.slideNow || 1, total = st.slides || 1;
-        const back = btn('‹', 'slide-back', e => { e.stopPropagation(); this.page(n - 1); }, 'Previous slide'); back.disabled = n <= 1;
-        const fwd = btn('›', 'slide-next', e => { e.stopPropagation(); this.page(n + 1); }, 'Next slide'); fwd.disabled = n >= total;
+        // From the slide shown when pressed (two quick presses page twice).
+        const back = btn('‹', 'slide-back', e => { e.stopPropagation(); this.page((this.slideNow || 1) - 1); }, 'Previous slide'); back.disabled = n <= 1;
+        const fwd = btn('›', 'slide-next', e => { e.stopPropagation(); this.page((this.slideNow || 1) + 1); }, 'Next slide'); fwd.disabled = n >= total;
         back.setAttribute('aria-label', 'Previous slide'); fwd.setAttribute('aria-label', 'Next slide');
         const at = mk('span', null, n + ' of ' + total); at.dataset.part = 'vc-slide';
         pg.append(back, at, fwd); head.append(pg);
@@ -710,32 +1109,114 @@
     }
     postInk(m) { if (this.inkReady && this.inkFrame && this.inkFrame.contentWindow) this.inkFrame.contentWindow.postMessage(m, '*'); }
     postDeck(m) { if (this.deckFrame && this.deckFrame.contentWindow) this.deckFrame.contentWindow.postMessage(m, '*'); }
-    // Shows the ink of what is shown now (its layer's elements, then Haskap's actions that waited).
+    // Shows the ink of what is shown now (its layer's elements, then Haskap's actions that waited,
+    // then all of it laid out on its anchors as they are now).
     showInk() {
       const key = this.inkKey();
       if (!this.inkReady || this.inkShown === key) return;
       this.inkShown = key;
-      this.postInk({type: 'scene', key, elements: this.inks[key] || [], zoom: this.zoomOf(key)});
-      setTimeout(() => this.applyPending(), 400);
+      this.postInk({type: 'scene', key, elements: this.inks[key] || [], gen: ++this.layoutGen});
+      setTimeout(() => { this.applyPending(); this.scheduleRelayout(0); }, 400);
     }
-    // Returns: how much layer key is scaled now: the width it is shown at over the width it was
-    //   drawn at (a deck scales with its frame; the ink with it).
-    zoomOf(key) {
-      const w = this.wrap ? this.wrap.getBoundingClientRect().width : 0, at = this.inkWidth[key];
-      return w && at ? Math.max(0.2, Math.min(4, w / at)) : 1;
+    // Returns: whether what layer key is drawn on is shown and laid out (an item drawn and settled,
+    //   a deck's slide measured by its frame), so its anchors can be found.
+    laidOut(key) {
+      if (!this.box || key !== this.inkKey() || !this.inkReady || this.inkShown !== key || this.readyKey !== this.contentKey) return false;
+      return !key.startsWith('deck:') || !!(this.deckAnchors && this.deckAnchors.slide === this.slideNow);
     }
-    // The page's size or theme changed: the frames are told.
+    // Returns: what anchors are found in now (anchorRect's ctx); prefer: what one was on.
+    anchorCtx() { return {wrap: this.wrap, holder: this.holder, canvas: this.canvasEl, deck: this.deckAnchors, pictures: this.deckPictures}; }
+    // Returns: rectOf(at, on), the box of an anchor as shown now, each found once (cache).
+    rects() {
+      const ctx = this.anchorCtx(), seen = new Map();
+      return (at, on) => { const k = at + '|' + (on || ''); if (!seen.has(k)) seen.set(k, anchorRect(at, {...ctx, prefer: on || ''})); return seen.get(k); };
+    }
+    // The page's size or theme changed: the frames are told the theme; the ink is laid out again
+    // (and a deck's pictures drawn again in a new theme).
     refit() {
-      if (!this.box) return;
-      const key = this.inkKey();
-      this.postInk({type: 'zoom', key, zoom: this.zoomOf(key)});
+      if (!this.box) { this.relayoutDue = false; return; }
       const t = this.themeVars();
       this.postInk({type: 'theme', dark: t.dark, vars: t.vars}); this.postDeck({type: 'theme', vars: t.vars});
+      const tk = JSON.stringify(t);
+      if (this.deckTheme && this.deckTheme !== tk && this.deckFrame) this.loadDeck();
+      this.scheduleRelayout(0);
+    }
+    // Lays the ink out again soon (ms from now; again once the page settles), at most once a burst
+    // of resizes and reflows.
+    scheduleRelayout(ms) {
+      this.relayoutDue = true;
+      clearTimeout(this.relayoutTimer); clearTimeout(this.settleTimer);
+      this.relayoutTimer = setTimeout(() => {
+        this.relayoutDue = false; this.relayout();
+        // A graph fits itself to its new size a moment later: once more when it has.
+        this.settleTimer = setTimeout(() => this.relayout(), 450);
+      }, ms == null ? 120 : ms);
+    }
+    // Lays out the ink of what is shown again on its anchors as they are now: each element from
+    // where it sits on its anchor (customData.anc), never from page pixels. Elements not yet kept
+    // on an anchor (ink brought back from the server, a stroke just drawn) are put on one first.
+    relayout() {
+      const key = this.inkKey();
+      if (!this.laidOut(key)) return;
+      const els = this.inks[key] || []; if (!els.length) return;
+      const t0 = performance.now();
+      const rectOf = this.rects();
+      const kept = this.keepOnAnchors(els, rectOf);
+      const out = placeAll(kept, rectOf, key.startsWith('deck:'));
+      const moved = out.filter((e, i) => where(e) !== where(els[i]) || kept[i] !== els[i]);
+      this.inks[key] = out;
+      for (const e of out) this.placedAt.set(e.id, where(e));
+      if (moved.length) this.postInk({type: 'place', key, elements: moved, gen: ++this.layoutGen});
+      STATS.relayouts += 1; keepMs(STATS.relayoutMs, performance.now() - t0);
+    }
+    // Returns: elements, each kept on an anchor: one not yet on one is put on the anchor under its
+    //   middle (pickAnchor); one the person moved is kept on its anchor where it is now.
+    keepOnAnchors(elements, rectOf) {
+      return elements.map(e => {
+        const cd = e.customData || {}, anc = cd.anc;
+        if (anc && anc.bound) return e;
+        if (anc && (!this.placedAt.has(e.id) || this.placedAt.get(e.id) === where(e))) return e;
+        const spec = anc ? {at: anc.at, on: anc.on, fit: anc.fit, to: anc.to, ton: anc.ton} : this.pickAnchor(e, rectOf);
+        const next = spec && anchorOf(e, spec, rectOf);
+        return next ? {...e, customData: {...cd, anc: next}} : e;
+      });
+    }
+    // Returns: {at, on} of the anchor element e sits on: the smallest named part of what is shown
+    //   under its middle (a plan step or its card in the graph, a row or a file of the change, a
+    //   step, row or file in a slide's picture), else the whole of what is shown.
+    pickAnchor(e, rectOf) {
+      const pts = Array.isArray(e.points) && e.points.length ? e.points : null, s = pts ? extent(pts) : {w: e.width || 0, h: e.height || 0};
+      const x0 = pts ? Math.min(...pts.map(p => p[0])) : 0, y0 = pts ? Math.min(...pts.map(p => p[1])) : 0;
+      const c = {x: e.x + x0 + s.w / 2, y: e.y + y0 + s.h / 2};
+      const names = [];
+      for (const li of this.holder.querySelectorAll('[data-part=plan-steps] li')) if (li.dataset.entry) names.push(['node:' + li.dataset.entry, 'step'], ['node:' + li.dataset.entry, 'graph']);
+      for (const f of this.holder.querySelectorAll('[data-part=entry-run-diff-file]')) {
+        names.push(['file:' + f.dataset.path, '']);
+        const box = this.wrap.getBoundingClientRect();
+        for (const row of f.querySelectorAll('[data-part=entry-run-diff-lines] > div')) {
+          const r = row.getBoundingClientRect();
+          if (c.y < r.top - box.top || c.y > r.bottom - box.top) continue;
+          const ns = row.querySelectorAll('.n'), n = (ns[1] && ns[1].textContent) || (ns[0] && ns[0].textContent) || '';
+          if (/^\d+$/.test(n.trim())) names.push(['line:' + f.dataset.path + ':' + n.trim(), '']);
+        }
+      }
+      for (const [k, pic] of Object.entries(this.deckPictures || {})) {
+        const rg = pic.regions || {};
+        for (const id of Object.keys(rg.node || {})) if (!/^\d+$/.test(id)) names.push(['node:' + id, k.split(' ')[1]]);
+        for (const l of rg.lines || []) names.push(['line:' + l[0] + ':' + l[1], 'card']);
+      }
+      let best = null;
+      for (const [at, on] of names) {
+        const r = rectOf(at, on);
+        if (!r || (on && r.on !== on) || c.x < r.x || c.x > r.x + r.w || c.y < r.y || c.y > r.y + r.h) continue;
+        if (!best || r.w * r.h < best.area) best = {at, on: r.on, area: r.w * r.h};
+      }
+      return best ? {at: best.at, on: best.on} : {at: 'whole', on: ''};
     }
     // Lays out Haskap's ink actions that waited for the layer shown now and its content.
     applyPending() {
       const key = this.inkKey();
-      if (!this.inkReady || this.inkShown !== key || this.readyKey !== this.contentKey) return;
+      if (!this.laidOut(key)) return;
       const waiting = this.pendingOps[key] || []; delete this.pendingOps[key];
       waiting.forEach(w => this.inkOp(key, w.op, w.member));
     }
@@ -745,24 +1226,40 @@
       if (this.inkFrame && e.source === this.inkFrame.contentWindow) {
         if (m.type === 'ready') { this.inkReady = true; const t = this.themeVars(); this.postInk({type: 'theme', dark: t.dark, vars: t.vars}); this.inkShown = ''; setTimeout(() => { this.showInk(); this.drawHead((this.view && this.view.stage) || null); }, 50); }
         else if (m.type === 'changed' && typeof m.key === 'string' && Array.isArray(m.elements)) {
-          this.inks[m.key] = m.elements;
-          if (!this.inkWidth[m.key] && this.wrap) this.inkWidth[m.key] = this.wrap.getBoundingClientRect().width / (Number(m.zoom) || 1);
-          send({op: 'ink', c: this.cid, key: m.key, elements: m.elements, png: typeof m.png === 'string' ? m.png : ''});
+          // Drawn on the layout the page last sent (none since, none due): what is new or moved is
+          // kept on its anchor now, and the frame is given where each sits.
+          let els = m.elements;
+          if (Number(m.gen) === this.layoutGen && !this.relayoutDue && this.laidOut(m.key)) {
+            const kept = this.keepOnAnchors(els, this.rects());
+            const fresh = kept.filter((x, i) => x !== els[i]);
+            els = kept;
+            for (const x of els) this.placedAt.set(x.id, where(x));
+            if (fresh.length) this.postInk({type: 'place', key: m.key, elements: fresh, gen: this.layoutGen});
+          }
+          this.inks[m.key] = els;
+          send({op: 'ink', c: this.cid, key: m.key, elements: els, png: typeof m.png === 'string' ? m.png : ''});
           if (this.head) this.drawHead((this.view && this.view.stage) || null);
         }
       } else if (this.deckFrame && e.source === this.deckFrame.contentWindow) {
         if (m.type === 'ready') this.loadDeck();
         else if (m.type === 'slide' && Number(m.slide)) {
-          const t = m.title || null;
-          this.deckTitle = t && [t.x, t.y, t.w, t.h].every(Number.isFinite) ? {x: t.x, y: t.y, w: t.w, h: t.h} : null;
+          // Only the person's paging there pages the deck; a report of another slide than the
+          // one shown is one sent before the page's last paging reached the frame: not kept.
+          if (!m.moved && Number(m.slide) !== this.slideNow) return;
+          const t = m.title || null, ok = b => b && [b.x, b.y, b.w, b.h].every(Number.isFinite);
+          const was = JSON.stringify(this.deckAnchors);
+          this.deckAnchors = {slide: Number(m.slide), title: ok(t) ? {x: t.x, y: t.y, w: t.w, h: t.h} : null,
+            pics: (Array.isArray(m.pics) ? m.pics : []).filter(ok).map(p => ({kind: String(p.kind), form: String(p.form), x: p.x, y: p.y, w: p.w, h: p.h}))};
           if (m.slide !== this.slideNow) this.page(m.slide);
+          else { this.applyPending(); if (JSON.stringify(this.deckAnchors) !== was) this.scheduleRelayout(0); }
         }
       }
     }
     // The content layer: the item drawn by the chat's own renderers (inert: to look at), the
     // deck frame, or the blank board.
     renderContent(st) {
-      const holder = this.holder; holder.textContent = ''; this.deckFrame = null;
+      const holder = this.holder; holder.textContent = ''; this.deckFrame = null; this.deckAnchors = null; this.deckPictures = {}; this.deckTheme = '';
+      if (this.canvasEl) this.canvasEl.scrollTop = 0;
       if (!st || st.kind === 'board' || st.kind === 'deck') this.readyKey = this.contentKey;
       if (!st || st.kind === 'board') { const b = mk('div', 'vc-board'); b.dataset.part = 'vc-board'; holder.append(b); return; }
       if (st.kind === 'deck') {
@@ -775,11 +1272,15 @@
       const node = mk('div', 'vc-shown'); node.inert = true; holder.append(node);
       this.render(node, st, this.contentKey);
     }
-    // Sends the deck shown to its frame, with what its embeds describe.
+    // Sends the deck shown to its frame, with what its embeds describe (the pictures of real cards
+    // and the plan's graph made once, in the theme).
     async loadDeck() {
       const st = this.view && this.view.stage; if (!st || st.kind !== 'deck') return;
-      const embeds = await deckEmbeds(this.cid, st.markdown);
-      const t = this.themeVars();
+      const key = this.contentKey, t = this.themeVars();
+      this.deckTheme = JSON.stringify(t);
+      const embeds = await deckEmbeds(this.cid, st.markdown, t);
+      if (key !== this.contentKey) return;
+      this.deckPictures = embeds.pictures || {};
       this.postDeck({type: 'deck', markdown: st.markdown, slide: this.slideNow || 1, vars: t.vars, dark: t.dark, embeds});
     }
     gotoSlide(n, tell) {
@@ -799,21 +1300,18 @@
       else if (c.do === 'ink') { this.layout = 'share'; this.draw(); this.inkOp(this.inkKey(), c, member); }
     }
     clearInk(member) { this.postInk({type: 'clear', key: this.inkKey(), member}); }
-    // Haskap's ink action op on layer key: laid out on its anchors in what is shown now, or kept
-    // until that layer is shown.
+    // Haskap's ink action op on layer key: laid out on its anchors in what is shown now (each
+    // element kept on its anchor), or kept until that layer is shown and laid out.
     inkOp(key, op, member) {
-      if (!this.box || key !== this.inkKey() || !this.inkReady || this.inkShown !== key || this.readyKey !== this.contentKey) {
-        (this.pendingOps[key] = this.pendingOps[key] || []).push({op, member}); return; }
-      const skeletons = layoutOp(op, this.wrap, this.holder, this.inkColor(member), member === 'haskap' ? 'Haskap' : 'You', this.deckTitle);
-      if (!skeletons) { this.say('Haskap pointed at ' + op.at + ', which is not shown.', 4000); return; }
-      const z = this.zoomOf(key);
-      if (!this.inkWidth[key] && this.wrap) this.inkWidth[key] = this.wrap.getBoundingClientRect().width;
-      if (z !== 1) for (const k of skeletons) { k.x /= z; k.y /= z; if (k.width) k.width /= z; if (k.height) k.height /= z; if (k.points) k.points = k.points.map(([a, b]) => [a / z, b / z]); }
-      this.postInk({type: 'add', key, skeletons, member});
+      if (!this.laidOut(key)) { (this.pendingOps[key] = this.pendingOps[key] || []).push({op, member}); return; }
+      const made = layoutOp(op, this.rects(), this.inkColor(member), member === 'haskap' ? 'Haskap' : 'You');
+      if (!made) { this.say('Haskap pointed at ' + op.at + ', which is not shown.', 4000); return; }
+      this.postInk({type: 'add', key, skeletons: made.skeletons, anc: made.anc, member});
     }
     // Draws item st into node with the chat's own renderers (the Proposed plan card with its graph
-    // and alternatives, page/plan.js; a run as its chat line and status, a change file by file,
-    // page/entry_run.js; a Library file's card, page/library.js), inert: to look at only.
+    // and alternatives, page/plan.js, its graph its own: scope "stage"; a run as its chat line and
+    // status, a change file by file, page/entry_run.js; a Library file's card, page/library.js),
+    // inert: to look at only.
     async render(node, st, key) {
       node.dataset.part = 'vc-shown'; node.append(mk('div', 'dim', 'Loading…'));
       const current = () => this.contentKey === key;
@@ -821,7 +1319,7 @@
       if (!current()) return;
       const out = [];
       if ((st.kind === 'plan' || st.kind === 'options') && conv && conv.task && typeof hostPlanCard === 'function') {
-        const card = hostPlanCard(conv, {say: () => {}}); card.removeAttribute('id'); out.push(card);
+        const card = hostPlanCard(conv, {say: () => {}, scope: 'stage'}); card.removeAttribute('id'); out.push(card);
         if (st.kind === 'options') setTimeout(() => { const alt = node.querySelector('[data-part=plan-alternative]'); if (alt) alt.scrollIntoView({block: 'center'}); }, 1200);
       } else if (st.kind === 'run') {
         const r = ((conv && conv.runs) || []).find(x => x.run_id === st.run_id);
@@ -851,8 +1349,10 @@
       if (!out.length) out.push(mk('div', null, st.title || ''));
       if (!current()) return;
       node.replaceChildren(...out);
-      // Haskap's ink waits for what it is laid out on (a graph settles first).
-      setTimeout(() => { if (current()) { this.readyKey = key; this.applyPending(); } }, 500);
+      // Haskap's ink waits for what it is laid out on (a plan card filled, its graph settled).
+      const card = out.find(n => n.filled);
+      await Promise.race([card ? card.filled : null, new Promise(r => setTimeout(r, 3000))]);
+      setTimeout(() => { if (current()) { this.readyKey = key; this.applyPending(); this.scheduleRelayout(0); } }, 500);
     }
     // Opens share st in the chat: the call goes on, small, in the corner; the conversation shows
     // the item (the plan card, the run's line, the run's page, the Library).
@@ -862,8 +1362,8 @@
         let el2 = null;
         if (st.kind === 'plan') el2 = document.getElementById('plan-card');
         else if (st.kind === 'options') el2 = document.querySelector('#plan-card [data-part=plan-alternative]') || document.getElementById('plan-card');
-        else if (st.kind === 'run' || st.kind === 'change') el2 = document.querySelector('[data-part=plan-started][data-run="' + CSS.escape(st.run_id || '') + '"]');
-        else if (st.kind === 'sources') el2 = document.querySelector('[data-part=np-messages] [data-part=sources-card][data-answer="' + CSS.escape(st.answer || '') + '"]');
+        else if (st.kind === 'run' || st.kind === 'change') el2 = document.querySelector('[data-part=plan-started][data-run="' + window.CSS.escape(st.run_id || '') + '"]');
+        else if (st.kind === 'sources') el2 = document.querySelector('[data-part=np-messages] [data-part=sources-card][data-answer="' + window.CSS.escape(st.answer || '') + '"]');
         if (el2) { el2.scrollIntoView({block: 'center', behavior: 'smooth'}); return; }
         if ((st.kind === 'run' || st.kind === 'change') && typeof open === 'function') open('entryrun', st.run_id);
         else if (st.kind === 'file' && typeof open === 'function') open('library');
@@ -973,6 +1473,8 @@
       for (const c of [this.mic, this.player]) if (c && c.state !== 'closed') c.close().catch(() => {});
       window.removeEventListener('message', this.onMessage); window.removeEventListener('resize', this.onResize);
       if (this.themeWatch) this.themeWatch.disconnect();
+      if (this.reflow) this.reflow.disconnect();
+      clearTimeout(this.relayoutTimer); clearTimeout(this.settleTimer); clearTimeout(this.fitTimer);
       this.root.remove();
       if (this.mini) { this.mini.remove(); this.mini = null; }
       if (current === this) current = null;
@@ -1019,5 +1521,9 @@
     return row;
   }
 
-  window.HaskapCall = {start, current: () => current, haskapVoiceRow, presentDeck};
+  window.HaskapCall = {start, current: () => current, haskapVoiceRow, presentDeck,
+    // For tests and Troubleshooting: the slides' pictures made and the ink's layouts, with times;
+    // a picture of card node as a slide gets it (kind plan or change: with its regions).
+    stats: () => JSON.parse(JSON.stringify(STATS)),
+    cardPicture: (node, kind) => cardPicture(node, kind === 'plan' ? planRegions : kind === 'change' ? changeRegions : () => ({}))};
 })();

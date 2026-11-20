@@ -40,7 +40,9 @@ DECK_SCHEMA = _obj({
     "markdown": {**_STR, "description": "The outline: '# Title', then up to about six short "
                  "slides, each starting '## heading' with a few short lines; a line 'Note: ...' "
                  "is the slide's speaker note; '[[embed plan]]' (or change, run) puts that item "
-                 "in the slide"}}, ["markdown"])
+                 "in the slide as a simple diagram (the gist), '[[embed plan card]]' (or change "
+                 "card, run card) as a picture of the real chat card (the detail), '[[embed plan "
+                 "graph]]' as the plan's real graph"}}, ["markdown"])
 INK_SCHEMA = _obj({
     "shape": {"type": "string", "enum": ["circle", "box", "underline", "arrow", "point",
                                          "label"]},

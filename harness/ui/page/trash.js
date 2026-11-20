@@ -421,73 +421,80 @@ function purgeDialog(it){
 }
 
 // ------------------------------------------------------------------ settings
-// Settings, System, Appearance: "Ask before deleting conversations", "Automatically delete inactive
-// conversations" with its number of days (a choice or a custom number, checked by the server), the
-// server's preview of what it would move now, and the link to Trash. Kept on the server for the owner.
-function convSettingsCard(){
-  const f = el('fieldset', 'pcard'); f.append(el('legend', null, 'Conversations')); f.dataset.part = 'conversation-settings';
-  const askLab = el('label', 'check'); const ask = el('input'); ask.type = 'checkbox'; ask.id = 'ask-before-delete';
-  askLab.append(ask, ' Ask before deleting conversations');
-  const autoLab = el('label', 'check'); const auto = el('input'); auto.type = 'checkbox'; auto.id = 'auto-cleanup';
-  autoLab.append(auto, ' Automatically delete inactive conversations');
-  const row = el('div', 'cleanup-row'); row.dataset.part = 'cleanup-days';
-  const selLab = el('label', null, 'Move to Trash after'); selLab.htmlFor = 'cleanup-days';
-  const sel = el('select'); sel.id = 'cleanup-days';
-  const custom = el('input'); custom.type = 'number'; custom.id = 'cleanup-custom'; custom.min = '1'; custom.max = '3650'; custom.step = '1';
-  custom.setAttribute('aria-label', 'Days without activity'); custom.hidden = true; custom.inputMode = 'numeric';
-  row.append(selLab, sel, custom, el('span', 'dim', 'days without activity'));
-  const err = el('div', 'problem'); err.id = 'cleanup-error'; err.setAttribute('role', 'alert'); err.hidden = true;
-  const prev = el('div', 'cleanup-preview'); prev.id = 'cleanup-preview'; prev.setAttribute('role', 'status');
-  const note = el('div', 'dim', 'Activity is a message, a task, a run, a decision or another action of yours. Pinned conversations and conversations with unfinished work or a change waiting for your approval are never deleted automatically. Deleted conversations stay in Trash for 30 days.');
-  const link = el('a', 'small', 'Open Trash'); link.href = '#settings/system/trash'; link.id = 'open-trash';
-  link.onclick = e => { e.preventDefault(); openTrash(); };
-  f.append(askLab, autoLab, row, err, prev, note, link);
+// Settings, System, Conversations: "Ask before deleting" (a switch), "Move inactive ones to Trash"
+// (Never, or after a number of days without activity: a choice or a custom number, checked by the
+// server, whose preview of what it would move now is said first), kept on the server for the
+// owner. Returns the rows (page/settings_kit.js setRow).
+function convSettingsRows(){
   let conf = null, seq = 0;
-  // The days chosen now: a choice, or the custom number as typed.
-  const days = () => sel.value === 'custom' ? custom.value.trim() : sel.value;
+  const err = el('p', 'problem'); err.id = 'cleanup-error'; err.setAttribute('role', 'alert'); err.hidden = true;
   // Saves changes (POST /api/conversation-settings); a refusal is shown and nothing changes.
   const save = async changes => {
     const r = await post('/api/conversation-settings', changes).catch(() => ({error: 'Could not reach Haskap.'}));
     if (r.error) { err.textContent = r.error; err.hidden = false; return null; }
     err.hidden = true; conf = convSettings = r; paint(); return r;
   };
+  const ask = setSwitch(true, 'Ask before deleting', async on => {
+    const r = await save({ask_before_delete: on});
+    if (r) announce(on ? 'Haskap asks before deleting a conversation.' : 'Haskap deletes without asking. Undo stays available.');
+    return !!r; }, 'ask-before-delete');
+  const askRow = setRow('Ask before deleting', null, ask); askRow.dataset.part = 'conversation-settings';
+  const sel = el('select'); sel.id = 'cleanup-days'; sel.setAttribute('aria-label', 'Move inactive conversations to Trash');
+  const custom = el('input'); custom.type = 'number'; custom.id = 'cleanup-custom'; custom.min = '1'; custom.max = '3650'; custom.step = '1';
+  custom.setAttribute('aria-label', 'Days without activity'); custom.hidden = true; custom.inputMode = 'numeric';
+  const field = el('div', 'set-field'); field.dataset.part = 'cleanup-days'; field.append(sel, custom);
+  const unit = el('span', 'set-unit', 'days'); unit.hidden = true; field.append(unit);
+  const prev = el('span'); prev.id = 'cleanup-preview'; prev.setAttribute('role', 'status');
+  const desc = el('span'); desc.append('Pinned ones and those waiting on you are kept. ', prev);
+  const autoRow = setRow('Move inactive ones to Trash', desc, field, err);
+  autoRow.title = 'Activity is a message, a task, a run, a decision or another action of yours. Deleted conversations stay in Trash for 30 days.';
+  // The days chosen now: a choice, or the custom number as typed ('' for Never).
+  const days = () => sel.value === 'never' ? '' : sel.value === 'custom' ? custom.value.trim() : sel.value;
   // Asks the server what a cleanup of the chosen days would move now, and says it.
   const preview = async () => {
     const mine = ++seq, d = days();
+    if (!d) { prev.textContent = ''; return {words: ''}; }
     let r; try { r = await api('/api/conversation-settings/preview?days=' + encodeURIComponent(d)); } catch (e) { return null; }
     if (mine !== seq) return null;
     if (r.error) { err.textContent = r.error; err.hidden = false; prev.textContent = ''; return null; }
-    err.hidden = true; prev.textContent = (auto.checked ? '' : 'If turned on: ') + r.words; return r;
+    err.hidden = true; prev.textContent = (conf && conf.auto_cleanup ? '' : 'If chosen: ') + r.words; return r;
   };
   // Draws the controls from conf.
   const paint = () => {
-    ask.checked = conf.ask_before_delete !== false; auto.checked = !!conf.auto_cleanup;
+    ask.setAttribute('aria-checked', String(conf.ask_before_delete !== false));
     const choices = conf.choices || [7, 30, 60, 90, 180];
     if (!sel.options.length) {
-      for (const c of choices) { const o = el('option', null, String(c)); o.value = String(c); sel.append(o); }
+      const never = el('option', null, 'Never'); never.value = 'never'; sel.append(never);
+      for (const c of choices) { const o = el('option', null, 'After ' + c + ' days'); o.value = String(c); sel.append(o); }
       const o = el('option', null, 'Custom…'); o.value = 'custom'; sel.append(o);
     }
     const d = conf.auto_cleanup_days || 30;
-    if (choices.includes(d) && sel.value !== 'custom') sel.value = String(d);
+    if (!conf.auto_cleanup) { if (sel.value !== 'custom') sel.value = 'never'; }
+    else if (choices.includes(d) && sel.value !== 'custom') sel.value = String(d);
     else { sel.value = 'custom'; if (document.activeElement !== custom) custom.value = String(d); }
-    custom.hidden = sel.value !== 'custom';
-    link.textContent = 'Open Trash' + (conf.trash_count ? ' (' + conf.trash_count + ')' : '');
+    custom.hidden = unit.hidden = sel.value !== 'custom';
+    const link = document.getElementById('open-trash');
+    if (link) link.textContent = 'Open Trash' + (conf.trash_count ? ' (' + conf.trash_count + ')' : '');
   };
-  ask.onchange = async () => { ask.disabled = true; const r = await save({ask_before_delete: ask.checked}); ask.disabled = false;
-    if (!r) ask.checked = !ask.checked; else announce(ask.checked ? 'Haskap asks before deleting a conversation.' : 'Haskap deletes without asking. Undo stays available.'); };
-  auto.onchange = async () => {
-    auto.disabled = true;
-    const p = await preview();
-    if (!p && auto.checked) { auto.checked = false; auto.disabled = false; return; }
-    const r = await save(auto.checked ? {auto_cleanup: true, auto_cleanup_days: days()} : {auto_cleanup: false});
-    auto.disabled = false; if (!r) { auto.checked = !auto.checked; return; }
-    await preview(); announce(auto.checked ? 'Automatic deletion on. ' + prev.textContent : 'Automatic deletion off.');
+  const choose = async () => {
+    const d = days();
+    if (!d) { const r = await save({auto_cleanup: false}); if (r) announce('Inactive conversations stay where they are.'); await preview(); return; }
+    const p = await preview(); if (!p) return;
+    const r = await save({auto_cleanup: true, auto_cleanup_days: d});
+    if (r) { await preview(); announce('Automatic deletion on. ' + prev.textContent); }
   };
-  sel.onchange = async () => { custom.hidden = sel.value !== 'custom'; if (sel.value === 'custom') { custom.focus(); return; }
-    if (await preview() && auto.checked) await save({auto_cleanup_days: days()}); };
-  custom.onchange = async () => { if (await preview() && auto.checked) await save({auto_cleanup_days: days()}); };
+  sel.onchange = async () => { custom.hidden = unit.hidden = sel.value !== 'custom'; if (sel.value === 'custom') { custom.focus(); return; } await choose(); };
+  custom.onchange = choose;
   loadConvSettings().then(c => { conf = c; paint(); preview(); });
-  return f;
+  return [askRow, autoRow];
+}
+// Settings, System, Conversations: Open Trash (with how many it holds). Returns the row.
+function openTrashRow(){
+  const link = el('a', 'set-link', 'Open Trash'); link.href = '#settings/system/trash'; link.id = 'open-trash';
+  link.onclick = e => { e.preventDefault(); openTrash(); };
+  const row = setRow(null, null, link); row.style.justifyContent = 'flex-end';
+  if (convSettings && convSettings.trash_count) link.textContent = 'Open Trash (' + convSettings.trash_count + ')';
+  return row;
 }
 
 // The sidebar's Trash link opens Trash in the page (no reload), painted now in case the sidebar was

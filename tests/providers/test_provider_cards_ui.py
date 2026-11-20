@@ -1,5 +1,5 @@
 # tests/providers/test_provider_cards_ui.py
-# Purpose: Checks Settings, Model providers through the real page: the cards are
+# Purpose: Checks Settings, Models through the real page: Connected and Connect another are
 #   for connecting, and nothing else.
 # Used by: pytest (scripts/run_tests.py collects it);
 #   tests/providers/test_api_credentials_ui.py, test_card_details_ui.py,
@@ -28,7 +28,7 @@ from harness.providers import accounts
 from harness.runtime import provider_keys as pk
 from harness.subscription import claude_code
 from tests.providers.test_provider_keys import _call
-from tests.support import signin
+from tests.support import settings_models, signin
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
 
@@ -56,7 +56,7 @@ def cards(journey, monkeypatch):
 
 # Saves a screenshot of the element with id `selector` when SHOTS names a
 # folder; otherwise does nothing.
-def shot(page, name, selector="provider-cards"):
+def shot(page, name, selector="models-connected"):
     if not SHOTS.name:
         return
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -65,15 +65,16 @@ def shot(page, name, selector="provider-cards"):
     page.shot(SHOTS / name)
 
 
-# Opens the Model providers settings (optionally at an anchor) signed in at the
-# given size, waits for the cards and returns the page.
+# Opens Settings, Models (optionally at an anchor) signed in at the given size, waits for the
+# connections and returns the page.
 def open_page(ui, tmp_path, size="desktop", anchor="", name="chrome"):
     from tests.support.browser import Page
 
     w, h = SIZES[size]
     page = Page(tmp_path / name, width=w, height=h)
     signin.open_signed_in(page, ui, "/#settings/providers" + (f"/{anchor}" if anchor else ""))
-    page.js("await until(() => document.querySelector('#provider-cards [data-part=provider-route]'), 30000); return 1")
+    page.js("await until(() => document.querySelector('#provider-cards [data-part=provider-route]')"
+            " && document.querySelector('#provider-connect [data-part=connect-row]'), 30000); return 1")
     return page
 
 
@@ -84,32 +85,31 @@ def text(page, selector):
 
 # Returns the model state labels on the route's model list.
 def chips(page, route):
-    return page.js(f"return [...document.querySelectorAll('#models-{route} [data-part=model-state]')].map(c => c.innerText)")
+    return page.js(f"return [...document.querySelectorAll('#models-{route} [data-part=model-state]')].map(c => c.textContent)")
 
 
 # ----------------------------------------------------- what a card holds
 
-# On desktop and phone: the four provider cards and seven routes in order, none
-# of the NEVER texts, no technical panel, one Available or Unavailable status
-# per route and model, no check or test button, nothing wider than the screen,
-# and each card's first action before its Learn more.
+# On desktop and phone: Connected (the keys saved, in the listing's order) and Connect another
+# (every other connection, plans first), none of the NEVER texts, no technical panel, one
+# Available or Unavailable status per connected row and model, no check or test button, nothing
+# wider than the screen, and each opened row's first action before its Learn more.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_the_cards_hold_connecting_and_nothing_else(cards, tmp_path, size):
     assert _call(cards, "POST", "/api/providers/glm-coding/key", {"key": ZAI_KEY})[0] == 200
     page = open_page(cards, tmp_path, size)
     try:
-        page_text = text(page, "#provider-cards")
-        ids = page.js("return [...document.querySelectorAll('#provider-cards [data-part=provider-card]')].map(c => c.id)")
-        routes = page.js("return [...document.querySelectorAll('[data-part=provider-route]')].map(r => r.id)")
-        statuses = page.js("""return [...document.querySelectorAll('[data-part=provider-route] [data-part=route-state]')].map(c => c.innerText)""")
+        routes = settings_models.open_all(page)
+        page_text = text(page, "[data-part=settings-body]")
+        to_connect = page.js("return [...document.querySelectorAll('#provider-connect [data-part=connect-row]')].map(r => r.dataset.route)")
+        statuses = page.js("""return [...document.querySelectorAll('#provider-cards [data-part=provider-route] [data-part=route-state]')].map(c => c.textContent)""")
         vocabulary = page.js("""return [...new Set([...document.querySelectorAll('#provider-cards [data-part=model-state]')].map(c => c.innerText))]""")
         technical = page.js("return !!document.getElementById('technical-info') || !!document.querySelector('#provider-cards [id*=technical]')")
         buttons = page.js("return [...document.querySelectorAll('[data-part=provider-route] button, [data-part=provider-route] a.button')].map(b => b.innerText.trim())")
         wide = page.js("""return {doc: document.documentElement.scrollWidth, win: innerWidth,
-            over: [...document.querySelectorAll('#provider-cards *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1)
+            over: [...document.querySelectorAll('[data-part=settings-body] *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1)
               .map(e => e.id || e.className || e.tagName).slice(0, 6)}""")
-        # Connecting comes before explaining, on every card: the first action
-        # precedes the disclosures.
+        # Connecting comes before explaining: the first action precedes Learn more.
         order = page.js("""const notes = r => document.getElementById(r.id.replace(/^route-/, 'learn-more-'));
             return [...document.querySelectorAll('[data-part=provider-route]')].filter(r => notes(r))
             .map(r => { const act = r.querySelector('.pactions button, .pactions a, form button'); const n = notes(r);
@@ -118,11 +118,9 @@ def test_the_cards_hold_connecting_and_nothing_else(cards, tmp_path, size):
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert ids == ["provider-anthropic", "provider-openai", "provider-openrouter", "provider-kimi", "provider-glm",
-                   "provider-github", "provider-local"]
-    # The GLM card is the GLM Coding Plan alone (the GLM API is no longer supported).
-    assert routes == ["route-claude-code", "route-anthropic", "route-chatgpt", "route-openai", "route-openrouter",
-                      "route-kimi-code", "route-kimi", "route-glm-coding", "route-copilot", "route-local"]
+    assert routes == ["route-anthropic", "route-openai", "route-glm-coding"], routes
+    # The GLM Coding Plan is the one GLM connection (the GLM API is no longer supported).
+    assert to_connect == ["claude-code", "chatgpt", "kimi-code", "copilot", "openrouter", "kimi", "local"], to_connect
     for gone in NEVER:
         assert gone not in page_text, gone
     assert not technical
@@ -150,43 +148,45 @@ def test_a_card_never_carries_a_key_a_variable_or_a_location_in_what_the_server_
 
 # --------------------------------------------- disconnecting one connection
 
-# Disconnecting the Anthropic API (after a sheet saying the key is not revoked)
-# shows Disconnected with its key form and no models at once, focus on the key
-# field, the OpenAI card not redrawn and still Available, and the key removed.
+# Disconnecting the Anthropic API (after a sheet saying the key is not revoked) moves it to
+# Connect another at once, focus on its Connect; the OpenAI row is not redrawn and is still
+# Available, and the key is removed. Connect opens its pop-up with the key field again.
 def test_disconnecting_one_connection_is_seen_at_once_and_leaves_the_other_cards_alone(cards, tmp_path):
     page = open_page(cards, tmp_path)
     try:
         before = {"anthropic": chips(page, "anthropic"), "openai": chips(page, "openai")}
-        # The very element of the other card: it must not be drawn again.
+        # The very element of the other row: it must not be drawn again.
         page.js("document.getElementById('route-openai').dataset.same = 'yes'; return 1")
+        settings_models.show(page, "anthropic")
         page.click("#disconnect-anthropic")
         sheet = text(page, "[role=dialog]")
         page.click("#disconnect-anthropic-yes")
-        page.js("await until(() => document.getElementById('state-why-anthropic')?.innerText === 'Disconnected.'); return 1")
-        after = page.js("""return {anthropic: document.getElementById('route-anthropic').innerText,
-            models: document.querySelectorAll('#models-anthropic').length,
-            form: !document.getElementById('keyform-anthropic').hidden,
-            openai: [...document.querySelectorAll('#models-openai [data-part=model-state]')].map(c => c.innerText),
-            same: document.getElementById('route-openai').dataset.same, openai_state: document.getElementById('state-openai').innerText,
+        page.js("await until(() => document.getElementById('connect-row-anthropic') && !document.getElementById('route-anthropic')); return 1")
+        after = page.js("""return {models: document.querySelectorAll('#models-anthropic').length,
+            openai: [...document.querySelectorAll('#models-openai [data-part=model-state]')].map(c => c.textContent),
+            same: document.getElementById('route-openai').dataset.same, openai_state: document.getElementById('state-openai').textContent,
             focus: document.activeElement.id}""")
+        where = settings_models.show(page, "anthropic")
+        form = page.js("return !document.getElementById('keyform-anthropic').hidden && document.activeElement.id")
         route = accounts.routes()
-        shot(page, "providers-after-disconnect.png", "provider-anthropic")
+        shot(page, "providers-after-disconnect.png", "models-connect")
         assert not page.errors, page.errors
     finally:
         page.close()
     assert before["anthropic"] and set(before["anthropic"]) == {"Available"} and before["openai"]
     assert "does not revoke the key" in sheet
-    assert after["models"] == 0 and "Disconnected" in after["anthropic"] and after["form"] is True
+    assert after["models"] == 0
     assert after["openai"] == before["openai"] and after["same"] == "yes" and after["openai_state"] == "Available"
-    assert after["focus"] == "key-anthropic", "back to the way to connect again"
+    assert after["focus"] == "connect-anthropic", "back to the way to connect again"
+    assert where == "connect" and form == "key-anthropic"
     # Nothing stale keeps the disconnected route usable; the other one is as it was.
     assert not route["anthropic"].usable and route["anthropic"].disconnected
     assert route["openai"].usable and pk.saved_key("ANTHROPIC_API_KEY") is None
 
 
-# The page's poll draws no card again while nothing changed (a redraw under the
-# pointer loses a click); after OpenAI is disconnected elsewhere, the next
-# action on the page reads the listing again and the OpenAI card shows it.
+# The page's poll draws no row again while nothing changed (a redraw under the pointer loses a
+# click); after OpenAI is disconnected elsewhere, the next action on the page reads the listing
+# again and OpenAI moves to Connect another.
 def test_a_connection_changed_elsewhere_is_drawn_again_with_the_page_and_nothing_else(cards, tmp_path):
     page = open_page(cards, tmp_path)
     try:
@@ -195,13 +195,12 @@ def test_a_connection_changed_elsewhere_is_drawn_again_with_the_page_and_nothing
         redrawn = page.js("""for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 1000)); await refreshRoutes('', null, true); }
             const all = [...document.querySelectorAll('[data-part=provider-route]')];
             return {n: all.length, redrawn: all.filter(c => c.dataset.same !== 'yes').map(c => c.id)}""")
-        assert redrawn["n"] >= 4 and redrawn["redrawn"] == [], redrawn
+        assert redrawn["n"] >= 2 and redrawn["redrawn"] == [], redrawn
         assert _call(cards, "POST", "/api/providers/openai/disconnect")[1]["ok"]
-        # An action on the other card reads the listing again.
+        # An action on the other row reads the listing again.
         page.click("#use-anthropic")
-        page.js("await until(() => document.getElementById('state-why-openai')?.innerText === 'Disconnected.'); return 1")
+        page.js("await until(() => document.getElementById('connect-row-openai')); return 1")
         seen = page.js("""return {models: document.querySelectorAll('#models-openai').length,
-            anthropic: document.getElementById('route-anthropic').dataset.same || '',
             permit: document.getElementById('use-anthropic').getAttribute('aria-checked') === 'true'}""")
         assert not page.errors, page.errors
     finally:
@@ -219,11 +218,13 @@ def test_use_this_connection_off_makes_the_models_unavailable_and_keeps_the_key(
     try:
         page.click("#use-openai")
         page.js("await until(() => document.getElementById('use-openai')?.getAttribute('aria-checked') === 'false'); return 1")
+        settings_models.show(page, "openai")
         off = chips(page, "openai")
         why = page.js("return [...document.querySelectorAll('#models-openai li')].map(li => li.innerText)")
-        said_once = page.js("return (document.getElementById('state-why-openai') || {}).innerText || ''")
+        said_once = page.js("return (document.getElementById('state-why-openai') || {}).textContent || ''")
         again = page.js("return (document.getElementById('models-why-openai') || {}).innerText || ''")
-        # The change is said in the page's lower-right toast; the switch's own row keeps its shape
+        dot = page.js("return document.querySelector('#route-openai .set-dot').className")
+        # The change is said in the page's lower-right toast; the switch's own box keeps its shape
         # (no note appears beside it, so nothing around the toggle moves).
         note = text(page, "#toasts")
         shape = page.js("""return {note: document.getElementById('use-box-openai').children.length,
@@ -235,12 +236,13 @@ def test_use_this_connection_off_makes_the_models_unavailable_and_keeps_the_key(
     finally:
         page.close()
     assert set(off) == {"Unavailable"} and "Available" in on
+    assert dot == "set-dot", "off: its dot is grey"
     # A card asks about no role, so every model has the one reason the connection gives (it is
-    # turned off): said once, beside the card's status, not repeated over the list or in each row.
+    # turned off): said once, beside the row's status, not repeated over the list or in each row.
     assert "Turned off" in said_once and said_once.endswith("."), said_once
     assert again == "", again
     assert "Connection disabled" in note
-    assert shape["note"] == 1 and shape["height"] > 0, "the switch's row keeps one shape on and off"
+    assert shape["note"] == 1 and shape["height"] > 0, "the switch's box keeps one shape on and off"
     assert len(why) >= 3 and all(len(w.split("\n")) == 2 for w in why), why
     # The key is kept: the card still shows it, and the connection is still connected.
     r = accounts.routes()["openai"]
@@ -249,53 +251,55 @@ def test_use_this_connection_off_makes_the_models_unavailable_and_keeps_the_key(
 
 # ---------------------------------------------------------- the keyboard
 
-# From the keyboard alone: the address focuses the card's key field with a
-# brief highlight, every field is labelled, messages are status regions, Tab
-# moves from a key field to Save with a visible focus, Enter saves, and focus
-# moves to Replace.
+# From the keyboard alone: the address opens the connection's pop-up with its key field
+# focused, every field is labelled, messages are status regions, Tab moves from a key field to
+# Save with a visible focus, Enter saves, the pop-up closes and focus moves to Replace key on the
+# connection, now open in Connected.
 def test_the_page_is_usable_from_the_keyboard_alone_and_no_box_stays_on_a_card(cards, tmp_path):
     page = open_page(cards, tmp_path, anchor="glm-coding")
     try:
-        # The address focuses the card's own key field; the highlight is brief.
         focus = page.js("await until(() => document.activeElement.id === 'key-glm-coding'); return document.activeElement.id")
-        page.js("await until(() => !document.querySelector('[data-part=provider-route].focus, [data-part=provider-card].focus'), 8000); return 1")
-        shadows = page.js("return [...document.querySelectorAll('#provider-glm, #provider-glm [data-part=provider-route]')].map(e => getComputedStyle(e).boxShadow)")
-        unlabelled = page.js("""return [...document.querySelectorAll('#provider-cards input, #provider-cards select')]
+        unlabelled = page.js("""return [...document.querySelectorAll('.modal input, .modal select')]
             .filter(i => !(i.labels && i.labels.length) && !i.getAttribute('aria-label')).map(i => i.id)""")
-        regions = page.js("return [...document.querySelectorAll('#provider-cards .pmsg')].every(m => m.getAttribute('role') === 'status')")
-        # Tab from the first key field to its Save, type a key, save with Enter; focus is shown.
+        regions = page.js("return [...document.querySelectorAll('.modal .pmsg')].every(m => m.getAttribute('role') === 'status')")
+        settings_models.close_pop(page)
+        # Tab from the key field to its Save, type a key, save with Enter; focus is shown.
+        settings_models.show(page, "kimi")
         page.js("document.getElementById('key-kimi').focus(); return 1")
         page.type("sk-kimi-platform-test-key-00000003")
         page.press("Tab")
         order = page.js("return document.activeElement.id")
         ring = page.js("const s = getComputedStyle(document.activeElement); return [s.outlineStyle, s.outlineWidth]")
-        shot(page, "providers-keyboard-focus.png", "provider-kimi")
+        shot(page, "providers-keyboard-focus.png", "models-connect")
         page.press("Enter")
-        page.js("await until(() => document.getElementById('state-kimi')?.innerText === 'Available'); return 1")
-        back = page.js("return document.activeElement.id")
+        page.js("await until(() => !document.querySelector('.modal') && document.getElementById('state-kimi')?.textContent === 'Available'); return 1")
+        back = page.js("await until(() => document.activeElement.id === 'replace-kimi', 5000); return document.activeElement.id")
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert focus == "key-glm-coding" and set(shadows) == {"none"} and unlabelled == [] and regions
+    assert focus == "key-glm-coding" and unlabelled == [] and regions
     assert order == "save-kimi" and ring[0] != "none" and ring[1] != "0px"
     assert back == "replace-kimi", "after saving, focus is on the next control for that key"
     assert pk.saved_key("KIMI_API_KEY") == "sk-kimi-platform-test-key-00000003"
 
 
-# On a phone every route has its own action button at least 32 px tall, and no
-# route or Warning line is clipped or wider than the screen.
+# On a phone every connection has its own action button at least 32 px tall (Connect, or the
+# opened row's own), and no row or Warning line is clipped or wider than the screen.
 def test_on_a_phone_the_cards_are_reachable_with_their_actions_above_the_fold_of_each_route(cards, tmp_path):
     page = open_page(cards, tmp_path, "phone")
     try:
-        # The route's own actions (connect, replace, disconnect); the
-        # subscription's Warning above them must fit too.
-        seen = page.js("""return [...document.querySelectorAll('[data-part=provider-route]')].map(r => {
+        settings_models.open_all(page)
+        seen = page.js("""const rows = [...document.querySelectorAll('#provider-cards [data-part=provider-route]')].map(r => {
             const own = '#actions-' + r.id.replace(/^route-/, '');
             const b = r.querySelector(own + ' button, ' + own + ' a, form button');
             const cond = r.querySelector('[data-part=warning]');
-            return {id: r.id, btn_h: b ? b.getBoundingClientRect().height : 0, btn_w: b ? b.getBoundingClientRect().width : 0,
+            return {id: r.id, btn_h: b ? b.getBoundingClientRect().height : 0,
                     clipped: r.scrollWidth > r.clientWidth + 1,
-                    cond_over: !!cond && (cond.scrollWidth > cond.clientWidth + 1 || cond.getBoundingClientRect().right > innerWidth + 1)}})""")
+                    cond_over: !!cond && (cond.scrollWidth > cond.clientWidth + 1 || cond.getBoundingClientRect().right > innerWidth + 1)}});
+            const more = [...document.querySelectorAll('#provider-connect [data-part=connect-row]')].map(r => {
+              const b = r.querySelector('button');
+              return {id: r.id, btn_h: b.getBoundingClientRect().height, clipped: r.scrollWidth > r.clientWidth + 1, cond_over: false}});
+            return rows.concat(more)""")
         assert not page.errors, page.errors
     finally:
         page.close()

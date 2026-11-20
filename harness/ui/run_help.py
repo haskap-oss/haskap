@@ -24,17 +24,16 @@ _EXPLAIN = re.compile(r"^/api/entry-runs/([^/]+)/explain$")
 ESTIMATE_FILE = "estimate.json"
 
 
-# Returns: The estimate a start form shows for ``body``: {"shown": False} when estimates are
-#   off in Settings; else harness.host.estimate.workflow's result with "shown": True and
-#   "plan_window"; (400, error) for a request it cannot read.
+# Returns: The estimate a start form shows for ``body``: harness.host.estimate.workflow's result
+#   with "shown": True and "plan_window" when a key pays for some of the run (an API connection);
+#   {"shown": False} when only plans do (a plan's use is not counted in dollars, nor capped by
+#   Haskap); (400, error) for a request it cannot read.
 def estimate_for(state, body) -> tuple[int, dict]:
     from harness.host import estimate
     from harness.runtime import run_help_settings
     from harness.ui import host_runs
 
     chosen = run_help_settings.current()["estimates"]
-    if not chosen["show"]:
-        return 200, {"shown": False}
     if not isinstance(body, dict):
         return 400, {"error": "The request could not be read."}
     model = str(body.get("model") or "")
@@ -56,6 +55,8 @@ def estimate_for(state, body) -> tuple[int, dict]:
     got = estimate.workflow(wf, model, roots=[host_runs.root_of(state)],
                             basis=chosen["basis"],
                             second_model=str(body.get("second_model") or ""))
+    if ((got.get("total") or {}).get("billing") or "") not in ("api", "mixed"):
+        return 200, {"shown": False}
     return 200, {"shown": True, **got}
 
 
@@ -94,6 +95,8 @@ def remember(state, ui, model: str, second_model: str = "") -> None:
             got = estimate.workflow(wf, model, roots=[host_runs.root_of(state)],
                                     basis=run_help_settings.current()["estimates"]["basis"],
                                     second_model=second_model)
+            if ((got.get("total") or {}).get("billing") or "") not in ("api", "mixed"):
+                return          # shown only when a key pays: nothing to compare with after
             graph.write_json(Path(ui) / ESTIMATE_FILE, {
                 "words": got["words"], "total": got["total"], "basis": got["basis"],
                 "steps": [{k: s[k] for k in ("node", "entry", "requests", "basis", "runs")}
@@ -119,13 +122,14 @@ def view_parts(state, run_id: str, folder) -> dict:
     except Exception:  # noqa: BLE001 - records that cannot be read: no card, never a crash
         card = None
     return {"needs_you": card, "explanations": needs_you.explanations(Path(folder))[-5:],
-            "explain": {"enabled": chosen["explain"]["enabled"],
+            # Explain this is always offered on the card, its level chosen there.
+            "explain": {"enabled": True,
                         "level": chosen["explain"]["level"],
                         "levels": [{"id": k, "name": v}
                                    for k, v in run_help_settings.LEVELS.items()]},
             "estimate": {"before": before if isinstance(before, dict) else None,
                          "actual": estimate.actual(Path(folder)),
-                         "shown": chosen["estimates"]["show"]}}
+                         "shown": True}}
 
 
 # Starts `harness host explain` for run ``run_id`` at ``body``'s level.
@@ -138,9 +142,7 @@ def explain(state, run_id: str, body) -> tuple[int, dict]:
     if folder is None:
         return 404, {"error": "There is no such run."}
     chosen = run_help_settings.current()["explain"]
-    if not chosen["enabled"]:
-        return 400, {"error": "Explain this is off in Settings, Models & usage."}
-    level = str((body or {}).get("level") or chosen["level"]) if isinstance(body, dict) \
+    level =str((body or {}).get("level") or chosen["level"]) if isinstance(body, dict) \
         else chosen["level"]
     if level not in run_help_settings.LEVELS:
         return 400, {"error": "Choose short, detailed or for a beginner."}

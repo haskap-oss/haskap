@@ -1,0 +1,108 @@
+# tests/spending/test_key_spend_cap.py
+# Purpose: Checks the spending cap for pay-per-use keys (harness.runtime.key_spend_cap): no cap
+#   until the owner sets one; once set, a paid request is refused before it is sent when what
+#   keys spent today plus the most it can cost would pass the cap (a request whose cost cannot be
+#   bounded too); each answered request's cost is added to the day; a saved value that cannot be
+#   used caps at $0 (fails restricted); the proxy asks the cap before a paid request (and a plan
+#   is never asked); Settings' route reads and saves it.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from harness.runtime import key_spend_cap as cap
+from harness.runtime import private_json
+
+
+# Each test starts with no cap and nothing spent (the data folder is the module's).
+@pytest.fixture(autouse=True)
+def _fresh():
+    import shutil
+
+    shutil.rmtree(cap._day_dir(), ignore_errors=True)
+    (private_json.config_dir() / cap.NAME).unlink(missing_ok=True)
+    yield
+
+
+def test_no_cap_until_one_is_set():
+    assert cap.current() == {"usd_per_day": None, "problem": ""}
+    assert cap.refusal(1000.0) == "" and cap.refusal(None) == ""
+
+
+def test_a_request_that_could_pass_the_day_s_cap_is_refused_before_it_is_sent():
+    assert cap.save(5)["ok"]
+    assert cap.refusal(4.99) == ""
+    cap.add(3.0)
+    cap.add(None)        # an answer with no cost adds nothing
+    assert cap.spent() == pytest.approx(3.0)
+    assert cap.refusal(1.5) == ""
+    why = cap.refusal(2.5)
+    assert "spending cap for pay-per-use keys ($5.00 a day)" in why and "$3.00 spent today" in why
+    assert why.endswith("or wait until tomorrow")
+    # A cost that cannot be bounded is not sent while a cap stands.
+    assert "cannot be bounded" in cap.refusal(None)
+    # $0 a day: nothing that costs anything; a local server ($0) still goes.
+    assert cap.save(0)["ok"] and cap.refusal(0.0001) and cap.refusal(0.0) == ""
+    # Cleared: no cap again.
+    assert cap.save(None)["ok"] and cap.refusal(100.0) == ""
+    assert cap.view()["spent_today"] == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("bad", [-1, "lots", 10 ** 9, True, float("nan")])
+def test_a_cap_that_is_not_a_number_of_dollars_is_refused_and_nothing_is_written(bad):
+    out = cap.save(bad)
+    assert out["ok"] is False and out["error"]
+    assert cap.current()["usd_per_day"] is None
+
+
+@pytest.mark.parametrize("text", ["{not json", json.dumps({"usd_per_day": "ten"}),
+                                  json.dumps({"usd_per_day": -3}), json.dumps(["x"])])
+def test_a_damaged_cap_file_caps_at_nothing_until_it_is_saved_again(text):
+    p = private_json.config_dir() / cap.NAME
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+    now = cap.current()
+    assert now["usd_per_day"] == 0.0 and "saved again" in now["problem"]
+    assert cap.refusal(0.0).endswith("not sent")
+    assert cap.save(20)["ok"] and cap.current() == {"usd_per_day": 20.0, "problem": ""}
+
+
+def test_a_damaged_day_record_refuses_while_a_cap_is_set():
+    assert cap.save(5)["ok"]
+    day = cap._day_dir() / f"{cap._today()}.json"
+    day.parent.mkdir(parents=True, exist_ok=True)
+    day.write_text(json.dumps({"usd": "a lot"}))
+    assert "could not be read" in cap.refusal(0.01)
+    assert cap.view()["spent_today"] is None
+
+
+# The proxy asks the cap for an API request at its worst case (input bound at the input rate,
+# the output asked for at the output rate), and refuses one with no known price while a cap
+# stands; with no cap it asks nothing of it.
+def test_the_proxy_asks_the_cap_at_a_request_s_worst_case():
+    from harness.runtime import proxy
+
+    size = SimpleNamespace(bound_tokens=100_000)
+    handler = SimpleNamespace()
+    price = object()
+    assert proxy._Handler._day_cap(handler, price, size, 0.00001, 0.00004, 10_000) == ""
+    assert cap.save(1.0)["ok"]
+    # $1.00 input bound + $0.40 output: past a $1 cap.
+    assert "would be passed" in proxy._Handler._day_cap(handler, price, size, 0.00001, 0.00004, 10_000)
+    assert proxy._Handler._day_cap(handler, price, size, 0.000001, 0.00001, 10_000) == ""
+    assert "cannot be bounded" in proxy._Handler._day_cap(handler, None, size, 0.0, 0.0, 10)
+
+
+# A plan's request is never asked about the cap: only the API path (_admit) asks it.
+def test_only_the_paid_path_asks_the_cap():
+    import inspect
+
+    from harness.runtime import proxy
+
+    assert "_day_cap" in inspect.getsource(proxy._Handler._admit)
+    assert "_day_cap" not in inspect.getsource(proxy._Handler._admit_subscription)
+    assert "key_spend_cap.add" in inspect.getsource(proxy._Handler._reconcile)

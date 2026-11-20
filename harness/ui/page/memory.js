@@ -1,13 +1,18 @@
 // harness/ui/page/memory.js
-// Purpose: Settings > Memory: project memory on or off (for this project and for new ones), what
-//   guests in a planning chat are given, which kinds of fact are kept, and the project's memory:
-//   every fact with where it came from, the code version it was true for and whether it is out
-//   of date, each one editable and deletable, with Add a note. Also the switch on Haskap
-//   conversation ("Use project memory here") and the start forms' "Don't use memory for this
-//   run" box (memoryRunBox).
+// Purpose: Settings > Memory: memory on or off (for new projects), what guests get from memory,
+//   which kinds of fact are kept; then every project Haskap knows (not only the window's), with
+//   "Everywhere" first, searched, sorted and shown a page at a time with Show more (so a hundred
+//   projects and more work): each row its name, folder, memory files (facts.md, decisions.md,
+//   notes.md, built from the facts), when it was last used and its switch. A file opens in a
+//   pop-up rendered as Markdown (Edit facts lists each fact with Edit, Delete and Still true); a
+//   row opens the project's pop-up with its files, its switch and Forget this project.
+//   Remember something adds a note to a project or everywhere; Forget everything asks in the
+//   page first. Also the switch on Haskap conversation ("Use project memory here") and the start
+//   forms' "Don't use memory for this run" box (memoryRunBox).
 // Used by: index.html renderSettings (drawMemorySettings), page/plan.js (memoryRunBox),
-//   page/new_planner.js (memoryConversationSwitch); reads GET /api/memory and saves with POST
-//   /api/memory/... (harness.ui.memory_routes, harness.memory).
+//   page/new_planner.js (memoryConversationSwitch); reads GET /api/memory and
+//   /api/memory/projects, and saves with POST /api/memory/... (harness.ui.memory_routes,
+//   harness.memory).
 
 const MEMORY_CSS = `
 .mem-facts{list-style:none;margin:0;padding:0;display:grid;gap:8px}
@@ -19,90 +24,313 @@ const MEMORY_CSS = `
 .mem-fact .mem-tag.stale{color:var(--st-warning);border-color:currentColor}
 .mem-fact .mem-actions{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
 .mem-fact textarea,.mem-add textarea{width:100%;min-height:3.2em;box-sizing:border-box}
-.mem-kinds{display:grid;gap:4px;border:0;margin:0;padding:0}
 .mem-run{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
 .mem-run small{display:block;color:var(--dim)}
+.mem-tools{gap:10px}
+.mem-tools input[type=search]{flex:1 1 160px;min-width:0;min-height:36px;font-size:13px}
+.mem-tools select{width:auto;min-height:36px;font-size:13px}
+.mem-table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}
+.mem-table th{white-space:nowrap;font-weight:500;color:var(--dim);text-align:left;padding:8px 20px;border-top:1px solid var(--line-soft);font-size:12px}
+.mem-table td{padding:10px 20px;border-top:1px solid var(--line-soft);vertical-align:middle;min-width:0;overflow-wrap:anywhere}
+.mem-table tr.mem-row{cursor:pointer}
+.mem-table tr.mem-row:hover td{background:var(--accent-soft)}
+.mem-table td.mem-sw,.mem-table td.mem-used{width:1%;white-space:nowrap}
+.mem-table td.mem-files-cell{white-space:nowrap}
+.mem-tools button{white-space:nowrap}
+.mem-files{display:flex;gap:6px;flex-wrap:wrap}
+.mem-file{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:2px 9px;font-size:12.5px;background:var(--panel);color:var(--ink);min-height:28px;font-weight:400}
+.mem-file:hover:not(:disabled){background:var(--accent-soft)}
+.mem-file svg{width:13px;height:13px;color:var(--dim);fill:none;stroke:currentColor;stroke-width:1.4}
+.mem-pager{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 20px;border-top:1px solid var(--line-soft);font-size:12.5px;color:var(--dim)}
+.mem-pager:empty{display:none}
+.mem-doc{font-size:14px;line-height:1.6}
+.mem-doc h3{font-size:20px;margin:0 0 8px}.mem-doc h4{font-size:15px;margin:16px 0 6px}
+.mem-doc code{font-family:var(--mono);font-size:12.5px;background:var(--panel);padding:1px 5px;border-radius:5px}
+.mem-filelist{list-style:none;margin:0;padding:0;border:1px solid var(--line-soft);border-radius:12px;overflow:hidden}
+.mem-filelist li{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;padding:8px 12px;border-top:1px solid var(--line-soft);flex-wrap:wrap}
+.mem-filelist li:first-child{border-top:0}
+.mem-forget-ask{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
+@media(max-width:700px){.mem-table .mem-used{display:none}.mem-table th,.mem-table td{padding-left:16px;padding-right:12px}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'memory-css'; s.textContent = MEMORY_CSS; document.head.append(s); })();
 
+// What guests are given, in the words Settings uses (harness.memory.settings.GUESTS by id).
+const MEMORY_GUEST_WORDS = {facts: 'Only facts Haskap checked', facts_and_decisions: 'Facts, plus your decisions and notes'};
+// How many projects a page shows.
+const MEMORY_PAGE = 25;
+
+// Returns: a file chip's icon (an SVG page).
+function memoryFileIcon(){
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
+  for (const d of ['M4 2h5l3 3v9H4z', 'M9 2v3h3']) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); svg.append(p); }
+  return svg;
+}
+
+// Returns: a time as a person says it ("today", "2 h ago", "3 days ago", or the date), '' for none.
+function memoryWhen(ts){
+  if (!ts) return '';
+  const s = Date.now() / 1000 - Number(ts);
+  if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago';
+  if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  if (s < 2 * 86400) return 'yesterday';
+  if (s < 14 * 86400) return Math.round(s / 86400) + ' days ago';
+  return new Date(ts * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'});
+}
+
+// Saves memory settings `body` (POST /api/memory/settings). Returns the answer ({ok, error}).
+function memorySave(body){
+  return post('/api/memory/settings', body).catch(e => reachError(e));
+}
+
 // Settings > Memory.
-async function drawMemorySettings(page, mine, _tab, project){
-  const v = await api('/api/memory' + (project ? '?project=' + encodeURIComponent(project) : ''));
+async function drawMemorySettings(page, mine){
+  const v = await api('/api/memory');
   if (mine !== renderSeq) return;
-  const st = v.settings || {}, p = v.project || {};
-  const status = el('p', 'dim'); status.setAttribute('role', 'status'); status.dataset.part = 'memory-status';
-  const save = async (body, words) => {
-    status.textContent = 'Saving…';
-    const out = await post('/api/memory/settings', body).catch(e => reachError(e));
-    status.textContent = out && out.ok ? words : ((out && out.error) || 'Not saved.');
-    return out && out.ok;
-  };
-  const redraw = () => { page.textContent = ''; return drawMemorySettings(page, renderSeq, _tab, p.project); };
+  const st = v.settings || {};
+  const status = setStatus(); status.dataset.part = 'memory-status';
+  const say = (out, words) => { status.textContent = out && out.ok ? words : ((out && out.error) || 'Not saved.'); return !!(out && out.ok); };
 
-  // What it keeps, and who reads it.
-  const about = el('section', 'pcard'); about.dataset.part = 'memory-about';
-  about.append(el('h3', null, 'What Haskap remembers'),
-    el('p', 'pnote', 'Only what Haskap checked itself in your runs (the test command that passed, how the project builds, protected paths, which checks passed or failed), your decisions on runs, and what you ask it to remember. Never what an agent says about itself.'),
-    el('p', 'pnote', 'Only Haskap reads it, and it adds the facts each step needs to that step. Memory stays on this computer.'));
-  page.append(about);
-
-  // This project.
-  const card = el('section', 'pcard'); card.dataset.part = 'memory-project';
-  if (!p.project) {
-    card.append(el('h3', null, 'This project'), el('p', 'dim', 'Choose a project first (the project picker at the top).'));
-  } else {
-    card.append(el('h3', null, 'Memory for ' + (p.name || p.project)));
-    const lab = el('label', 'check'); const on = el('input'); on.type = 'checkbox'; on.checked = !!p.on;
-    on.dataset.part = 'memory-project-on';
-    lab.append(on, ' Use memory for this project');
-    on.onchange = async () => { if (await save({project: p.project, on: on.checked}, on.checked ? 'Memory is on for this project.' : 'Memory is off for this project. Nothing is kept or given.')) redraw(); };
-    card.append(lab);
-    const facts = p.facts || [];
-    const stale = facts.filter(f => f.stale).length;
-    card.append(el('p', 'dim', facts.length ? facts.length + (facts.length === 1 ? ' fact' : ' facts') + (stale ? ', ' + stale + ' out of date (not given to anyone)' : '') + '.' : 'Nothing remembered yet. Finished runs on this project are read when you open this page.'));
-    const list = el('ul', 'mem-facts'); list.dataset.part = 'memory-facts';
-    for (const f of facts) list.append(memoryFactRow(f, redraw, status));
-    card.append(list, memoryAddNote(p.project, redraw, status));
-  }
-  card.append(status);
-  page.append(card);
-
-  // For every project.
-  const all = el('section', 'pcard'); all.dataset.part = 'memory-settings';
-  all.append(el('h3', null, 'For every project'));
-  const dl = el('label', 'check'); const dflt = el('input'); dflt.type = 'checkbox'; dflt.checked = !!st.default_on;
-  dflt.dataset.part = 'memory-default-on';
-  dl.append(dflt, ' Turn memory on for projects you have not chosen yet');
-  dflt.onchange = () => save({default_on: dflt.checked}, 'Saved.');
-  all.append(dl);
-  const gf = el('fieldset', 'mem-kinds'); gf.append(el('legend', null, 'Guests in a planning chat (the Critic, the Reviewer) get'));
-  for (const o of st.guest_options || []) {
-    const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'memory-guests'; r.value = o.id;
-    r.checked = o.id === st.guests; r.dataset.part = 'memory-guests-' + o.id;
-    r.onchange = () => { if (r.checked) save({guests: o.id}, 'Saved.'); };
-    lab.append(r, ' ' + o.name + (o.id === 'facts' ? ' (they start fresh on purpose)' : '')); gf.append(lab);
-  }
-  all.append(gf);
-  const kf = el('fieldset', 'mem-kinds'); kf.append(el('legend', null, 'What is kept'));
+  // Memory on for new projects, what guests get, and what is kept.
+  const top = setCard(null, null, 'memory-settings'); top.dataset.part = 'memory-settings';
+  const on = setSwitch(!!st.default_on, 'Memory', async next => say(await memorySave({default_on: next}),
+    next ? 'Memory is on for new projects.' : 'Memory is off for new projects.'), 'memory-default-on');
+  on.dataset.part = 'memory-default-on';
+  top.append(setRow('Memory', 'On for new projects too. A project’s own switch is in its row below.', on));
+  const guests = el('select'); guests.id = 'memory-guests'; guests.setAttribute('aria-label', 'What guests get from memory');
+  guests.dataset.part = 'memory-guests';
+  for (const o of st.guest_options || []) { const op = el('option', null, MEMORY_GUEST_WORDS[o.id] || o.name); op.value = o.id; op.selected = o.id === st.guests; guests.append(op); }
+  guests.onchange = async () => { const was = st.guests;
+    if (say(await memorySave({guests: guests.value}), 'Saved.')) st.guests = guests.value; else guests.value = was; };
+  top.append(setRow('What guests get from memory', 'Any agent you bring into a plan or a call. Less memory means a fresher second opinion.', guests));
+  // Which kinds of fact are kept (long: folded).
+  const kinds = setFold([el('span', 'set-t', 'What is kept'), el('span', 'set-d', (st.kinds || []).filter(k => k.on).length + ' of ' + (st.kinds || []).length + ' kinds')], [], {id: 'memory-kinds'});
   for (const k of st.kinds || []) {
-    const lab = el('label', 'check'); const c = el('input'); c.type = 'checkbox'; c.checked = !!k.on; c.dataset.part = 'memory-kind-' + k.id;
-    c.onchange = () => save({kinds: {[k.id]: c.checked}}, c.checked ? 'Kept from now on: ' + k.name.toLowerCase() + '.' : 'Not kept or given from now on: ' + k.name.toLowerCase() + '. What is already kept stays below until you delete it.');
-    lab.append(c, ' ' + k.name); kf.append(lab);
+    const sw = setSwitch(!!k.on, k.name, async next => { const ok = say(await memorySave({kinds: {[k.id]: next}}), next
+      ? 'Kept from now on: ' + k.name.toLowerCase() + '.' : 'Not kept or given from now on: ' + k.name.toLowerCase() + '. What is already kept stays until you delete it.');
+      if (ok) k.on = next; return ok; });
+    sw.dataset.part = 'memory-kind-' + k.id;
+    const r = el('div', 'set-kv'); r.append(el('span', null, k.name), sw); kinds.body.append(r);
   }
-  all.append(kf);
-  if (st.problem) all.append(el('div', 'problem', st.problem));
-  const others = (v.projects || []).filter(x => x.project !== p.project);
-  if (others.length) {
-    all.append(el('p', 'pnote', 'Other projects with memory:'));
-    const ul = el('ul');
-    for (const x of others) {
-      const b = el('button', 'link', x.name + ' (' + x.count + (x.on ? '' : ', off') + ')'); b.type = 'button';
-      b.onclick = () => { page.textContent = ''; drawMemorySettings(page, renderSeq, _tab, x.project); };
-      const li = el('li'); li.append(b); ul.append(li);
+  top.append(kinds.fold);
+  if (st.problem) top.append(setRow(null, null, el('p', 'problem', st.problem)));
+  top.append(status);
+  page.append(top);
+
+  // Every project, a page at a time.
+  const list = setCard(null, null, 'memory-projects'); list.dataset.part = 'memory-projects';
+  const tools = el('div', 'set-row mem-tools');
+  const q = el('input'); q.type = 'search'; q.id = 'memory-search'; q.setAttribute('aria-label', 'Search projects and their memory');
+  q.placeholder = 'Search projects and their memory';
+  const sort = el('select'); sort.id = 'memory-sort'; sort.setAttribute('aria-label', 'Sort projects');
+  for (const [k, t] of [['recent', 'Recently used'], ['name', 'Name'], ['largest', 'Largest']]) { const o = el('option', null, t); o.value = k; sort.append(o); }
+  const add = el('button', null, '＋ Remember something'); add.type = 'button'; add.id = 'memory-remember';
+  add.setAttribute('aria-haspopup', 'dialog');
+  tools.append(q, sort, add);
+  const table = el('table', 'mem-table'); table.id = 'memory-table';
+  const head = el('thead'), hr = el('tr');
+  for (const [t, cls] of [['Project', ''], ['Files', ''], ['Last used', 'mem-used'], ['', '']]) { const th = el('th', cls || null, t); th.scope = 'col'; hr.append(th); }
+  hr.lastChild.append(el('span', 'sr-only', 'Memory on'));
+  head.append(hr); const body = el('tbody'); body.dataset.part = 'memory-rows';
+  table.append(head, body);
+  const pager = el('div', 'mem-pager'); pager.id = 'memory-pager'; pager.dataset.part = 'memory-pager';
+  list.append(tools, table, pager);
+  page.append(list);
+
+  let seq = 0, shown = 0, rows = [], everywhere = null;
+  const state = {total: 0};
+  // Reads the first page (from scratch: a new search or sort) or the next one (more).
+  const read = async more => {
+    const mine = ++seq;
+    const off = more ? shown : 0;
+    const url = '/api/memory/projects?sort=' + encodeURIComponent(sort.value) + '&q=' + encodeURIComponent(q.value.trim())
+      + '&offset=' + off + '&limit=' + MEMORY_PAGE;
+    let d; try { d = await api(url); } catch (e) { if (mine === seq) pager.textContent = 'Could not load the projects: ' + e; return; }
+    if (mine !== seq) return;
+    if (!more) { body.replaceChildren(); rows = []; shown = 0; everywhere = d.everywhere;
+      if (everywhere && !q.value.trim()) body.append(memoryRow(everywhere, reload)); }
+    for (const r of d.projects || []) { body.append(memoryRow(r, reload)); rows.push(r); }
+    shown = off + (d.projects || []).length; state.total = d.total;
+    pager.replaceChildren();
+    if (!d.total && q.value.trim()) pager.append(el('span', null, 'No project or memory matches “' + q.value.trim() + '”.'));
+    else if (d.total) {
+      pager.append(el('span', null, shown + ' of ' + d.total + (d.total === 1 ? ' project' : ' projects')));
+      if (shown < d.total) { const m = setLink('Show more'); m.id = 'memory-more'; m.onclick = async () => { const at = body.children.length; m.disabled = true; await read(true); const next = body.children[at]; if (next) next.focus(); }; pager.append(m); }
     }
-    all.append(ul);
+    q.placeholder = 'Search ' + (d.total || 0) + (d.total === 1 ? ' project' : ' projects') + ' and their memory';
+  };
+  // Draws the list again as it stands (after a change in a pop-up).
+  const reload = () => read(false);
+  let typing = 0;
+  q.oninput = () => { clearTimeout(typing); typing = setTimeout(reload, 200); };
+  sort.onchange = reload;
+  add.onclick = () => memoryRememberPop(everywhere, rows, reload);
+  await read(false);
+
+  // Forget everything, asked in the page first.
+  const forget = setCard(null, null, 'memory-forget');
+  const fb = el('button', 'danger', 'Forget everything'); fb.type = 'button'; fb.id = 'memory-forget-all';
+  const frow = setRow(null, 'Forgetting removes every memory file on this computer. Finished runs are not read into memory again.', fb);
+  frow.firstChild.classList.add('set-grow');
+  fb.onclick = () => {
+    const ask = el('div', 'mem-forget-ask'); ask.id = 'memory-forget-ask'; ask.setAttribute('role', 'alert');
+    const keep = el('button', null, 'Keep it'); keep.type = 'button';
+    const yes = el('button', 'danger', 'Forget everything'); yes.type = 'button'; yes.id = 'memory-forget-yes';
+    ask.append(el('b', null, 'Forget every memory on this computer?'), el('span', 'dim', 'This cannot be undone.'), keep, yes);
+    fb.hidden = true; frow.append(ask); yes.focus();
+    keep.onclick = () => { ask.remove(); fb.hidden = false; fb.focus(); };
+    yes.onclick = async () => { yes.disabled = keep.disabled = true;
+      const out = await post('/api/memory/forget', {confirm: true}).catch(e => reachError(e));
+      ask.remove(); fb.hidden = false;
+      const said = out && out.ok ? 'Forgot ' + out.forgotten + (out.forgotten === 1 ? ' fact.' : ' facts.') : (out && out.error) || 'Nothing was forgotten.';
+      frow.querySelector('.set-d').textContent = said; announce(said); reload(); fb.focus(); };
+  };
+  forget.append(frow); page.append(forget);
+}
+
+// One project's row: its name and folder, its memory files (each opens in a pop-up), when it
+// was last used and its switch. The row opens the project's pop-up. Returns the tr.
+function memoryRow(r, reload){
+  const tr = el('tr', 'mem-row'); tr.dataset.part = 'memory-project'; tr.dataset.project = r.project; tr.tabIndex = 0;
+  tr.setAttribute('aria-label', r.name + (r.everywhere ? '' : ', ' + r.path));
+  const name = el('td'); name.append(el('span', 'set-t', r.name), el('div', 'set-d', r.everywhere ? 'applies to every project' : r.path));
+  const files = el('td', 'mem-files-cell');
+  if ((r.files || []).length) {
+    const box = el('div', 'mem-files');
+    for (const f of r.files.slice(0, 2)) box.append(memoryChip(r, f.name, reload));
+    if (r.files.length > 2) box.append(el('span', 'set-d', '+' + (r.files.length - 2)));
+    files.append(box);
+  } else files.append(el('span', 'set-d', 'nothing yet'));
+  const used = el('td', 'mem-used set-d', memoryWhen(r.used));
+  const swc = el('td', 'mem-sw');
+  const sw = setSwitch(!!r.on, 'Memory for ' + r.name, async next => {
+    const out = await memorySave({project: r.project, on: next});
+    if (out && out.ok) { r.on = next; announce(next ? 'Memory is on for ' + r.name + '.' : 'Memory is off for ' + r.name + '. Nothing is kept or given.'); return true; }
+    announce((out && out.error) || 'Not saved.'); return false; });
+  sw.dataset.part = 'memory-project-on';
+  swc.append(sw);
+  tr.append(name, files, used, swc);
+  const openIt = () => memoryProjectPop(r, reload);
+  tr.onclick = e => { if (e.target.closest('button,a,input')) return; openIt(); };
+  tr.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === tr) { e.preventDefault(); openIt(); } };
+  return tr;
+}
+
+// A memory file's chip: its name; it opens the file in a pop-up. Returns the button.
+function memoryChip(r, name, reload){
+  const b = el('button', 'mem-file'); b.type = 'button'; b.dataset.part = 'memory-file'; b.dataset.file = name;
+  b.setAttribute('aria-label', 'Open ' + name + ' of ' + r.name); b.setAttribute('aria-haspopup', 'dialog');
+  b.append(memoryFileIcon(), name);
+  b.onclick = e => { e.stopPropagation(); memoryFilePop(r, name, reload); };
+  return b;
+}
+
+// Reads project r's memory (GET /api/memory?project=…: its facts, read again from finished runs
+// first, and its files). Returns the project view, or null (said in `where`).
+async function memoryOf(r, where){
+  let v; try { v = await api('/api/memory?project=' + encodeURIComponent(r.project)); }
+  catch (e) { if (where) where.textContent = 'Could not read its memory: ' + e; return null; }
+  if (v.error) { if (where) where.textContent = v.error; return null; }
+  return v.project || null;
+}
+
+// A memory file in a pop-up, rendered as Markdown (md(): text, never markup). Edit facts lists the
+// file's facts, each with Edit, Delete and Still true.
+async function memoryFilePop(r, name, reload){
+  const s = setPop(r.name + ' / ' + name, {wide: true, part: 'memory-file-pop'});
+  s.wrap.querySelector('.set-pop-head h3').classList.add('set-mono');
+  const doc = el('div', 'mem-doc'); doc.dataset.part = 'memory-doc'; s.body.append(doc);
+  const where = setStatus(); s.body.append(where);
+  const p = await memoryOf(r, where); if (!p) return;
+  const f = (p.files || []).find(x => x.name === name);
+  if (!f) { doc.append(el('p', 'dim', 'Nothing in ' + name + ' now.')); }
+  else doc.append(md(f.text));
+  const group = {'facts.md': 'fact', 'decisions.md': 'decision', 'notes.md': 'note'}[name];
+  const facts = (p.facts || []).filter(x => x.group === group);
+  if (facts.length) {
+    const edit = el('button', null, 'Edit facts'); edit.type = 'button'; edit.dataset.part = 'memory-edit-facts';
+    edit.onclick = () => {
+      const again = () => { s.close(); reload(); memoryFilePop(r, name, reload); };
+      const ul = el('ul', 'mem-facts'); ul.dataset.part = 'memory-facts';
+      for (const x of facts) ul.append(memoryFactRow(x, again, where));
+      doc.replaceChildren(ul); edit.remove();
+    };
+    s.foot.append(edit);
   }
-  page.append(all);
+  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+}
+
+// A project's pop-up: its folder and when it was last used, its switch, its memory files (each
+// opens), Forget this project (asked first) and Done.
+async function memoryProjectPop(r, reload){
+  const s = setPop(r.name, {part: 'memory-project-pop'});
+  const head = el('div', 'set-kv');
+  const sw = setSwitch(!!r.on, 'Memory for ' + r.name, async next => {
+    const out = await memorySave({project: r.project, on: next});
+    if (out && out.ok) { r.on = next; reload(); return true; }
+    where.textContent = (out && out.error) || 'Not saved.'; return false; });
+  sw.id = 'memory-project-switch';
+  head.append(el('span', null, (r.everywhere ? 'Applies to every project' : r.path) + (r.used ? ' · last used ' + memoryWhen(r.used) : '')), sw);
+  const where = setStatus();
+  const list = el('ul', 'mem-filelist'); list.dataset.part = 'memory-files';
+  s.body.append(head, list, where);
+  const p = await memoryOf(r, where);
+  if (p) {
+    for (const f of p.files || []) {
+      const li = el('li'); const b = memoryChip(r, f.name, reload);
+      b.onclick = e => { e.stopPropagation(); s.close(); memoryFilePop(r, f.name, reload); };
+      li.append(b, el('span', 'set-d', f.count + (f.group === 'fact' ? (f.count === 1 ? ' fact Haskap checked' : ' facts Haskap checked')
+        : f.group === 'decision' ? (f.count === 1 ? ' decision' : ' decisions') : (f.count === 1 ? ' note' : ' notes'))
+        + ' · ' + (f.bytes >= 1024 ? (f.bytes / 1024).toFixed(1) + ' KB' : f.bytes + ' B')));
+      list.append(li);
+    }
+    if (!(p.files || []).length) list.replaceWith(el('p', 'dim', r.everywhere ? 'Nothing remembered for every project yet. Remember something adds a note here.'
+      : 'Nothing remembered yet. Finished runs on this project are read when you open it.'));
+  }
+  if (p && (p.facts || []).length) {
+    const forget = el('button', 'danger', 'Forget this project'); forget.type = 'button'; forget.id = 'memory-forget-project';
+    forget.onclick = () => {
+      const ask = el('div', 'mem-forget-ask'); ask.setAttribute('role', 'alert');
+      const yes = el('button', 'danger', 'Forget it'); yes.type = 'button'; yes.id = 'memory-forget-project-yes';
+      const no = el('button', null, 'Keep it'); no.type = 'button';
+      ask.append(el('b', null, 'Forget what Haskap remembers about ' + r.name + '?'), no, yes);
+      s.body.append(ask); forget.disabled = true; yes.focus();
+      no.onclick = () => { ask.remove(); forget.disabled = false; forget.focus(); };
+      yes.onclick = async () => { yes.disabled = true;
+        const out = await post('/api/memory/forget', {confirm: true, project: r.project}).catch(e => reachError(e));
+        if (out && out.ok) { announce('Forgot what Haskap remembered about ' + r.name + '.'); s.close(); reload(); return; }
+        where.textContent = (out && out.error) || 'Nothing was forgotten.'; ask.remove(); forget.disabled = false; };
+    };
+    s.foot.append(forget);
+  }
+  const done = el('button', 'primary', 'Done'); done.type = 'button'; done.onclick = s.close; s.foot.append(done);
+}
+
+// Remember something: a note for Everywhere or one project (POST /api/memory/facts).
+function memoryRememberPop(everywhere, rows, reload){
+  const s = setPop('Remember something', {part: 'memory-remember-pop'});
+  const forLab = el('label', 'set-label', 'For'); const sel = el('select'); sel.id = 'memory-remember-for';
+  const all = el('option', null, 'Everywhere'); all.value = '*'; sel.append(all);
+  const fill = list => { for (const r of list) { const o = el('option', null, r.name + (r.path ? ' · ' + r.path : '')); o.value = r.project; sel.append(o); } };
+  // Every project (the most recently used 200), not only the ones shown on the page.
+  api('/api/memory/projects?sort=recent&limit=200').then(d => fill(d.projects || [])).catch(() => fill(rows));
+  forLab.append(sel);
+  const whatLab = el('label', 'set-label', 'What to remember'); const t = el('textarea'); t.id = 'memory-remember-text'; t.rows = 4; t.maxLength = 1000;
+  t.placeholder = 'For example: we deploy with make ship'; whatLab.append(t);
+  const where = setStatus();
+  s.body.append(forLab, whatLab, where);
+  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = s.close;
+  const go = el('button', 'primary', 'Remember'); go.type = 'button'; go.id = 'memory-remember-go';
+  go.onclick = async () => {
+    if (!t.value.trim()) { where.textContent = 'Type what Haskap should remember.'; t.focus(); return; }
+    go.disabled = true;
+    const out = await post('/api/memory/facts', {project: sel.value, text: t.value}).catch(e => reachError(e));
+    go.disabled = false;
+    if (out && out.ok) { announce('Remembered.'); s.close(); reload(); return; }
+    where.textContent = (out && out.error) || 'Not saved.';
+  };
+  s.foot.append(cancel, go);
+  setTimeout(() => t.focus(), 0);
 }
 
 // One fact: its text, its kind, where it came from, the code version, whether it is out of date
@@ -148,21 +376,6 @@ function memoryFactRow(f, redraw, status){
   };
   li.append(acts);
   return li;
-}
-
-// Add a note: something for Haskap to remember about the project, in your words.
-function memoryAddNote(project, redraw, status){
-  const box = el('div', 'mem-add'); box.dataset.part = 'memory-add';
-  const lab = el('label'); lab.append(el('span', null, 'Add something to remember'));
-  const t = el('textarea'); t.maxLength = 1000; t.dataset.part = 'memory-add-text'; t.placeholder = 'For example: we deploy with make ship.';
-  lab.append(t);
-  const go = el('button', 'ghost small', 'Remember this'); go.type = 'button'; go.dataset.part = 'memory-add-go';
-  go.onclick = async () => {
-    const out = await post('/api/memory/facts', {project, text: t.value}).catch(e => reachError(e));
-    if (out && out.ok) redraw(); else status.textContent = (out && out.error) || 'Not saved.';
-  };
-  box.append(lab, go);
-  return box;
 }
 
 // A start form's box: "Don't use memory for this run". info is the form's "memory" ({available,

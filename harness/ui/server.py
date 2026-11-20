@@ -3967,6 +3967,12 @@ class Handler(BaseHTTPRequestHandler):
             from harness.runtime import request_settings
 
             return self._json(200, {"settings": request_settings.current().view()})
+        if path == "/api/key-spend-cap":
+            # Settings, Models: the spending cap for pay-per-use keys and today's spending on
+            # keys (harness.runtime.key_spend_cap). Reads local files.
+            from harness.runtime import key_spend_cap
+
+            return self._json(200, key_spend_cap.view())
         if path == "/api/token-settings":
             # Settings → Execution: the token limits (harness.runtime.token_settings),
             # with how each connection holds them. Reads a local file.
@@ -4302,6 +4308,13 @@ class Handler(BaseHTTPRequestHandler):
             from harness.runtime import request_settings
 
             out = request_settings.save(body)
+            return self._json(200 if out["ok"] else 422, out)
+        if path == "/api/key-spend-cap":
+            # Settings, Models: the spending cap for pay-per-use keys, a day
+            # (harness.runtime.key_spend_cap); it approves nothing and sends nothing.
+            from harness.runtime import key_spend_cap
+
+            out = key_spend_cap.save(body.get("usd_per_day"))
             return self._json(200 if out["ok"] else 422, out)
         if path == "/api/token-settings":
             # Saves the token limits; sends nothing to any provider.

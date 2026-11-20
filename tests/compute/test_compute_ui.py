@@ -1,7 +1,7 @@
 # tests/compute/test_compute_ui.py
-# Purpose: Checks Settings, Machines at desktop and phone widths: This PC's card with its state,
-#   memory, GPU and editable per-run limits; Add machine opens a centred dialog over the dimmed
-#   page with the two ways in (an existing machine, a new one); the new machine's dialog asks for
+# Purpose: Checks Settings, Machines at desktop and phone widths: This PC's row with its state,
+#   memory and GPU, and the limits for measurements; Add machine opens a centred dialog over the dimmed
+#   page with the two kinds (over SSH, a new VM or server); the new machine's guide makes
 #   the snippet; nothing scrolls sideways.
 # Used by: pytest browser compute runs; no machine or provider is contacted.
 
@@ -28,32 +28,37 @@ def test_the_machines_screen(world, tmp_path, width, height):  # noqa: F811
         signin.open_signed_in(page, world, "/#settings/machines")
         page.js("await until(() => document.getElementById('machine-this-pc'), 30000); return 1")
         got = page.js("""const card = document.getElementById('machine-this-pc');
-            return {text: card.innerText, mem: document.getElementById('machine-local-mem_mb').value,
+            return {text: card.innerText, mem: document.getElementById('machine-local-mem_gb').value,
               cpu: document.getElementById('machine-local-cpu_s').value,
               wall: document.getElementById('machine-local-timeout_s').value,
-              save: !!document.getElementById('machine-save-limits'),
               add: !!document.getElementById('machine-add'),
               heading: document.getElementById('settings-heading').innerText,
               overflow: document.documentElement.scrollWidth - innerWidth}""")
-        assert got["mem"] == "2048" and got["cpu"] == got["wall"] == "1800"
-        assert got["save"] and got["add"] and "This PC" in got["text"] and "GPU" in got["text"]
+        assert got["mem"] == "2" and got["cpu"] == got["wall"] == "1800"
+        assert got["add"] and "This PC" in got["text"] and "GPU" in got["text"]
         assert "Machines" in got["heading"]
         assert got["overflow"] <= 1
-        page.js("document.getElementById('machine-save-limits').click();"
-                " await until(() => !document.getElementById('machine-save-limits').disabled, 15000);"
-                " return 1")
+        # The limits save when one changes (memory in GB, kept in MB).
+        page.js("""const m = document.getElementById('machine-local-mem_gb'); m.value = '3';
+            m.dispatchEvent(new Event('change'));
+            await until(() => document.getElementById('machine-limits-status').textContent === 'Limits saved.', 15000);
+            return 1""")
+        from harness.compute import settings as compute_settings
+
+        assert compute_settings.defaults().mem_mb == 3072
         # Add machine: a centred dialog over the dimmed page, never full-screen.
         box = page.js("""document.getElementById('machine-add').click();
-            await until(() => document.getElementById('machine-add-existing'), 10000);
+            await until(() => document.getElementById('machine-kind-ssh'), 10000);
             const sh = document.querySelector('.modal.mach-dialog .sheet').getBoundingClientRect();
             const wrap = getComputedStyle(document.querySelector('.modal.mach-dialog'));
             return {left: sh.left, right: innerWidth - sh.right, top: sh.top, w: sh.width,
-              dim: wrap.backgroundColor, both: !!document.getElementById('machine-add-new'),
+              dim: wrap.backgroundColor, both: !!document.getElementById('machine-kind-new'),
+              go: !!document.getElementById('machine-existing-go'),
               overflow: document.documentElement.scrollWidth - innerWidth}""")
-        assert box["both"] and box["overflow"] <= 1
+        assert box["both"] and box["go"] and box["overflow"] <= 1
         assert abs(box["left"] - box["right"]) <= 2 and box["w"] < width
         assert box["dim"] not in ("rgba(0, 0, 0, 0)", "transparent")
-        new = page.js("""document.getElementById('machine-add-new').click();
+        new = page.js("""document.getElementById('machine-kind-new').click();
             await until(() => document.getElementById('machine-new-make'), 10000);
             const t = document.querySelector('.modal.mach-dialog').innerText;
             return {text: t, overflow: document.documentElement.scrollWidth - innerWidth}""")

@@ -32,7 +32,7 @@ from harness.runtime import provider_keys as pk
 from harness.subscription import claude_code
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.providers.test_provider_keys import _call
-from tests.support import kimi_standin, provider_standin, signin
+from tests.support import kimi_standin, provider_standin, settings_models, signin
 
 # The dormant path the provider rules keep Haskap from using, exercised
 # against stand-ins only (docs/providers-policy.md).
@@ -91,7 +91,7 @@ def glm(journey, monkeypatch):
 
 # Scrolls the element `target` to the top and takes a screenshot named `name` when
 # HASKAP_TEST_SHOTS is set; does nothing otherwise.
-def _shot(page, name, target="provider-glm"):
+def _shot(page, name, target="route-glm-coding"):
     if not SHOTS.name:
         return
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -107,8 +107,8 @@ def _open(journey, tmp_path, size, route="glm-coding", name="chrome"):
 
     w, h = SIZES[size]
     page = Page(tmp_path / name, width=w, height=h)
-    signin.open_signed_in(page, journey, f"/#settings/models/{route}")
-    page.js(f"await until(() => document.getElementById('route-{route}'), 30000); return 1")
+    signin.open_signed_in(page, journey, "/#settings/models")
+    settings_models.show(page, route)
     return page
 
 
@@ -121,7 +121,7 @@ def _text(page, selector):
 # Asserts that nothing is wider than the window: no sideways scrolling of the page or
 # the GLM card, and no element of the card past the right edge.
 def _fits(page):
-    m = page.js("""const c = document.getElementById('provider-glm');
+    m = page.js("""const c = document.getElementById('route-glm-coding');
         return {doc: document.documentElement.scrollWidth, win: innerWidth, card: c.scrollWidth - c.clientWidth,
                 wide: [...c.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > innerWidth + 1)
                        .map(e => e.id || e.tagName).slice(0, 5)}""")
@@ -176,6 +176,11 @@ def earlier_api_key(monkeypatch):
     return API_KEY
 
 
+# Whether a connection's line in Connect another (its text) offers Connect again.
+def page_moved_to_connect(text: str) -> bool:
+    return "GLM Coding Plan" in text and "Connect" in text
+
+
 # Asserts that neither test key appears anywhere in the given objects, serialised as
 # JSON.
 def _no_secret(*things):
@@ -193,35 +198,33 @@ def _no_secret(*things):
 def test_the_card_has_the_coding_plan_only_and_leads_with_connecting(glm, tmp_path, size):
     page = _open(glm, tmp_path, size)
     try:
-        heads = page.js("return [...document.querySelectorAll('#provider-glm h4')].map(h => h.innerText)")
-        order = page.js("return [...document.querySelectorAll('#provider-glm [data-part=provider-route]')].map(r => r.id)")
+        heads = page.js("return [...document.querySelectorAll('.modal h3')].map(h => h.innerText)")
+        order = page.js("return [...document.querySelectorAll('.modal [data-part=provider-route]')].map(r => r.id)")
         chip = _text(page, "#state-glm-coding")
         pwd = page.js("return document.getElementById('key-glm-coding').type")
         api = page.js("return ['route-glm', 'key-glm', 'state-glm', 'unused-key-glm'].filter(i => document.getElementById(i))")
         # Connecting comes before explaining: the key field precedes the disclosures.
         before = page.js("""return !!(document.getElementById('keyform-glm-coding').compareDocumentPosition(
             document.getElementById('learn-more-glm-coding')) & Node.DOCUMENT_POSITION_FOLLOWING)""")
-        # The plan's one Warning, on the route, with no link inside it; the card's
+        # The plan's billing, said once among the pop-up's facts with no link inside it; the
         # one Learn more is the last line, a link to Z.ai's section of Help.
-        cond = page.js("""const b = document.getElementById('warning-glm-coding'), r = document.getElementById('route-glm-coding');
+        cond = page.js("""const b = document.querySelector('.modal [data-part=facts]'), r = document.getElementById('route-glm-coding');
             const lm = document.getElementById('learn-more-glm-coding');
-            return {in_route: !!b.closest('#route-glm-coding'), part: b.dataset.part,
-                    count: r.querySelectorAll('[data-part=warning]').length, links: b.querySelectorAll('a').length,
-                    bold: (b.querySelector('b') || {}).innerText, text: b.innerText,
+            return {links: b.querySelectorAll('a').length, text: b.innerText,
                     learn: [...r.querySelectorAll('[data-part=learn-more] a')].map(a => a.getAttribute('href')),
                     last: r.lastElementChild === lm}""")
-        card = _text(page, "#provider-glm")
+        card = _text(page, ".modal")
         served = {r["id"]: r for r in _call(glm, "GET", "/api/providers")[1]["providers"]}
         _fits(page)
         _shot(page, f"glm-card-{size}.png")
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert heads == ["Subscription · GLM Coding Plan"] and order == ["route-glm-coding"]
+    assert heads == ["Connect GLM Coding Plan"] and order == ["route-glm-coding"]
     assert api == [] and "glm" not in served, "the GLM API is offered nowhere"
     assert chip == "Unavailable" and pwd == "password" and before is True
-    assert cond["in_route"] and cond["part"] == "warning" and cond["count"] == 1 and cond["links"] == 0
-    assert cond["bold"] == "Warning:" and cond["text"] == "Warning: " + served["glm-coding"]["warning"]
+    assert cond["links"] == 0 and served["glm-coding"]["warning"] in cond["text"]
+    assert card.count(served["glm-coding"]["warning"]) == 1
     # What Haskap cannot see is not hidden: automatic recharge is said to be not verified.
     assert "not verified" in cond["text"] and "automatic recharge" in cond["text"]
     assert cond["learn"] == ["#help/provider-glm-coding"] and cond["last"], cond
@@ -266,8 +269,9 @@ def test_a_key_is_saved_masked_replaced_and_disconnected_without_ever_being_show
         page.click("#disconnect-glm-coding")
         sheet = _text(page, "[role=dialog]")
         page.click("#disconnect-glm-coding-yes")
-        page.js("await until(() => document.getElementById('state-why-glm-coding')?.innerText === 'Disconnected.'); return 1")
-        after = _text(page, "#route-glm-coding")
+        page.js("await until(() => document.getElementById('connect-row-glm-coding')"
+                " && (document.getElementById('msg-glm-coding')?.innerText || '').startsWith('Disconnected')); return 1")
+        after = _text(page, "#connect-row-glm-coding")
         html = page.js("return document.documentElement.outerHTML")
         stored = page.js("return JSON.stringify(Object.assign({}, localStorage, sessionStorage))")
         assert not page.errors, page.errors
@@ -280,6 +284,7 @@ def test_a_key_is_saved_masked_replaced_and_disconnected_without_ever_being_show
     assert {m[1] for m in models} == {"Available"}, "eligibility from the connection, never a claim that a call was tried"
     assert "does not revoke the key" in sheet
     assert "Disconnected" in after and "…0009" not in after and "Available" not in after
+    assert page_moved_to_connect(after)
     for k in (CODING_KEY, CODING_KEY[:-4] + "0009"):
         assert k not in html and k not in stored
     assert pk.saved_key("ZAI_CODING_API_KEY") is None and pk.saved_key("ZAI_API_KEY") is None
@@ -338,9 +343,9 @@ def test_connecting_is_never_a_request_to_the_provider_and_no_check_flow_is_left
     _call(glm, "POST", "/api/providers/glm-coding/key", {"key": CODING_KEY})
     page = _open(glm, tmp_path, "desktop")
     try:
-        left = page.js("""return [...document.querySelectorAll('#provider-glm button, #provider-glm a')]
+        left = page.js("""return [...document.querySelectorAll('#route-glm-coding button, #route-glm-coding a')]
             .map(b => b.innerText.trim()).filter(t => /check|test|verify/i.test(t))""")
-        ids = page.js("return [...document.querySelectorAll('#provider-glm [id^=check]')].map(e => e.id)")
+        ids = page.js("return [...document.querySelectorAll('#route-glm-coding [id^=check]')].map(e => e.id)")
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -376,8 +381,8 @@ def test_use_this_connection_is_a_switch_that_keeps_the_key_and_works_from_the_k
     page = _open(glm, tmp_path, "desktop")
     try:
         sw = page.js("""const b = document.getElementById('use-glm-coding');
-            return {role: b.getAttribute('role'), on: b.getAttribute('aria-checked'), label: b.innerText.trim(),
-                    in_actions: !!b.closest('#actions-glm-coding')}""")
+            return {role: b.getAttribute('role'), on: b.getAttribute('aria-checked'), label: b.getAttribute('aria-label'),
+                    in_actions: !!b.closest('.set-fold-head')}""")
         _focus(page, "#use-glm-coding")
         _space(page)
         # The card is drawn again from the server's answer, and focus returns to the switch.
@@ -394,7 +399,7 @@ def test_use_this_connection_is_a_switch_that_keeps_the_key_and_works_from_the_k
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert sw == {"role": "switch", "on": "true", "label": "Use this connection", "in_actions": True}
+    assert sw == {"role": "switch", "on": "true", "label": "Use GLM Coding Plan", "in_actions": True}
     assert off is False and "Connection disabled" in off_note
     assert route["state"] == "not_permitted" and route["switch"] is False
     assert set(models_off) == {"Unavailable"}, "turned off: the models say Unavailable"
@@ -409,9 +414,9 @@ def test_use_this_connection_is_a_switch_that_keeps_the_key_and_works_from_the_k
 def test_the_card_is_usable_from_the_keyboard_alone_with_labels_and_visible_focus(glm, tmp_path):
     page = _open(glm, tmp_path, "desktop")
     try:
-        unlabeled = page.js("""return [...document.querySelectorAll('#provider-glm input, #provider-glm select, #provider-glm textarea')]
+        unlabeled = page.js("""return [...document.querySelectorAll('.modal input, .modal select, .modal textarea')]
             .filter(i => !(i.labels && i.labels.length) && !i.getAttribute('aria-label')).map(i => i.id)""")
-        live = page.js("return [...document.querySelectorAll('#provider-glm .pmsg')].map(m => m.getAttribute('role'))")
+        live = page.js("return [...document.querySelectorAll('.modal .pmsg')].map(m => m.getAttribute('role'))")
         # Tab order: from the coding key field to its Save button.
         _focus(page, "#key-glm-coding")
         order = [_active(page)]
@@ -424,7 +429,7 @@ def test_the_card_is_usable_from_the_keyboard_alone_with_labels_and_visible_focu
         page.type(CODING_KEY)
         page.press("Tab")
         _space(page)
-        page.js("await until(() => document.getElementById('who-glm-coding')); return 1")
+        page.js("await until(() => document.getElementById('who-glm-coding') && !document.querySelector('.modal')); return 1")
         # The disconnect dialog: focus stays inside it, and Escape ends it and returns to its button.
         _focus(page, "#disconnect-glm-coding")
         _space(page)
@@ -452,7 +457,7 @@ def test_no_box_stays_around_a_card_opened_from_its_address(glm, tmp_path):
     page = _open(glm, tmp_path, "desktop", route="glm-coding")
     try:
         page.js("await until(() => !document.querySelector('[data-part=provider-route].focus, [data-part=provider-card].focus'), 8000); return 1")
-        shadows = page.js("""return [...document.querySelectorAll('#provider-glm, #provider-glm [data-part=provider-route]')]
+        shadows = page.js("""return [...document.querySelectorAll('#route-glm-coding, #route-glm-coding [data-part=provider-route]')]
             .map(e => getComputedStyle(e).boxShadow)""")
         assert not page.errors, page.errors
     finally:
@@ -467,15 +472,16 @@ def test_no_box_stays_around_a_card_opened_from_its_address(glm, tmp_path):
 def test_kimi_is_still_its_own_card_beside_glm_with_its_own_sign_in(glm, tmp_path):
     page = _open(glm, tmp_path, "desktop")
     try:
-        cards = page.js("return [...document.querySelectorAll('[data-part=provider-card]')].map(c => c.id).filter(i => i.startsWith('provider-'))")
-        kimi = _text(page, "#provider-kimi")
-        page.js("location.hash = '#settings/models/kimi-code'; await until(() => document.getElementById('kimi-connect'), 30000); return 1")
+        settings_models.close_pop(page)
+        cards = page.js("return [...document.querySelectorAll('#provider-connect [data-part=connect-row]')].map(c => c.dataset.route)")
+        settings_models.show(page, "kimi-code")
+        kimi = _text(page, ".modal")
         assert not page.errors, page.errors
     finally:
         page.close()
-    # Kimi has a card of its own, right before GLM's (the whole order is test_provider_cards_ui's).
-    assert cards.index("provider-glm") == cards.index("provider-kimi") + 1, cards
-    assert "Continue with Kimi" in kimi and "Not connected" in kimi
+    # Kimi Code has its own line, right before GLM's (the whole order is test_provider_cards_ui's).
+    assert cards.index("glm-coding") == cards.index("kimi-code") + 1, cards
+    assert "Continue with Kimi" in kimi and "Connect Kimi Code" in kimi
 
 
 # --------------------------------------------- earlier versions' run records

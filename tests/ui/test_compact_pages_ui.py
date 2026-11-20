@@ -1,7 +1,7 @@
 # tests/ui/test_compact_pages_ui.py
-# Purpose: Checks in Chrome that two long pages stay short enough to use: Models & usage's
-#   Model providers group on a phone folds each connection's models, web search and usage under one button
-#   (kept open across the page's redraws; all shown on a desktop), and Help shows one topic at a
+# Purpose: Checks in Chrome that two long pages stay short enough to use: Settings, Models shows
+#   each connected connection as one row, its details under a chevron (kept open across the page's
+#   redraws), and Help shows one topic at a
 #   time with the list of topics, the topics before and after it, and every question reachable
 #   at its own address.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -23,19 +23,18 @@ from tests.ui.test_quota_cards_ui import (
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
 
 SHOTS = shots_folder("compact-pages")
-# Model providers on a 390 px phone: at most this height per connection, folded (the whole page
-# was over 6000 px for seven before folding). Measured on the Model providers group: Models &
-# usage also holds Web search, Usage limits and Safety checks, each a group of its own.
-PHONE_PER_CONNECTION = 500
+# Connected on a 390 px phone: at most this height per connection, each a row until opened (the
+# whole page was over 6000 px for seven before folding).
+PHONE_PER_CONNECTION = 120
 # A Help page: at most this much text (the whole of Help was nearly 40 000 characters on one page).
 HELP_PAGE = 12000
 
-# The providers page as drawn: its height, and per card whether its details show and its toggle.
-PROVIDERS = """const cards = [...document.querySelectorAll('[data-part=provider-route]')];
-  return {height: document.getElementById('settings-group-providers').getBoundingClientRect().height,
+# Connected as drawn: its height, and per row whether its details show and its chevron's state.
+PROVIDERS = """const cards = [...document.querySelectorAll('#provider-cards > [data-part=provider-route]')];
+  return {height: document.getElementById('provider-cards').getBoundingClientRect().height,
     cards: cards.map(c => {
-    const d = c.querySelector('.pdetails'), t = c.querySelector('.pdetails-toggle');
-    return {id: c.id, details: !!d && !!d.offsetParent, toggle: t ? [t.offsetParent ? t.textContent : '', t.getAttribute('aria-expanded')] : null}; })}"""
+    const d = c.querySelector('.set-fold-body'), t = c.querySelector('.set-fold-toggle');
+    return {id: c.id, details: !!d && !!d.offsetParent, toggle: t ? [t.innerText, t.getAttribute('aria-expanded')] : null}; })}"""
 
 
 # Opens a signed-in page at width on address, once the providers' cards (or Help) are drawn.
@@ -47,41 +46,33 @@ def _open(w, tmp_path, width, address, ready):
     return page
 
 
-# On a phone each connection with models, web search or usage folds them under one button that
-# names them, and the Model providers group lists every connection within PHONE_PER_CONNECTION
-# each; an opened card stays open when the page draws its cards again. On a desktop everything shows, with no button.
+# Each connected connection is one row, its models, plan, usage and actions under its chevron
+# (closed at first, on a phone and a desktop alike), so Connected lists every connection within
+# PHONE_PER_CONNECTION each; an opened row stays open when the page draws its rows again.
 def test_model_providers_fold_their_details_on_a_phone(cards, tmp_path):  # noqa: F811
-    page = _open(cards, tmp_path, 390, "/#settings/providers",
-                 "document.querySelectorAll('[data-part=provider-route]').length > 5")
-    try:
-        got = page.js(PROVIDERS)
-        if SHOTS.parts:
-            page.screenshot(SHOTS / "providers-phone.png", width=390)
-        assert got["cards"] and got["height"] <= PHONE_PER_CONNECTION * len(got["cards"]), (got["height"], len(got["cards"]))
-        folded = [c for c in got["cards"] if c["toggle"]]
-        assert len(folded) >= 4 and all(not c["details"] and c["toggle"][1] == "false" for c in folded), got
-        claude = next(c for c in folded if c["id"] == "route-claude-code")
-        assert claude["toggle"][0] == "Models, web search and usage", claude
-        page.click("#details-toggle-claude-code")
-        page.js("await refreshRoutes('', null, true); return 1")
-        again = next(c for c in page.js(PROVIDERS)["cards"] if c["id"] == "route-claude-code")
-        assert again["details"] and again["toggle"][1] == "true", again
-        assert page.js("return document.documentElement.scrollWidth <= innerWidth")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    page = _open(cards, tmp_path, 1280, "/#settings/providers",
-                 "document.querySelectorAll('[data-part=provider-route]').length > 5")
-    try:
-        got = page.js(PROVIDERS)
-        if SHOTS.parts:
-            page.shot(SHOTS / "providers-desktop.png")
-        assert all(c["toggle"] is None or (c["details"] and c["toggle"][0] == "") for c in got["cards"]), got
-    finally:
-        page.close()
+    for width in (390, 1280):
+        page = _open(cards, tmp_path, width, "/#settings/providers",
+                     "document.querySelectorAll('#provider-cards > [data-part=provider-route]').length > 3")
+        try:
+            got = page.js(PROVIDERS)
+            if SHOTS.parts:
+                page.shot(SHOTS / f"providers-{width}.png")
+            assert got["cards"] and got["height"] <= PHONE_PER_CONNECTION * len(got["cards"]), (got["height"], len(got["cards"]))
+            assert all(not c["details"] and c["toggle"][1] == "false" for c in got["cards"]), got
+            claude = next(c for c in got["cards"] if c["id"] == "route-claude-code")
+            assert claude["toggle"][0].startswith("Claude"), claude
+            page.click("#route-claude-code .set-fold-toggle")
+            page.js("await refreshRoutes('', null, true); return 1")
+            again = next(c for c in page.js(PROVIDERS)["cards"] if c["id"] == "route-claude-code")
+            assert again["details"] and again["toggle"][1] == "true", again
+            assert page.js("return document.documentElement.scrollWidth <= innerWidth")
+            assert not page.errors, page.errors
+        finally:
+            page.close()
 
 
 # Help lists its topics and shows one: #help the first, with every question listed under its
+
 # topic; a question's address shows its topic, the question's heading focused, its topic marked in
 # the list, and the topics before and after it as links. Every question is reachable, and no
 # page holds more than HELP_PAGE characters.

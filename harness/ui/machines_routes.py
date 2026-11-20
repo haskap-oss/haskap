@@ -21,6 +21,7 @@ def answer(state, needs: list[str] = ()) -> dict:
 
     here = join.this_pc()
     here.update(capabilities.here(list(needs)))
+    here.update(_this_pc_more())
     machines = [resources.machine_resource(m, limits=settings.defaults())
                 for m in registry.load()]
     uses: dict[str, list[str]] = {}
@@ -34,6 +35,27 @@ def answer(state, needs: list[str] = ()) -> dict:
               "expires": j.get("expires")} for j in registry.joins()]
     return {"machines": [here, *machines], "joins": joins, "needs": list(needs),
             "uses": uses}
+
+
+# Returns: What the Machines page says of this PC besides its CPUs and memory: its architecture
+#   (harness.machines.inventory's short name) and the disk free where Haskap keeps its data, in
+#   MiB; each left out when it cannot be read.
+def _this_pc_more() -> dict:
+    import platform
+    import shutil
+
+    from harness import paths
+    from harness.machines import inventory
+
+    out: dict = {}
+    arch = inventory.short_arch(platform.machine())
+    if arch:
+        out["arch"] = arch
+    try:
+        out["disk_free_mb"] = int(shutil.disk_usage(paths.data_dir()).free // (1024 * 1024))
+    except (OSError, ValueError):
+        pass
+    return out
 
 
 # Applies ``action`` with ``body`` to machine ``mid`` ("" for adding one).

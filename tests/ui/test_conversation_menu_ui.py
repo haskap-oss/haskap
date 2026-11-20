@@ -235,8 +235,9 @@ def test_delete_undo_dont_ask_again_and_trash(ui, tmp_path, size):
         page.close()
 
 
-# Settings, System, Appearance: asking again is reversible; automatic deletion offers 7 to 180 days or a custom
-# number, refuses 0 and 3651 in words, shows the server's preview before it is turned on, and saves.
+# Settings, System, Conversations: asking again is a switch, reversible; moving inactive ones to
+# Trash is Never, 7 to 180 days or a custom number, refuses 0 and 3651 in words, says the server's
+# preview of what it would move, and saves; Never turns it off again.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_appearance_conversation_settings(ui, tmp_path, size):
     root = ui["state"].tickets_root
@@ -244,22 +245,25 @@ def test_appearance_conversation_settings(ui, tmp_path, size):
     conv.save_settings(root, ask_before_delete=False)
     page = _open(ui, tmp_path, size)
     try:
-        page.js("open('settings', 'system'); await until(() => document.getElementById('cleanup-preview')"
-                " && document.getElementById('cleanup-preview').textContent); return 1")
-        s = page.js("""return {ask: document.getElementById('ask-before-delete').checked,
-            auto: document.getElementById('auto-cleanup').checked,
+        page.js("open('settings', 'system'); await until(() => document.querySelectorAll('#cleanup-days option').length"
+                " && document.getElementById('ask-before-delete').getAttribute('aria-checked') === 'false'); return 1")
+        s = page.js("""return {ask: document.getElementById('ask-before-delete').getAttribute('aria-checked'),
             options: [...document.querySelectorAll('#cleanup-days option')].map(o => o.textContent),
             days: document.getElementById('cleanup-days').value,
-            preview: document.getElementById('cleanup-preview').textContent,
-            text: document.querySelector('[data-part=conversation-settings]').innerText}""")
-        assert s["ask"] is False and s["auto"] is False and s["days"] == "30", s
-        assert s["options"] == ["7", "30", "60", "90", "180", "Custom…"]
-        assert s["preview"] == "If turned on: No conversations would be moved to Trash."
-        assert ("Pinned conversations and conversations with unfinished work or a change waiting for your approval"
-                " are never deleted automatically.") in s["text"]
+            text: document.getElementById('settings-group-conversations').innerText}""")
+        assert s["ask"] == "false" and s["days"] == "never", s
+        assert s["options"] == ["Never", "After 7 days", "After 30 days", "After 60 days", "After 90 days",
+                                "After 180 days", "Custom…"]
+        assert "Pinned ones and those waiting on you are kept." in s["text"]
         page.click("#ask-before-delete")
-        page.js("await until(() => document.getElementById('ask-before-delete').checked && !document.getElementById('ask-before-delete').disabled); return 1")
+        page.js("await until(() => document.getElementById('ask-before-delete').getAttribute('aria-checked') === 'true'"
+                " && !document.getElementById('ask-before-delete').disabled); return 1")
         assert get(ui, "/api/conversation-settings")["ask_before_delete"] is True
+        # 30 days: the preview, then saved.
+        page.js("const s = document.getElementById('cleanup-days'); s.value = '30'; s.dispatchEvent(new Event('change'));"
+                " await until(() => document.getElementById('cleanup-preview').textContent === 'No conversations would be moved to Trash.'); return 1")
+        saved = get(ui, "/api/conversation-settings")
+        assert saved["auto_cleanup"] is True and saved["auto_cleanup_days"] == 30, saved
         # Custom days: refused in words, then accepted.
         page.js("const s = document.getElementById('cleanup-days'); s.value = 'custom'; s.dispatchEvent(new Event('change')); return 1")
         for bad, words in (("0", "at least 1"), ("3651", "at most 3650")):
@@ -268,19 +272,21 @@ def test_appearance_conversation_settings(ui, tmp_path, size):
                     f" && document.getElementById('cleanup-error').textContent.includes({words!r})); return 1")
         page.js("const c = document.getElementById('cleanup-custom'); c.value = '45'; c.dispatchEvent(new Event('change'));"
                 " await until(() => document.getElementById('cleanup-error').hidden); return 1")
-        page.click("#auto-cleanup")
-        page.js("await until(() => document.getElementById('auto-cleanup').checked && !document.getElementById('auto-cleanup').disabled"
-                " && document.getElementById('cleanup-preview').textContent === 'No conversations would be moved to Trash.'); return 1")
+        page.js("await until(async () => (await api('/api/conversation-settings')).auto_cleanup_days === 45); return 1")
         saved = get(ui, "/api/conversation-settings")
         assert saved["auto_cleanup"] is True and saved["auto_cleanup_days"] == 45, saved
         page.js("document.getElementById('settings-heading').scrollIntoView(); return 1")
         _shot(page, "7-appearance", size)
+        # Never: off again.
+        page.js("const s = document.getElementById('cleanup-days'); s.value = 'never'; s.dispatchEvent(new Event('change'));"
+                " await until(async () => (await api('/api/conversation-settings')).auto_cleanup === false); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()
 
 
 # Rename, then Save without changing the automatic title: nothing is renamed, so the title keeps
+
 # following the conversation; a changed title is the person's own.
 def test_saving_the_automatic_title_unchanged_renames_nothing(ui, tmp_path):
     root = ui["state"].tickets_root

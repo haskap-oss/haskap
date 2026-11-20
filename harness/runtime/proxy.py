@@ -1776,6 +1776,10 @@ class _Handler(BaseHTTPRequestHandler):
         elif ledger is not None and size.unmodelled:
             refusal = (f"this request asks for {', '.join(size.unmodelled)}, which the run's price "
                        "table does not model, so its cost cannot be bounded; not sent")
+        elif day_refusal := self._day_cap(price, size, rate_in, rate_out, requested):
+            # The spending cap for pay-per-use keys (harness.runtime.key_spend_cap): a day's
+            # spending on keys, across every run and conversation.
+            refusal = day_refusal
         elif ledger is not None:
             hosted = getattr(self, "_hosted_search", None) or {}
             limit, reserved, refusal, waited = ledger.reserve_request(
@@ -1814,6 +1818,20 @@ class _Handler(BaseHTTPRequestHandler):
             body = json.dumps(doc).encode("utf-8")
         return price, "", body
 
+    # The spending cap for pay-per-use keys (harness.runtime.key_spend_cap) for a request at
+    # ``price`` (None: not known) that may cost up to its input bound at ``rate_in`` and
+    # ``requested`` output tokens at ``rate_out``, with the provider's own searches it may start.
+    # Returns: The refusal, or "" (also when no cap is set).
+    def _day_cap(self, price, size, rate_in: float, rate_out: float, requested: int) -> str:
+        from harness.runtime import key_spend_cap
+
+        if price is None:
+            return key_spend_cap.refusal(None)
+        hosted = getattr(self, "_hosted_search", None) or {}
+        worst = (size.bound_tokens * rate_in + int(requested or 0) * rate_out
+                 + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0))
+        return key_spend_cap.refusal(worst)
+
     # Checks a request's measured input against its model's context window (leaving room
     # for requested output tokens, token_enforcement.context_limit) and the run's input
     # token limit; the input is measured as text at observe.CHARS_PER_TOKEN characters a
@@ -1825,7 +1843,8 @@ class _Handler(BaseHTTPRequestHandler):
     # Side effects: Sets self._input_est (read by _account) and self._held_tokens (the
     #   request id holding input); on a refusal notes the call's failure and calls
     #   token_enforcement.refuse, which pauses the call.
-    def _token_check(self, grant: Grant, call: CallRecord, size, requested: int = 0) -> str:
+    def _token_check(self, grant: Grant, call: CallRecord, size, requested: int = 0,
+                     plan: bool = False) -> str:
         from harness.context import observe
         from harness.subscription import request_limit, token_enforcement
 
@@ -1840,6 +1859,10 @@ class _Handler(BaseHTTPRequestHandler):
                       f"{self._input_est:,} input tokens, more than {call.model or size.model} "
                       f"can take with room for its answer ({limit:,}); it was not sent, and "
                       "nothing was cut")
+        elif plan:
+            # A plan's use is not capped by Haskap (the owner's decision): no task token limit,
+            # only the model's own window above.
+            pass
         else:
             allowed = token_enforcement.run_input_limit()
             got = request_limit.hold_tokens(call.request_id, self._input_est, allowed)
@@ -1876,7 +1899,7 @@ class _Handler(BaseHTTPRequestHandler):
         n, bound = self.state.count_subscription_request(grant.call_id)
         refusal = (f"this call reached its bound of {bound} requests on {a.name}; not sent"
                    if bound is not None and n > bound else "")
-        refusal = refusal or self._token_check(grant, call, size, size.max_output or 0)
+        refusal = refusal or self._token_check(grant, call, size, size.max_output or 0, plan=True)
         if not refusal:
             with self.state._lock:
                 self.state._sub_forwarded[grant.call_id] = (
@@ -1936,6 +1959,11 @@ class _Handler(BaseHTTPRequestHandler):
         if self.state.ledger is not None:
             self.state.ledger.request_done(grant.call_id, call.request_id, cost,
                                            grant.role, call.model)
+        # Today's spending on keys (harness.runtime.key_spend_cap): its cost, or what was
+        # reserved for it when the answer reported no usage.
+        from harness.runtime import key_spend_cap
+
+        key_spend_cap.add(cost if cost is not None else call.reserved_usd)
 
     # Returns: The hx- token from Authorization: Bearer or x-api-key, or None.
     def _presented_token(self) -> str | None:

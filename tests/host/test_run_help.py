@@ -319,38 +319,46 @@ def test_explain_fails_plainly_when_the_skill_cannot_be_used(tmp_path, monkeypat
 
 # ------------------------------------------------------------------ the UI's side
 
-def test_the_start_form_estimate_follows_the_settings(tmp_path):
+def test_the_start_form_estimate_shows_only_when_a_key_pays(tmp_path):
     from harness.ui import run_help
 
     state = SimpleNamespace(host_runs_root=tmp_path)
-    _past(tmp_path, "a", "gpt-researcher", "research", MODEL, 5)
+    _past(tmp_path, "a", "gpt-researcher", "research", API, 5)
     status, out = run_help.estimate_for(state, {"entry": "gpt-researcher",
-                                                "entry_point": "research", "model": MODEL})
+                                                "entry_point": "research", "model": API})
     assert status == 200 and out["shown"] and out["steps"][0]["runs"] == 1
     assert out["checks"] and out["checks"][0]["what"].startswith("a review of the result")
+    # A plan pays for it: no estimate (a plan's use is not counted in dollars, nor capped).
+    assert run_help.estimate_for(state, {"entry": "gpt-researcher", "entry_point": "research",
+                                         "model": MODEL}) == (200, {"shown": False})
+    # The old Settings choice no longer hides it.
     run_help_settings.save({"estimates": {"show": False}})
-    assert run_help.estimate_for(state, {"entry": "gpt-researcher"}) == (200, {"shown": False})
-    run_help_settings.save({"estimates": {"show": True}})
+    assert run_help.estimate_for(state, {"entry": "gpt-researcher", "model": API})[1]["shown"]
     assert run_help.estimate_for(state, {})[0] == 400
 
 
-def test_the_run_page_gets_the_card_and_explain_follows_the_settings(tmp_path):
+def test_the_run_page_gets_the_card_and_explain_is_always_offered(tmp_path):
     from harness.ui import host_runs, run_help
 
     state = SimpleNamespace(host_runs_root=tmp_path)
-    d = _past(tmp_path, "host-20261114-000000-abcdef", "gpt-researcher", "research", MODEL, 2)
+    d = _past(tmp_path, "host-20261114-000000-abcdef", "gpt-researcher", "research", API, 2)
     _write(d / "host" / "status.json", {"status": "waiting", "question": "Keep it?"})
     ui = host_runs._ui_dir(state, d.name)
     _write(ui / "workflow.json", WF)
-    run_help.remember(state, ui, MODEL)
+    run_help.remember(state, ui, API)
     parts = run_help.view_parts(state, d.name, d)
     assert parts["needs_you"]["kind"] == "waiting" and parts["explain"]["enabled"]
     assert parts["estimate"]["before"]["total"]["requests"]["median"] >= 1
     assert parts["estimate"]["actual"]["requests"] == 2
+    # Explain this is on the card whatever an earlier Settings choice said.
     run_help_settings.save({"explain": {"enabled": False}})
-    assert run_help.explain(state, d.name, {"level": "short"})[0] == 400
-    run_help_settings.save({"explain": {"enabled": True}})
+    assert run_help.view_parts(state, d.name, d)["explain"]["enabled"]
     assert run_help.explain(state, "nope", {})[0] == 404
+    # A run on a plan keeps no estimate to compare with.
+    ui2 = host_runs._ui_dir(state, "host-plan")
+    _write(ui2 / "workflow.json", WF)
+    run_help.remember(state, ui2, MODEL)
+    assert not (ui2 / run_help.ESTIMATE_FILE).exists()
 
 
 def test_a_plans_estimate_adds_up_its_steps(tmp_path, monkeypatch):
@@ -358,7 +366,7 @@ def test_a_plans_estimate_adds_up_its_steps(tmp_path, monkeypatch):
     from harness.ui import plan_runs, run_help
 
     state = SimpleNamespace(host_runs_root=tmp_path)
-    _past(tmp_path, "a", "gpt-researcher", "research", MODEL, 4)
+    _past(tmp_path, "a", "gpt-researcher", "research", API, 4)
     plan = [{"n": 1, "entry": "gpt-researcher", "entry_point": "research", "does": "a"},
             {"n": 2, "entry": "gpt-researcher", "entry_point": "research", "does": "b",
              "uses": [1]}]
@@ -366,6 +374,6 @@ def test_a_plans_estimate_adds_up_its_steps(tmp_path, monkeypatch):
                                                      "plan": plan})
     assert plan_runs.own_workflow(planner.get("x")) is None
     status, out = run_help.estimate_for(state, {"planner": "planner-0123456789abcdef",
-                                                "workflow": "plan", "model": MODEL})
+                                                "workflow": "plan", "model": API})
     assert status == 200 and len(out["steps"]) == 2
     assert out["total"]["requests"]["median"] == 8 + out["checks"][0]["requests"]["median"]

@@ -152,6 +152,7 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "agent_profiles.set_spread_reviewers": "saves the Spread reviewers across connections switch",
         "request_settings.save": "saves the model requests per run",
         "token_settings.save": "saves the task token usage limit",
+        "key_spend_cap.save": "saves the spending cap for pay-per-use keys",
         "search_settings_view.save": "saves the web search settings",
         # This PC's per-run compute limits, saved only when the owner changes them.
         # Library deletion and its limit, each only on an explicit owner action.

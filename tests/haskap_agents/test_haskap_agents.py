@@ -419,10 +419,10 @@ def test_stop_interrupts_the_turn_and_keeps_its_message(tmp_path):
     assert planner.get(conv.id, root=tmp_path)["stop"]["sent"] is False
 
 
-# The conversation's model requests: each turn is bounded by what is left of the
-# allowance; at it the turn pauses before sending; Approve the larger budget doubles it
-# and retries the saved text.
-def test_the_request_allowance_pauses_and_the_larger_budget_retries(tmp_path, monkeypatch):
+# A conversation on a plan is not held to a number of model requests (the owner's decision:
+# Haskap does not cap a plan's use): its turns carry no request bound, and one past what the
+# old allowance was is sent, with no pause to approve.
+def test_a_plan_conversation_has_no_request_allowance(tmp_path, monkeypatch):
     from harness.runtime import request_settings
 
     monkeypatch.setattr(request_settings, "current",
@@ -430,26 +430,17 @@ def test_the_request_allowance_pauses_and_the_larger_budget_retries(tmp_path, mo
     op, made = opener([[("result", {"status": "completed", "text": "one", "requests": 3})],
                        ])
     view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
-    assert view["requests"] == {"used": 3, "limit": 4} and made[0].calls[0]["max_requests"] == 4
-    made[0].turns.append([("result", {"status": "failed", "requests": 1, "failure": {
-        "kind": "request_bound", "code": "haskapRequestBound", "detail": "bound"}})])
-    with pytest.raises(conversation.TurnStopped, match="used 4 of its 4 model requests"):
-        planner.say(view["id"], "more", root=tmp_path, opener=op)
-    assert made[0].calls[1]["max_requests"] == 1
-    with pytest.raises(conversation.TurnStopped, match="paused before sending"):
-        planner.retry(view["id"], root=tmp_path, opener=op)
-    assert len(made) == 1, "nothing sent past the allowance"
-    with pytest.raises(conversation.AgentError, match="not paused"):
-        planner.approve_more(planner.start("z", CLAUDE, root=tmp_path,
-                                           opener=opener([[("text", "ok")]])[0])["id"],
-                             root=tmp_path)
-    op2, made2 = opener([[("text", "Done.")]])
-    v = planner.approve_more(view["id"], root=tmp_path, opener=op2)
-    assert v["requests"]["limit"] == 8 and v["stop"] is None
-    assert made2[0].texts[-1].endswith("more") and made2[0].calls[0]["max_requests"] == 4
+    assert made[0].calls[0]["max_requests"] is None
+    made[0].turns.append([("result", {"status": "completed", "text": "two", "requests": 5})])
+    planner.say(view["id"], "more", root=tmp_path, opener=op)
+    made[0].turns.append([("text", "three")])
+    v = planner.say(view["id"], "and more", root=tmp_path, opener=op)
+    assert made[0].calls[-1]["max_requests"] is None and v["stop"] is None
+    assert len(made[0].calls) == 3, "nothing paused: every turn was sent"
 
 
 def test_one_speaker_at_a_time(tmp_path):
+
     op, _made = opener([[("text", "hi")]])
     view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
     lock = conversation._lock(view["id"])

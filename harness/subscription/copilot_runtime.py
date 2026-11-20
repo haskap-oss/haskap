@@ -711,7 +711,7 @@ def failure_of(result: TurnResult) -> classify.Failure | None:
     sub = str(e.get("errorCode") or "")
     if kind == "authentication":
         return classify.Failure(classify.AUTH, "GitHub refused the Copilot sign-in; sign in "
-                                "again in Settings, Models & usage.", status or 401,
+                                "again in Settings, Models.", status or 401,
                                 "copilot_signin_refused")
     if kind == "quota":
         return classify.Failure(classify.EXHAUSTED, msg, status or 402,

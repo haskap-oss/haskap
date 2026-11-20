@@ -6,13 +6,15 @@
 #
 # The frames hold no data and no session: the page posts them what to draw (the scene of an ink
 # layer, the Markdown of a deck, the theme's colours) and they post back what changed. Each is
-# served sandboxed (POLICY: an opaque origin, scripts only from these files, no request but for
+# served sandboxed (POLICY: an opaque origin, scripts only from these files, nothing loaded but
 # this server's own files, no forms, no navigation of the page), embeddable by this server's page
 # only. A tool's file is served only from the folder harness.voice.stage installed (each tarball
 # checked by its pinned sha256), by its path inside the package, under lib/<package>/; nothing
 # else of the disk. Because an opaque origin loads fonts and scripts as cross-origin requests,
 # they are served with Access-Control-Allow-Origin: * (public library code and the frames' own
-# fixed pages, nothing of the person's).
+# fixed pages, nothing of the person's). The frames make no request of their own (connect-src
+# 'none'): what a slide shows of the chat (a card's picture, the plan's graph) is posted to them
+# by the page and shown from the frame's own blob: addresses.
 
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ TYPES = {".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2",
          ".png": "image/png", ".svg": "image/svg+xml"}
 POLICY = ("sandbox allow-scripts; default-src 'none'; script-src 'self'; "
           "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; "
-          "connect-src 'self'; worker-src 'none'; base-uri 'none'; form-action 'none'; "
+          "connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; "
           "frame-ancestors 'self'")
 _LIB = re.compile(r"^lib/(excalidraw|react|react-dom|reveal)/([\w./-]{1,200})$")
 
