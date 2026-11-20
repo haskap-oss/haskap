@@ -10,7 +10,8 @@
 //   Godogen… 40%"), and Start run waits until it is installed. Nothing here starts or answers a loop run any
 //   more (the removal of the old system: S3, and the run page with S4).
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/new_planner.js
-//   (renderAgentConversation: hostPlanCard).
+//   (renderAgentConversation: hostPlanCard); page/voice_call.js (the call's stage, and the
+//   pictures of the card on its slides: hostPlanCard with a scope of its own).
 //
 // The conversation's card: everything it says comes from GET
 // /api/agents/c/<id>/plan (harness.ui.plan_runs.plan_form); Start posts
@@ -93,8 +94,10 @@ const hostPlanGraphs = new Map();
 // Returns the Proposed plan card of conversation v (a view of GET /api/agents/c/<id>, with a
 // task), filled from its start form when that is read. adjust() opens the conversation's box for
 // what to change; say(text) sends text to Haskap (an alternative chosen). The card is a
-// section#plan-card (data-flow=host).
-function hostPlanCard(v, {say}){
+// section#plan-card (data-flow=host). Drawn elsewhere too (the voice call's stage), a scope names
+// that copy, so its graph is its own and the chat's card keeps its graph; picture: the card is
+// drawn for a picture of it (a slide's), with no graph. node.filled settles once it is filled.
+function hostPlanCard(v, {say, scope = '', picture = false}){
   const cid = v.id, t = v.task || {};
   const node = el('section', 'plan-card'); node.id = 'plan-card'; node.dataset.part = 'plan-card'; node.dataset.flow = 'host';
   node.dataset.version = String(t.version || 0); node.setAttribute('aria-labelledby', 'plan-heading');
@@ -102,7 +105,7 @@ function hostPlanCard(v, {say}){
   head.append(h, el('span', 'dim', 'Version ' + (t.version || 1)));
   const loading = uiWorkingLine('div', 'Reading the plan…', 'plan-loading'); loading.setAttribute('role', 'status');
   node.append(head, loading);
-  hostPlanFill(v, node, loading, {say}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
+  node.filled = hostPlanFill(v, node, loading, {say, scope, picture}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
   return node;
 }
 
@@ -159,8 +162,8 @@ function hostWorkflowWords(wf){
 // and its graph, one line of how it runs (the model and connection, where it runs, what it works
 // on, the spending limit: from Haskap's questions), the modifiers for this run, then Start run.
 // Nothing here asks for those again: changes are asked for in the conversation.
-async function hostPlanFill(v, node, loading, {say}){
-  const cid = v.id, t = v.task || {};
+async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}){
+  const cid = v.id, t = v.task || {}, gkey = scope ? cid + ':' + scope : cid;
   const f = await api('/api/agents/c/' + encodeURIComponent(cid) + '/plan');
   loading.remove();
   if (!f || f.error) { node.append(el('div', 'problem', (f && f.error) || 'The plan could not be read.')); return; }
@@ -194,7 +197,7 @@ async function hostPlanFill(v, node, loading, {say}){
     }
     if (!st.installed && !installsShown.has(st.entry)) {
       installsShown.add(st.entry);
-      li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say})));
+      li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say, scope, picture})));
     }
     ol.append(li);
   }
@@ -210,19 +213,26 @@ async function hostPlanFill(v, node, loading, {say}){
   const shownFlow = el('div');
   const drawFlow = () => {
     shownFlow.textContent = '';
-    const was = hostPlanGraphs.get(cid);
-    if (was && window.HaskapGraph) { window.HaskapGraph.unmount(was); hostPlanGraphs.delete(cid); }
+    const was = hostPlanGraphs.get(gkey);
+    if (was && window.HaskapGraph) { window.HaskapGraph.unmount(was); hostPlanGraphs.delete(gkey); }
     const w = flows.find(x => x.id === ch.workflow);
-    if (!w || !w.workflow) return;
+    if (!w || !w.workflow || picture) return;
     if (w.text && flows.length > 1) shownFlow.append(el('p', 'dim', w.text));
     if (w.graph && window.HaskapGraph) {
       const gbox = el('div', 'plan-graph'); gbox.dataset.part = 'plan-workflow-graph';
+      // Which of its cards each step is (the voice call's ink points at them): the steps' entries
+      // in order, and each entry's cards (its open group, its folded card, its single card).
+      gbox.dataset.steps = JSON.stringify((f.steps || []).map(s => s.entry));
+      const cards = {};
+      for (const n of w.workflow.nodes || []) if (n.entry && !cards[n.entry]) cards[n.entry] = ['grp:' + n.id, 'wf:' + n.id];
+      gbox.dataset.cards = JSON.stringify(cards);
       shownFlow.append(gbox);
-      const key = 'plan-graph-' + cid + '-' + w.id;
+      const key = 'plan-graph-' + (scope ? scope + '-' : '') + cid + '-' + w.id;
+      gbox.dataset.graph = key;
       // It fills its box inside the card (fill), never wider than the card, fitted (fit): Fit's
       // view once the card has its size, and again whenever that changes.
       window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, remember: false, poll: false, fill: true, fit: true});
-      hostPlanGraphs.set(cid, key);
+      hostPlanGraphs.set(gkey, key);
     }
     const words = el('details', 'plan-wf-words'); words.append(el('summary', null, 'The workflow in words'), hostWorkflowWords(w.workflow));
     words.open = !(w.graph && window.HaskapGraph);
@@ -336,13 +346,13 @@ function hostPlanInstallSaid(f, st, job, why){
 
 // Draws card node of conversation v again from its start form (an entry it uses is installed now,
 // so what stops it from starting is read again).
-function hostPlanRefill(v, node, {say}){
+function hostPlanRefill(v, node, {say, scope = '', picture = false}){
   if (!node.isConnected) return;
   const head = node.querySelector('.plan-hd');
   node.textContent = ''; if (head) node.append(head);
   const loading = uiWorkingLine('div', 'Reading the plan…', 'plan-loading'); loading.setAttribute('role', 'status');
   node.append(loading);
-  hostPlanFill(v, node, loading, {say}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
+  node.filled = hostPlanFill(v, node, loading, {say, scope, picture}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
 }
 
 // One run started from the plan, compact: "Started <run>: <workflow> (version N) · on <model> ·
