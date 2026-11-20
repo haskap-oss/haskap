@@ -165,6 +165,10 @@ def view(cid: str) -> tuple[int, dict]:
     from harness.haskap_agents import groupchat, planner
 
     try:
+        from harness.haskap_agents import researcher
+
+        # A deep research whose run ended takes its report (harness.haskap_agents.researcher).
+        researcher.settle(cid)
         out = planner.get(cid)
         from harness.catalog import agent_trash
 

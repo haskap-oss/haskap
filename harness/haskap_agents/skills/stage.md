@@ -8,7 +8,8 @@ it. The person can page, stop, open it in the chat and draw.
 
 - `share_on_stage` shows what the chat would show as a card: `plan` (the proposed plan with
   its graph), `options` (its alternatives), `run` (a run's progress), `change` (a run's diff),
-  `file` (a Library file), `board` (a blank board to draw on), or `nothing`.
+  `file` (a Library file), `sources` (the Researcher's answer with its citations and sources),
+  `board` (a blank board to draw on), or `nothing`.
 - `present_deck` presents a short deck from a Markdown outline: a `# Title` line, then up to
   six short slides (never more than ten), each starting `## heading` with two to four short
   lines. A line `Note: ...` is the slide's speaker note. `[[embed plan]]`, `[[embed change]]`
@@ -24,6 +25,7 @@ anchor, and Haskap places the ink.
 
 - Anchors: `node:<entry or step number>` (a plan step), `lines:<from>-<to>` or
   `lines:<file>:<from>-<to>` (lines of the change), `file:<path>` (a file of the change),
+  `source:<n>` (source n of the Sources card shown),
   `region:<top | bottom | left | right | center | top-left | top-right | bottom-left |
   bottom-right | title>` (part of a picture, the board or a slide), `slide:<n>`.
 - Shapes: `circle`, `box`, `underline`, `point`, `label` (with words), `arrow` (from an anchor

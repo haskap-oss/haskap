@@ -13,7 +13,8 @@
 #
 # Haskap never gives coordinates: an anchor names what it means, and the page lays the ink out
 # on it (page/voice_call.js): a plan's node ("node:gitleaks", "node:2"), a diff's lines
-# ("lines:12-18", "lines:harness/x.py:12-18"), a diff's file ("file:harness/x.py"), a named
+# ("lines:12-18", "lines:harness/x.py:12-18"), a diff's file ("file:harness/x.py"), a source of the
+# Researcher's Sources card ("source:3"), a named
 # region of what is shown ("region:top-left", "region:title"), a slide ("slide:3").
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ REGIONS = ("top", "bottom", "left", "right", "center", "top-left", "top-right", 
            "bottom-right", "title")
 EMBEDS = ("plan", "change", "run")
 _ANCHOR = re.compile(r"^(?:node:[\w.-]{1,60}|lines:(?:[\w./-]{1,200}:)?\d{1,6}-\d{1,6}"
-                     r"|line:(?:[\w./-]{1,200}:)?\d{1,6}|file:[\w./-]{1,200}"
+                     r"|line:(?:[\w./-]{1,200}:)?\d{1,6}|file:[\w./-]{1,200}|source:\d{1,2}"
                      r"|region:(?:" + "|".join(REGIONS) + r")|slide:\d{1,2})$")
 CUE = re.compile(r"\[\[\s*([^\[\]]{1,300}?)\s*\]\]")
 
@@ -66,7 +67,8 @@ def anchor(text: str) -> str:
     if not _ANCHOR.match(a):
         raise StageError(f"{a!r} is not an anchor: name a plan node (node:gitleaks or node:2), "
                          "lines of the change (lines:12-18 or lines:<file>:12-18), a file of "
-                         "the change (file:<path>), a region (region:" + "|".join(REGIONS)
+                         "the change (file:<path>), a source of the Sources card (source:3), "
+                         "a region (region:" + "|".join(REGIONS)
                          + ") or a slide (slide:3); never coordinates")
     return a
 

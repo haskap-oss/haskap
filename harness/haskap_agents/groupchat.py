@@ -22,8 +22,13 @@
 # Try again for a limit with no reset time), and Retry (``retry``) asks the guest again once the
 # limit has reset; while a recorded limit stands, nothing is sent, before or on a retry.
 #
-# Who may be invited (GUESTS) is fixed here. Every guest runs a skill from a catalog entry;
-# Haskap writes none of its own (the Explainer: the Explain Simply pack's explain-simply).
+# Who may be invited (GUESTS) is fixed here. Every critic guest runs a skill from a catalog
+# entry; Haskap writes none of its own (the Explainer: the Explain Simply pack's explain-simply).
+# The Researcher is the one guest of another kind (kind "researcher", harness.haskap_agents
+# .researcher): it answers questions from the web through two catalog entries (Vane, GPT
+# Researcher), its know-how Haskap's own skill file (skills/researcher.md); it may be asked
+# before there is a plan, stays after it answers (a follow-up keeps its thread) until it is
+# dismissed, and its answer is a Sources card, not a verdict.
 
 from __future__ import annotations
 
@@ -61,6 +66,12 @@ class Guest:
     does: str
     entry: str
     skill: str
+    # "critic" (gives a verdict on the plan) or "researcher" (answers from the web).
+    kind: str = "critic"
+    # A skill file of Haskap's own (skills/), for a guest whose know-how is not a catalog
+    #   pack's skill ("" for the critics); and the further catalog entries it runs.
+    own_skill: str = ""
+    also: tuple[str, ...] = ()
 
 
 GUESTS: dict[str, Guest] = {g.id: g for g in (
@@ -79,6 +90,10 @@ GUESTS: dict[str, Guest] = {g.id: g for g in (
           "in one sentence, a plain version with an everyday comparison, why it matters to "
           "you, and what the simple version leaves out.", entry="explain-simply",
           skill="explain-simply"),
+    Guest("researcher", "Researcher", "Answers questions from the web like Perplexity: a short "
+          "answer with numbered citations and its sources; on request it researches in depth "
+          "and writes a cited report.", entry="vane", skill="", kind="researcher",
+          own_skill="researcher.md", also=("gpt-researcher",)),
 )}
 
 _VERDICTS = ("agree", "concerns", "disagree")
@@ -113,6 +128,8 @@ _CHECKED: set[str] = set()
 def skill_text(g: Guest) -> str:
     from harness.entries import registry
 
+    if g.own_skill:
+        return skill(g.own_skill)
     e = registry.get(g.entry)
     if e is None or e.manifest.pack is None or e.source_dir is None:
         raise AgentError(f"the {g.name}'s catalog entry {g.entry} is not a listed skill pack")
@@ -130,12 +147,27 @@ def skill_text(g: Guest) -> str:
 # Returns: Haskap's short guest frame (skills/guest.md) with guest ``g``'s name in it: what its
 #   session is given before its skill, and what Agents and workflows shows as its instructions.
 def frame(g: Guest) -> str:
+    if g.kind == "researcher":
+        return skill(g.own_skill)
     return skill("guest.md").replace("{name}", g.name)
 
 
 # Returns: The instructions a guest's session is given: Haskap's short guest frame, then
 #   its skill with its credit.
 def instructions(g: Guest) -> str:
+    if g.kind == "researcher":
+        # Its own skill, then the catalog entries it runs, with their credit.
+        from harness.entries import registry
+
+        credit = []
+        for eid in (g.entry, *g.also):
+            e = registry.get(eid)
+            if e is not None:
+                c = catalog_view.credit(e)
+                credit.append(f"{c.get('name')} ({c.get('repo')}, {c.get('licence')}, "
+                              f"pinned {c.get('version')})")
+        return frame(g) + ("\n--- The catalog entries you run: " + "; ".join(credit) + " ---\n"
+                           if credit else "")
     src = source_of(g)
     head = (f"--- Skill from the catalog: {g.skill}, from {src.get('name')} "
             f"({src.get('repo')}, {src.get('licence')}, pinned {src.get('version')}) ---")
@@ -256,8 +288,12 @@ def brief(doc: dict, text: str) -> str:
 # Runs guest ``row`` (an invited guest) once on ``text`` in a new session, and records its
 #   reply (for the person) and its card (for the person and the planner).
 # Returns: The card.
-def _speak(conv, row: dict, text: str, opener) -> dict:
+def _speak(conv, row: dict, text: str, opener, *, asked: str = "person") -> dict:
     g = GUESTS[row["id"]]
+    if g.kind == "researcher":
+        from harness.haskap_agents import researcher
+
+        return researcher.speak(conv, row, text, opener, asked=asked)
     card: dict = {}
 
     def give(a: dict) -> tuple[str, bool]:
@@ -420,7 +456,11 @@ def retry(cid: str, card_id: str, *, root: Path | None = None, opener=None) -> d
 def mention(cid: str, text: str, *, root: Path | None = None, opener=None) -> dict:
     conv = _load_conv(Planner, cid, root)
     text = str(text or "").strip()
-    if not conv.doc.get("task"):
+    # The Researcher answers questions before there is a plan too; the critics read the plan.
+    only_research = all(getattr(find(n), "kind", "") == "researcher"
+                        for n in _uninvited(conv.doc, text)) and all(
+        GUESTS[x["id"]].kind == "researcher" for x in mentioned(conv.doc, text))
+    if not conv.doc.get("task") and not only_research:
         raise AgentError("guests read the task and its plan; there is none yet")
     for name in _uninvited(conv.doc, text):
         invite(cid, name, root=root)
@@ -428,8 +468,6 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None) -> di
     rows = mentioned(conv.doc, text)
     if not rows:
         raise AgentError("mention an invited guest, such as @Critic")
-    if not conv.doc.get("task"):
-        raise AgentError("guests read the task and its plan; there is none yet")
     lock = _lock(conv.id)
     if not lock.acquire(blocking=False):
         raise Busy("Someone is speaking in this conversation; wait for them to finish.")
@@ -444,19 +482,41 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None) -> di
     finally:
         lock.release()
     for row in rows:
+        if GUESTS[row["id"]].kind == "researcher":
+            continue          # it stays: a follow-up keeps its thread
         with contextlib.suppress(AgentError):
             dismiss(cid, row["id"], root=root)
-    return reply_to_guests(cid, spoke, root=root, opener=opener)
+    # The person asked the Researcher: its Sources card is the answer, and Haskap need not
+    # reply to it.
+    critics = [n for n in spoke if getattr(find(n), "kind", "") != "researcher"]
+    return reply_to_guests(cid, critics, root=root, opener=opener)
 
 
 # Haskap replies to the guests ``names`` who just gave their verdicts, before it revises the
-#   plan: a turn of its own on their cards (which reach it with the turn).
+#   plan: a turn of its own on their cards (which reach it with the turn). For the Researcher
+#   (which answered a question Haskap asked it, ask_researcher), Haskap tells the person the
+#   answer from its card, and on a call shows the card on the stage.
 # Returns: The view.
 def reply_to_guests(cid: str, names: list[str], *, root: Path | None = None,
                     opener=None) -> dict:
     conv = _load_conv(Planner, cid, root)
     if not names:
         return conv.view()
+    research = [n for n in names if getattr(find(n), "kind", "") == "researcher"]
+    if research:
+        from harness.haskap_agents import researcher
+
+        card = researcher.answer_of(conv.doc) or {}
+        with conv.mu:
+            card["given_to_agent"] = True          # given here, not again with the next turn
+        said = ("is researching it in depth (its report comes into the chat when its run ends)."
+                if card.get("status") == "researching" else
+                f"answered: {str(card.get('answer') or card.get('why') or '')[:1500]}")
+        return conv.run("[System] The Researcher " + said + " Its Sources card (id "
+                        f"{card.get('id', '')}) is in the chat with its citations. Tell the "
+                        "person the answer in a sentence or two, saying it comes from the "
+                        "Researcher's sources; add nothing they do not support. On a voice "
+                        "call, show it with share_on_stage what=sources.", opener)
     who = ", ".join(names)
     return conv.run(f"[System] {who} gave {'its' if len(names) == 1 else 'their'} verdict above "
                     "and left. Reply to the critique in the conversation first, in a few "
@@ -492,13 +552,15 @@ def follow_invites(cid: str, view: dict | None = None, *, root: Path | None = No
         if not lock.acquire(blocking=False):
             break
         try:
-            card = _speak(conv, row, i.get("why") or "Check the plan.", opener)
+            card = _speak(conv, row, i.get("why") or "Check the plan.", opener,
+                          asked="haskap" if g.kind == "researcher" else "person")
             conv.save()
         finally:
             lock.release()
-        with contextlib.suppress(AgentError):
-            dismiss(cid, g.id, root=root)
-        if not card.get("failed"):
+        if g.kind != "researcher":
+            with contextlib.suppress(AgentError):
+                dismiss(cid, g.id, root=root)
+        if not card.get("failed") or g.kind == "researcher":
             names.append(g.name)
     return reply_to_guests(cid, names, root=root, opener=opener)
 

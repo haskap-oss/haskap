@@ -80,6 +80,22 @@ GUEST_MODEL = "Another model family than Haskap's, chosen when you invite it"
 def _guest_runs(g) -> list[dict]:
     from harness.haskap_agents import groupchat
 
+    if g.kind == "researcher":
+        # Haskap's own short skill over the catalog entries it runs (Vane, GPT Researcher).
+        from harness.entries import registry
+        from harness.haskap_agents import catalog_view
+
+        rows = []
+        for eid, how in ((g.entry, "quick answers"), *((e, "research in depth") for e in g.also)):
+            e = registry.get(eid)
+            if e is None:
+                rows.append({"text": eid, "detail": "not listed in this catalog"})
+                continue
+            c = catalog_view.credit(e)
+            rows.append({"name": str(c.get("name") or eid), "repo": str(c.get("repo") or ""),
+                         "pinned_url": str(c.get("pinned_url") or c.get("repo") or ""),
+                         "detail": f"its {how} · {c.get('licence_short') or c.get('licence')}"})
+        return rows
     src = groupchat.source_of(g)
     if src.get("missing"):
         return [{"text": g.entry, "detail": "not listed in this catalog"}]

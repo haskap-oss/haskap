@@ -24,13 +24,17 @@ IMAGES = {"PNG": "image/png", "JPEG": "image/jpeg", "GIF": "image/gif", "WEBP": 
 
 SHARE_SCHEMA = _obj({
     "what": {"type": "string",
-             "enum": ["plan", "options", "run", "change", "file", "board", "nothing"],
+             "enum": ["plan", "options", "run", "change", "file", "sources", "board",
+                      "nothing"],
              "description": "plan: the proposed plan with its graph; options: the plan's "
              "alternatives; run: a run's progress; change: a run's change (its diff); file: a "
-             "Library file (a picture is shown); board: a blank board to draw on; nothing: stop "
-             "showing"},
+             "Library file (a picture is shown); sources: the Researcher's answer with its "
+             "citations and sources (point at one with source:<n>); board: a blank board to "
+             "draw on; nothing: stop showing"},
     "run_id": {**_STR, "description": "run and change: which run of this conversation "
                "(default: the latest)"},
+    "answer": {**_STR, "description": "sources: which Sources card (its id; default: the "
+               "latest)"},
     "file": {**_STR, "description": "file: the Library file's name"}}, ["what"])
 DECK_SCHEMA = _obj({
     "markdown": {**_STR, "description": "The outline: '# Title', then up to about six short "
@@ -41,9 +45,9 @@ INK_SCHEMA = _obj({
     "shape": {"type": "string", "enum": ["circle", "box", "underline", "arrow", "point",
                                          "label"]},
     "at": {**_STR, "description": "An anchor, never coordinates: node:<entry or number>, "
-           "lines:<from>-<to> or lines:<file>:<from>-<to>, file:<path>, region:<top | bottom | "
-           "left | right | center | top-left | top-right | bottom-left | bottom-right | title>, "
-           "slide:<n>"},
+           "lines:<from>-<to> or lines:<file>:<from>-<to>, file:<path>, source:<n> (a source of "
+           "the Sources card shown), region:<top | bottom | left | right | center | top-left | "
+           "top-right | bottom-left | bottom-right | title>, slide:<n>"},
     "to": {**_STR, "description": "arrow: the anchor it points to"},
     "label": {**_STR, "description": "A few words written beside it"}}, ["shape", "at"])
 PAGE_SCHEMA = _obj({"slide": {"type": "integer", "minimum": 1, "maximum": 40}}, ["slide"])
@@ -150,6 +154,15 @@ def specs(conv) -> list[Spec]:
                 return "This conversation has no such run.", True
             item = {"kind": what, "run_id": r["run_id"],
                     "title": "the run's progress" if what == "run" else "the run's change"}
+        elif what == "sources":
+            from harness.haskap_agents import researcher
+
+            card = researcher.answer_of(doc, str(a.get("answer") or ""))
+            if card is None:
+                return "The Researcher has given no answer in this conversation yet.", True
+            item = {"kind": "sources", "answer": card["id"], "title": "the Researcher's sources",
+                    "question": str(card.get("question") or "")[:200],
+                    "count": len(card.get("sources") or [])}
         elif what == "file":
             f = library_file(c.state, str(a.get("file") or ""))
             if f is None:
@@ -159,7 +172,7 @@ def specs(conv) -> list[Spec]:
                     "image": str(f.get("label") or "") in IMAGES}
         else:
             return ("Show the plan, its options, a run, a run's change, a Library file, the "
-                    "board, or nothing."), True
+                    "Researcher's sources, the board, or nothing."), True
         c.share(item, "Haskap", conv)
         return f"It is on the stage for everyone on the call: {item['title']}.", False
 
@@ -233,7 +246,7 @@ def specs(conv) -> list[Spec]:
     return [
         Spec("share_on_stage", "Show something on the call's stage, as the chat shows it: the "
              "proposed plan with its graph, its options, a run's progress, a run's change, a "
-             "Library file, the blank board, or nothing. Showing does nothing else: a run still "
+             "Library file, the Researcher's Sources card, the blank board, or nothing. Showing does nothing else: a run still "
              "starts only when the person approves it.", SHARE_SCHEMA, share),
         Spec("present_deck", "Present a short slide deck (a Markdown outline) on the stage, in "
              "the person's theme; it is kept in the chat to present again.", DECK_SCHEMA,

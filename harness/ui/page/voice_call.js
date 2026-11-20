@@ -224,6 +224,10 @@
     m = /^file:(.+)$/.exec(at);
     if (m) { const f = [...holder.querySelectorAll('[data-part=entry-run-diff-file]')].find(x => x.dataset.path === m[1]);
       const h = f && f.querySelector('.er-diff-fhead'); return h ? rel(h.getBoundingClientRect()) : null; }
+    // A source of the Researcher's Sources card shown (page/sources.js): its row in the list.
+    m = /^source:(\d+)$/.exec(at);
+    if (m) { const li = holder.querySelector('[data-part=sources-list] li[data-n="' + m[1] + '"]');
+      return li ? rel(li.getBoundingClientRect()) : null; }
     const r = rel(whole);
     m = /^region:(.+)$/.exec(at);
     if (m) {
@@ -621,7 +625,7 @@
       st = st === undefined ? (this.view && this.view.stage) : st;
       if (!st || st.kind === 'board') return 'board';
       if (st.kind === 'deck') return 'deck:' + st.deck + ':' + (slide || this.slideNow || 1);
-      const ref = st.run_id || st.file || '';
+      const ref = st.run_id || st.file || st.answer || '';
       return st.kind + (ref ? ':' + ref : '');
     }
     // The theme's colours for the frames (they read no style of this page).
@@ -662,7 +666,7 @@
       if (this.tools && this.tools.state === 'ready' && this.deckFrame && !this.deckFrame.getAttribute('src')) { this.deckFrame.src = '/stage-frame/deck.html'; [...this.holder.querySelectorAll('.dim')].forEach(n => n.remove()); }
       this.box.dataset.kind = st ? st.kind : 'board';
       this.drawHead(st);
-      const ckey = st ? JSON.stringify([st.kind, st.run_id, st.file, st.deck, st.share]) : 'board';
+      const ckey = st ? JSON.stringify([st.kind, st.run_id, st.file, st.answer, st.deck, st.share]) : 'board';
       if (this.contentKey !== ckey) { this.contentKey = ckey; this.setDrawing(false); this.renderContent(st); }
       this.showInk();
       return this.box;
@@ -830,6 +834,11 @@
         const files = r.files || [];
         if (files.length && typeof erDiffFile === 'function') files.forEach(f => out.push(erDiffFile(f)));
         else out.push(mk('div', null, r.why || 'It changed no file yet.'));
+      } else if (st.kind === 'sources') {
+        // The Researcher's Sources card, as the chat draws it (page/sources.js).
+        const card = ((conv && conv.answers) || []).find(x => x.id === st.answer);
+        if (card && typeof hostSourcesCard === 'function') out.push(hostSourcesCard(card, {inert: true}));
+        else out.push(mk('div', null, 'The Researcher’s answer is not here any more.'));
       } else if (st.kind === 'file') {
         if (st.image) {
           const r = await raw('/api/voice/call/file?c=' + encodeURIComponent(this.cid)).catch(() => null);
@@ -854,6 +863,7 @@
         if (st.kind === 'plan') el2 = document.getElementById('plan-card');
         else if (st.kind === 'options') el2 = document.querySelector('#plan-card [data-part=plan-alternative]') || document.getElementById('plan-card');
         else if (st.kind === 'run' || st.kind === 'change') el2 = document.querySelector('[data-part=plan-started][data-run="' + CSS.escape(st.run_id || '') + '"]');
+        else if (st.kind === 'sources') el2 = document.querySelector('[data-part=np-messages] [data-part=sources-card][data-answer="' + CSS.escape(st.answer || '') + '"]');
         if (el2) { el2.scrollIntoView({block: 'center', behavior: 'smooth'}); return; }
         if ((st.kind === 'run' || st.kind === 'change') && typeof open === 'function') open('entryrun', st.run_id);
         else if (st.kind === 'file' && typeof open === 'function') open('library');

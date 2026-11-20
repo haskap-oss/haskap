@@ -22,6 +22,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -154,7 +155,7 @@ def test_haskaps_search_answers_in_searxngs_shape_and_records_each_search(tmp_pa
     with proxy.Proxy({}, log_path=runs / "proxy.jsonl", run_id="r-1", generations={}) as p:
         monkeypatch.setattr(search_service, "backend_for", lambda state, route: (
             FakeBackend(search_service.counter_of(state)), ""))
-        token, gid, why = search_service.mint(p.state, "vane", "claude-code", "call-1", 600)
+        token, _gid, why = search_service.mint(p.state, "vane", "claude-code", "call-1", 600)
         assert token and not why
         face = p.base_url + search_service.SEARXNG_PATH
         status, doc = _get(face + token + "/search?format=json&q=haskap+hardiness"
@@ -262,7 +263,7 @@ def _chunk(delta, finish=None):
 # The run's proxy, scripted: Chat Completions as Vane's steps ask (its classifier's JSON, its
 # researcher's tool calls, its writer's cited answer) and Haskap's SearxNG-shaped search.
 class Scripted(BaseHTTPRequestHandler):
-    seen: list = []
+    seen: ClassVar[list] = []
 
     def log_message(self, *a):
         pass

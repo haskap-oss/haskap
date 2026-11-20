@@ -225,6 +225,11 @@ TASK_SCHEMA = _obj({
     ["title", "goal", "kill_criteria", "plan"])
 
 GUEST_SCHEMA = _obj({"guest": _STR, "why": _STR}, ["guest", "why"])
+RESEARCH_SCHEMA = _obj({
+    "question": {**_STR, "description": "The question, standing on its own"},
+    "depth": {"type": "string", "enum": ["quick", "deep"],
+              "description": "quick (the default): a short cited answer; deep: a cited report "
+                             "from a research run that takes minutes"}}, ["question"])
 
 # What one survey question sets of the run's setup (harness.haskap_agents.planner.SETS): its
 # answer's option value (or the person's own words, under Other) becomes that setting.
@@ -321,6 +326,12 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
         Spec("invite_guest", "Invite a guest (such as the Critic) to check the plan: it joins "
              "after this turn, reads the task and plan cold, gives its verdict and leaves; then "
              "you reply to its critique.", GUEST_SCHEMA, conv.invite_guest),
+        Spec("ask_researcher", "Hand a question to the Researcher, which answers from the web "
+             "like Perplexity: after this turn it searches (each search recorded) and gives a "
+             "short answer with numbered citations as a Sources card in the chat, or with depth "
+             "\"deep\" a cited report from a research run; then you tell the person what it "
+             "found. Use it for facts you would otherwise have to guess.",
+             RESEARCH_SCHEMA, conv.ask_researcher),
     ]
 
 

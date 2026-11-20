@@ -266,6 +266,8 @@ class Conversation:
                 continue                 # only a guest's card reaches the agent; a stop is Haskap's
             if who == "card":
                 lines.append(f"[Guest verdict] {m['text']}")
+            elif who == "sources":
+                lines.append(f"[Researcher answer] {m['text'][:1500]}")
             else:
                 label = {"person": "Person", "haskap": "Haskap", "system": "System"}.get(
                     who, "You")
@@ -278,13 +280,19 @@ class Conversation:
 
     # Returns: The verdict cards the agent has not been given yet, as text; marks them given.
     def unseen_cards(self) -> str:
-        out = []
+        out, answers = [], []
         with self.mu:
             for c in self.doc["cards"]:
                 if not c.get("given_to_agent"):
                     c["given_to_agent"] = True
                     out.append(card_text(c))
-        return "\n".join(f"[Guest verdict] {t}" for t in out)
+            # The Researcher's answers (its Sources cards), as they read.
+            for a in self.doc.get("answers") or []:
+                if not a.get("given_to_agent") and a.get("status") in ("answered", "nothing"):
+                    a["given_to_agent"] = True
+                    answers.append(f"Q: {a.get('question')} A: {str(a.get('answer'))[:1500]}")
+        return "\n".join([f"[Guest verdict] {t}" for t in out]
+                         + [f"[Researcher answer] {t}" for t in answers])
 
     # ---- one turn
 
