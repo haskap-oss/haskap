@@ -36,6 +36,10 @@ SHAPES = ("circle", "box", "underline", "arrow", "point", "label")
 REGIONS = ("top", "bottom", "left", "right", "center", "top-left", "top-right", "bottom-left",
            "bottom-right", "title")
 EMBEDS = ("plan", "change", "run")
+# How an embed shows its item: "" a simple diagram (the gist); "card" a picture of the real chat
+#   card, made once when the deck is shown (the detail); "graph" the plan's real graph, as vector.
+EMBED_FORMS = {"": EMBEDS, "card": EMBEDS, "graph": ("plan",)}
+EMBED = re.compile(r"\[\[\s*embed\s+(\w+)(?:\s+(\w+))?\s*\]\]", re.IGNORECASE)
 _ANCHOR = re.compile(r"^(?:node:[\w.-]{1,60}|lines:(?:[\w./-]{1,200}:)?\d{1,6}-\d{1,6}"
                      r"|line:(?:[\w./-]{1,200}:)?\d{1,6}|file:[\w./-]{1,200}"
                      r"|region:(?:" + "|".join(REGIONS) + r")|slide:\d{1,2})$")
@@ -143,7 +147,9 @@ def split_cues(text: str) -> list[tuple[list[dict], str]]:
 # Returns: {"title", "slides": [{"markdown", "notes"}], "markdown"} of a Markdown outline: a
 #   "# Title" line, then slides, each starting with a "## heading" line or after a "---" line;
 #   a slide's lines starting "Note:" are its speaker notes; "[[embed plan]]" (or change, run)
-#   puts that item of the chat in the slide.
+#   puts that item of the chat in the slide as a simple diagram, "[[embed plan card]]" (or
+#   change card, run card) as a picture of its real card, "[[embed plan graph]]" as the plan's
+#   graph (EMBED_FORMS).
 # Errors: StageError with no title or slide, over the cap of slides, or a slide too long.
 def deck(markdown: str) -> dict:
     _ink, most = caps()
@@ -183,9 +189,15 @@ def deck(markdown: str) -> dict:
         if len(text) > 900:
             raise StageError("each slide holds at most about 900 characters: a slide is a few "
                              "short lines")
-        for m in re.finditer(r"\[\[\s*embed\s+(\w+)\s*\]\]", text, re.IGNORECASE):
-            if m.group(1).lower() not in EMBEDS:
+        for m in EMBED.finditer(text):
+            kind, form = m.group(1).lower(), (m.group(2) or "").lower()
+            if kind not in EMBEDS:
                 raise StageError(f"a slide embeds one of: {', '.join(EMBEDS)}")
+            if form not in EMBED_FORMS:
+                raise StageError(f"[[embed {kind}]] is the simple diagram, [[embed {kind} card]] "
+                                 "the real card; [[embed plan graph]] the plan's graph")
+            if kind not in EMBED_FORMS[form]:
+                raise StageError("only the plan has a graph: [[embed plan graph]]")
         out.append({"markdown": text, "notes": " ".join(notes)[:600]})
     md = (f"# {title}\n\n" + "\n\n---\n\n".join(
         s["markdown"] + (f"\n\nNote: {s['notes']}" if s["notes"] else "") for s in out))

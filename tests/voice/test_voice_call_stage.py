@@ -189,6 +189,27 @@ def test_ink_stays_with_its_slide_and_item(tmp_path):
         == 400
 
 
+def test_a_slide_embeds_the_gist_the_real_card_or_the_plans_graph():
+    md = ("# Detail\n\n## Gist\n[[embed plan]]\n\n## Card\n[[embed plan card]]\n\n## Graph\n"
+          "[[embed plan graph]]\n\n## Change\n[[embed change card]]\n\n## Run\n[[embed run card]]")
+    d = stage.deck(md)
+    assert [s["markdown"].split("\n")[1] for s in d["slides"]] == [
+        "[[embed plan]]", "[[embed plan card]]", "[[embed plan graph]]", "[[embed change card]]",
+        "[[embed run card]]"]
+    with pytest.raises(stage.StageError, match="only the plan has a graph"):
+        stage.deck("# T\n\n## A\n[[embed change graph]]")
+    with pytest.raises(stage.StageError, match=r"\[\[embed plan card\]\] the real card"):
+        stage.deck("# T\n\n## A\n[[embed plan photo]]")
+    with pytest.raises(stage.StageError, match="embeds one of"):
+        stage.deck("# T\n\n## A\n[[embed notes card]]")
+    # The tool and the skill say when to use which.
+    assert "[[embed plan card]]" in call_tools.DECK_SCHEMA["properties"]["markdown"]["description"]
+    from harness.paths import harness_root
+
+    skill = (harness_root() / "harness" / "haskap_agents" / "skills" / "stage.md").read_text()
+    assert "[[embed plan card]]" in skill and "[[embed plan graph]]" in skill and "gist" in skill
+
+
 def test_decks_and_ink_are_saved_to_the_chat(tmp_path):
     cid, op, _made = _conversation(tmp_path, [[("call", "present_deck", {"markdown": DECK}),
                                                ("text", "Here it is.")]])
@@ -280,7 +301,11 @@ def test_the_stage_frames_serve_only_their_files(tmp_path, monkeypatch):
 
     assert stage_view.frame_file("ink.html")[1].startswith("text/html")
     assert stage_view.frame_file("deck.js")[1] == "text/javascript"
-    assert "sandbox allow-scripts" in stage_view.POLICY and "connect-src 'self'" in stage_view.POLICY
+    # Sandboxed (an opaque origin: no access to the page), and no request of their own: what a
+    # slide shows of the chat is posted to them.
+    assert "sandbox allow-scripts;" in stage_view.POLICY and "allow-same-origin" not in stage_view.POLICY
+    assert "connect-src 'none'" in stage_view.POLICY and "default-src 'none'" in stage_view.POLICY
+    assert "img-src 'self' data: blob:" in stage_view.POLICY and "worker-src 'none'" in stage_view.POLICY
     home = tmp_path / "stage"
     (home / "reveal" / "dist").mkdir(parents=True)
     (home / "reveal" / "dist" / "reveal.js").write_text("x")
