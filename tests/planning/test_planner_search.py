@@ -396,8 +396,10 @@ def test_haskap_has_the_control_and_the_splitter_does_not(
     assert "spec" in capable
     assert "planner" not in capable and "designer" not in capable
     tw.routes(monkeypatch, connected=("claude-code",))
-    code, _out = view.save_profile({"profile": "spec", "mode": "on"})
-    assert code == 200 and ss.current().mode_of("spec") == "on"
+    # The per-agent editor that saved this is gone (ac35ce46); a saved value still applies, so
+    # it is saved through the store as the editor's route did.
+    ss.save_profile("spec", "on")
+    assert ss.current().mode_of("spec") == "on"
     assert started == [], "saving starts no search"
 
 
