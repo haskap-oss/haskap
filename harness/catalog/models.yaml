@@ -79,7 +79,7 @@ sources:
   claude-code-2.1.296: "pinned Claude Code 2.1.296 (haskap-data/toolchains/claude-code-2.1.296-linux-x64/package/claude), read offline 2026-10-16: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE and CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE read together as testPctOverride/testBlockingOverride; against the stand-in, a -p stream-json session at 180,083 tokens compacted with CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE or CLAUDE_CODE_DISABLE_1M_CONTEXT, and not with CLAUDE_CODE_AUTO_COMPACT_WINDOW (195,000-232,500), CLAUDE_AUTOCOMPACT_PCT_OVERRIDE (17, 85) or CLAUDE_CODE_MAX_CONTEXT_TOKENS; --max-turns holds a turn's requests"
   claude-billing: "https://code.claude.com/docs/en/env-vars ANTHROPIC_API_KEY 'used instead of your Claude Pro, Max, Team, or Enterprise subscription'; https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-or-max-plan; https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan (read 2026-10-16)"
   openai-models: "https://developers.openai.com/api/docs/models and /api/docs/models/<model> ('1,050,000 context window', 'Maximum input tokens: 922,000', '128,000 max output tokens'), /api/docs/guides/reasoning (reasoning tokens 'billed as output tokens'; max_output_tokens limits 'the total number of tokens the model generates, including reasoning tokens'), /api/docs/guides/compaction, /api/docs/deprecations (read 2026-10-16)"
-  codex-bundled: "pinned Codex 0.160.0 bundled catalogue (codex debug models --bundled, scratch HOME, offline, 2026-10-16): every GPT model here has context_window 272000, max_context_window 872000, effective_context_window_percent 95, auto_compact_token_limit unset"
+  codex-bundled: "pinned Codex 0.160.0 bundled catalogue (codex debug models --bundled, scratch HOME, offline, 2026-10-16): every GPT model here has context_window 272000, max_context_window 872000, effective_context_window_percent 95, auto_compact_token_limit unset. Re-read on the pinned 0.171.0 (2026-11-20): the same, except gpt-6.1-sol, gpt-6.1-terra and gpt-6.2-sol, whose context_window is 500000 (max_context_window 872000); gpt-6.2-sol, gpt-6.2-astra and gpt-6.1-terra are new"
   codex-config: "https://learn.chatgpt.com/docs/config-file/config-reference (read 2026-10-16): model_auto_compact_token_limit 'Token threshold that triggers automatic history compaction (unset uses model defaults)'; model_context_window 'Context window tokens available to the active model'; no output-limit key; Codex 0.160.0 binary has no per-turn request-limit key (only request_max_retries, stream_max_retries)"
   codex-plans: "https://learn.chatgpt.com/docs/models and /docs/pricing (read 2026-10-16): Plus 'GPT-6.1 Sol and GPT-6 Luna'; 'GPT-5.6 Sol, GPT-5.6 Terra, and GPT-5.6 Luna remain available during the rollout'; GPT-5.5 retired from Codex 2026-10-14 (re-read 2026-10-17). https://help.openai.com/en/articles/20001275, read 2026-10-17 through a reader proxy (direct requests get 403): 'GPT-6.1 Sol has a default context window of 500,000 tokens in ChatGPT Work and Codex'; not applied: the pinned Codex 0.160.0 catalogue gives 272,000"
   codex-billing: "https://learn.chatgpt.com/docs/auth ('Sign in with ChatGPT for subscription access'; 'When you sign in with an API key, Codex uses standard API pricing instead of included ChatGPT plan credits'), /docs/pricing ('Plus and Pro users who reach their usage limit can purchase additional credits') (read 2026-10-16)"
@@ -505,12 +505,12 @@ models:
      reasoning: in_output, source: anthropic-models, lifecycle: legacy,
      served_on: {anthropic: {}, claude-code: {context: 200000, sources: [claude-code, claude-code-env]}}}
   # OpenAI: the same ids on the OpenAI API and, through the pinned Codex
-  # 0.160.0, on a ChatGPT plan (its bundled catalogue lists every one below,
+  # 0.171.0, on a ChatGPT plan (its bundled catalogue lists every one below,
   # with the oldest Codex each needs). Which of them a plan gives an account
   # is that account's own model list. Each page: "Input modalities: text,
   # image" and "function_calling". Reasoning tokens count toward the output
   # limit and are billed as output. On a ChatGPT plan the window is the one
-  # Codex's bundled catalogue gives (272,000, of which it uses 95%), not the
+  # Codex's bundled catalogue gives (272,000, 500,000 for GPT-6.1 Sol; it uses 95%), not the
   # API's 1,050,000; its catalogue's larger figure (872,000) is a window
   # model_context_window may ask for, which no OpenAI page says a plan serves.
   # On the API only: the pinned Codex 0.160.0's bundled catalogue does not
@@ -543,7 +543,11 @@ models:
   openai/gpt-6.1-sol:
     {name: "GPT-6.1 Sol", caps: [tool_calls, vision], context: 1050000, max_input: 922000,
      max_output: 128000, reasoning: in_output, source: openai-models, api: responses,
-     runtime_min: {chatgpt: "0.153.0"}, served_on: {openai: {}, chatgpt: *plan_window}}
+     runtime_min: {chatgpt: "0.153.0"},
+     served_on: {openai: {}, chatgpt: {context: 500000, context_max: 872000, max_input: null,
+                                       status: {context: verified, context_max: provisional,
+                                                max_output: provisional},
+                                       sources: [codex-bundled, codex-plans]}}}
   # "Chat Completions supports function calling only with reasoning_effort
   # set to none."
   openai/gpt-6-sol:

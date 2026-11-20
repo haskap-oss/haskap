@@ -568,7 +568,9 @@ def test_on_the_chatgpt_plan_a_helper_runs_through_the_pinned_codex_with_haskaps
     for r in reqs:
         h = r["headers"]
         assert h["originator"] == "haskap"
-        assert h["user-agent"].startswith("haskap/0.160.0 ") and "(haskap; " in h["user-agent"]
+        from harness.subscription import codex_runtime
+        assert h["user-agent"].startswith(f"haskap/{codex_runtime.version()} ") \
+            and "(haskap; " in h["user-agent"]
         assert r["auth_sha256"] == hashlib.sha256(f"Bearer {token}".encode()).hexdigest()
         assert json.loads(h["x-codex-turn-metadata"])["agent_name"] == "/root", \
             "no request came from a sub-agent of Codex's own"

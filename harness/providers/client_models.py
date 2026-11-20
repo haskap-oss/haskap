@@ -32,7 +32,7 @@
 #   - Claude Code: ``initialize`` gives no window field; a model id Haskap runs that ends in
 #     ``[1m]`` is the 1M window (1,000,000) by Claude Code's own naming. A session's
 #     ``result.modelUsage[model].contextWindow`` and ``maxOutputTokens`` (note_session).
-#   - Codex: ``model/list`` gives no limit (0.170.0's app-server schema: Model has no window or
+#   - Codex: ``model/list`` gives no limit (0.171.0's app-server schema: Model has no window or
 #     output field); a session's ``thread/tokenUsage/updated`` ``tokenUsage.modelContextWindow``
 #     (note_session).
 #   - API keys: the provider's list (provider_keys.offered_limits): OpenRouter's

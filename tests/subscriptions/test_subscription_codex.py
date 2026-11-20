@@ -394,7 +394,16 @@ def test_the_feature_list_matches_the_pinned_runtime(tmp_path):
     on = {f for f, (stage, val) in rows.items() if val == "true" and stage != "removed"}
     allowed_on = {"content_item_kinds", "compaction_image_budget", "enable_request_compression",
                   "fast_mode", "guardian_approval", "guardian_reuse_parent_compaction",
-                  "mentions_v2", "skill_mcp_dependency_install"}
+                  "mentions_v2", "skill_mcp_dependency_install",
+                  # On by default from 0.171.0, none a tool or a remote surface: how code mode
+                  # (off) would run, how context and tool lists are written, the terminal
+                  # interface's own, and Ultra Fast mode beside Fast mode.
+                  "bedrock_setup_wizard", "code_mode_host_grpc", "code_mode_host_output_truncation",
+                  "code_mode_interrupt", "deferred_tool_world_state",
+                  "guardian_include_additional_context", "incremental_tools_legacy", "incremental_tools_legacy_gcp", "instant_interrupt",
+                  "mcp_oauth_refresh_coordination", "prediction_preserve_parent_tools",
+                  "reasoning_effort_override", "retain_client_tool_outputs", "tui_workspace",
+                  "ultrafast_mode", "unified_image_budget", "untrusted_as_tool_output"}
     assert on - set(codex_runtime.FEATURES_OFF) - allowed_on == set()
 
 

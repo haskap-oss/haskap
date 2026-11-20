@@ -12,7 +12,7 @@ another.
 | OpenRouter | API | `OPENROUTER_API_KEY` | Haskap's egress proxy | Supported, curated models |
 | Anthropic | Claude subscription | Claude Code's own sign-in, in a terminal | Claude Code 2.1.296 | Supported |
 | OpenAI | OpenAI API | `OPENAI_API_KEY` | Haskap's egress proxy | Supported |
-| OpenAI | ChatGPT plan | **Continue with ChatGPT** (Sign in with ChatGPT) | Codex 0.160.0 | Supported |
+| OpenAI | ChatGPT plan | **Continue with ChatGPT** (Sign in with ChatGPT) | Codex 0.171.0 | Supported |
 | Kimi | Kimi Platform (API) | `KIMI_API_KEY` | Haskap's egress proxy | Experimental |
 | Kimi | Kimi Code | **Continue with Kimi** | Kimi Code CLI 2.1.1 | Experimental |
 | GLM (Z.ai) | GLM Coding Plan | `ZAI_CODING_API_KEY` | Claude Code 2.1.296 | Experimental |
@@ -607,7 +607,7 @@ reported", "Haskap's notes" (", until Kimi reports it" for a provisional one),
 | Kimi Code | window | the CLI's `GET /api/v1/models` `max_context_size`, its copy of Kimi's `GET /models` `context_length` for the signed-in account (CLI 2.1.1 `toModelInfo$1`, `toManagedModelAlias`); no output limit |
 | GitHub Copilot | window, output | `models.list` `capabilities.limits.max_context_window_tokens`, `max_output_tokens` (and `max_prompt_tokens`) |
 | Claude subscription | window, output | `initialize` gives no window field; an id Haskap runs ending in `[1m]` is 1,000,000. A session's `result.modelUsage[model].contextWindow` and `maxOutputTokens` |
-| ChatGPT plan | window | `model/list` gives none (Codex 0.170.0's app-server schema); a session's `thread/tokenUsage/updated` `tokenUsage.modelContextWindow` |
+| ChatGPT plan | window | `model/list` gives none (Codex 0.171.0's app-server schema); a session's `thread/tokenUsage/updated` `tokenUsage.modelContextWindow` |
 | OpenRouter | window, output | `/api/v1/models` `context_length`, `top_provider.max_completion_tokens` |
 | Anthropic API | window, output | `/v1/models` `max_input_tokens`, `max_tokens` |
 | Kimi Platform | window | `/v1/models` `context_length` |

@@ -95,30 +95,30 @@ node:
     sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
     checked: "2026-11-02"        # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
 codex:
-  version: "0.160.0"
-  url: https://registry.npmjs.org/@openai/codex/-/codex-0.160.0-linux-x64.tgz
-  sha512: "KI/73OqGrHmR18s7ya7E1NqV6rT0y3lxr0s8S1qR2m6zU6QRF/HlR529jALLh5vjdUnsRT4Ahoxt0axb4kY99g=="
-  sha256: 37a41d61c3399182b8c727b77090cc7a1566bd849d0f09070a0bbc6fec4c58dc
+  version: "0.171.0"            # released 2026-11-20
+  url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-linux-x64.tgz
+  sha512: "l66NZkQgdk2C3pbcfULDz42yEUB581MVA6I+Y43Wp4OIqEy73HCdmZ0GTjeAHY2ycuH4N00d9VsLrwT1jxshTw=="
+  sha256: e13d67afb0533cc6160b5f4140e4ad07e2acd87adbaa081bbf69b82e90cf4e55
   binary: package/vendor/x86_64-unknown-linux-musl/bin/codex
-  checked: "2026-10-05"          # sha512 against the registry's dist.integrity
+  checked: "2026-11-20"          # sha512 against the registry's dist.integrity, sha1 against dist.shasum
   aarch64:
-    url: https://registry.npmjs.org/@openai/codex/-/codex-0.160.0-linux-arm64.tgz
-    sha512: "VnVdsS06YlDsL8OwaJjQ3xdqdJNG4i+eBJBV3LytddknzSaF/urijLzVg3ptkwvoj8C7Gn7iWpVE+y8WEaPiCg=="
-    sha256: 9286a7e01d500ab224c9e5b4b223b7adf5dd901fba23efd6a438316426798b17
+    url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-linux-arm64.tgz
+    sha512: "9z17t4bbUJ9UCIb49O4PoA+ki+45q3rd8nZ8PeH6sYnlKkBld/Xpo/OS3h3Ti954+foshX4o7k5TCU8N7zzqQA=="
+    sha256: 26ae27788c7d962ae64321aba4673f918b99b40c4655246930bf962fa5b81b01
     binary: package/vendor/aarch64-unknown-linux-musl/bin/codex
-    checked: "2026-10-26"        # sha512 against the registry's dist.integrity
+    checked: "2026-11-20"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
   darwin-arm64:
-    url: https://registry.npmjs.org/@openai/codex/-/codex-0.160.0-darwin-arm64.tgz
-    sha512: "aefV6cqZA2REZgR//4McyXlp7zLcTti4CI2v3j9IVgNndPBv2kCeNEcz07qeelXcwOdSFPUKb6roA48vZmDgrQ=="
-    sha256: fc789bcd655d903f92e1a23c8dc5315ba38f43b3586eafb7bd3b195970b57466
+    url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-darwin-arm64.tgz
+    sha512: "hIYTkRUpuYpkVfTq4cpby0PXqhAVcIgE7f6FoyY1lt2RyARj3GXS1Can/dIYUBItVhXzhb98HYHZNzCX74QRlQ=="
+    sha256: 185e1c789e5fd528390c1a89a6968dca791e9aa3138db830d53afffdc9079ae3
     binary: package/vendor/aarch64-apple-darwin/bin/codex
-    checked: "2026-11-02"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
+    checked: "2026-11-20"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
   darwin-x64:
-    url: https://registry.npmjs.org/@openai/codex/-/codex-0.160.0-darwin-x64.tgz
-    sha512: "ir7cdsPrb9VkqNqpTECoTiomv04xws/FQ968mHQzuL+2J5Da0Dkh2Qlxp7sguDDZJab4YpYmNjQvBVMXbTeQaQ=="
-    sha256: d90ef1be135b605c88af1b7595bac768a02c7ea410688240961899655ccb5d2e
+    url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-darwin-x64.tgz
+    sha512: "pwN5uNEKx/mZjwBEf/6CKq6SJMfJS5kruV3sJQAk7ebIPvC58Ote3CicIxETDZtjLj35rNv3PLPd7mHCg6hGPw=="
+    sha256: 05f9cf2fb4a88938df609759b73d8d649d5318a2088e78575888d480d63dd5f0
     binary: package/vendor/x86_64-apple-darwin/bin/codex
-    checked: "2026-11-02"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
+    checked: "2026-11-20"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
 kimi_code:
   version: "2.1.1"              # released 2026-09-24
   package: "@moonshot-ai/kimi-code"

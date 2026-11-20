@@ -2,12 +2,14 @@
 # Purpose: Checks how a ChatGPT plan's search refused by OpenAI for its sign-in is
 #   recorded and kept, on the pinned Codex against local stand-ins.
 # Used by: pytest (scripts/run_tests.py collects it).
-# Codex 0.160 starts its webSearch item, the standalone search request is refused (http
-# 401 Unauthorized ... rejected_by_hardened_oauth_boundary), Codex writes the reason to
-# stderr only and the item never completes. Haskap must record that as a refused search
-# with the provider's reason and what the turn used, keep the route unavailable until
-# the runtime's version changes or the person chooses Check again, and never call it "no
-# search". Nothing leaves 127.0.0.1: Codex talks to the Responses stand-in, whose
+# Codex 0.171 starts its webSearch item, the standalone search request is refused (http
+# 401 Unauthorized ... rejected_by_hardened_oauth_boundary), and Codex completes the item
+# with no results, the reason given only to the model as the call's output, which it keeps
+# in the thread's record (codex_runtime.AppServer._settle). (Codex 0.160 wrote it to stderr
+# and never completed the item.) Haskap must record that as a refused search with the
+# provider's reason and what the turn used, keep the route unavailable until the runtime's
+# version changes or the person chooses Check again, and never call it "no search" or an
+# empty success. Nothing leaves 127.0.0.1: Codex talks to the Responses stand-in, whose
 # /alpha/search answers as the test sets.
 
 from __future__ import annotations
@@ -181,6 +183,36 @@ def test_a_search_codex_completed_is_a_search_with_its_results(plan):
     [row] = _rows(plan["tmp"])
     assert row["kind"] == "search" and row["result_count"] == 1
     assert row["citations"] == ["https://example.org/haskap"]
+
+
+# Checks that a search that ran and found nothing (no results in Codex's item, the
+# provider's text given to the model) is a search, not a failure: Codex 0.171 reports it
+# exactly as it reports a refused one, and only its record tells them apart.
+@pytest.mark.usefixtures("web_search_on")
+@needs_codex()
+def test_a_search_that_ran_with_no_results_is_a_search_not_a_failure(plan):
+    plan["search"] = (200, {"output": "no pages matched"})
+    setup, _rts = _researcher(plan["tmp"], {"search_connection": "chatgpt"})
+    out = WebSearchExecutor(setup)(HaskapWebSearchAction(query="haskap berry"))
+    assert not out.is_error, out.text
+    [row] = _rows(plan["tmp"])
+    assert row["kind"] == "search"
+    assert refusals.current("chatgpt") is None
+
+
+# Checks that a search that failed for another reason (a server error) is recorded as
+# failed, not refused and not an empty success, and does not keep the route refused.
+@pytest.mark.usefixtures("web_search_on")
+@needs_codex()
+def test_a_search_codex_completed_empty_after_a_server_error_is_failed(plan):
+    plan["search"] = (500, {"error": {"message": "upstream broke", "type": "server_error"}})
+    setup, rts = _researcher(plan["tmp"], {"search_connection": "chatgpt"})
+    out = WebSearchExecutor(setup)(HaskapWebSearchAction(query="haskap berry"))
+    assert out.is_error
+    [row] = _rows(plan["tmp"])
+    assert row["kind"] == "failure" and row["failure"] == "failed" and "500" in row["reason"]
+    assert refusals.current("chatgpt") is None
+    assert routes.route_for("chatgpt", rts).status == routes.AVAILABLE
 
 
 # Checks that Check again sends one search, keeps the provider's own words as a check

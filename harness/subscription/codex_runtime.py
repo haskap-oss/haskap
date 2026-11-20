@@ -46,13 +46,22 @@ CLIENT_TITLE = "Haskap OSS"
 
 # Every feature of the pinned version that is on by default and gives the
 # model a tool, a remote surface or a background service. Checked against
-# `codex features list` for 0.160.0 (tests/subscriptions/test_subscription_codex.py).
+# `codex features list` for 0.171.0 (tests/subscriptions/test_subscription_codex.py).
+# On by default from 0.171.0, so off here (codex-rs/features/src/lib.rs at rust-v0.171.0):
+# "api_key_model_discovery" (fetches a model catalogue for an API key; Haskap gives the
+# catalogue), "api_key_cyber_access_programs" (forwards access programs with an OpenAI API
+# key), "cli_daybreak" (Daybreak's automatic access-program choice), "browser_annotation_api"
+# and "in_app_voice" (desktop surfaces), and "incremental_tools" (writes tool lists into the
+# model's context: with no tool of Haskap's given, the pinned 0.171.0 sent the role's
+# instructions twice, tests/subscriptions/test_subscription_roles.py).
 FEATURES_OFF = (
-    "apps", "auth_elicitation", "browser_use", "browser_use_external",
-    "browser_use_full_cdp_access", "code_mode", "code_mode_only", "code_mode_host",
-    "computer_use", "daemon_auto_start", "default_mode_request_user_input", "goals", "hooks",
-    "image_generation", "in_app_browser", "in_app_chat", "in_app_dictation",
-    "in_app_local_automation", "in_app_updates", "memories", "multi_agent", "multi_agent_v2",
+    "api_key_cyber_access_programs", "api_key_model_discovery", "incremental_tools",
+    "apps", "auth_elicitation", "browser_annotation_api", "browser_use", "browser_use_external",
+    "browser_use_full_cdp_access", "cli_daybreak", "code_mode", "code_mode_only",
+    "code_mode_host", "computer_use", "daemon_auto_start", "default_mode_request_user_input",
+    "goals", "hooks", "image_generation", "in_app_browser", "in_app_chat", "in_app_dictation",
+    "in_app_local_automation", "in_app_updates", "in_app_voice", "memories", "multi_agent",
+    "multi_agent_v2",
     "plugin_sharing", "plugins", "realtime_conversation", "remote_plugin", "shell_snapshot",
     "shell_tool", "skill_mcp_dependency_install", "skill_search", "sleep_tool",
     "system_proxy_fallback", "tool_call_mcp_elicitation", "tool_suggest", "unified_exec",
@@ -285,6 +294,22 @@ SEARCH_ITEM = "webSearch"
 # ``web_search`` mode is fixed for a loaded thread (a config write with
 # ``reloadUserConfig`` does not change the next turn's tools), so the hook is
 # the one control before dispatch.
+# A search Codex completed with no results that its record says was refused or failed
+# (``AppServer._settle``), and the most of a thread's record read at a time.
+SEARCH_FAILED = "haskapSearchFailed"
+RECORD_READ_BYTES = 8 * 1024 * 1024
+
+
+# The reason a refused or failed search's output gives (Codex 0.171: the error text, such as
+# "http 401 Unauthorized: Some(\"{...}\")"), as the provider's status and words.
+def _search_error(output) -> str:
+    from harness.providers.search import refusals
+
+    text = output if isinstance(output, str) else json.dumps(output)[:2000]
+    return (refusals.reason_from([text]) or refusals.clean(text)
+            or "the search failed and Codex gave no reason")
+
+
 GATE_TOOL = "webrun"
 GATE_HOOK = Path(__file__).resolve().with_name("search_gate_hook.py")
 GATE_DIR = "search-gate"
@@ -455,6 +480,12 @@ class AppServer:
         self.stderr_lines = 0
         # This turn's web searches started and not yet completed, by item id.
         self._searching: dict[str, dict] = {}
+        # This turn's web searches completed with no results, whose outcome is read from the
+        # thread's record (``_settle``), by item id; and each thread's record (``path``) with
+        # how far it was read.
+        self._unsettled: dict[str, dict] = {}
+        self._records: dict[str, Path] = {}
+        self._read_to: dict[str, int] = {}
         self._over: dict[str, dict] = {}
         # This turn's searches as Haskap answered the search hook (``_gate``):
         # allowed (counted then), and refused before they were sent.
@@ -826,6 +857,7 @@ class AppServer:
             "model": model, "cwd": str(self.workdir), "approvalPolicy": "never",
             "sandbox": "read-only", "baseInstructions": instructions, "ephemeral": False})
         self._threads[str(res["thread"]["id"])] = (model, instructions)
+        self._note_record(res["thread"])
         return res["thread"]
 
     # Resumes a kept thread (``thread/resume``) without its earlier turns' items.
@@ -835,12 +867,29 @@ class AppServer:
         if native_codex.enabled() and not self.boundary.get("native_config_verified"):
             raise RuntimeUnavailable("Native Codex configuration is not verified; no thread was resumed.")
         self._hosted_check(model)
-        res = self.request("thread/resume", {
-            "threadId": thread_id, "model": model, "cwd": str(self.workdir),
-            "approvalPolicy": "never", "sandbox": "read-only", "baseInstructions": instructions,
-            "excludeTurns": True})
+        params = {"threadId": thread_id, "model": model, "cwd": str(self.workdir),
+                  "approvalPolicy": "never", "sandbox": "read-only",
+                  "baseInstructions": instructions, "excludeTurns": True}
+        if not self.search:
+            # Codex 0.171 resumes a thread with the search setting it was started with
+            # (tests/subscriptions/test_search_strict.py): a session without search says so
+            # for the resumed thread too.
+            params["config"] = {"web_search": "disabled"}
+        res = self.request("thread/resume", params)
         self._threads[str(thread_id)] = (model, instructions)
+        self._note_record(res["thread"])
         return res["thread"]
+
+    # Keeps where Codex records ``thread`` (its ``path``, the thread's rollout), when that lies
+    # in this session's own home; a path elsewhere, or none, is not kept.
+    def _note_record(self, thread: dict) -> None:
+        path, tid = (thread or {}).get("path"), str((thread or {}).get("id") or "")
+        if not path or not tid:
+            return
+        with contextlib.suppress(OSError, ValueError):
+            real = Path(str(path)).resolve()
+            if self.home.resolve() in real.parents:
+                self._records[tid] = real
 
     # Under strict search limits, withdraws search for a model whose search is OpenAI's
     # hosted tool, which never asks the hook (``routes.strict_refusal``, best effort).
@@ -955,6 +1004,14 @@ class AppServer:
         self._seen = {"messages": 0, "foreign_updates": 0}
         self.boundary.pop("idle", None)
         self._searching: dict[str, dict] = {}
+        self._unsettled = {}
+        # Only what this turn adds to the thread's record is read (``_settle``).
+        record = self._records.get(str(thread_id))
+        if record is not None:
+            try:
+                self._read_to[str(thread_id)] = record.stat().st_size
+            except OSError:
+                self._read_to[str(thread_id)] = 0
         # This turn's searches stopped at the allowance, by item id.
         self._over: dict[str, dict] = {}
         err_mark = self.stderr_lines
@@ -970,6 +1027,7 @@ class AppServer:
                                  max_requests=max_requests, idle_seconds=idle_seconds)
         finally:
             gate_stop.set()
+        self._settle(str(thread_id), wait=self.SEARCH_REASON_WAIT_SECONDS, final=True)
         self._search_failures(out, err_mark)
         self._stopped_searches(out)
         self._gate_refusals(out)
@@ -989,7 +1047,8 @@ class AppServer:
 
     # Adds each web search the runtime started this turn and never completed as a failed
     # ``webSearch`` item, with the provider's reason from stderr when it appears within
-    # ``SEARCH_REASON_WAIT_SECONDS`` (Codex 0.160 reports a refused search only there).
+    # ``SEARCH_REASON_WAIT_SECONDS`` (Codex 0.160 failed the call there and never completed
+    # the item; 0.171 completes it with no results, which ``_settle`` reads).
     def _search_failures(self, out: TurnResult, err_mark: int) -> None:
         left = [i for i in getattr(self, "_searching", {}).values()]
         self._searching = {}
@@ -1020,6 +1079,82 @@ class AppServer:
             out.items.append(item)
             if self.on_item is not None:
                 self.on_item(item)
+
+    # How a search Codex completed with no results ended, read from the thread's record.
+    # Codex 0.171 completes a standalone search the provider refused, or that failed, as a
+    # ``webSearch`` item with ``results`` null, the same as one that ran and returned none: the
+    # error goes only to the model, as the call's output (codex-rs ext/web-search/src/tool.rs
+    # at rust-v0.171.0). Codex records that output in the thread's rollout (the Thread's
+    # ``path``): a ``function_call_output`` whose ``output`` is a list of content items when
+    # the search ran, and the error text when it did not (ext/web-search/src/output.rs,
+    # protocol FunctionCallOutputBody); a hosted search is a ``web_search_call`` with its
+    # ``status``. Each item settled here is passed to ``on_item`` then, once.
+    # Inputs: ``wait`` seconds to wait for the record to say; ``final``: what is still not
+    #   said after that is recorded as failed, never as a search that ran.
+    def _settle(self, thread_id: str, *, wait: float = 0.0, final: bool = False) -> None:
+        if not self._unsettled:
+            return
+        deadline = time.monotonic() + wait
+        while True:
+            for payload in self._record_lines(thread_id):
+                kind = payload.get("type")
+                if kind == "function_call_output":
+                    cid, output = str(payload.get("call_id") or ""), payload.get("output")
+                    if cid in self._unsettled:
+                        ran = isinstance(output, list)
+                        self._settled(cid, ran, "" if ran else _search_error(output))
+                elif kind == "web_search_call":
+                    cid, status = str(payload.get("id") or ""), str(payload.get("status") or "")
+                    if cid in self._unsettled and status:
+                        self._settled(cid, status == "completed",
+                                      f"OpenAI's hosted search ended {status}")
+            if not self._unsettled or time.monotonic() >= deadline:
+                break
+            time.sleep(0.05)
+        if final:
+            for cid in list(self._unsettled):
+                self._settled(cid, False, "Codex reported this search with no results and "
+                                          "recorded no outcome for it")
+
+    # Records how the unsettled search ``cid`` ended: ran (``completed``), or ``failed``
+    # with ``reason``; then passes it to ``on_item``.
+    def _settled(self, cid: str, ran: bool, reason: str) -> None:
+        item = self._unsettled.pop(cid, None)
+        if item is None:
+            return
+        if ran:
+            item["status"] = "completed"
+        else:
+            item.update(status="failed", error={"message": reason,
+                                                "codexErrorInfo": SEARCH_FAILED})
+        if self.on_item is not None:
+            self.on_item(item)
+
+    # The response items this turn added to ``thread_id``'s record since it was last read
+    # (whole lines only; at most RECORD_READ_BYTES at a time); none without a record.
+    def _record_lines(self, thread_id: str) -> list[dict]:
+        path = self._records.get(thread_id)
+        if path is None:
+            return []
+        start = self._read_to.get(thread_id, 0)
+        try:
+            with open(path, "rb") as fh:
+                fh.seek(start)
+                data = fh.read(RECORD_READ_BYTES)
+        except OSError:
+            return []
+        end = data.rfind(b"\n")
+        if end < 0:
+            return []
+        self._read_to[thread_id] = start + end + 1
+        out = []
+        for line in data[:end].splitlines():
+            with contextlib.suppress(ValueError):
+                rec = json.loads(line)
+                if isinstance(rec, dict) and rec.get("type") == "response_item" \
+                        and isinstance(rec.get("payload"), dict):
+                    out.append(rec["payload"])
+        return out
 
     # Whether a web search the runtime started may go on: one the hook already allowed,
     # or one within the allowance (counted here). Past it, or under strict limits one that
@@ -1142,6 +1277,8 @@ class AppServer:
                 out.status = "failed"
                 out.rate_limits = dict(self.rate_limits)
                 return out
+            # A search completed with no results: its outcome as soon as the record says it.
+            self._settle(thread_id)
             try:
                 msg = self._events.get(timeout=1)
             except queue.Empty:
@@ -1207,12 +1344,20 @@ class AppServer:
                         int(self.boundary.get("search_allowance", {}).get(
                             "reported_after_stop") or 0) + 1
                     continue
+                unsettled = False
                 if item.get("type") == SEARCH_ITEM:
-                    # Completed: Codex's item says so only by arriving.
+                    # Completed: Codex's item says so only by arriving. One with results
+                    # ran; one without may have been refused or failed (``_settle``).
                     self._searching.pop(str(item.get("id") or ""), None)
+                    unsettled = (self.search and item.get("results") is None
+                                 and "status" not in item and bool(item.get("id")))
                     item.setdefault("status", "completed")
                     self.allowance.stamp(item)
                 out.items.append(item)
+                if unsettled:
+                    self._unsettled[str(item["id"])] = item
+                    self._settle(thread_id)
+                    continue
                 if item.get("type") == SEARCH_ITEM and not self.search:
                     # A search this session was not granted: the turn is
                     # stopped and fails; nothing of it is taken as an answer.
