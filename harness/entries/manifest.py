@@ -722,6 +722,10 @@ class Sandbox(_Strict):
     # only to a browser holding the short-lived address a signed-in request made for it
     # (harness.ui.previews). On this computer only. For a skill pack, its host's run.
     preview: bool = False
+    # Whether it keeps a home of its own across its runs (an agent that grows with use: what
+    # it learns, its memory and the skills it writes), held by Haskap under its data root
+    # (harness.entries.homes), bound read-write by the broker, which names the folder itself.
+    home: bool = False
     # The host agents an orchestrator drives in a terminal (interactively, in tmux panes:
     # adapters/_shared/host_agents.py ``interactive``). "codex": Codex's terminal, which
     # runs only with Haskap's checked shell as the jail's login shell (LaunchPlan

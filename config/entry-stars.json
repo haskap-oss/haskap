@@ -180,6 +180,12 @@
    "repo": "DataDog/guarddog",
    "stars": 1260
   },
+  "hermes-agent": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "NousResearch/hermes-agent",
+   "stars": 264965
+  },
   "humanizer": {
    "forge": "github",
    "read": "2026-11-20",
