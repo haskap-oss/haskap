@@ -961,6 +961,14 @@ class _Answer:
     price: Any
     call: CallRecord
     subscription: bool
+    # For a Chat Completions request sent as Messages: the stream's translator back to Chat
+    # Completions (harness.providers.chat_messages.Stream); None for every other answer.
+    bridge: Any = None
+
+    # The protocol the client reads: Chat Completions for a bridged answer, else its own.
+    @property
+    def client_protocol(self) -> str:
+        return wire.OPENAI_CHAT if self.bridge is not None else self.protocol
 
 
 # Returns: body with one_output_per_call applied and re-encoded; unchanged when it is
@@ -1242,10 +1250,17 @@ class _Handler(BaseHTTPRequestHandler):
         token = self._presented_token()
         grant = self.state.grant_for(token) if token else None
         route = self.path.split("?", 1)[0]
+        # A Chat Completions request on a route that speaks only Anthropic Messages (an
+        # entry's OpenAI-compatible client on an Anthropic API key): read as Chat
+        # Completions, sent as Messages, answered as Chat Completions (chat_messages).
+        bridged = False
         if grant is not None and grant.adapter:
             a = providers.adapter(grant.adapter)
+            bridged = bool(a is not None and not grant.rehost and route == "/chat/completions"
+                           and a.protocol_for(route) is None
+                           and a.protocol_for("/v1/messages") == wire.ANTHROPIC)
             provider = (a.id if a is not None and (
-                a.protocol_for(route) or relayed_protocol(grant, route)
+                a.protocol_for(route) or relayed_protocol(grant, route) or bridged
                 or (grant.rehost and route in _rehost_paths())) else None)
         else:
             a = None
@@ -1284,6 +1299,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reject(403, f"route not permitted: {call.route}", call)
         protocol = (a.protocol_for(route) or relayed_protocol(grant, route)
                     or wire.protocol_of(provider))
+        if bridged:
+            protocol = wire.OPENAI_CHAT
         # The one dispatch decision (harness.runtime.dispatch_gate), with the
         # connection as it is now (never a copy): a connection no longer
         # supported, restricted by the provider's rules, turned off or
@@ -1331,6 +1348,24 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = _named_model(grant, self.rfile.read(length) if length else b"")
         call.instructions = instructions_in(grant.role, body)
+        bridge = None
+        if bridged:
+            # Read as Chat Completions and sent on as the Messages request it means; from
+            # here on it is an Anthropic request like any other (its hosted tools checked,
+            # its searches bounded, its notes added, its output limited and its cost
+            # reserved, all in Messages), and only its answer goes back translated.
+            from harness.providers import chat_messages
+
+            try:
+                doc = json.loads(body or b"{}")
+                translated_req = chat_messages.request(doc if isinstance(doc, dict) else {})
+            except (ValueError, TypeError) as exc:
+                return self._reject(400, f"the request could not be read: {exc}", call)
+            opts = doc.get("stream_options") if isinstance(doc.get("stream_options"), dict) \
+                else {}
+            bridge = chat_messages.Stream(include_usage=opts.get("include_usage") is True)
+            body = json.dumps(translated_req).encode()
+            protocol, self.path = wire.ANTHROPIC, "/v1/messages"
         # An entry whose client speaks another protocol than the connection (Codex's
         # Responses API or Claude Code's Messages on OpenRouter): its request is read in
         # its own protocol (and checked for hosted tools so), then sent as Chat Completions
@@ -1428,11 +1463,22 @@ class _Handler(BaseHTTPRequestHandler):
                                 if self.state.stopping else f"upstream unreachable: {exc}", call)
 
         answer = _Answer(provider=provider, protocol=protocol, grant=grant, price=price,
-                         call=call, subscription=subscription)
+                         call=call, subscription=subscription, bridge=bridge)
         if not isinstance(out, bytes):
             return self._relay(out, answer)
         self._account(answer, status, out, headers)
         kind = "application/json"
+        if bridge is not None:
+            # Accounted from Anthropic's own answer above; the client reads Chat Completions.
+            from harness.providers import chat_messages
+
+            try:
+                out = (json.dumps(chat_messages.answer(json.loads(out))).encode()
+                       if status == 200 else chat_messages.error(status, out))
+            except (ValueError, AttributeError, TypeError):
+                out = json.dumps({"error": {"message": "the provider's answer could not be "
+                                                       "translated"}}).encode()
+                status = 502
         if translated is not None and status == 200:
             try:
                 _doc, out, kind = rehost.encode(translated,
@@ -1654,7 +1700,7 @@ class _Handler(BaseHTTPRequestHandler):
                         # given an error instead, and the call is recorded as
                         # failed.
                         account()
-                        send(_stream_error(answer.protocol, tally.stop))
+                        send(_stream_error(answer.client_protocol, tally.stop))
                         stopped = True
                         break
                     if tally.garbled:
@@ -1668,7 +1714,9 @@ class _Handler(BaseHTTPRequestHandler):
                         # The event that makes the answer whole: what it cost
                         # is on the ledger before the client has it.
                         account()
-                    send(event)
+                    # A bridged stream: each Messages event as the Chat Completions
+                    # chunks it means (none for some).
+                    send(answer.bridge.event(event) if answer.bridge is not None else event)
                 if stopped:
                     break
             rest = tally.rest()
@@ -1679,14 +1727,14 @@ class _Handler(BaseHTTPRequestHandler):
                     # fragment of an event the stream broke off in is not
                     # passed on (it would run into the error event).
                     account()
-                    send(_stream_error(answer.protocol, "network_error")
+                    send(_stream_error(answer.client_protocol, "network_error")
                          if not tally.garbled and answer.provider in ("glm", "glm-coding")
-                         else wire.stream_error(answer.protocol, answer.call.reason,
+                         else wire.stream_error(answer.client_protocol, answer.call.reason,
                                                 "stream_garbled" if tally.garbled
                                                 else "stream_unfinished"))
                 else:
                     account()
-                    send(rest)
+                    send(answer.bridge.event(rest) if answer.bridge is not None else rest)
         finally:
             with contextlib.suppress(Exception):
                 resp.close()

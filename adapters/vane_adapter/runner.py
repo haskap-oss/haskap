@@ -30,15 +30,6 @@ VANE_PORT, RELAY_PORT = 3001, 3002
 PROVIDER = "haskap"
 
 
-# Returns: The wire protocol of the provider ``model`` is on (harness.providers).
-def _protocol(model: str) -> str:
-    from harness import providers
-    from harness.providers import wire
-
-    a = providers.adapter_of(model)
-    return wire.protocol_of(a.id) if a is not None else wire.OPENAI_CHAT
-
-
 # Returns: Vane's config file for ``ctx``: its one model provider at the proxy and its SearxNG
 #   URL at the relay, set up (setupComplete), as its config manager reads it.
 def config_for(ctx, bare: str) -> dict:
@@ -81,8 +72,10 @@ class _Runner:
 
     # Returns: The launch of ask.mjs for the task's question (with the conversation so far
     #   when given), Vane's config written into its data folder in the scratch.
-    # Errors: ValueError without a question, without web search, or on an Anthropic API key
-    #   (Vane's own Anthropic client goes to api.anthropic.com itself, which no jail reaches).
+    #   On an Anthropic API key its Chat Completions are sent to Anthropic as Messages by
+    #   Haskap's proxy (harness.providers.chat_messages), so its OpenAI provider serves there
+    #   too; its own Anthropic provider, whose address is fixed to Anthropic, is not used.
+    # Errors: ValueError without a question or without web search.
     def prepare(self, ctx):
         from harness.entries import search_service
 
@@ -95,11 +88,6 @@ class _Runner:
         if not ctx.search_token:
             raise ValueError("Vane answers from the web, and this run has no web search"
                              + (f": {ctx.search_refusal}" if ctx.search_refusal else ""))
-        rehosted = ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost"
-        if not rehosted and _protocol(ctx.model) == "anthropic_messages":
-            raise ValueError("Vane speaks Chat Completions only; its Anthropic client goes "
-                             "to Anthropic itself, so it cannot run on an Anthropic API key "
-                             "here")
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         data = ctx.scratch / "vane"
         (data / "data").mkdir(parents=True, exist_ok=True)
