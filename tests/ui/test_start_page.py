@@ -11,7 +11,8 @@
 # draft and its files.
 # A cancelled or failed selection keeps the previous state, a failed send keeps
 # everything for another try, and a reload or coming back shows the same. A local
-# checkout needs no GitHub. The first message goes to Haskap (harness.haskap_agents;
+# checkout without GitHub chooses the repository, but the page stays locked until GitHub is
+# connected too: nothing can be typed or sent before both steps are done. The first message goes to Haskap (harness.haskap_agents;
 # its client is the stand-in of tests/support/planner_standin.py), on the project chosen.
 # Needs Chrome, a sandbox and Landlock ABI 6. HASKAP_TEST_SHOTS=<dir> keeps screenshots
 # (stand-in GitHub, fake token and account).
@@ -409,25 +410,28 @@ def test_the_three_steps_stay_until_the_first_message(journey, tmp_path, size, m
     assert "notes.txt" in standin.texts[0], "the file went with the first message"
 
 
-# Choosing a local checkout completes step 2 without GitHub, puts focus in the composer
-# and sends the task on that checkout.
+# Choosing a local checkout completes step 2 without GitHub, but the start page stays locked
+# until GitHub is connected too (the owner's rule): the box is read-only, the round button
+# disabled, the box says to connect GitHub first, and nothing is sent.
 @pytest.mark.parametrize("size", ["desktop"])
-def test_a_local_checkout_needs_no_github(journey, tmp_path, size, monkeypatch):
+def test_a_local_checkout_still_needs_github(journey, tmp_path, size, monkeypatch):
     from harness.haskap_agents import planner as new_planner
     from tests.support.browser import Page
 
-    standin = planner_standin.install(monkeypatch)
+    planner_standin.install(monkeypatch)
     checkout = tmp_path / "checkout"
     subprocess.run(["git", "clone", "-q", str(journey["bare"]), str(checkout)], check=True,
                    capture_output=True)
     subprocess.run(["git", "-C", str(checkout), "remote", "remove", "origin"], check=True)
+    before = len(new_planner.listing())
     page = Page(tmp_path / "chrome", *SIZES[size])
     try:
         signin.open_signed_in(page, journey)
         page.js("await until(() => document.querySelectorAll('[data-part=first-run-step]').length === 3"
                 " && ghLoaded && metaLoaded); return 1")
         page.js(MARK)
-        page.js(TYPE.format(text=json.dumps("Count the last partial page.")))
+        first = page.js(STATE)
+        locked = page.js("const i = document.getElementById('input'); return [i.readOnly, i.placeholder]")
         # Step 2 without GitHub: the local checkout.
         page.click(REPO)
         page.js("[...(await until(() => document.querySelector('.modal.github'))).querySelectorAll('button')]"
@@ -438,23 +442,23 @@ def test_a_local_checkout_needs_no_github(journey, tmp_path, size, monkeypatch):
                 " (await until(() => [...document.querySelectorAll('.modal button')].find(b => b.textContent === 'Understood'), 60000)).click();"
                 " await until(() => !document.querySelector('.modal')); return 1")
         local = page.js(STATE)
-        standin.holding.set()
-        focused = page.js(FOCUS)
+        still = page.js("const i = document.getElementById('input'); return [i.readOnly, i.placeholder]")
         _shot(page, f"{size}-8-local-checkout-without-github.png")
-        page.click("#send")
-        page.js("await until(() => location.hash.startsWith('#planner/planner-'), 30000); return 1")
-        sid = page.js("return location.hash.split('/')[1]")
+        page.js("document.getElementById('send').click(); await new Promise(r => setTimeout(r, 300));"
+                " return 1")
+        assert not page.js("return location.hash.startsWith('#planner/')")
         assert not page.errors, page.errors
     finally:
-        standin.holding.clear()
         page.close()
+    assert locked == [True, "Connect GitHub and choose a repository first"], locked
+    assert not first["send"]
     s1, s2, s3 = local["steps"]
     assert local["same"] and not local["compact"]
-    # GitHub is not connected and not needed: no check, no Change; the
-    # repository is chosen and the task can be sent.
-    assert s1["state"] != "done" and not s1["check"] and "Change" not in s1["buttons"]
+    # The repository is chosen; GitHub is the step to take now, and the box waits for it.
     assert s2["state"] == "done" and s2["check"] and s2["detail"].startswith("checkout")
-    assert s3["state"] == "current" and local["send"] and local["draft"] == "Count the last partial page."
-    assert focused["input"] and focused["step3"] and focused["window"] == 0, focused
+    assert s1["state"] == "current" and "Connect" in s1["buttons"]
+    assert s1["detail"] == "needed to start, and to publish a pull request"
+    assert s3["state"] == "later" and not local["send"] and local["draft"] == ""
+    assert still == [True, "Connect GitHub first"], still
     assert _get(journey, "/api/github")["connected"] is False
-    assert Path(new_planner.get(sid)["project"]["path"]).resolve() == checkout.resolve()
+    assert len(new_planner.listing()) == before, "nothing was sent"
