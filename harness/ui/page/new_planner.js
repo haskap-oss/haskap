@@ -110,7 +110,7 @@ function npAgent(cid, v, refresh){
   const out = el('div'); out.setAttribute('role', 'status');
   if (a.saved) {
     const go = el('a', null, 'Open ' + a.saved.name + ' in Agents and workflows'); go.href = '#agent-profiles';
-    go.dataset.part = 'np-agent-open'; go.onclick = e => { e.preventDefault(); awOpenAgent(a.saved.id); };
+    go.dataset.part = 'np-agent-open'; go.onclick = e => { e.preventDefault(); open('profiles', '', a.saved.id); };
     out.append(el('span', null, 'Saved. '), go);
   } else {
     const save = el('button', 'primary', 'Save agent'); save.type = 'button'; save.id = 'np-save-agent';
@@ -313,7 +313,8 @@ function npGuestRetry(cid, c, refresh){
 // the larger budget at the request allowance (POST .../approve-more), Reconnect, or Agent profiles.
 // Returns the element (#failed-turn).
 function npStop(cid, v, refresh){
-  const t = v.stop;
+  // Haskap's model is its Agent profile, "spec".
+  const t = v.stop, who = 'spec';
   const m = el('div', 'np-stop'); m.id = 'failed-turn'; m.dataset.state = t.kind;
   const box = el('div', 'turn-error'); box.setAttribute('role', 'status'); box.dataset.part = 'turn-failure';
   box.append(el('b', null, t.error));
@@ -336,8 +337,7 @@ function npStop(cid, v, refresh){
   }
   if (t.kind === 'plan_limit') {
     const prof = el('button', 'ghost', 'Change its models'); prof.type = 'button'; prof.id = 'open-planner-profile';
-    // Its View agent in Agents and workflows, with its model menu open (page/myagents.js).
-    prof.onclick = () => awOpenAgent('haskap', {model: true}); row.append(prof);
+    prof.onclick = () => goHash('#agent-profiles/' + who); row.append(prof);
   }
   let retry;
   if (t.kind === 'planning_requests' || t.kind === 'planning_spend') {
