@@ -311,10 +311,38 @@ def test_its_launch_points_both_clients_at_the_proxy_and_logs_into_its_outputs(t
         "report.model=claude-haiku-5-5"}
     assert (ctx.scratch / "task.md").read_text() == "Predict y from x; RMSE.\n"
     assert ctx.workspace in plan.rw and data in plan.ro
-    # On its OpenAI-compatible client it writes no report (see the runner).
+    # On its OpenAI-compatible client it writes its report too (the shim gives its library's
+    # Chat Completions call the limit AIDE names in the Responses API's word).
     other = _runner().prepare(_ctx(tmp_path, "Predict y.", model="kimi-code/kimi-k2.6",
                                    data=data))
-    assert "generate_report=False" in other.argv and "agent.code.model=kimi-k2.6" in other.argv
+    assert "generate_report=True" in other.argv and "agent.code.model=kimi-k2.6" in other.argv
+
+
+# The shim's one addition: the OpenAI library's Chat Completions call takes max_output_tokens
+# as max_completion_tokens, every other argument as it is, wrapped once.
+def test_the_shim_gives_chat_completions_its_output_limit(monkeypatch):
+    import sys
+
+    from openai.resources.chat.completions import Completions
+
+    shim_dir = str(Path(__file__).resolve().parents[2] / "adapters" / "aide_adapter" / "shim")
+    sys.path.insert(0, shim_dir)
+    try:
+        import haskap_aide_run as shim
+    finally:
+        sys.path.remove(shim_dir)
+    seen = {}
+
+    def fake(self, *args, **kwargs):
+        seen.update(kwargs)
+        return "answer"
+
+    monkeypatch.setattr(Completions, "create", fake)
+    shim._chat_output_limit()
+    shim._chat_output_limit()
+    assert Completions.create(object(), model="m", max_output_tokens=4096, messages=[]) == \
+        "answer"
+    assert seen == {"model": "m", "max_completion_tokens": 4096, "messages": []}
 
 
 def test_it_refuses_without_data(tmp_path):

@@ -6,9 +6,13 @@
 #   relay at HASKAP_BROWSER_CDP (harness.runtime.browser_relay); its model is the run's, at
 #   Haskap's proxy with the run's grant token: its OpenAI-compatible client (ChatOpenAI with a
 #   base_url, Chat Completions) on every connection, or, for an Anthropic model on an API key,
-#   Pydantic AI's Anthropic model on its Anthropic client, at the proxy the same way. Writes
-#   its answer (result.md) and its record (run.json: status, steps, usage, error, downloads)
-#   to the outputs folder.
+#   Pydantic AI's Anthropic model on its Anthropic client, at the proxy the same way. Its own
+#   web search (Agent(web_search=True), the search() its model may call) is answered by
+#   Haskap's search service when the run has a search grant (HaskapWebSearch: each search
+#   recorded and held to the run's search limit, as every entry's is), in place of Browser
+#   Use's paid search service, which needs its key: the same search() in the same shape.
+#   Writes its answer (result.md) and its record (run.json: status, steps, usage, error,
+#   downloads, searches) to the outputs folder.
 # Used by: adapters/browser_use_adapter/runner.py (the entry point's command).
 #
 # Exit codes: 0 it finished; 3 it ended without finishing (its own error or limit, said in
@@ -39,15 +43,68 @@ def model_for(bare: str, provider: str):
     return ChatOpenAI(bare, base_url=base, api_key=token)
 
 
+# browser-use's search() (browser_use/search.py WebSearch: called with a query, an optional
+# number of results and category; answers {"results": [...]}), answered by Haskap's search
+# service on the run's search grant (adapters/_shared/search_env.py), every search recorded by
+# Haskap. ``preflight`` finds nothing to check, and nothing is charged (``charges``): the
+# run's searches are Haskap's.
+def _search_error(words: str) -> Exception:
+    from browser_use.search import SearchError
+
+    return SearchError(words)
+
+
+class HaskapWebSearch:
+    def __init__(self) -> None:
+        self.url = os.environ["HASKAP_SEARCH_URL"]
+        self.token = os.environ["HASKAP_SEARCH_TOKEN"]
+        self.charges: list[float] = []
+        self.searches: list[dict] = []
+
+    def __call__(self, query, num_results=None, category=None) -> dict:
+        import urllib.error
+        import urllib.request
+
+        if not isinstance(query, str) or not query.strip():
+            raise _search_error("search(query) needs text.")
+        body = {"query": query.strip()[:500], "max_results": int(num_results or 5)}
+        req = urllib.request.Request(self.url, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Authorization": f"Bearer {self.token}",
+                                              "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                doc = json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            self.searches.append({"query": query, "results": []})
+            words = ("this run's searches are used up" if e.code == 429
+                     else f"Haskap's search answered HTTP {e.code}")
+            raise _search_error(f"Search failed: {words}.") from None
+        except (OSError, ValueError) as e:
+            raise _search_error(f"Search failed: {e}") from None
+        hits = [{"title": h.get("title") or "", "url": h.get("url") or "",
+                 "content": h.get("snippet") or ""}
+                for h in doc.get("results") or [] if isinstance(h, dict)]
+        self.searches.append({"query": query, "results": [h["url"] for h in hits]})
+        return {"results": hits}
+
+    def preflight(self) -> None:
+        return None
+
+
 async def _run(args) -> int:
     from browser_use import Agent, Browser
 
     task = Path(args.task).read_text(encoding="utf-8").strip()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    search = HaskapWebSearch() if os.environ.get("HASKAP_SEARCH_URL") else None
+    if search is not None:
+        # Its search() on Haskap's search service: the Agent's own way to get its search
+        # object (Agent._web_search), given Haskap's in place of Browser Use's paid one.
+        Agent._web_search = lambda self: search if self.web_search else None
     agent = Agent(task, llm=model_for(args.model, args.provider),
                   browser=Browser(cdp_url=os.environ["HASKAP_BROWSER_CDP"]),
-                  workspace=args.workspace)
+                  workspace=args.workspace, web_search=search is not None)
     result = await agent.run(max_steps=args.max_steps, timeout=args.timeout)
     final = result.final_result() or ""
     (out / "result.md").write_text((final.strip() or "(browser-use gave no answer)") + "\n",
@@ -56,7 +113,8 @@ async def _run(args) -> int:
               "success": result.success, "steps": result.steps,
               "duration_s": round(float(result.duration_s or 0), 1),
               "usage": dict(result.usage or {}), "error": result.error or "",
-              "downloads": [p.name for p in result.downloads]}
+              "downloads": [p.name for p in result.downloads],
+              "searches": search.searches if search is not None else []}
     judged = getattr(result, "judgement", None)
     if judged is not None:
         record["judgement"] = {k: getattr(judged, k, None) for k in (

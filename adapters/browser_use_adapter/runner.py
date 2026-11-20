@@ -13,8 +13,10 @@
 #     connection (re-hosted on the plans), or Pydantic AI's Anthropic model for an Anthropic
 #     model on an API key;
 #   * its telemetry and update check off (ANONYMIZED_TELEMETRY=false, which browser-harness
-#     reads too; BROWSER_USE_NO_UPDATE_CHECK=1); its own web search is off (Agent's default:
-#     it needs a Browser Use key); its judge runs on the run's model, as by default;
+#     reads too; BROWSER_USE_NO_UPDATE_CHECK=1); its own web search (search()) is on with a
+#     search grant, answered by Haskap's search service (the shim: each search recorded, as
+#     every entry's), in place of Browser Use's paid one; its judge runs on the run's model,
+#     as by default;
 #   * the REPL its model writes Python in runs inside its jail, which has no network but the
 #     proxy and the relay; every program it starts is checked at the kernel first;
 #   * a task may start with a settings line ``steps: N`` (its max_steps, 25 by default).
@@ -28,7 +30,7 @@ import json
 import re
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import model_env, search_env
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -94,6 +96,8 @@ class _Runner:
             # it is in the jail's own /tmp (empty, the jail's alone), not the long scratch path.
             "BH_RUNTIME_DIR": "/tmp/haskap-bh",
             **model_env.for_manifest(ctx),
+            # Its search() on Haskap's search service, with the run's search grant.
+            **search_env.for_run(ctx),
         }
         from harness.entries import install
 

@@ -8,15 +8,21 @@
 #     an Anthropic API key too: the proxy sends its Chat Completions to Anthropic as
 #     Messages, harness.providers.chat_messages, so its fixed Anthropic address is not used);
 #   * its voices are its "openai" TTS provider (the OpenAI client, OPENAI_BASE_URL): Kokoro TTS
-#     on loopback in the jail with the pinned Kokoro-82M weights, one Kokoro voice per host.
-#     Its free default, Edge TTS, sends the text to Microsoft and is never used; nor are
-#     ElevenLabs, OpenAI's own voices or Google's;
+#     on loopback in the jail with the pinned Kokoro-82M weights, one Kokoro voice per host;
+#     or, with ``voices: edge`` (optionally two Edge voice names after it), its own free
+#     default, Edge TTS, which sends the script to Microsoft's read-aloud service through the
+#     public-web way out; or, with ``voices: elevenlabs`` (optionally two of its voice
+#     names), ElevenLabs on the person's own ElevenLabs account (harness.entries.accounts,
+#     connected on its page; its key only in the run's own .env). OpenAI's own voices and
+#     Google's are its other providers' (see the manifest);
 #   * its two LangChain Hub prompts are served on loopback from pinned copies
 #     (LANGSMITH_ENDPOINT), never pulled from LangChain Hub;
 #   * the pages the task names are read through Haskap's fetch; its documents are the
 #     ``documents`` input (else the workspace's): PDFs read by its own PDF reader, text files
-#     as text. Not used: its YouTube transcripts (YouTube's unofficial transcript API), its
-#     topic search (Gemini's Google search, which needs a key) and its image input (Gemini).
+#     as text; a YouTube link is read by its own YouTube transcriber (YouTube's transcript
+#     service, through the public-web way out). Its topic search (Gemini's Google search) and
+#     its image input (Gemini) need the person's own Gemini key, which Haskap cannot connect
+#     yet.
 #   The podcast and transcript are written to podcast.mp3 and transcript.txt in its outputs
 #   folder, with podcast.json.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
@@ -56,6 +62,18 @@ HOST_VOICES = {
     "chinese": ("zf_xiaobei", "zm_yunjian"), "mandarin": ("zf_xiaobei", "zm_yunjian"),
 }
 _VOICE = re.compile(r"^[abefhijpz][fm]_[a-z]+$")
+# An Edge voice's name (en-US-JennyNeural), and its two voices by default (its own config's).
+_EDGE_VOICE = re.compile(r"^[a-z]{2,3}-[A-Z]{2,4}-[A-Za-z]+Neural$")
+EDGE_VOICES = ("en-US-JennyNeural", "en-US-EricNeural")
+# ElevenLabs' two voices by default (its own config's).
+ELEVENLABS_VOICES = ("Chris", "Jessica")
+# The links its own YouTube transcriber reads (its config's youtube_url_patterns).
+_YOUTUBE = re.compile(r"^https?://(www\.|m\.)?(youtube\.com/(watch|shorts|live)|youtu\.be/)")
+
+
+# Returns: Whether ``url`` is a YouTube video its own transcriber reads.
+def is_youtube(url: str) -> bool:
+    return bool(_YOUTUBE.match(url))
 
 
 # Returns: Its request from the task's text: the pages (url: lines), the settings and the
@@ -85,10 +103,27 @@ def parse_task(text: str) -> dict:
     only = settings.get("transcript-only", "no").lower()
     if only not in ("yes", "no"):
         raise ValueError("transcript-only: must be yes or no")
-    if "voices" in settings:
+    tts = "openai"
+    said = settings.get("voices", "").strip()
+    if said.lower().startswith("elevenlabs"):
+        tts = "elevenlabs"
+        names = tuple(v.strip() for v in said[10:].split(",") if v.strip())
+        voices = names or ELEVENLABS_VOICES
+        if len(voices) != 2:
+            raise ValueError("voices: elevenlabs names two of its voices after it, such as "
+                             "elevenlabs Chris, Jessica (or none, for its own)")
+    elif said.lower().startswith("edge"):
+        tts = "edge"
+        names = tuple(v.strip() for v in said[4:].split(",") if v.strip())
+        voices = names or EDGE_VOICES
+        if len(voices) != 2 or not all(_EDGE_VOICE.match(v) for v in voices):
+            raise ValueError("voices: edge names two Edge voices after it, such as "
+                             "edge en-GB-SoniaNeural, en-GB-RyanNeural (or none, for its own)")
+    elif "voices" in settings:
         voices = tuple(v.strip() for v in settings["voices"].split(","))
         if len(voices) != 2 or not all(_VOICE.match(v) for v in voices):
-            raise ValueError("voices: names two Kokoro voices, such as af_heart, am_michael")
+            raise ValueError("voices: names two Kokoro voices, such as af_heart, am_michael, "
+                             "or edge for Edge's voices")
     else:
         voices = HOST_VOICES.get(language.lower())
         if voices is None:
@@ -97,7 +132,7 @@ def parse_task(text: str) -> dict:
                 + ", ".join(sorted({k.title() for k in HOST_VOICES})) + " (or name voices:)")
     return {"urls": urls, "notes": "\n".join(notes).strip(), "language": language,
             "longform": length == "long", "transcript_only": only == "yes",
-            "voices": list(voices), "name": settings.get("name", ""),
+            "voices": list(voices), "tts": tts, "name": settings.get("name", ""),
             "tagline": settings.get("tagline", ""),
             "style": [s.strip() for s in settings.get("style", "").split(",") if s.strip()],
             "instructions": settings.get("instructions", "")}
@@ -124,14 +159,17 @@ def documents_of(ctx) -> tuple[list[Path], list[Path]]:
 def conversation(req: dict) -> dict:
     out = {"output_language": req["language"],
            "text_to_speech": {
-               "default_tts_model": "openai",
+               "default_tts_model": req.get("tts", "openai"),
                "output_directories": {"transcripts": "data/transcripts",
                                       "audio": "data/audio"},
                "temp_audio_dir": "data/audio/tmp/",
                "audio_format": "mp3",
-               "openai": {"default_voices": {"question": req["voices"][0],
-                                             "answer": req["voices"][1]},
-                          "model": "kokoro"}}}
+               **({req["tts"]: {"default_voices": {"question": req["voices"][0],
+                                                   "answer": req["voices"][1]}}}
+                  if req.get("tts") in ("edge", "elevenlabs") else
+                  {"openai": {"default_voices": {"question": req["voices"][0],
+                                                 "answer": req["voices"][1]},
+                              "model": "kokoro"}})}}
     for key, value in (("podcast_name", req["name"]), ("podcast_tagline", req["tagline"]),
                        ("conversation_style", req["style"]),
                        ("user_instructions", req["instructions"])):
@@ -161,14 +199,14 @@ class _Runner:
         if why or not (ffmpeg_dir / "ffprobe").is_file():
             raise ValueError(why or f"its installation lacks FFmpeg (harness entries install "
                              f"{ctx.entry.id})")
-        if req["urls"] and not ctx.search_token:
+        if [u for u in req["urls"] if not is_youtube(u)] and not ctx.search_token:
             raise ValueError("it reads pages through Haskap's fetch, which this run does not "
                              "have" + (f": {ctx.search_refusal}" if ctx.search_refusal else ""))
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         request = {"urls": req["urls"], "notes": req["notes"],
                    "pdfs": [str(p) for p in pdfs], "texts": [str(p) for p in texts],
                    "documents": [p.name for p in pdfs + texts],
-                   "voices": req["voices"], "longform": req["longform"],
+                   "voices": req["voices"], "tts": req["tts"], "longform": req["longform"],
                    "transcript_only": req["transcript_only"],
                    "conversation": conversation(req),
                    "model": f"litellm_proxy/{bare}", "key_label": "LITELLM_PROXY_API_KEY"}
@@ -189,7 +227,19 @@ class _Runner:
         # Its documented .env (its Config reads keys from there): the placeholder key its
         # "openai" voice requires, for Kokoro, which takes none. (Haskap passes no *_API_KEY
         # variable but the run's grant token into a jail.)
-        (work / ".env").write_text("OPENAI_API_KEY=kokoro\n", encoding="utf-8")
+        from harness.entries import accounts
+
+        keys = accounts.env_for(ctx.entry.manifest)
+        if req["tts"] == "elevenlabs" and not keys.get("ELEVENLABS_API_KEY"):
+            raise ValueError("its ElevenLabs voices need your ElevenLabs account: connect it "
+                             "on Podcastfy's page (Setup)")
+        # The person's ElevenLabs key, when its voices are asked for: only in this run's own
+        # .env (its Config reads it there), never in its environment.
+        env_file = "OPENAI_API_KEY=kokoro\n" + (
+            f"ELEVENLABS_API_KEY={keys['ELEVENLABS_API_KEY']}\n"
+            if req["tts"] == "elevenlabs" else "")
+        (work / ".env").write_text(env_file, encoding="utf-8")
+        (work / ".env").chmod(0o600)
         python = install / "venv" / "bin" / "python"
         argv = [str(python), "-m", "haskap_podcastfy_run",
                 "--request", str(work / "request.json"),

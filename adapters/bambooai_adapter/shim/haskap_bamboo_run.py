@@ -147,6 +147,23 @@ def write_figures(messages: list[dict], folder: Path) -> list[str]:
     return out
 
 
+# Writes the synthesis infographic BambooAI drew (an SVG its own renderer made from its model's
+#   outline; no image model) as infographic.svg in folder. Returns: the file written, or "".
+def write_infographic(messages: list[dict], folder: Path) -> str:
+    import base64
+
+    for m in reversed(messages):
+        if m.get("type") != "synthesis_image" or not m.get("data"):
+            continue
+        try:
+            data = base64.b64decode(str(m["data"]))
+        except ValueError:
+            return ""
+        (folder / "infographic.svg").write_bytes(data)
+        return "infographic.svg"
+    return ""
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Ask BambooAI one question over one data file.")
     ap.add_argument("--question", required=True)
@@ -176,6 +193,7 @@ def main(argv: list[str] | None = None) -> int:
     results = next((str(m.get("data") or "") for m in reversed(messages)
                     if m.get("type") == "code_exec_results"), "")
     figures = write_figures(messages, out / "figures")
+    infographic = write_infographic(messages, out)
     if answer:
         (out / "report.md").write_text(answer.rstrip() + "\n", encoding="utf-8")
     if code:
@@ -184,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
         (out / "results.txt").write_text(results, encoding="utf-8")
     record = {"status": getattr(run, "status", ""), "replay": getattr(run, "replay_status", ""),
               "question": args.question.strip(), "mode": args.mode, "figures": figures,
+              "infographic": infographic,
               "searches": search.searches if search else [],
               "messages": [m.get("type") for m in messages]}
     (out / "run.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

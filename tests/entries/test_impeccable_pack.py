@@ -132,7 +132,7 @@ def test_its_network_and_its_risk_match_what_it_can_do():
     assert set(m.network.hosts) == {"impeccable.style", "api.impeccable.style",
                                     "app.impeccable.style", "fonts.googleapis.com",
                                     "fonts.gstatic.com"}
-    assert m.network.web == "public"
+    assert m.network.web == "public" and m.network.images is True
     assert m.risk.tier == "R2" and len(m.risk.reasons) >= 2
     text = " ".join(m.risk.reasons)
     assert "Impeccable" in text and "recorded" in text and "checked" in text

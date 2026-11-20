@@ -66,6 +66,8 @@ controls:
   credit: graph-node
 risk:
   tier: R0
+  reasons:
+    - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it; it has no network but Haskap's model proxy."
 tests:
   offline: [tests/entries/test_mini_swe_agent_adapter.py]
   live: [api_key, openrouter, claude_sub, chatgpt_sub]

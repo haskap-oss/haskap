@@ -235,3 +235,54 @@ def test_it_runs_jailed_and_reads_a_page_through_the_relay(tmp_path):
     assert audit and all(r.get("decision") == "allow" for r in audit), audit
     started = " ".join(" ".join(r.get("argv") or []) for r in audit)
     assert "browser_harness.daemon" in started and "browser_use.repl.worker" in started
+
+
+# Its search() is answered by Haskap's search service on the run's search grant, in the shape
+# browser-use's own search answers ({"results": [{"title", "url", "content"}]}), each search
+# noted in its record; the run's searches are Haskap's, nothing is charged.
+def test_its_search_is_haskaps_recorded_search(monkeypatch):
+    import json as _json
+    import sys
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            seen.append((self.headers.get("Authorization"),
+                         _json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            out = _json.dumps({"results": [{"title": "Haskap", "url": "https://e.org/h",
+                                            "snippet": "A berry."}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HASKAP_SEARCH_URL", f"http://127.0.0.1:{srv.server_port}/search")
+    monkeypatch.setenv("HASKAP_SEARCH_TOKEN", "hx-search")
+    shim_dir = str(Path(__file__).resolve().parents[2] / "adapters" / "browser_use_adapter"
+                   / "shim")
+    sys.path.insert(0, shim_dir)
+    try:
+        import haskap_browser_use_run as shim
+    finally:
+        sys.path.remove(shim_dir)
+    try:
+        s = shim.HaskapWebSearch()
+        got = s("haskap berry", num_results=3)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert got == {"results": [{"title": "Haskap", "url": "https://e.org/h",
+                                "content": "A berry."}]}
+    assert seen == [("Bearer hx-search", {"query": "haskap berry", "max_results": 3})]
+    assert s.searches == [{"query": "haskap berry", "results": ["https://e.org/h"]}]
+    assert s.preflight() is None and s.charges == []
+    m = registry.load_one("browser-use").manifest
+    assert m.network.search == "haskap" and m.controls["search"] == "recorded"

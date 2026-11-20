@@ -588,8 +588,9 @@ function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd
 // version (its tag, else its commit's first 7 characters), Licence (its name, " · non-free" when it is not
 // free), Made by and Risk (its word, then under it what that means for this entry in dim text: the
 // tier's sentence and the manifest's reasons, risk.about, harness.ui.entries_routes.risk_about).
-// Nothing else: how it runs and where it works are its graph's and the start form's. Its footer has
-// a quiet Uninstall when it can be (catalogWorkflowFoot).
+// Once it is installed, its Setup (catalogSetup): what only this entry needs, never in global
+// Settings. Nothing else: how it runs and where it works are its graph's and the start form's. Its
+// footer has a quiet Uninstall when it can be (catalogWorkflowFoot).
 function catalogWorkflow(body, e){
   const page = el('div', 'cat-entry'); page.dataset.part = 'catalog-entry'; page.dataset.entry = e.id;
   const c = e.credit || {};
@@ -605,10 +606,40 @@ function catalogWorkflow(body, e){
   }
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
+  catalogSetup(page, e);
   // A skill pack: Use it.
   if (e.kind === 'skill-pack') { const use = el('section', 'cat-use'); use.dataset.part = 'catalog-use'; page.append(use); catalogUse(use, e); }
   body.append(page, foot);
   catalogWorkflowFoot(foot, e);
+}
+
+// An installed entry's Setup (into page): only what this entry needs, shown once it is
+// installed: Images (which connection pays for its pictures, or what to connect) and its own
+// account with its vendor (catalogAccount). Nothing for an entry that needs none of them.
+function catalogSetup(page, e){
+  if (!e.installed || !(e.images || e.signin)) return;
+  const box = el('section', 'cat-setup'); box.dataset.part = 'catalog-setup';
+  const h = el('h4', null, 'Setup'); h.id = 'cat-setup-h-' + e.id; box.setAttribute('aria-labelledby', h.id);
+  const dl = el('dl', 'cat-facts'); box.append(h, dl);
+  if (e.images) catalogFact(dl, 'Images', e.images.how).dataset.part = 'catalog-images';
+  if (e.signin) catalogAccount(catalogFact(dl, e.signin.name, ''), e.signin);
+  page.append(box);
+}
+
+// An entry's own account (into dd): "Signed in" with the sign-out command, or "Signed out" with
+// the vendor's own sign-in command to run in the person's own terminal, each with a Copy button;
+// "Install it first" while it is not installed. Haskap never runs either command.
+function catalogAccount(dd, a){
+  dd.dataset.part = 'catalog-account';
+  const state = el('span', null, a.signed_in ? 'Signed in' : 'Signed out'); state.dataset.part = 'catalog-account-state';
+  dd.append(state);
+  const cmd = a.signed_in ? a.signout : a.signin;
+  if (!cmd) { if (!a.signed_in) dd.append(el('p', 'cat-risk-about', 'Install it first; then its sign-in command is shown here.')); return; }
+  dd.append(el('p', 'cat-risk-about', a.signed_in ? 'To sign out, run this in your own terminal:' : 'To sign in, run this in your own terminal (it opens your browser):'));
+  const code = el('code', 'mono', cmd); code.dataset.part = 'catalog-account-command';
+  const copy = el('button', 'ghost small', 'Copy'); copy.type = 'button';
+  copy.addEventListener('click', () => { try { navigator.clipboard.writeText(cmd); copy.textContent = 'Copied'; } catch (_) {} });
+  dd.append(code, copy);
 }
 
 // A skill pack's Use it (into box), in its View workflow: Ask Haskap to use it (a new conversation

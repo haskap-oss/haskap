@@ -46,6 +46,9 @@ HEARTBEAT = 30.0
 # it may set. The one past the limit is refused and the run stopped.
 WEB_LIMIT = 100
 MAX_WEB_LIMIT = 2000
+# The folder in a run's scratch where an entry's live preview bridge keeps its socket and the
+# ports listening in its jail (manifest sandbox.preview; harness.ui.previews reads it).
+PREVIEW_DIR = "haskap-preview"
 # The longest an entry may stay paused inside its run (its whole jail held); then it is
 # stopped. Each pause's length is recorded with its resume. HASKAP_ENTRY_PAUSE_MAX_S sets it.
 PAUSE_MAX_S = 3600
@@ -209,13 +212,17 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         d.mkdir(parents=True, exist_ok=True)
     # An entry that calls no model holds no grant and has no way to the proxy.
     calls_model = getattr(m.models, "protocol", "") != "none"
-    token, grant_id = (_model_grant(m, proxy_state, entry.id, provider, connection, call_id)
+    # Whether it makes images (its own manifest's, or its skill pack's network.images).
+    makes_images = bool(getattr(m.network, "images", False)
+                        or (pack is not None and getattr(pack.manifest.network, "images", False)))
+    token, grant_id = (_model_grant(m, proxy_state, entry.id, provider, connection, call_id,
+                                    images=makes_images)
                        if calls_model else ("", ""))
     # A second connection's grant: the same admitted call, so the same budget and bounds.
     more, second_grants = (), []
     if second_connection:
         token2, grant2 = _model_grant(m, proxy_state, entry.id, second[0], second_connection,
-                                      call_id)
+                                      call_id, images=makes_images)
         more = (Connection(connection=second_connection, model=second[1],
                            proxy_token=token2),)
         second_grants = [grant2]
@@ -262,6 +269,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             plan = runner.prepare(ctx)
         except ValueError as exc:
             raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
+        if pack is not None and makes_images and token:
+            # A skill pack that makes images: its tools find OpenAI's Images API at the proxy,
+            # on the run's grant (harness.runtime.images), unless its host set them itself.
+            from dataclasses import replace as _replace_env
+
+            plan = _replace_env(plan, env={
+                "OPENAI_BASE_URL": f"http://127.0.0.1:{broker.PROXY_PORT}",
+                "OPENAI_API_KEY": token, **dict(plan.env)})
         if plan.model_names and grant_id:
             # The names its client is given for the run's model, read back as it by the proxy.
             bare = model.split("/", 1)[1] if "/" in model else model
@@ -396,6 +411,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # an entry whose browser runs in a jail of its own (the broker starts it).
                 **({"browser": browser.request} if browser is not None else {}),
                 **({"meter_socket": _as_tmp(meter.path, tmp)} if meter is not None else {}),
+                # Its live preview's folder (manifest sandbox.preview, its own or its pack's):
+                # the bridge's socket and the ports listening in its jail (harness.ui.previews).
+                **({"preview_dir": str(scratch / PREVIEW_DIR)}
+                   if m.sandbox.preview or (pack is not None and pack.manifest.sandbox.preview)
+                   else {}),
                 # The project's own log lines its signal rules name, sent as they come.
                 **({"lines": request_lines} if request_lines else {}),
                 **({"skills_socket": _as_tmp(skills_svc.path, tmp),
@@ -571,15 +591,18 @@ def _through_gate(m, connection: str) -> bool:
 # alive, and on a plan the entry is re-hosted on, it is re-hosted.
 # Returns: (token, grant id).
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
-                 call_id: str) -> tuple[str, str]:
+                 call_id: str, images: bool = False) -> tuple[str, str]:
     rehosted = m.models.connections.get(connection) == "rehost"
     # The provider's own web search only where its manifest allows it (recorded by the
-    # proxy); every other provider-hosted tool is refused.
+    # proxy), and its own image tool only for an entry that makes images (charged by the
+    # proxy, harness.runtime.images); every other provider-hosted tool is refused.
     hosted = frozenset({"web_search"}) if getattr(m.network, "hosted_search", False) \
         else frozenset()
+    if images:
+        hosted |= {"image_generation"}
     return proxy_state.mint(role=f"entry:{entry_id}", entry_id=entry_id, adapter=provider,
                             call_id=call_id, ttl=proxy_grant_ttl(), hosted_tools=hosted,
-                            rehost=connection if rehosted else "")
+                            rehost=connection if rehosted else "", images=images)
 
 
 # Mints the search grant of entry ``entry_id`` (manifest ``m``) for its run on provider route

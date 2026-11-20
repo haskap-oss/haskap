@@ -141,6 +141,11 @@ def secret_paths() -> list[Path]:
            entry_accounts_path(),
            kimi_code_home(), codex_home(), claude_code_home(),
            glm_coding_home(), *legacy_names.legacy_secret_dirs()]
+    # Entries' own accounts with their vendors (harness.entries.vendor_signins): each bound only
+    # into its own entry's jail.
+    from harness.entries import vendor_signins as entry_accounts
+
+    out.append(entry_accounts.root())
     for h in homes():
         out += [h / ".ssh", h / ".git-credentials", h / ".config" / "gh",
                 h / ".config" / "git" / "credentials", h / ".netrc", h / ".docker" / "config.json",

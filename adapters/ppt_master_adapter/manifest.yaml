@@ -13,10 +13,14 @@
 # * its `ppt-master` skill, read-only, with its scripts, references and templates (its own
 #   integrity check, attribution_guard.py, passes on the unmodified copy);
 # * a brief (brief.md): the Quick route (no confirmation stops: nobody is there to confirm),
-#   no network, where the deck goes.
-# Left out of its environment: what reaches the network (narration, AI pictures, page
-# fetching) and its local web editor. Its PDF and notebook converters are in (PyMuPDF 1.x,
-# AGPL-3.0, installed unchanged; nbconvert). Its deck is a `deck` result: checked to be a PowerPoint file, each slide drawn by Haskap's own
+#   its pictures, narration and pages, and where the deck goes.
+# Everything of it is in its environment: its narration (edge-tts, Microsoft's free voices,
+# and its other voice providers), its AI pictures (its OpenAI backend at Haskap's image route,
+# network.images, paid by the person's OpenAI API key; its other backends need the person's
+# own key with each, which Haskap cannot connect yet), its picture search (Openverse and
+# Wikimedia need no key) and page fetching through the public-web way out, and its local web
+# editor (flask), opened through the run's live preview. Its PDF and notebook converters are
+# in (PyMuPDF 1.x, AGPL-3.0, installed unchanged; nbconvert). Its deck is a `deck` result: checked to be a PowerPoint file, each slide drawn by Haskap's own
 # preview for the run page and for the reviewer of another model family.
 schema: 1
 id: ppt-master
@@ -41,7 +45,7 @@ source:
   path: catalog_upstream/ppt-master
 install:
   # Its scripts' packages as a hash-locked Python environment (requirements.in says which
-  # and why): 17 wheels on Haskap's pinned Python 3.12.
+  # and why), on Haskap's pinned Python 3.12.
   method: pip-venv
   lockfile: requirements.lock
   python: "3.12"
@@ -70,8 +74,16 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # Its narration (edge-tts reaches Microsoft's speech service), its picture search and its
+  # page fetching, through the public-web way out within the run's web limit, each
+  # connection recorded.
+  web: public
+  # Its AI pictures: its OpenAI backend at Haskap's image route (harness.runtime.images).
+  images: true
 sandbox:
   workspace: rw
+  # Its local web editor (flask), opened by the person from the run's page while it runs.
+  preview: true
 compute:
   local: true
   # On a machine it runs on its host agent there, with the same controls
@@ -92,7 +104,8 @@ risk:
   tier: R1
   reasons:
     - Its host runs ppt-master's Python scripts on the slides it writes, inside the sandbox; each command is checked before it runs.
-    - No network; its features that need one are left out of its environment.
+    - "It reaches the public web through Haskap's way out: its narration sends each slide's notes to Microsoft's free speech service, and its picture search and page fetching read public sites; every connection is recorded."
+    - "Its AI pictures are made with OpenAI's image models, paid by your OpenAI API key inside the run's spending limit."
 tests:
   offline: [tests/entries/test_ppt_master_pack.py]
   live: [claude_sub, chatgpt_sub]
@@ -107,7 +120,7 @@ usage:
 # as SVG, the early check after page 5 on a roster of seven or more pages; §4 verify-charts
 # when a data chart was authored, then svg_quality_checker.py, "fix every blocking error and
 # rerun the same command", then svg_to_pptx.py --quick-generate) and this adapter's brief
-# (brief.md: the Quick route, no network, the deck to deck.pptx). One agent, on your host
+# (brief.md: the Quick route, its pictures and narration, the deck to deck.pptx). One agent, on your host
 # agent; no fixed number of rounds.
 graph:
   rows:

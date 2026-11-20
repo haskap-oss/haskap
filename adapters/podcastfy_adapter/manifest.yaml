@@ -111,8 +111,15 @@ network:
   models: proxy-only
   search: none
   # The pages a task names, read through Haskap's fetch (on the run's fetch limit, each page
-  # recorded); it reaches nothing else.
+  # recorded).
   fetch: haskap
+  # A YouTube link's transcript (its own YouTube transcriber) and its Edge voices (Microsoft's
+  # read-aloud service), through the public-web way out within the run's web limit, each
+  # connection recorded.
+  web: public
+# Its own accounts (harness.entries.accounts), connected on its page's Setup: ElevenLabs for its
+# ElevenLabs voices, its key written only into the run's own .env.
+accounts: [elevenlabs]
 sandbox:
   # It only reads the workspace (its documents when none are given); it writes into its
   # outputs folder.
@@ -137,7 +144,8 @@ controls:
 risk:
   tier: R1
   reasons:
-    - Sends the material it is given to the run's model, through Haskap's proxy, and reads the pages a task names through Haskap's fetch; reads its speech on this computer; has no network of its own and posts nothing.
+    - Sends the material it is given to the run's model, through Haskap's proxy, and reads the pages a task names through Haskap's fetch; reads its speech on this computer by default.
+    - "Reaches the public web through Haskap's way out for a YouTube link's transcript and, when asked for Edge voices, sends the script to Microsoft's read-aloud service; every connection is recorded, and it posts nothing."
 tests:
   offline: [tests/entries/test_podcastfy_adapter.py]
   live: [claude_sub, chatgpt_sub]

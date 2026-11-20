@@ -7,9 +7,11 @@
 #
 # Its sub-agent skills are offered: each host's sub-agents run under exactly the host's
 # controls (the same jail, command check, grant, request bound and meter;
-# tests/entries/test_host_subagents.py). Not offered: the skills that manage worktrees or
-# branches (Haskap owns the working copy and the approval), ask a person questions turn by
-# turn (brainstorming), or run plans in another session (executing-plans).
+# tests/entries/test_host_subagents.py). Every one of its skills is offered: its worktree
+# and branch skills work in Haskap's working copy (a git checkout; its worktrees and branches
+# are made inside it, and what reaches your project is still what you approve), brainstorming
+# decides from the task where nobody answers, and executing-plans runs a written plan in the
+# same run.
 schema: 1
 id: superpowers
 name: Superpowers
@@ -46,9 +48,13 @@ pack:
     - name: subagent-driven-development
       path: skills/subagent-driven-development
       risk: R1
-      note: >-
-        Haskap's working copy is its isolated workspace (no worktree of its own is made), and
-        finishing the branch (merge, push, pull request) is your own step after the run.
+    - {name: executing-plans, path: skills/executing-plans, risk: R1}
+    - {name: brainstorming, path: skills/brainstorming, risk: R0}
+    - {name: using-git-worktrees, path: skills/using-git-worktrees, risk: R1}
+    - {name: finishing-a-development-branch, path: skills/finishing-a-development-branch, risk: R1}
+    - {name: using-superpowers, path: skills/using-superpowers, risk: R0}
+    - {name: writing-skills, path: skills/writing-skills, risk: R1}
+    - {name: diagnosing-superpowers, path: skills/diagnosing-superpowers, risk: R1}
 entry_points:
   - id: plan-and-build
     summary: Plans the change the task asks for and builds it in the working copy, following the pack's skills.
@@ -84,6 +90,8 @@ risk:
   reasons:
     - systematic-debugging may run the test-polluter finder it bundles; each command is checked first.
     - subagent-driven-development runs the workspace, brief and review scripts it bundles; each command is checked first.
+    - "using-git-worktrees and finishing-a-development-branch make worktrees and branches and merge them inside the working copy (git), which you can undo; pushing or opening a pull request needs your own sign-in to GitHub, which a run does not have, so it stops there and says so."
+    - writing-skills writes and tests new skills in the working copy, running their scripts; each command is checked first.
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_host_subagents.py]
   live: [claude_sub]
@@ -96,8 +104,8 @@ usage:
 # writing-plans; subagent-driven-development (SKILL.md, references/fix-loop.md: "Five rounds
 # maximum per task", references/final-review.md: one fix wave, one re-review);
 # test-driven-development and systematic-debugging inside each task; and
-# verification-before-completion. writing-plans offers inline execution too, but its
-# executing-plans skill is not offered here, so the plan is carried out by sub-agents. All of
+# verification-before-completion. writing-plans offers inline execution too, through its
+# executing-plans skill, or sub-agents. All of
 # it runs on your host agent, under its own limits.
 graph:
   rows:
