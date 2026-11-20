@@ -960,6 +960,19 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * **tmux** 3.6a (ISC), **libevent-core** 2.1.12 (BSD-3-Clause) and **sqlite3** 3.46.1
   (public domain): Ubuntu 26.04 packages, downloaded at install, not redistributed.
 
+**Gas City** v1.5.1 (https://github.com/gastownhall/gascity, commit
+4f698fe2a7eefae49e545c5e38189f1b63fb9b39).
+
+* MIT License, Copyright (c) 2026 Gas City Contributors. Run unmodified, as its release
+  binary, which bundles its Gastown pack; its source is kept unmodified in
+  catalog_upstream/gascity, and its adapter in adapters/gascity_adapter.
+* **beads** v1.3.2 (https://github.com/gastownhall/beads): MIT, release binary.
+* **Dolt** v2.7.3 (https://github.com/dolthub/dolt): Apache-2.0, DoltHub. Release binary.
+* **tmux** 3.6a (ISC), **libevent-core** 2.1.12 (BSD-3-Clause), **jemalloc** 5.3.0
+  (BSD-2-Clause), **jq** and **libjq** 1.8.1 (MIT), **Oniguruma** 6.9.10 (BSD-2-Clause),
+  **lsof** 4.99.4 (its own permissive licence) and **libtirpc** 1.3.7 (BSD-3-Clause): Ubuntu
+  26.04 packages, downloaded at install, not redistributed.
+
 **Godot AI** (https://github.com/hi-godot/godot-ai) v4.4.1, commit
 643c64f3edf984a9668b3043f4d20ebb2bbec6b6.
 

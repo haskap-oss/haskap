@@ -6,7 +6,7 @@
 # (tests/entries/test_every_connection.py). Adapters kept but not listed: knowledge-work-finance,
 # knowledge-work-legal, tradingagents and zipline-reloaded (finance is not Haskap's), and
 # gastown (it does not work on the ChatGPT plan, where its polecats would be Codex's
-# interactive terminal, which Haskap's controls cannot cover; replaced on the teams shelf).
+# interactive terminal; replaced on the teams shelf by its successor, gascity).
 entries:
   # software / coding-agents
   - claude-code
@@ -22,6 +22,7 @@ entries:
   # software / teams
   - bernstein
   - ralph-orchestrator
+  - gascity
   # software / testing
   - playwright-test
   - browser-use

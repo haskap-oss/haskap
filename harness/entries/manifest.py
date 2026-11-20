@@ -672,6 +672,11 @@ class Sandbox(_Strict):
     # (its sign-in, which Haskap never reads), bound read-write by the broker, which names
     # the folder itself.
     signin: Literal["", "claude-code"] = ""
+    # The host agents an orchestrator drives in a terminal (interactively, in tmux panes:
+    # adapters/_shared/host_agents.py ``interactive``). "codex": Codex's terminal, which
+    # runs only with Haskap's checked shell as the jail's login shell (LaunchPlan
+    # .login_shell), given only on this computer so far (harness.entries.support).
+    terminal_agents: tuple[Literal["claude-code", "codex"], ...] = ()
     # The pinned image of an entry that needs a container; only with that need.
     image: Image | None = None
     # The images an entry that starts containers of its own (sandbox.needs

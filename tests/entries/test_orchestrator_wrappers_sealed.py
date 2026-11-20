@@ -2,7 +2,8 @@
 # Purpose: The programs Haskap writes for an orchestrator's run (its agents' wrappers,
 #   adapters/_shared/host_agents.py; Gas Town's bd and tmux programs) are read-only to the
 #   orchestrator and to every agent session it starts, so no session can replace the controls
-#   of the next. For Bernstein, Ralph Orchestrator (both entry points) and Gas Town, each run
+#   of the next. For Bernstein, Ralph Orchestrator (both entry points), Gas Town and Gas
+#   City, each run
 #   through its own adapter's launch plan in its real jail by the real broker: a stand-in for
 #   the orchestrator tries to overwrite, remove and replace each program, and to add one in its
 #   folder, and fails each time; then it starts its agent the way the orchestrator does, and
@@ -71,9 +72,11 @@ CASES = [("bernstein", "compete", {"tests": "true\n"}, True, ""),
          ("ralph-orchestrator", "review", {}, True, ""),
          ("ralph-orchestrator", "build", {}, True, ""),
          ("gastown", "collaborate", {}, True, ""),
+         ("gascity", "collaborate", {}, True, ""),
          # On a machine (this computer, through the local transport): the same.
          ("bernstein", "compete", {"tests": "true\n"}, True, "m1"),
          ("gastown", "collaborate", {}, True, "m1"),
+         ("gascity", "collaborate", {}, True, "m1"),
          # The control: the same launch with the seal taken off, where the attack succeeds,
          # so the test above can see the hole it closes.
          ("bernstein", "compete", {"tests": "true\n"}, False, "")]

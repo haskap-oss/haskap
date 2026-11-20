@@ -40,6 +40,7 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [TradingAgents](https://github.com/TauricResearch/TradingAgents) v0.7.1 | Analyses a stock with a team of analyst agents and rates it (research and testing, not financial advice; places no orders) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
 | [zipline-reloaded](https://github.com/stefan-jansen/zipline-reloaded) 3.2.1 | Backtest my trading strategy on my price data: your zipline algorithm on your daily CSV files, offline, with its return, Sharpe and Sortino ratios, drawdown, every trade and a chart (research and testing, not financial advice; places no orders) | Apache-2.0 (its dependencies BSD, MIT, Apache-2.0 and PSF) | No: kept, not listed (finance is not Haskap's) |
 | [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Builders compete: several agents attempt the task in separate worktrees; the best attempt on the tests, then a review, is kept | Apache-2.0 | Yes |
+| [Gas City](https://github.com/gastownhall/gascity) v1.5.1 | Builders collaborate, Gas Town's successor: its Mayor files the task as beads, polecats work on them at once in their own worktrees, and its Refinery merges each into one change | MIT (beads MIT; Dolt Apache-2.0; tmux, jq and lsof Ubuntu packages, unmodified) | Yes |
 | [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
 | [Kokoro TTS](https://github.com/thewh1teagle/kokoro-onnx) (kokoro-onnx 0.6.1) | Read this aloud; give my characters voices | MIT; Kokoro-82M weights Apache-2.0 | Yes |
@@ -613,6 +614,13 @@ interactive session then gets the same controls as a headless one:
   work through Gas Town's merge queue.
 * **Limits:** the whole town runs in a scope of its own held to its memory and to 512
   processes and threads.
+* **Gas City**, Gas Town's successor, runs the same way with Gas City's own Gastown pack: its
+  Mayor is given the task as a bead (`gc sling`) and told how to file it (`gc session nudge`);
+  it files the beads and slings them to the rig's polecats, each polecat hands its branch to
+  the Refinery, and the Refinery merges it into main. Its supervisor runs in the jail, its
+  Deacon, Boot and dogs are suspended, and its Claude hooks come from its pinned source, each
+  run by the pinned gc's own path. On the ChatGPT plan its agents are Codex's terminal with
+  Haskap's checked shell (below), so that plan is given only on this computer so far.
 * **Codex's terminal, only with a checked shell:** Codex's interactive terminal has a
   `!command` shell escape with no hook, which cannot be turned off. It runs that command, and
   every other, through the user's login shell from `/etc/passwd`. So an orchestrator's

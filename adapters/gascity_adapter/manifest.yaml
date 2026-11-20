@@ -1,0 +1,367 @@
+# adapters/gascity_adapter/manifest.yaml
+# Gas City: the successor of Gas Town, an orchestration toolkit for coding agents that runs
+# a "city" of agent sessions in tmux, its work tracked as beads (issues) in a Dolt database.
+# Here it is "Builders collaborate" with Gas City's own Gastown pack (bundled in its gc
+# binary): its Mayor files the task as beads and slings each to the rig's polecat pool, a
+# polecat takes each in a git worktree of its own and hands its branch to the Refinery, and
+# the Refinery merges it into main; the merged change is written into the working copy.
+# Every role (the Mayor, the Witness, the Refinery, each polecat) is a session of one of
+# Haskap's pinned host agents on the run's model, with the controls that agent's own adapter
+# gives it, interactive sessions included (adapters/_shared/host_agents.py): Claude Code, or
+# on the ChatGPT plan Codex's terminal (runner.py says how its commands are checked).
+#
+# Every program is a pinned download checked against its sha256 (and size) before it is
+# unpacked, and none is run while installing:
+#   gc     Gas City v1.5.1 (MIT), the project's own release build (gascity_1.5.1_checksums.txt,
+#          the same digest GitHub publishes for the asset).
+#   bd     beads v1.3.2 (MIT), the project's own release build (its checksums.txt, and the
+#          sha256 Gas City v1.5.1 pins in .github/scripts/install-bd-archive.sh): Gas City's
+#          own BD_VERSION (deps.env); a fresh city needs bd >= 1.3.0.
+#   dolt   Dolt v2.7.3 (Apache-2.0), DoltHub's own release build (the release asset's
+#          published sha256 digest); Gas City needs >= 2.1.0.
+#   tmux, jq, lsof and the libraries they need that a computer without them may lack
+#          (libevent-core, libjemalloc2, libjq1, libonig5, liblsof0, libtirpc3t64): Ubuntu
+#          26.04's own packages (.deb), their data unpacked into the installation (their
+#          control files and scripts are never read or run). tmux ISC, libevent BSD-3-Clause,
+#          jemalloc BSD-2-Clause, jq and libjq MIT, Oniguruma BSD-2-Clause, lsof its own
+#          permissive licence, libtirpc BSD-3-Clause. Each sha256 and size is the archive's,
+#          from the Packages index of resolute(-updates) main (ports for arm64), each index
+#          checked against InRelease, whose signature (Ubuntu Archive Automatic Signing Key
+#          2018) was verified on 2026-11-19. A computer's own tmux, jq and lsof, when it has
+#          all three, are used instead.
+schema: 1
+id: gascity
+name: Gas City
+summary: >-
+  The successor to Gas Town: its Mayor splits the task into beads (issues) that several
+  coding agents ("polecats") work on at once, each in its own git worktree, and its
+  Refinery merges their work into one change.
+outcome: Builders collaborate
+kind: own-client
+shelf: software
+group: teams
+upstream:
+  repo: https://github.com/gastownhall/gascity
+  commit: 4f698fe2a7eefae49e545c5e38189f1b63fb9b39
+  tag: v1.5.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Steve Yegge and the Gas City contributors
+source:
+  path: catalog_upstream/gascity
+install:
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/gastownhall/gascity/releases/download/v1.5.1/gascity_1.5.1_linux_amd64.tar.gz
+      sha256: 3a405a5455eb6216f7f65d4516a614e4913d83bc8964df8800e0533ab2d40044
+      unpack: tar.gz
+      to: gascity
+      only: [gc, LICENSE]
+      size: 48295943
+    linux-arm64:
+      url: https://github.com/gastownhall/gascity/releases/download/v1.5.1/gascity_1.5.1_linux_arm64.tar.gz
+      sha256: e75083c01562b1a66cb1931c336139693f51effa0e48dc91c402556bddf50e72
+      unpack: tar.gz
+      to: gascity
+      only: [gc, LICENSE]
+      size: 44880093
+  program: gascity/gc
+  extra:
+    linux-x64:
+      - url: https://github.com/gastownhall/beads/releases/download/v1.3.2/beads_1.3.2_linux_amd64.tar.gz
+        sha256: c6ea3281f6ff82628351b2d0967c9eb85862c8a0ec0ebc24e63e645c8b02462e
+        unpack: tar.gz
+        to: beads
+        only: [bd, LICENSE]
+        size: 53348580
+      - url: https://github.com/dolthub/dolt/releases/download/v2.7.3/dolt-linux-amd64.tar.gz
+        sha256: 9781349614fb0583badc28ccd5a6c009dd7345f0f34dfabf2516cc25c42865b3
+        unpack: tar.gz
+        to: dolt
+        strip: 1
+        size: 44108427
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/t/tmux/tmux_3.6a-2ubuntu0.2_amd64.deb
+        sha256: 59190339beb7b7327384a4258b8d40aded25eee8a876207b8d6ddd8fe9e28e71
+        unpack: deb
+        to: tools
+        size: 517156
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libe/libevent/libevent-core-2.1-7t64_2.1.12-stable-10ubuntu0.2_amd64.deb
+        sha256: 234686b4ff695c2a1c937282ef4e8e2e37abef8a064dfa8a6eaa365ab6a45400
+        unpack: deb
+        to: tools
+        size: 92624
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/j/jemalloc/libjemalloc2_5.3.0-4_amd64.deb
+        sha256: df00a1d37c735bfb1830418efb721c2c0b79cd0a735c3d35e4015eb6a4d2683d
+        unpack: deb
+        to: tools
+        size: 263476
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/j/jq/jq_1.8.1-4ubuntu2_amd64.deb
+        sha256: bb7f69de12414f6e52eea1da952ed7226b8e3fd9db74f93bb8ea3f2f39f4836f
+        unpack: deb
+        to: tools
+        size: 72432
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/j/jq/libjq1_1.8.1-4ubuntu2_amd64.deb
+        sha256: 3ced45ef4154cce59ce9fc74cc606b7361fa1b2f088b31a903d54fbcee75cb43
+        unpack: deb
+        to: tools
+        size: 146208
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libo/libonig/libonig5_6.9.10-1build1_amd64.deb
+        sha256: 050ad79c8c02956d896407ff66fddcb24e114b307cde196a0226697cf643ef88
+        unpack: deb
+        to: tools
+        size: 174350
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/l/lsof/lsof_4.99.4+dfsg-2build2_amd64.deb
+        sha256: 4f61cd2ad30fc73f53d66d769395d343c268a526f7901e14ae69f530b468435b
+        unpack: deb
+        to: tools
+        size: 238920
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/l/lsof/liblsof0_4.99.4+dfsg-2build2_amd64.deb
+        sha256: 86ba7fb7ceee83651a60616891b5a216c5c62631d4b3d482f63a0fc9cc0f7be7
+        unpack: deb
+        to: tools
+        size: 56480
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libt/libtirpc/libtirpc3t64_1.3.7-0.1_amd64.deb
+        sha256: a6c68bbbcbaf2941aee004e581289958c690d17b867be510940a82df2a5572c1
+        unpack: deb
+        to: tools
+        size: 80910
+    linux-arm64:
+      - url: https://github.com/gastownhall/beads/releases/download/v1.3.2/beads_1.3.2_linux_arm64.tar.gz
+        sha256: 39b34a1246b7216031a98ae838c785a7dbba29cf9f50f109114ac462a4b85e7c
+        unpack: tar.gz
+        to: beads
+        only: [bd, LICENSE]
+        size: 49449677
+      - url: https://github.com/dolthub/dolt/releases/download/v2.7.3/dolt-linux-arm64.tar.gz
+        sha256: 7b01035a33164a6d9ba541fa410c82873eca66b99a4343c60d7433cfc067ef06
+        unpack: tar.gz
+        to: dolt
+        strip: 1
+        size: 40829258
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/t/tmux/tmux_3.6a-2ubuntu0.2_arm64.deb
+        sha256: cf986eeafe31091a89009929450d526469b7ecea5a8a7bc251983cee02698884
+        unpack: deb
+        to: tools
+        size: 497174
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libe/libevent/libevent-core-2.1-7t64_2.1.12-stable-10ubuntu0.2_arm64.deb
+        sha256: b592fc20f7db7e9ec4a3b1648a2c8cf43e87bb8656b23bbc82532b808d4b8a1b
+        unpack: deb
+        to: tools
+        size: 90494
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/j/jemalloc/libjemalloc2_5.3.0-4_arm64.deb
+        sha256: 393bc51bf9d4c527abb95a0f50280b63f4882374b52d6cf261267f7ebb43d232
+        unpack: deb
+        to: tools
+        size: 204790
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/j/jq/jq_1.8.1-4ubuntu2_arm64.deb
+        sha256: cce43b39016580187284dbff0f2c0843225772e31ec30b039dd46f7b9231c781
+        unpack: deb
+        to: tools
+        size: 72216
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/j/jq/libjq1_1.8.1-4ubuntu2_arm64.deb
+        sha256: 4d497013ca8167da61c173c60ced41ac1a190b776b637a1dd051d00dcce10142
+        unpack: deb
+        to: tools
+        size: 140486
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libo/libonig/libonig5_6.9.10-1build1_arm64.deb
+        sha256: ccd57631285e57e0a509d3177153288689770ff65fdf16f3086eac8c799aa637
+        unpack: deb
+        to: tools
+        size: 170694
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/l/lsof/lsof_4.99.4+dfsg-2build2_arm64.deb
+        sha256: 4da1191fa535da37635ad7961ab23c232a5f41e1d7884c3d8b33addbc2495009
+        unpack: deb
+        to: tools
+        size: 235888
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/l/lsof/liblsof0_4.99.4+dfsg-2build2_arm64.deb
+        sha256: f4ddcd4cc990b72604f71d5da18d44358a9c997a3625528535b22e03894cf1ec
+        unpack: deb
+        to: tools
+        size: 54540
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libt/libtirpc/libtirpc3t64_1.3.7-0.1_arm64.deb
+        sha256: 7979a282196e6ad1be6a1a63fde1b693b9e906ae04c45254a43c65b5f34409aa
+        unpack: deb
+        to: tools
+        size: 80706
+entry_points:
+  - id: collaborate
+    summary: >-
+      Gas City's Mayor splits the task into beads (two at most) and slings them to the rig;
+      polecats work on them at once, each in its own worktree, and the rig's Refinery
+      merges each into main; the merged work is kept in the working copy.
+    argv: [python3, -I, shim/haskap_gascity_collaborate.py]
+    inputs:
+      - {name: task, kind: task}
+      # The command the Refinery runs on each rebased branch before it merges (exit 0
+      # passes), checked by Haskap's safety check first. Without it the Refinery merges
+      # without tests, and Haskap's own result checks judge the merged change either way.
+      - {name: tests, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+      # {"beads": [...], "merged": [...], "changed": [...], "requests", "usage", "why"}
+      - {name: record, kind: data, glob: collaborate.json}
+    timeout_s: 5400
+# The agents it starts: Claude Code, Gas City's default provider; on the ChatGPT plan the
+# plan's own client, Codex, whose terminal Gas City drives (runner.py).
+agents: [claude-code, codex]
+models:
+  # Its agents' protocols: Claude Code's Messages, or Codex's Responses API on a connection
+  # that serves them (adapters/_shared/host_agents.py chooses).
+  protocol: anthropic-messages
+  env: {base_url: ANTHROPIC_BASE_URL, key: ANTHROPIC_API_KEY}
+  connections:
+    api_key: proxy
+    # OpenRouter and a local model's server speak Chat Completions: Claude Code's requests
+    # are translated.
+    openrouter: rehost
+    local: rehost
+    # Claude Code on its own sign-in, through the allow-list gate.
+    claude_sub: native
+    # Codex relayed with the plan's token by Haskap's proxy.
+    chatgpt_sub: native
+    # Each Claude Code request answered by a turn of the plan's own client: the Kimi Code
+    # CLI, Claude Code with Z.ai's settings, the GitHub Copilot CLI (harness.entries.rehost).
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+  # Claude Code's own sign-in, for its agents on the Claude plan.
+  signin: claude-code
+  # Gas City drives every agent in a tmux pane: Claude Code, or Codex's terminal.
+  terminal_agents: [claude-code, codex]
+compute:
+  local: true
+  machine: true
+  gpu: none
+  # Gas City's supervisor, a Dolt SQL server, tmux and several agent sessions at once (the
+  # Mayor, the Witness, the Refinery and two polecats). The whole city runs in a scope of
+  # its own held to this memory and to max_tasks processes and threads.
+  memory_mb: 8192
+  max_tasks: 768
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # Each Claude Code session's shell commands through its PreToolUse hook (interactive
+  # sessions too); each Codex terminal's through its own hook and, for its "!command"
+  # escape, through Haskap's checked shell as the jail's login shell. Gas City's own
+  # bookkeeping (gc, bd, dolt, tmux, git) runs inside the same jail, with no network.
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Several agents change a copy of the working copy at once; only their merged change is written back, and every command they run passes Haskap's check.
+tests:
+  offline: [tests/entries/test_gascity_adapter.py]
+  live: []
+# The cells it does not support, on purpose (tests/entries/test_contract.py): its Claude
+# Code agents on the Claude plan, as Claude Code's own; its Codex terminals on the ChatGPT
+# plan, whose checked shell is given only on this computer so far.
+exceptions:
+  - connection: claude_sub
+    compute: [machine]
+    reason: >-
+      Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
+      rules let only that program on this computer hold it, so it never goes to a
+      machine. Use the Claude plan here, or another connection on a machine.
+  - connection: chatgpt_sub
+    compute: [machine]
+    reason: >-
+      On the ChatGPT plan its agents are Codex's terminal, and Haskap checks the commands
+      that terminal runs through a login shell of its own, which it gives only on this
+      computer so far. Use the ChatGPT plan here, or another connection on a machine.
+# Its own steps, from Gas City's docs (docs/getting-started/coming-from-gastown.md: the
+# Mayor files work and dispatches it to polecats, the Refinery merges; docs/guides/
+# gastown-config-recipes.md) and its Gastown pack as the pinned gc bundles it (agents/mayor,
+# polecat, refinery, witness; formulas/mol-polecat-work.toml: worktree and feature branch,
+# self-review and tests, push and hand to the Refinery; formulas/mol-refinery-patrol.toml:
+# rebase, quality checks and tests, fast-forward merge and push, a conflict back to the
+# pool with its reason, one bead per patrol), as this adapter starts the city
+# (shim/haskap_gascity_collaborate.py; runner.py: at most 2 beads and 2 polecats, the
+# Deacon, Boot and dogs suspended, your test command as the Refinery's when given). A
+# rejected branch goes back to a polecat with no fixed number of rounds; the run ends when
+# every bead is merged and closed, or at Haskap's bound of model requests or its time.
+graph:
+  rows:
+    - id: plan
+      label: Plan
+      steps:
+        - id: mayor
+          kind: agent
+          label: Mayor
+          note: Files the beads
+          does: >-
+            Takes your task (slung to it as a bead), files it as beads in the rig, at most 2
+            here, each with your own words for its part, and slings each to the rig's
+            polecat pool; it does not make the change itself.
+    - id: work
+      label: Work, side by side
+      steps:
+        - id: polecat-1
+          kind: agent
+          label: Polecat 1
+          note: Its own worktree
+          does: >-
+            Gas City starts a polecat for the first bead; it claims it and follows Gas
+            City's polecat formula: a feature branch in a worktree of its own, the change,
+            a self-review and the tests, then it pushes the branch and hands the bead to the
+            Refinery.
+        - id: polecat-2
+          kind: agent
+          label: Polecat 2
+          note: Its own worktree
+          when: When the Mayor files a second bead.
+          when_tag: If a second bead
+          does: Takes the second bead at the same time, in another worktree, and hands it on the same way.
+        - id: witness
+          kind: agent
+          label: Witness
+          note: Watches the polecats
+          does: >-
+            Patrols the rig by Gas City's witness formula: checks each polecat is working and
+            helps one that is stuck.
+    - id: merge
+      label: Merge
+      steps:
+        - id: refinery
+          kind: agent
+          label: Refinery
+          note: Merges one at a time
+          does: >-
+            Follows Gas City's refinery patrol, one bead each round: rebases its branch on
+            main, then fast-forwards main to it, pushes and closes the bead; a conflict goes
+            back to the pool with its reason.
+        - id: tests
+          kind: check
+          label: Your tests
+          note: Before each merge
+          when: When you give a test command.
+          when_tag: If you give tests
+          does: The Refinery runs your test command on the rebased branch before it merges.
+  loops:
+    - {id: fixes, rows: [work, merge], label: Rounds until every bead is merged}
+  edges:
+    - {from: mayor, to: [polecat-1, polecat-2]}
+    - {from: polecat-1, to: refinery, label: Branch pushed}
+    - {from: polecat-2, to: refinery}
+    - {from: witness, to: refinery}
+    - {from: refinery, to: tests}
+    - {from: refinery, to: end, label: "Without tests: merged into main"}
+    - {from: tests, to: end, label: "When they pass: merged into main"}
+    - {from: tests, to: polecat-1, back: true, label: "Tests fail or a conflict: fix it and hand it back"}
+    - {from: tests, to: polecat-2, back: true, label: "Tests fail"}
+# A note while it runs cannot reach its agents on the Claude plan (harness.entries.injection).
+injection:
+  exceptions:
+    - connection: claude_sub
+      reason: >-
+        On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy,
+        and a note through their hooks is not delivered or tested yet.
