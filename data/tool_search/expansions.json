@@ -639,6 +639,16 @@
     "People ask for this when a unified DoclingDocument representation is needed for many file formats."
    ]
   },
+  "explain-simply/explain-simply": {
+   "pinned": "e0009a385c480fb0b5687e7412df67c7c64f7cee",
+   "lines": [
+    "People ask for this when a contract clause, a medical term, a tax rule or a tech acronym is jargon to them and they want it in plain words.",
+    "People ask for this when they want something explained like they are five, or broken down in plain English for a beginner.",
+    "People ask for this when they need the gist in one sentence first, then a simple explanation with an everyday comparison.",
+    "People ask for this when they want to know why something matters to them and what a simple explanation leaves out.",
+    "People ask for this when someone new to a task or a plan needs each part of it explained without technical words."
+   ]
+  },
   "frontend-slides/frontend-slides": {
    "pinned": "9906a34d640d2111f724544cbc50f7f130569ae1",
    "lines": [

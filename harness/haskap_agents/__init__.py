@@ -30,10 +30,10 @@
 #           plan: [{n, entry, entry_point, does, uses[], credit, works_here}],
 #           alternatives: [{summary, tradeoff, plan[]}],
 #           suggestions: [{guest, name, why, at}],
-#           guests: [{id, name, placeholder, invited_at, connection, family, cross_family,
+#           guests: [{id, name, invited_at, connection, family, cross_family,
 #                     note}],
 #           cards: [{guest, name, verdict: agree|concerns|disagree|none, summary, points[],
-#                    connection, family, cross_family, placeholder, task_version, asked,
+#                    connection, family, cross_family, task_version, asked,
 #                    at, failed?, given_to_agent?}],
 #           runs: [{run_id, at, task_version, workflow, connection, max_usd, works_on}]
 #                   started from its plan on the LangGraph host (harness.ui.plan_runs),

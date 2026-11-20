@@ -5,8 +5,8 @@
 #   recommended first, the person's own answer always possible; answering posts the answers as
 #   the person's message and sets up the run, rejecting leaves a system line), at most sixteen; its task carries kill criteria and numbered assumptions and its plan names
 #   only catalog entries (with credit); a new session gets the conversation as a transcript;
-#   one speaker at a time; the group chat's guests (from the catalog, or a marked
-#   placeholder) come in by @mention or Haskap's invitation, each said as a system line, run
+#   one speaker at a time; the group chat's guests (each running a catalog skill; the
+#   Explainer the Explain Simply pack's explain-simply) come in by @mention or Haskap's invitation, each said as a system line, run
 #   cold on another model family where one is available, cannot change the task, leave after
 #   their verdict, and only their verdict card reaches Haskap, which replies to it; every plan comes with the haskap-host/1
 #   workflow that runs it, and a workflow Haskap makes itself is checked against the catalog
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import socket
+from pathlib import Path
 
 import pytest
 
@@ -532,19 +533,24 @@ def test_a_mention_is_a_cold_start_and_only_the_card_reaches_the_planner(tmp_pat
     assert "Reply to the critique" in text and "LONG GUEST REPLY" not in text
 
 
-def test_a_placeholder_guest_is_marked(tmp_path):
+def test_the_explainer_runs_the_catalogs_explain_simply_skill(tmp_path):
     cid, op, made = _proposed(tmp_path, [[("call", "give_verdict", {
         "verdict": "agree", "summary": "Clear."}), ("text", "ok")]])
     groupchat.invite(cid, "explainer", available=[CLAUDE], root=tmp_path)
     roster = {r["id"]: r for r in groupchat.roster(cid, root=tmp_path)}
-    assert roster["explainer"]["placeholder"] and roster["explainer"]["invited"]
-    assert not roster["critic"]["placeholder"] and roster["critic"]["source"]["entry"] == "premortem"
-    joined = next(m for m in planner.get(cid, root=tmp_path)["messages"]
-                  if m["text"] == "Explainer joined the conversation")
-    assert joined["placeholder"]
-    view = groupchat.mention(cid, "@Explainer explain step 2", root=tmp_path, opener=op)
-    assert "Placeholder skill written by Haskap" in made[1].kw["instructions"]
-    assert view["cards"][0]["placeholder"]
+    assert roster["explainer"]["invited"]
+    assert roster["explainer"]["source"]["entry"] == "explain-simply"
+    assert roster["explainer"]["source"]["repo"] == "https://github.com/mohitagw15856/pm-claude-skills"
+    assert roster["critic"]["source"]["entry"] == "premortem"
+    groupchat.mention(cid, "@Explainer explain step 2", root=tmp_path, opener=op)
+    told = made[1].kw["instructions"]
+    assert "--- Skill from the catalog: explain-simply, from Explain Simply" in told
+    assert "# Explain Simply" in told and "Simple, Not Wrong" in told
+    # Every guest runs a catalog skill: Haskap keeps no skill of its own for one.
+    assert all(g.entry and g.skill for g in groupchat.GUESTS.values())
+    skills = Path(groupchat.__file__).parent / "skills"
+    assert not (skills / "placeholder_explainer.md").exists()
+    assert not [f.name for f in skills.iterdir() if "PLACEHOLDER" in f.read_text()]
 
 
 def test_a_mention_brings_a_guest_in_once_there_is_a_task(tmp_path):

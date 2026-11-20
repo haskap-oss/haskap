@@ -76,6 +76,7 @@ entries:
   - docling
   - ocrmypdf
   - pdf-math-translate
+  - explain-simply
   - duckdb
   - bambooai
   # secure

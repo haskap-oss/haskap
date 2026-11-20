@@ -2271,6 +2271,17 @@
    "area": "main",
    "skills": []
   },
+  "explain-simply": {
+   "pinned": "e0009a385c480fb0b5687e7412df67c7c64f7cee",
+   "area": "main",
+   "skills": [
+    {
+     "name": "explain-simply",
+     "description": "Explain anything in plain language — a contract clause, a medical term, a tax rule, a tech acronym, a news story — layered from a one-liner to as much depth as you want. Use when asked to explain like I'm 5, explain this simply, break this down in plain English, or what does this even mean. Produces the one-sentence version, a plain-language explanation with a concrete analogy, the 'why it matters to you,' and an honest note on anything genuinely uncertain or oversimplified.",
+     "path": "catalog_upstream/explain-simply/skills/explain-simply/SKILL.md"
+    }
+   ]
+  },
   "duckdb": {
    "pinned": "d54cbbe3df17e8e5ce68312f483b4155836112aa",
    "area": "main",

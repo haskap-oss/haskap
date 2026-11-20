@@ -150,6 +150,15 @@
    "pin": "d1e716f1aef2-d63676d28cb6",
    "source": 335872
   },
+  "explain-simply": {
+   "basis": "measured",
+   "bytes": 24576,
+   "images": 0,
+   "install": 0,
+   "measured": "2026-11-19",
+   "pin": "e0009a385c48",
+   "source": 24576
+  },
   "frontend-slides": {
    "basis": "measured",
    "bytes": 4296704,
@@ -657,5 +666,5 @@
  "format": 1,
  "measured": "2026-11-18",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 58250592256
+ "total_bytes": 58250616832
 }

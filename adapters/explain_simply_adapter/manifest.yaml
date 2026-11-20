@@ -1,0 +1,110 @@
+# adapters/explain_simply_adapter/manifest.yaml
+# Explain Simply: one skill of pm-claude-skills (explain-simply), as a skill pack run on a host
+# agent, unmodified at the pinned release in catalog_upstream/explain-simply (imported in part:
+# the skill and the licence; the same release as Plan Critique). It is also the Explainer in
+# the Task Planner's group chat and the skill behind a run's "Explain this"
+# (harness.haskap_agents.groupchat, harness.host.needs_you). Considered and not taken:
+# DreambigOu/ELI5 (MIT, its eli5 skill pitched at an audience by age, school grade, job or
+# family member, not changed since March 2026) and microsoft/waza's code-explainer (MIT, an
+# example skill of waza's evaluation framework, and for code only).
+schema: 1
+id: explain-simply
+name: Explain Simply
+summary: >-
+  Explains anything in plain words: the gist in one sentence, a plain version with an everyday
+  comparison, why it matters to you, and where the simple version cuts a corner.
+outcome: Explain this in plain words
+kind: skill-pack
+shelf: docs
+group: documents
+upstream:
+  repo: https://github.com/mohitagw15856/pm-claude-skills
+  commit: e0009a385c480fb0b5687e7412df67c7c64f7cee
+  tag: "v84.0.0"
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Mohit Aggarwal
+source:
+  path: catalog_upstream/explain-simply
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: explain-simply, path: skills/explain-simply, risk: R0}
+entry_points:
+  - id: explain
+    summary: Explains what the task gives in plain words and writes the explanation in the working copy.
+    # Its host's entry point, run with the pack's skill offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 1800
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Its skill is instructions only.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_explain_simply_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from its skill (catalog_upstream/explain-simply/skills/explain-simply/SKILL.md:
+# the gist first, an everyday comparison and where it breaks, plain words with any needed
+# term defined, why it matters, the corner the simple version cuts, then its quality checks),
+# on your coding agent as this pack's host. Its questions to you (your level, why you ask)
+# cannot be asked in a run without you, so it works from the task. One model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following explain-simply
+          does: >-
+            Reads what the task asks to have explained, who it is for and how much they already
+            know.
+    - id: explain
+      label: Explain
+      steps:
+        - id: plain
+          kind: agent
+          label: Plain explanation
+          note: Simple, not wrong
+          does: >-
+            Writes the gist in one sentence, a plain version with an everyday comparison (and
+            where it breaks), why it matters to the reader, and what the simple version leaves
+            out that could matter.
+    - id: check
+      label: Check
+      steps:
+        - id: quality
+          kind: check
+          label: Quality checks
+          note: The skill's own list
+          does: >-
+            Goes through the skill's own checks before it writes the explanation: the gist is
+            accurate, no jargon is left unexplained, the depth fits the reader.

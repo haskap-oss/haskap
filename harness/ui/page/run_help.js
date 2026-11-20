@@ -59,7 +59,7 @@ function entryRunHelp(box, v, again){
       for (const l of ex.levels || []) { const o = el('option', null, l.name); o.value = l.id; lvl.append(o); }
       lvl.value = ex.level || 'short';
       const b = el('button', 'ghost', 'Explain this'); b.type = 'button'; b.dataset.part = 'needs-you-ask';
-      b.title = 'Asks a small model on this run’s connection, on its spending limit';
+      b.title = 'Explains it with the Explain Simply skill, on a small model of this run’s connection, on its spending limit';
       const say = el('span', 'dim'); say.setAttribute('role', 'status');
       b.disabled = !!v.busy;
       b.onclick = async () => { b.disabled = true; say.textContent = 'Asking…';
@@ -68,8 +68,10 @@ function entryRunHelp(box, v, again){
       row.append(lvl, b, say); card.append(row);
     }
     for (const x of (v.explanations || []).slice(-2)) {
-      const p = el('p', x.status === 'explained' ? 'ny-said' : 'problem'); p.dataset.part = 'needs-you-said';
-      p.textContent = x.status === 'explained' ? x.text : 'It could not be explained: ' + sentence(x.why || 'no answer');
+      // An explanation is the explain-simply skill's Markdown (its headings and bold labels).
+      const p = x.status === 'explained' ? md(x.text) : el('p', 'problem', 'It could not be explained: ' + sentence(x.why || 'no answer'));
+      if (x.status === 'explained') p.classList.add('ny-said');
+      p.dataset.part = 'needs-you-said';
       card.append(p);
     }
     box.append(card);

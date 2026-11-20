@@ -6,7 +6,8 @@
 #   critique before it revises the plan (reply_to_guests). A
 #   guest is a host agent given a skill from the catalog (the Critic: the Premortem pack's
 #   premortem skill; the Red team and the Assumption auditor: the Plan Critique pack's
-#   red-team-review and assumption-audit), run on a connection of another model family than the planner's where
+#   red-team-review and assumption-audit; the Explainer: the Explain Simply pack's
+#   explain-simply), run on a connection of another model family than the planner's where
 #   one is connected (Haskap's cross-family rule). Each mention is a cold start: a new
 #   session that sees only the task, its plan and the alternatives, the facts Haskap
 #   verified about the project (never the person's decisions or notes unless Settings,
@@ -21,8 +22,8 @@
 # Try again for a limit with no reset time), and Retry (``retry``) asks the guest again once the
 # limit has reset; while a recorded limit stands, nothing is sent, before or on a retry.
 #
-# Who may be invited (GUESTS) is fixed here. A guest whose skill no catalog entry offers yet
-# is a placeholder, marked so everywhere it is shown, with Haskap's own short skill file.
+# Who may be invited (GUESTS) is fixed here. Every guest runs a skill from a catalog entry;
+# Haskap writes none of its own (the Explainer: the Explain Simply pack's explain-simply).
 
 from __future__ import annotations
 
@@ -52,19 +53,14 @@ MAX_GUESTS = 4
 
 
 # A guest that can be invited: its id, name, what it does, and its skill: a catalog skill
-# pack's skill (``entry``, ``skill``), or a placeholder file of Haskap's.
+# pack's skill (``entry``, ``skill``).
 @dataclass(frozen=True)
 class Guest:
     id: str
     name: str
     does: str
-    entry: str = ""
-    skill: str = ""
-    placeholder: str = ""
-
-    @property
-    def is_placeholder(self) -> bool:
-        return bool(self.placeholder)
+    entry: str
+    skill: str
 
 
 GUESTS: dict[str, Guest] = {g.id: g for g in (
@@ -79,9 +75,10 @@ GUESTS: dict[str, Guest] = {g.id: g for g in (
     Guest("reviewer", "Reviewer", "Checks the plan's claims, evidence and method the way a "
           "careful scientific reviewer would.", entry="scientific-skills",
           skill="scientific-critical-thinking"),
-    Guest("explainer", "Explainer", "Explains the task and each step of its plan in plain "
-          "words (a placeholder until the catalog offers an explainer).",
-          placeholder="placeholder_explainer.md"),
+    Guest("explainer", "Explainer", "Explains the task and its plan in plain words: the gist "
+          "in one sentence, a plain version with an everyday comparison, why it matters to "
+          "you, and what the simple version leaves out.", entry="explain-simply",
+          skill="explain-simply"),
 )}
 
 _VERDICTS = ("agree", "concerns", "disagree")
@@ -95,30 +92,25 @@ def find(name: str) -> Guest | None:
 
 
 # Returns: Where guest ``g``'s skill comes from: the catalog entry's credit and the skill's
-#   name, or a placeholder note.
+#   name.
 def source_of(g: Guest) -> dict:
-    if g.is_placeholder:
-        return {"placeholder": True, "skill": g.placeholder,
-                "note": "Written by Haskap as a placeholder; no catalog entry offers this yet."}
     from harness.entries import registry
 
     e = registry.get(g.entry)
     if e is None:
-        return {"placeholder": False, "skill": g.skill, "missing": True,
+        return {"skill": g.skill, "missing": True,
                 "note": f"The catalog entry {g.entry} is not listed."}
-    return {"placeholder": False, "skill": g.skill, **catalog_view.credit(e)}
+    return {"skill": g.skill, **catalog_view.credit(e)}
 
 
 _CHECKED: set[str] = set()
 
 
 # Returns: Guest ``g``'s skill text: the catalog skill's SKILL.md, unmodified at its pinned
-#   commit (the entry's source checked once per process), or the placeholder file.
+#   commit (the entry's source checked once per process).
 # Errors: AgentError when the entry is not listed, its source is not the pinned commit, or
 #   the pack does not offer the skill.
 def skill_text(g: Guest) -> str:
-    if g.is_placeholder:
-        return skill(g.placeholder)
     from harness.entries import registry
 
     e = registry.get(g.entry)
@@ -145,9 +137,7 @@ def frame(g: Guest) -> str:
 #   its skill with its credit.
 def instructions(g: Guest) -> str:
     src = source_of(g)
-    head = (f"--- Placeholder skill written by Haskap ({g.placeholder}) ---"
-            if g.is_placeholder else
-            f"--- Skill from the catalog: {g.skill}, from {src.get('name')} "
+    head = (f"--- Skill from the catalog: {g.skill}, from {src.get('name')} "
             f"({src.get('repo')}, {src.get('licence')}, pinned {src.get('version')}) ---")
     return frame(g) + "\n" + head + "\n\n" + skill_text(g)
 
@@ -155,15 +145,15 @@ def instructions(g: Guest) -> str:
 # ----------------------------------------------------------------- the roster
 
 # Returns: Every guest that can be invited into ``cid``: id, name, what it does, where its
-#   skill comes from (placeholder or the catalog's credit), whether invited (with its
+#   skill comes from (the catalog's credit), whether invited (with its
 #   connection) and whether the planner suggested it.
 def roster(cid: str, *, root: Path | None = None) -> list[dict]:
     doc = _load_conv(Planner, cid, root).doc
     invited = {x["id"]: x for x in doc.get("guests") or []}
     suggested = {x["guest"] for x in doc.get("suggestions") or []}
-    return [{"id": g.id, "name": g.name, "does": g.does, "placeholder": g.is_placeholder,
-             "source": source_of(g), "invited": g.id in invited,
-             "guest": invited.get(g.id), "suggested": g.id in suggested}
+    return [{"id": g.id, "name": g.name, "does": g.does, "source": source_of(g),
+             "invited": g.id in invited, "guest": invited.get(g.id),
+             "suggested": g.id in suggested}
             for g in GUESTS.values()]
 
 
@@ -187,12 +177,11 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
         if len(guests) >= MAX_GUESTS:
             raise AgentError(f"a conversation can have at most {MAX_GUESTS} guests")
         pick = hosting.choose_guest(conv.doc["connection"], available, connection)
-        guests.append({"id": g.id, "name": g.name, "placeholder": g.is_placeholder,
-                       "invited_at": _now(), **pick})
+        guests.append({"id": g.id, "name": g.name, "invited_at": _now(), **pick})
     # A system line, as a conversation says who comes and goes; where it runs is on its row.
     conv.add("system", f"{g.name} joined the conversation", guest=g.id,
              connection=pick["connection"], cross_family=bool(pick["cross_family"]),
-             note=str(pick.get("note") or ""), placeholder=g.is_placeholder)
+             note=str(pick.get("note") or ""))
     conv.save()
     return conv.view()
 
@@ -328,7 +317,7 @@ def _speak(conv, row: dict, text: str, opener) -> dict:
         out = {"guest": g.id, "name": g.name, "at": _now(), **card}
     out.update(id=secrets.token_hex(6), connection=row["connection"],
                family=row.get("family", ""),
-               cross_family=bool(row.get("cross_family")), placeholder=g.is_placeholder,
+               cross_family=bool(row.get("cross_family")),
                task_version=int((conv.doc.get("task") or {}).get("version") or 0),
                asked=text)
     with conv.mu:

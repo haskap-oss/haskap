@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/mohitagw15856/pm-claude-skills",
+  "commit": "e0009a385c480fb0b5687e7412df67c7c64f7cee",
+  "tag": "v84.0.0",
+  "licence": "MIT",
+  "imported": "2026-11-20",
+  "tree_sha256": "14f3e1cbf2e81af2ae6758a096d513ec35a20c16dd9174266f4762c7661b3b65",
+  "paths": [
+    "LICENSE",
+    "skills/explain-simply"
+  ]
+}

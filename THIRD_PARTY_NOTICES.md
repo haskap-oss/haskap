@@ -515,8 +515,8 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * knowledge-work-plugins (part: its legal and finance plugins), commit e91a1345: Apache-2.0,
   Anthropic, PBC. Kept unmodified in catalog_upstream/knowledge-work-legal and
   catalog_upstream/knowledge-work-finance; their connector settings are kept and never used.
-* pm-claude-skills v84.0.0 (part: red-team-review and assumption-audit): MIT, Copyright (c)
-  2026 Mohit Aggarwal.
+* pm-claude-skills v84.0.0 (part: red-team-review and assumption-audit, for Plan Critique;
+  explain-simply, for Explain Simply): MIT, Copyright (c) 2026 Mohit Aggarwal.
 * ui-ux-pro-max-skill v2.15.0 (part: its ui-ux-pro-max skill), commit a38d04c3: MIT,
   Copyright (c) 2024 Next Level Builder. Its search tool uses Python's standard library only.
 

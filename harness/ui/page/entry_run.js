@@ -778,7 +778,7 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
   const ex = v.explain || {};
   if (c && ex.enabled) {
     const b = el('button', 'link small', 'Explain this'); b.type = 'button'; b.dataset.part = 'needs-you-ask';
-    b.title = 'Asks a small model on this run’s connection, on its spending limit (how much it says: Settings > Models & usage)';
+    b.title = 'Explains it with the Explain Simply skill, on a small model of this run’s connection, on its spending limit (how much it says: Settings > Models & usage)';
     b.disabled = !!v.busy;
     b.onclick = async () => { b.disabled = true; say.textContent = 'Asking…';
       const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/explain', {level: ex.level || 'short'}).catch(e => reachError(e));
@@ -787,8 +787,10 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
   }
   if (row.childElementCount) box.append(row);
   for (const x of (v.explanations || []).slice(-2)) {
-    const p = el('p', x.status === 'explained' ? 'er-explained' : 'problem'); p.dataset.part = 'needs-you-said';
-    p.textContent = x.status === 'explained' ? x.text : 'It could not be explained: ' + sentence(x.why || 'no answer');
+    // An explanation is the explain-simply skill's Markdown (its headings and bold labels).
+    const p = x.status === 'explained' ? md(x.text) : el('p', 'problem', 'It could not be explained: ' + sentence(x.why || 'no answer'));
+    if (x.status === 'explained') p.classList.add('er-explained');
+    p.dataset.part = 'needs-you-said';
     box.append(p);
   }
   if (!box.childElementCount && !say.textContent) return null;

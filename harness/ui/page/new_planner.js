@@ -110,7 +110,7 @@ function npAgent(cid, v, refresh){
   const out = el('div'); out.setAttribute('role', 'status');
   if (a.saved) {
     const go = el('a', null, 'Open ' + a.saved.name + ' in Agents and workflows'); go.href = '#agent-profiles';
-    go.dataset.part = 'np-agent-open'; go.onclick = e => { e.preventDefault(); open('profiles', '', a.saved.id); };
+    go.dataset.part = 'np-agent-open'; go.onclick = e => { e.preventDefault(); awOpenAgent(a.saved.id); };
     out.append(el('span', null, 'Saved. '), go);
   } else {
     const save = el('button', 'primary', 'Save agent'); save.type = 'button'; save.id = 'np-save-agent';
@@ -252,7 +252,7 @@ function npGuests(cid, v, conns, refresh){
   for (const s of v.suggestions || []) sec.append(el('p', null, 'Haskap suggests the ' + s.name + ': ' + s.why));
   for (const g of v.roster || []) {
     const row = el('div', 'np-row'); row.dataset.guest = g.id;
-    row.append(el('b', null, g.name), el('span', 'dim', g.does + (g.placeholder ? ' (a placeholder skill, not from the catalog)' : '')));
+    row.append(el('b', null, g.name), el('span', 'dim', g.does));
     if (g.invited) {
       const where = g.guest || {}; row.append(el('span', 'dim', 'on ' + (where.connection || '') + (where.cross_family ? ', another family' : ', Haskap’s family')));
       const d = el('button', 'ghost small', 'Dismiss'); d.type = 'button'; d.dataset.part = 'np-dismiss';
@@ -272,7 +272,7 @@ function npGuests(cid, v, conns, refresh){
     const d = el('div', 'np-card'); d.dataset.part = 'np-verdict'; d.dataset.verdict = c.verdict;
     d.append(el('b', null, c.name + ': ' + (c.failed ? 'could not answer' : c.verdict)), el('span', null, c.summary || ''));
     if ((c.points || []).length) { const ul = el('ul'); for (const p of c.points) ul.append(el('li', null, p)); d.append(ul); }
-    d.append(el('span', 'dim', 'On ' + (c.connection || '') + (c.cross_family ? ' (another model family)' : ' (Haskap’s own family)') + (c.placeholder ? '; placeholder skill' : '')));
+    d.append(el('span', 'dim', 'On ' + (c.connection || '') + (c.cross_family ? ' (another model family)' : ' (Haskap’s own family)')));
     if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
     else if (c.retried) d.append(el('span', 'dim', 'Asked again below.'));
     sec.append(d);
@@ -313,8 +313,7 @@ function npGuestRetry(cid, c, refresh){
 // the larger budget at the request allowance (POST .../approve-more), Reconnect, or Agent profiles.
 // Returns the element (#failed-turn).
 function npStop(cid, v, refresh){
-  // Haskap's model is its Agent profile, "spec".
-  const t = v.stop, who = 'spec';
+  const t = v.stop;
   const m = el('div', 'np-stop'); m.id = 'failed-turn'; m.dataset.state = t.kind;
   const box = el('div', 'turn-error'); box.setAttribute('role', 'status'); box.dataset.part = 'turn-failure';
   box.append(el('b', null, t.error));
@@ -337,7 +336,8 @@ function npStop(cid, v, refresh){
   }
   if (t.kind === 'plan_limit') {
     const prof = el('button', 'ghost', 'Change its models'); prof.type = 'button'; prof.id = 'open-planner-profile';
-    prof.onclick = () => goHash('#agent-profiles/' + who); row.append(prof);
+    // Its View agent in Agents and workflows, with its model menu open (page/myagents.js).
+    prof.onclick = () => awOpenAgent('haskap', {model: true}); row.append(prof);
   }
   let retry;
   if (t.kind === 'planning_requests' || t.kind === 'planning_spend') {

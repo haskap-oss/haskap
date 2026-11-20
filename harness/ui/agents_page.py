@@ -53,14 +53,11 @@ GUEST_MODEL = "Another model family than Haskap's, chosen when you invite it"
 
 # Returns: What guest ``g`` runs, as View agent's Runs row says it: [{"name", "repo",
 #   "pinned_url", "detail"}] for the catalog skill it runs ("its premortem skill · MIT"), or
-#   [{"text", "detail"}] for a placeholder of Haskap's or an entry this build does not list.
+#   [{"text", "detail"}] for an entry this build does not list.
 def _guest_runs(g) -> list[dict]:
     from harness.haskap_agents import groupchat
 
     src = groupchat.source_of(g)
-    if src.get("placeholder"):
-        return [{"text": "Haskap's own placeholder instructions",
-                 "detail": "no catalog entry offers this yet"}]
     if src.get("missing"):
         return [{"text": g.entry, "detail": "not listed in this catalog"}]
     return [{"name": str(src.get("name") or g.entry), "repo": str(src.get("repo") or ""),
