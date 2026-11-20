@@ -801,7 +801,7 @@
       this.wait('Starting the call…');
       for (;;) {
         if (this.closed) return;
-        const r = await send({op: 'start', c: this.cid});
+        const r = await send({op: 'start', c: this.cid, language: (navigator.language || '').slice(0, 2).toLowerCase()});
         if (r && r.call) { this.accept(r); break; }
         const sp = r && r.speech;
         if (sp && sp.state === 'installing') {

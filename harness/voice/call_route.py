@@ -35,6 +35,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 
 # The largest request: a few seconds of microphone, base64-encoded, and the JSON around it.
 MAX_BODY = 512 * 1024
@@ -180,7 +181,8 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
             if wait is not None:
                 return wait
         try:
-            c = call.start(cid, state=state)
+            lang = str(body.get("language") or "").strip().lower()
+            c = call.start(cid, state=state, language=lang if re.fullmatch(r"[a-z]{2,3}", lang) else "")
         except AgentError as exc:
             return 404, {"error": str(exc)}
         except WorkerError as exc:

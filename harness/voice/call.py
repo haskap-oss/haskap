@@ -1030,7 +1030,8 @@ class Call:
 #   agents stand-ins in tests (make_engine() and Agents(root, opener) otherwise).
 # Returns: The call. Errors: harness.voice.worker.WorkerError when the engine does not start;
 #   harness.haskap_agents.conversation.AgentError when the conversation cannot be read.
-def start(cid: str, *, state=None, engine=None, agents: Agents | None = None) -> Call:
+def start(cid: str, *, state=None, engine=None, agents: Agents | None = None,
+          language: str = "") -> Call:
     with _MU:
         live = CALLS.get(cid)
         if live is not None and not live.ended:
@@ -1039,6 +1040,8 @@ def start(cid: str, *, state=None, engine=None, agents: Agents | None = None) ->
     agents.conv(cid)                     # it exists and is one this reads
     call = Call(cid, engine=engine if engine is not None else make_engine(), agents=agents,
                 state=state)
+    if language and hasattr(call.engine, "language"):
+        call.engine.language = language
     with _MU:
         CALLS[cid] = call
     try:

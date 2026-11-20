@@ -602,6 +602,9 @@ class LocalEngine:
         if rt is None or inst is None:
             raise WorkerError(state()["detail"])
         self.speaker = Speaker(rt, inst)
+        # The person's language (a Whisper code from their browser, "" lets the model tell):
+        # short or noisy clips are otherwise often heard as another language.
+        self.language = ""
         try:
             self.listener = Listener(rt, inst)
         except BaseException:
@@ -624,7 +627,8 @@ class LocalEngine:
         if len(pcm) < RATE * 2 * transcribe.MIN_SECONDS:
             return ""
         try:
-            return str(transcribe.transcribe(wav(pcm, RATE)).get("text") or "").strip()
+            return str(transcribe.transcribe(wav(pcm, RATE), language=self.language).get("text")
+                       or "").strip()
         except transcribe.VoiceError:
             return ""
 

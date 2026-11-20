@@ -156,8 +156,8 @@
   }
 
   // Attaches voice input to a text box.
-  // Inputs: box is a textarea or text input; opts.language a Whisper language code ('' lets the
-  //   model tell); opts.onText(text), when given, is called after the text went in.
+  // Inputs: box is a textarea or text input; opts.language a Whisper language code (else the
+  //   browser's language, so a short or noisy clip is not heard as another language); opts.onText(text), when given, is called after the text went in.
   // Returns: {el, toggle, stop, cancel, destroy}: el is the control to place beside the box.
   function attach(box, opts) {
     opts = opts || {}; addStyle();
@@ -214,7 +214,7 @@
       say('Turning speech into text on this computer…');
       try {
         if (samples.length < RATE * 0.25) { say('Too short to hear anything.'); return; }
-        const res = await call({op: 'transcribe', audio: base64(wav(samples)), source: 'local', language: opts.language || ''});
+        const res = await call({op: 'transcribe', audio: base64(wav(samples)), source: 'local', language: opts.language || (navigator.language || '').slice(0, 2).toLowerCase()});
         if (res.error) { say(res.error); return; }
         if (!res.text) { say('No words were heard.'); return; }
         // A chosen model that could not be used: the default heard it, and the notice says so.

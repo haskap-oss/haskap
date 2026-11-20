@@ -50,6 +50,7 @@ const NEWPLAN_CSS = `
 .np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-left:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-radius:4px 16px 16px 16px}
 .np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{border-left:3px solid var(--st-warning)}
 .np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;left:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
+.np-msgs > .np-msg[data-logo]::before{background:var(--raised) url("/assets/haskap.png") center/18px auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
 .np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
 .np-notice{display:flex;align-items:center;gap:12px;margin:2px 0;color:var(--link);font-size:13px;font-weight:600;text-align:center}
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--accent-ring)}
@@ -227,8 +228,10 @@ function npMessage(m){
   const d = el('div', 'np-msg'); d.dataset.who = m.who;
   // A guest speaks by its name, as anyone in the conversation does: no tag, no verdict badge.
   const who = {person: 'You', planner: 'Haskap', guest: m.name || '', card: m.name || '', haskap: 'Haskap'}[m.who] || m.who;
-  // Its round mark beside the words (drawn by the CSS): H for Haskap, a guest's first letter.
-  if (m.who === 'planner' || m.who === 'guest' || m.who === 'card') d.dataset.mark = m.who === 'planner' ? 'H' : (who || '?')[0].toUpperCase();
+  // Its round mark beside the words (drawn by the CSS): Haskap's logo for Haskap, a guest's
+  // first letter.
+  if (m.who === 'planner') { d.dataset.mark = ''; d.dataset.logo = ''; }
+  else if (m.who === 'guest' || m.who === 'card') d.dataset.mark = (who || '?')[0].toUpperCase();
   // Said on a voice call: marked spoken, with the voice that said it.
   d.append(el('div', 'np-who', who + (m.spoken ? ' · spoken' + (m.voice ? ' · ' + m.voice : '') : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
   if ((m.files || []).length) { const f = el('div', 'dim', 'Attached: ' + m.files.join(', ')); f.dataset.part = 'np-files'; d.append(f); }

@@ -150,20 +150,22 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
                 "'send').dataset.mode === 'voice', 30000); return 1", timeout=60)
         page.click("#send")
         _until(page, "!!document.querySelector('[data-voice-btn=end]')")
-        assert page.js("return [...document.querySelectorAll('[data-voice-btn]')].map(b => "
-                       "b.dataset.voiceBtn)") == ["mute", "end"]
+        # No conversation yet: no call button.
+        assert page.js("return [...document.querySelectorAll('[data-voice-btn]')].filter(b => !b.hidden && b.offsetParent).map(b => b.dataset.voiceBtn)") == ["mute", "end"]
         page.click("[data-voice-btn=end]")
         page.js(f"location.hash = '#planner/{cid}'; await until(() => document.querySelector("
                 "'[data-part=agent-conversation]') && document.getElementById('send')"
                 ".dataset.mode === 'voice', 30000); return 1", timeout=60)
-        # The composer's voice control: dictation as before, and a call beside it.
+        # In a conversation the call button is always in the bar, beside the round button, before
+        # voice mode starts and during it (never hidden inside voice mode).
+        _until(page, "!!document.querySelector('[data-voice-btn=call]:not([hidden])')")
+        assert page.js("return [...document.querySelectorAll('[data-voice-btn]')].filter(b => !b.hidden && b.offsetParent).map(b => b.dataset.voiceBtn)") == ["call"]
         page.click("#send")
-        _until(page, "!!document.querySelector('[data-voice-btn=call]')")
-        assert page.js("return [...document.querySelectorAll('[data-voice-btn]')].map(b => "
-                       "b.dataset.voiceBtn)") == ["mute", "call", "end"]
+        _until(page, "!!document.querySelector('[data-voice-btn=end]')")
+        assert page.js("return [...document.querySelectorAll('[data-voice-btn]')].filter(b => !b.hidden && b.offsetParent).map(b => b.dataset.voiceBtn)") == ["call", "mute", "end"]
         page.click("[data-voice-btn=call]")
         _until(page, "document.querySelectorAll('.vcall .vc-tile').length === 2")
-        assert not page.js("return !!document.querySelector('[data-voice-btn]')")
+        assert not page.js("return !!document.querySelector('[data-voice-btn=mute], [data-voice-btn=end]')")
         # Gallery: Haskap's tile has the logo, the person's their initial; the top bar.
         tiles = page.js("return [...document.querySelectorAll('.vc-tile')].map(t => [t.dataset.member,"
                         " !!t.querySelector('.vc-av .mark'), t.querySelector('.vc-av').textContent,"

@@ -222,7 +222,8 @@ def test_rejected_questions_and_a_guest_by_mention_are_system_lines(world, tmp_p
         if who == "person":
             assert side == "right" and not mark, seen["sides"]
         else:
-            assert side == "left" and mark == ("H" if who == "planner" else "C"), seen["sides"]
+            # Haskap's mark is its logo (an empty mark drawn as a picture), a guest's its letter.
+            assert side == "left" and mark == ("" if who == "planner" else "C"), seen["sides"]
             assert drawn == f'"{mark}"', seen["sides"]
     assert seen["pill"] == "999px", seen["pill"]
     assert "Guest" not in seen["text"] and "verdict" not in seen["text"].lower()

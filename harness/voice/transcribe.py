@@ -22,6 +22,7 @@ import array
 import base64
 import io
 import os
+import re
 import sys
 import threading
 import time
@@ -202,6 +203,18 @@ def _run(clip: Clip, model: runtime.Model, rt: runtime.Runtime, language: str,
                                    f"run: {exc}") from None
 
 
+# Whisper writes what is not speech as a tag ("[Music]", "[BLANK_AUDIO]", "(applause)", "♪"):
+# those are dropped, so a clip of only music or noise gives no words at all.
+_NON_SPEECH = re.compile(r"\[[^\]]{0,40}\]|\([^)]{0,40}\)|[♪♫]+")
+
+
+# Returns: text with Whisper's non-speech tags removed and its spaces tidied; "" when no
+#   letter or digit is left.
+def speech_only(text: str) -> str:
+    left = " ".join(_NON_SPEECH.sub(" ", str(text or "")).split())
+    return left if any(ch.isalnum() for ch in left) else ""
+
+
 # Turns a clip into text on this computer.
 # Inputs: data is the WAV file's bytes; source "local" (the only one built); language a
 #   Whisper language code, or "" to let the model tell; cancel stops the engine; rt is the
@@ -236,6 +249,10 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
         return {"text": "", "language": "", "silent": True,
                 "seconds": round(time.monotonic() - started, 3), **base}
     got = _run(clip, model, rt, language, cancel)
+    if not got.get("ok") and language and not (cancel is not None and cancel.is_set()):
+        # A language the model does not know (a browser's rarer code): let it tell instead.
+        language = ""
+        got = _run(clip, model, rt, language, cancel)
     notice = ""
     if not got.get("ok") and use_owner and not model.owner and model.id and \
             model != rt.model and not (cancel is not None and cancel.is_set()):
@@ -250,6 +267,6 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
     if not got.get("ok"):
         raise VoiceError("failed", "The speech engine gave no text: "
                                    + str(got.get("error") or "no answer")[:400])
-    return {"text": str(got.get("text") or "").strip(), "language": str(got.get("language") or ""),
+    return {"text": speech_only(str(got.get("text") or "")), "language": str(got.get("language") or ""),
             "silent": False, "seconds": round(time.monotonic() - started, 3), **base,
             **({"notice": notice} if notice else {})}
