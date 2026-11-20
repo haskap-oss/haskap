@@ -273,6 +273,15 @@
    "pin": "a32f24407364",
    "source": 155648
   },
+  "impeccable": {
+   "basis": "measured",
+   "bytes": 2514944,
+   "images": 0,
+   "install": 0,
+   "measured": "2026-11-20",
+   "pin": "b49177d32788",
+   "source": 2514944
+  },
   "knowledge-work-data": {
    "basis": "unknown",
    "bytes": null,
@@ -722,5 +731,5 @@
  "format": 1,
  "measured": "2026-11-20",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 58475741184
+ "total_bytes": 61173426063
 }

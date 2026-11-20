@@ -1,0 +1,201 @@
+# adapters/impeccable_adapter/manifest.yaml
+# Impeccable: Paul Bakaus's impeccable skill (pbakaus/impeccable), a design director's
+# instructions for frontend work (its modes, its command playbooks for shaping, critiquing,
+# auditing, polishing and refining an interface, and its craft floor of quality rules and
+# bans), run on a host agent, unmodified at its skill-v4.10.0 release in
+# catalog_upstream/impeccable.
+# A skill pack (harness.entries.packs): its skill is offered read-only to a host agent entry,
+# which does the work under the host's adapter and Haskap's controls. It installs nothing.
+#
+# Imported in part (scripts/upstream_import.py --keep): the skill's folder
+# (.agents/skills/impeccable), LICENSE and NOTICE.md. The repository's other copies of the
+# same skill for other agents, its website, CLI sources, browser extension and tests are not
+# imported.
+#
+# Its engine is not used. The skill's scripts/impeccable launcher runs a separate,
+# self-contained engine binary (engine-v0.1.27, pinned by scripts/engine-checksums.txt) that
+# is not in the repository: it downloads it from the project's GitHub releases on first run.
+# Haskap neither carries nor fetches it, and a pack's host has no network to fetch it with.
+# The brief (brief.md) tells the host not to run the launcher and to take the skill's own
+# "Launcher unavailable" path (SKILL.md): it reads PRODUCT.md and DESIGN.md directly and
+# follows its playbooks and craft floor, which are instructions. What needs the engine does
+# not run (the skill's note says which); its bundled live-browser scripts and font index are
+# the engine's and are kept, unused. Its agents/*.toml are Codex's definitions of its own
+# sub-agents, which Haskap does not install: the host runs each role from its
+# reference/degraded/ file instead, as the skill provides. agents/openai.yaml is Codex's display
+# name for it.
+schema: 1
+id: impeccable
+name: Impeccable
+summary: >-
+  Designs, critiques and polishes your app's interface like a design director: picks the
+  surface's mode, follows a playbook for the job (shape, critique, audit, polish, bolder,
+  quieter, typography, layout, colour, motion, UX copy, responsive, hardening) and holds every
+  edit to its craft floor.
+outcome: Design or polish my app's interface
+kind: skill-pack
+shelf: software
+group: skills
+upstream:
+  repo: https://github.com/pbakaus/impeccable
+  commit: b49177d32788f2dc585c42831d845dacf1ebed2c
+  tag: skill-v4.10.0
+  licence: Apache-2.0
+  licence_files: [LICENSE, NOTICE.md]
+  authors: Paul Bakaus and the Impeccable contributors
+source:
+  path: catalog_upstream/impeccable
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    # R1: its SKILL.md tells the agent to run its bundled launcher; the brief says not to, and
+    # if it is run anyway the command is checked first, finds no engine, fetches nothing (no
+    # network) and fails, and the skill carries on without it.
+    - name: impeccable
+      path: .agents/skills/impeccable
+      risk: R1
+      note: >-
+        Its engine is not here, so these do not run: its live, generate, hooks, doctor,
+        foundations and pin commands; and, inside the others, its detector scan, screenshots,
+        saved reports, direction roll and choice page, image generation and the comp-led
+        build's gates. Its other commands work from its instructions, with a manual review in
+        place of the scan and a code-led build.
+  brief: brief.md
+entry_points:
+  - id: design
+    summary: Designs, critiques or refines the interface in the working copy as the task asks, following Impeccable's skill.
+    # Its host's entry point, run with the pack's skill offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py): pause holds the host's model requests at the proxy and
+# stops it, resume restarts it, its web searches are recorded, every command it runs is
+# checked by the host's hooks, its result is checked by its output kind, approval follows
+# Haskap's settings, and its credit (this repository, licence and pinned version) is on the
+# run graph's node.
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its skill tells the agent to run its bundled launcher (scripts/impeccable); the brief says not to, and if it is run anyway each command is checked first and, with no engine and no network, it fails without fetching anything.
+    - Its host edits the working copy and may run the project's own dev server or build to look at the result; each command is checked.
+tests:
+  offline: [tests/entries/test_impeccable_pack.py, tests/entries/test_skill_packs.py]
+  live: []
+# Its own steps, from its skill (catalog_upstream/impeccable/.agents/skills/impeccable/
+# SKILL.md: Setup steps 1-3 by its "Launcher unavailable" path, Modes, Commands, Routing;
+# reference/new-work.md for a new surface or a redesign, with its finish review;
+# reference/critique.md and audit.md for the reports; reference/craft-floor.md before every
+# edit; and its principle "Verify by looking at the rendered result"). One agent, your coding
+# agent as this pack's host, with a fresh sub-agent for the finish review where it has them.
+graph:
+  rows:
+    - id: context
+      label: Context
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following impeccable
+          does: >-
+            Reads the project's PRODUCT.md and DESIGN.md and the code it will touch, and picks
+            the surface's mode (Persuade, Operate, Read or Experience) from what is asked.
+    - id: playbook
+      label: Playbook
+      steps:
+        - id: playbook
+          kind: agent
+          label: The job's playbook
+          note: Its command reference
+          does: >-
+            Loads the reference for the command asked or implied (shape, polish, bolder,
+            quieter, distill, harden, onboard, animate, colorize, typeset, layout, delight,
+            overdrive, clarify, adapt, optimize, init, document, extract), or new-work for a
+            new surface or a redesign.
+        - id: report
+          kind: agent
+          label: Critique or audit
+          note: A scored report
+          when: When the task asks for a critique or an audit.
+          when_tag: If a review
+          does: >-
+            Reviews the interface against its heuristics and scores it (design health, or
+            accessibility, performance, theming, responsiveness and implementation), with
+            issues ranked P0 to P3 and the commands that fix them.
+    - id: direction
+      label: Direction
+      steps:
+        - id: direction
+          kind: agent
+          label: Visual world
+          note: new-work
+          when: When it is a new surface, a redesign or a new look.
+          when_tag: If new work
+          does: >-
+            Chooses the visual world and writes its direction contract (thesis, own world,
+            story, first viewport, form) in the surface's brief before any code.
+    - id: build
+      label: Build
+      steps:
+        - id: build
+          kind: agent
+          label: Builds or refines
+          note: Craft floor first
+          does: >-
+            Reads its craft floor (the quality floor and its absolute bans) just before editing,
+            then makes the change in the working copy: a refinement keeps the existing
+            identity, a redesign replaces it.
+    - id: verify
+      label: Verify
+      steps:
+        - id: look
+          kind: check
+          label: Looks at the result
+          note: At the sizes it ships at
+          does: >-
+            Looks at the rendered result where it can run it, fixes everything one look shows
+            before looking again, and says what it could not check.
+    - id: finish
+      label: Finish
+      steps:
+        - id: finish
+          kind: agent
+          label: Finish review
+          note: A fresh sub-agent
+          when: When it built new work.
+          when_tag: If new work
+          does: >-
+            A fresh reviewer, outside the build's context, checks the result against the
+            direction contract and the craft floor and returns an ordered list of fixes,
+            which are made; then DESIGN.md is written for the new world.
+  edges:
+    - {from: agent, to: [playbook, report]}
+    - {from: playbook, to: [direction, build]}
+    - {from: direction, to: build}
+    - {from: build, to: look}
+    - {from: look, to: [finish, end]}
+    - {from: report, to: end}

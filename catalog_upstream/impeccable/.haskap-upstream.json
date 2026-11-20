@@ -1,0 +1,13 @@
+{
+  "repo": "https://github.com/pbakaus/impeccable",
+  "commit": "b49177d32788f2dc585c42831d845dacf1ebed2c",
+  "tag": "skill-v4.10.0",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-20",
+  "tree_sha256": "b868caeefad066cd671e90947fc2a2acd37bec6f5655e43aa52b016d42f0659b",
+  "paths": [
+    ".agents/skills/impeccable",
+    "LICENSE",
+    "NOTICE.md"
+  ]
+}
