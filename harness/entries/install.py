@@ -145,6 +145,11 @@ def lock_sha256(entry: Entry) -> str:
         # The build scripts selected change what the installation holds, so they pin it too
         # (the scripts' own code is in the pinned source commit).
         pinned["build"] = list(m.build)
+    if m.build_env:
+        # So does what its build is told (a file of the adapter's it reads, by its sha256).
+        pinned["build_env"] = {k: _build_env_value(entry, v) for k, v in m.build_env.items()}
+        pinned["build_env_files"] = sorted(
+            hashlib.sha256(f.read_bytes()).hexdigest() for f in _build_env_files(entry))
     return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
 
 
@@ -472,12 +477,56 @@ def _npm_build_into(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path,
     if proc.returncode != 0:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+    _place_after_packages(entry, work, tmp, data_url, fetched)
     _say("Building it")
+    extra = {k: _build_env_value(entry, v) for k, v in m.build_env.items()}
     for script in m.build:
-        proc = npm_run(work, node_bin, tmp, script)
+        proc = npm_run(work, node_bin, tmp, script, extra_env=extra)
         if proc.returncode != 0:
             _refuse(f"refused: building {entry.manifest.name} (npm run {script}) failed: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+
+
+# Returns: install.build_env's value ``v`` for ``entry``: "{adapter}" its adapter's folder.
+def _build_env_value(entry: Entry, v: str) -> str:
+    return str(v).replace("{adapter}", str(entry.adapter_dir))
+
+
+# Returns: The adapter's files install.build_env's values name ("{adapter}/<file>"), that exist.
+def _build_env_files(entry: Entry) -> list[Path]:
+    out = []
+    for v in entry.manifest.install.build_env.values():
+        if "{adapter}" in str(v):
+            f = Path(_build_env_value(entry, v))
+            if f.is_file():
+                out.append(f)
+    return out
+
+
+# Places the data files an npm-ci build entry pins for after npm ci (Download.after_packages:
+#   a native module's prebuilt binding, into its package's folder): unpacked into a folder of
+#   its own in ``tmp`` first, then each file moved in where none is, so nothing npm ci
+#   installed is replaced.
+# Errors: InstallError when a file would replace one npm ci installed, or the package's folder
+#   is not there (npm ci did not install the package it is for).
+def _place_after_packages(entry: Entry, work: Path, tmp: Path, data_url: str = "",
+                          fetched: dict[str, str] | None = None) -> None:
+    for i, d in enumerate(x for x in entry.manifest.install.data if x.after_packages):
+        pkg = work / Path(d.to).parts[0] / Path(d.to).parts[1]
+        if not pkg.is_dir() or pkg.is_symlink():
+            _refuse(f"refused: {Path(d.url).name} is for {Path(d.to).parts[1]}, which npm ci "
+                    "did not install")
+        kept = _stored(d, tmp, data_url, fetched)
+        staged = tmp / f"after-packages-{i}"
+        _place(d.model_copy(update={"to": ""}), kept, staged)
+        for f in sorted(x for x in staged.rglob("*") if x.is_file() or x.is_symlink()):
+            rel = f.relative_to(staged)
+            target = work / d.to / rel
+            if target.exists() or target.is_symlink():
+                _refuse(f"refused: {Path(d.url).name} would replace {d.to}/{rel}, which npm ci "
+                        "installed")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(f), str(target))
 
 
 # Returns: The folder of programs (node, npm) an npm-ci build runs with: the toolchain's,
@@ -765,6 +814,8 @@ def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
     if entry.manifest.install.data:
         _say("Downloading its data files")
     for d in entry.manifest.install.data:
+        if d.after_packages:
+            continue                      # placed after npm ci (_place_after_packages)
         kept = _stored(d, tmp, data_url, fetched)
         if d.unpack != "file":
             _place(d, kept, work)

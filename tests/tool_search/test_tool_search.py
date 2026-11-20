@@ -229,7 +229,8 @@ def test_keyword_tokens():
 def test_search_tools_is_one_of_the_planners_tools(monkeypatch):
     from types import SimpleNamespace
 
-    conv = SimpleNamespace(ask=None, propose_task=None, propose_workflow=None, invite_guest=None)
+    conv = SimpleNamespace(ask=None, propose_task=None, propose_workflow=None, invite_guest=None,
+                           ask_researcher=None)
     names = [s.name for s in tools.planner_tools(conv, None)]
     assert names.index("search_tools") == names.index("list_agents") + 1
     spec = tools.search_tool()

@@ -2,7 +2,8 @@
 // Purpose: Renders run, workflow and plan graphs as interactive SVG (layout, pan and zoom, details panel, PNG export).
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html selectTab, graphPanel and the
 //   Activity-to-Graph link (window.HaskapGraph); page/stack.js openPlanGraph, closePlanGraph;
-//   page/status.js (HaskapGraph.glyphs).
+//   page/status.js (HaskapGraph.glyphs); page/voice_call.js (exportSvg: a plan's graph as a
+//   picture on the call's slides).
 //
 // The run page's Graph view: the run as a spatial graph, drawn from
 // GET /api/run/<id>/graph (harness/ui/run_graph.py), which reads only
@@ -3886,16 +3887,18 @@ body.g-full-open{overflow:hidden}
   // too big for the browser's canvas is drawn smaller, and the result says at
   // what text size.
   const DPI = 300, PPM = 11811, PT_PER_UNIT = 0.8, MAXSIDE = 16384, MAXAREA = 120e6, XMARGIN = 24;
-  let fontCss = null;
+  const fontCss = new Map();
   // The page's @font-face rules with their fonts inlined as data: URLs, for
-  // the export (read once, then cached).
-  async function embeddedFonts() {
-    if (fontCss != null) return fontCss;
+  // the export (read once, then cached); only family's when one is named.
+  async function embeddedFonts(family) {
+    const want = String(family || '').toLowerCase();
+    if (fontCss.has(want)) return fontCss.get(want);
     const out = [];
     for (const sheet of document.styleSheets) {
       let rules = []; try { rules = sheet.cssRules || []; } catch (e) { continue; }
       for (const r of rules) {
         if (!(r instanceof CSSFontFaceRule)) continue;
+        if (want && r.style.getPropertyValue('font-family').replace(/["']/g, '').trim().toLowerCase() !== want) continue;
         let css = r.cssText;
         for (const m of [...css.matchAll(/url\(["']?([^"')]+)["']?\)/g)]) {
           if (m[1].startsWith('data:')) continue;
@@ -3908,7 +3911,8 @@ body.g-full-open{overflow:hidden}
         out.push(css);
       }
     }
-    return (fontCss = out.join('\n'));
+    fontCss.set(want, out.join('\n'));
+    return fontCss.get(want);
   }
   // The export is always in the light theme, whatever the page's: a figure
   // for a document or a printer, dark ink on a light ground. The page's own
@@ -3925,8 +3929,11 @@ body.g-full-open{overflow:hidden}
     return out;
   }
   // The stylesheet an export carries: the graph's layout, execution, process
-  // and context sheets, the fonts and the light theme's colour values.
-  async function exportCss(st) {
+  // and context sheets, the fonts and the light theme's colour values; with
+  // o.page, the page's own colours (its theme, light or dark) and only the
+  // font its words are drawn in (a picture for the voice call's slides).
+  async function exportCss(st, o) {
+    o = o || {};
     // The layout's sheet, the execution sheet (states, the fault tab), the
     // process sheet (moves, conditions, tallies, groups) and the context
     // sheet (an agent's context tab, which the export draws too): the export
@@ -3937,9 +3944,12 @@ body.g-full-open{overflow:hidden}
       + ((document.getElementById('graph-ctx-style') || {}).textContent || '');
     const cs = getComputedStyle(st.host);
     const vars = new Set([...own.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]).concat(['--faint', '--pend', '--st-running', '--st-failed', '--st-warning', '--accent', '--bg']));
-    const vals = lightValues([...vars]);
+    const page = getComputedStyle(document.documentElement);
+    const vals = o.page ? Object.fromEntries([...vars].map(v => [v, page.getPropertyValue(v).trim()])) : lightValues([...vars]);
     const decl = [...vars].map(v => v + ':' + (vals[v] || 'initial')).join(';');
-    return (await embeddedFonts()) + '\nsvg{' + decl + ';color-scheme:light;font-family:' + (fontFamily || cs.fontFamily) + '}\n' + own
+    const family = fontFamily || cs.fontFamily;
+    const fonts = await embeddedFonts(o.page ? family.split(',')[0].replace(/["']/g, '').trim() || '-' : '');
+    return fonts + '\nsvg{' + decl + ';color-scheme:' + (o.page && o.dark ? 'dark' : 'light') + ';font-family:' + family + '}\n' + own
       + '\n*{animation:none!important;transition:none!important}.g-flow,.g-focus,.g-ring{display:none}'
       + '.g-node.s-working .g-halo{opacity:.3}.g-node,.g-node.s-not_reached,.g-node.s-skipped{opacity:1}';
   }
@@ -4000,6 +4010,81 @@ body.g-full-open{overflow:hidden}
     b.maxY = y + 12; b.maxX = Math.max(b.maxX, right);
     return {states, words: states.map(x => KEY_WORD[x] || STATE_WORD[x]), edges: edges.map(e => e[0]), marks: marks.map(m => m[0])};
   }
+  // Draws the complete graph for an export into a new SVG element: every helper
+  // group open, and every word whole (a card whose words the screen shortens is
+  // drawn as wide as they need, measured by drawing it once with nothing
+  // shortened; the connectors' and groups' words are not shortened either);
+  // with withKey, the file's own key under it (the page's is outside the
+  // drawing). Its viewBox is its bounds with a margin. maxcol: the columns a section holds (the
+  // view's, by default).
+  // Returns: {svg, ex (the drawing's state), b (its bounds), key, uw, uh, x0, y0}.
+  function exportDrawing(st, withKey, maxcol) {
+    const ex = {data: st.data, pfx: 'x-' + st.pfx, collapsed: new Set(), sel: '', opts: {}, exporting: true, pos: new Map()};
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('xmlns', SVG);
+    ex.svg = svg; ex.vp = canvasLayers(ex, svg);
+    try {
+      wide = new Map(); small = isLoops(st.data); tight = false;
+      const scratch = {data: st.data, pfx: 'w-' + st.pfx, opts: {}, sel: '', exporting: true, _ext: [], layers: {nodes: s('g', {})}};
+      for (let pass = 0; pass < 2; pass++) {
+        for (const n of st.data.nodes) {
+          const [w, hh] = sizeOf(n);
+          fitNeed = 0; fitFull = true;
+          try { drawNode(scratch, n, {x: 0, y: 0, w, h: hh}); } catch (e) { /* drawn at its usual size */ } finally { fitFull = false; }
+          if (fitNeed > 0.5) wide.set(n.id, Math.ceil(w + fitNeed + 4));
+        }
+      }
+      ex.lay = layout(st.data, ex.collapsed, maxcol || st.maxcol || MAXCOL);
+      small = isLoops(st.data);
+      ex.pos = new Map([...ex.lay.pos].map(([k, v]) => [k, {...v}]));
+      fitFull = true;
+      render(ex);
+    } finally { fitFull = false; wide = null; }
+    const b = Object.assign({}, ex.bounds), key = withKey ? exportKey(ex, b) : null;
+    const uw = b.maxX - b.minX + 2 * XMARGIN, uh = b.maxY - b.minY + 2 * XMARGIN;
+    const x0 = b.minX - XMARGIN, y0 = b.minY - XMARGIN;
+    svg.setAttribute('viewBox', `${x0} ${y0} ${uw} ${uh}`);
+    return {svg, ex, b, key, uw, uh, x0, y0};
+  }
+  // The whole graph as an SVG picture for the voice call's slides (page/voice_call.js): drawn as
+  // the export draws it (every group open, every word whole, no key), in the page's own colours
+  // (its theme, o.dark saying which) and font, on no ground (the slide's), a unit a pixel; with
+  // o.box ([w, h]), its sections as long as lets it show largest in a box of that shape. Its
+  // nodes' and open groups' boxes are measured as drawn, so ink can be laid out on them.
+  // Returns: {svg (its text), width, height, boxes: {node or group id: [x, y, w, h]}}, or null
+  //   when nothing is drawn yet.
+  async function exportSvg(st, o) {
+    o = o || {};
+    if (!st.data || !st.bounds) return null;
+    let maxcol = 0;
+    if (Array.isArray(o.box) && isProcess(st.data)) {
+      let bestK = -1;
+      for (let m = 1; m <= 10; m++) {
+        const lay = layout(st.data, new Set(), m);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const p of lay.pos.values()) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h); }
+        const k = Math.min(o.box[0] / (x1 - x0 + 90), o.box[1] / (y1 - y0 + 110));
+        if (k > bestK + 0.005) { bestK = k; maxcol = m; }
+      }
+    }
+    const {svg, ex, uw, uh} = exportDrawing(st, false, maxcol);
+    const W = Math.ceil(uw), H = Math.ceil(uh);
+    svg.setAttribute('width', W); svg.setAttribute('height', H);
+    const style = document.createElementNS(SVG, 'style'); style.textContent = await exportCss(st, {page: true, dark: !!o.dark});
+    svg.insertBefore(style, svg.firstChild);
+    // Measured where it is drawn at its own size, out of sight.
+    const hold = h('div'); hold.setAttribute('aria-hidden', 'true');
+    hold.style.cssText = 'position:fixed;left:-100000px;top:0;width:' + W + 'px;height:' + H + 'px;overflow:hidden;visibility:hidden;pointer-events:none';
+    hold.append(svg); document.body.append(hold);
+    const boxes = {};
+    try {
+      const at = svg.getBoundingClientRect();
+      const put = (id, e) => { const r = e.getBoundingClientRect(); if (id && r.width && r.height) boxes[id] = [r.left - at.left, r.top - at.top, r.width, r.height].map(v => Math.round(v * 10) / 10); };
+      for (const e of ex.layers.nodes.querySelectorAll('.g-node[data-node]')) put(e.dataset.node, e);
+      for (const e of svg.querySelectorAll('.g-group[data-group]')) { const r = e.querySelector('.g-gbox'); if (r) put(e.dataset.group, r); }
+    } finally { hold.remove(); }
+    return {svg: new XMLSerializer().serializeToString(svg), width: W, height: H, boxes};
+  }
   // Draws the whole graph as a 300 DPI PNG (see above) and downloads it unless
   // `o.download` is false. Resolves to {blob, width, height, ...the drawing's
   // facts}, or null when there is nothing to export, an export is under way,
@@ -4009,39 +4094,11 @@ body.g-full-open{overflow:hidden}
     if (!st.data || !st.bounds || st.exportBusy) return null;
     st.exportBusy = true; controls(st);
     try {
-      // The complete graph: every helper group open, and every word whole:
-      // a card whose words the screen shortens is drawn as wide as they need
-      // (measured by drawing it once with nothing shortened), and the
-      // connectors' and groups' words are not shortened either.
-      const ex = {data: st.data, pfx: 'x-' + st.pfx, collapsed: new Set(), sel: '', opts: {}, exporting: true, pos: new Map()};
-      const svg = document.createElementNS(SVG, 'svg');
-      svg.setAttribute('xmlns', SVG);
-      ex.svg = svg; ex.vp = canvasLayers(ex, svg);
-      try {
-        wide = new Map(); small = isLoops(st.data); tight = false;
-        const scratch = {data: st.data, pfx: 'w-' + st.pfx, opts: {}, sel: '', exporting: true, _ext: [], layers: {nodes: s('g', {})}};
-        for (let pass = 0; pass < 2; pass++) {
-          for (const n of st.data.nodes) {
-            const [w, hh] = sizeOf(n);
-            fitNeed = 0; fitFull = true;
-            try { drawNode(scratch, n, {x: 0, y: 0, w, h: hh}); } catch (e) { /* drawn at its usual size */ } finally { fitFull = false; }
-            if (fitNeed > 0.5) wide.set(n.id, Math.ceil(w + fitNeed + 4));
-          }
-        }
-        ex.lay = layout(st.data, ex.collapsed, st.maxcol || MAXCOL);
-        small = isLoops(st.data);
-        ex.pos = new Map([...ex.lay.pos].map(([k, v]) => [k, {...v}]));
-        fitFull = true;
-        render(ex);
-      } finally { fitFull = false; wide = null; }
       // The file carries its own key (the page's is outside the drawing), within its bounds.
-      const b = Object.assign({}, ex.bounds), key = exportKey(ex, b);
-      const uw = b.maxX - b.minX + 2 * XMARGIN, uh = b.maxY - b.minY + 2 * XMARGIN;
+      const {svg, ex, b, key, uw, uh, x0, y0} = exportDrawing(st, true);
       const full = PT_PER_UNIT / 72 * DPI;
       const shrink = Math.min(1, MAXSIDE / (uw * full), MAXSIDE / (uh * full), Math.sqrt(MAXAREA / (uw * uh * full * full)));
       const ppu = full * shrink, W = Math.round(uw * ppu), H = Math.round(uh * ppu);
-      const x0 = b.minX - XMARGIN, y0 = b.minY - XMARGIN;
-      svg.setAttribute('viewBox', `${x0} ${y0} ${uw} ${uh}`);
       svg.setAttribute('width', W); svg.setAttribute('height', H);
       const style = document.createElementNS(SVG, 'style'); style.textContent = await exportCss(st);
       svg.insertBefore(style, svg.firstChild);
@@ -4110,6 +4167,7 @@ body.g-full-open{overflow:hidden}
   window.HaskapGraph = {mount, mountGraph, unmount, shown, refresh: id => { const st = graphs.get(id); if (st) fetchGraph(st); },
     refit: id => { const st = graphs.get(id); if (st) refit(st); },
     exportPng: (id, o) => { const st = graphs.get(id); return st ? exportPng(st, o) : Promise.resolve(null); },
+    exportSvg: (id, o) => { const st = graphs.get(id); return st ? exportSvg(st, o) : Promise.resolve(null); },
     // For tests and Troubleshooting: what is drawn, by node id.
     state: id => { const st = graphs.get(id); return st ? Object.assign(stateOf(st), {round: st.round || 0}) : null; },
     // Activity -> Graph: open the node of an Activity entry.

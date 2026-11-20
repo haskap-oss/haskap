@@ -643,6 +643,32 @@ class Planner(Conversation):
         return (f"Invited; the {g.name} joins after your turn, gives its verdict and leaves. "
                 "Then reply to its critique before you revise the plan."), False
 
+    # ask_researcher: Haskap hands a question to the Researcher; it joins (once) after this
+    #   turn, answers with its Sources card and stays, and Haskap then tells the person what it
+    #   found (harness.haskap_agents.groupchat.follow_invites, reply_to_guests).
+    # Returns: (what the agent is told, is_error).
+    def ask_researcher(self, a: dict) -> tuple[str, bool]:
+        from harness.catalog import agent_trash
+        from harness.haskap_agents import researcher
+
+        q = " ".join(str(a.get("question") or "").split())[:1000]
+        if not q:
+            return "Give the question, standing on its own.", True
+        if agent_trash.guest_removed(researcher.ID):
+            return ("The person deleted the Researcher (it is in Trash), so it cannot be asked; "
+                    "say so, and that Restore brings it back."), True
+        deep = str(a.get("depth") or "") == "deep"
+        why = (q + "\n\n(Research this in depth: a cited report.)") if deep else q
+        with self.mu:
+            invites = self.doc.setdefault("invites", [])
+            if any(i["guest"] == researcher.ID for i in invites):
+                return "The Researcher has a question from you already this turn.", True
+            invites.append({"guest": researcher.ID, "name": researcher.NAME, "why": why,
+                            "at": _now(), "by": "haskap"})
+        self.add("system", f"Haskap asked the Researcher: {q}")
+        return ("Asked; the Researcher answers after your turn with its Sources card, and you "
+                "then tell the person what it found. End your turn now."), False
+
     # suggest_guest (conversations started before invite_guest): a suggestion.
     # Returns: (what the agent is told, is_error).
     def suggest_guest(self, a: dict) -> tuple[str, bool]:

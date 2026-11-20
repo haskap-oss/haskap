@@ -176,7 +176,8 @@ class Agents:
                 raise Busy(f"{gid} is not in the conversation")
             if person:
                 conv.add("person", text, to=[gid], **({"spoken": True} if spoken else {}))
-            card = groupchat._speak(conv, row, text, self.opener)
+            card = groupchat._speak(conv, row, text, self.opener,
+                                    asked="person" if person else "haskap")
             conv.save()
             return card
         finally:
@@ -822,7 +823,7 @@ class Call:
             return "board"
         if st.get("kind") == "deck":
             return f"deck:{st.get('deck')}:{slide if slide is not None else self.slide}"
-        ref = st.get("run_id") or st.get("file") or ""
+        ref = st.get("run_id") or st.get("file") or st.get("answer") or ""
         return st["kind"] + (f":{ref}" if ref else "")
 
     # Haskap shows item (what the chat would show as a card; None for nothing). conv: the

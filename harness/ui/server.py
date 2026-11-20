@@ -4818,6 +4818,10 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     except Exception as exc:  # noqa: BLE001 - the page asks for a repository as before
         print(f"choosing the last repository again failed: {type(exc).__name__}", file=sys.stderr)
     handler = type("BoundHandler", (Handler,), {"state": state})
+    # The Researcher starts its catalog runs (Vane, GPT Researcher) as host runs of this UI.
+    from harness.haskap_agents import researcher
+
+    researcher.use_ui(state)
     # 127.0.0.1, never 0.0.0.0: only this computer, and a gateway or a tunnel
     # on it, can connect; signing in is still required of each of them.
     httpd = _UIServer(("127.0.0.1", port), handler)

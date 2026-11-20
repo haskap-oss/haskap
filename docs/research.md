@@ -19,6 +19,41 @@ repository. Reading the repository and known URLs is not search.
 asks, and Haskap decides whether and how the request is made
 ([Network controls](#network-controls)).
 
+## The Researcher
+
+The Researcher is a built-in agent that answers questions from the web the way
+Perplexity does. Mention it in a conversation (`@Researcher how hardy is haskap?`),
+before or after there is a plan, or invite it onto a voice call. Haskap can also
+hand it a question (its `ask_researcher` tool). Like the other built-in agents it
+can be deleted from Agents and workflows and restored from Trash.
+
+- **Quick answer** (the default): it asks Vane, an open-source answer engine run
+  as a catalog entry, and gives a short answer. Each claim cites its source by
+  number, and the sources are listed under it as a Sources card.
+- **In depth**: when you ask for depth, or the question needs a report, it starts
+  GPT Researcher (a catalog entry). That run writes a cited report, which replaces
+  the card when the run ends.
+- **Checking a point**: it can also search and read pages through Haskap's own
+  search and fetch.
+
+Its rules are checked by Haskap, not left to the model:
+
+- Every claim must cite a source.
+- Each source must be a link that a search or page read in that conversation
+  returned. For Vane and GPT Researcher, that means what their runs' searches
+  returned, as Haskap recorded it.
+- Where sources disagree, it says so and cites both.
+- When nothing reliable is found, it says that and gives no answer.
+
+Its own searches and page reads are recorded in the conversation's research record
+(`<conversation>.research/searches.jsonl`). Each engine run's searches are in that
+run's `searches.jsonl`, and the card names the run.
+
+Vane runs without its web UI. Haskap answers Vane's searches in the shape of a
+SearxNG instance (`GET /haskap/searxng/<grant>/search` on the run's proxy). These
+are the same searches, with the same grant checks and the same record as any
+entry's search. The grant token in that path is never written to a record.
+
 ## Who may search
 
 Web search is an agent setting, not a global switch. A workflow can set

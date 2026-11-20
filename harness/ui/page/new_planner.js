@@ -235,6 +235,16 @@ function npMessage(m){
   return d;
 }
 
+// The Researcher's answer: its Sources card (page/sources.js), by its name and mark as a guest
+// speaks, its card found in the conversation's answers (v.answers) by the message's id.
+function npSources(m, v){
+  const d = el('div', 'np-msg'); d.dataset.who = 'guest'; d.dataset.part = 'np-sources'; d.dataset.mark = 'R';
+  const c = ((v && v.answers) || []).find(x => x.id === m.answer) || {status: 'answered', answer: m.text || ''};
+  d.append(el('div', 'np-who', (m.name || 'Researcher') + (m.spoken ? ' · spoken' : '')),
+    typeof hostSourcesCard === 'function' ? hostSourcesCard(c) : md(m.text || ''));
+  return d;
+}
+
 // The open question: its text, each option as a button (the recommended one first and marked,
 // with why), and a note sent with the choice.
 function npQuestion(cid, q, refresh){
@@ -513,6 +523,10 @@ async function renderAgentConversation(cid){
     if (key !== last) { last = key; draw(v); }
     agentViews.set(cid, v); if (typeof updateComposer === 'function') updateComposer();
     if (v.speaking && !following) { following = true; setTimeout(() => { following = false; refresh(); }, NP_POLL_MS); }
+    // The Researcher's research in depth runs for minutes: read again now and then until its
+    // report is in (the server takes it from its run when it ends).
+    else if (!following && (v.answers || []).some(a => a.status === 'researching')) {
+      following = true; setTimeout(() => { following = false; refresh(); }, NP_POLL_MS * 5); }
   };
   npRefresh = () => { if (mine === renderSeq) setTimeout(refresh, 200); };
   const body = el('div', 'np-page');
@@ -560,6 +574,7 @@ async function renderAgentConversation(cid){
         if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
         msgs.append(d); return;
       }
+      if (m.who === 'sources') { msgs.append(npSources(m, v)); return; }
       msgs.append(npMessage(m));
     });
     body.append(msgs);

@@ -132,7 +132,7 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
     assert set(s.names()) == {"list_entries", "read_entry", "list_agents", "search_tools",
                               "list_machines", "check_fit",
                               "ask_questions", "propose_task", "propose_workflow",
-                              "propose_agent", "invite_guest"}
+                              "propose_agent", "invite_guest", "ask_researcher"}
     assert "Fix my login bug" in s.texts[0] and "typed" in s.texts[0]
     assert view["host"]["entry"]["entry"] == "claude-code"
     assert view["host"]["family"] == "anthropic"

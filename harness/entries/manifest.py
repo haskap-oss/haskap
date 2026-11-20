@@ -117,6 +117,12 @@ class Source(_Strict):
 # (harness.entries.install.platform_key).
 PLATFORMS = ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# What install.build_env may never set (with any LD_, NPM_, NODE_ or DYLD_ name): where the
+# build's programs, packages and settings come from, and Haskap's own offline switches.
+_BUILD_ENV_REFUSED = frozenset({"PATH", "HOME", "TMPDIR", "SHELL", "ENV", "BASH_ENV", "CI",
+                                "DO_NOT_TRACK", "LANG", "PYTHONPATH", "XDG_CONFIG_HOME",
+                                "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR",
+                                "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"})
 
 
 # Returns: ``v`` when it is a relative path that stays inside the folder it is relative
@@ -156,6 +162,12 @@ class Download(_Strict):
     member: str = ""
     # Its exact size in bytes, checked as it is downloaded (0: not pinned; the sha256 is).
     size: int = Field(default=0, ge=0)
+    # npm-ci with a build only: placed after npm ci, into one package's folder under
+    #   node_modules/ (``to``: node_modules/<package>/...): a native module's prebuilt binding
+    #   as its own project publishes it (better-sqlite3's release), where the module looks for
+    #   it, since npm ci runs no install script to fetch it. It only adds files: one that
+    #   would replace a file npm ci installed is refused.
+    after_packages: bool = False
 
     @field_validator("url")
     @classmethod
@@ -217,6 +229,13 @@ class Install(_Strict):
     #   (dist/) is not in its source tree (e.g. a TypeScript package) runs from what it
     #   built. Empty: npm ci only, the dependencies and nothing built.
     build: tuple[str, ...] = ()
+    # npm-ci with a build: environment variables its build steps are given, besides Haskap's
+    #   own (offline, telemetry off), each a documented setting of the project's build tools
+    #   (Next.js's NEXT_TELEMETRY_DISABLED; NEXT_FONT_GOOGLE_MOCKED_RESPONSES, which answers its
+    #   web fonts from a file instead of the network). "{adapter}" in a value is the adapter's
+    #   folder. A variable that would change where programs, packages or settings come from
+    #   (PATH, HOME, NODE_OPTIONS, npm_config_*, ...) is refused.
+    build_env: dict[str, str] = Field(default_factory=dict)
     # release: the project's own published build, by platform (PLATFORMS) and the
     #   program's path in the installation (the same on every platform).
     release: dict[str, Download] = Field(default_factory=dict)
@@ -262,7 +281,23 @@ class Install(_Strict):
             _inside(self.node_lockfile, "install.node_lockfile")
             if Path(self.node_lockfile).name != "package-lock.json":
                 raise ValueError("install.node_lockfile names a package-lock.json")
+        if self.build_env and not self.build:
+            raise ValueError("install.build_env is for an npm-ci entry with a build only")
+        for name in self.build_env:
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", name) or name in _BUILD_ENV_REFUSED \
+                    or name.startswith(("LD_", "NPM_", "NODE_", "DYLD_")):
+                raise ValueError(f"install.build_env may not set {name!r}: it would change "
+                                 "where the build's programs, packages or settings come from")
         for d in self.data:
+            if d.after_packages:
+                parts = Path(d.to or ".").parts
+                if not self.build:
+                    raise ValueError("a data file placed after the packages (after_packages) "
+                                     "is for an npm-ci entry with a build only")
+                if parts[:1] != ("node_modules",) or len(parts) < 2 or d.unpack == "deb":
+                    raise ValueError("a data file placed after the packages lands in one "
+                                     "package's folder: node_modules/<package>/...")
+                continue
             # Beside the environment, never in it: a data file cannot replace what the
             # lockfile installed.
             if Path(d.to or ".").parts[:1] in (("venv",), ("node_modules",),
