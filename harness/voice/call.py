@@ -23,6 +23,12 @@
 # transcribed (voice input's model) when they stop, and goes into the queue. Words heard that are
 # only the member's own last sentences (its voice from the speakers) are left out.
 #
+# Sharing on the stage (see "the stage" below): any member may share what the chat would show
+# as a card; Haskap's own shares need no approval, another member raises its hand and is
+# approved as the call's setting says (voice.share_approval: Haskap approves, Ask me, Anyone can
+# share); one share at a time, later ones in order; the person can always stop or take over the
+# stage; sharing only shows. Each request, answer and share is a line of the chat.
+#
 # The engine (speak, hear, transcribe) is harness.voice.speech.LocalEngine (make_engine); the
 # members' turns are Agents (planner and groupchat). Tests give stand-ins of both.
 
@@ -176,12 +182,16 @@ class Agents:
         finally:
             lock.release()
 
-    # Applies fn(conv) to the conversation and saves it (waiting for a turn running in it).
-    def edit(self, cid: str, fn) -> None:
+    # Applies fn(conv) to the conversation and saves it, waiting up to wait seconds for a turn
+    #   running in it; past that, it is applied anyway when force, else not at all.
+    # Returns: Whether it was applied.
+    def edit(self, cid: str, fn, *, wait: float = 30.0, force: bool = True) -> bool:
         from harness.haskap_agents.conversation import _lock
 
         lock = _lock(cid)
-        got = lock.acquire(timeout=30)
+        got = lock.acquire(timeout=wait)
+        if not got and not force:
+            return False
         try:
             conv = self.conv(cid)
             fn(conv)
@@ -189,6 +199,7 @@ class Agents:
         finally:
             if got:
                 lock.release()
+        return True
 
     # Closes the conversation's open session (its next turn opens one with the tools of now).
     def refresh_session(self, cid: str) -> None:
@@ -229,6 +240,16 @@ class Call:
         # The speakers of voice sources other than the engine's local voices, opened once each
         #   (harness.voice.speech.VoiceSource).
         self.speakers: dict[str, object] = {}
+        # Sharing: who approves a member's share (SHARE_POLICIES), the raised hands waiting for
+        #   an answer, in order (one per member), the approved shares waiting for the stage, in
+        #   order; lines for the chat that wait for the conversation to be free.
+        from harness.voice import speech
+
+        self.policy = speech.share_policy()
+        self.hands: list[dict] = []
+        self.next: list[dict] = []
+        self.later: list[tuple[str, dict]] = []
+        self._hand_items: dict[str, dict] = {}
 
     # ---------------------------------------------------------------- the record
 
@@ -252,7 +273,10 @@ class Call:
             return {"call": {
                 "id": self.cid, "title": self.title, "started": self.started,
                 "members": [m.row() for m in self.members], "muted": self.muted,
-                "stage": self.stage, "ended": self.ended,
+                "stage": self.stage, "ended": self.ended, "policy": self.policy,
+                "hands": [dict(h) for h in self.hands],
+                "queue": [{"member": q["member"], "name": q["name"], "title": q["title"]}
+                          for q in self.next],
                 "requests": [r for r in self.requests.values() if r["state"] == "waiting"],
                 "talk": {"member": talk["member"], "utterance": talk["id"]} if talk else None},
                 "events": [e for e in self.events if e["seq"] > after], "seq": self.seq}
@@ -340,10 +364,15 @@ class Call:
             with self.wake:
                 while not self.jobs and not self.ended:
                     self.wake.wait(0.5)
+                    if self.later:
+                        break
                 if self.ended:
                     return
-                job = self.jobs.popleft()
+                job = self.jobs.popleft() if self.jobs else ("later",)
+            self._flush()
             try:
+                if job[0] == "later":
+                    continue
                 if job[0] == "heard":
                     self._heard(job[1])
                 elif job[0] == "text":
@@ -469,6 +498,10 @@ class Call:
     def route(self, text: str, spoken: bool) -> None:
         if spoken:
             self.emit("caption", member="you", name="You", text=text)
+        answer = self.hand_answer(text)
+        if answer is not None and self.hands:
+            self.answer_hand(self.hands[0]["id"], answer, "You")
+            return
         invite, remove = self.commands(text)
         if invite or remove:
             self.agents.edit(self.cid, lambda c: c.add(
@@ -705,6 +738,9 @@ class Call:
             if self.talk is not None and self.talk["member"] == gid:
                 self.talk["cancel"].set()
             self.members = [x for x in self.members if x.id != gid]
+            # Its raised hand and its shares still waiting go with it.
+            self.hands = [h for h in self.hands if h["member"] != gid]
+            self.next = [q for q in self.next if q["member"] != gid]
         self.agents.dismiss(self.cid, gid)
         self._members_changed()
         self.emit("left", member=gid, name=m.name)
@@ -712,26 +748,165 @@ class Call:
         return True
 
     # ---------------------------------------------------------------- the stage
+    #
+    # One share is on the stage at a time. Haskap's own shares need no approval; another
+    # member raises its hand ("wants to show: <title>") and its share is approved as the call's
+    # policy says (SHARE_POLICIES: Haskap approves, the default; Ask me: the person answers from
+    # the tile or by saying "go ahead" or "not now"; Anyone can share). A member has at most one
+    # raised hand. An approved share goes on the stage when it is free (or replaces the same
+    # member's own share); else it waits, in order. The person can always stop a share or take
+    # the stage over. Sharing only shows: what a shared item does (start a run, apply a change)
+    # still takes the conversation's own approval. Each request, answer and share is a line of
+    # the chat.
 
-    # Shows item on the stage for everyone on the call, said in the chat as a card.
-    #   by: the member's name. conv: the conversation being written in a turn (else loaded).
-    def share(self, item: dict, by: str, conv=None) -> dict:
-        shown = {**item, "by": by, "at": time.time()}
+    # Writes a line of the chat: in conv (a turn writing the conversation now), else when the
+    #   conversation is free (at once when it is, else after the turn running in it).
+    def note(self, text: str, conv=None, **extra) -> None:
+        if conv is not None:
+            conv.add("system", text, **extra)
+            self.emit("chat")
+            return
+        if not self.agents.edit(self.cid, lambda c: c.add("system", text, **extra), wait=0.2,
+                                force=False):
+            with self.mu:
+                self.later.append((text, extra))
+            with self.wake:
+                self.wake.notify_all()
+            return
+        self.emit("chat")
+
+    # Writes the lines that waited for the conversation.
+    def _flush(self) -> None:
+        with self.mu:
+            lines, self.later = self.later, []
+        if not lines:
+            return
+
+        def add(c) -> None:
+            for text, extra in lines:
+                c.add("system", text, **extra)
+
+        if self.agents.edit(self.cid, add, wait=5.0, force=False):
+            self.emit("chat")
+        else:
+            with self.mu:
+                self.later[:0] = lines
+
+    # Member mid (its name by) offers item for the stage. conv: the conversation its turn
+    #   writes. Returns: (what happened: "shown" | "queued" | "raised", the request).
+    # Errors: ValueError when the member already has a hand raised.
+    def offer(self, item: dict, mid: str, by: str, conv=None) -> tuple[str, dict]:
+        req = {"id": secrets.token_hex(5), "member": mid, "name": by,
+               "title": str(item.get("title") or "something"), "item": item, "at": time.time()}
+        if mid == "haskap" or mid == "you":
+            return self._approved(req, conv), req
+        with self.mu:
+            if any(h["member"] == mid for h in self.hands):
+                raise ValueError(f"{by} already has a hand raised; wait for the answer.")
+            self.hands.append({k: req[k] for k in ("id", "member", "name", "title", "at")})
+            self._hand_items[req["id"]] = req
+        self.note(f"{by} raised a hand: wants to show {req['title']}", conv, hand=req["id"])
+        self.emit("hand", hand={k: req[k] for k in ("id", "member", "name", "title")})
+        self._members_changed()
+        if self.policy == "anyone":
+            return self.answer_hand(req["id"], True, "", conv)[0], req
+        if self.policy == "haskap":
+            return self.answer_hand(req["id"], True, "Haskap", conv)[0], req
+        return "raised", req
+
+    # The answer to raised hand hid (approve or not), by who ("You", "Haskap", or "" when anyone
+    #   may share). Returns: ("shown" | "queued" | "declined" | "gone", the request or None).
+    def answer_hand(self, hid: str, approve: bool, who: str, conv=None) -> tuple[str, dict | None]:
+        with self.mu:
+            h = next((x for x in self.hands if x["id"] == hid), None)
+            if h is None:
+                return "gone", None
+            self.hands.remove(h)
+            req = self._hand_items.pop(hid, None) or h
+        self._members_changed()
+        if not approve:
+            self.note(f"{who or 'You'} said not now: {h['name']} does not show {h['title']}",
+                      conv, hand=hid, answer="declined")
+            self.emit("hand_done", hand=h, approved=False)
+            return "declined", req
+        self.note((f"{who} let {h['name']} show {h['title']}" if who else
+                   f"{h['name']} may show {h['title']}: anyone can share on this call"),
+                  conv, hand=hid, answer="approved")
+        self.emit("hand_done", hand=h, approved=True)
+        return self._approved(req, conv), req
+
+    # An approved share: on the stage when it is free (or holds the same member's share), else
+    #   waiting its turn. Returns: "shown" or "queued".
+    def _approved(self, req: dict, conv=None) -> str:
+        with self.mu:
+            free = self.stage is None or self.stage.get("member") == req["member"]
+            if not free:
+                self.next.append(req)
+        if not free:
+            self.emit("queue", queue=[{"member": q["member"], "name": q["name"],
+                                       "title": q["title"]} for q in self.next])
+            return "queued"
+        self._show(req, conv)
+        return "shown"
+
+    def _show(self, req: dict, conv=None) -> dict:
+        shown = {**req["item"], "by": req["name"], "member": req["member"], "share": req["id"],
+                 "at": time.time()}
         with self.mu:
             self.stage = shown
-        words = f"{by} shared {item.get('title') or 'something'}"
-        if conv is not None:
-            conv.add("system", words, shared=shown)
-        else:
-            self.agents.edit(self.cid, lambda c: c.add("system", words, shared=shown))
+        self.note(f"{req['name']} shared {req['title']}", conv, shared=shown)
         self.emit("stage", stage=shown)
-        self.emit("chat")
         return shown
 
-    def unshare(self) -> None:
+    # The person stops the share on the stage; the next approved share, if any, goes on.
+    def stop_share(self) -> None:
         with self.mu:
-            self.stage = None
+            st, self.stage = self.stage, None
+        if st is not None:
+            self.note(f"You stopped {st.get('by')}'s share" if st.get("member") != "you" else
+                      "You stopped sharing")
         self.emit("stage", stage=None)
+        self._next()
+
+    def _next(self) -> None:
+        with self.mu:
+            req = self.next.pop(0) if self.next and self.stage is None else None
+        if req is not None:
+            self._show(req)
+
+    # The person takes the stage over with item: it shows at once, whatever was shown.
+    def take_over(self, item: dict) -> dict:
+        with self.mu:
+            st = self.stage
+        if st is not None and st.get("member") != "you":
+            self.note(f"You took over the stage from {st.get('by')}")
+        req = {"id": secrets.token_hex(5), "member": "you", "name": "You",
+               "title": str(item.get("title") or "something"), "item": item}
+        return self._show(req)
+
+    # Returns: True for words that approve a raised hand ("go ahead", "yes, show it"), False
+    #   for words that decline it ("not now", "no thanks"), None for anything else (only a short
+    #   answer counts).
+    @staticmethod
+    def hand_answer(text: str) -> bool | None:
+        low = re.sub(r"[^\w\s']", " ", str(text or "").lower()).split()
+        if not low or len(low) > 6:
+            return None
+        said = " ".join(low)
+        if re.search(r"\b(not now|no thanks|no thank you|not yet|maybe later|don't|do not)\b",
+                     said):
+            return False
+        if re.search(r"\b(go ahead|show it|show us|yes please|sure|okay go|ok go|go for it)\b",
+                     said):
+            return True
+        return None
+
+    # Changes who approves a share on this call (and keeps it as the setting).
+    def set_policy(self, policy: str) -> None:
+        from harness.voice import speech
+
+        self.policy = speech.set_share_policy(policy)
+        self.emit("policy", policy=self.policy)
 
     # ---------------------------------------------------------------- actions to approve
 
@@ -801,8 +976,8 @@ class Call:
         self.emit("request_done", request=req, text=line)
         self.emit("chat")
         if req["action"] == "start_run" and req["state"] == "done":
-            self.share({"kind": "run", "run_id": req["run_id"], "title": "the run's progress"},
-                       "You")
+            self.take_over({"kind": "run", "run_id": req["run_id"],
+                            "title": "the run's progress"})
         return status, {"request": req, **({"error": out["error"]} if out.get("error") else {}),
                         **({"run_id": req["run_id"]} if req.get("run_id") else {})}
 

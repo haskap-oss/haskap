@@ -20,9 +20,10 @@ _STR = {"type": "string"}
 IMAGES = {"PNG": "image/png", "JPEG": "image/jpeg", "GIF": "image/gif", "WEBP": "image/webp"}
 
 SHARE_SCHEMA = _obj({
-    "what": {"type": "string", "enum": ["plan", "run", "change", "file"],
-             "description": "plan: the task's plan; run: a run's progress; change: a run's "
-             "change (its diff); file: a file of the Library (a picture is shown)"},
+    "what": {"type": "string", "enum": ["plan", "options", "run", "change", "file"],
+             "description": "plan: the proposed plan with its graph; options: the plan's "
+             "alternatives side by side; run: a run's progress; change: a run's change (its "
+             "diff); file: a file of the Library (a picture is shown)"},
     "run_id": {**_STR, "description": "run and change: which run of this conversation "
                "(default: the latest)"},
     "file": {**_STR, "description": "file: the Library file's name"},
@@ -85,9 +86,10 @@ def library_file(state, name: str) -> dict | None:
 
 
 # Returns: The call's tools for a member of conversation conv (its turn's conversation) named
-#   name; [] when no call is on. Haskap invites with its own invite_guest; a guest gets
-#   invite_member.
-def specs(conv, name: str = "Haskap", guest: bool = False) -> list[Spec]:
+#   name (its id member: "haskap" by default); [] when no call is on. Haskap invites with its
+#   own invite_guest; a guest gets invite_member. Haskap's shares go on the stage; a guest's
+#   raise its hand first (harness.voice.call.Call.offer).
+def specs(conv, name: str = "Haskap", guest: bool = False, member: str = "") -> list[Spec]:
     from harness.voice import call
 
     if call.get(conv.id) is None:
@@ -106,10 +108,12 @@ def specs(conv, name: str = "Haskap", guest: bool = False) -> list[Spec]:
             return str(exc), True
         what = str(a.get("what") or "")
         doc = conv.doc
-        if what == "plan":
+        if what in ("plan", "options"):
             if not doc.get("task"):
                 return "There is no plan yet to show.", True
-            item = {"kind": "plan", "title": "the plan",
+            if what == "options" and not doc.get("alternatives"):
+                return "The plan has no alternatives to compare.", True
+            item = {"kind": what, "title": "the plan" if what == "plan" else "the options",
                     "task": str((doc["task"] or {}).get("title") or ""),
                     "version": int((doc["task"] or {}).get("version") or 0),
                     "steps": _steps(doc), "point": str(a.get("point_at") or "")[:80]}
@@ -128,8 +132,16 @@ def specs(conv, name: str = "Haskap", guest: bool = False) -> list[Spec]:
                     "image": str(f.get("label") or "") in IMAGES}
         else:
             return "Share the plan, a run, a run's change or a Library file.", True
-        c.share(item, name, conv=conv)
-        return f"It is on the stage for everyone on the call: {item['title']}.", False
+        try:
+            got, _req = c.offer(item, member or ("haskap" if not guest else name.lower()), name,
+                                conv=conv)
+        except ValueError as exc:
+            return str(exc), True
+        return {"shown": f"It is on the stage for everyone on the call: {item['title']}.",
+                "queued": f"Approved; {item['title']} goes on the stage when the share before "
+                          "it ends.",
+                "raised": f"Your hand is raised to show {item['title']}; the person decides.",
+                "declined": "The person said not now; it is not shown."}.get(got, got), False
 
     def ask(a: dict) -> tuple[str, bool]:
         try:
@@ -162,9 +174,12 @@ def specs(conv, name: str = "Haskap", guest: bool = False) -> list[Spec]:
         return (f"Asked: {req['text']} The person answers on the call; it is not done until "
                 "they approve it."), False
 
-    out = [Spec("share_on_stage", "Show something on the call's stage for everyone on it, "
-                "and in the chat: the plan (pointing at a step), a run's progress, a run's "
-                "change, or a Library file.", SHARE_SCHEMA, share),
+    out = [Spec("share_on_stage", "Show something on the call's stage for everyone on it, as "
+                "the chat shows it: the proposed plan with its graph (pointing at a step), the "
+                "plan's alternatives, a run's progress, a run's change, or a Library file. "
+                "Showing does nothing else: a run still starts only when the person approves it."
+                + (" A guest raises its hand first; it shows once approved." if guest else ""),
+                SHARE_SCHEMA, share),
            Spec("ask_person", "Ask the person to approve starting the plan's run, pausing a "
                 "run, or removing a member from the call. Only the person does these; they "
                 "approve or decline on the call.", ASK_SCHEMA, ask)]

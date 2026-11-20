@@ -19,7 +19,10 @@
 #   typed        {text}: typed during the call, answered aloud
 #   mute         {on}
 #   invite       {guest};  remove {guest}
-#   share        {what: "plan"}: the person shows the plan;  unshare
+#   share        {what: "plan"}: the person shows the plan (taking the stage over);
+#   unshare      the person stops the share on the stage (the next approved one goes on)
+#   hand         {hand, approve}: the person's answer to a member's raised hand
+#   share_policy {policy: "haskap" | "ask" | "anyone"}: who approves a member's share
 #   decide       {request, approve}: the person's answer to an action a member asked for
 # POST /api/voice/voices {op: "haskap_voice", voice, source ("local")} saves Haskap's voice;
 #                       {op: "member_voice", member, voice, source} a guest's;
@@ -230,13 +233,25 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         doc = c.agents.conv(cid).doc
         if not doc.get("task"):
             return 409, {"error": "There is no plan yet to show."}
-        c.share({"kind": "plan", "title": "the plan",
-                 "task": str((doc["task"] or {}).get("title") or ""),
-                 "version": int((doc["task"] or {}).get("version") or 0),
-                 "steps": call_tools._steps(doc), "point": ""}, "You")
+        c.take_over({"kind": "plan", "title": "the plan",
+                     "task": str((doc["task"] or {}).get("title") or ""),
+                     "version": int((doc["task"] or {}).get("version") or 0),
+                     "steps": call_tools._steps(doc), "point": ""})
         return 200, c.view(10 ** 9)
     if op == "unshare":
-        c.unshare()
+        c.stop_share()
+        return 200, c.view(10 ** 9)
+    if op == "hand":
+        got, _req = c.answer_hand(str(body.get("hand") or ""), body.get("approve") is True,
+                                  "You")
+        if got == "gone":
+            return 409, {"error": "That hand was answered already."}
+        return 200, c.view(10 ** 9)
+    if op == "share_policy":
+        try:
+            c.set_policy(str(body.get("policy") or ""))
+        except ValueError as exc:
+            return 400, {"error": str(exc)}
         return 200, c.view(10 ** 9)
     if op == "decide":
         return c.decide(str(body.get("request") or ""), body.get("approve") is True, state)

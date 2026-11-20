@@ -6,6 +6,12 @@
 //   People, Chat, Invite, Leave), the speaker's ring and sound bars, captions that name the
 //   speaker, the pill when the person talks over a member, and the actions a member asks the
 //   person to approve. Drawn with the page's theme tokens (every theme, light and dark).
+//   Sharing: one share on the stage at a time, drawn by the chat's own renderers and only to look
+//   at; a guest that wants to share raises its hand (a badge on its tile: "wants to show: ...",
+//   with Show it / Not now when the person approves shares; "go ahead" and "not now" said work
+//   too); who approves is the call's setting (People: Haskap approves, Ask me, Anyone can share);
+//   later shares wait in order ("Next: ..."); the person can stop a share or show the plan
+//   instead; a tap on the stage opens the item in the chat, the call going on small in a corner.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/composer.js starts it from
 //   the composer's voice controls (window.HaskapCall.start(conversation id)). Talks to
 //   /api/voice/call (harness.voice.call_route) and reads the conversation (/api/agents/c/<id>).
@@ -22,6 +28,7 @@
   const CSS = `
 .vcall{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);
   padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);font-size:14px}
+.vcall[hidden]{display:none}
 .vcall *{box-sizing:border-box}
 .vcall button{font:inherit}
 .vc-cb,.vc-x,.vc-tabs button,.vc-person button,.vc-share-head button{color:inherit}
@@ -61,18 +68,8 @@
 .vc-share-head{display:flex;align-items:center;gap:8px 10px;padding:8px 14px;border-bottom:1px solid var(--line-soft);font-size:12.5px;color:var(--dim);flex-wrap:wrap}
 .vc-share-head b{color:var(--ink);font-weight:600}
 .vc-share-head button{border:1px solid var(--line);background:transparent;border-radius:8px;padding:3px 10px;font-size:12px;cursor:pointer;min-height:28px}
-.vc-canvas{flex:1;padding:20px;display:grid;align-content:center;gap:16px;overflow:auto;min-height:0}
-.vc-flow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
-.vc-node{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-width:130px;max-width:240px}
-.vc-node b{display:block;font-size:14px;overflow-wrap:anywhere}
-.vc-node span{font-size:12px;color:var(--dim)}
-.vc-node.point{border:1.5px solid var(--accent);box-shadow:0 0 0 4px var(--accent-ring)}
-.vc-arrow{color:var(--dim)}
+.vc-canvas{flex:1;padding:16px;display:grid;align-content:start;gap:12px;overflow:auto;min-height:0}
 .vc-pointer{justify-self:center;font-size:12.5px;color:var(--link);display:flex;align-items:center;gap:6px}
-.vc-diff{font-family:var(--mono);font-size:12px;white-space:pre;overflow:auto;background:var(--code);color:var(--code-ink);border-radius:10px;padding:10px;max-height:100%}
-.vc-diff .add{color:var(--st-completed)}.vc-diff .del{color:var(--st-failed)}.vc-diff .hd{color:var(--dim)}
-.vc-runsteps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.vc-runsteps li{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--line-soft);border-radius:10px;background:var(--panel)}
 .vc-pic{max-width:100%;max-height:60vh;justify-self:center;border-radius:10px;border:1px solid var(--line)}
 .vc-cap{align-self:center;max-width:min(820px,100%);background:color-mix(in srgb,var(--bg) 88%,transparent);border:1px solid var(--line-soft);border-radius:12px;padding:8px 14px;font-size:15px;text-align:center;box-shadow:var(--shadow-sm)}
 .vc-cap b{color:var(--link);font-weight:600;margin-right:6px}
@@ -123,6 +120,21 @@
 .vcall .vc-leave{background:var(--st-failed);color:var(--st-on);border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer;min-height:44px}
 .vc-wait{flex:1;display:grid;place-items:center;align-content:center;gap:12px;padding:24px;text-align:center;color:var(--dim)}
 .vc-wait progress{width:min(320px,80vw)}
+.vc-tile.hand{border-color:var(--st-warning)}
+.vc-hand{position:absolute;left:8px;right:8px;top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 8px;border-radius:10px;
+  background:color-mix(in srgb,var(--st-warning) 14%,var(--raised));border:1px solid color-mix(in srgb,var(--st-warning) 45%,var(--line));font-size:12px;z-index:1}
+.vc-hand-words{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vc-hand-words svg{width:15px;height:15px;flex:none;fill:none;stroke:var(--st-warning);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.vc-hand-acts{display:flex;gap:6px}.vc-hand-acts button{min-height:28px;padding:2px 10px;font-size:12px}
+.vc-tile.hand .vc-state{display:none}
+.vc-strip .vc-tile.hand{flex-basis:230px}
+.vc-strip .vc-hand{top:4px;left:4px;right:4px;padding:3px 6px}.vc-strip .vc-hand-acts button{padding:1px 6px}
+.vc-next{font-size:12px;color:var(--dim)}
+.vc-canvas{cursor:zoom-in}.vc-shown{display:grid;gap:12px;min-width:0}
+.vc-policy{display:grid;gap:6px;margin:4px 8px 8px;font-size:12.5px;color:var(--dim)}.vc-policy select{min-height:36px}
+.vc-mini{position:fixed;right:max(16px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));z-index:69;display:flex;align-items:center;gap:10px;
+  max-width:calc(100vw - 32px);padding:8px 10px 8px 14px;border-radius:999px;background:var(--raised);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow-lg);font-size:13px}
+.vc-mini > span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vc-voice-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 .vc-voice-row label{font-weight:500}.vc-voice-row select{min-width:0;max-width:100%;min-height:36px}
 .vc-voice-said{flex-basis:100%;font-size:12.5px;color:var(--dim)}.vc-voice-said:empty{display:none}
@@ -139,6 +151,7 @@
     people: ['M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z', 'M3 20c0-3.5 3-6 6-6s6 2.5 6 6', 'M16 4.5a3.5 3.5 0 0 1 0 7', 'M18 14c2 .7 3 2.6 3 6'],
     chat: ['M4 5h16v11H9l-5 4Z'],
     invite: ['M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z', 'M3 20c0-3.5 3-6 6-6s6 2.5 6 6', 'M18 8v6', 'M15 11h6'],
+    hand: ['M8 13V6.5a1.5 1.5 0 0 1 3 0V12', 'M11 11V4.5a1.5 1.5 0 0 1 3 0V11', 'M14 11V5.5a1.5 1.5 0 0 1 3 0V13', 'M17 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.6-2.2L4.6 15.6a1.6 1.6 0 0 1 2.4-2.1L8 14.6'],
   };
   const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   function icon(paths, cls) {
@@ -349,9 +362,12 @@
       this.polling = false;
       if (!r || this.closed) return;
       if (!r.call) { this.say('The call has ended.'); this.close(); return; }
-      const before = JSON.stringify([this.view && this.view.members, this.view && this.view.stage, this.view && this.view.requests]);
+      const parts = v => (v ? [v.members, v.stage, v.requests, v.hands, v.queue, v.policy] : null);
+      const before = JSON.stringify(parts(this.view));
       this.accept(r);
-      if (JSON.stringify([this.view.members, this.view.stage, this.view.requests]) !== before) this.draw();
+      if (JSON.stringify(parts(this.view)) !== before) this.draw();
+      if (this.miniWords) { const t = this.speakerId(), m = (this.view.members || []).find(x => x.id === t);
+        this.miniWords.textContent = m && m.kind !== 'person' ? 'On a call · ' + m.name + ' is speaking' : 'On a call'; }
     }
     event(e) {
       this.seq = Math.max(this.seq, e.seq || 0);
@@ -363,6 +379,7 @@
       else if (e.type === 'joined') this.say(e.name + ' joined the call', 3000);
       else if (e.type === 'left') this.say(e.name + ' left the call', 3000);
       else if (e.type === 'request') this.say(e.request.text + ' Approve it on the stage.', 5000);
+      else if (e.type === 'hand' && this.view && this.view.policy === 'ask') this.say(e.hand.name + ' wants to show ' + e.hand.title + '. Say “go ahead” or “not now”.', 6000);
       else if (e.type === 'chat') { if (this.panel === 'chat') this.loadChat(); if (typeof npRefresh === 'function' && npRefresh) npRefresh(); }
       else if (e.type === 'ended') { this.close(); }
     }
@@ -398,6 +415,22 @@
       const name = mk('span', 'vc-name'); if (speaking) name.append(bars());
       name.append(document.createTextNode(m.name)); if (m.voice_name) name.append(mk('span', 'v', '· ' + m.voice_name));
       t.append(this.avatar(m), mk('span', 'vc-state', STATES[st] || 'Waiting'), name);
+      const hand = (this.view.hands || []).find(h => h.member === m.id);
+      if (hand) {
+        t.classList.add('hand');
+        const b = mk('div', 'vc-hand'); b.dataset.part = 'vc-hand'; b.dataset.hand = hand.id;
+        const line = mk('span', 'vc-hand-words'); line.append(icon(ICONS.hand), document.createTextNode('wants to show: ' + hand.title));
+        line.title = m.name + ' wants to show: ' + hand.title; b.append(line);
+        if (this.view.policy === 'ask') {
+          const answer = async ok => { b.querySelectorAll('button').forEach(x => { x.disabled = true; });
+            const out = await send({op: 'hand', c: this.cid, hand: hand.id, approve: ok}); if (out && out.error) this.say(out.error); this.poll(); };
+          const yes = mk('button', 'primary', 'Show it'); yes.type = 'button'; yes.dataset.vc = 'hand-approve'; yes.onclick = e => { e.stopPropagation(); answer(true); };
+          const no = mk('button', 'ghost', 'Not now'); no.type = 'button'; no.dataset.vc = 'hand-decline'; no.onclick = e => { e.stopPropagation(); answer(false); };
+          const row = mk('span', 'vc-hand-acts'); row.append(yes, no); b.append(row);
+        }
+        t.append(b);
+        t.setAttribute('aria-label', t.getAttribute('aria-label') + ', wants to show ' + hand.title);
+      }
       return t;
     }
     draw() {
@@ -446,69 +479,107 @@
     }
 
     // ---- the stage
+    // One share at a time, drawn by the chat's own renderers (the Proposed plan card with its
+    // graph and alternatives, page/plan.js; a run as its chat line and status, a change file by
+    // file, page/entry_run.js; a Library file's card, page/library.js), and only to look at: the
+    // drawing is inert, and a tap on it opens the item in the chat (the call goes on, small, in
+    // the corner), where what it does goes through the conversation's own approval.
     toggleShare() {
       if (this.view && this.view.stage) { this.layout = this.layout === 'share' ? 'gallery' : 'share'; this.draw(); return; }
+      this.takeOver();
+    }
+    // The person shows the plan, taking the stage over from whoever shares.
+    takeOver() {
       send({op: 'share', c: this.cid, what: 'plan'}).then(r => { if (r && r.error) this.say(r.error); else { this.layout = 'share'; this.poll(); } });
     }
+    stageKey(st) { return JSON.stringify([st.kind, st.run_id, st.file, st.share, st.at]); }
     shareView(st) {
       const box = mk('div', 'vc-share'); box.dataset.part = 'vc-share'; box.dataset.kind = st.kind;
-      const head = mk('div', 'vc-share-head'); const who = mk('span'); who.append(mk('b', null, st.by || ''), document.createTextNode((st.by === 'You' ? ' are' : ' is') + ' showing: ' + (st.title || '')));
-      const stop = mk('button', null, 'Stop showing'); stop.type = 'button'; stop.onclick = () => send({op: 'unshare', c: this.cid}).then(() => this.poll());
-      const full = mk('button', null, 'Full screen'); full.type = 'button';
-      full.onclick = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else if (box.requestFullscreen) box.requestFullscreen().catch(() => {}); };
-      head.append(who, mk('span', 'vc-sp'), stop, full);
-      const canvas = mk('div', 'vc-canvas'); box.append(head, canvas);
-      if (st.kind === 'plan') this.drawPlan(canvas, st);
-      else this.fill(canvas, st);
+      const head = mk('div', 'vc-share-head'); const who = mk('span');
+      who.append(mk('b', null, st.by || ''), document.createTextNode((st.by === 'You' ? ' are' : ' is') + ' showing: ' + (st.title || '')));
+      const btn = (label, part, fn) => { const b = mk('button', null, label); b.type = 'button'; b.dataset.vc = part; b.onclick = fn; return b; };
+      head.append(who, mk('span', 'vc-sp'));
+      const next = (this.view.queue || [])[0];
+      if (next) { const n = mk('span', 'vc-next', 'Next: ' + next.name + ', ' + next.title); n.dataset.part = 'vc-next'; head.append(n); }
+      head.append(btn('Open in chat', 'open-in-chat', () => this.openInChat(st)));
+      if (st.member !== 'you') head.append(btn('Show the plan instead', 'take-over', () => this.takeOver()));
+      head.append(btn(st.member === 'you' ? 'Stop sharing' : 'Stop showing', 'stop-share', () => send({op: 'unshare', c: this.cid}).then(() => this.poll())));
+      head.append(btn('Full screen', 'full', () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else if (box.requestFullscreen) box.requestFullscreen().catch(() => {}); }));
+      const canvas = mk('div', 'vc-canvas'); canvas.dataset.part = 'vc-canvas';
+      canvas.title = 'Open it in the chat'; canvas.onclick = () => this.openInChat(st);
+      box.append(head, canvas);
+      if (st.point && (st.kind === 'plan' || st.kind === 'options')) {
+        const p = mk('div', 'vc-pointer'); p.dataset.part = 'vc-pointer';
+        const step = (st.steps || []).find(x => String(x.n) === String(st.point) || x.entry.toLowerCase() === String(st.point).toLowerCase());
+        p.append(document.createTextNode('● ' + (st.by || '') + ' is pointing at '), mk('b', null, step ? step.entry : String(st.point)));
+        canvas.append(p);
+      }
+      // The drawing is kept while the same share is on the stage (a graph keeps its state).
+      const key = this.stageKey(st);
+      if (!this.drawn || this.drawn.key !== key) { this.drawn = {key, node: mk('div', 'vc-shown')}; this.drawn.node.inert = true; this.render(this.drawn.node, st, key); }
+      canvas.append(this.drawn.node);
       return box;
     }
-    drawPlan(canvas, st) {
-      const flow = mk('div', 'vc-flow');
-      const node = (b, s, point) => { const n = mk('div', 'vc-node' + (point ? ' point' : '')); n.append(mk('b', null, b), mk('span', null, s)); return n; };
-      const arrow = () => { const a = mk('span', 'vc-arrow', '→'); a.setAttribute('aria-hidden', 'true'); return a; };
-      const pt = String(st.point || '').toLowerCase();
-      let pointed = '';
-      flow.append(node('Your request', st.task || ''));
-      for (const s of st.steps || []) {
-        const hit = pt && (pt === String(s.n) || pt === s.entry.toLowerCase());
-        if (hit) pointed = s.entry;
-        flow.append(arrow(), node(s.entry, s.does || '', hit));
-      }
-      flow.append(arrow(), node('Your decision', 'you approve the result'));
-      canvas.append(flow);
-      if (pointed) { const p = mk('div', 'vc-pointer'); p.append(document.createTextNode('● ' + (st.by || '') + ' is pointing at '), mk('b', null, pointed)); canvas.append(p); }
-    }
-    // Fills canvas with what the stage shows that is read from elsewhere (a run, its change, a
-    // picture), once per item shown.
-    async fill(canvas, st) {
-      const key = JSON.stringify([st.kind, st.run_id, st.file, st.at]);
-      if (this.filled && this.filled.key === key) { canvas.append(...this.filled.nodes.map(n => n.cloneNode(true))); return; }
-      const nodes = [];
-      const done = () => { this.filled = {key, nodes}; canvas.textContent = ''; canvas.append(...nodes.map(n => n.cloneNode(true))); };
-      canvas.append(mk('div', 'dim', 'Loading…'));
-      if (st.kind === 'run') {
-        const r = await call('/api/entry-runs/' + encodeURIComponent(st.run_id)).catch(() => ({}));
-        nodes.push(mk('div', null, 'The run is ' + (r.state || 'starting') + '.'));
-        const ul = mk('ul', 'vc-runsteps');
-        for (const s of r.steps || []) { const li = mk('li'); li.append(mk('b', null, s.name || s.entry), mk('span', 'dim', s.label || '')); ul.append(li); }
-        if (ul.children.length) nodes.push(ul);
+    // Draws share st into node with the chat's renderers (inert: display only).
+    async render(node, st, key) {
+      node.dataset.part = 'vc-shown'; node.append(mk('div', 'dim', 'Loading…'));
+      const current = () => this.drawn && this.drawn.key === key;
+      const conv = await call('/api/agents/c/' + encodeURIComponent(this.cid)).catch(() => null);
+      if (!current()) return;
+      const out = [];
+      if ((st.kind === 'plan' || st.kind === 'options') && conv && conv.task && typeof hostPlanCard === 'function') {
+        const card = hostPlanCard(conv, {say: () => {}}); card.removeAttribute('id'); out.push(card);
+        if (st.kind === 'options') setTimeout(() => { const alt = node.querySelector('[data-part=plan-alternative]'); if (alt) alt.scrollIntoView({block: 'center'}); }, 1200);
+      } else if (st.kind === 'run') {
+        const r = ((conv && conv.runs) || []).find(x => x.run_id === st.run_id);
+        if (r && typeof hostPlanStarted === 'function') out.push(hostPlanStarted(r));
+        const v = await call('/api/entry-runs/' + encodeURIComponent(st.run_id)).catch(() => null);
+        if (v && !v.error && typeof erStatus === 'function') { const line = mk('div', 'er-status'); erStatus(line, v, {steps: {}, all: []}, mk('span'), () => {}); out.push(line); }
+        else out.push(mk('div', null, 'The run is starting.'));
       } else if (st.kind === 'change') {
         const r = await call('/api/entry-runs/' + encodeURIComponent(st.run_id) + '/change').catch(() => ({}));
-        const pre = mk('pre', 'vc-diff');
-        for (const f of r.files || []) {
-          pre.append(mk('span', 'hd', f.path + '\n'));
-          for (const h of f.hunks || []) { pre.append(mk('span', 'hd', h.header + '\n'));
-            for (const l of h.lines || []) pre.append(mk('span', l[0] === 'add' ? 'add' : l[0] === 'del' ? 'del' : '', (l[0] === 'add' ? '+' : l[0] === 'del' ? '-' : ' ') + l[3] + '\n')); }
-        }
-        nodes.push((r.files || []).length ? pre : mk('div', null, r.why || 'It changed no file yet.'));
+        const files = r.files || [];
+        if (files.length && typeof erDiffFile === 'function') files.forEach(f => out.push(erDiffFile(f)));
+        else out.push(mk('div', null, r.why || 'It changed no file yet.'));
       } else if (st.kind === 'file') {
         if (st.image) {
           const r = await raw('/api/voice/call/file?c=' + encodeURIComponent(this.cid)).catch(() => null);
-          if (r && r.ok) { const img = mk('img', 'vc-pic'); img.alt = st.name || 'A picture from the Library'; img.src = URL.createObjectURL(await r.blob()); nodes.push(img); }
+          if (r && r.ok) { const img = mk('img', 'vc-pic'); img.alt = st.name || 'A picture from the Library'; img.src = URL.createObjectURL(await r.blob()); out.push(img); }
         }
-        nodes.push(mk('div', null, (st.name || '') + (st.label ? ' · ' + st.label : '')));
+        const lib = await call('/api/library/items?search=' + encodeURIComponent(st.name || '')).catch(() => null);
+        const item = ((lib && lib.items) || []).find(x => x.id === st.file);
+        out.push(item && typeof libraryCard === 'function' ? libraryCard(item) : mk('div', null, (st.name || '') + (st.label ? ' · ' + st.label : '')));
       }
-      if (this.view && this.view.stage && JSON.stringify([this.view.stage.kind, this.view.stage.run_id, this.view.stage.file, this.view.stage.at]) === key) done();
+      if (!out.length) out.push(mk('div', null, st.title || ''));
+      if (current()) node.replaceChildren(...out);
+    }
+    // Opens share st in the chat: the call goes on, small, in the corner; the conversation shows
+    // the item (the plan card, the run's line, the run's page, the Library).
+    openInChat(st) {
+      this.minimize(true);
+      const go = () => {
+        let el2 = null;
+        if (st.kind === 'plan') el2 = document.getElementById('plan-card');
+        else if (st.kind === 'options') el2 = document.querySelector('#plan-card [data-part=plan-alternative]') || document.getElementById('plan-card');
+        else if (st.kind === 'run' || st.kind === 'change') el2 = document.querySelector('[data-part=plan-started][data-run="' + CSS.escape(st.run_id || '') + '"]');
+        if (el2) { el2.scrollIntoView({block: 'center', behavior: 'smooth'}); return; }
+        if ((st.kind === 'run' || st.kind === 'change') && typeof open === 'function') open('entryrun', st.run_id);
+        else if (st.kind === 'file' && typeof open === 'function') open('library');
+      };
+      setTimeout(go, 50);
+    }
+    // Shows the call small in a corner (true) or whole again (false); it goes on either way.
+    minimize(on) {
+      this.root.hidden = !!on;
+      if (on && !this.mini) {
+        const m = this.mini = mk('div', 'vc-mini'); m.dataset.part = 'vc-mini'; m.setAttribute('role', 'region'); m.setAttribute('aria-label', 'Voice call');
+        const dot = mk('span', 'vc-rec'); dot.setAttribute('aria-hidden', 'true');
+        this.miniWords = mk('span', null, 'On a call');
+        const back = mk('button', 'primary', 'Back to the call'); back.type = 'button'; back.dataset.vc = 'back';
+        back.onclick = () => this.minimize(false);
+        m.append(dot, this.miniWords, back); document.body.append(m);
+      }
+      if (!on && this.mini) { this.mini.remove(); this.mini = null; this.root.focus(); }
     }
 
     // ---- the side panel: Chat and People
@@ -582,7 +653,13 @@
         r.append(n, b); more.append(r);
       }
       more.append(mk('div', 'vc-hint', left.length ? 'Or say “invite the Reviewer”. Each one joins with a voice of its own.' : 'Everyone who can join is on the call.'));
-      box.replaceChildren(...rows, more);
+      const pol = mk('label', 'vc-policy'); pol.dataset.part = 'vc-policy';
+      const sel = mk('select'); sel.setAttribute('aria-label', 'Who approves a share');
+      for (const [id, words] of [['haskap', 'Haskap approves'], ['ask', 'Ask me'], ['anyone', 'Anyone can share']]) { const o = mk('option', null, words); o.value = id; sel.append(o); }
+      sel.value = this.view.policy || 'haskap';
+      sel.onchange = async () => { const out = await send({op: 'share_policy', c: this.cid, policy: sel.value}); if (out && out.error) this.say(out.error); this.poll(); };
+      pol.append(mk('span', null, 'When a guest wants to show something'), sel);
+      box.replaceChildren(...rows, more, pol);
     }
 
     // ---- leaving
@@ -599,6 +676,7 @@
       if (this.stream) this.stream.getTracks().forEach(t => t.stop());
       for (const c of [this.mic, this.player]) if (c && c.state !== 'closed') c.close().catch(() => {});
       this.root.remove();
+      if (this.mini) { this.mini.remove(); this.mini = null; }
       if (current === this) current = null;
       if (typeof npRefresh === 'function' && npRefresh) npRefresh();
       if (this.before && document.contains(this.before) && this.before.focus) this.before.focus();

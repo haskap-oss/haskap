@@ -286,7 +286,7 @@ def _speak(conv, row: dict, text: str, opener) -> dict:
         kind = support.connection_of(hosting.split(row["connection"])[0])
         # On a voice call it may also share on the stage, ask the person, invite (harness.voice).
         server = tools.Server(tools.guest_tools(give, kind)
-                              + call_tools.specs(conv, g.name, guest=True))
+                              + call_tools.specs(conv, g.name, guest=True, member=g.id))
         session = None
         try:
             session = hosting.open_session(row["connection"], instructions(g), server.path,

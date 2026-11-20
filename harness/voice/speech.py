@@ -468,6 +468,34 @@ def assign(members: list[str], taken: dict[str, str] | None = None) -> dict[str,
     return out
 
 
+# ---------------------------------------------------------------- who approves a share
+
+# Who approves a member's share on a call (voice.share_approval in voice.json): Haskap (the
+#   default), the person, or nobody (anyone can share). Haskap's own shares need no approval.
+SHARE_POLICIES = {"haskap": "Haskap approves", "ask": "Ask me", "anyone": "Anyone can share"}
+
+
+# Returns: The setting voice.share_approval (one of SHARE_POLICIES; "haskap" when unset).
+def share_policy() -> str:
+    from harness.voice import choices
+
+    got = str(choices.saved().get("share_approval") or "")
+    return got if got in SHARE_POLICIES else "haskap"
+
+
+# Saves voice.share_approval. Returns: it. Errors: ValueError for another value.
+def set_share_policy(policy: str) -> str:
+    from harness.voice import choices
+
+    if policy not in SHARE_POLICIES:
+        raise ValueError("Choose Haskap approves, Ask me or Anyone can share.")
+    with private_json.locked("voice.lock"):
+        doc = choices.saved()
+        private_json.write_json(choices.settings_file(),
+                                {**doc, "version": 1, "share_approval": policy})
+    return policy
+
+
 # ---------------------------------------------------------------- audio
 
 # Returns: 16-bit little-endian mono PCM at rate as 16-bit PCM at RATE (each output sample the
