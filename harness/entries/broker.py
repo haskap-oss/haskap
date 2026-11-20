@@ -487,6 +487,11 @@ class Broker:
         # it while it may renew it (harness.entries.signin_hold), as Haskap's own do.
         holds_signin = bool(req.get("signin") and entry.manifest.sandbox.signin == "claude-code"
                             and not remote)
+        for name in getattr(entry.manifest.install, "toolchains", ()) or ():
+            # A pinned tool it names (install.toolchains), read-only.
+            from harness.runtime import toolchains
+
+            readable.append(toolchains.pinned_tool_home(name).resolve())
         interpreter = install.interpreter_root(installed)
         if interpreter is not None:
             # The interpreter its installed environment was made from (its python is a
@@ -1027,9 +1032,20 @@ class Broker:
 
         installed = install.installed(entry)
         rel = str(getattr(entry.manifest.sandbox, "browser", "") or "")
-        binary = (installed / rel).resolve() if installed is not None and rel else None
-        if binary is None or installed.resolve() not in binary.parents or not binary.is_file():
-            raise Refused(f"{entry.manifest.name}'s pinned browser is not in its installation")
+        if rel:
+            binary = (installed / rel).resolve() if installed is not None else None
+            if binary is None or installed.resolve() not in binary.parents or \
+                    not binary.is_file():
+                raise Refused(f"{entry.manifest.name}'s pinned browser is not in its "
+                              "installation")
+        else:
+            # The browser Haskap pins for its relay on every platform (relay_browser).
+            from harness.runtime import toolchains
+
+            binary = toolchains.pinned_tool("relay_browser")
+            if binary is None:
+                raise Refused(f"{entry.manifest.name}'s browser (Haskap's pinned relay browser) "
+                              "is not installed: install the entry again")
         asked = req.get("browser") if isinstance(req.get("browser"), dict) else {}
 
         def place(raw, what: str) -> Path:

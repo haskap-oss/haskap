@@ -279,6 +279,60 @@ entry_python_3_14:
     sha256: 2fd8becd48cf0ff5f0a15df3c0db7cae7aa708dcaacf901bd30d6cdd6229370b
     binary: python/bin/python3.14
     checked: "2026-11-20"        # against the release's SHA256SUMS
+# The browser Haskap's browser relay runs for an entry whose sandbox needs one (manifest
+# sandbox.needs: browser; harness.runtime.browser_relay), in a jail of its own, on every platform:
+# Chrome for Testing 156.0.8078.80, the builds and sha256 Hermes Agent's own package lock pins
+# (catalog_upstream/hermes-agent/pm/lock.json, "chromium": Playwright's CDN copy of Chrome for
+# Testing, which has a Linux ARM64 build). Started headless with its control channel on a pipe.
+# Installed on demand with such an entry (harness.entries.needs.install_for).
+relay_browser:
+  version: "156.0.8078.80"
+  url: https://cdn.playwright.dev/builds/cft/156.0.8078.80/linux64/chrome-linux64.zip
+  sha256: b711c720f774be355197f32edf37e0651418ba036d92446ee2da19ac017540a7
+  unpack: zip
+  binary: chrome-linux64/chrome
+  checked: "2026-11-20"          # against Hermes Agent v0.23.3's pm/lock.json
+  aarch64:
+    url: https://cdn.playwright.dev/builds/cft/156.0.8078.80/linux-arm64/chrome-linux-arm64.zip
+    sha256: 1f496a826c9ba4d6a5f5bf2de686145fe718528c2cc3dbeb96b5893b89653724
+    binary: chrome-linux-arm64/chrome
+    checked: "2026-11-20"        # against Hermes Agent v0.23.3's pm/lock.json
+  darwin-arm64:
+    url: https://cdn.playwright.dev/builds/cft/156.0.8078.80/mac-arm64/chrome-mac-arm64.zip
+    sha256: 8bc590d1b1acac042a000234c768f31830f25a3983a83ed5e067114c87c4cad1
+    binary: "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    checked: "2026-11-20"        # against Hermes Agent v0.23.3's pm/lock.json
+  darwin-x64:
+    url: https://cdn.playwright.dev/builds/cft/156.0.8078.80/mac-x64/chrome-mac-x64.zip
+    sha256: 672b79dc79fdf28bb2ec9787b7fa33810c2b3cfd946a0fb4d3b72775f4e6fd9a
+    binary: "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    checked: "2026-11-20"        # against Hermes Agent v0.23.3's pm/lock.json
+# The desktop driver Hermes Agent's computer use drives (trycua's cua-driver-rs 0.52.0), the
+# builds and sha256 its own package lock pins (catalog_upstream/hermes-agent/pm/lock.json,
+# "cua-driver"); it drives the entry's own virtual display (sandbox.needs: display). Installed with
+# an entry that names it (install.toolchains) and put first on its PATH in its jail.
+cua_driver:
+  version: "0.52.0"
+  url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.52.0/cua-driver-rs-0.52.0-linux-x86_64-binary.tar.gz
+  sha256: 55c99ec4177170b1a440a5efd41e55bacae1e9fe257c96dcd9e5b81ef9085036
+  unpack: tar.gz
+  binary: cua-driver
+  checked: "2026-11-20"          # against Hermes Agent v0.23.3's pm/lock.json
+  aarch64:
+    url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.52.0/cua-driver-rs-0.52.0-linux-arm64-binary.tar.gz
+    sha256: 5c7d0a36c0e368fb2847f226ca1435c60bfb79ac3968d9b08a94d82c97da880a
+    binary: cua-driver
+    checked: "2026-11-20"        # against Hermes Agent v0.23.3's pm/lock.json
+  darwin-arm64:
+    url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.52.0/cua-driver-rs-0.52.0-darwin-universal.tar.gz
+    sha256: 19e5e652db83cc0324e7a3898ee875b87b265ad7e1c09fd862ef78869480f61d
+    binary: cua-driver
+    checked: "2026-11-20"        # against Hermes Agent v0.23.3's pm/lock.json
+  darwin-x64:
+    url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.52.0/cua-driver-rs-0.52.0-darwin-universal.tar.gz
+    sha256: 19e5e652db83cc0324e7a3898ee875b87b265ad7e1c09fd862ef78869480f61d
+    binary: cua-driver
+    checked: "2026-11-20"        # against Hermes Agent v0.23.3's pm/lock.json
 # The CAD tools: installed by every `./setup.sh` with the other toolchains (again: `./setup.sh
 # install cad`), into their own folder under the toolchains (never .venv), by
 # harness/cad/install.py. config/cad/requirements.txt is the complete transitive wheel lock:

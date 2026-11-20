@@ -544,6 +544,31 @@ def entry_python(version: str) -> Path | None:
     return None
 
 
+# The pinned single tools an entry's jail may be given (config/toolchains.yaml: a url, sha256,
+# unpack ("zip" or "tar.gz") and binary per platform): the browser relay's browser, the desktop
+# driver of computer use.
+PINNED_TOOLS = ("relay_browser", "cua_driver")
+
+
+# Returns: The folder of pinned tool ``name`` (<name>-<version>-<platform>).
+def pinned_tool_home(name: str, decl: dict | None = None) -> Path:
+    decl = decl if decl is not None else (declared().get(name) or {})
+    return install_root() / f"{name.replace('_', '-')}-{decl.get('version', '')}-{platform_tag()}"
+
+
+# Returns: Pinned tool ``name``'s program when it is installed and its marker equals the
+#   pinned sha256, else None.
+def pinned_tool(name: str) -> Path | None:
+    decl = declared().get(name) or {}
+    if not decl.get("version") or not decl.get("sha256") or not decl.get("binary"):
+        return None
+    home = pinned_tool_home(name, decl)
+    binary = home / str(decl["binary"])
+    if binary.is_file() and _marker(home) == decl["sha256"]:
+        return binary
+    return None
+
+
 # Returns the pinned uv binary when it is present and its marker equals the pinned sha256, else None.
 def pinned_uv() -> Path | None:
     decl = declared().get("uv") or {}
