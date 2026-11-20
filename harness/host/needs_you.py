@@ -203,7 +203,7 @@ _GENERIC_END = "the workflow ended at "
 
 
 # Returns: The card of the run in ``folder``, or None when it does not need the person (it
-#   is running, or finished as asked): {"kind": waiting | limit | stopped | ended,
+#   is running, or finished as asked): {"kind": waiting | limit | machine | stopped | ended,
 #   "title", "what" (one sentence of what happened), "why" (the reasons, plain), "options":
 #   [{"id": approve | revise | reject | resume | raise | restart, "words"}]}.
 def card(folder: Path) -> dict | None:
@@ -224,6 +224,11 @@ def card(folder: Path) -> dict | None:
                 "options": [{"id": "approve", "words": "Approve"},
                             {"id": "revise", "words": "Ask for changes"},
                             {"id": "reject", "words": "Reject"}]}
+    if st == "paused" and reason == "machine":
+        return {"kind": "machine", "title": "Paused: its machine cannot take the next step",
+                "what": _first(status.get("detail"), 400), "why": why,
+                "options": [{"id": "resume", "words": "Choose where it runs and resume"},
+                            {"id": "stop", "words": "Leave it stopped"}]}
     if st == "paused" and reason == "budget":
         return {"kind": "limit", "title": "Paused at its spending limit",
                 "what": _first(status.get("detail"), 300), "why": why,

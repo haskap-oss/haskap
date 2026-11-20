@@ -183,6 +183,15 @@ async function hostPlanFill(v, node, loading, {say}){
     if (c.repo) { const a = el('a', null, c.repo); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; cr.append(a); }
     cr.append([c.version, c.licence_line || c.licence, st.agent ? 'its extracted agent ' + st.agent : 'run unmodified'].filter(Boolean).map(x => ' · ' + x).join(''));
     li.append(cr);
+    // Where the plan places it, and what Haskap inferred it needs: said as Haskap's inference,
+    // which the person changes by asking Haskap in the conversation.
+    const away = st.machine && st.machine !== 'local';
+    if (away || st.needs_words) {
+      const pl = el('div', 'plan-credit'); pl.dataset.part = 'plan-step-machine';
+      pl.textContent = [away ? 'Runs on ' + (st.machine_label || st.machine) : '',
+        st.needs_words ? "Haskap's inference: it needs " + st.needs_words + ((st.needs || {}).why ? ' (' + st.needs.why + ')' : '') + '. Tell Haskap if that is wrong.' : ''].filter(Boolean).join(' · ');
+      li.append(pl);
+    }
     if (!st.installed && !installsShown.has(st.entry)) {
       installsShown.add(st.entry);
       li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say})));

@@ -23,6 +23,8 @@
 #     always;
 #   * a step that can resume keeps a snapshot of its instance when it pauses, and is resumed
 #     from it.
+#   * before anything is made there, the step's instance must fit what the machine and
+#     Haskap's share of it have now (fit: harness.machines.fit), or it stops with why.
 # Used by: harness.entries.broker (a launch placed on a machine), harness.compute.remote
 #   (a measurement on a machine), tests/machines.
 
@@ -44,6 +46,7 @@ from pathlib import Path
 
 from harness.entries import remote
 from harness.machines import incus, registry, tunnel
+from harness.machines.fit import fit  # placement.fit(step needs, machine)
 from harness.runtime import no_core
 
 IMAGE = "haskap-base"
@@ -436,6 +439,11 @@ def run(name: str, launch, send, ops, on_start=None, *, resumable: bool = False,
     gpu = getattr(launch, "gpu", "none") not in ("", "none", None)
     if gpu and getattr(launch, "gpu", "") == "required" and not t.gpu:
         raise remote.RemoteRefused(f"{launch.entry_name} needs a GPU, and that machine has none")
+    # Its instance must fit what the machine (and Haskap's share of it) has now: else it stops
+    # here, before anything is made there, with why and where else it could run.
+    why = misfit(t, launch)
+    if why:
+        raise remote.RemoteRefused(why)
     inst = Instance(t)
     try:
         api = open_api(t)
@@ -483,6 +491,22 @@ def run(name: str, launch, send, ops, on_start=None, *, resumable: bool = False,
         if api is not None:
             api.close()
     return placement
+
+
+# Returns: Why ``launch``'s instance does not fit on target ``t`` now (its memory with the
+#   instance's overhead, its GPU), with where else it could run; "" when it fits or what it
+#   would need is not known yet.
+def misfit(t: Target, launch) -> str:
+    from harness.machines import fit as fitting
+
+    needs = {"entry": getattr(launch, "entry_name", "") or "the step",
+             "memory_mb": int(getattr(launch, "memory_mb", 0) or DEFAULT_MEMORY_MB),
+             "gpu": str(getattr(launch, "gpu", "none") or "none"), "platforms": ()}
+    got = fit(needs, t.machine if t.machine is not None else fitting.this_pc())
+    if got.ok:
+        return ""
+    return (f"{needs['entry']} was not started on {got.label}: " + "; ".join(got.reasons)
+            + ". " + fitting.offer(needs, got.machine, got))
 
 
 # Waits until the new instance runs commands (its init up).

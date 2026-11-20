@@ -16,6 +16,10 @@
 #     while it ran) pauses the run before that step, the way a loop run pauses at a quota
 #     (a LangGraph interrupt of kind "budget"): raising the allowance and resuming runs the
 #     step again, never a branch and never an end;
+#   * machines: a step placed on a machine (its machine modifier, its node's, or the run's)
+#     starts only when the machine is still there and still fits it (harness.machines.fit);
+#     else the run pauses before it (an interrupt of kind "machine") with why and where else
+#     it could run, and resuming on another machine or this computer runs it there;
 #   * a check of a code change runs Haskap's candidate checks (harness.host.checks): tests
 #     in the sandbox, fail-to-pass, protected paths, secrets, dependencies, independent
 #     reviews by another model family (host-agent turns) and the gate's decision; every
@@ -333,6 +337,13 @@ def wait_for_allowance(nid: str, detail: str) -> None:
     interrupt({"kind": "budget", "node": nid, "detail": str(detail)[:2000]})
 
 
+# Pauses the run before node nid, whose machine is gone or no longer fits it: a LangGraph
+# interrupt of kind "machine", kept in the checkpoint. A resume (on another machine, or this
+# computer) runs the node again from its start, where its machine is checked again.
+def wait_for_machine(nid: str, detail: str) -> None:
+    interrupt({"kind": "machine", "node": nid, "detail": str(detail)[:2000]})
+
+
 # The host agents a reviewing turn may run as, in order of preference.
 HOST_AGENTS = ("claude-code", "codex")
 
@@ -434,6 +445,21 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
     done = journal.take_up(oid)
     if isinstance(done, dict):
         return {**done, "taken_up": True}
+    where = machine_of(run, node)
+    while where:
+        # A step placed on a machine starts only when it still fits there (the machine is
+        # still added, ready, and has what the step needs: harness.machines.fit); else the run
+        # pauses before it, saying why and where else it could run, and resuming (on another
+        # machine or this PC: `harness host resume --machine`) runs it again from here.
+        from harness.machines import fit as machine_fit
+
+        inferred = (mods.of(run, "machine", node.id) or {}).get("needs") or {}
+        why = machine_fit.at_start(m, where, inferred,
+                                   support.connection_of(route) if route else "")
+        if not why:
+            break
+        wait_for_machine(node.id, why)
+        where = machine_of(run, node)
     ledger = getattr(getattr(run.proxy, "state", None), "ledger", None)
     while ledger is not None:
         try:
@@ -462,7 +488,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict) -> dict:
                 entry_point=point.id, workspace=workspace, task_text=task or m.summary,
                 route=route, model=model, config=run.config, ticket_id=run.run_id,
                 state=node.id, record=run.record, goal=run.goal or node.task[:500],
-                stage="build", controls=controls, machine=machine_of(run, node),
+                stage="build", controls=controls, machine=where,
                 **({"second_model": run.second_model}
                    if run.second_model
                    and getattr(m.models, "max_connections", 1) > 1 else {}),
@@ -1213,9 +1239,11 @@ class Host:
         snap = self.snapshot()
         if not snap.values:
             raise HostError("this run has not started")
-        if snap.interrupts and (snap.interrupts[0].value or {}).get("kind") == "budget":
-            # Paused at its allowance: the step runs again, checked against the allowance
-            # this resume was given (raised, or not).
+        if snap.interrupts and (snap.interrupts[0].value or {}).get("kind") in ("budget",
+                                                                               "machine"):
+            # Paused at its allowance (or before a step its machine could not take): the step
+            # runs again, checked against the allowance this resume was given (raised, or not)
+            # and the machine it now goes to.
             self._started(resumed=True)
             return self._drive(Command(resume={"allowance": True}))
         if snap.interrupts:
@@ -1272,11 +1300,13 @@ class Host:
             return self._end({"kind": "resources_exhausted",
                               "detail": "LangGraph's step limit for this workflow was reached"})
         snap = self.snapshot()
-        if snap.interrupts and (snap.interrupts[0].value or {}).get("kind") == "budget":
+        if snap.interrupts and (snap.interrupts[0].value or {}).get("kind") in ("budget",
+                                                                               "machine"):
             ask = snap.interrupts[0].value or {}
-            self.run.record(events.HostPaused(node=str(ask.get("node")), reason="budget",
+            kind = str(ask.get("kind"))
+            self.run.record(events.HostPaused(node=str(ask.get("node")), reason=kind,
                                               question=str(ask.get("detail") or "")[:2000]))
-            return self._status("paused", node=str(ask.get("node")), reason="budget",
+            return self._status("paused", node=str(ask.get("node")), reason=kind,
                                 detail=str(ask.get("detail") or ""))
         if snap.interrupts:
             ask = snap.interrupts[0].value or {}

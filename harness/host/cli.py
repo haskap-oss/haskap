@@ -333,6 +333,19 @@ def machine_refusal(name: str) -> str:
     return f"{name}: {found[0]['why']}" if found[0]["why"] else ""
 
 
+# Returns: Modifier ``x`` (as a run keeps it) moved to machine ``target`` ("" for this computer)
+#   when it places a step on a machine, else ``x``.
+def _moved(x: dict, target: str) -> dict:
+    if x.get("kind") != "machine" or not x.get("step"):
+        return x
+    from harness.host import modifiers
+
+    s = {**(x.get("settings") or {}), "machine": target or "local"}
+    if not target:
+        s["needs"] = None
+    return {**x, "settings": s, "words": modifiers.KINDS["machine"].words(s)}
+
+
 # Returns: Why the machines a run would use cannot take its entries now: ``machine`` (the run's,
 #   "" for this computer) and every node's own; [] when every one can.
 def machine_refusals(wf: hw.HostWorkflow, machine: str) -> list[str]:
@@ -696,10 +709,15 @@ def _resume(args) -> int:
         if target and (why := machine_refusal(target)):
             print(f"not resumed: {why}", file=sys.stderr)
             return 2
-        if target != str(settings.get("machine") or ""):
+        placed = [x for x in settings.get("modifiers") or ()
+                  if x.get("kind") == "machine" and x.get("step")]
+        if target != str(settings.get("machine") or "") or placed:
             settings["machine"] = target
             settings["machines"] = [*(settings.get("machines") or ()),
                                     {"machine": target, "at": graph._now()}]
+            # A step the plan placed on a machine moves too (a step that stopped because its
+            # machine no longer fits it runs where the person now chooses).
+            settings["modifiers"] = [_moved(x, target) for x in settings.get("modifiers") or ()]
             graph.write_json(run_dir / graph.HOST_DIR / RUN_FILE, settings)
     away = machine_refusals(wf, str(settings.get("machine") or ""))
     if away:

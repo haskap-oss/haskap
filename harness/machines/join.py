@@ -6,7 +6,8 @@
 #   machine's Incus, checks the server it reaches is the one the Incus trust token names (its
 #   certificate fingerprint), and adds it as a remote with that token, which Incus spends; then
 #   the join file is removed and Haskap's join code is spent. Also: checking a machine now (its
-#   Incus answers through the tunnel; its CPUs, memory and GPU), removing it, and this PC.
+#   Incus answers through the tunnel; its CPUs, memory, GPU, architecture and disk, and what
+#   Haskap's project there allows: harness.machines.inventory), removing it, and this PC.
 # Used by: harness.ui.server (Settings, Machines), harness.cli (`harness machines`),
 #   tests/machines.
 
@@ -17,7 +18,7 @@ import os
 import shlex
 import time
 
-from harness.machines import incus, registry, setup, tunnel
+from harness.machines import incus, inventory, registry, setup, tunnel
 from harness.machines.registry import MachineError
 
 
@@ -115,6 +116,9 @@ def finish(jid: str, *, label: str = "", user: str, host: str, port: int = 22,
         run(["remote", "add", record["remote"], f"https://127.0.0.1:{record['port']}",
              "--token", token_text(data), "--project", incus.PROJECT,
              "--auth-type", "tls"], input=token["fingerprint"] + "\n")
+        # What it has for Haskap's steps, read now through Haskap's own client: its
+        # architecture, CPUs, memory, GPUs and disk, and the project's limits.
+        record["facts"] = inventory.merge(record["facts"], inventory.read(record, call=run))
     except incus.IncusError as exc:
         raise MachineError(f"The machine's Incus did not accept Haskap: {exc}") from None
     finally:
@@ -133,7 +137,8 @@ def token_text(data: dict) -> str:
     return str(data.get("token") or "").strip()
 
 
-# Returns: The facts the page shows from a join file or a check (CPUs, memory, GPU, system).
+# Returns: The facts the page shows from a join file or a check (CPUs, memory, GPU with its
+#   memory when the machine says, architecture, free disk, system).
 def _facts(data: dict) -> dict:
     def num(k):
         try:
@@ -142,16 +147,37 @@ def _facts(data: dict) -> dict:
             return None
 
     gpu = str(data.get("gpu") or "")
-    return {"cpus": num("cpus"), "memory_mb": num("memory_mb"),
-            "gpu": {"present": bool(gpu), "name": gpu or "none"},
-            "os": str(data.get("os") or "")[:80], "incus": str(data.get("incus") or "")[:40]}
+    out = {"cpus": num("cpus"), "memory_mb": num("memory_mb"),
+           "gpu": {"present": bool(gpu), "name": gpu or "none",
+                   **({"memory_mb": num("gpu_memory_mb")} if num("gpu_memory_mb") else {})},
+           "os": str(data.get("os") or "")[:80], "incus": str(data.get("incus") or "")[:40]}
+    arch = str(data.get("arch") or "")
+    if arch:
+        out["arch"] = inventory.short_arch(arch)[:20]
+        out["platform"] = inventory.platform_of(arch)
+    if num("disk_free_mb") is not None:
+        out["disk_free_mb"] = num("disk_free_mb")
+    return {k: v for k, v in out.items() if v not in (None, "") or k in ("cpus", "memory_mb")}
 
 
-# The facts command run over SSH by a check: CPUs, memory, GPU, system.
-FACTS = ("printf '{\"cpus\": %s, \"memory_mb\": %s, \"gpu\": \"%s\", \"os\": \"%s\"}\\n' "
+# The facts command run over SSH by a check: CPUs, memory, GPU (its name and memory from
+# nvidia-smi when there is one), architecture, the disk free where Incus keeps its instances,
+# system.
+FACTS = ("g=''; gm=0; if command -v nvidia-smi >/dev/null 2>&1; then "
+         "l=$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits "
+         "2>/dev/null | head -n 1); if [ -n \"$l\" ]; then "
+         "g=$(printf %s \"${l%,*}\" | tr -d '\"\\\\'); "
+         "gm=$(printf %s \"${l##*,}\" | tr -dc 0-9); fi; fi; "
+         "if [ -z \"$g\" ]; then if [ -e /dev/nvidia0 ]; then g=NVIDIA; "
+         "elif [ -e /dev/dri/renderD128 ]; then g=DRI; fi; fi; "
+         "d=$(df -Pm /var/lib/incus 2>/dev/null | awk 'NR==2 {print $4}'); "
+         "[ -n \"$d\" ] || d=$(df -Pm / | awk 'NR==2 {print $4}'); "
+         "printf '{\"cpus\": %s, \"memory_mb\": %s, \"gpu\": \"%s\", "
+         "\"gpu_memory_mb\": %s, \"arch\": \"%s\", \"disk_free_mb\": %s, "
+         "\"os\": \"%s\"}\\n' "
          "\"$(nproc)\" \"$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)\" "
-         "\"$(if [ -e /dev/nvidia0 ]; then echo NVIDIA; elif [ -e /dev/dri/renderD128 ]; "
-         "then echo DRI; fi)\" \"$(. /etc/os-release && echo \"$PRETTY_NAME\")\"")
+         "\"$g\" \"${gm:-0}\" \"$(uname -m)\" \"${d:-0}\" "
+         "\"$(. /etc/os-release && echo \"$PRETTY_NAME\")\"")
 
 
 # Checks machine ``mid`` now: its facts over SSH, then its Incus through the tunnel.
@@ -161,12 +187,16 @@ def check(mid: str, *, call=None, ssh_run=tunnel.run, opener=None) -> dict:
     run = call or (lambda args, input=None: incus.run(*args, input=input))
     state, detail, facts = "ready", "Ready.", m.get("facts") or {}
     try:
+        told = None
         p = ssh_run(m, FACTS)
         if p.returncode == 0:
-            facts = {**facts, **_facts(json.loads(p.stdout.strip().splitlines()[-1]))}
+            told = _facts(json.loads(p.stdout.strip().splitlines()[-1]))
+            facts = inventory.merge(facts, None, told)
         opened = (opener or _open)(m)
         try:
             run(["query", f"{m['remote']}:/1.0", "--project", m.get("project") or incus.PROJECT])
+            # Its resources and Haskap's share of them, read again through Haskap's client.
+            facts = inventory.merge(facts, inventory.read(m, call=run), told)
         finally:
             opened.close()
     except (MachineError, incus.IncusError, ValueError, IndexError) as exc:

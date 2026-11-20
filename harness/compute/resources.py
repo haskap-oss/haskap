@@ -61,7 +61,25 @@ def machine_resource(m: Mapping[str, Any], *,
             "port": ssh.get("port"), "capabilities": ["incus"],
             "cpus": facts.get("cpus"), "memory_mb": facts.get("memory_mb"),
             "os": facts.get("os") or "", "checked": m.get("checked"),
-            "gpu": gpu, "gpu_present": gpu_present, "limits": _limits(limits)}
+            "gpu": gpu, "gpu_present": gpu_present, "limits": _limits(limits),
+            **share_of(facts)}
+
+
+# Returns: What a machine's facts say beyond its CPUs, memory and GPU (harness.machines
+#   .inventory): its architecture, the GPU's memory, its disk (in all, and free), and Haskap's
+#   share of it: the "haskap" project's limits ("share": None for no limit), their use now
+#   ("used") and what is free of them ("free").
+def share_of(facts: Mapping[str, Any]) -> dict[str, Any]:
+    g = facts.get("gpu") if isinstance(facts.get("gpu"), Mapping) else {}
+    share = dict(facts.get("share") or {}) if isinstance(facts.get("share"), Mapping) else {}
+    used = dict(facts.get("used") or {}) if isinstance(facts.get("used"), Mapping) else {}
+    free = {k: max(int(v) - int(used.get(k) or 0), 0) for k, v in share.items()
+            if v is not None and used.get(k) is not None}
+    return {"arch": str(facts.get("arch") or ""), "platform": str(facts.get("platform") or ""),
+            "gpu_memory_mb": g.get("memory_mb"), "gpu_count": g.get("count"),
+            "disk_mb": facts.get("disk_mb"), "disk_free_mb": facts.get("disk_free_mb"),
+            "share": share, "used": used, "free": free,
+            "resources_read": facts.get("resources_read")}
 
 
 def list_resources(limits: Limits | Mapping[str, Any] | None = None, *,

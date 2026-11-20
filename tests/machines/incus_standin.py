@@ -6,8 +6,9 @@
 #   $HX_INCUS_STANDIN (a folder per instance), "exec" runs the command here with its environment and
 #   working folder (a folder of its own when the instance's does not exist here), a proxy device
 #   is a relay process from its listen socket to its connect socket, "file pull" copies, and
-#   "snapshot" records. Every argv is appended to $HX_INCUS_STANDIN/log.jsonl, so a test can check
-#   exactly what Haskap asked Incus to do. It refuses what Haskap must never ask for: a network
+#   "snapshot" records, and "query" answers what $HX_INCUS_STANDIN/query.json says for each API
+#   path (a machine's resources, its project's limits and use). Every argv is appended to
+#   $HX_INCUS_STANDIN/log.jsonl, so a test can check exactly what Haskap asked Incus to do. It refuses what Haskap must never ask for: a network
 #   device, a privileged instance, a disk device from the host.
 # Used by: tests/machines (as the "pinned client", through harness.machines.incus.client).
 
@@ -95,6 +96,16 @@ def main(argv):
     cmd = args[0] if args else ""
     if cmd in ("version",):
         print("Client version: 7.0.2\nServer version: stand-in")
+        return 0
+    if cmd == "query" and (STATE / "query.json").exists():
+        # What the machine's Incus answers for each API path ($HX_INCUS_STANDIN/query.json); a
+        # path it does not list is refused, as Incus refuses a project-restricted client.
+        path = args[1].split(":", 1)[-1]
+        answers = json.loads((STATE / "query.json").read_text())
+        if path not in answers:
+            print("Error: Forbidden", file=sys.stderr)
+            return 1
+        print(json.dumps(answers[path]))
         return 0
     if cmd in ("remote", "query"):
         if args[1:2] == ["list"]:

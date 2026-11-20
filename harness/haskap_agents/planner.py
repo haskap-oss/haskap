@@ -184,6 +184,56 @@ def entries_of(wf: dict) -> set[str]:
     return out
 
 
+# Puts on each checked step of ``steps`` where its raw step says it runs ("machine": a machine's
+#   id or label, "local" for this PC) and what Haskap inferred it needs ("needs", always shown in
+#   the plan), each placement checked now: a step goes on a machine only when it fits there.
+# Returns: The problems found: inferred needs that are not right, and each step that does not
+#   fit where it was placed, with every reason and what would work instead.
+def step_machines(raw, steps: list[dict]) -> list[str]:
+    from harness.haskap_agents import machines_view
+    from harness.machines import fit, registry
+
+    raw = raw if isinstance(raw, list) else []
+    asked = {n: s for n, s in enumerate(raw, 1) if isinstance(s, dict)
+             and (s.get("machine") or s.get("needs"))}
+    problems = []
+    for s in steps:
+        r = asked.get(s["n"])
+        if r is None:
+            continue
+        key = str(r.get("machine") or "").strip()
+        local = key.lower() in ("local", "this pc", "this-pc", registry.LOCAL_ID)
+        needs, why = machines_view.needs_of(s["entry"], r.get("needs"))
+        if needs is None:
+            problems += [f"step {s['n']}: {w}" for w in why]
+            continue
+        inf = needs["inferred"]
+        if inf:
+            s["needs"] = inf
+            s["needs_words"] = fit.inferred_words(inf)
+        if not key:
+            continue
+        try:
+            machine = fit.this_pc() if local else registry.get(key)
+        except registry.MachineError:
+            names = ", ".join(f"{m['id']} ({m['label']})" for m in machines_view.machines())
+            problems.append(f"step {s['n']}: there is no machine {key!r}; the machines are: "
+                            f"{names}")
+            continue
+        got = fit.fit(needs, machine)
+        if not got.ok:
+            problems.append(f"step {s['n']} ({s['entry']}) does not fit on {got.label}: "
+                            + "; ".join(got.reasons) + ". " + fit.offer(needs, got.machine, got)
+                            + " Tell the person why in one plain sentence, and place it where "
+                            "it fits or leave it on this PC")
+            continue
+        if local:
+            s["machine"], s["machine_label"] = "local", "This PC"
+        else:
+            s["machine"], s["machine_label"] = str(machine["id"]), got.label
+    return problems
+
+
 class Planner(Conversation):
     KIND, SKILL, AGENT = "planner", "task_planner.md", "planner"
 
@@ -404,6 +454,7 @@ class Planner(Conversation):
         steps, why = catalog_view.check_plan(a.get("plan"), kind)
         problems += why
         problems += self._step_memory(a.get("plan"), steps)
+        problems += step_machines(a.get("plan"), steps)
         with self.mu:
             problems += licence_problems(self.doc, steps)
             problems += install_problems(self.doc, steps)
@@ -453,8 +504,11 @@ class Planner(Conversation):
             self.doc["state"] = "proposed"
         notes = [f"step {s['n']} ({s['entry']}): {s['works_here']}" for s in steps
                  if s.get("works_here", "yes") != "yes"]
+        placed = [f"step {s['n']} on {s['machine_label']}" for s in steps if s.get("machine")]
         return (f"Recorded task version {version}; the person sees it now, with the workflow "
                 "that runs its steps in order."
+                + (" It shows " + ", ".join(placed) + " among the plan's modifiers; nothing runs "
+                   "there until the person starts the plan." if placed else "")
                 + (" Your own workflow was for the earlier plan, so it is replaced: call "
                    "propose_workflow again if this plan still needs one." if had_own else "")
                 + (" Note what does not work on this connection: " + "; ".join(notes)
@@ -1259,12 +1313,30 @@ def setup_of(doc: dict) -> dict:
 
 
 # Returns: The modifiers Haskap attaches to a run of conversation ``doc``'s plan from its answers
-#   (harness.host.modifiers: never stored on a saved workflow): spread reviewers when answered on.
-def modifiers_of(doc: dict) -> list[dict]:
+#   and its plan (harness.host.modifiers: never stored on a saved workflow): spread reviewers
+#   when answered on; a machine for each step the plan places on one (with what Haskap inferred
+#   it needs), on that step's node of workflow ``wf`` (the plan's own steps in order when None;
+#   for Haskap's own workflow, the node that runs the same entry; none when there is no such
+#   node, so the step runs on this PC).
+def modifiers_of(doc: dict, wf: dict | None = None) -> list[dict]:
     s = setup_of(doc)
     out = []
     if s.get("spread_reviewers"):
         out.append({"kind": "spread_reviewers", "settings": {"models": []}})
+    nodes = [n for n in (wf or {}).get("nodes") or [] if n.get("type") in ("entry", "extracted")]
+    for st in doc.get("plan") or []:
+        if not st.get("machine") or st["machine"] == "local":
+            continue
+        node = _nid(st)
+        if wf is not None and not any(n.get("id") == node for n in nodes):
+            same = [n["id"] for n in nodes if n.get("entry") == st["entry"]]
+            if len(same) != 1:
+                continue
+            node = same[0]
+        settings = {"machine": st["machine"]}
+        if st.get("needs"):
+            settings["needs"] = {k: v for k, v in st["needs"].items() if v not in (None, "")}
+        out.append({"kind": "machine", "step": node, "settings": settings})
     return out
 
 
@@ -1275,7 +1347,12 @@ def chips_of(doc: dict) -> list[str]:
     from harness.host import modifiers
 
     s = setup_of(doc)
-    out = [modifiers.KINDS[m["kind"]].name for m in modifiers_of(doc)]
+    out = [modifiers.KINDS[m["kind"]].name for m in modifiers_of(doc) if m["kind"] != "machine"]
+    # Each step the plan places on a machine, by name, with what Haskap inferred it needs.
+    for st in doc.get("plan") or []:
+        if st.get("machine") and st["machine"] != "local":
+            out.append(f"Step {st['n']} on {st.get('machine_label') or st['machine']}"
+                       + (f" (needs {st['needs_words']})" if st.get("needs_words") else ""))
     if s.get("memory"):
         out.append("Project memory")
     from harness.catalog import agent_trash

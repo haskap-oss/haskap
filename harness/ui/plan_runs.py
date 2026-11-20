@@ -155,7 +155,12 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                       "needs_model": card["needs_model"],
                       "code": bool(p is not None and host_runs._code(p)),
                       "documents": host_runs._documents_input(p) if p is not None else "",
-                      "workspace": m.sandbox.workspace})
+                      "workspace": m.sandbox.workspace,
+                      # Where the plan places it, and what Haskap inferred it needs (shown as
+                      # Haskap's inference; the person asks Haskap to change it).
+                      "machine": s.get("machine") or "",
+                      "machine_label": s.get("machine_label") or "",
+                      "needs": s.get("needs") or {}, "needs_words": s.get("needs_words") or ""})
         if not card["installed"] and m.id not in installing:
             # Never a silent failure: Start waits, and the step offers its install (the
             # Catalog's: harness.entries.install_queue), with its progress or its error.
@@ -521,8 +526,10 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
     except OSError as exc:
         return 500, {"error": f"The run could not be prepared: {type(exc).__name__}."}
     goal = (form["title"] or form["goal"]).splitlines()[0][:200]
-    # The modifiers Haskap attached from the answers (harness.host.modifiers), with the run only.
-    record["modifiers"] = form["modifiers"]
+    # The modifiers Haskap attached from the answers and the plan (harness.host.modifiers: a
+    # step the plan places on a machine goes on that step's node of the workflow that runs),
+    # with the run only.
+    record["modifiers"] = planner.modifiers_of(v, wf)
     # The project's own test command, for Haskap's checks of a change to it (a "tests must
     # pass" modifier's own command, when it names one, is the one the run uses:
     # harness.host.modifiers.apply_to_run).
@@ -530,7 +537,7 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
     if tests:
         record["test_command"] = tests
     code, out = host_runs.launch(state, run_id, record, model=model, usd=usd, goal=goal,
-                                 repo=repo, second=second, modifiers=form["modifiers"],
+                                 repo=repo, second=second, modifiers=record["modifiers"],
                                  machine=compute if where["kind"] == "machine" else "",
                                  test_command=tests)
     if code == 202:

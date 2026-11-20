@@ -804,6 +804,8 @@ def event_words(r: dict, calls_model: bool = True) -> str:
             return f"Waiting for your decision: {r.get('question') or 'approve, revise or reject'}"
         if reason == "budget":
             return f"Paused at its spending limit before {step}: {r.get('question')}"
+        if reason == "machine":
+            return f"Paused before {step}, which its machine cannot take: {r.get('question')}"
         return f"Paused by you before {step}."
     if ev == "host_ended":
         return (f"{END_WORDS.get(str(r.get('kind')), str(r.get('kind')))}: "

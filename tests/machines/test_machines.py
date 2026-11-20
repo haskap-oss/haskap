@@ -401,8 +401,11 @@ def test_finishing_a_join_checks_the_server_by_its_token_and_spends_both_once(tm
 
     m = join.finish(j["id"], user="ray", host="lab.example.org", port=22, code=None,
                     theirs=theirs, call=call, ssh_run=ssh_run, opener=lambda r: opened)
-    (args, stdin), = asked
+    (args, stdin), *reads = asked
     assert args[:2] == ["remote", "add"] and args[3] == f"https://127.0.0.1:{m['port']}"
+    # Then its resources and Haskap's share of them are read through the same client.
+    assert reads and all(a[0] == "query" and a[1].startswith(m["remote"] + ":/1.0")
+                         for a, _ in reads)
     assert args[args.index("--token") + 1] == _token() and "--project" in args
     # The server's certificate is accepted only when it is the token's.
     assert stdin == "ab" * 32 + "\n"

@@ -3369,12 +3369,14 @@ class HostSkillsOffered(AuditEvent):
 class HostPaused(AuditEvent):
     """A host workflow stopped at a safe point with its state kept: waiting for a person's
     decision at ``node`` (``reason`` person, with the question), paused by the owner
-    between nodes (``reason`` owner), or before a step its allowance could not admit
-    (``reason`` budget, with why in ``question``: raise the allowance and resume)."""
+    between nodes (``reason`` owner), before a step its allowance could not admit
+    (``reason`` budget, with why in ``question``: raise the allowance and resume), or before
+    a step whose machine is gone or no longer fits it (``reason`` machine, with why and where
+    else it could run in ``question``: resume it there)."""
 
     EVENT = "host_paused"
     node: str
-    reason: Literal["person", "owner", "budget"]
+    reason: Literal["person", "owner", "budget", "machine"]
     question: str = ""
 
 

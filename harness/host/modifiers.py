@@ -85,8 +85,28 @@ class DeliverablesTo(_Settings):
     branch: StrictStr = ""
 
 
+# What the plan inferred a step on a machine needs beyond its manifest (harness.machines.fit:
+# shown in the plan, checked again before the step starts there).
+class InferredNeeds(_Settings):
+    gpu: bool = False
+    gpu_memory_gb: StrictFloat | StrictInt | None = Field(default=None, gt=0, le=512)
+    disk_gb: StrictFloat | StrictInt | None = Field(default=None, gt=0, le=100_000)
+    why: StrictStr = ""
+
+
 class MachineOfStep(_Settings):
     machine: StrictStr
+    needs: InferredNeeds | None = None
+
+
+def _machine_words(s: dict) -> str:
+    from harness.machines import fit
+
+    need = fit.inferred_words(s.get("needs") or {})
+    if s["machine"] == "local":
+        return "This step runs on this PC"
+    return (f"This step runs on the machine {s['machine']}"
+            + (f", which must have {need}" if need else ""))
 
 
 # One kind of modifier: its id, its name and what it does in words, its scopes, its settings'
@@ -136,8 +156,7 @@ KINDS: dict[str, Kind] = {k.id: k for k in (
                     "folder": f"Approved deliverables are copied to {s.get('folder')}",
                     "run_only": "Deliverables stay in the run"}[s["to"]]),
     # The machines' work (harness.machines): the step runs in an Incus instance there.
-    Kind("machine", "Machine for a step", ("step",), MachineOfStep,
-         lambda s: f"This step runs on the machine {s['machine']}"),
+    Kind("machine", "Machine for a step", ("step",), MachineOfStep, _machine_words),
 )}
 # How strict each approval mode is (more asks more).
 _STRICT = {"full_auto": 0, "auto_checks": 1, "ask": 2}
@@ -381,7 +400,8 @@ def _settings_problem(kind: str, s: dict, node, model: str) -> str:
         if s["after_own"] not in declared:
             return (f"{s['after_own']!r} is not a point between its entry's own steps "
                     f"(it has {', '.join(sorted(declared)) or 'none'})")
-    if kind == "machine":
+    if kind == "machine" and s["machine"] != "local":
+        # ("local" is this computer, in Haskap's own sandbox: it needs no Incus.)
         from harness.machines import placement
 
         why = placement.problem(s["machine"])

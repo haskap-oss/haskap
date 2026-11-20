@@ -1,7 +1,8 @@
 # harness/haskap_agents/tools.py
 # Purpose: Haskap's MCP tools for its own agents, served to the host agent's session (the
 #   plan's own client) as its only tools: reading the catalog (list_entries, read_entry,
-#   list_agents, search_tools over the entries' skills) and the few actions each role may take: Haskap's planner asks one
+#   list_agents, search_tools over the entries' skills; list_machines and check_fit over the
+#   machines a step can run on) and the few actions each role may take: Haskap's planner asks one
 #   clarifying question, proposes a task with its plan, proposes a host workflow of its own
 #   for that plan, proposes an agent of the person's own (agent_tool), suggests a guest, or keeps what the person asked it to remember
 #   (remember_tool, when it uses project memory); a guest gives its verdict card. Each action
@@ -189,6 +190,18 @@ PLAN_STEP = _obj({"entry": _STR, "entry_point": _STR, "does": _STR,
                              "description": "Ids of facts from what Haskap remembers about "
                              "the project (\"m12\") this step needs; Haskap adds their text "
                              "to the step's task"},
+                  "machine": {**_STR, "description": (
+                      "Run this step on a machine: its id from list_machines (\"local\" for "
+                      "this PC), only when check_fit says it fits; the person sees it among the "
+                      "plan's modifiers and approves it with the plan")},
+                  "needs": _obj({"gpu": {"type": "boolean"},
+                                 "gpu_memory_gb": {"type": "number"},
+                                 "disk_gb": {"type": "number"}, "why": _STR}) | {
+                      "description": (
+                          "What you infer from the task that this step needs beyond its "
+                          "entry's manifest (for example a GPU with at least 8 GB of memory "
+                          "for CNN evaluation), with why in a few words. The plan shows it as "
+                          "your inference; the person can ask you to change it")},
                   "check": _obj({"fail_at": {"type": "string",
                                              "enum": ["error", "warning", "note"]}}) | {
                                 "description": (
@@ -256,11 +269,37 @@ VERDICT_SCHEMA = _obj({
     "points": {**_STRS, "maxItems": 5}}, ["verdict", "summary"])
 
 
+FIT_SCHEMA = _obj({
+    "entry": {**_STR, "description": "The step's entry (its id)"},
+    "machine": {**_STR, "description": "A machine's id from list_machines (\"this-pc\" for "
+                "this PC)"},
+    "needs": {"type": "object", "description": "The step's inferred needs, as in the plan "
+              "step's needs (gpu, gpu_memory_gb, disk_gb, why)"}}, ["entry", "machine"])
+
+
+# Returns: The tools that read the machines a step can run on (harness.haskap_agents
+#   .machines_view): list_machines, and check_fit for one step on one machine.
+def machine_tools() -> list[Spec]:
+    from harness.haskap_agents import machines_view
+
+    return [
+        Spec("list_machines", "List this PC and the machines the person added, each with its "
+             "CPUs, memory, GPU (and its memory), disk, architecture, whether it is ready, and "
+             "Haskap's share of it (what its Incus project allows) with what is free of that "
+             "now.", _obj({}), machines_view.list_machines),
+        Spec("check_fit", "Check whether a plan step fits on a machine: its entry's needs "
+             "(memory, GPU, platforms, whether it runs on a machine at all) and your inferred "
+             "needs, against what the machine and Haskap's share of it have. Gives each reason "
+             "it does not fit and what would work instead.", FIT_SCHEMA,
+             machines_view.check_fit),
+    ]
+
+
 # Returns: Haskap's planner's tools, each action handled by ``conv`` (its ``ask``,
 #   ``propose_task``, ``propose_workflow`` and ``invite_guest``, each returning (text,
 #   is_error)).
 def planner_tools(conv, connection: str | None) -> list[Spec]:
-    return catalog_tools(connection) + [
+    return catalog_tools(connection) + machine_tools() + [
         agents_tool(),
         search_tool(),
         Spec("ask_questions", "Ask the person your questions before you propose the plan, "

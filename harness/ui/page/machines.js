@@ -1,7 +1,9 @@
 // harness/ui/page/machines.js
 // Purpose: Settings, Machines: this PC and every machine added to Haskap (harness.machines),
-//   each with its state, CPUs, memory and GPU; Add machine (an existing machine by its SSH
-//   address, set up by Haskap with Ansible; or a new one, by a cloud-init snippet to paste into
+//   each with its state, CPUs, memory, GPU (and its memory), disk and architecture, and Haskap's
+//   share of it (its Incus project's limits, and what is free of them now); Add machine (an
+//   existing machine by its SSH address, set up by Haskap with Ansible; or a new one, by a
+//   cloud-init snippet to paste into
 //   the cloud's own form, finished once it is up); Check now and Remove; this PC's per-run limits
 //   for measurements and what it has for the agents' profiles. Pop-ups are centred dialogs over a
 //   dimmed page (sheet()). Works at 390px wide, nothing scrolls sideways.
@@ -40,6 +42,20 @@ function machinePost(id, action, body){
   return post(path, body || {}).catch(e => ({ok: false, error: String(e.message || e)}));
 }
 
+// MiB in plain words: "8 GB", "7.5 GB".
+function machineGb(mb){ const v = Number(mb) / 1024; return (Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : v.toFixed(1)) + ' GB'; }
+
+// One line of Haskap's share of machine m (its project's limits and what is free of them now), or ''.
+function machineShare(m){
+  const share = m.share || {}, free = m.free || {}, parts = [];
+  if (share.memory_mb != null) parts.push(`${machineGb(share.memory_mb)} memory` + (free.memory_mb != null ? ` (${machineGb(free.memory_mb)} free now)` : ''));
+  if (share.cpus != null) parts.push(`${share.cpus} CPUs`);
+  if (share.disk_mb != null) parts.push(`${machineGb(share.disk_mb)} disk` + (free.disk_mb != null ? ` (${machineGb(free.disk_mb)} free now)` : ''));
+  if (share.instances != null) parts.push(`${share.instances} steps at once`);
+  if (parts.length) return "Haskap's share of it: " + parts.join(', ') + '.';
+  return Object.keys(m.share || {}).length ? "Haskap's share of it: no limits beyond the machine's own." : '';
+}
+
 // One machine's card: its name and state, CPUs, memory, GPU, its address and last check, and Check
 // now and Remove (This PC: its per-run limits and what it has for the agents' profiles).
 function machineCard(m, data, redraw){
@@ -48,13 +64,19 @@ function machineCard(m, data, redraw){
   const head = el('div', 'mach-head'); head.append(el('h3', null, m.label || m.id));
   const st = local ? ['ok', 'Ready'] : (MACHINE_STATE[m.state] || ['', 'Not checked yet']);
   head.append(el('span', 'chip ' + st[0], st[1])); card.append(head);
-  const facts = el('div', 'mach-facts');
+  const facts = el('div', 'mach-facts'); facts.dataset.part = 'machine-resources';
   if (m.cpus != null) facts.append(el('span', null, `${m.cpus} CPUs`));
-  if (m.memory_mb != null) facts.append(el('span', null, `${Math.round(m.memory_mb / 1024)} GB memory`));
-  facts.append(el('span', null, m.gpu_present ? `GPU: ${m.gpu}` : m.gpu_present === false ? 'No GPU' : 'GPU not known'));
+  if (m.memory_mb != null) facts.append(el('span', null, `${machineGb(m.memory_mb)} memory`));
+  facts.append(el('span', null, m.gpu_present ? `GPU: ${m.gpu}` + (m.gpu_memory_mb ? ` (${machineGb(m.gpu_memory_mb)})` : '') : m.gpu_present === false ? 'No GPU' : 'GPU not known'));
+  if (m.disk_free_mb != null) facts.append(el('span', null, `${machineGb(m.disk_free_mb)} disk free`));
+  else if (m.disk_mb != null) facts.append(el('span', null, `${machineGb(m.disk_mb)} disk`));
+  if (m.arch) facts.append(el('span', null, m.arch));
   if (m.address) facts.append(el('span', null, m.address + (m.port && m.port !== 22 ? ':' + m.port : '')));
   if (m.os) facts.append(el('span', null, m.os));
   card.append(facts);
+  // Haskap's share of it: what the machine's "haskap" project allows, and what is free of it now.
+  const shareText = machineShare(m);
+  if (shareText) { const p = el('p', 'mach-detail', shareText); p.dataset.part = 'machine-share'; card.append(p); }
   if (m.detail) card.append(el('p', 'mach-detail', m.detail));
   const error = el('p', 'mach-error'); error.setAttribute('role', 'status');
   const actions = el('div', 'mach-actions');
