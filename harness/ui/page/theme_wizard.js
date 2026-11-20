@@ -31,7 +31,7 @@
   .modal.set-pop.tw-pop .sheet{width:min(1020px,100%);max-height:min(92vh,900px);max-height:min(92dvh,900px)}
   .modal.set-pop.tw-pop.tw-single .sheet{width:min(860px,100%)}
   .modal.set-pop.tw-pop .sheet>.body{padding-top:4px;gap:14px}
-  .tw-steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+  .tw-steps{list-style:none;margin:0;padding:6px 22px 12px;display:flex;flex-wrap:wrap;gap:6px;flex:none;border-bottom:1px solid var(--line-soft)}
   .tw-steps button{min-height:30px;padding:0 10px 0 4px;border-radius:var(--r-pill);font-size:12.5px;font-weight:500;gap:6px;color:var(--dim);background:transparent;border-color:var(--line-soft)}
   .tw-steps .tw-n{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:min(50%,var(--r-cap));background:var(--panel);font-size:11px;color:var(--ink)}
   .tw-steps button[aria-current=step]{color:var(--ink);border-color:var(--accent)}.tw-steps button[aria-current=step] .tw-n{background:var(--accent-fill);color:var(--on-accent)}
@@ -116,6 +116,7 @@
   .tw-preview[data-borders=none] :is(.tw-side,.tw-composer,.tw-card){border-color:transparent}
   .tw-preview[data-borders=strong] :is(.tw-side,.tw-composer,.tw-card){border-color:var(--ink)}
   .tw-preview[data-shadows=hard] .tw-btn{box-shadow:2px 2px 0 var(--ink)}
+  @media(max-width:620px){.tw-steps{padding:4px 16px 10px}}
   @media(max-width:760px){.tw-layout{grid-template-columns:minmax(0,1fr)}.tw-aside{position:static;order:-1}.tw-preview{height:230px}.tw-hello{font-size:18px}.tw-colors,.tw-fields{grid-template-columns:minmax(0,1fr)}.tw-styles{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-steps .tw-w{display:none}.tw-steps button{padding:0 4px}}
   @media(max-width:420px){.tw-preview{height:200px}.tw-app{grid-template-columns:30% minmax(0,1fr)}.tw-card .tw-chip{display:none}}
   @media(prefers-reduced-motion:reduce){.tw-steps button{transition:none}}
@@ -214,7 +215,7 @@
     asideHead.append(make('span',null,'Preview'),seg);
     const view=buildPreview();const previewNote=make('p','tw-note');
     aside.append(asideHead,view.root,previewNote);layout.append(controls,aside);
-    if(!only)pop.body.append(stepper);pop.body.append(live,layout);
+    if(!only)sheetNode.insertBefore(stepper,pop.body);pop.body.append(live,layout);
     const cancel=make('button',null,'Cancel');cancel.type='button';cancel.id='tw-cancel';cancel.onclick=()=>close();
     const gapNode=make('span','tw-foot-gap');
     const back=make('button',null,'Back');back.type='button';back.id='tw-back';back.onclick=()=>go(step-1);
