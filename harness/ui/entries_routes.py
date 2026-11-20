@@ -260,9 +260,11 @@ def card(e) -> dict:
 #   "title", "entries": [card ids]}] (one group with id "" on a shelf without groups),
 #   "entries": [card ids]}], "entries": [card], "unreadable": [{"id", "why"}]}: the shelves in
 #   their order (harness.entries.shelves), each entry on the shelf and group its manifest names,
-#   in the order adapters/index.yaml lists them.
+#   each group's entries by their GitHub stars, most first (harness.entries.stars.order; one whose
+#   stars were not read last, in the order adapters/index.yaml lists them).
 def catalog() -> dict:
     from harness.entries import shelves as shelf_defs
+    from harness.entries import stars
 
     good, bad = _entries()
     cards = [card(e) for e in good.values()]
@@ -270,9 +272,9 @@ def catalog() -> dict:
     for s in shelf_defs.SHELVES:
         on = [c for c in cards if c["shelf"] == s.id]
         groups = [{"id": g.id, "title": g.title,
-                   "entries": [c["id"] for c in on if c["group"] == g.id]}
+                   "entries": stars.order(c["id"] for c in on if c["group"] == g.id)}
                   for g in s.groups] or [{"id": "", "title": "",
-                                          "entries": [c["id"] for c in on]}]
+                                          "entries": stars.order(c["id"] for c in on)}]
         shelves.append({"id": s.id, "title": s.title, "short": s.short, "blurb": s.blurb,
                         "count": len(on),
                         "groups": groups,

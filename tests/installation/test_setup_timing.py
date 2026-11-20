@@ -11,6 +11,29 @@ def args(required_only=False):
                            port=None, restart=False)
 
 
+# The popular catalog entries setup installs by default: a stand-in that records what it was
+# asked for and installs nothing (tests/entries/test_install_queue.py checks the real one).
+@pytest.fixture(autouse=True)
+def entries_asked(monkeypatch):
+    asked = []
+    monkeypatch.setattr(setup_cli, 'install_entries', lambda names: asked.append(names) or 0)
+    return asked
+
+
+# A default run installs the popular catalog entries after the runtimes; --required-only none.
+def test_a_default_run_installs_the_popular_entries_and_required_only_none(
+        monkeypatch, capsys, entries_asked):
+    monkeypatch.setattr(install, 'components', lambda: [])
+    monkeypatch.setattr(install, 'missing_required', lambda found: [])
+    assert setup_cli._run(args()) == 0
+    assert entries_asked == [[setup_cli.ENTRIES_POPULAR]]
+    assert 'Setup installs the ' in capsys.readouterr().out
+    entries_asked.clear()
+    assert setup_cli._run(args(required_only=True)) == 0
+    assert entries_asked == []
+    assert 'With --required-only setup installs none of them' in capsys.readouterr().out
+
+
 @pytest.mark.parametrize('ok', [True, False])
 def test_optional_install_reports_elapsed_time_without_changing_result(monkeypatch, capsys, ok):
     components = [install.Component(name, name, False, 'test', 'missing', installable=True)

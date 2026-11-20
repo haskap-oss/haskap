@@ -88,7 +88,7 @@ def call(u, method, path, body=None, *, session=True):
 
 # Checks the catalog home: it is the owner's only, its shelves are the hand-picked ones in order,
 # each listed entry on the shelf and group its manifest names (never guessed from its words or
-# its risk tier), and each card carries credit, risk tier, install state and support for every
+# its risk tier), each group's entries by their stars, most first, and each card carries credit, risk tier, install state and support for every
 # connection kind.
 def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
     from harness.entries import registry, shelves
@@ -107,7 +107,15 @@ def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
         ("Review", "Review docs, pages and changes")]
     assert [g["title"] for g in sw["groups"]] == ["Coding agents", "Skills for your coding agent",
                                                  "Teams of agents", "Testing"]
-    assert sw["groups"][0]["entries"][:2] == ["claude-code", "codex"]
+    # Each group's cards by their GitHub stars, most first (config/entry-stars.json).
+    from harness.entries import stars
+
+    assert {"claude-code", "codex"} <= set(sw["groups"][0]["entries"])
+    for s in cat["shelves"]:
+        for g in s["groups"]:
+            counts = [stars.count(i) for i in g["entries"]]
+            assert None not in counts, (g["id"], counts)
+            assert counts == sorted(counts, reverse=True), (g["id"], g["entries"])
     content = next(s for s in cat["shelves"] if s["id"] == "content")
     assert [g["title"] for g in content["groups"]][1] == "Voice, podcasts and music"
     secure = next(s for s in cat["shelves"] if s["id"] == "secure")

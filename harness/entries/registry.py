@@ -5,8 +5,9 @@
 #   entries`), harness.ui (the library listing), tests/entries.
 #
 # Only the entries index.yaml lists exist: an adapter folder that is not listed is never
-# loaded or imported unless asked for by its id (load_one: its own tests). The index's order
-# is the catalog's order on each shelf; each listed manifest names its shelf. Loading checks each manifest and that its upstream folder holds the
+# loaded or imported unless asked for by its id (load_one: its own tests). The Catalog orders
+# each shelf group by stars (harness.entries.stars), the index's order breaking ties; each
+# listed manifest names its shelf. Loading checks each manifest and that its upstream folder holds the
 # pinned commit; the (slower) tree hash is checked by ``source_refusal`` when an entry is
 # installed or run, and by the test suite for every entry.
 

@@ -5,7 +5,8 @@
 #   order asked, its phase and percent, an error in plain words that Try again queues anew, and no
 #   install without room on this computer (refused with the numbers); the installer's own progress
 #   (install.reporting); a skill pack whose source is not fetched is not installed; and
-#   `./setup.sh install entry:<id>` / `entries:all`, which keep what is installed.
+#   `./setup.sh install entry:<id>` / `entries:popular` (what a default setup installs) /
+#   `entries:all`, which keep what is installed.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -202,11 +203,40 @@ def test_setup_names_are_checked(capsys):
         setup_cli._install_name("entry:")
 
 
-def test_setup_says_it_installs_no_entry_and_how_to_add_them(tmp_path, monkeypatch):
+def test_setup_says_which_entries_it_installs_and_how_to_add_the_others(tmp_path, monkeypatch):
     from harness import setup_cli
+    from harness.entries import stars
 
     InstallStandIn(monkeypatch, tmp_path, [GODOGEN])
     said = setup_cli.entries_note()
-    n = len(registry.entries())
-    assert said.startswith(f"Catalog entries: {n - 1} of {n} installed. Setup installs none")
+    listed = registry.entries()
+    n, popular = len(listed), len(stars.defaults(listed))
+    assert said.startswith(f"Catalog entries: {n - 1} of {n} installed. Setup installs the "
+                           f"{popular} most popular (by their GitHub stars)")
     assert "./setup.sh install entry:<id>" in said and "entries:all for every one (about 58" in said
+    said = setup_cli.entries_note(required_only=True)
+    assert "With --required-only setup installs none of them (./setup.sh install " \
+           f"entries:popular installs the {popular} most popular)" in said
+
+
+# `entries:popular` (what a default ./setup.sh installs) installs only the popular entries not
+# installed yet, says how many and their total size first, counts each as it starts, and keeps
+# the ones already installed.
+def test_setup_installs_the_popular_entries_and_keeps_installed_ones(tmp_path, monkeypatch,
+                                                                     capsys):
+    from harness.entries import stars
+
+    listed = registry.entries()
+    popular = stars.defaults(listed)
+    unpopular = next(i for i in listed if i not in popular)
+    missing = [popular[0], popular[1], unpopular]
+    s = InstallStandIn(monkeypatch, tmp_path, missing)
+    s.release_all()
+    status, out = _setup("entries:popular", capsys=capsys)
+    assert status == 0 and s.started == popular[:2], out
+    kept = len(popular) - 2
+    assert f"Installing 2 of the most popular catalog entries not installed yet (about 4.2 GB in " \
+           f"all; {kept} already installed are kept; the others install from the Catalog):" in out
+    first = listed[popular[0]].manifest.name
+    assert f"  1 of 2: {first} (about 2.1 GB) ..." in out and "Installed 2 of 2." in out
+    assert unpopular not in s.started

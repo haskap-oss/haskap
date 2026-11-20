@@ -1,8 +1,9 @@
 # adapters/index.yaml
 # The catalog's entries: the only adapters Haskap loads (harness.entries.registry). Each
 # id has adapters/<id with dashes as underscores>_adapter/manifest.yaml and catalog_upstream/<id>/.
-# The order here is each shelf's order in the catalog; an entry's shelf and group are in its
-# manifest (harness.entries.shelves). Every listed entry works on every connection kind
+# The Catalog orders each group's entries by their GitHub stars (config/entry-stars.json,
+# harness.entries.stars), this order only where stars are not known; an entry's shelf and group
+# are in its manifest (harness.entries.shelves). Every listed entry works on every connection kind
 # (tests/entries/test_every_connection.py). Adapters kept but not listed: knowledge-work-finance,
 # knowledge-work-legal, tradingagents and zipline-reloaded (finance is not Haskap's), and
 # gastown (it does not work on the ChatGPT plan, where its polecats would be Codex's

@@ -1,0 +1,487 @@
+{
+ "entries": {
+  "academic-research-skills": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "Imbad0202/academic-research-skills",
+   "stars": 57825
+  },
+  "aide": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "WecoAI/aideml",
+   "stars": 1627
+  },
+  "anthropic-skills": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "anthropics/skills",
+   "stars": 197830
+  },
+  "auto-editor": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "WyattBlue/auto-editor",
+   "stars": 6016
+  },
+  "axe-core": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "dequelabs/axe-core",
+   "stars": 7861
+  },
+  "bambooai": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "pgalko/BambooAI",
+   "stars": 848
+  },
+  "bandit": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "PyCQA/bandit",
+   "stars": 8396
+  },
+  "bernstein": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "sipyourdrink-ltd/bernstein",
+   "stars": 1216
+  },
+  "blender-mcp": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "ahujasid/mcp-for-blender",
+   "stars": 35087
+  },
+  "browser-use": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "browser-use/browser-use",
+   "stars": 121555
+  },
+  "claude-code": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "anthropics/claude-code",
+   "stars": 156377
+  },
+  "claude-seo": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "AgriciDaniel/claude-seo",
+   "stars": 31004
+  },
+  "codex": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "openai/codex",
+   "stars": 135937
+  },
+  "codex-security": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "openai/codex-security",
+   "stars": 14203
+  },
+  "d2": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "d2lang/d2",
+   "stars": 25867
+  },
+  "devops-skills": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "wshobson/agents",
+   "stars": 42717
+  },
+  "docling": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "docling-project/docling",
+   "stars": 70804
+  },
+  "duckdb": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "duckdb/duckdb",
+   "stars": 43199
+  },
+  "excalidraw-cli": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "excalidraw/cli",
+   "stars": 361
+  },
+  "explain-simply": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "mohitagw15856/pm-claude-skills",
+   "stars": 1579
+  },
+  "frontend-slides": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "zarazhangrui/frontend-slides",
+   "stars": 32658
+  },
+  "gamedev-skills": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "gamedev-skills/awesome-gamedev-agent-skills",
+   "stars": 9617
+  },
+  "gascity": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "gastownhall/gascity",
+   "stars": 1554
+  },
+  "gitleaks": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "gitleaks/gitleaks",
+   "stars": 31205
+  },
+  "godogen": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "htdt/godogen",
+   "stars": 7372
+  },
+  "godot-ai": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "hi-godot/godot-ai",
+   "stars": 3620
+  },
+  "goose": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "aaif-goose/goose",
+   "stars": 56806
+  },
+  "gpt-researcher": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "assafelovic/gpt-researcher",
+   "stars": 30791
+  },
+  "graphviz": {
+   "forge": "gitlab",
+   "read": "2026-11-20",
+   "repo": "graphviz/graphviz",
+   "stars": 1473
+  },
+  "guarddog": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "DataDog/guarddog",
+   "stars": 1260
+  },
+  "humanizer": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "blader/humanizer",
+   "stars": 71416
+  },
+  "knowledge-work-data": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "anthropics/knowledge-work-plugins",
+   "stars": 36593
+  },
+  "kokoro-onnx": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "thewh1teagle/kokoro-onnx",
+   "stars": 2907
+  },
+  "lighthouse-ci": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "GoogleChrome/lighthouse-ci",
+   "stars": 7158
+  },
+  "lychee": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "lycheeverse/lychee",
+   "stars": 4147
+  },
+  "manim": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "ManimCommunity/manim",
+   "stars": 42711
+  },
+  "markdownlint-cli2": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "DavidAnson/markdownlint-cli2",
+   "stars": 985
+  },
+  "marketing-skills": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "coreyhaines31/marketingskills",
+   "stars": 61578
+  },
+  "marp": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "marp-team/marp-cli",
+   "stars": 3940
+  },
+  "mermaid-cli": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "mermaid-js/mermaid-cli",
+   "stars": 5179
+  },
+  "mini-swe-agent": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "SWE-agent/mini-swe-agent",
+   "stars": 9877
+  },
+  "mlt": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "mltframework/mlt",
+   "stars": 1880
+  },
+  "moneyprinter-turbo": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "harry0703/MoneyPrinterTurbo",
+   "stars": 144765
+  },
+  "motion-canvas": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "motion-canvas/motion-canvas",
+   "stars": 20085
+  },
+  "mutmut": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "boxed/mutmut",
+   "stars": 1549
+  },
+  "ocrmypdf": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "ocrmypdf/OCRmyPDF",
+   "stars": 35361
+  },
+  "opencode": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "anomalyco/opencode",
+   "stars": 228119
+  },
+  "opengrep": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "opengrep/opengrep",
+   "stars": 3365
+  },
+  "openhands": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "OpenHands/software-agent-sdk",
+   "stars": 1414
+  },
+  "osv-scanner": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "google/osv-scanner",
+   "stars": 11570
+  },
+  "paper-qa": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "Future-House/paper-qa",
+   "stars": 9627
+  },
+  "pdf-math-translate": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "PDFMathTranslate/PDFMathTranslate",
+   "stars": 38548
+  },
+  "penpot": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "penpot/penpot",
+   "stars": 62564
+  },
+  "plan-critique": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "mohitagw15856/pm-claude-skills",
+   "stars": 1579
+  },
+  "playwright-test": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "microsoft/playwright",
+   "stars": 100635
+  },
+  "pm-skills": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "phuryn/pm-skills",
+   "stars": 28190
+  },
+  "podcastfy": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "souzatharsis/podcastfy",
+   "stars": 6830
+  },
+  "ppt-master": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "hugohe3/ppt-master",
+   "stars": 78728
+  },
+  "pr-agent": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "The-PR-Agent/pr-agent",
+   "stars": 16462
+  },
+  "premortem": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "PabloNAX/premortem-skill",
+   "stars": 34
+  },
+  "promptfoo": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "promptfoo/promptfoo",
+   "stars": 27480
+  },
+  "pynguin": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "se2p/pynguin",
+   "stars": 1395
+  },
+  "ralph-orchestrator": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "mikeyobrien/ralph-orchestrator",
+   "stars": 3205
+  },
+  "rea": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "morluto/rea",
+   "stars": 470519
+  },
+  "scientific-skills": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "K-Dense-AI/scientific-agent-skills",
+   "stars": 57886
+  },
+  "scientific-writer": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "K-Dense-AI/claude-scientific-writer",
+   "stars": 2589
+  },
+  "shinka-evolve": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "SakanaAI/ShinkaEvolve",
+   "stars": 1527
+  },
+  "slidev": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "slidevjs/slidev",
+   "stars": 49578
+  },
+  "spec-kit": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "github/spec-kit",
+   "stars": 150747
+  },
+  "strix": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "usestrix/strix",
+   "stars": 76737
+  },
+  "strudel": {
+   "forge": "codeberg",
+   "read": "2026-11-20",
+   "repo": "uzu/strudel",
+   "stars": 1301
+  },
+  "superpowers": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "obra/superpowers",
+   "stars": 322345
+  },
+  "text-to-cad": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "earthtojake/text-to-cad",
+   "stars": 26943
+  },
+  "trail-of-bits-skills": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "trailofbits/skills",
+   "stars": 8308
+  },
+  "typst": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "typst/typst",
+   "stars": 57306
+  },
+  "ui-ux-pro-max": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+   "stars": 151924
+  },
+  "vale": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "vale-cli/vale",
+   "stars": 6411
+  },
+  "vhs": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "charmbracelet/vhs",
+   "stars": 21348
+  },
+  "videolingo": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "Huanshere/VideoLingo",
+   "stars": 19330
+  },
+  "zaproxy": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "zaproxy/zaproxy",
+   "stars": 16234
+  }
+ },
+ "format": 1,
+ "note": "Each catalog entry's star count on its repository's forge (GitHub unless it says otherwise), read from the forge's public API without a token on the day it says. Written by scripts/entry_stars.py; read by harness.entries.stars (the Catalog's order within a group, and which entries setup installs by default).",
+ "read": "2026-11-20"
+}

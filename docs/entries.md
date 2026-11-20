@@ -6,7 +6,8 @@ same controls as every other entry: a sandbox, your connections and limits, a ch
 every command, checks on what it produced, your approval, and credit to the project.
 
 These entries exist so far. The catalog puts each listed one on the shelf (and group) its
-manifest names; `adapters/index.yaml`'s order is each shelf's order.
+manifest names; within a group the cards are ordered by their GitHub stars, most first
+(`config/entry-stars.json`), `adapters/index.yaml`'s order only where stars are not known.
 
 
 | Entry | What it does | Licence | Listed |
@@ -388,8 +389,14 @@ ended at, when, and the sha256 of the page and of its text.
 
 ## Installing entries
 
-`./setup.sh` installs Haskap and the parts it needs, but no catalog entry: a new
-installation is light, and each entry is installed when you want it. Three ways, one
+`./setup.sh` installs Haskap, the parts it needs and the most popular catalog entries
+(`harness/entries/stars.py`: an entry with at least 20,000 GitHub stars, and the most-starred
+of each group, from `config/entry-stars.json`, which `scripts/entry_stars.py` writes from
+GitHub's public API), saying how many and their total size before it starts and counting each
+as it installs. Entries already installed are kept. `./setup.sh --required-only` installs
+none; `./setup.sh install entries:popular` installs them later. The Catalog orders each
+group's cards by the same stars, most first; an entry not installed is greyed, with
+**Install**. Every other entry is installed when you want it. Three ways, one
 installer (`harness/entries/install.py`: the pinned version only, its source checked against
 its tree hash, every dependency and download against its pinned hash):
 

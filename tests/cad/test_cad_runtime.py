@@ -233,6 +233,8 @@ def test_a_default_setup_installs_the_cad_tools_and_status_lists_them(monkeypatc
         return True, f"{cid} installed"
 
     monkeypatch.setattr(install, "install_component", put)
+    # The popular catalog entries a default run installs: not by this test.
+    monkeypatch.setattr(setup_cli, "install_entries", lambda names: 0)
     args = SimpleNamespace(required_only=True, no_start=True)
     assert setup_cli._run(args) == 0
     assert asked == [], "--required-only installs only what Haskap cannot start without"

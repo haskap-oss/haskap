@@ -11,15 +11,17 @@
 #     harness setup recover-owner   a recovery link: a new password for the existing owner
 #     harness setup stop
 #     harness setup install NAME... (node, codex, kimi-code, claude-code, pnpm, chrome, cad,
-#                                     documents, git; a catalog entry as entry:<id>, or
-#                                     every entry: entries:all)
+#                                     documents, git; a catalog entry as entry:<id>, the
+#                                     popular ones: entries:popular, or every entry:
+#                                     entries:all)
 #
 # `run` first builds Haskap's own git when this computer's is too old (harness.runtime.own_git),
 # stops, saying what to do, when something required is missing; installs
-# the runtimes, Google Chrome, the CAD tools and the document readers (harness.install), unless
-# --required-only (Haskap starts without them), but no catalog entry: each is installed later, from
-# the Catalog, when Haskap asks to, or with `install entry:<id>` (`install entries:all` for every
-# one); starts Haskap in
+# the runtimes, Google Chrome, the CAD tools, the document readers (harness.install) and the
+# popular catalog entries (harness.entries.stars.defaults: the most-starred, with their total size
+# said first), unless --required-only (Haskap starts without them); the other entries are
+# installed later, from the Catalog, when Haskap asks to, or with `install entry:<id>` (`install
+# entries:all` for every one). Nothing installed is ever removed. It then starts Haskap in
 # the background or finds the one already running for this checkout; and opens
 # the browser at the owner's setup link (printed only in this terminal) while
 # no owner exists, else at the sign-in page. Repeating it is safe: finished
@@ -82,8 +84,9 @@ def register(subparsers) -> None:
 
     i = sub.add_parser("install", help="install one part again: "
                                        + ", ".join(install.INSTALLABLE)
-                                       + "; or a catalog entry: entry:<id>, or every entry: "
-                                         "entries:all")
+                                       + "; or a catalog entry: entry:<id>, the popular ones "
+                                         "(what setup installs): entries:popular, or every "
+                                         "entry: entries:all")
     i.add_argument("names", nargs="+", type=_install_name, metavar="NAME")
     i.add_argument("--wait", type=float, default=0, metavar="SECONDS",
                    help="claude-code: first wait up to SECONDS for the Claude Code sessions "
@@ -92,30 +95,36 @@ def register(subparsers) -> None:
 
 
 # Returns: ``text`` when it is something `harness setup install` installs: a part
-#   (install.INSTALLABLE), a catalog entry (entry:<id>), or every entry (entries:all).
+#   (install.INSTALLABLE), a catalog entry (entry:<id>), the popular ones (entries:popular), or
+#   every entry (entries:all).
 # Errors: argparse.ArgumentTypeError naming what can be installed.
 def _install_name(text: str) -> str:
-    if text in install.INSTALLABLE or text == ENTRIES_ALL or (
+    if text in install.INSTALLABLE or text in (ENTRIES_ALL, ENTRIES_POPULAR) or (
             text.startswith(ENTRY) and len(text) > len(ENTRY)):
         return text
     raise argparse.ArgumentTypeError(
         f"{text!r} is not something setup installs: one of {', '.join(install.INSTALLABLE)}, "
-        f"a catalog entry as {ENTRY}<id> (harness entries list names them), or {ENTRIES_ALL}")
+        f"a catalog entry as {ENTRY}<id> (harness entries list names them), {ENTRIES_POPULAR} "
+        f"or {ENTRIES_ALL}")
 
 
-# How a catalog entry, and every entry, is named to `harness setup install`.
-ENTRY, ENTRIES_ALL = "entry:", "entries:all"
+# How a catalog entry, the popular ones (what setup installs by default) and every entry are
+# named to `harness setup install`.
+ENTRY, ENTRIES_POPULAR, ENTRIES_ALL = "entry:", "entries:popular", "entries:all"
 
 
 # Installs catalog entries with the one installer (harness.entries.install.install: exactly as
 #   pinned, every download checked), each only when this computer has room for it
-#   (harness.entries.sizes). ``names``: entry:<id> names, or entries:all for every entry not
-#   installed yet. Entries already installed are left as they are; nothing is removed.
+#   (harness.entries.sizes). ``names``: entry:<id> names, entries:popular for the popular ones
+#   (harness.entries.stars.defaults: what setup installs by default) or entries:all for every
+#   entry. Entries already installed are left as they are; nothing is removed.
 # Returns: How many failed or were refused.
-# Side effects: Prints one line per entry and, for several, a summary.
+# Side effects: Prints, for several, how many and their total size first; then one line per
+#   entry as it starts ("3 of 45: Godogen (about 2.1 GB) ..."), its installer's own lines and
+#   its time; then, for several, a summary.
 def install_entries(names: list[str]) -> int:
     from harness.entries import install as entry_install
-    from harness.entries import registry, sizes
+    from harness.entries import registry, sizes, stars
     from harness.runtime.toolchain_install import InstallError
 
     try:
@@ -124,8 +133,10 @@ def install_entries(names: list[str]) -> int:
         _say(f"  !! the catalog cannot be read: {exc}")
         return 1
     every = ENTRIES_ALL in names
+    popular = ENTRIES_POPULAR in names and not every
     wanted = list(listed) if every else list(dict.fromkeys(
-        n.removeprefix(ENTRY) for n in names if n.startswith(ENTRY)))
+        [*(stars.defaults(listed) if popular else ()),
+         *(n.removeprefix(ENTRY) for n in names if n.startswith(ENTRY))]))
     unknown = [i for i in wanted if i not in listed]
     for i in unknown:
         _say(f"  !! {i}: there is no such catalog entry (harness entries list names them)")
@@ -138,18 +149,22 @@ def install_entries(names: list[str]) -> int:
         except Exception:  # noqa: BLE001 - an installation that cannot be read is made again
             here = False
         if here:
-            if not every:
+            if not (every or popular):
                 _say(f"  {listed[i].manifest.name}: installed as pinned")
             continue
         todo.append(i)
-    if every:
+    if every or popular:
         need = sum(sizes.estimate(i)["bytes"] or 0 for i in todo)
-        _say(f"Installing {len(todo)} catalog entr{'y' if len(todo) == 1 else 'ies'} not "
-             f"installed yet ({sizes.words(need) or 'size not known'} in all; "
-             f"{len(listed) - len(todo)} already installed are kept):")
+        kept = len(wanted) - len(unknown) - len(todo)
+        which = ("catalog entr" + ("y" if len(todo) == 1 else "ies")) if every else \
+            ("of the most popular catalog entr" + ("y" if len(todo) == 1 else "ies"))
+        _say(f"Installing {len(todo)} {which} not installed yet "
+             f"({sizes.words(need) or 'size not known'} in all; {kept} already installed "
+             f"{'is' if kept == 1 else 'are'} kept"
+             + ("; the others install from the Catalog" if popular else "") + "):")
     failed = len(unknown)
     done = 0
-    for i in todo:
+    for n, i in enumerate(todo, 1):
         e = listed[i]
         why = sizes.room_problem([i], [e.manifest.name])
         if why:
@@ -157,7 +172,8 @@ def install_entries(names: list[str]) -> int:
             failed += 1
             continue
         size = sizes.estimate(i)["words"]
-        _say(f"  {e.manifest.name}{f' ({size})' if size else ''} ...")
+        count = f"{n} of {len(todo)}: " if len(todo) > 1 else ""
+        _say(f"  {count}{e.manifest.name}{f' ({size})' if size else ''} ...")
         started = time.monotonic()
         try:
             line = entry_install.install(e)
@@ -170,19 +186,20 @@ def install_entries(names: list[str]) -> int:
         done += 1
         _say("    " + str(line).replace("\n", "\n    "))
         _say(f"    {e.manifest.name}: completed in {time.monotonic() - started:.1f}s")
-    if every or len(todo) > 1:
+    if every or popular or len(todo) > 1:
         _say(f"Installed {done} of {len(todo)}" + (f"; {failed} did not install: run the same "
                                                   "command again to retry them" if failed else "")
              + ".")
     return failed
 
 
-# Returns: What setup says of the catalog's entries: how many are installed, that setup installs
-#   none, and how to add them (the Catalog's Install, Haskap's question, entry:<id>, entries:all
-#   with the space every one takes).
-def entries_note() -> str:
+# Returns: What setup says of the catalog's entries: how many are installed, which setup
+#   installs (the popular ones, unless --required-only: ``required_only``), and how to add the
+#   others (the Catalog's Install, Haskap's question, entry:<id>, entries:all with the space
+#   every one takes).
+def entries_note(required_only: bool = False) -> str:
     from harness.entries import install as entry_install
-    from harness.entries import registry, sizes
+    from harness.entries import registry, sizes, stars
 
     try:
         listed = registry.entries()
@@ -196,10 +213,14 @@ def entries_note() -> str:
             pass
     total = sizes.data().get("total_bytes")
     every = f" ({sizes.words(int(total))})" if isinstance(total, int) else ""
-    return (f"Catalog entries: {have} of {len(listed)} installed. Setup installs none of them: "
-            "install one from the Catalog (Install on its card), or say yes when Haskap asks to "
-            f"install one a plan needs; or run ./setup.sh install {ENTRY}<id>, and ./setup.sh "
-            f"install {ENTRIES_ALL} for every one{every}.")
+    n = len(stars.defaults(listed))
+    which = (f"With --required-only setup installs none of them (./setup.sh install "
+             f"{ENTRIES_POPULAR} installs the {n} most popular)" if required_only else
+             f"Setup installs the {n} most popular (by their GitHub stars)")
+    return (f"Catalog entries: {have} of {len(listed)} installed. {which}; install the others "
+            "from the Catalog (Install on its card), or say yes when Haskap asks to install one "
+            f"a plan needs; or run ./setup.sh install {ENTRY}<id>, and ./setup.sh install "
+            f"{ENTRIES_ALL} for every one{every}.")
 
 
 # Returns: The --port value, else install.default_port().
@@ -213,19 +234,20 @@ def _say(text: str = "") -> None:
 
 
 # Installs each named component again (passing --wait to claude-code), then each named catalog
-# entry (entry:<id>, or entries:all: install_entries).
+# entry (entry:<id>, entries:popular or entries:all: install_entries).
 # Returns: Exit status 1 when any installation fails, else 0.
 # Side effects: Prints one line per component.
 def cmd_install(args: argparse.Namespace) -> int:
     failed = 0
     for name in args.names:
-        if name == ENTRIES_ALL or name.startswith(ENTRY):
+        if name in (ENTRIES_ALL, ENTRIES_POPULAR) or name.startswith(ENTRY):
             continue
         ok, line = (install.install_component(name, wait=args.wait) if name == "claude-code"
                     else install.install_component(name))
         _say(("  " if ok else "  !! ") + line)
         failed += not ok
-    entries = [n for n in args.names if n == ENTRIES_ALL or n.startswith(ENTRY)]
+    entries = [n for n in args.names
+               if n in (ENTRIES_ALL, ENTRIES_POPULAR) or n.startswith(ENTRY)]
     if entries:
         failed += install_entries(entries)
     return 1 if failed else 0
@@ -404,11 +426,16 @@ def _run(args: argparse.Namespace) -> int:
             if not ok:
                 failed.append((c.name, line))
         found = install.components()
+        # The popular catalog entries (harness.entries.stars.defaults), after the runtimes they
+        # install with; those already installed are kept as they are.
+        _say("")
+        if install_entries([ENTRIES_POPULAR]):
+            failed.append(("some of the popular catalog entries", ""))
     _say("")
     _say("This computer:")
     _say(install.report(found))
     _say("")
-    _say(entries_note())
+    _say(entries_note(required_only=bool(args.required_only)))
     if failed:
         _say("")
         _say(desktop_host.replace("Not installed: " + ", ".join(name for name, _ in failed)

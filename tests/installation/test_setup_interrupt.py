@@ -52,6 +52,8 @@ def test_an_interrupted_installation_says_how_to_continue_and_leaves_no_download
     monkeypatch.setattr(install, "components", lambda: [_missing("node")])
     monkeypatch.setattr(install, "missing_required", lambda found: [])
     monkeypatch.setattr(install, "install_component", install_component)
+    # No catalog entry is installed by this test (the interruption comes first).
+    monkeypatch.setattr(setup_cli, "install_entries", lambda names: 0)
     before = signal.getsignal(signal.SIGTERM)
 
     try:

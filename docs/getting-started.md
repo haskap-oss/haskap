@@ -52,10 +52,12 @@ download is checked against a pinned digest or signature:
 6. It starts Haskap in the background on port 8765 (or the port used before)
    and opens it in the browser. Without a browser, it prints the address.
 
-It installs no catalog entry (the open-source projects Haskap plans with): install
-one from the Catalog's **Install**, say **Install it** when Haskap asks to install one a
-plan needs, or run `./setup.sh install entry:<id>` (`./setup.sh install entries:all` for
-every one, about 58 GB). Each is checked against its pinned hashes and installed only when
+Of the catalog's entries (the open-source projects Haskap plans with), it installs the most
+popular by default, saying how many and their total size first: those with at least 20,000
+GitHub stars and the most-starred of each group (entries already installed are kept;
+`--required-only` installs none). Install the others from the Catalog's **Install**, say
+**Install it** when Haskap asks to install one a plan needs, or run
+`./setup.sh install entry:<id>` (`./setup.sh install entries:all` for every one, about 58 GB). Each is checked against its pinned hashes and installed only when
 there is room for it ([Installing entries](entries.md#installing-entries)).
 `./setup.sh status` shows each part as ready,
 missing or broken, and why. When a part is missing or broken, the workflows

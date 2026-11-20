@@ -145,9 +145,14 @@ steps is in [Getting started](docs/getting-started.md).
 Setup installs Haskap and the parts it needs: its Python environment, git where
 this computer's is too old, the subscription clients (Claude Code, Codex and the
 Kimi Code CLI, with the Node they run on), Google Chrome, pnpm, the document readers,
-the CAD and writing tools, and tool search's model. It installs no catalog entry
-(the open-source projects Haskap plans with; all of them take about 58 GB). Add
-them while you use Haskap:
+the CAD and writing tools, and tool search's model. Of the catalog's entries (the
+open-source projects Haskap plans with; all of them take about 58 GB), it installs
+the most popular ones by default, saying how many and their total size first: an
+entry with at least 20,000 GitHub stars, and the most-starred of each group
+(config/entry-stars.json, written by scripts/entry_stars.py). Entries already
+installed are kept. `./setup.sh --required-only` installs none of them, and
+`./setup.sh install entries:all` installs every one. Add the others while you use
+Haskap:
 
 * **From the Catalog:** a card for an entry that is not installed says so, with
   its size ("Not installed · about 2.1 GB") and **Install**. The install runs in

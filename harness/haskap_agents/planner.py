@@ -1027,8 +1027,8 @@ def licence_blockers(v: dict) -> list[str]:
 
 # ---- entries not installed on this computer (harness.entries.install_queue)
 #
-# Setup installs no catalog entry: each is installed when the person wants it, from the
-# Catalog's Install or when Haskap asks. A plan that uses an entry not installed here is
+# Setup installs only the popular catalog entries (harness.entries.stars.defaults); each other
+# one is installed when the person wants it, from the Catalog's Install or when Haskap asks. A plan that uses an entry not installed here is
 # recorded only once the person answered an install question about it (sets "install", the
 # entry's id), worded here: "Godogen isn't installed yet (about 2.1 GB). Install it?" with
 # "Install it" (the same install as the Catalog's, started at once; the plan's Start waits for
