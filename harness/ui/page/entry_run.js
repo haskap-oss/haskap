@@ -269,7 +269,9 @@ function erStatus(box, v, activity, say, again){
   const parts = [runs, model, working ? working + (working === 1 ? ' step working' : ' steps working') : '',
     mins != null ? mins + ' min' : '', requests ? requests + (requests === 1 ? ' request' : ' requests') : '',
     v.spent_usd != null ? money(v.spent_usd) + (v.max_usd != null ? ' of ' + money(v.max_usd) : '')
-      : v.max_usd != null ? 'up to ' + money(v.max_usd) : ''].filter(Boolean);
+      : v.max_usd != null ? 'up to ' + money(v.max_usd) : '',
+    // Its images: how many, what they cost and which connection paid (within the run's limit).
+    v.images ? v.images.count + (v.images.count === 1 ? ' image ' : ' images ') + money(v.images.usd) + ', ' + v.images.paid_by : ''].filter(Boolean);
   const dot = el('span', 'er-dot'); dot.setAttribute('aria-hidden', 'true');
   dot.dataset.state = v.state === 'running' || v.state === 'starting' ? 'working' : v.state === 'waiting' || v.state === 'paused' ? 'waiting'
     : v.state === 'ended' && v.outcome === 'completed' ? 'completed' : v.state === 'ended' ? 'failed' : 'planned';

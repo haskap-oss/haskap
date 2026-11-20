@@ -435,6 +435,13 @@ class Network(_Strict):
     # and Anthropic's web_search tools on the run's connection), each search recorded by
     # Haskap's proxy; refused otherwise.
     hosted_search: bool = False
+    # Whether it makes images: its requests to OpenAI's Images API (/images/generations,
+    # /images/edits) go through Haskap's proxy on its grant, paid by the connection that makes
+    # images (an OpenAI API key) whatever the run's text model is, reserved and charged inside
+    # the run's spending limit (harness.runtime.images); its model requests may ask for the
+    # provider's own image tool, charged the same way. For a skill pack, its host is given the
+    # proxy as OpenAI's address for its tools (OPENAI_BASE_URL, OPENAI_API_KEY: the grant).
+    images: bool = False
     # The hosts the entry must reach itself (a vulnerability database, a package registry),
     # each on port 443 only, through the same single way out of its jail as the model proxy
     # (harness.entries.way_out): an allow-list of exactly these names.

@@ -182,6 +182,21 @@ def search_of(m, c: str, rts=None) -> dict | None:
             + ", each search recorded"}
 
 
+# Returns: Whether entry m's images can be made now and who pays for them, or None for an entry
+#   that makes none (network.images): {"works", "how"}, "how" naming the connection that pays
+#   (harness.runtime.images), or what to connect when none can.
+def images_of(m) -> dict | None:
+    from harness.runtime import images
+
+    if not getattr(getattr(m, "network", None), "images", False):
+        return None
+    try:
+        route = images.connected_payer()
+    except Exception:  # noqa: BLE001 - unreadable connections: what to connect is said
+        route = ""
+    return {"works": bool(route), "how": images.payer_words(route)}
+
+
 # Returns: For each kind of connection, whether m works on it on this computer: [{"id", "name",
 #   "works", "why" ("" when it works), "how", "search" (search_of, or None for an entry that
 #   does not search)}]; [] for an entry that calls no model.
@@ -253,6 +268,8 @@ def card(e) -> dict:
             "removable": install.removable(e),
             "size": st["size"], "install": st["job"] if not installed else None,
             "support": sup, "needs_model": _protocol(m) != "none",
+            # Its images: who pays for them, or what to connect (None: it makes none).
+            "images": images_of(m),
             "has_graph": m.graph is not None,
             # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
             "skills": [s.name for s in m.pack.skills] if m.pack is not None else []}

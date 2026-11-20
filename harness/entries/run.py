@@ -209,13 +209,17 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         d.mkdir(parents=True, exist_ok=True)
     # An entry that calls no model holds no grant and has no way to the proxy.
     calls_model = getattr(m.models, "protocol", "") != "none"
-    token, grant_id = (_model_grant(m, proxy_state, entry.id, provider, connection, call_id)
+    # Whether it makes images (its own manifest's, or its skill pack's network.images).
+    makes_images = bool(getattr(m.network, "images", False)
+                        or (pack is not None and getattr(pack.manifest.network, "images", False)))
+    token, grant_id = (_model_grant(m, proxy_state, entry.id, provider, connection, call_id,
+                                    images=makes_images)
                        if calls_model else ("", ""))
     # A second connection's grant: the same admitted call, so the same budget and bounds.
     more, second_grants = (), []
     if second_connection:
         token2, grant2 = _model_grant(m, proxy_state, entry.id, second[0], second_connection,
-                                      call_id)
+                                      call_id, images=makes_images)
         more = (Connection(connection=second_connection, model=second[1],
                            proxy_token=token2),)
         second_grants = [grant2]
@@ -262,6 +266,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             plan = runner.prepare(ctx)
         except ValueError as exc:
             raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
+        if pack is not None and makes_images and token:
+            # A skill pack that makes images: its tools find OpenAI's Images API at the proxy,
+            # on the run's grant (harness.runtime.images), unless its host set them itself.
+            from dataclasses import replace as _replace_env
+
+            plan = _replace_env(plan, env={
+                "OPENAI_BASE_URL": f"http://127.0.0.1:{broker.PROXY_PORT}",
+                "OPENAI_API_KEY": token, **dict(plan.env)})
         if plan.model_names and grant_id:
             # The names its client is given for the run's model, read back as it by the proxy.
             bare = model.split("/", 1)[1] if "/" in model else model
@@ -571,15 +583,18 @@ def _through_gate(m, connection: str) -> bool:
 # alive, and on a plan the entry is re-hosted on, it is re-hosted.
 # Returns: (token, grant id).
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
-                 call_id: str) -> tuple[str, str]:
+                 call_id: str, images: bool = False) -> tuple[str, str]:
     rehosted = m.models.connections.get(connection) == "rehost"
     # The provider's own web search only where its manifest allows it (recorded by the
-    # proxy); every other provider-hosted tool is refused.
+    # proxy), and its own image tool only for an entry that makes images (charged by the
+    # proxy, harness.runtime.images); every other provider-hosted tool is refused.
     hosted = frozenset({"web_search"}) if getattr(m.network, "hosted_search", False) \
         else frozenset()
+    if images:
+        hosted |= {"image_generation"}
     return proxy_state.mint(role=f"entry:{entry_id}", entry_id=entry_id, adapter=provider,
                             call_id=call_id, ttl=proxy_grant_ttl(), hosted_tools=hosted,
-                            rehost=connection if rehosted else "")
+                            rehost=connection if rehosted else "", images=images)
 
 
 # Mints the search grant of entry ``entry_id`` (manifest ``m``) for its run on provider route

@@ -222,6 +222,18 @@ def test_an_entry_page_has_its_graph_controls_and_an_honest_compute_picker(ui):
     assert "gpu_host" not in kinds        # a GPU is a machine's own, not a place of its own
     assert call(ui, "GET", "/api/catalog/no-such-entry")[0] == 404
     assert call(ui, "GET", "/api/catalog/..%2Fetc")[0] == 404
+    # An entry that makes no images says nothing of them.
+    assert e["images"] is None
+
+
+# An entry that makes images says which connection pays for them, or what to connect: with no
+# OpenAI key here, what to connect, never silently off.
+def test_an_entry_that_makes_images_says_who_pays_or_what_to_connect(ui):
+    from harness.runtime import images
+
+    status, e = call(ui, "GET", "/api/catalog/impeccable")
+    assert status == 200
+    assert e["images"] == {"works": False, "how": images.CONNECT}
 
 
 # ------------------------------------------------------------------ results

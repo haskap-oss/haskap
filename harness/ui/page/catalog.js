@@ -587,7 +587,8 @@ function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd
 // /api/catalog): the project's line (catalogRepoLine), what it does, a thin line, then Pinned
 // version (its tag, else its commit's first 7 characters), Licence (its name, " · non-free" when it is not
 // free), Made by and Risk (its word, then under it what that means for this entry in dim text: the
-// tier's sentence and the manifest's reasons, risk.about, harness.ui.entries_routes.risk_about).
+// tier's sentence and the manifest's reasons, risk.about, harness.ui.entries_routes.risk_about), and
+// for an entry that makes images, Images (which connection pays for them, or what to connect).
 // Nothing else: how it runs and where it works are its graph's and the start form's. Its footer has
 // a quiet Uninstall when it can be (catalogWorkflowFoot).
 function catalogWorkflow(body, e){
@@ -603,6 +604,8 @@ function catalogWorkflow(body, e){
   if ((e.risk || {}).about) {
     const about = el('p', 'cat-risk-about', e.risk.about); about.dataset.part = 'catalog-risk-about'; risk.append(about);
   }
+  // Images (an entry that makes them): who pays for them, or what to connect.
+  if (e.images) catalogFact(dl, 'Images', e.images.how).dataset.part = 'catalog-images';
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
   // A skill pack: Use it.

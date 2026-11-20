@@ -24,6 +24,11 @@ wherever the skill names `.agents/skills/impeccable/...` or `reference/...`, rea
   or your own image tool where you have one, as the skill prefers) and the comp-led build
   with its gates (`comp-spec`, `build-phase`, `comp-diff`), and `font-fetch`. If one fails,
   say what it printed and carry on as the skill says for that step.
+- **Its images.** `generate-image` reaches OpenAI's image models through Haskap (its
+  `OPENAI_BASE_URL` and `OPENAI_API_KEY` are set for you), paid by the person's OpenAI API key
+  inside the run's spending limit; your own image tool, where you have one, is paid the same
+  way. If it answers that no connection makes images, say in your summary, word for word, what
+  to connect, and carry on code-led as the skill does without image generation.
 - **This copy is pinned.** The skill's folder cannot change, so do not run `update` or
   install the skill again; an "update available" note can be passed on to the person.
 - **Its browser.** Its screenshots, detector and live work start their own headless Chrome
