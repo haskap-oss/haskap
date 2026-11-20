@@ -1673,6 +1673,20 @@ can still clean up a leftover VM from an earlier build.
      optional native packages left out) with a lockfile, a sandbox and ACP runtime of its own,
      the daemon's sign-in flow, the search hook, `member_type` names, the models from the ACP
      session's `availableModels`, and a new connection kind for entries.
+     **Not built (2026-11-20): the terms forbid automated use.** Qwen Code's
+     docs/users/support/tos-privacy.md (v0.28.0) says subscription use is governed by the
+     Qwen Terms of Service at qwen.ai/termsservice. That page is the "Service Agreement"
+     with Nth Power Global Tech Singapore Pte. Ltd., effective 2026-09-10, covering "Qwen,
+     Qwenstudio, and other Services provided by Qwen for individual users". Its text loads
+     from the site's en-US bundle (g.alicdn.com/qwenweb/qwen-ai-fe/0.0.91/js/9253.js,
+     `termsService.contentHtml`). Under "What you may not do" it lists "using bots to
+     access the Service. Extracting data or outputting content through automated or
+     programmatic means", and it says "The Services are for private and non-commercial use
+     only". Qwen Code's auth.md also says: "For non-interactive environments ... such as CI
+     or unattended containers, use an API-key-based authentication method instead." A run's
+     unattended roles and every catalog entry would be that use, so the subscription is not
+     eligible, as the Coding Plan is not. Building it needs the owner's decision or a written
+     permission from Qwen. The Qwen API (pay per use) is the supported route.
    - **Alibaba Cloud Coding Plan**: a flat plan key (`sk-sp-…`) for coding tools, Pro $50 a
      month (¥200), 6,000 requests per 5 hours, 45,000 a week, 90,000 a month; calls stop at a
      limit, never billed past it. Endpoints: coding-intl.dashscope.aliyuncs.com (and
