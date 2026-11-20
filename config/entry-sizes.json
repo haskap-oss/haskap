@@ -264,6 +264,15 @@
    "pin": "3da172679cb5-2fa178eb6340",
    "source": 1613824
   },
+  "hermes-agent": {
+   "basis": "measured",
+   "bytes": 300068864,
+   "images": 0,
+   "install": 174288896,
+   "measured": "2026-11-20",
+   "pin": "caafe5389ae5-4d0bcfd5d72b",
+   "source": 125779968
+  },
   "humanizer": {
    "basis": "measured",
    "bytes": 155648,
@@ -722,5 +731,5 @@
  "format": 1,
  "measured": "2026-11-20",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 58475741184
+ "total_bytes": 61470979983
 }
