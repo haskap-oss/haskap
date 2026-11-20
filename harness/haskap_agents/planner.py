@@ -608,8 +608,11 @@ class Planner(Conversation):
                   "skills": [{"entry": str(s.get("entry") or ""), "skill": str(s.get("skill") or "")}
                              for s in a.get("skills") or [] if isinstance(s, dict)]
                   if isinstance(a.get("skills"), list) else []}
-        # Edit with Haskap: the changes of an agent of the person's (its own name allowed).
+        # Edit with Haskap: the changes of an agent of the person's (its own name allowed). An
+        # edit that does not name skills keeps the ones the agent carries.
         edits = self.doc.get("edits_agent") if isinstance(self.doc.get("edits_agent"), dict) else None
+        if edits and "skills" not in a:
+            fields["skills"] = [dict(s) for s in (edits.get("fields") or {}).get("skills") or []]
         problems = custom.check_edit(edits["id"], fields) if edits else custom.check_new(fields)
         if problems:
             return ("Not recorded: " + "; ".join(f"{p['field']}: {p['message']}"
@@ -762,7 +765,8 @@ INTENTS = {"agent": (
     "The person opened this conversation from Edit with Haskap on an agent of their own, shown "
     "below as it is saved now. They want to change it; their message says how. Ask only what "
     "matters, then call propose_agent with the whole agent as it should be: its name, "
-    "description, purpose, instructions and the fewest tools that let it do its job. The person "
+    "description, purpose, instructions, the fewest tools that let it do its job and the skills "
+    "it carries (search_tools finds others from installed skill packs). The person "
     "saves it as a new version of the same agent; its limits stay as they are. You propose no "
     "task unless they ask for one.")}
 

@@ -205,6 +205,15 @@ def test_an_edit_conversation_tells_haskap_the_agents_skills(packs, tmp_path):
                           intent="edit_agent", agent=a.id)
     words = planner.agent_words(conv.doc["edits_agent"])
     assert "Skills: premortem from premortem, red-team-review from plan-critique" in words
+    # Proposed changes that do not name skills keep the ones it carries.
+    change = {k: v for k, v in AGENT.items() if k != "skills"}
+    op, made = opener([[("call", "propose_agent", {**change, "instructions": "Read it twice."}),
+                        ("text", "Here are the changes.")]])
+    v = planner.first_turn(conv, op)
+    assert [s["skill"] for s in v["agent"]["skills"]] == ["premortem", "red-team-review"]
+    planner.save_agent(conv.id, v["agent"]["version"], root=tmp_path)
+    now = custom.get(a.id)
+    assert now.version == 2 and now.instructions == "Read it twice." and len(now.skills) == 2
 
 
 # The skill facts of an entry this catalog does not list say so, and nothing else.
