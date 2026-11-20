@@ -1717,7 +1717,7 @@ def routes(cwd: Path | None = None) -> dict[str, Route]:
         elif a.env:
             out[a.id] = _key_route(a, allowed, cwd)
         if a.id in out and a.unsupported:
-            # A connection Haskap no longer supports (the GLM API): never
+            # A connection Haskap no longer supports (none at present): never
             # usable, whatever is saved; its key stays saved, unused, until
             # the person deletes it.
             out[a.id] = Route(a, out[a.id].connected, True, "unsupported", a.unsupported,

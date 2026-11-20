@@ -16,9 +16,8 @@ from dataclasses import dataclass
 
 from harness import providers
 
-# The connections Haskap does not support (Adapter.unsupported: the
-# paid GLM API; the GLM Coding Plan stays): never proposed, whatever their
-# records say.
+# The connections Haskap does not support (Adapter.unsupported; none at
+# present): never proposed, whatever their records say.
 NEVER_ROUTES = frozenset(a.id for a in providers.registry().values() if a.unsupported)
 # Context window in tokens below which profile_defaults ranks a model later where a seat
 # needs a long context.

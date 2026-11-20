@@ -240,9 +240,9 @@ def test_vision_tests_still_hold_glm_receives_no_image_roles():
             a = availability.of({"route": "glm-coding", "model": ref}, ap.BY_ID[profile].needs,
                                 profile=profile, rts=rts)
             assert not a["available"] and a["kind"] == "capability"
-        # The GLM API route is not supported, so its models are refused as unsupported.
+        # The GLM API's models read no images either: refused for the same capability.
         for ref in (m for m in availability.route_models("glm")):
             a = availability.of({"route": "glm", "model": ref}, ap.BY_ID[profile].needs,
                                 profile=profile, rts=rts)
-            assert not a["available"] and a["kind"] == "unsupported"
+            assert not a["available"] and a["kind"] == "capability"
 

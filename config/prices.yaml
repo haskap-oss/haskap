@@ -112,11 +112,12 @@ models:
     {input: 1.90, cache_read: 0.38, output: 8.00}
   kimi/kimi-k2.6:
     {input: 0.95, cache_read: 0.16, output: 4.00}
-  # GLM API (pay-as-you-go), https://docs.z.ai/guides/overview/pricing, checked
-  # 2026-10-10. GLM Coding Plan models (glm-coding/...) have no per-token
+  # GLM API (pay-as-you-go), https://docs.z.ai/guides/overview/pricing ("All
+  # prices are in USD", per 1M tokens), checked 2026-10-10 and again 2026-11-20
+  # (unchanged). GLM Coding Plan models (glm-coding/...) have no per-token
   # price: the plan's quota pays, and their use is counted in requests and
-  # tokens, never in dollars. Z.ai's web search is $0.01 a use
-  # (harness.providers.zai.WEB_SEARCH_PRICE_USD).
+  # tokens, never in dollars. Haskap does not use Z.ai's web search tool
+  # ($0.01 a use there), so none is priced.
   glm/glm-5.3:
     {input: 1.40, cache_read: 0.26, output: 4.40}
   glm/glm-5.3-flash:

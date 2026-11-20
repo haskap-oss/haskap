@@ -4123,7 +4123,7 @@ function warningBox(r){
   p.append(el('b', null, (r.warning_label || 'Warning') + ':'), ' ', t);
   return p;
 }
-// A key still saved for a connection Haskap no longer supports (the GLM API), said once on the card
+// A key still saved for a connection Haskap no longer supports (none at present), said once on the card
 // that remains: kept, unused, and deletable here. Returns an array of lines.
 function unusedKeys(r){
   const out = [];
@@ -4930,6 +4930,8 @@ async function openConnect(id){
     ['Haskap’s cap', !sub && r.id !== 'local' ? capNow : ''],
     ['Web search', search]]));
   if (info.steps.length) s.body.append(setSteps(info.steps));
+  // What to know before pasting a key (the server's words: the GLM API's other key, its pinned models).
+  (info.notes || []).forEach((n, i) => { const p = el('p', 'set-d connect-note', n); p.id = 'connect-note-' + r.id + '-' + i; s.body.append(p); });
   provSeen[r.id] = JSON.stringify(r);
   s.body.append(routeCard(r, 'connect'));
   // The first field to fill, else the first way to connect.
@@ -5291,7 +5293,7 @@ const HELP = [
     '**Restrictions.** Z.ai allows the plan only for your own use in its supported tools; Haskap never calls it from its own client. At most 2 plan sessions run at once, a Haskap setting.',
     '**Haskap reads** the plan (Lite, Pro or Max), the 5-hour and weekly credit windows with resets, and the monthly tool calls left where Z.ai still reports them (Z.ai documents this read for the Personal plan). **It cannot read** your cash or bonus balance or automatic recharge. A key shows as connected until Z.ai refuses it.',
     '**Extra charges.** Plan use draws on plan credits only, never your balance. **Automatic recharge** tops up the cash balance from your card when it runs low (a wallet top-up, not plan renewal or overage); Haskap shows it as not verified. Settings: `z.ai/manage-apikey/billing`, or the bigmodel.cn finance center for China keys.',
-    '**Models and limits.** GLM-5.3 and GLM-5.3-Flash, on every plan, each with a 1M-token window. No image input. Haskap does not offer a GLM API key connection: a saved GLM API key or choice is kept but not used. GLM-5.3 and GLM-5.3-Flash are also on OpenRouter.'],
+    '**Models and limits.** GLM-5.3 and GLM-5.3-Flash, on every plan, each with a 1M-token window. No image input. The pay-per-use GLM API is a separate connection with its own key. GLM-5.3 and GLM-5.3-Flash are also on OpenRouter.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-anthropic', sub: true, q: 'Anthropic API', a: [
     'Billed per token to your Anthropic account; buy credits in the Claude Console before first use. Each call counts toward the run’s API spending limit.',
@@ -5309,6 +5311,11 @@ const HELP = [
   {id: 'provider-kimi', sub: true, q: 'Kimi Platform (API)', a: [
     'Billed per token on the Kimi Open Platform, a separate account from Kimi Code: a key for one does not work on the other. Recharge at least $1 before first use; the total recharged sets your rate-limit tier, and the first tier allows one request at a time. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance or project budgets. Settings: `platform.kimi.ai`, or `platform.kimi.com` for China accounts.'],
+   links: [['Model providers', 'settings', 'models']]},
+  {id: 'provider-glm', sub: true, q: 'GLM API (Z.ai)', a: [
+    'Billed per token to your Z.ai balance (a usage bundle, where you bought one, is used first); top it up before first use. Each call counts toward the run’s API spending limit. Use a **Standard API Key** from `z.ai/manage-apikey/apikey-list`, or `bigmodel.cn/usercenter/proj-mgmt/apikeys` for China accounts, and choose that region. A GLM Coding Plan key is a different key: use it on the GLM Coding Plan.',
+    '**Models and limits.** Z.ai has no model list to read, so Haskap pins its GLM models from Z.ai’s docs (read 2026-11-20): GLM-5.3, GLM-5.3-Flash, GLM-5.3-FlashX and GLM-5.2 with a 1M-token window, GLM-5.1, GLM-5 and GLM-4.7 with 200K, each up to 128K output, at the prices on Z.ai’s pricing page. The China platform bills in CNY at its own prices, so the spending limit is approximate there. No image input and no web search.',
+    '**Haskap cannot read or change** your balance or bundles. Settings: `z.ai/manage-apikey/billing`, or the bigmodel.cn finance center for China accounts.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-qwen', sub: true, q: 'Qwen API (Alibaba Cloud)', a: [
     'A pay-per-use key from Alibaba Cloud Model Studio, for Qwen models, billed per token to your Alibaba Cloud account in the key’s region. A key works only in its region (Singapore or China). Once Singapore’s free quota for new accounts is used up, billing goes on unless Free Quota Only is on. Each call counts toward the run’s API spending limit.',

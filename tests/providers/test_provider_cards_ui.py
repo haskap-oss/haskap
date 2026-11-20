@@ -119,8 +119,9 @@ def test_the_cards_hold_connecting_and_nothing_else(cards, tmp_path, size):
     finally:
         page.close()
     assert routes == ["route-anthropic", "route-openai", "route-glm-coding"], routes
-    # The GLM Coding Plan is the one GLM connection (the GLM API is no longer supported).
-    assert to_connect == ["claude-code", "chatgpt", "kimi-code", "copilot", "openrouter", "kimi", "qwen", "local"], to_connect
+    # The GLM API is its own line, a key paid per use, beside the GLM Coding Plan (connected here).
+    assert to_connect == ["claude-code", "chatgpt", "kimi-code", "copilot", "openrouter", "kimi", "glm",
+                          "qwen", "local"], to_connect
     for gone in NEVER:
         assert gone not in page_text, gone
     assert not technical
@@ -303,6 +304,6 @@ def test_on_a_phone_the_cards_are_reachable_with_their_actions_above_the_fold_of
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert len(seen) == 11 and all(s["btn_h"] for s in seen), seen
+    assert len(seen) == 12 and all(s["btn_h"] for s in seen), seen
     assert all(not s["clipped"] and not s["cond_over"] for s in seen), seen
     assert all(s["btn_h"] >= 32 for s in seen if s["btn_h"]), seen

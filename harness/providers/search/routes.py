@@ -199,7 +199,8 @@ _NO_SEARCH = {
               "this connection",
     "anthropic": "Haskap's Anthropic API requests carry its own tools only; it has no search "
                  "on this connection",
-    "glm": "the GLM API is no longer supported",
+    "glm": "Haskap's GLM API requests carry its own tools only; it does not use Z.ai's web "
+           "search tool on this connection",
 }
 
 

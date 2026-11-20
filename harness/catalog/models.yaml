@@ -89,6 +89,7 @@ sources:
   kimi-cli-2.1.1: "pinned Kimi Code CLI 2.1.1 (haskap-data/toolchains/kimi-code-2.1.1, dist/main.mjs), read offline 2026-10-16: it takes each model's window from Kimi's own model list for the signed-in account (context_length), its LoopControlSchema has compaction_trigger_ratio (0.5-0.99); its bundled models.dev table (a third party's) gives kimi-code-plan k3 1048576/131072, k3-256k 262144/131072, kimi-for-coding 1048576/32768, kimi-for-coding-highspeed 262144/32768 (context/output)"
   kimi-code-policy: "https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html ('Kimi Code subscriptions are for personal interactive use only. Using it for non-interactive purposes — such as scripted batch execution or data annotation pipelines — goes beyond normal use.'); https://www.kimi.com/user/agreement/en/modelUse?version=v2 §4.6(e) ('automated scripts, programs, or tools (including ... scheduled tasks ...) to simulate manual operations, so as to achieve automated or bulk use'), §8.1; against them, Kimi's own CLI docs: /kimi-code-cli/reference/kimi-command.html ('in a script or CI environment, use -p'), /kimi-code-cli/guides/ides.html (Paseo, 'a self-hosted orchestrator'), /kimi-code/whats-new.html v0.5.0 ('Good for unattended runs') (read 2026-10-17; the guidelines also say 'Don't use Kimi Code for non-interactive automation')"
   zai: "https://docs.z.ai/guides/llm/glm-5.3 ('a 1M-token context window and a maximum output length of 128K tokens'; 'GLM-5.3 always operates with reasoning enabled'), /guides/llm/glm-5.3-flash, /guides/overview/overview (read 2026-10-16)"
+  zai-api: "https://docs.z.ai/api-reference/introduction ('https://api.z.ai/api/paas/v4'; HTTP Bearer with a Standard API Key), https://docs.z.ai/openapi.json (paths under /paas/v4: chat/completions and tools; no models path, so no list to read), /api-reference/llm/chat-completion (model enum glm-5.3, glm-5.2, glm-5.1, glm-5, glm-4.7, glm-4.6; max_tokens 'supports 128K maximum output'; GLM-5.3-Flash 'supports a maximum output length of 128K'), /guides/llm/glm-5.3 ('1M-token context window and a maximum output length of 128K tokens'), /guides/vlm/glm-5.3-flash (glm-5.3-flash/glm-5.3-flashx: Context Length 1M, Maximum Output Tokens 128K), /guides/llm/glm-5.2 (1M, 128K), /guides/llm/glm-5.1, /guides/llm/glm-5, /guides/llm/glm-4.7 (200K, 128K), /guides/overview/pricing ('All prices are in USD', per 1M tokens), /devpack/notice/api-key-management ('API keys for the standard model API and GLM Coding Plan are managed separately'; a Standard API Key from https://z.ai/manage-apikey/apikey-list), https://docs.bigmodel.cn/cn/api/introduction (China: 'https://open.bigmodel.cn/api/paas/v4'; keys at https://bigmodel.cn/usercenter/proj-mgmt/apikeys), /cn/guide/start/pricing (in yuan, '元/百万 Tokens'); terms: https://docs.z.ai/legal-agreement/terms-of-use (Last Update April 14, 2026; Additional Terms for API Services 1(a): 'the right to use Z.ai's API to integrate the Services into your applications'), https://docs.bigmodel.cn/cn/terms/user-agreement (2026-09-04) (all read 2026-11-20)"
   zai-devpack: "https://docs.z.ai/devpack/overview ('All plans support GLM-5.3, GLM-5.3-Flash'; 5-hour and weekly credit limits), /devpack/faq ('Only the following two models can be called: GLM-5.3, GLM-5.3-Flash'; 'The system will not deduct from your account balance'), /devpack/latest-model ('To enable GLM 1M context, add the [1m] suffix to the model name'), /devpack/tool/claude (CLAUDE_CODE_AUTO_COMPACT_WINDOW 1000000), /devpack/quick-start ('API Keys for Individual Plans, Team Plans, and the standard model API are now managed separately') (read 2026-10-16). Re-read 2026-11-19: /devpack/tool/claude (ANTHROPIC_BASE_URL https://api.z.ai/api/anthropic; glm-5.3[1m] and glm-5.3-flash[1m]; CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_MAX_CONTEXT_TOKENS 1000000; API_TIMEOUT_MS 3000000), /devpack/notice/api-key-management ('the key type determines how calls are billed'; 'using a Standard API Key in a coding tool does not consume your Coding Plan quota ... It may incur pay-as-you-go charges'; a Personal Coding Plan key from https://z.ai/manage-apikey/apikey-list, a Team Plan key from Team Coding Plan, My Plan), /devpack/faq ('Only the following two models can be called: GLM-5.3, GLM-5.3-Flash'; 'The system will not deduct from your account balance'), /guides/llm/glm-5.3 (1M context, 128K output)"
   chatgpt-plans: "pinned Codex 0.160.0 app-server schema (codex app-server generate-json-schema: v2/GetAccountResponse.json PlanType), generated 2026-10-11; regenerated on the pinned 0.171.0 (2026-11-20): the same plan types and sci, sci_plus; codex-rs/protocol/src/auth.rs (PlanType::from_raw_value: hc is enterprise, education is edu) and codex-rs/tui/src/subscription.rs (the names Codex shows: Pro 100, Pro 200, Pro 500 for prolite, pro, promax; team is Business; business is Enterprise) at rust-v0.171.0; each model's plans: available_in_plans in codex-rs/models-manager/models.json, carried as it is in the binary"
   claude-plans: "pinned Claude Code 2.1.285 `claude auth status --json` subscriptionType (2026-10-11); unchanged in 2.1.296 (2026-10-13)"
@@ -471,23 +472,24 @@ routes:
     request_bound: {kind: best_effort, overshoot: 1, by: "Haskap holds its own tools' results at the turn's grant and ends the copilot process there; a call the CLI answers itself can send 1 more, reserved; the CLI has no request-limit setting (1.0.112)"}
     sources: [copilot-cli-docs, copilot-cli-1.0.112, copilot-policy, copilot-billing]
   glm:
-    # No longer supported (harness.providers.GLM_API_UNSUPPORTED): kept for the
-    # records of runs that used it.
+    # Z.ai's pay-as-you-go GLM API, OpenAI-compatible (providers.ZAI_API_REGIONS). Z.ai
+    # documents no model list, so its models are the glm/... ones pinned below from its
+    # model pages, priced in config/prices.yaml from its pricing page (zai-api).
     billing: pay_as_you_go
-    overage: "per token to the Z.ai balance"
+    overage: "per token to your Z.ai balance (a usage bundle, where bought, is used first); Haskap admits a request only within your spending cap"
     family: zai
     runtime: haskap
     images: ""
     modes: {interactive: eligible, unattended: eligible}
     compaction:
-      native: "none of its own on a request; Haskap condensed an agent's history on the API route (harness.review.masking)"
+      native: "none of its own on a request; Haskap condenses an agent's history on the API route (harness.review.masking)"
       threshold: documented
       controls:
         - {setting: "Haskap's condenser (masking window per model)", documented: true, effective: true,
            does: "Haskap's own: condenses before the model's window"}
     output: {setting: max_tokens, kind: hard, documented: true}
-    request_bound: {kind: hard, overshoot: 0, by: "Haskap's egress proxy"}
-    sources: [zai]
+    request_bound: {kind: hard, overshoot: 0, by: "Haskap's egress proxy counts each request and refuses one past the run's limit before it is sent"}
+    sources: [zai, zai-api, haskap-proxy]
 models:
   # Anthropic: the same ids on the Anthropic API and, through the pinned Claude
   # Code 2.1.296, on a Claude subscription. "All current models support text

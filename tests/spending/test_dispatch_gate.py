@@ -195,7 +195,7 @@ MODELS = {"anthropic": tw.CLAUDE, "openai": tw.GPT, "kimi": tw.KIMI, "claude-cod
 # Proves the entry choice (chain.evaluate and availability.spending_refusal) refuses
 # exactly what dispatch refuses: in a run, a paid API without an approved allowance at any
 # position, the primary included; in the conversation with Haskap, one behind the primary;
-# never a subscription; and the retired GLM API connection never dispatches.
+# never a subscription; and the GLM API is a paid API like the others.
 def test_the_choice_of_an_entry_is_the_dispatch_decision_for_every_backup(monkeypatch):
     from harness.agents import chain as chain_mod
     from harness.providers import availability
@@ -221,10 +221,10 @@ def test_the_choice_of_an_entry_is_the_dispatch_decision_for_every_backup(monkey
         assert checks["spending"].ok is d.ok, (route, position, approved)
         # A subscription's entry spends nothing: the check does not apply.
         assert checks["spending"].applies is (dispatch_gate.billing_class(route) == "api")
-        # A connection Haskap does not support (the GLM API) is never sent
-        # anything, whatever was approved.
-        assert not dispatch_gate.decide("glm", auth=dispatch_gate.Authorization(
-            position=position, approved_usd=approved), state="on").ok
+        # The GLM API (Z.ai, pay per use) is a paid API: sent only within an approval.
+        glm = dispatch_gate.decide("glm", auth=dispatch_gate.Authorization(
+            position=position, approved_usd=approved, where="run", in_run=True), state="on")
+        assert dispatch_gate.billing_class("glm") == "api" and glm.ok is (approved > 0)
 
 
 # Proves the allowance comes only from allowance_approved (true means the run budget, a

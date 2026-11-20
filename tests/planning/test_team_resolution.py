@@ -21,7 +21,7 @@ import pytest
 
 from harness.config import load_config
 from harness.models import Role
-from harness.providers import GLM_API_UNSUPPORTED, accounts, availability
+from harness.providers import accounts, availability
 from harness.runtime import agent_profiles as ap
 from harness.runtime import provider_keys
 from harness.subscription import claude_code
@@ -152,8 +152,9 @@ def test_reviewers_from_the_builders_family_are_refused(stand_ins, family):
 
 
 # A definition recorded on GLM API models validates and compiles as recorded (nothing is
-# substituted), and Start refuses exactly the GLM API agents, with the Coding Plan connected.
-def test_start_refuses_every_agent_recorded_on_the_glm_api_and_only_those(stand_ins):
+# substituted); with only the Coding Plan connected, Start refuses exactly the GLM API agents,
+# and once a GLM API key is saved it refuses none.
+def test_start_refuses_the_glm_api_agents_until_its_key_is_saved(stand_ins):
     _connect("glm-coding", "anthropic")
     cfg = load_config(CONFIG, mode="trial")
     params = _team(cfg, "glm/glm-5.3")
@@ -167,7 +168,8 @@ def test_start_refuses_every_agent_recorded_on_the_glm_api_and_only_those(stand_
     glm_slots = {k for k, a in params["agents"].items() if a["chain"][0]["route"] == "glm"}
     assert {p.path for p in problems} == {f"parameters.agents.{k}.chain" for k in glm_slots}, \
         [str(p) for p in problems]
-    assert all(p.message.endswith(GLM_API_UNSUPPORTED) for p in problems)
+    provider_keys.save("glm", zai_standin.KEY + "-padded-to-length")
+    assert [str(p) for p in v4.availability_problems(definition)] == []
 
 
 # The GLM Coding Plan route is usable with the pinned Claude Code, and without it is
@@ -186,9 +188,9 @@ def test_the_coding_plan_is_not_usable_without_claude_code_and_says_what_to_inst
     assert not a["available"] and "install claude-code" in a["reason"]
 
 
-# Haskap never runs on GLM: it sees attached pictures itself, so the Coding Plan's
-# models are refused for it as models that read no images, and the GLM API as unsupported; a
-# model that reads images is saved, with a backup, and each refusal changes nothing.
+# Haskap never runs on GLM: it sees attached pictures itself, so the Coding Plan's and the
+# GLM API's models are refused for it as models that read no images; a model that reads
+# images is saved, with a backup, and each refusal changes nothing.
 def test_the_task_planner_conversation_never_runs_on_glm(stand_ins):
     plan = tw.sel("glm-coding", "glm-coding/glm-5.3")
     _connect("glm-coding")
@@ -204,6 +206,7 @@ def test_the_task_planner_conversation_never_runs_on_glm(stand_ins):
     assert [e["available"] for e in ap.view("spec")["chain"]] == [True, True]
     with pytest.raises(ap.SelectionRefused) as refused:
         ap.save("spec", sonnet, [tw.sel("glm", "glm/glm-5.3")])
-    assert GLM_API_UNSUPPORTED in json.dumps(refused.value.problems)
+    assert "Haskap needs image input; this model does not offer it." in json.dumps(
+        refused.value.problems)
     assert ap.get("spec").backups == [opus], "a refusal changes nothing"
     assert not availability.of(plan, ap.BY_ID["spec"].needs, profile="spec")["available"]
