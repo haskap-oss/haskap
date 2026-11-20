@@ -1633,9 +1633,6 @@ These are the only features that stay out, because restoring them would break a 
     account, and an algorithm's orders cannot be confirmed one by one.
 * **Services used against their terms:**
   * VideoLingo's video-site downloads (yt-dlp): it works on the video you give it;
-  * Podcastfy's Edge TTS voices (its free default, an unofficial use of Microsoft's read-aloud
-    service) and its YouTube transcripts (YouTube's unofficial transcript API);
-  * its browser-impersonating page fetcher (curl_cffi).
 * **Needs a third-party service account: out of Haskap's scope (AI subscriptions plus
   free, open software).**
   * Blender MCP's Sketchfab, Poly Pizza, Hyper3D, Meshy, Tripo and World Labs.

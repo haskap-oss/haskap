@@ -70,7 +70,7 @@ def _ctx(tmp_path: Path, text: str, *, search_token: str = "") -> RunContext:
 # ------------------------------------------------------------------ manifest and lockfile
 
 
-def test_its_manifest_pins_its_release_and_reads_pages_only_through_haskap():
+def test_its_manifest_pins_its_release_and_reads_pages_through_haskap():
     e = _entry()
     m = e.manifest
     assert m.upstream.commit == "cc3b30c08312074accdfb1e7b4769a660919652a"
@@ -79,7 +79,8 @@ def test_its_manifest_pins_its_release_and_reads_pages_only_through_haskap():
     assert e.source_refusal() == ""
     assert (m.kind, m.shelf, m.group) == ("own-client", "content", "audio")
     assert m.network.fetch == "haskap" and m.network.search == "none"
-    assert m.network.hosts == () and m.network.web == "none"
+    # YouTube transcripts and Edge voices through the public-web way out.
+    assert m.network.hosts == () and m.network.web == "public"
     assert m.controls["risky_commands"] == "execve-audit"
     assert m.models.env.base_url == "LITELLM_PROXY_API_BASE"
     data = {d.to: d for d in m.install.data}
@@ -130,8 +131,26 @@ def test_a_task_gives_its_pages_settings_and_notes():
     assert tts["openai"]["default_voices"] == {"question": "ef_dora", "answer": "em_alex"}
 
 
+# Edge voices (its own free default, Microsoft's read-aloud service), by default its own two or
+# the two named; a YouTube link is its own transcriber's, needing no Haskap fetch.
+def test_edge_voices_and_youtube_links_are_its_own():
+    m = _mod()
+    got = m.parse_task("voices: edge\nurl: https://www.youtube.com/watch?v=abc\nnotes\n")
+    assert (got["tts"], got["voices"]) == ("edge", list(m.EDGE_VOICES))
+    tts = m.conversation(got)["text_to_speech"]
+    assert tts["default_tts_model"] == "edge" and "openai" not in tts
+    assert tts["edge"]["default_voices"] == {"question": "en-US-JennyNeural",
+                                             "answer": "en-US-EricNeural"}
+    named = m.parse_task("voices: edge en-GB-SoniaNeural, en-GB-RyanNeural\nnotes\n")
+    assert named["voices"] == ["en-GB-SoniaNeural", "en-GB-RyanNeural"]
+    assert m.parse_task("notes\n")["tts"] == "openai"
+    assert m.is_youtube("https://youtu.be/abc") and m.is_youtube(
+        "https://m.youtube.com/watch?v=x") and not m.is_youtube("https://example.org/watch")
+
+
 @pytest.mark.parametrize("text, why", [
     ("url: file:///etc/passwd\n", "not a web page"),
+    ("voices: edge alloy, echo\nnotes\n", "two Edge voices"),
     ("language: Klingon\nnotes\n", "Kokoro does not read"),
     ("voices: alloy, echo\nnotes\n", "two Kokoro voices"),
     ("length: medium\nnotes\n", "short or long"),
