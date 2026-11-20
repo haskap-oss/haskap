@@ -480,6 +480,9 @@ class Broker:
             # Its own plan sign-in, for the plan's own client on that plan (named here,
             # never by the run): Claude Code's configuration folder.
             writable.append(_signin_dir(entry.manifest.sandbox.signin).resolve())
+        # The home it keeps across its runs (manifest sandbox.home: what it learns), named
+        # here, never by the run.
+        writable += _homes(entry)
         # The stored sign-in it gets is the one every Claude Code of the account uses: it holds
         # it while it may renew it (harness.entries.signin_hold), as Haskap's own do.
         holds_signin = bool(req.get("signin") and entry.manifest.sandbox.signin == "claude-code"
@@ -1329,7 +1332,7 @@ class Broker:
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
-                writable=list(self.writable), risk=got.risk, gpu=got.gpu,
+                writable=[*self.writable, *_homes(got.entry)], risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,
                 guard=({"enforce": enforce, "agent": got.entry.id,
                         "record": str(record) if record else ""}
@@ -1616,6 +1619,16 @@ def _start_hold():
     from harness.entries.signin_hold import StartHold
 
     return StartHold
+
+
+# Returns: [the home entry ``entry`` keeps across its runs (harness.entries.homes)] when its
+#   manifest keeps one (sandbox.home), else [].
+def _homes(entry) -> list[Path]:
+    if not entry.manifest.sandbox.home:
+        return []
+    from harness.entries import homes
+
+    return [homes.home(entry.id).resolve()]
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).

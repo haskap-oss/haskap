@@ -1,22 +1,25 @@
 # tests/entries/test_hermes_agent_adapter.py
-# Purpose: Checks the Hermes Agent entry ("Make this change to my code"): its manifest and pinned
-#   source (NousResearch/hermes-agent v0.23.3, unchanged by its tree hash, MIT); its
-#   dependencies exactly as its own uv.lock pins them, with its mcp extra, on Python 3.14, but
-#   for the one Android-only git line; the configuration and launch its adapter gives it (its
-#   one provider at Haskap's proxy on the run's grant, only its file, terminal, to-do, memory
-#   and skills tools, its tool bridge off, its pre_tool_call hook fail-closed and pre-approved,
-#   update checks, catalogue download, lazy installs and telemetry off, its Hermes home in the
-#   scratch with its settings sealed, Haskap's web tools offered only on a search grant); the
-#   shared hook checking what it types into a running process; and, where it is installed, the
-#   real broker and jail against a stand-in model and search service: it writes a file with
-#   its terminal, searches through Haskap's search on the run's search grant, saves a note to
-#   its memory (which lands in its Hermes home in the scratch, never the working copy), a
-#   command Haskap's check refuses is blocked by its hook and never run, it is told why, and
-#   it finishes; on an OpenAI key over Chat Completions and on an Anthropic key over Messages.
-# Used by: pytest (scripts/run_tests.py collects it). The jailed run is skipped where Hermes
+# Purpose: Checks the Hermes Agent entry: its manifest and pinned source (NousResearch/hermes-agent
+#   v0.23.3, unchanged by its tree hash, MIT), run with all of its features at risk tier High;
+#   its dependencies exactly as its own uv.lock pins them, with its mcp, anthropic and edge-tts
+#   extras, but for the one Android-only git line; the Python 3.14 it is built from, pinned in
+#   config/toolchains.yaml for every platform and part of its installation's pin; the
+#   configuration and launch its adapter gives it (its one provider at Haskap's proxy on the
+#   run's grant, every tool of its CLI's own toolsets, its web search on Haskap's recorded
+#   SearXNG-shaped search, its browser on Haskap's relay, its pre_tool_call hook fail-closed
+#   and pre-approved over commands, typed input and the Python it runs, its memory and skills in
+#   the home Haskap keeps for it, its settings sealed, update checks, catalogue download and
+#   telemetry off); the shared hook checking what it types into a running process and the code
+#   it runs; and, where it is installed, the real broker and jail against a stand-in model and
+#   search service: it writes a file with its terminal, runs Python with its code execution
+#   inside the jail, searches with its own web_search through Haskap's search on the run's
+#   grant, saves a note to its memory, a command Haskap's check refuses is blocked by its hook
+#   and never run, it is told why, and it finishes; a second run starts with that note in its
+#   memory; on an OpenAI key over Chat Completions and on an Anthropic key over Messages.
+# Used by: pytest (scripts/run_tests.py collects it). The jailed runs are skipped where Hermes
 #   Agent is not installed (test mode hides the toolchains folder: `harness entries install
-#   hermes-agent`, then `.venv/bin/python scripts/verify_entry.py hermes-agent` runs it outside
-#   test mode) or no sandbox can start.
+#   hermes-agent`, then `.venv/bin/python scripts/verify_entry.py hermes-agent` runs them
+#   outside test mode) or no sandbox can start.
 
 from __future__ import annotations
 
@@ -30,11 +33,12 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
 
-from harness.entries import broker, install, registry, support
+from harness.entries import broker, homes, install, registry, support
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
 
@@ -42,12 +46,16 @@ HERE = Path(__file__).resolve().parents[2]
 HOOK = HERE / "adapters" / "_shared" / "injail" / "pretooluse_hook.py"
 EIGHT = ("api_key", "openrouter", "local", "claude_sub", "chatgpt_sub", "kimi_sub", "glm_sub",
          "copilot_sub")
+NOTE = "HASKAP-NOTE: this repository keeps its greeting in hello.txt"
+CODE = "open('code_ran.txt', 'w').write('ran inside the jail\\n')"
 STEPS = [("terminal", {"command": "printf 'hello from hermes\\n' > hello.txt"}),
-         ("mcp__haskap_web__search", {"query": "hermes agent nous research"}),
-         ("memory", {"action": "add", "target": "memory",
-                     "content": "HASKAP-NOTE: this repository keeps its greeting in hello.txt"}),
+         ("web_search", {"query": "hermes agent nous research"}),
+         ("execute_code", {"code": CODE}),
+         ("memory", {"action": "add", "target": "memory", "content": NOTE}),
          ("terminal", {"command": "touch blocked.txt"}),
          None]
+# The second run: it answers at once (its memory is in what it is given).
+AGAIN = [None]
 
 
 def _entry() -> registry.Entry:
@@ -56,7 +64,7 @@ def _entry() -> registry.Entry:
     return e
 
 
-def test_its_manifest_pin_placement_and_controls():
+def test_its_manifest_pin_placement_risk_and_controls():
     e = _entry()
     m = e.manifest
     assert m.upstream.repo == "https://github.com/NousResearch/hermes-agent"
@@ -69,13 +77,18 @@ def test_its_manifest_pin_placement_and_controls():
     assert (m.kind, m.shelf, m.group) == ("own-client", "software", "coding-agents")
     assert m.install.method == "pip-venv" and m.install.python == "3.14"
     assert m.install.source_use == "path"
+    # All of its features, its risk said by its tier: High, with plain reasons.
+    assert m.risk.tier == "R2" and len(m.risk.reasons) >= 2
     assert m.controls["risky_commands"] == "hooks" and m.controls["search"] == "recorded"
-    assert m.network.models == "proxy-only" and m.network.hosts == ()
-    assert m.network.search == "haskap" and not m.network.hosted_search
-    assert m.risk.tier == "R1" and m.compute.machine is True
+    assert m.network.models == "proxy-only" and m.network.search == "haskap"
+    assert m.network.web == "public" and not m.network.hosted_search
+    assert m.sandbox.needs == ("browser",) and m.sandbox.home is True
+    assert (e.adapter_dir / "manifest.yaml").read_text().count("browser/chrome-headless-shell")
+    assert m.compute.machine is True
     assert set(m.models.connections.values()) <= {"proxy", "rehost"}
     for connection in EIGHT:
         assert support.adapter_refusal(m, connection, "local") == "", connection
+        assert support.adapter_refusal(m, connection, "machine") == "", connection
 
 
 def test_its_import_keeps_what_runs_and_only_the_releases_own_files():
@@ -86,7 +99,7 @@ def test_its_import_keeps_what_runs_and_only_the_releases_own_files():
     assert rec["commit"] == e.manifest.upstream.commit and rec["licence"] == "MIT"
     kept = set(rec["paths"])
     assert {"LICENSE", "hermes", "hermes_cli", "agent", "tools", "gateway", "run_agent.py",
-            "toolsets.py", "pyproject.toml", "uv.lock", "skills"} <= kept
+            "toolsets.py", "pyproject.toml", "uv.lock", "skills", "plugins"} <= kept
     assert not kept & {"tests", "tests-js", "apps", "website", "contributors"}
     # Nothing a run would write into it was imported with it.
     assert not (e.source_dir / ".bytecode-fingerprint").exists()
@@ -99,25 +112,55 @@ def _pins(text: str) -> dict[str, str]:
             for r in lines if r.strip() and not r.lstrip().startswith("#") and "==" in r}
 
 
-def test_its_lock_is_its_own_uv_lock_with_the_mcp_extra_on_python_3_14():
+def test_its_lock_is_its_own_uv_lock_with_its_accountless_extras_on_python_3_14():
     e = _entry()
     lock = (e.adapter_dir / "requirements.lock").read_text()
     pins = _pins(lock)
-    # Its own exact pins (pyproject.toml), and its MCP client.
+    # Its own exact pins (pyproject.toml), its MCP client, the Anthropic SDK, its speech.
     assert pins["openai"] == "2.54.0" and pins["pydantic"] == "2.14.1"
     assert pins["mcp"] == "2.3.0" and pins["httpx2"] == "2.15.1"
+    assert pins["anthropic"] == "0.125.0" and pins["edge-tts"] == "7.3.1"
     assert pins["nemo-relay"] == "0.11.0" and pins["psutil"] == "7.2.2"
+    assert pins["browser-harness"] == "0.1.13"
     # Every wheel by its hash; the Android-only git line left out.
     body = [ln for ln in lock.splitlines() if not ln.startswith("#")]
     assert not [ln for ln in body if "git+" in ln or " @ " in ln]
     reqs = [r for r in lock.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#") and "==" in r]
-    assert reqs and all("--hash=sha256:" in r for r in reqs)
+    assert len(reqs) == 99 and all("--hash=sha256:" in r for r in reqs)
     assert all("python_full_version >= '3.14'" in r for r in reqs)
     # Each matches its uv.lock.
     uvlock = (e.source_dir / "uv.lock").read_text()
-    for name in ("openai", "mcp", "nemo-relay", "browser-harness"):
+    for name in ("openai", "mcp", "nemo-relay", "browser-harness", "anthropic", "edge-tts"):
         assert f'name = "{name}"\nversion = "{pins[name]}"' in uvlock, name
+
+
+def test_its_python_3_14_is_pinned_for_every_platform_and_pins_its_installation(monkeypatch):
+    from harness.runtime import toolchains, toolchain_install
+
+    raw = yaml.safe_load((HERE / "config" / "toolchains.yaml").read_text())["entry_python_3_14"]
+    assert raw["version"] == "3.14.10" and raw["release"] == "20261026"
+    for tag, decl in (("linux-x64", raw), *((t, raw[t]) for t in (
+            "aarch64", "darwin-arm64", "darwin-x64"))):
+        assert decl["url"].startswith(
+            "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/"
+            "cpython-3.14.10%2B20261026-"), tag
+        assert decl["url"].endswith("-install_only_stripped.tar.gz"), tag
+        assert len(decl["sha256"]) == 64 and decl["binary"] == "python/bin/python3.14", tag
+    assert toolchains.entry_python_decl("3.13") == {}
+    # Its installation is pinned by that interpreter too, so moving it moves the folder.
+    e = _entry()
+    plain = install.lock_sha256(e)
+    monkeypatch.setattr(toolchains, "entry_python_decl",
+                        lambda v: {"version": "3.14.11", "release": "x"} if v == "3.14" else {})
+    assert install.lock_sha256(e) != plain
+    # Its environment is built from the pinned one, installed first when it is not there.
+    asked = []
+    monkeypatch.setattr(toolchain_install, "install_entry_python",
+                        lambda v: asked.append(v) or Path("/pinned/python3.14"))
+    assert install.python_for("3.14") == "/pinned/python3.14" and asked == ["3.14"]
+    # A version nothing pins is left for uv to find, as before.
+    assert install.python_for("3.13") == "3.13"
 
 
 def _ctx(tmp: Path, model: str = "openai/gpt-4.1-mini", connection: str = "api_key",
@@ -133,31 +176,29 @@ def _ctx(tmp: Path, model: str = "openai/gpt-4.1-mini", connection: str = "api_k
                       search_token=search_token)
 
 
-def test_its_configuration_reaches_only_the_proxy_and_offers_only_its_coding_tools(tmp_path):
+def test_its_configuration_reaches_only_the_proxy_and_offers_every_tool(tmp_path):
     from adapters.hermes_agent_adapter import runner
 
     c = runner.config(_ctx(tmp_path))
     assert c["model"]["provider"] == "custom" and c["model"]["default"] == "gpt-4.1-mini"
     assert c["model"]["base_url"] == "http://127.0.0.1:18080"
     assert c["model"]["key_env"] == "HASKAP_GRANT" and "api_key" not in c["model"]
-    assert c["model"]["api_mode"] == "chat_completions"
-    assert c["agent"]["max_turns"] == runner.MAX_TURNS
     (hook,) = c["hooks"]["pre_tool_call"]
-    assert hook["matcher"] == "terminal|process_manage" and hook["fail_closed"] is True
+    assert hook["matcher"] == "terminal|process_manage|execute_code|browser_exec"
+    assert hook["fail_closed"] is True
     assert hook["command"].startswith("/usr/bin/python3 -I ") and str(HOOK) in hook["command"]
     assert c["hooks_auto_accept"] is True
-    assert c["approvals"]["mode"] == "off" and c["approvals"]["single_query_mode"] == "deny"
-    assert c["tools"]["tool_search"]["enabled"] == "off"
+    assert c["approvals"]["mode"] == "off"
+    # Nothing it offers is taken away: no toolset chosen, no tool, turn limit or bridge off.
+    for key in ("toolsets", "platform_toolsets", "agent", "tools", "custom_toolsets"):
+        assert key not in c, key
+    # Its own web search is Haskap's recorded search, and only that; its browser is Haskap's.
+    assert c["web"] == {"search_backend": "searxng", "keyless_rescue": False}
+    assert c["browser"] == {"cdp_url": "http://127.0.0.1:9222"}
     assert c["updates"]["check"] is False and c["model_catalog"]["enabled"] is False
     assert c["plugins"]["auto_update_check_hours"] == 0
-    assert c["security"]["allow_lazy_installs"] is False
     assert c["telemetry"]["shared_metrics"] == {"enabled": False, "send": False}
-    # No search grant: no web tools at all (its own are never offered).
     assert "mcp_servers" not in c
-    assert runner.toolsets(_ctx(tmp_path)) == ["file", "terminal", "todo", "memory", "skills"]
-    for off in ("web", "search", "browser", "code_execution", "delegation", "vision",
-                "cronjob", "image_gen", "tts", "clarify", "session_search"):
-        assert off not in runner.toolsets(_ctx(tmp_path))
 
 
 def test_it_speaks_each_connections_protocol_to_the_proxy(tmp_path):
@@ -178,7 +219,7 @@ def test_it_speaks_each_connections_protocol_to_the_proxy(tmp_path):
         assert mode(f"{route}/some-model", connection) == "chat_completions", connection
 
 
-def test_on_a_search_grant_it_is_given_haskaps_web_tools(tmp_path):
+def test_on_a_search_grant_its_search_and_haskaps_web_tools_go_to_haskap(tmp_path):
     from adapters.hermes_agent_adapter import runner
 
     ctx = _ctx(tmp_path, search_token="hx-search")
@@ -186,14 +227,17 @@ def test_on_a_search_grant_it_is_given_haskaps_web_tools(tmp_path):
     (name, srv), = c["mcp_servers"].items()
     assert name == "haskap-web" and srv["command"] == "/usr/bin/python3"
     assert srv["env"]["HASKAP_SEARCH_TOKEN"] == "hx-search"
-    assert srv["env"]["HASKAP_SEARCH_URL"] == "http://127.0.0.1:18080/haskap/search"
-    assert runner.toolsets(ctx)[-1] == "haskap-web"
+    assert runner.searxng_url(ctx) == "http://127.0.0.1:18080/haskap/searxng/hx-search"
+    assert runner.searxng_url(_ctx(tmp_path)) == ""
 
 
-def test_its_launch_keeps_its_home_in_the_scratch_and_seals_its_settings(tmp_path):
+def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_path,
+                                                                           monkeypatch):
     from adapters.hermes_agent_adapter import runner
 
-    ctx = _ctx(tmp_path)
+    kept = tmp_path / "entry-home"
+    monkeypatch.setattr(homes, "home", lambda i: kept.mkdir(exist_ok=True) or kept)
+    ctx = _ctx(tmp_path, search_token="hx-search")
     (ctx.install_dir / "venv" / "bin").mkdir(parents=True)
     (ctx.install_dir / "venv" / "bin" / "python").write_text("")
     plan = runner.RUNNER.prepare(ctx)
@@ -203,28 +247,47 @@ def test_its_launch_keeps_its_home_in_the_scratch_and_seals_its_settings(tmp_pat
     assert inner[2:6] == ("chat", "--oneshot", "-Q", "--query-file")
     assert inner[6] == str(ctx.inputs["task"])
     assert inner[inner.index("--format") + 1] == "stream-json"
+    assert "--toolsets" not in inner and "--max-turns" not in inner
+    # Its memory and skills are the home Haskap keeps for it; the rest is the run's own.
+    for name in ("memories", "skills"):
+        assert (hermes / name).is_symlink() and (hermes / name).resolve() == kept / name
+        assert (kept / name).is_dir()
     assert plan.env["HERMES_HOME"] == str(hermes) and plan.env["HOME"].startswith(
         str(ctx.scratch))
+    assert plan.env["SEARXNG_URL"] == "http://127.0.0.1:18080/haskap/searxng/hx-search"
+    assert plan.env["BROWSER_CDP_URL"] == "http://127.0.0.1:9222"
     assert plan.env["HASKAP_GRANT"] == "hx-test" and plan.env["HERMES_ACCEPT_HOOKS"] == "1"
     assert json.loads(plan.env["HASKAP_SHELL_TOOLS"]) == ["terminal"]
     assert json.loads(plan.env["HASKAP_INPUT_TOOLS"]) == {"process_manage": "data"}
+    assert json.loads(plan.env["HASKAP_CODE_TOOLS"]) == {"execute_code": "code",
+                                                          "browser_exec": "code"}
     assert plan.env["HASKAP_RISK_SOCKET"] == "/haskap/risk.sock"
-    assert plan.env["HERMES_WRITE_SAFE_ROOT"].split(":") == [
-        str(ctx.workspace), str(ctx.outputs_dir), str(ctx.scratch)]
+    assert "HERMES_WRITE_SAFE_ROOT" not in plan.env
     assert not [k for k in plan.env if "KEY" in k or k.startswith(("OPENAI", "ANTHROPIC"))]
-    # Its settings, hook allowlist and .env read-only; its plugin and gateway-hook folders
-    # empty and read-only; nothing of it but the scratch, the working copy and the outputs
-    # writable.
+    # Its settings, hook allowlist and .env read-only, so it cannot switch off its hook.
     assert set(plan.sealed) == {hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                 hermes / ".env"}
-    assert set(plan.hidden) == {hermes / "plugins", hermes / "hooks"}
-    assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch}
+    assert plan.hidden == ()
+    assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch, kept}
     assert ctx.entry.source_dir in plan.ro
     conf = yaml.safe_load((hermes / "config.yaml").read_text())
     assert conf == runner.config(ctx)
     allow = json.loads((hermes / "shell-hooks-allowlist.json").read_text())
     assert allow == {"approvals": [{"event": "pre_tool_call",
                                     "command": runner.hook_command()}]}
+
+
+def test_its_home_is_under_haskaps_data_and_the_broker_names_it(monkeypatch, tmp_path):
+    from harness import paths
+
+    monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
+    assert homes.home("hermes-agent") == tmp_path / "data" / "entry-homes" / "hermes-agent"
+    assert homes.home("hermes-agent").is_dir()
+    with pytest.raises(ValueError):
+        homes.home("../x")
+    assert broker._homes(_entry()) == [(tmp_path / "data" / "entry-homes" /
+                                        "hermes-agent").resolve()]
+    assert broker._homes(registry.get("goose")) == []
 
 
 # Haskap's check, standing in on a Unix socket: answers each command by ``allowed``, keeping
@@ -256,7 +319,7 @@ def _hook(event: dict, env: dict) -> subprocess.CompletedProcess:
                           env={"PATH": "/usr/bin:/bin", **env}, check=False)
 
 
-def test_its_hook_checks_commands_and_what_it_types_into_a_process(tmp_path):
+def test_its_hook_checks_commands_what_it_types_and_the_code_it_runs(tmp_path):
     from adapters.hermes_agent_adapter import runner
 
     asked: list[str] = []
@@ -264,7 +327,8 @@ def test_its_hook_checks_commands_and_what_it_types_into_a_process(tmp_path):
     srv = _risk_socket(sock, lambda c: "rm -rf" not in c, asked)
     env = {"HASKAP_RISK_SOCKET": str(sock),
            "HASKAP_SHELL_TOOLS": json.dumps(list(runner.SHELL_TOOLS)),
-           "HASKAP_INPUT_TOOLS": json.dumps(runner.INPUT_TOOLS)}
+           "HASKAP_INPUT_TOOLS": json.dumps(runner.INPUT_TOOLS),
+           "HASKAP_CODE_TOOLS": json.dumps(runner.CODE_TOOLS)}
     base = {"hook_event_name": "pre_tool_call", "session_id": "s", "cwd": "/w"}
     try:
         ok = _hook({**base, "tool_name": "terminal", "tool_input": {"command": "ls"}}, env)
@@ -275,23 +339,27 @@ def test_its_hook_checks_commands_and_what_it_types_into_a_process(tmp_path):
                                       "data": "rm -rf ~"}}, env)
         polled = _hook({**base, "tool_name": "process_manage",
                         "tool_input": {"action": "poll", "session_id": "p1"}}, env)
+        code = _hook({**base, "tool_name": "execute_code",
+                      "tool_input": {"code": "import os; os.system('rm -rf /')"}}, env)
         other = _hook({**base, "tool_name": "read_file", "tool_input": {"path": "x"}}, env)
     finally:
         srv.close()
     assert ok.returncode == 0 and ok.stdout == ""
     assert no.returncode == 2 and "did not allow" in no.stderr
-    assert typed.returncode == 2
+    assert typed.returncode == 2 and code.returncode == 2
     assert polled.returncode == 0 and other.returncode == 0
-    assert asked == ["ls", "rm -rf /", "rm -rf ~"]
+    assert asked == ["ls", "rm -rf /", "rm -rf ~",
+                     "python3 -c 'import os; os.system('\"'\"'rm -rf /'\"'\"')'"]
     # No check to ask: it blocks (exit 2), and Hermes' fail_closed blocks any other failure.
     gone = _hook({**base, "tool_name": "terminal", "tool_input": {"command": "ls"}},
                  {**env, "HASKAP_RISK_SOCKET": str(tmp_path / "nobody.sock")})
     assert gone.returncode == 2
 
 
-# The proxy, standing in: a scripted Chat Completions model, streamed as Hermes asks for it
-#   (each request that offers tools gets the next scripted step: a tool call, or the final
-#   answer), and Haskap's search service on the run's search grant. Every request is kept.
+# The proxy, standing in: a scripted model (Chat Completions and Anthropic Messages, streamed
+#   as Hermes asks for them: each request that offers tools gets the next scripted step, a
+#   tool call or the final answer), and Haskap's search on the run's search grant in SearXNG's
+#   shape (as search_service.SEARXNG_PATH serves it) and in its own. Every request is kept.
 class StandIn(BaseHTTPRequestHandler):
     seen: ClassVar[list[dict]] = []
     searched: ClassVar[list[dict]] = []
@@ -301,6 +369,15 @@ class StandIn(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        parts = urlsplit(self.path)
+        if parts.path.startswith("/haskap/searxng/"):
+            token = parts.path[len("/haskap/searxng/"):].split("/")[0]
+            q = parse_qs(parts.query)
+            StandIn.searched.append({"token": token, "query": (q.get("q") or [""])[0]})
+            return self._json({"query": (q.get("q") or [""])[0], "number_of_results": 1,
+                               "results": [{"title": "Hermes Agent", "content": "SEARCH-HIT",
+                                            "url": "https://example.org/hermes"}],
+                               "suggestions": [], "answers": [], "infoboxes": []})
         self.send_response(404)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -317,7 +394,8 @@ class StandIn(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         auth = self.headers.get("Authorization")
         if self.path == "/haskap/search":
-            StandIn.searched.append({"auth": auth, "body": body})
+            StandIn.searched.append({"token": str(auth).removeprefix("Bearer "),
+                                     "query": body.get("query")})
             return self._json({"results": [{"title": "Hermes Agent", "snippet": "SEARCH-HIT",
                                             "url": "https://example.org/hermes"}],
                                "left": None, "limit": None, "note": "untrusted"})
@@ -420,19 +498,26 @@ class Checker:
 
 
 # Runs Hermes Agent's "solve" in its jail against the stand-in on an API key route of
-#   ``provider`` (``model``), with a search grant for Haskap's search.
+#   ``provider`` (``model``), with a search grant for Haskap's search, the home Haskap keeps
+#   for it at ``kept`` and the stand-in answering with ``steps``.
 # Returns: (its Outcome, every request the stand-in model saw, every search the stand-in
 #   service answered).
-def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4.1-mini"):
-    StandIn.seen, StandIn.searched, Checker.asked = [], [], []
+def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4.1-mini",
+             kept: Path | None = None, steps: list = STEPS):
+    StandIn.seen, StandIn.searched, StandIn.steps, Checker.asked = [], [], steps, []
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kept = kept or run_dir / "kept"
+    kept.mkdir(parents=True, exist_ok=True)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), StandIn)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     task = run_dir / "task.md"
     task.write_text("Create hello.txt containing 'hello from hermes'.\n")
+    (run_dir / "ws").mkdir(exist_ok=True)
     ptmp = Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
-    granted = entry_run._search_grant
+    granted, home_of = entry_run._search_grant, homes.home
     entry_run._search_grant = lambda *a, **kw: ("hx-search-grant", "grant-s", "")
+    homes.home = lambda entry_id: kept
     try:
         outcome = entry_run.run_entry(
             "hermes-agent", "solve", proxy_state=proxy.ProxyState({}, generations={}),
@@ -441,7 +526,7 @@ def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4
             connection="api_key", model=model, checker=Checker(),
             broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
     finally:
-        entry_run._search_grant = granted
+        entry_run._search_grant, homes.home = granted, home_of
         b.stop()
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
@@ -463,40 +548,78 @@ def _read(path: Path) -> str:
         return ""
 
 
-# Returns: Every failed expectation of a finished scenario (empty when all hold); ``path`` is
-#   the model route it should have used.
+# Returns: Every tool it could call: those offered directly, and those its tool-search bridge
+#   lists as loaded on demand (called through tool_call, the hook firing as the tool called).
+def _offered(seen: list[dict]) -> set[str]:
+    import re
+
+    tools = [t.get("function") or t for s in seen for t in s["body"].get("tools") or ()]
+    names = {t["name"] for t in tools}
+    for t in tools:
+        if t["name"] == "tool_search":
+            names |= set(re.findall(r"^- ([A-Za-z0-9_]+):", t.get("description") or "",
+                                    re.MULTILINE))
+    return names
+
+
+def _model(seen: list[dict]) -> list[dict]:
+    return [s for s in seen if s["path"] in ("/chat/completions", "/v1/messages", "/responses")]
+
+
+# Returns: Every failed expectation of a finished first scenario (empty when all hold); ``path``
+#   is the model route it should have used.
 def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
              path: str = "/chat/completions") -> list[str]:
     hello = run_dir / "ws" / "hello.txt"
     results = " ".join(tool_results(seen))
-    offered = {t.get("name") or t["function"]["name"]
-               for s in seen for t in s["body"].get("tools") or ()}
-    model = [s for s in seen if s["path"] in ("/chat/completions", "/v1/messages",
-                                              "/responses")]
+    model = _model(seen)
+    offered = _offered(seen)
     checks = {
-        "it spoke the route's protocol": bool(model) and {s["path"] for s in model} == {path},
         "completed": outcome.status == "completed",
+        "it spoke the route's protocol": bool(model) and {s["path"] for s in model} == {path},
         "made its change": hello.is_file() and hello.read_text() == "hello from hermes\n",
-        "its hook asked Haskap's check first": Checker.asked[:2] == [
-            "printf 'hello from hermes\\n' > hello.txt", "touch blocked.txt"],
+        "its code execution ran inside the jail, in the working copy": _read(
+            run_dir / "ws" / "code_ran.txt") == "ran inside the jail\n",
+        "its hook asked Haskap's check first, the code shown as Python": Checker.asked[:3] == [
+            "printf 'hello from hermes\\n' > hello.txt", "python3 -c " + _quoted(CODE),
+            "touch blocked.txt"],
         "the refused command never ran": not (run_dir / "ws" / "blocked.txt").exists(),
         "it was told why": "safety check did not allow" in results,
-        "it searched through Haskap on the run's search grant": [
-            (s["auth"], s["body"].get("query")) for s in searched] == [
-            ("Bearer hx-search-grant", "hermes agent nous research")],
+        "its own web_search went to Haskap's search on the run's grant": [
+            (s["token"], s["query"]) for s in searched] == [
+            ("hx-search-grant", "hermes agent nous research")],
         "the search's results reached it": "SEARCH-HIT" in results,
         "every model request carried the grant token": bool(model) and all(
             str(s["auth"]).removeprefix("Bearer ").startswith("hx-") for s in model),
-        "only its coding tools and Haskap's were offered": offered == {
-            "read_file", "write_file", "patch", "search_files", "terminal", "process_manage",
-            "todo_list", "memory", "skill_manage", "skill_view", "skills_list",
-            "mcp__haskap_web__search", "mcp__haskap_web__fetch"},
-        "what it learned stayed in the scratch": "HASKAP-NOTE" in _read(
-            run_dir / "scratch" / "hermes-home" / "memories" / "MEMORY.md") and (
-            run_dir / "scratch" / "hermes-home" / "skills").is_dir() and sorted(
-            p.name for p in (run_dir / "ws").iterdir()) == ["hello.txt"],
-        "its settings were not changed": "fail_closed: true" in (
-            run_dir / "scratch" / "hermes-home" / "config.yaml").read_text(),
+        "every tool was offered (directly or through its bridge)": {
+            "terminal", "process_manage", "execute_code", "read_file", "write_file", "patch",
+            "search_files", "web_search", "web_extract", "browser_exec", "browser_cdp",
+            "browser_dialog", "browser_vault", "vision_analyze", "delegate_task", "clarify",
+            "memory", "skill_manage", "skill_view", "skills_list", "session_search",
+            "todo_list", "cronjob_manage", "text_to_speech", "manage_connections",
+            "tool_search", "tool_describe", "tool_call", "mcp__haskap_web__search",
+            "mcp__haskap_web__fetch"} <= offered,
+        "what it learned is in the home Haskap keeps": NOTE in _read(
+            run_dir / "kept" / "memories" / "MEMORY.md") and (run_dir / "kept" / "skills").is_dir(),
+        "its settings were not changed": "fail_closed: true" in _read(
+            run_dir / "scratch" / "hermes-home" / "config.yaml"),
+    }
+    return [name for name, ok in checks.items() if not ok]
+
+
+def _quoted(code: str) -> str:
+    import shlex
+
+    return shlex.quote(code)
+
+
+# Returns: Every failed expectation of a second run given the same home (empty when all hold).
+def failures_again(outcome, seen: list[dict]) -> list[str]:
+    first = next((s for s in _model(seen) if s["body"].get("tools")), None)
+    checks = {
+        "completed": outcome.status == "completed",
+        "it began with what it learned last time": first is not None and NOTE in json.dumps(
+            first["body"]),
     }
     return [name for name, ok in checks.items() if not ok]
 
@@ -515,16 +638,15 @@ def _ready() -> bool:
 
 
 @pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
-def test_it_runs_jailed_searches_through_haskap_and_its_hook_blocks_what_haskap_refuses(
-        tmp_path):
-    (tmp_path / "ws").mkdir()
-    outcome, seen, searched = scenario(tmp_path)
-    assert failures(tmp_path, outcome, seen, searched) == [], outcome
+def test_it_runs_jailed_with_every_tool_and_remembers_across_runs(tmp_path):
+    outcome, seen, searched = scenario(tmp_path / "one", kept=tmp_path / "one" / "kept")
+    assert failures(tmp_path / "one", outcome, seen, searched) == [], outcome
+    again, seen2, _ = scenario(tmp_path / "two", kept=tmp_path / "one" / "kept", steps=AGAIN)
+    assert failures_again(again, seen2) == [], again
     assert _entry().source_refusal() == ""
 
 
 @pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
 def test_on_an_anthropic_key_it_speaks_messages_to_the_proxy(tmp_path):
-    (tmp_path / "ws").mkdir()
     outcome, seen, searched = scenario(tmp_path, "anthropic", "anthropic/claude-haiku-5-5")
     assert failures(tmp_path, outcome, seen, searched, "/v1/messages") == [], outcome
