@@ -91,24 +91,6 @@
     "People ask for this when asking for a new custom theme made on the spot and applied across something already made."
    ]
   },
-  "claude-seo/seo": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when wanting a general SEO analysis or checkup of a website, a business, or a single page.",
-    "People ask for this when checking search ranking health: crawlability, indexing, Core Web Vitals, sitemaps, schema markup and E-E-A-T.",
-    "People ask for this when optimizing for AI Overviews, ChatGPT or Perplexity (generative engine optimization) alongside Google.",
-    "People ask for this when the user types /seo or asks about search engine optimization for SaaS, e-commerce, local, or publisher sites."
-   ]
-  },
-  "claude-seo/seo-agentic": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when wondering whether AI agents and AI browsers like ChatGPT, Gemini in Chrome or Comet can use or navigate a website.",
-    "People ask for this when setting up llms.txt, WebMCP tools, robots.txt rules for AI crawlers, or /.well-known discovery files.",
-    "People ask for this when improving the Lighthouse Agentic Browsing score or the site's accessibility tree for agents.",
-    "People ask for this when checking if a firewall blocks agent traffic or whether pages are served as Markdown to bots."
-   ]
-  },
   "claude-seo/seo-audit": {
    "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
    "lines": [
@@ -116,33 +98,6 @@
     "People ask for this when someone says \"audit my whole website\" or \"full SEO review\" instead of looking at one page.",
     "People ask for this when rendering the homepage and crawling the site for technical, content and structure issues.",
     "People ask for this when a report card of site SEO health with ranked action items is needed."
-   ]
-  },
-  "claude-seo/seo-backlinks": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when analyzing who links to a website: backlink profile, referring domains and anchor text.",
-    "People ask for this when finding toxic or spammy links and building a disavow list.",
-    "People ask for this when comparing link profiles with competitors to find link-building gaps.",
-    "People ask for this when link authority is the focus rather than on-page content."
-   ]
-  },
-  "claude-seo/seo-cluster": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when grouping keywords into topics by how Google actually ranks them, using overlap in the top 10 search results.",
-    "People ask for this when planning a hub-and-spoke content strategy with a pillar page and supporting posts linked together.",
-    "People ask for this when mapping out topic clusters and internal links before writing blog posts or briefs.",
-    "People ask for this when turning a keyword list into a content architecture plan, optionally writing the posts."
-   ]
-  },
-  "claude-seo/seo-competitor-pages": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when creating \"X vs Y\" comparison pages or \"alternatives to X\" landing pages that rank and convert.",
-    "People ask for this when building feature matrices and versus pages with schema markup against competitors.",
-    "People ask for this when targeting searchers who are comparing products or looking for a rival's replacement.",
-    "People ask for this when saying \"comparison page\", \"alternative to\", \"versus\" or \"compare competitors\" for a website."
    ]
   },
   "claude-seo/seo-content": {
@@ -154,51 +109,6 @@
     "People ask for this when scoring article quality and expertise signals for Google's helpful content guidelines."
    ]
   },
-  "claude-seo/seo-content-brief": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when a writer needs an SEO content brief: outline, word counts per section, keyword placement and competitor analysis.",
-    "People ask for this when planning a blog post, service page or an improvement of an existing page to outrank top results.",
-    "People ask for this when saying \"write a brief\", \"content outline\", \"writing brief\" or \"content plan\".",
-    "People ask for this when giving freelancers a research-backed spec for a page they must write."
-   ]
-  },
-  "claude-seo/seo-dataforseo": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when they want live, real-time search data through DataForSEO: SERP results, keyword volume, difficulty and search intent.",
-    "People ask for this when pulling backlink data, competitor domain analytics or business listings from a paid SEO data API.",
-    "People ask for this when checking AI visibility, meaning whether and how often ChatGPT or other LLMs mention a brand.",
-    "People ask for this when saying \"dataforseo\", \"live SERP\", \"keyword volume\" or \"real search data\" and the DataForSEO extension is installed."
-   ]
-  },
-  "claude-seo/seo-drift": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when wanting to know if a deployment or site change broke SEO, comparing before and after snapshots.",
-    "People ask for this when capturing a baseline of titles, meta tags, canonicals and schema, then diffing it later like git for SEO.",
-    "People ask for this when monitoring for SEO regressions over time, such as lost noindex tags or changed headings.",
-    "People ask for this when saying \"did anything break\", \"track changes\", \"SEO drift\" or running a post-release check."
-   ]
-  },
-  "claude-seo/seo-ecommerce": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when optimizing an online store: product pages, product schema, Google Shopping visibility and marketplace listings.",
-    "People ask for this when checking catalog and category pages for keyword gaps, pricing signals and Amazon or Shopping competition.",
-    "People ask for this when improving product listing SEO with structured data for price, availability and reviews.",
-    "People ask for this when the site is a shop or product catalog, not a blog or service business."
-   ]
-  },
-  "claude-seo/seo-flow": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when using the FLOW framework (Find, Leverage, Optimize, Win) for evidence-led SEO.",
-    "People ask for this when wanting ready-made AI prompts for each stage of SEO work from a library of 41 prompts.",
-    "People ask for this when saying \"seo flow\", \"evidence-led SEO\" or \"find leverage optimize win\".",
-    "People ask for this when wanting a structured operating method for search optimization in the AI-search era."
-   ]
-  },
   "claude-seo/seo-geo": {
    "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
    "lines": [
@@ -206,15 +116,6 @@
     "People ask for this when doing generative engine optimization (GEO): making passages quotable, clarifying entities, allowing AI crawlers, building brand signals.",
     "People ask for this when asking how to show up in AI search instead of just ranking in the blue links.",
     "People ask for this when auditing answer-engine visibility and citability of content."
-   ]
-  },
-  "claude-seo/seo-google": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when using Google's official data: Search Console, URL Inspection, PageSpeed Insights, CrUX and GA4 organic traffic.",
-    "People ask for this when wanting real user Core Web Vitals field data, indexation status, or search performance numbers rather than crawl estimates.",
-    "People ask for this when submitting URLs through the Google Indexing API or checking sitemaps in GSC.",
-    "People ask for this when saying \"GSC\", \"search console\", \"CrUX\", \"field data\" or \"GA4 organic\"."
    ]
   },
   "claude-seo/seo-hreflang": {
@@ -226,15 +127,6 @@
     "People ask for this when saying \"multi-language\", \"multi-region\", \"i18n SEO\" or \"language tags\"."
    ]
   },
-  "claude-seo/seo-image-gen": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when generating images for SEO use: Open Graph social preview pictures, blog hero images, infographics, product photos and Pinterest pins.",
-    "People ask for this when making a favicon or schema image with Gemini through the banana or nanobanana extension.",
-    "People ask for this when a web page needs a share card or featured image that suits search and social previews.",
-    "People ask for this when the request is SEO asset creation, not general artwork or banners."
-   ]
-  },
   "claude-seo/seo-images": {
    "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
    "lines": [
@@ -244,24 +136,6 @@
     "People ask for this when missing alt attributes on pictures need to be found and fixed."
    ]
   },
-  "claude-seo/seo-local": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when a local business wants to rank in Google Maps and the local pack, including the Google Business Profile.",
-    "People ask for this when checking NAP consistency (name, address, phone), citations, reviews, local schema and location pages.",
-    "People ask for this when a brick-and-mortar shop or multi-location company needs a local SEO audit.",
-    "People ask for this when the focus is listings and local signals rather than map grid rank tracking."
-   ]
-  },
-  "claude-seo/seo-maps": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when tracking local ranking across a geographic grid on a map (geo-grid) or measuring share of local voice (SoLV).",
-    "People ask for this when auditing a Google Business Profile via API and watching review velocity across Google, Tripadvisor and Trustpilot.",
-    "People ask for this when mapping competitors within a radius and verifying NAP across directories.",
-    "People ask for this when generating LocalBusiness schema using free sources like Overpass and Geoapify or DataForSEO."
-   ]
-  },
   "claude-seo/seo-page": {
    "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
    "lines": [
@@ -269,24 +143,6 @@
     "People ask for this when someone says \"check this page\" or \"review this landing page\" rather than the whole site.",
     "People ask for this when running deterministic on-page checks of title, headings, canonical and word count on a single page.",
     "People ask for this when getting a single-page SEO report with fixes."
-   ]
-  },
-  "claude-seo/seo-plan": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when making an SEO strategy or roadmap for a new or existing website, with templates by industry.",
-    "People ask for this when planning a content strategy, keyword strategy, content calendar or site architecture.",
-    "People ask for this when doing competitive analysis and creating a phased implementation plan for search growth.",
-    "People ask for this when saying \"SEO plan\" or \"where do we start with SEO\"."
-   ]
-  },
-  "claude-seo/seo-programmatic": {
-   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
-   "lines": [
-    "People ask for this when building thousands of SEO pages automatically from a database or template, such as city or product pages.",
-    "People ask for this when preventing thin content penalties and index bloat on generated pages.",
-    "People ask for this when designing URL patterns and automatic internal linking for pages at scale.",
-    "People ask for this when saying \"programmatic SEO\", \"dynamic pages\" or \"data-driven pages\"."
    ]
   },
   "claude-seo/seo-schema": {
@@ -902,15 +758,6 @@
     "People ask for this when wanting stunning slides without PowerPoint or build tools."
    ]
   },
-  "gamedev-skills/ai-behavior-trees-utility-ai": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when game enemies or NPCs keep chasing after losing sight, restart actions every frame or flip-flop between choices.",
-    "People ask for this when implementing behavior trees with a blackboard, decorators and composites in any language.",
-    "People ask for this when scoring options with response curves for utility AI decisions.",
-    "People ask for this when the NPC's decision-making is jittery and needs interruptible priorities."
-   ]
-  },
   "gamedev-skills/audio-design": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -918,15 +765,6 @@
     "People ask for this when making music react to combat, varying repetitive footsteps or fixing a mix that clips or pumps.",
     "People ask for this when setting up adaptive music layers and FMOD or Wwise-style audio systems.",
     "People ask for this when the soundscape feels repetitive or too loud in a game."
-   ]
-  },
-  "gamedev-skills/bevy-ecs": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when building or debugging a Bevy game in Rust, with components, queries, systems, schedules and States.",
-    "People ask for this when hitting a B0001 query-conflict panic or code that uses old APIs like EventReader or SpriteBundle.",
-    "People ask for this when Cargo.toml depends on bevy and the project needs upgrading to 0.20.",
-    "People ask for this when writing headless tests for ECS systems."
    ]
   },
   "gamedev-skills/camera-systems": {
@@ -947,24 +785,6 @@
     "People ask for this when balancing rewards and runs in a roguelike deckbuilder."
    ]
   },
-  "gamedev-skills/create-game-assets": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when making game art: style guide, sprites, pixel art, tilesets, icons and textures, including with AI image generation.",
-    "People ask for this when fixing fake transparency checkerboard backgrounds or checking asset licenses and Steam AI disclosure.",
-    "People ask for this when wanting a consistent, QA-checked set of visual assets ready for the engine.",
-    "People ask for this when sourcing or generating placeholder art for a prototype."
-   ]
-  },
-  "gamedev-skills/defold-core": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when building or debugging a Defold game in Lua: collections, game objects, factories and collection proxies.",
-    "People ask for this when on_input never fires, a proxy never loads, or \"could not be found when dispatching message\" appears.",
-    "People ask for this when using msg.post messaging, .collection or .script files or Bob command-line builds.",
-    "People ask for this when setting up input focus in Defold."
-   ]
-  },
   "gamedev-skills/dialogue-systems": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -972,15 +792,6 @@
     "People ask for this when working with .ink or .yarn files, dialogue variables, conditions and localization IDs.",
     "People ask for this when a conversation dead-ends or branches wrongly.",
     "People ask for this when deciding whether to build or adopt a dialogue tool."
-   ]
-  },
-  "gamedev-skills/ebitengine-game": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when making, debugging or packaging a 2D game in Go with Ebitengine (ebiten/v2).",
-    "People ask for this when pixel art looks blurry, key presses are missed or a Go game stutters.",
-    "People ask for this when building desktop, WebAssembly or mobile builds of an Ebitengine game.",
-    "People ask for this when go.mod requires ebiten/v2 or someone wants a game written in Golang."
    ]
   },
   "gamedev-skills/fps-shooter": {
@@ -1037,150 +848,6 @@
     "People ask for this when building start menus or pause screens that work with mouse and controller alike."
    ]
   },
-  "gamedev-skills/godot-2d-movement": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when a Godot 2D character controller will not move, falls through the floor or is_on_floor() is always false.",
-    "People ask for this when writing CharacterBody2D platformer run and jump code or top-down eight-direction movement in GDScript.",
-    "People ask for this when handling slopes and one-way platforms in Godot 4.",
-    "People ask for this when wanting a headless test that proves the character lands."
-   ]
-  },
-  "gamedev-skills/godot-3d-essentials": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when a Godot 3D scene renders black, washed out or shows an invisible mesh.",
-    "People ask for this when setting up Camera3D, lights, WorldEnvironment sky, fog, tonemap, materials or GridMap.",
-    "People ask for this when a child node rotates around the wrong axis from local versus global transforms.",
-    "People ask for this when assembling a basic 3D level in Godot 4."
-   ]
-  },
-  "gamedev-skills/godot-animation": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when a Godot animation will not play, travel() does nothing or the log says \"Animation not found\".",
-    "People ask for this when using AnimationPlayer, AnimationTree state machines, AnimatedSprite2D or tweens that snap back.",
-    "People ask for this when scripting create_tween() animations in Godot 4.",
-    "People ask for this when checking Godot animation states and transitions with a headless test run, without opening the editor."
-   ]
-  },
-  "gamedev-skills/godot-audio": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when adding sound effects, music or volume sliders in Godot, using AudioStreamPlayer and the bus layout.",
-    "People ask for this when a Godot sound is silent, gets cut off, will not loop or ignores its bus.",
-    "People ask for this when muting through AudioServer, setting polyphony or syncing to the beat with playback position.",
-    "People ask for this when wiring 2D and 3D positional audio in Godot 4."
-   ]
-  },
-  "gamedev-skills/godot-csharp": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when writing C# or .NET scripts in Godot 4, using partial classes, [Export], [Signal] and the .csproj.",
-    "People ask for this when porting GDScript to C# or fixing a failed build or failed web or Android export.",
-    "People ask for this when calling GDScript from C# or using signals as C# events.",
-    "People ask for this when the Godot .NET 8 build breaks."
-   ]
-  },
-  "gamedev-skills/godot-export": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when exporting a Godot game to desktop, Web or Android with export presets and command line builds.",
-    "People ask for this when seeing \"No export template found\", a blank web build, a SharedArrayBuffer error or files missing after export.",
-    "People ask for this when setting up COOP/COEP headers to host a Godot web build.",
-    "People ask for this when packaging builds for release in Godot 4."
-   ]
-  },
-  "gamedev-skills/godot-gdscript": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when writing or fixing GDScript in Godot 4: static typing, @export, @onready, await and coroutines.",
-    "People ask for this when seeing parse errors like \"Cannot infer the type\", a null @onready variable or a coroutine that never resumes.",
-    "People ask for this when upgrading Godot 3 code to 4.",
-    "People ask for this when making sure every script compiles."
-   ]
-  },
-  "gamedev-skills/godot-gdscript-headless-testing": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when running Godot tests in CI such as GitHub Actions, with godot --headless and a non-zero exit code on failure.",
-    "People ask for this when a headless run hangs or exits 0 despite SCRIPT ERROR lines.",
-    "People ask for this when setting up automated GDScript unit tests with a SceneTree runner.",
-    "People ask for this when gating merges on Godot test results."
-   ]
-  },
-  "gamedev-skills/godot-multiplayer": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when adding online or LAN co-op to a Godot game using ENet host and join.",
-    "People ask for this when an RPC is rejected, spawned nodes are missing on clients or state does not sync.",
-    "People ask for this when using @rpc, MultiplayerSpawner and MultiplayerSynchronizer in Godot 4.",
-    "People ask for this when testing two game instances headlessly."
-   ]
-  },
-  "gamedev-skills/godot-nodes-scenes": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when structuring Godot scenes (.tscn), instantiating bullets or enemies, or setting up autoloads.",
-    "People ask for this when seeing \"Node not found\", \"previously freed instance\" or when a project breaks after files were moved.",
-    "People ask for this when broken res:// paths or UIDs need checking.",
-    "People ask for this when the user simply says their Godot project broke."
-   ]
-  },
-  "gamedev-skills/godot-physics": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when Godot objects pass through each other, body_entered never fires or a raycast hits itself.",
-    "People ask for this when choosing body types, setting collision layers and masks, or using Area2D hurtboxes in 2D and 3D.",
-    "People ask for this when casting rays and space queries, or working with the Jolt physics engine.",
-    "People ask for this when wiring up collision detection in Godot 4."
-   ]
-  },
-  "gamedev-skills/godot-resources": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when storing game data like items, stats or enemy configs as custom Godot Resources in .tres files.",
-    "People ask for this when editing one enemy changes every enemy because resources are shared, or a .tres file stops loading.",
-    "People ask for this when using duplicate_deep(), class_name resources, UIDs or threaded loading.",
-    "People ask for this when doing data-driven design in Godot 4."
-   ]
-  },
-  "gamedev-skills/godot-shaders": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when writing a .gdshader file in Godot, including canvas_item, spatial and particle shaders.",
-    "People ask for this when seeing a SHADER ERROR, wiring ShaderMaterial parameters from GDScript, or an effect that looks washed out or sorts wrong.",
-    "People ask for this when porting Godot 3 shaders to 4.",
-    "People ask for this when checking that a shader compiles."
-   ]
-  },
-  "gamedev-skills/godot-signals-groups": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when Godot nodes need to talk to each other without hard references, using signals and groups.",
-    "People ask for this when a signal handler fires twice or never, or the log says \"already connected\".",
-    "People ask for this when building an event bus autoload, connect() with Callables, or call_group broadcasts.",
-    "People ask for this when making one-shot or deferred signal connections."
-   ]
-  },
-  "gamedev-skills/godot-tilemap": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when building 2D tile levels in Godot with TileMapLayer and TileSet.",
-    "People ask for this when tiles have no collision, a click picks the wrong cell, or a deprecated TileMap must be ported.",
-    "People ask for this when using terrain autotiling, atlas sources, set_cell or local_to_map at runtime.",
-    "People ask for this when adding custom per-tile data layers, such as damage or terrain type, to a Godot tile set."
-   ]
-  },
-  "gamedev-skills/godot-ui-control": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when Godot UI overlaps or drifts on window resize, buttons ignore the gamepad, or an invisible panel swallows clicks.",
-    "People ask for this when building menus and HUDs with Control nodes, anchors, Containers, Theme and StyleBox.",
-    "People ask for this when setting focus neighbors and stretch settings for responsive layouts.",
-    "People ask for this when testing the layout at several screen sizes."
-   ]
-  },
   "gamedev-skills/input-systems": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -1190,15 +857,6 @@
     "People ask for this when supporting keyboard, touch and gamepad at once with Godot InputMap."
    ]
   },
-  "gamedev-skills/itch-publish": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when uploading or updating a game on itch.io using the butler CLI, butler push and channels.",
-    "People ask for this when an HTML5 game downloads instead of playing, or a web build is blank or gives 403, or \"invalid target\" appears.",
-    "People ask for this when automating itch.io uploads in CI with --userversion.",
-    "People ask for this when putting a browser game on itch."
-   ]
-  },
   "gamedev-skills/level-design": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -1206,24 +864,6 @@
     "People ask for this when designing metroidvania gates, key and door placement, and checking that nobody gets soft-locked.",
     "People ask for this when players get lost, a key sits behind its own door, or pacing feels off.",
     "People ask for this when blocking out a map with primitives and gathering playtest feedback."
-   ]
-  },
-  "gamedev-skills/love2d-core": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when making or debugging a LOVE (Love2D) 11.x game in Lua with main.lua and conf.lua.",
-    "People ask for this when pixel art looks blurry, the blue error screen appears, or game speed is tied to frame rate.",
-    "People ask for this when using love.filesystem for saves, fixed timesteps or scripted test runs.",
-    "People ask for this when a project has a main.lua that defines love.load, love.update and love.draw callbacks."
-   ]
-  },
-  "gamedev-skills/performance-optimization": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when a game has low FPS, stutter, hitches or lag and needs profiling in Godot, Unity, Unreal or Roblox.",
-    "People ask for this when finding whether the bottleneck is CPU or GPU, draw calls, object pooling or garbage collection spikes.",
-    "People ask for this when a game freezes the first time an effect is used or when asked to \"optimize my game\".",
-    "People ask for this when reporting before and after frame-time numbers."
    ]
   },
   "gamedev-skills/phaser-arcade-physics": {
@@ -1251,15 +891,6 @@
     "People ask for this when setting fixed timestep, interpolation, continuous collision detection, damping, mass and collision layer matrices.",
     "People ask for this when the physics simulation disagrees with the render frame rate.",
     "People ask for this when making physics tuning decisions that work across engines."
-   ]
-  },
-  "gamedev-skills/pixijs-rendering": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when building or debugging 2D browser game or playable-ad rendering with PixiJS v8.",
-    "People ask for this when seeing a blank canvas, clicks not firing, or drag stopping at the sprite edge.",
-    "People ask for this when using async init, the Assets loader, Container and Sprite scene graph or migrating from v7 to v8.",
-    "People ask for this when a browser game or playable ad uses the pixi.js library for drawing sprites."
    ]
   },
   "gamedev-skills/platformer": {
@@ -1298,87 +929,6 @@
     "People ask for this when building the board rules engine and move resolution order."
    ]
   },
-  "gamedev-skills/pygame-core": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when building or debugging a 2D Python game with pygame or pygame-ce.",
-    "People ask for this when the window says \"not responding\", game speed differs between PCs, or pygame and pygame-ce conflict.",
-    "People ask for this when structuring the event-update-draw loop, delta time, Surfaces, Rects or Sprite groups.",
-    "People ask for this when writing headless tests for a pygame game."
-   ]
-  },
-  "gamedev-skills/roblox-characters": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when a Roblox character script breaks after respawn, or animations do not play or replicate.",
-    "People ask for this when working with CharacterAdded, Humanoid, HumanoidRootPart, R6 or R15 rigs and Tools.",
-    "People ask for this when sprint code fights the Humanoid or per-character state leaks between lives.",
-    "People ask for this when handling custom character rigs in Roblox."
-   ]
-  },
-  "gamedev-skills/roblox-datastores": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when saving Roblox player data with DataStoreService: load on join, save on leave and BindToClose.",
-    "People ask for this when players lose data, items duplicate after teleport or \"too many requests\" errors appear.",
-    "People ask for this when choosing UpdateAsync versus SetAsync, session locking or OrderedDataStore leaderboards.",
-    "People ask for this when making persistence safe against server races."
-   ]
-  },
-  "gamedev-skills/roblox-luau": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when writing Roblox Luau scripts: services, Instances, Script versus LocalScript versus ModuleScript and typed Luau.",
-    "People ask for this when a LocalScript does not run, a client gets nil after joining, or wait() should be replaced by the task library.",
-    "People ask for this when running selene or luau-lsp static checks.",
-    "People ask for this when structuring code in a Roblox place."
-   ]
-  },
-  "gamedev-skills/roblox-networking": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when securing Roblox RemoteEvents and RemoteFunctions against exploiters and cheaters.",
-    "People ask for this when a remote trusts the client, hits register wrongly, or players gain items by spamming remotes.",
-    "People ask for this when adding server authority, rate limits and hit validation to a Roblox game.",
-    "People ask for this when designing what the Roblox client sends, what the server validates, and what gets replicated back."
-   ]
-  },
-  "gamedev-skills/roblox-physics": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when Roblox parts fall through or jitter, Touched is unreliable, or a ray hits the shooter.",
-    "People ask for this when using assemblies, constraints, collision groups, Raycast, Shapecast or network ownership.",
-    "People ask for this when replacing deprecated BodyMovers with modern constraints.",
-    "People ask for this when doing spatial queries in Roblox."
-   ]
-  },
-  "gamedev-skills/roblox-simulator-economy": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when balancing a Roblox simulator, tycoon or idle game economy: upgrade cost curves, income per second and rebirth pacing.",
-    "People ask for this when formatting big numbers or setting paid egg or pet drop odds.",
-    "People ask for this when baseCost or rebirth numbers feel wrong or currency is unearned.",
-    "People ask for this when running a Lune pacing calculator for game economy."
-   ]
-  },
-  "gamedev-skills/roblox-studio-workflow": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when an agent must safely edit an existing Roblox place (.rbxl) or Rojo project.",
-    "People ask for this when working through Roblox Studio MCP tools like execute_luau and proving the change with a test mode.",
-    "People ask for this when finding the source of truth between Studio and files, and reporting what was tested.",
-    "People ask for this when avoiding blind edits to a live place."
-   ]
-  },
-  "gamedev-skills/roblox-ui": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when building Roblox HUDs, shops or settings menus with ScreenGui, PlayerGui, UDim2 and UIListLayout.",
-    "People ask for this when Roblox UI clips on phones, resets on respawn (ResetOnSpawn) or loses controller focus.",
-    "People ask for this when adding touch controls, gamepad selection, safe areas or StyleSheet to a Roblox interface.",
-    "People ask for this when making an in-game menu that works on every device in Roblox."
-   ]
-  },
   "gamedev-skills/roguelike": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -1386,15 +936,6 @@
     "People ask for this when adding seeded runs, daily challenges, turn order or symmetric field of view.",
     "People ask for this when runs feel cheap or unfair and a generated floor needs guarantees.",
     "People ask for this when deciding what persists after the character dies."
-   ]
-  },
-  "gamedev-skills/router": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when starting any game development task and unsure which game dev skill applies.",
-    "People ask for this when making a game in Godot, Unity, Unreal, Bevy, Phaser, PixiJS, three.js, Defold, LOVE, pygame, Roblox or Ebitengine.",
-    "People ask for this when needing the game engine detected from the project, then routed to gameplay, art, UI, audio, AI, genre or shipping help.",
-    "People ask for this when saying \"make me a game\" without naming the engine."
    ]
   },
   "gamedev-skills/rpg": {
@@ -1415,24 +956,6 @@
     "People ask for this when old save versions must keep loading after an update."
    ]
   },
-  "gamedev-skills/shader-programming": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when learning how graphics effects work in math terms: dissolve, outline, fresnel rim lighting, post-processing.",
-    "People ask for this when porting a GLSL shader to HLSL or the reverse.",
-    "People ask for this when a shader shows sparkly specks or mobile shimmer precision problems.",
-    "People ask for this when the question is the effect's algorithm, not one engine's shader syntax."
-   ]
-  },
-  "gamedev-skills/steam-publish": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when releasing or updating a game on Steam using Steamworks, SteamPipe, steamcmd, depots and app_build .vdf scripts.",
-    "People ask for this when seeing \"Failed to get application info\", setting beta branches, SetLive or store page review and Coming Soon.",
-    "People ask for this when aiming for Steam Deck Verified or saying \"ship it on Steam\".",
-    "People ask for this when uploading game builds to Steam with the Steamworks ContentBuilder tool and a depot setup."
-   ]
-  },
   "gamedev-skills/survival-crafting": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -1440,24 +963,6 @@
     "People ask for this when setting gathering, recipes, tech trees, carry weight, hunger, temperature or base building.",
     "People ask for this when crafting consumes too many materials or survival needs feel like chores.",
     "People ask for this when balancing resource scarcity and escalating threats."
-   ]
-  },
-  "gamedev-skills/threejs-gltf-loading": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when loading glTF or GLB 3D models in three.js and playing their animations.",
-    "People ask for this when a model is invisible or tiny, decoder files give 404 errors, or clones share one skeleton.",
-    "People ask for this when using GLTFLoader with DRACO, Meshopt or KTX2 compression, AnimationMixer cross-fades or SkeletonUtils.",
-    "People ask for this when showing a character or prop model on a web page."
-   ]
-  },
-  "gamedev-skills/threejs-materials-lighting": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when a three.js mesh renders black or washed out, or shadows are missing or show acne.",
-    "People ask for this when choosing standard, physical or unlit materials, lights, HDR environment lighting and tone mapping.",
-    "People ask for this when adding EffectComposer post-processing in three.js makes the whole picture look too dark.",
-    "People ask for this when setting up shadows and image-based lighting in a web 3D scene."
    ]
   },
   "gamedev-skills/threejs-scene-setup": {
@@ -1478,141 +983,6 @@
     "People ask for this when adding armored and flying enemy counters."
    ]
   },
-  "gamedev-skills/unity-animation": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when animating characters in Unity with the Animator (Mecanim): states, transitions and blend trees.",
-    "People ask for this when SetTrigger does not work, a transition lags or never fires, or root motion makes the character slide.",
-    "People ask for this when an upper-body Avatar Mask layer overrides the legs, or setting up humanoid IK.",
-    "People ask for this when editing Animator Controller .controller files in Unity 6."
-   ]
-  },
-  "gamedev-skills/unity-build-pipeline": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when automating Unity player builds, including scripted BuildPlayer, Build Profiles, headless or CI builds.",
-    "People ask for this when a MissingMethodException appears only in the built player due to IL2CPP stripping and link.xml.",
-    "People ask for this when choosing IL2CPP versus Mono or using Addressables for shipping.",
-    "People ask for this when setting up repeatable Unity builds on a server."
-   ]
-  },
-  "gamedev-skills/unity-build-size": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when a Unity APK, AAB, WebGL build or Steam depot is over a size limit or the download is too big.",
-    "People ask for this when reading the Build Report to find big textures, uncompressed audio or heavy models.",
-    "People ask for this when shrinking a Unity game package for mobile or web.",
-    "People ask for this when meeting store limits on app size."
-   ]
-  },
-  "gamedev-skills/unity-csharp-scripting": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when writing or fixing Unity C# gameplay scripts: MonoBehaviour lifecycle, serialization and Inspector fields.",
-    "People ask for this when \"Missing script\" appears, a field is missing from the Inspector, or .cs files are renamed and .meta GUIDs break.",
-    "People ask for this when running Unity tests from the command line.",
-    "People ask for this when adding new components or scripts to GameObjects."
-   ]
-  },
-  "gamedev-skills/unity-input-system": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when wiring player input in Unity with the Input System package: .inputactions assets, action maps and PlayerInput.",
-    "People ask for this when input does nothing, fires under a menu, FindAction returns null, or the old Input class throws an error.",
-    "People ask for this when porting Input.GetAxis or Input.GetKey code to the new system.",
-    "People ask for this when setting up control schemes for keyboard and gamepad in Unity."
-   ]
-  },
-  "gamedev-skills/unity-navmesh": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when Unity enemies need to chase or patrol using NavMeshAgent pathfinding.",
-    "People ask for this when an agent will not move or warps, a path is partial, or the Bake tab is missing.",
-    "People ask for this when baking NavMeshSurface, adding NavMeshLink jumps or rebaking at runtime.",
-    "People ask for this when using the AI Navigation package in Unity 6."
-   ]
-  },
-  "gamedev-skills/unity-physics": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when Unity objects fall through the floor, OnTriggerEnter never fires or a ground raycast hits the player.",
-    "People ask for this when working with Rigidbody, Rigidbody2D, forces, linearVelocity, layer collision matrix and raycasts.",
-    "People ask for this when mixing up 3D PhysX and 2D physics in Unity.",
-    "People ask for this when making objects move and collide."
-   ]
-  },
-  "gamedev-skills/unity-scriptableobjects": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when using Unity ScriptableObjects for config data, shared variables, event channels or replacing singletons.",
-    "People ask for this when making data-driven items or cards with CreateAssetMenu, or .asset files created from code.",
-    "People ask for this when values persist unexpectedly after leaving Play mode.",
-    "People ask for this when decoupling game systems via project assets."
-   ]
-  },
-  "gamedev-skills/unity-tilemap-2d": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when painting or generating 2D tile levels in Unity with the Tile Palette and Tilemap.",
-    "People ask for this when seams show between tile colliders or a Composite Collider is needed.",
-    "People ask for this when using Rule Tiles, SetTile at runtime, or hex and isometric grids.",
-    "People ask for this when \"RuleTile not found\" errors occur."
-   ]
-  },
-  "gamedev-skills/unreal-behavior-trees": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when building enemy AI in Unreal Engine 5 with Behavior Trees, Blackboards, EQS or StateTree.",
-    "People ask for this when \"my AI just stands there\" or MoveTo fails, or Observer Aborts decorators misbehave.",
-    "People ask for this when writing C++ BTTask nodes or running trees from an AIController.",
-    "People ask for this when working with BT_, BB_ or EQS_ assets."
-   ]
-  },
-  "gamedev-skills/unreal-blueprints": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when building gameplay in Unreal Blueprints visual scripting: Event Graph, Blueprint classes versus Level Blueprint.",
-    "People ask for this when one Blueprint must call another using Cast, Interfaces or Event Dispatchers, or \"cast failed\" happens.",
-    "People ask for this when Event Tick is slow or a Blueprint will not compile.",
-    "People ask for this when avoiding hard reference webs in UE5."
-   ]
-  },
-  "gamedev-skills/unreal-cpp-gameplay": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when writing Unreal Engine 5 C++ gameplay classes: UCLASS, UPROPERTY, Actors and Pawns.",
-    "People ask for this when seeing GENERATED_BODY, \"unresolved external symbol\" or UHT errors, or using Live Coding and Build.cs.",
-    "People ask for this when making pointers garbage-collection safe and building from the command line.",
-    "People ask for this when fixing UE C++ compile issues."
-   ]
-  },
-  "gamedev-skills/unreal-enhanced-input": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when wiring player movement, look or fire in Unreal with Enhanced Input: Input Actions and Mapping Contexts.",
-    "People ask for this when building a key rebind menu in Unreal.",
-    "People ask for this when input does nothing, stops after respawn or fires every frame.",
-    "People ask for this when using ETriggerEvent bindings, IA_ and IMC_ assets."
-   ]
-  },
-  "gamedev-skills/unreal-niagara": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when making particle effects in Unreal Engine 5 with Niagara: muzzle flashes, impacts, explosions.",
-    "People ask for this when an effect does not show, vanishes at the screen edge due to bounds, or never stops.",
-    "People ask for this when spawning Niagara systems from C++ or Blueprints and choosing GPU or CPU simulation.",
-    "People ask for this when working with NS_ assets and User parameters (replacing deprecated Cascade)."
-   ]
-  },
-  "gamedev-skills/unreal-packaging": {
-   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-   "lines": [
-    "People ask for this when packaging an Unreal Engine 5 game: Shipping builds, cooking and RunUAT BuildCookRun.",
-    "People ask for this when a packaged Unreal game shows a black screen, a map is missing, or \"BUILD FAILED\" appears.",
-    "People ask for this when reading cook logs and making pak/IoStore builds reproducible from a command line.",
-    "People ask for this when producing a standalone build that runs without the editor."
-   ]
-  },
   "gamedev-skills/visual-novel": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -1620,15 +990,6 @@
     "People ask for this when adding save-anywhere, backlog, skip-read-only text, and typewriter text effects.",
     "People ask for this when a save loads at the wrong line or an ending is unreachable.",
     "People ask for this when designing choice-driven branching stories and flags."
-   ]
-  },
-  "godogen/asset-gen": {
-   "pinned": "40542b6c8efbdc40112c2b004fbaa6d67141846d",
-   "lines": [
-    "People ask for this when a game needs generated art or audio: images, transparent PNGs, textured 3D models, rigged characters, sound effects, voice lines.",
-    "People ask for this when generating assets locally for free on a GPU with godogen_assets (Qwen-Image, TRELLIS.2).",
-    "People ask for this when using paid APIs like Gemini, Grok, Tripo 3D, Gemini TTS or Lyria music for game content.",
-    "People ask for this when creating lip-synced speech and animated sprites from video."
    ]
   },
   "humanizer/humanizer": {
@@ -1928,15 +1289,6 @@
     "People ask for this when wanting a free utility to attract organic traffic."
    ]
   },
-  "marketing-skills/image": {
-   "pinned": "1f837447b20bb6f0e72d87b80ece1c221c362c7d",
-   "lines": [
-    "People ask for this when creating, generating, editing or optimizing marketing images: blog hero images, social graphics, product mockups, banners and OG images.",
-    "People ask for this when deciding whether to generate with AI, design or photograph.",
-    "People ask for this when making visual assets for a campaign efficiently.",
-    "People ask for this when optimizing image size for the web."
-   ]
-  },
   "marketing-skills/influencer-marketing": {
    "pinned": "1f837447b20bb6f0e72d87b80ece1c221c362c7d",
    "lines": [
@@ -2187,15 +1539,6 @@
     "People ask for this when asking what to post, which format to favor, writing threads, carousels, short video scripts or content calendars.",
     "People ask for this when turning commits into build-in-public posts or social listening.",
     "People ask for this when planning a posting schedule across platforms."
-   ]
-  },
-  "marketing-skills/video": {
-   "pinned": "1f837447b20bb6f0e72d87b80ece1c221c362c7d",
-   "lines": [
-    "People ask for this when making marketing videos with AI tools or code: product demos, AI avatars, Veo, Sora, HeyGen or Remotion.",
-    "People ask for this when deciding between screen recording, avatar, generated or templated video, and producing videos repeatably.",
-    "People ask for this when generating programmatic video with the Remotion framework.",
-    "People ask for this when producing explainer or demo clips efficiently."
    ]
   },
   "plan-critique/assumption-audit": {
@@ -3044,15 +2387,6 @@
     "People ask for this when annotating writing patterns for reflection."
    ]
   },
-  "scientific-skills/etetoolkit": {
-   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
-   "lines": [
-    "People ask for this when manipulating, comparing, annotating and visualizing phylogenetic trees (Newick or Nexus) with the ETE Toolkit.",
-    "People ask for this when computing Robinson-Foulds distances, pruning or rooting trees, or gene-tree reconciliation and duplication events.",
-    "People ask for this when adding NCBI or GTDB taxonomy to a tree or rendering publication-quality tree figures.",
-    "People ask for this when working with an existing tree rather than building one from sequences."
-   ]
-  },
   "scientific-skills/experimental-design": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -3078,15 +2412,6 @@
     "People ask for this when extracting channel metadata or event data to NumPy, handling multi-dataset files or creating FCS 3.1 files.",
     "People ask for this when exporting FCS data to tables or repairing file format issues.",
     "People ask for this when compensation or gating is not needed, otherwise FlowKit is used."
-   ]
-  },
-  "scientific-skills/flowkit": {
-   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
-   "lines": [
-    "People ask for this when analyzing flow cytometry data: spillover compensation, logicle or biexponential transforms and hierarchical gating.",
-    "People ask for this when reproducing a FlowJo 10 workspace analysis in Python or using GatingML strategies.",
-    "People ask for this when getting gated population counts, percentages and fluorescence summaries.",
-    "People ask for this when automating batch gating of FCS samples."
    ]
   },
   "scientific-skills/fluidsim": {
@@ -3401,15 +2726,6 @@
     "People ask for this when analyzing fluid flow experiments by cross-correlating interrogation windows and replacing spurious vectors.",
     "People ask for this when computing vorticity, strain rate and turbulence statistics from measured flow fields.",
     "People ask for this when doing flow visualization with seeded particles."
-   ]
-  },
-  "scientific-skills/opentrons-integration": {
-   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
-   "lines": [
-    "People ask for this when writing or fixing Opentrons robot protocols in the Python Protocol API v2 for Flex or OT-2 liquid handlers.",
-    "People ask for this when setting up deck layout, labware, pipettes, modules and runtime parameters, or troubleshooting Opentrons App analysis.",
-    "People ask for this when migrating or simulating a pipetting robot protocol.",
-    "People ask for this when the target is specifically an Opentrons robot and not multi-vendor automation."
    ]
   },
   "scientific-skills/paper-lookup": {
@@ -3826,15 +3142,6 @@
     "People ask for this when simplifying expressions or solving physics equations symbolically."
    ]
   },
-  "scientific-skills/tellurium": {
-   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
-   "lines": [
-    "People ask for this when simulating biochemical reaction networks from SBML or Antimony models with Tellurium and libRoadRunner.",
-    "People ask for this when studying kinetic parameters, concentration time courses and parameter perturbations.",
-    "People ask for this when exporting and replaying SBML plus SED-ML COMBINE archives for reproducible simulation.",
-    "People ask for this when modeling enzyme kinetics and signaling dynamics over time, not steady-state flux analysis."
-   ]
-  },
   "scientific-skills/torch-geometric": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -3979,14 +3286,6 @@
     "People ask for this when applying for a federal science grant."
    ]
   },
-  "scientific-writer/scholar-evaluation": {
-   "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
-   "lines": [
-    "People ask for this when a research paper, proposal or literature review needs a structured, scored quality assessment.",
-    "People ask for this when they want to know whether a manuscript is ready to submit to a target venue.",
-    "People ask for this when feedback on academic work should cover methodology, analysis and writing, criterion by criterion."
-   ]
-  },
   "scientific-writer/scientific-critical-thinking": {
    "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
    "lines": [
@@ -4041,24 +3340,6 @@
     "People ask for this when wanting developer slides instead of PowerPoint."
    ]
   },
-  "superpowers/brainstorming": {
-   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
-   "lines": [
-    "People ask for this when starting any creative work and the real need must be clarified first: new feature, component, behavior change or plan.",
-    "People ask for this when exploring what someone actually wants and why before building, including non-software things like a talk, business or renovation.",
-    "People ask for this when saying \"let's think this through\" or \"I want to build X\" before design.",
-    "People ask for this when turning a vague idea into a clear design through questions."
-   ]
-  },
-  "superpowers/diagnosing-superpowers": {
-   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
-   "lines": [
-    "People ask for this when a superpowers session went wrong: repeated work, ignored plans, a skill that did not fire, too slow or too costly.",
-    "People ask for this when wanting to know why the agent behaved a certain way by reading session transcripts, current or past.",
-    "People ask for this when building a bug report for the superpowers maintainers with evidence.",
-    "People ask for this when asking \"what is it doing\" or \"why is it so expensive\"."
-   ]
-  },
   "superpowers/dispatching-parallel-agents": {
    "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
    "lines": [
@@ -4066,24 +3347,6 @@
     "People ask for this when delegating separate problems to subagents with isolated context to speed things up.",
     "People ask for this when many unrelated test failures or bugs can be investigated in parallel.",
     "People ask for this when crafting focused instructions for several agents at once."
-   ]
-  },
-  "superpowers/executing-plans": {
-   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
-   "lines": [
-    "People ask for this when carrying out a written implementation plan yourself in the current session, task by task, inline.",
-    "People ask for this when no subagent tool is available or the human chose inline execution.",
-    "People ask for this when doing one final fresh-context review of the whole branch after finishing the plan.",
-    "People ask for this when following a plan step by step without delegating."
-   ]
-  },
-  "superpowers/finishing-a-development-branch": {
-   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
-   "lines": [
-    "People ask for this when the work is done and tests pass and a decision is needed: merge, open a pull request, keep or discard.",
-    "People ask for this when wrapping up a feature branch and cleaning up worktrees.",
-    "People ask for this when asking \"what do I do now that it is finished?\".",
-    "People ask for this when verifying tests then presenting options for finishing a branch."
    ]
   },
   "superpowers/receiving-code-review": {
@@ -4131,24 +3394,6 @@
     "People ask for this when practicing TDD discipline and being tempted to write the code before the test."
    ]
   },
-  "superpowers/using-git-worktrees": {
-   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
-   "lines": [
-    "People ask for this when starting feature work that needs an isolated workspace separate from the current checkout.",
-    "People ask for this when setting up a git worktree before executing an implementation plan.",
-    "People ask for this when wanting to work on another branch without disturbing uncommitted changes.",
-    "People ask for this when using native worktree tools or manual git worktree add."
-   ]
-  },
-  "superpowers/using-superpowers": {
-   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
-   "lines": [
-    "People ask for this when starting any conversation and needing to know how to find and invoke skills before responding.",
-    "People ask for this when deciding whether a skill applies, even with only a small chance.",
-    "People ask for this when asking how the skills system works.",
-    "People ask for this when bootstrapping the agent's skill-checking habit at session start."
-   ]
-  },
   "superpowers/verification-before-completion": {
    "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
    "lines": [
@@ -4167,15 +3412,6 @@
     "People ask for this when planning work from requirements and turning a spec into ordered, concrete steps."
    ]
   },
-  "superpowers/writing-skills": {
-   "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
-   "lines": [
-    "People ask for this when creating or editing a skill and verifying it works before deploying.",
-    "People ask for this when applying test-driven development to process documentation, such as writing a SKILL.md.",
-    "People ask for this when managing personal skills in the ~/.claude/skills directory.",
-    "People ask for this when testing that a skill triggers and changes agent behavior."
-   ]
-  },
   "text-to-cad/cad": {
    "pinned": "337ac4e3c820d37b14eff30f337f82fbf75343c6",
    "lines": [
@@ -4183,87 +3419,6 @@
     "People ask for this when exporting STEP, STL, 3MF, GLB or DXF files, measuring geometry or animating an assembly.",
     "People ask for this when checking whether a part can be machined, cut, bent, molded or 3D printed.",
     "People ask for this when saying \"design a bracket\", \"model this part\" or \"change the hole size\"."
-   ]
-  },
-  "text-to-cad/engineering-drawing": {
-   "pinned": "337ac4e3c820d37b14eff30f337f82fbf75343c6",
-   "lines": [
-    "People ask for this when making a 2D engineering drawing PDF: orthographic views, hidden lines, dimensions, hole callouts and a title block.",
-    "People ask for this when needing shop or manufacturing drawings, a dimensioned print, or \"2D views of this part\".",
-    "People ask for this when the drawing must follow the 3D model's geometry.",
-    "People ask for this when not looking for DXF cut layouts or flat patterns."
-   ]
-  },
-  "text-to-cad/fea": {
-   "pinned": "337ac4e3c820d37b14eff30f337f82fbf75343c6",
-   "lines": [
-    "People ask for this when asking whether a part will hold, break or is strong enough under load, or how much it bends or sags.",
-    "People ask for this when running a linear static stress analysis with CalculiX on a STEP or CAD model for von Mises stress and safety factor.",
-    "People ask for this when finding where a part is most stressed or how much weight it can carry.",
-    "People ask for this when doing finite element analysis (FEA) on a bracket or assembly."
-   ]
-  },
-  "text-to-cad/pcb": {
-   "pinned": "337ac4e3c820d37b14eff30f337f82fbf75343c6",
-   "lines": [
-    "People ask for this when designing or reviewing a KiCad circuit board and schematic: parts, nets, placement, routing, ERC and DRC.",
-    "People ask for this when preparing a board for ordering from JLCPCB or PCBWay: fab limits, decoupling, track width for current, BOM sourcing.",
-    "People ask for this when exporting Gerbers, netlist, BOM or a STEP for enclosure design.",
-    "People ask for this when making a printed circuit board layout."
-   ]
-  },
-  "text-to-cad/print3d": {
-   "pinned": "337ac4e3c820d37b14eff30f337f82fbf75343c6",
-   "lines": [
-    "People ask for this when slicing an STL, 3MF or OBJ file into printer-ready G-code with OrcaSlicer for Prusa, Bambu Lab, Creality or Voron printers.",
-    "People ask for this when sending a sliced model to a Bambu Lab printer via Bambu Studio or Bambu Connect.",
-    "People ask for this when saying \"print this part\" or \"slice this model\", without automatically starting the print.",
-    "People ask for this when getting a 3D model ready to print."
-   ]
-  },
-  "text-to-cad/render": {
-   "pinned": "337ac4e3c820d37b14eff30f337f82fbf75343c6",
-   "lines": [
-    "People ask for this when making photoreal renders or videos of a CAD model with Blender: hero shot, README picture, product post, turntable.",
-    "People ask for this when showing a mechanism's motion as a film or animation.",
-    "People ask for this when lighting and framing a STEP model, drafting in EEVEE, finishing in Cycles on the GPU or saving a .blend file.",
-    "People ask for this when producing pretty images for people rather than checking geometry."
-   ]
-  },
-  "text-to-cad/robot-simulation": {
-   "pinned": "337ac4e3c820d37b14eff30f337f82fbf75343c6",
-   "lines": [
-    "People ask for this when generating or reviewing robot descriptions: URDF, SRDF or MuJoCo MJCF files for ROS, MoveIt and MuJoCo.",
-    "People ask for this when making a simulation scene from a CAD model's joints, materials and collisions.",
-    "People ask for this when writing links, joints, inertials, MoveIt planning groups, actuators or keyframes by hand.",
-    "People ask for this when preparing a robot model for motion planning, not running the simulation."
-   ]
-  },
-  "text-to-cad/sendcutsend": {
-   "pinned": "337ac4e3c820d37b14eff30f337f82fbf75343c6",
-   "lines": [
-    "People ask for this when checking DXF or STEP files before ordering from SendCutSend.com: upload readiness and preflight report.",
-    "People ask for this when verifying material, thickness, SKU and service availability for laser cutting, CNC routing and bending.",
-    "People ask for this when checking tapping, countersinking, hardware insertion and finishing options on a sheet metal part order.",
-    "People ask for this when wanting to know if a laser cut part will be accepted by the service."
-   ]
-  },
-  "trail-of-bits-skills/audit-context-building": {
-   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
-   "lines": [
-    "People ask for this when starting a security audit on unfamiliar code and wanting to understand how it works before hunting for bugs.",
-    "People ask for this when they inherited a codebase to review and cannot judge any finding because nobody knows what each part assumes.",
-    "People ask for this when mapping what each function assumes, guarantees and depends on elsewhere, ahead of a threat model or architecture review.",
-    "People ask for this when they want a context map only, with no vulnerability verdicts, fixes or severity ratings yet."
-   ]
-  },
-  "trail-of-bits-skills/c-review": {
-   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
-   "lines": [
-    "People ask for this when doing a security review of C or C++ code for memory safety bugs.",
-    "People ask for this when they ship a native daemon or service written in C and worry an attacker could crash it or run code through bad input.",
-    "People ask for this when hunting buffer overflows, integer overflows, use-after-free, double free, race conditions and type confusion in userspace C/C++.",
-    "People ask for this when auditing Linux or macOS daemons or Windows services written in C or C++, not kernel drivers or managed languages."
    ]
   },
   "trail-of-bits-skills/cvss-scoring": {
@@ -4282,15 +3437,6 @@
     "People ask for this when a change touches login, payments or crypto and they want to know what else it could break before merging.",
     "People ask for this when checking with git blame whether a change brings back a bug that was fixed before, and counting callers to size the blast radius.",
     "People ask for this when finding which modified lines have no test covering them and writing up the security review as a markdown report."
-   ]
-  },
-  "trail-of-bits-skills/dimensional-analysis": {
-   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
-   "lines": [
-    "People ask for this when auditing code for unit or decimal scaling bugs, such as mixing values with different units.",
-    "People ask for this when a DeFi protocol pays out a million times too much because one token has 6 decimals and another has 18.",
-    "People ask for this when checking WAD and RAY fixed-point math, the wrong token's decimals, or seconds mixed with milliseconds in formulas.",
-    "People ask for this when annotating a codebase with comments that record the unit and scale of each value."
    ]
   },
   "trail-of-bits-skills/fp-check": {
@@ -4318,15 +3464,6 @@
     "People ask for this when users of their library keep misusing it in insecure ways and they wonder if the design itself is the problem.",
     "People ask for this when finding footguns like dangerous defaults, algorithm choice left to the caller, silent failures and stringly-typed security settings.",
     "People ask for this when checking whether a crypto or auth interface is secure by default and misuse-resistant."
-   ]
-  },
-  "trail-of-bits-skills/spec-to-code-compliance": {
-   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
-   "lines": [
-    "People ask for this when checking whether code actually does what its whitepaper, protocol spec or design document says.",
-    "People ask for this when the docs promise one thing and they suspect the implementation quietly does something else.",
-    "People ask for this when listing which requirements hold, which the code contradicts, which are missing, and what the code does that no document mentions.",
-    "People ask for this when comparing a smart contract against its whitepaper or a service against its README guarantees."
    ]
   },
   "trail-of-bits-skills/variant-analysis": {

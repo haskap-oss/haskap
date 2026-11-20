@@ -295,9 +295,9 @@ def test_the_library_needs_no_sources(monkeypatch):
     def no_source(e, root):
         return None
 
+    with_sources = [s.id for s in library.skills()]
     monkeypatch.setattr(library, "from_source", no_source)
-    assert len(library.skills()) == sum(
-        len(r["skills"]) for r in library.read_skills()["entries"].values())
+    assert [s.id for s in library.skills()] == with_sources and len(with_sources) > 300
     current = library.read_skills()
     doc, behind = library.generate(current=current)
     assert behind == [] and doc["entries"] == current["entries"]

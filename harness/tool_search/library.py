@@ -11,7 +11,8 @@
 # shipped as data (data/tool_search/skills.json, SKILLS), made from the sources by
 # scripts/tool_search_skills.py and keyed to the entry's pinned commit. Only
 # the entries adapters/index.yaml lists are searched: an unlisted adapter's skills are not
-# offered, and only skill packs (manifest kind "skill-pack"): their skills are the product.
+# offered, and only skill packs (manifest kind "skill-pack"), and of each only the skills its
+# manifest offers (pack.skills): their skills are the product.
 # Another entry's SKILL.md files (Ralph's, Bernstein's, Codex's, Gas City's...) are its own
 # instructions for its own agents, never tools for a person's task; that entry is offered whole.
 # Each skill carries its entry's licence facts (harness.entries.areas): its area, and
@@ -172,9 +173,17 @@ def skills(base: Path | None = None, lines: dict | None = None,
         m = e.manifest
         if m.kind != PACK:
             continue
+        # Only the skills the pack's manifest offers (pack.skills): a skill it leaves out (one
+        # that needs the network, an account or the pack's own commands) is never searched.
+        offered_names = {sk.name for sk in m.pack.skills}
+        offered_paths = {sk.path.strip("/") for sk in m.pack.skills}
         facts = areas.facts(m)
         outside = facts["area"] != areas.MAIN
         for row in (known.get(entry_id) or {}).get("skills") or []:
+            folder = str(row.get("path") or "").rsplit("/SKILL.md", 1)[0]
+            if row["name"] not in offered_names and not any(
+                    folder.endswith("/" + op) or folder == op for op in offered_paths):
+                continue
             sid = f"{entry_id}/{row['name']}"
             got = written.get(sid) or {}
             out.append(Skill(
