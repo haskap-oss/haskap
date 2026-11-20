@@ -199,10 +199,13 @@ def test_a_task_names_its_topic_after_its_settings():
                               "Why haskap\nberries are blue\n")
     assert topic == "Why haskap berries are blue"
     assert s == {"aspect": "16:9", "voice": "am_michael", "prompt": "one sentence",
-                 "language": "en-US"}
+                 "language": "en-US", "footage": "local", "post": ""}
+    _t, s = mod.parse_task("footage: Pexels\npost: tiktok, youtube, tiktok\nX")
+    assert (s["footage"], s["post"]) == ("pexels", "tiktok,youtube")
     assert mod.parse_task("language: fr-fr\nLes baies")[1]["voice"] == "ff_siwis"
     for bad, why in (("aspect: 4:3\nX", "aspect"), ("language: de-DE\nX", "language"),
-                     ("voice: Heart\nX", "not a Kokoro voice"), ("voice: af_heart\n", "topic")):
+                     ("voice: Heart\nX", "not a Kokoro voice"), ("voice: af_heart\n", "topic"),
+                     ("footage: getty\nX", "footage"), ("post: myspace\nX", "post")):
         with pytest.raises(ValueError, match=why):
             mod.parse_task(bad)
 
@@ -211,6 +214,34 @@ def test_it_refuses_without_materials_rather_than_download_stock_footage(tmp_pat
     ctx = _ctx(tmp_path, "The haskap berry")
     with pytest.raises(ValueError, match="no image or clip.*stock footage is not"):
         _runner().prepare(ctx)
+
+
+# Stock footage and posting use the person's own accounts (harness.entries.accounts): without
+# them connected the run says what to connect; with them, its config.toml carries their keys
+# and the cross-posting settings (and only its config.toml, never its environment).
+def test_stock_footage_and_posting_use_the_persons_own_accounts(tmp_path, monkeypatch):
+    from harness.entries import accounts
+
+    for text, why in (("footage: pexels\nThe haskap berry", "Pexels account"),
+                      ("post: tiktok\nThe haskap berry", "Upload-Post account")):
+        with pytest.raises(ValueError, match=why):
+            _runner().prepare(_ctx(tmp_path, text))
+    monkeypatch.setattr(accounts, "env_for", lambda m: {
+        "PEXELS_API_KEY": "px-key", "UPLOAD_POST_API_KEY": "up-key",
+        "UPLOAD_POST_USERNAME": "me"})
+    from adapters.moneyprinter_turbo_adapter import runner as mod
+
+    _t, settings = mod.parse_task("footage: pexels\npost: tiktok, youtube\nX")
+    cfg = mod.config_toml(_ctx(tmp_path, "X"), "m", Path("/ff"), settings,
+                          accounts.env_for(None))
+    for line in ('video_source = "pexels"', 'pexels_api_keys = ["px-key"]',
+                 "upload_post_enabled = true", 'upload_post_api_key = "up-key"',
+                 'upload_post_username = "me"', 'upload_post_platforms = ["tiktok", "youtube"]',
+                 "upload_post_auto_upload = true"):
+        assert line in cfg, line
+    m = registry.load_one("moneyprinter-turbo").manifest
+    assert m.accounts == ("pexels", "pixabay", "upload-post") and m.risk.tier == "R3"
+    assert m.network.web == "public"
 
 
 def test_its_config_points_its_model_at_the_proxy_and_its_voice_inside_the_jail(tmp_path):
