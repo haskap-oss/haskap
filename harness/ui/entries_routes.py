@@ -255,7 +255,20 @@ def card(e) -> dict:
             "support": sup, "needs_model": _protocol(m) != "none",
             "has_graph": m.graph is not None,
             # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
-            "skills": [s.name for s in m.pack.skills] if m.pack is not None else []}
+            "skills": [s.name for s in m.pack.skills] if m.pack is not None else [],
+            # Its own third-party accounts (harness.entries.accounts): each with whether the
+            # person connected it in Settings (never a value).
+            "accounts": [{"id": a["id"], "name": a["name"], "connected": a["connected"]}
+                         for a in _accounts_of(m)]}
+
+
+# Returns: The status of the accounts manifest ``m`` declares ([] for none).
+def _accounts_of(m) -> list[dict]:
+    if not m.accounts:
+        return []
+    from harness.entries import accounts
+
+    return accounts.status(m.accounts)
 
 
 # Returns: GET /api/catalog: {"shelves": [{"id", "title", "short", "blurb", "count", "groups": [{"id",

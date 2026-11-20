@@ -65,6 +65,10 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+# Its own accounts (harness.entries.accounts), connected on its page's Setup and handed to its
+# run only in its sealed .env: its messaging gateways' bots, Nous Portal's tool gateway and fal.ai
+# for its image generation.
+accounts: [telegram, discord, slack, nous-portal, fal]
 models:
   # A custom endpoint at Haskap's proxy on every connection: Chat Completions on all but an
   # Anthropic key, where it speaks Anthropic Messages (runner.py, api_mode). Its vision,
