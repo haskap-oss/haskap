@@ -76,16 +76,14 @@ const NEWPLAN_CSS = `
 .np-survey .np-survey-other input{flex:1;min-width:0;border:0;border-radius:0;background:transparent;height:40px;padding:0;font-size:14px;color:var(--ink);box-shadow:none;outline:none}
 .np-survey-keys{color:var(--faint);font-size:11.5px;padding:6px 4px 0;text-align:center}
 @media (max-width:640px){.np-agent dl{grid-template-columns:1fr}}
-/* Haskap's opening of New agent and New workflow, on the new conversation's page: its message
-   (Haskap's mark and name, as in a conversation) with three suggestions in the start page's style. */
-.np-msgs.np-opening{margin:26px 0 0}
-.np-msgs.np-opening > .np-msg[data-who=planner]{max-width:min(760px,calc(100% - 40px));color:var(--ink)}
-.np-opening .np-opening-text{margin:0;max-width:none;font-size:15px;line-height:1.6;color:var(--ink)}
-.np-opening .prompt-ideas.np-opening-ideas{margin:12px 0 2px}
-.np-opening .prompt-ideas-list{grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:8px}
-.np-opening .prompt-ideas .prompt-idea,.np-opening .prompt-ideas .prompt-idea:first-child{min-height:0;padding:8px 10px;border:1px solid var(--line-soft);border-radius:var(--r-box);background:var(--bg)}
-.np-opening .prompt-ideas .prompt-idea:hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent-ring)}
-.np-opening .prompt-ideas .prompt-idea:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+/* Haskap's opening of New agent and New workflow: its first message in an ordinary conversation
+   (no heading, logo or suggestion cards), at the top of the page as a conversation's first
+   message is. */
+.main:has([data-part=welcome][data-opening]) .chat{align-items:flex-start}
+.main:has([data-part=welcome][data-opening]) .thread{max-width:930px}
+.empty[data-opening]{padding-top:12px}
+.np-msgs.np-opening{margin:0}
+.np-opening .np-opening-text{color:var(--ink)}
 `;
 (() => { const s = document.createElement('style'); s.id = 'newplan-css'; s.textContent = NEWPLAN_CSS; document.head.append(s); })();
 
@@ -161,10 +159,10 @@ function npOpeningShown(){
 
 // Haskap's own first message on the new conversation's page, for New agent and New workflow
 // (npNewIntent 'agent' or 'workflow'): put into box (the welcome page) as a Haskap message (its
-// logo, "Haskap" above it), never as the person's; its words and three suggestions come from GET
-// /api/agents/opening, which the server assembles from the catalog and the repository's file names
-// with no model call. A suggestion sends its request as the person's message (the composer's own
-// Send, with the intent); from there it is a normal conversation. Returns: whether it drew one.
+// logo, "Haskap" above it), never as the person's. Its words, examples included, come whole from
+// GET /api/agents/opening, which the server assembles from the catalog and the repository's file
+// names with no model call (scripted: drawn at once, no typing dots). The person's reply is the
+// conversation's next message; from there it is a normal conversation. Returns: whether it drew one.
 function npOpeningInto(box){
   const intent = typeof npNewIntent === 'string' ? npNewIntent : '';
   if (intent !== 'agent' && intent !== 'workflow') { npOpening = null; return false; }
@@ -179,32 +177,11 @@ function npOpeningInto(box){
   api(q).then(o => {
     if (!said.isConnected || npNewIntent !== intent || npNewPack !== pack) return;
     if (!o || o.error) { said.append(el('p', 'np-problem', (o && o.error) || 'Haskap could not open this.')); return; }
-    const text = el('p', 'np-opening-text', o.text); text.dataset.part = 'np-opening-text';
-    const ideas = el('div', 'prompt-ideas np-opening-ideas'); ideas.dataset.part = 'np-opening-ideas';
-    ideas.setAttribute('aria-label', 'Suggestions');
-    const list = el('div', 'prompt-ideas-list');
-    for (const s of o.suggestions || []) {
-      const b = el('button', 'prompt-idea'); b.type = 'button'; b.dataset.part = 'np-opening-suggestion';
-      b.append(el('span', 'prompt-idea-label', s.label), el('span', 'prompt-idea-detail', s.request));
-      b.onclick = () => npSuggest(s.request);
-      list.append(b);
-    }
-    ideas.append(list); said.append(text, ideas);
+    // The whole message, examples included, drawn as any message of Haskap's (Markdown).
+    const text = md(o.text || ''); text.classList.add('np-opening-text'); text.dataset.part = 'np-opening-text';
+    said.append(text);
   }).catch(e => { if (said.isConnected && e.message !== 'locked') said.append(el('p', 'np-problem', 'Haskap could not open this: ' + e.message)); });
   return true;
-}
-
-// Sends a suggestion of Haskap's opening as the person's first message: the request goes in the
-// box and the composer's Send sends it, with the intent and pack. A box that is held (the start
-// page's steps not done) says why and sends nothing; a draft already in the box is kept and
-// nothing is sent (as the start page's ideas keep one), so nothing typed is lost.
-function npSuggest(request){
-  const box = $('#input'), send = $('#send');
-  if (!box || !send) return;
-  if (box.readOnly || send.disabled) { announce(box.readOnly ? box.placeholder : 'Haskap cannot take a message yet.'); return; }
-  if (box.value.trim()) { announce('Your draft is kept. Clear it first to send a suggestion.'); box.focus(); return; }
-  box.value = request; box.dispatchEvent(new Event('input', {bubbles: true}));
-  send.click();
 }
 
 // The agent Haskap proposed (v.agent: {version, fields, tools, skills, saved, edit_of}): its name,

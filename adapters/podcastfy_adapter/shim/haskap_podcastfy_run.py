@@ -109,6 +109,10 @@ def fetch(url: str) -> tuple[str, str]:
         "read" if text.strip() else "the page has no text")
 
 
+# The links its own YouTube transcriber reads (as the runner's is_youtube).
+YOUTUBE = re.compile(r"^https?://(www\.|m\.)?(youtube\.com/(watch|shorts|live)|youtu\.be/)")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Make a podcast with Podcastfy.")
     ap.add_argument("--request", required=True, help="the run's request (JSON)")
@@ -126,7 +130,13 @@ def main(argv: list[str] | None = None) -> int:
                      "voices": req["voices"], "longform": req["longform"]}
 
     parts = [req["notes"]] if req.get("notes") else []
+    videos = []
     for url in req.get("urls", []):
+        if YOUTUBE.match(url):
+            # Its own YouTube transcriber reads it (through the public-web way out).
+            videos.append(url)
+            summary["pages"].append({"url": url, "status": "read by its YouTube transcriber"})
+            continue
         text, status = fetch(url)
         summary["pages"].append({"url": url, "status": status, "characters": len(text)})
         if text:
@@ -136,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
                      + Path(doc).read_text(encoding="utf-8", errors="replace")[:MAX_PAGE])
     text = "\n\n".join(parts)[:MAX_TEXT]
     pdfs = list(req.get("pdfs", []))
-    if not text.strip() and not pdfs:
+    if not text.strip() and not pdfs and not videos:
         summary["status"] = "nothing to read"
         (out / "podcast.json").write_text(json.dumps(summary, indent=2) + "\n")
         print("nothing could be read to make the podcast from", file=sys.stderr)
@@ -152,7 +162,8 @@ def main(argv: list[str] | None = None) -> int:
         from podcastfy.client import generate_podcast
 
         made = generate_podcast(
-            urls=pdfs or None, text=text or None, tts_model="openai",
+            urls=(pdfs + videos) or None, text=text or None,
+            tts_model=req.get("tts", "openai"),
             transcript_only=req["transcript_only"],
             conversation_config=req["conversation"], llm_model_name=req["model"],
             api_key_label=req["key_label"], longform=req["longform"])

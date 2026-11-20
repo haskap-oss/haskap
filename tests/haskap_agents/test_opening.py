@@ -42,10 +42,22 @@ def packs(monkeypatch, tmp_path):
 def test_new_agent_with_no_pack_installed(monkeypatch, tmp_path):
     install_packs(monkeypatch, tmp_path, {})
     o = opening.assemble("agent")
-    assert o["text"].startswith("I can make an agent for a job you do often.")
-    assert "once you install them from the Catalog" in o["text"] and o["text"].endswith("pick one:")
+    assert o["text"].startswith("I'm Haskap. I can make an agent for a job you do often.")
+    assert "once you install them from the Catalog" in o["text"] and "pick one" not in o["text"]
     assert len(o["suggestions"]) == 3 and o["pack"] is None
     assert all(s["label"] and s["request"].startswith("Make an agent") for s in o["suggestions"])
+
+
+# The opening is one scripted message: the lead, what an agent or workflow has, how making one
+# goes, and the three examples written into it as a list, last.
+@pytest.mark.parametrize("kind,has", [("agent", "**What an agent has**"),
+                                      ("workflow", "**What a workflow has**")])
+def test_the_opening_is_one_message_with_its_examples_written_in(packs, kind, has):
+    o = opening.assemble(kind)
+    t = o["text"]
+    assert has in t and "**How it goes**" in t
+    examples = t.split("**For example**\n", 1)[1].splitlines()
+    assert examples == [f"- {s['request']}" for s in o["suggestions"]] and len(examples) == 3
 
 
 # New agent with packs installed: it names two of them with what each is for, and suggests agents
@@ -56,7 +68,7 @@ def test_new_agent_names_installed_packs_that_fit_the_repository(packs, tmp_path
     (repo / "slides.md").write_text("# Talk\n")
     o = opening.assemble("agent", repo=repo)
     assert "slides" in o["signals"]
-    assert o["text"].startswith("I can make an agent for a job you do often. It can use skills "
+    assert o["text"].startswith("I'm Haskap. I can make an agent for a job you do often. It can use skills "
                                 "from your installed packs, like Slidev (slides) or ")
     first = o["suggestions"][0]
     assert first == {"label": "Make developer slides",
@@ -74,7 +86,7 @@ def test_new_agent_names_installed_packs_that_fit_the_repository(packs, tmp_path
 # uses it; one not installed says Haskap asks first.
 def test_new_agent_from_a_pack_names_it(packs):
     o = opening.assemble("agent", pack="plan-critique", repo=None)
-    assert o["text"].startswith("I can make an agent that uses Plan Critique.")
+    assert o["text"].startswith("I'm Haskap. I can make an agent that uses Plan Critique.")
     assert o["pack"] == {"id": "plan-critique", "name": "Plan Critique", "installed": True,
                          "skills": ["red-team-review", "assumption-audit"]}
     assert all("Plan Critique" in s["request"] for s in o["suggestions"]), o["suggestions"]
@@ -86,18 +98,18 @@ def test_new_agent_from_a_pack_names_it(packs):
     assert "PM Skills isn't installed yet, so I'll ask before using it." in gone["text"]
     # A pack with no skills an agent can carry says it fits a workflow better.
     marp = opening.assemble("agent", pack="marp")
-    assert marp["text"].startswith("Marp runs as a catalog entry and has no skills an agent can carry")
+    assert marp["text"].startswith("I'm Haskap. Marp runs as a catalog entry and has no skills an agent can carry")
 
 
 # New workflow: what a workflow is, the installed entries, and three suggestions each chaining two
 # entries; opened from a pack's "Add to a workflow", every suggestion uses the pack.
 def test_new_workflow_chains_entries_and_names_the_chosen_pack(packs):
     o = opening.assemble("workflow")
-    assert o["text"].startswith(LEAD) and len(o["suggestions"]) == 3
+    assert o["text"].startswith("I'm Haskap. " + LEAD) and len(o["suggestions"]) == 3
     assert all(s["request"].startswith("Make a workflow I can run again: ") and ", then " in s["request"]
                for s in o["suggestions"])
     p = opening.assemble("workflow", pack="slidev")
-    assert p["text"].startswith(LEAD + " I'll build it around Slidev, to make developer slides.")
+    assert p["text"].startswith("I'm Haskap. " + LEAD + " I'll build it around Slidev, to make developer slides.")
     assert all("Slidev" in s["request"] for s in p["suggestions"]), p["suggestions"]
 
 

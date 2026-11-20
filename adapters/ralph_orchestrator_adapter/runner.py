@@ -12,9 +12,10 @@
 #   --dangerously-skip-permissions; the wrapper drops those, so Claude Code's adapter's own
 #   (no settings files; web search, web fetch and sub-agents off) are the ones that hold. The
 #   hat's arguments give only the per-run model and turn limit.
-#   Ralph's memories, tasks, skills, lifecycle hooks, parallel loops and preflight are off,
-#   and its update check (its only call home) is turned off by its documented variable; its
-#   jail has no way out but the run's anyway.
+#   Ralph's memories, tasks, built-in skills and parallel loops are on, as by its own
+#   defaults; its lifecycle hooks and preflight are off, as by its own defaults too (no hook is
+#   configured, and preflight runs only when asked); its update check (its only call home) is
+#   turned off by its documented variable; its jail has no way out but the run's anyway.
 #   On a run with a second connection (ctx.more; its manifest's models.max_connections),
 #   the reviewers come from two model families: each connection's agent is the one that
 #   serves it (host_agents.choose: the Claude plan's Claude Code, the ChatGPT plan's Codex),
@@ -178,11 +179,13 @@ def config(reviewers: Sequence[Hat], coordinator: Hat, runtime: int) -> dict:
              "under .ralph/review/."),
             ("Every finding names its evidence: a file:line of the change or the working "
              "copy, or a command's output.")]},
-        "memories": {"enabled": False},
-        "tasks": {"enabled": False},
-        "skills": {"enabled": False},
+        # Its own defaults (docs/guide/configuration.md): memories, tasks, its built-in skills
+        # and parallel loops on; no lifecycle hook configured; preflight only when asked.
+        "memories": {"enabled": True},
+        "tasks": {"enabled": True},
+        "skills": {"enabled": True},
         "hooks": {"enabled": False},
-        "features": {"parallel": False, "auto_merge": False, "preflight": {"enabled": False}},
+        "features": {"parallel": True, "auto_merge": False, "preflight": {"enabled": False}},
         "hats": hats,
     }
 
@@ -218,8 +221,9 @@ def build_settings(text: str) -> tuple[str, int]:
 
 # Returns: Ralph's configuration for the build: its own code-assist hats come from its binary
 #   (-H builtin:code-assist, unmodified); this gives only the backend every hat runs on
-#   (``hat``'s: its model and turn limit), its task queue and memories (which those hats
-#   use), and everything else of its off (skills, lifecycle hooks, parallel loops, preflight).
+#   (``hat``'s: its model and turn limit), and the rest as by its own defaults: its task
+#   queue, memories, built-in skills and parallel loops on, no lifecycle hook configured,
+#   preflight only when asked.
 def build_config(hat: Hat, runtime: int) -> dict:
     own = backend(hat)
     return {
@@ -228,9 +232,9 @@ def build_config(hat: Hat, runtime: int) -> dict:
         "adapters": {"default": {"timeout": INACTIVITY}},
         "memories": {"enabled": True},
         "tasks": {"enabled": True},
-        "skills": {"enabled": False},
+        "skills": {"enabled": True},
         "hooks": {"enabled": False},
-        "features": {"parallel": False, "auto_merge": False, "preflight": {"enabled": False}},
+        "features": {"parallel": True, "auto_merge": False, "preflight": {"enabled": False}},
     }
 
 

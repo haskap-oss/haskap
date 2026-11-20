@@ -1,6 +1,6 @@
 # tests/entries/test_marketing_skills_pack.py
 # Purpose: Checks the Marketing Skills entry ("Write marketing copy; fix my landing page"): every
-#   skill offered but the two whose making needs a generation service's key (image, video);
+#   skill offered (image through Haskap's image route, video in code);
 #   its web research through its host's Haskap search and fetch; its one installed program,
 #   the pinned Node.js, on its host's PATH; its brief naming its scripts by their real path;
 #   and, where it is installed, the real jail running
@@ -25,8 +25,7 @@ import pytest
 from harness.entries import broker, install, packs, registry
 
 NODE = "https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz"
-# The skills not offered: their making is through generation services that need a key.
-NEEDS_A_KEY = {"image", "video"}
+# Every skill is offered: image through Haskap's image route, video in code.
 
 
 def _entry() -> registry.Entry:
@@ -40,12 +39,13 @@ def test_every_skill_but_those_that_need_a_key_is_offered():
     m = e.manifest
     upstream = {p.name for p in (e.source_dir / "skills").iterdir() if (p / "SKILL.md").is_file()}
     offered = {s.name for s in m.pack.skills}
-    assert offered == upstream - NEEDS_A_KEY
+    assert offered == upstream
     assert {s.path for s in m.pack.skills} == {f"skills/{n}" for n in offered}
     assert packs.problems(e) == []
     # Its scripts' skills are R1, so the pack is.
     assert {s.name for s in m.pack.skills if s.risk == "R1"} == {
-        "conversion-tracking", "reverse-engineer-marketing"}
+        "conversion-tracking", "reverse-engineer-marketing", "image", "video"}
+    assert m.network.images is True
     assert m.risk.tier == "R1" == m.pack.tier
 
 

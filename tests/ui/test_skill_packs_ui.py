@@ -96,25 +96,35 @@ def _use_it(page, eid: str) -> dict:
           overflow: document.documentElement.scrollWidth - innerWidth}}""")
 
 
-# The opening on the new conversation's page, once drawn: its heading, its words (a Haskap message:
-# who, Haskap's mark), its suggestions, and the requests the page made.
+# The opening on the new conversation's page, once drawn: whether the start page's heading, logo
+# or idea cards show (none should), its words (a Haskap message: who, Haskap's mark), the examples
+# written into it (its last list, under For example), and the requests the page made.
 def _opening(page) -> dict:
     return page.js("""await until(() => view.kind === 'none'
           && document.querySelector('[data-part=np-opening] [data-part=np-opening-text]'), 15000);
         const o = document.querySelector('[data-part=np-opening]'), m = o.querySelector('.np-msg');
-        return {heading: document.querySelector('[data-part=greeting]').innerText, who: m.dataset.who,
-          name: m.querySelector('.np-who').innerText, logo: m.hasAttribute('data-logo'),
+        const shown = s => { const e = document.querySelector(s); return !!e && !!e.offsetParent; };
+        return {heading: shown('[data-part=greeting]'), logo_hero: shown('.welcome-logo'),
+          cards: shown('[data-part=prompt-ideas]') || !!o.querySelector('button'),
+          who: m.dataset.who, name: m.querySelector('.np-who').innerText, logo: m.hasAttribute('data-logo'),
           text: o.querySelector('[data-part=np-opening-text]').innerText,
-          ideas: [...o.querySelectorAll('[data-part=np-opening-suggestion]')].map(b =>
-            [b.querySelector('.prompt-idea-label').innerText, b.querySelector('.prompt-idea-detail').innerText]),
+          ideas: [...([...o.querySelectorAll('[data-part=np-opening-text] ul')].pop() || {querySelectorAll: () => []}).querySelectorAll('li')].map(li => li.innerText),
           hint: document.getElementById('hint').innerText, placeholder: document.getElementById('input').placeholder,
           reqs: window.__reqs.slice(), overflow: document.documentElement.scrollWidth - innerWidth}""")
 
 
+# Replies to the opening as a person would: types the words in the box and presses Send.
+def _reply(page, words: str) -> None:
+    page.js(f"""const i = document.getElementById('input'); i.value = {words!r};
+        i.dispatchEvent(new Event('input', {{bubbles: true}})); return 1""")
+    page.js("await until(() => !document.getElementById('send').disabled, 15000); return 1")
+    page.click("#send")
+
+
 # Use it on an installed pack: Ask Haskap to use it types "Use Premortem to " in a new conversation's
 # box (unsent, the cursor at its end); Make an agent with it opens New agent with Haskap's opening
-# naming Premortem at once, with no model request, and a suggestion sends as the person's message
-# (kept after Haskap's opening as its first); Add to a workflow opens New workflow naming it.
+# naming Premortem at once, as an ordinary first message (no heading or cards), with no model
+# request; the person's reply is kept after Haskap's opening; Add to a workflow opens New workflow naming it.
 def test_use_it_on_an_installed_pack(world, tmp_path):
     from harness.haskap_agents import planner
 
@@ -137,31 +147,35 @@ def test_use_it_on_an_installed_pack(world, tmp_path):
         _use_it(page, "premortem")
         page.click("[data-part=catalog-use-agent]")
         o = _opening(page)
-        assert o["heading"] == "New agent" and o["who"] == "planner" and o["name"] == "Haskap" and o["logo"], o
-        assert o["text"].startswith("I can make an agent that uses Premortem."), o
-        assert len(o["ideas"]) == 3 and all("Premortem" in x[1] for x in o["ideas"]), o["ideas"]
+        assert not o["heading"] and not o["logo_hero"] and not o["cards"], o
+        assert o["who"] == "planner" and o["name"] == "Haskap" and o["logo"], o
+        assert o["text"].startswith("I'm Haskap. I can make an agent that uses Premortem."), o
+        assert len(o["ideas"]) == 3 and all("Premortem" in x for x in o["ideas"]), o["ideas"]
         assert [r for r in o["reqs"] if "/api/agents/opening" in r[1]] == [["GET", "/api/agents/opening?for=agent&pack=premortem"]], o["reqs"]
         assert not [r for r in o["reqs"] if r[0] == "POST"], o["reqs"]
         assert world["made"] == [], "no model request before the person sends"
-        page.click("[data-part=np-opening-suggestion]")
+        _reply(page, o["ideas"][0])
         cid = page.js("""await until(() => view.kind === 'planner' && view.id, 30000); return view.id""")
         sent = page.js("return window.__reqs.filter(r => r[0] === 'POST').map(r => r[1])")
         assert "/api/agents/planner" in sent, sent
         page.js("""await until(() => document.querySelectorAll('.np-msgs > .np-msg').length >= 2, 30000); return 1""")
         conv = planner._load(planner.Planner, cid, None).doc
         assert [m["who"] for m in conv["messages"][:2]] == ["planner", "person"]
-        assert conv["messages"][0]["opening"] and conv["messages"][0]["text"] == o["text"]
-        assert conv["messages"][1]["text"] == o["ideas"][0][1] and conv["pack"] == "premortem"
+        # Kept as the server wrote it (Markdown); the page drew the same words.
+        kept = conv["messages"][0]["text"]
+        assert conv["messages"][0]["opening"] and kept.startswith("I'm Haskap. I can make an agent that uses Premortem.")
+        assert kept.endswith("\n".join("- " + x for x in o["ideas"])), kept
+        assert conv["messages"][1]["text"] == o["ideas"][0] and conv["pack"] == "premortem"
         assert "The person chose the skill pack Premortem" in _told(world)
         # Add to a workflow.
         page.js("window.__reqs.length = 0; return 1")
         _use_it(page, "premortem")
         page.click("[data-part=catalog-use-workflow]")
         w = _opening(page)
-        assert w["heading"] == "New workflow" and w["text"].startswith(
-            "A workflow chains catalog entries and skills into steps you can run again. "
+        assert not w["heading"] and not w["cards"] and w["text"].startswith(
+            "I'm Haskap. A workflow chains catalog entries and skills into steps you can run again. "
             "I'll build it around Premortem"), w
-        assert all("Premortem" in x[1] for x in w["ideas"]) and "Workflows tab" in w["hint"], w
+        assert all("Premortem" in x for x in w["ideas"]) and "Workflows tab" in w["hint"], w
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -205,15 +219,16 @@ def test_use_it_on_a_pack_not_installed(world, monkeypatch, tmp_path):
 
 
 # New agent and New workflow on Agents and workflows open with Haskap's own message at once (no
-# model request; only GET /api/agents/opening), each with three suggestions; a suggestion on New
-# workflow sends it as the person's message with the workflow intent.
+# model request; only GET /api/agents/opening) as an ordinary first message with three examples
+# written in; a reply on New workflow goes with the workflow intent.
 def test_new_agent_and_new_workflow_open_with_haskaps_message(world, tmp_path):
     page = _page(world, tmp_path, "/#agent-profiles")
     try:
         page.js("await until(() => document.getElementById('agents-new-main'), 30000); window.__reqs.length = 0; return 1")
         page.click("#agents-new-main")
         a = _opening(page)
-        assert a["heading"] == "New agent" and a["text"].startswith("I can make an agent for a job you do often."), a
+        assert not a["heading"] and not a["logo_hero"] and not a["cards"], a
+        assert a["text"].startswith("I'm Haskap. I can make an agent for a job you do often."), a
         assert "Premortem" in a["text"] and len(a["ideas"]) == 3, a
         assert a["placeholder"].startswith("Describe the agent you want") and "Haskap makes it" in a["hint"], a
         assert [r[1] for r in a["reqs"] if "/api/agents/" in r[1] and "opening" in r[1]] == ["/api/agents/opening?for=agent"], a["reqs"]
@@ -223,14 +238,14 @@ def test_new_agent_and_new_workflow_open_with_haskaps_message(world, tmp_path):
         page.js("window.__reqs.length = 0; return 1")
         page.click("#agents-new-main")
         w = _opening(page)
-        assert w["heading"] == "New workflow" and w["text"].startswith(
-            "A workflow chains catalog entries and skills into steps you can run again."), w
+        assert not w["heading"] and not w["cards"] and w["text"].startswith(
+            "I'm Haskap. A workflow chains catalog entries and skills into steps you can run again."), w
         assert len(w["ideas"]) == 3 and w["placeholder"].startswith("Describe the workflow you want"), w
         assert not [r for r in w["reqs"] if r[0] == "POST"] and world["made"] == [], w["reqs"]
-        page.click("[data-part=np-opening-suggestion]")
+        _reply(page, w["ideas"][0])
         page.js("await until(() => view.kind === 'planner' && view.id, 30000); return 1")
         told = _told(world)
-        assert "they want a workflow they can run again" in told and w["ideas"][0][1] in told
+        assert "they want a workflow they can run again" in told and w["ideas"][0] in told
         assert not page.errors, page.errors
     finally:
         page.close()

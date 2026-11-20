@@ -7,8 +7,9 @@
 #   is its only way to the web, through the run's single way out, on the run's fetch
 #   limit (searches have no limit), each page and search recorded. A run whose settings
 #   turn Haskap's search off holds no grant for it, and is offered neither tool.
-# Used by: adapters/claude_code_adapter/runner.py, adapters/codex_adapter/runner.py and
-#   adapters/opencode_adapter/runner.py (their MCP servers).
+# Used by: adapters/claude_code_adapter/runner.py, adapters/codex_adapter/runner.py,
+#   adapters/opencode_adapter/runner.py and adapters/hermes_agent_adapter/runner.py (their MCP
+#   servers; Hermes Agent is an own-client entry whose manifest needs Haskap's search).
 
 from __future__ import annotations
 

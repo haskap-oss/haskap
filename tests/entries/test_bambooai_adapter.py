@@ -187,6 +187,8 @@ def test_an_anthropic_model_on_a_key_uses_its_own_anthropic_client_at_the_proxy(
     assert {s["details"]["provider"] for s in cfg["agent_configs"]} == {"anthropic"}
     assert p.env["ANTHROPIC_BASE_URL"] == f"http://127.0.0.1:{broker.PROXY_PORT}"
     assert p.env["ANTHROPIC_API_KEY"] == "hx-grant"
+    # Its synthesis infographic is on: its own SVG renderer, no image model.
+    assert p.env["SYNTHESIS_INFOGRAPHIC"] == "true"
     plan("claude_sub", "claude-code/claude-haiku-5-5")
     cfg = json.loads((scratch / "LLM_CONFIG.json").read_text())
     assert {s["details"]["provider"] for s in cfg["agent_configs"]} == {"openai"}
@@ -280,3 +282,27 @@ def test_it_runs_jailed_searches_through_haskap_and_draws_its_figure(tmp_path, m
                if a.split(" ", 1)[0].endswith(("kaleido/executable/kaleido", "bin/kaleido"))]
     assert browser and all(v == "service" for v, _ in browser), browser
     assert any("kaleido" in json.dumps(x, default=str) for x in checker.asked)
+
+
+# Its infographic, drawn by its own renderer as SVG and queued as a synthesis image, is written
+# to infographic.svg; none is written without one.
+def test_its_infographic_is_written_as_svg(tmp_path):
+    import base64
+    import sys
+
+    from adapters.bambooai_adapter import runner
+
+    sys.path.insert(0, str(runner.HERE / "shim"))
+    try:
+        import haskap_bamboo_run as shim
+    finally:
+        sys.path.remove(str(runner.HERE / "shim"))
+    svg = b"<svg xmlns='http://www.w3.org/2000/svg'/>"
+    msgs = [{"type": "answer", "data": "x"},
+            {"type": "synthesis_image", "data": base64.b64encode(svg).decode(),
+             "mime_type": "image/svg+xml"}]
+    assert shim.write_infographic(msgs, tmp_path) == "infographic.svg"
+    assert (tmp_path / "infographic.svg").read_bytes() == svg
+    assert shim.write_infographic([], tmp_path / "none") == ""
+    outs = {o.name: o for o in registry.entries()["bambooai"].manifest.entry_points[0].outputs}
+    assert outs["infographic"].glob == "infographic.svg"

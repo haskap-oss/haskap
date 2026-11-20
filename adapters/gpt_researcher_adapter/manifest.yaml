@@ -76,6 +76,8 @@ controls:
   credit: graph-node
 risk:
   tier: R0
+  reasons:
+    - "It only reads: Haskap's search and fetch (each search and page recorded) and the documents given; it writes its report in its outputs folder and changes nothing outside its sandbox."
 tests:
   offline: [tests/entries/test_gpt_researcher_adapter.py]
   live: [claude_sub, chatgpt_sub]

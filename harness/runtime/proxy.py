@@ -200,6 +200,10 @@ class Grant:
     # to OpenAI's own), so it is given a name that keeps it on Haskap's proxy. Only the
     # run's model can be named, so a name can never choose another. {} for most.
     model_names: dict = field(default_factory=dict)
+    # Whether its entry may make images (manifest network.images): its requests on the Images
+    # API routes (harness.runtime.images.ROUTES) are sent, paid by the connection that makes
+    # images, and the provider's own image tool may be asked for.
+    images: bool = False
 
 
 # How long a request on a held grant waits before it is refused unsent (its entry stays
@@ -517,7 +521,8 @@ class ProxyState:
     def mint(self, *, role: str, builder_id: str | None = None,
              call_id: str = "", adapter: str = "", auth=None,
              note: dict | None = None, entry_id: str = "", ttl: float | None = None,
-             hosted_tools: frozenset[str] | None = None, rehost: str = "") -> tuple[str, str]:
+             hosted_tools: frozenset[str] | None = None, rehost: str = "",
+             images: bool = False) -> tuple[str, str]:
         token = "hx-" + secrets.token_urlsafe(24)
         grant_id = "grant-" + secrets.token_hex(6)
         if entry_id and hosted_tools is None:
@@ -528,6 +533,7 @@ class ProxyState:
                 adapter=adapter, auth=auth, note=note, entry_id=entry_id,
                 expires_at=(time.time() + ttl) if ttl is not None else None,
                 hosted_tools=hosted_tools, rehost=rehost if entry_id else "",
+                images=bool(images and entry_id),
             )
         return token, grant_id
 
@@ -1203,6 +1209,9 @@ class _Handler(BaseHTTPRequestHandler):
         self._steer = None
         # The run's searches a provider-hosted web search took (search_service.admit_hosted).
         self._hosted_search = None
+        # The provider's own image tool a request may call: {"taken": pictures reserved,
+        #   "price": the most one picture costs} (harness.runtime.images.hosted_bound).
+        self._hosted_images = None
         try:
             self._post()
         finally:
@@ -1250,6 +1259,12 @@ class _Handler(BaseHTTPRequestHandler):
         token = self._presented_token()
         grant = self.state.grant_for(token) if token else None
         route = self.path.split("?", 1)[0]
+        from harness.runtime import images as images_mod
+
+        if route in images_mod.ROUTES:
+            # An entry's images (harness.runtime.images): paid by the connection that makes
+            # them, whatever the run's own connection is.
+            return self._image(grant, route)
         # A Chat Completions request on a route that speaks only Anthropic Messages (an
         # entry's OpenAI-compatible client on an Anthropic API key): read as Chat
         # Completions, sent as Messages, answered as Chat Completions (chat_messages).
@@ -1393,6 +1408,15 @@ class _Handler(BaseHTTPRequestHandler):
             if barred:
                 return self._reject(400, "provider-hosted tools are not allowed for this "
                                          "entry: " + ", ".join(barred), call)
+            if "image_generation" in call.hosted_tools:
+                # The provider's own image tool, for an entry that makes images: each picture it
+                # may make reserved at the most one costs, and charged for each it made.
+                from harness.runtime import images as images_mod
+
+                self._hosted_images = images_mod.hosted_bound()
+                if self._hosted_images is None:
+                    return self._reject(400, "no price is pinned for the provider's image tool; "
+                                             "not sent", call)
             if "web_search" in call.hosted_tools:
                 # Its manifest allows the provider's own web search: bounded per request so
                 # its cost can be reserved, and counted from the answer.
@@ -1508,6 +1532,142 @@ class _Handler(BaseHTTPRequestHandler):
     # Answers a request the dispatch decision refused: not sent. A decision whose state is
     # not "on" goes to _turned_off; otherwise the call's failure is a REFUSED one with the
     # decision's code, and the client gets 403.
+    # Answers an image request (harness.runtime.images.ROUTES) on an entry grant that may make
+    # images: the paying connection is the first that makes images and may send now (an OpenAI
+    # key), whatever the grant's own route; the request is read for its model and counts,
+    # refused unsent without a pinned price, counted against the run's request limit, reserved
+    # at its worst case inside the run's spending limit and the day's cap on keys, sent with
+    # that connection's key, charged from the usage OpenAI reports (its worst case when it
+    # reports none), and recorded. A streamed answer is read whole and passed on as it came.
+    # Without a connection that makes images, the client is told what to connect.
+    def _image(self, grant: Grant | None, route: str) -> None:
+        from harness.runtime import dispatch_gate, key_spend_cap, switchgate
+        from harness.runtime import images as images_mod
+        from harness.subscription import request_limit
+
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider="<images>", route=route, status=0)
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        refusal = self.state.cap_refusal(grant)
+        if refusal:
+            return self._reject(400, refusal, call)
+        if not grant.images:
+            return self._reject(403, "this entry does not make images (its manifest's "
+                                     "network.images); not sent", call)
+        decisions: dict = {}
+
+        def usable(r: str) -> bool:
+            if not self.state.upstream_key(r) or r in self.state.dropped:
+                return False
+            try:
+                decisions[r] = dispatch_gate.decide(r, purpose=dispatch_gate.MODEL,
+                                                    auth=grant.auth, mode="client")
+            except switchgate.Unknown:
+                return False
+            return decisions[r].ok
+
+        provider = images_mod.payer(usable)
+        if not provider:
+            why = next((d.reason for d in decisions.values() if not d.ok), "")
+            return self._reject(403, images_mod.CONNECT + (f" ({why.rstrip('.')})" if why
+                                                           else ""), call)
+        call.provider = provider
+        call.billing = "api"
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        kind = str(self.headers.get("Content-Type") or "application/json")
+        if "\r" in kind or "\n" in kind:
+            return self._reject(400, "the request's Content-Type is not one line", call)
+        try:
+            req = images_mod.read(raw, kind)
+        except images_mod.ImageError as exc:
+            return self._reject(400, f"the request could not be read: {exc}", call)
+        price = images_mod.price_of(provider, req.model)
+        call.model = f"{provider}/{req.model}"
+        if price is None:
+            return self._reject(400, f"no price is pinned for the image model {req.model}, so "
+                                     "its cost cannot be bounded; not sent", call)
+        worst = images_mod.worst_usd(price, req)
+        call.call_id = grant.call_id
+        call.request_id = "req-" + secrets.token_hex(6)
+        refusal = request_limit.take_one(call.request_id, note=grant.note)
+        if refusal:
+            return self._reject(400, refusal, call)
+        refusal = key_spend_cap.refusal(worst)
+        reserved = None
+        ledger = self.state.ledger
+        if not refusal and ledger is not None:
+            _limit, reserved, refusal, _waited = ledger.reserve_request(
+                call_id=grant.call_id, request_id=call.request_id, input_usd=worst,
+                output_rate=0.0, requested=1, minimum=1)
+        self.state.record_sent({
+            "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
+            "role": grant.role, "provider": provider, "model": call.model, "kind": "images",
+            "images_asked": req.n, "images_given": req.given,
+            "bound_usd": round(reserved if reserved is not None else worst, 6),
+            "refused": refusal})
+        call.reserved_usd = round(reserved, 6) if reserved is not None else None
+        if refusal:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.refuse(grant.call_id, refusal)
+            return self._reject(400, refusal, call)
+        saved, self.path = self.path, route
+        try:
+            status, out, headers = self._forward(provider, self.state.upstream_key(provider) or "",
+                                                 req.body, stream=False, auth=grant.auth,
+                                                 content_type=req.content_type)
+        except (switchgate.Refused, switchgate.Unknown) as exc:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, 0.0)
+            return self._reject(503 if isinstance(exc, switchgate.Unknown) else 403,
+                                f"{exc}; not sent", call)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, None)
+            key_spend_cap.add(worst)
+            return self._reject(502, f"upstream unreachable: {exc}", call)
+        finally:
+            self.path = saved
+        if not isinstance(out, bytes):
+            # A streamed answer: read whole (it ends with the picture), then passed on.
+            try:
+                out = out.read()
+            finally:
+                with contextlib.suppress(Exception):
+                    out.close()
+        call.status = status
+        usage = images_mod.usage_of(out, req.stream)
+        if usage is not None:
+            spent = images_mod.cost(price, usage)
+            call.usage = {"prompt": int(usage.get("input_tokens") or 0), "cache_read": 0,
+                          "cache_write": 0, "output": int(usage.get("output_tokens") or 0)}
+        else:
+            spent = 0.0 if status in NOT_PROCESSED else worst
+        call.calculated_usd = round(spent, 6)
+        call.exceeded = bool(reserved is not None and spent > reserved + 1e-9)
+        if ledger is not None:
+            ledger.request_done(grant.call_id, call.request_id, spent, grant.role, call.model)
+        key_spend_cap.add(spent)
+        self.state.record(call)
+        self.send_response(status)
+        self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
+                                          else None) or ("text/event-stream" if req.stream
+                                                         else "application/json"))
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
     def _refused(self, a, grant: Grant, call: CallRecord, decision) -> None:
         if decision.state != "on":
             return self._turned_off(a, grant, call, decision.state)
@@ -1842,7 +2002,8 @@ class _Handler(BaseHTTPRequestHandler):
                 call_id=grant.call_id, request_id=call.request_id,
                 # The provider's own searches it may start, at their pinned price.
                 input_usd=size.bound_tokens * rate_in
-                + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0),
+                + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0)
+                + self._hosted_images_worst(),
                 output_rate=rate_out,
                 requested=requested, minimum=prices.MIN_OUTPUT)
         self.state.record_sent({
@@ -1874,6 +2035,12 @@ class _Handler(BaseHTTPRequestHandler):
             body = json.dumps(doc).encode("utf-8")
         return price, "", body
 
+    # Returns: The most the provider's own image tool may add to this request's cost (0 when
+    #   it may not be called).
+    def _hosted_images_worst(self) -> float:
+        imgs = getattr(self, "_hosted_images", None) or {}
+        return int(imgs.get("taken") or 0) * float(imgs.get("price") or 0.0)
+
     # The spending cap for pay-per-use keys (harness.runtime.key_spend_cap) for a request at
     # ``price`` (None: not known) that may cost up to its input bound at ``rate_in`` and
     # ``requested`` output tokens at ``rate_out``, with the provider's own searches it may start.
@@ -1885,7 +2052,8 @@ class _Handler(BaseHTTPRequestHandler):
             return key_spend_cap.refusal(None)
         hosted = getattr(self, "_hosted_search", None) or {}
         worst = (size.bound_tokens * rate_in + int(requested or 0) * rate_out
-                 + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0))
+                 + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0)
+                 + self._hosted_images_worst())
         return key_spend_cap.refusal(worst)
 
     # Checks a request's measured input against its model's context window (leaving room
@@ -2009,6 +2177,14 @@ class _Handler(BaseHTTPRequestHandler):
             if hosted:
                 # The provider's own searches, at their pinned price (search_service).
                 cost += call.searches * float(hosted.get("price") or 0.0)
+            imgs = getattr(self, "_hosted_images", None)
+            if imgs:
+                # The pictures its image tool made (each at the most one costs; a stream's
+                # tally does not list them, so it is charged as reserved).
+                from harness.runtime import images as images_mod
+
+                made = images_mod.hosted_made(doc)
+                cost += (made if made is not None else int(imgs["taken"])) * float(imgs["price"])
             call.calculated_usd = round(cost, 6)
             call.exceeded = bool(call.reserved_usd is not None and cost > call.reserved_usd + 1e-9)
         call.usage_unknown = cost is None
@@ -2047,7 +2223,8 @@ class _Handler(BaseHTTPRequestHandler):
     # the adapter documents (without CR or LF), and the adapter's credential headers;
     # nothing else the client sent, so the agent's token never goes upstream.
     def _forward(self, provider: str, key: str, body: bytes,
-                 stream: bool = False, auth=None) -> tuple[int, Any, Any]:
+                 stream: bool = False, auth=None,
+                 content_type: str = "application/json") -> tuple[int, Any, Any]:
         a = providers.adapter(provider)
         from harness.paths import is_loopback, local_only
 
@@ -2088,7 +2265,7 @@ class _Handler(BaseHTTPRequestHandler):
             return 403, json.dumps({"error": {"message": "this instance only reaches local "
                                                          "stand-ins; the request was not sent"}}).encode(), None
         req = urllib.request.Request(url, data=body, method="POST")
-        req.add_header("Content-Type", "application/json")
+        req.add_header("Content-Type", content_type)
         client = getattr(self, "headers", None)
         for name in (a.client_headers if a is not None and client is not None else ()):
             # The few client headers the route documents for a request's

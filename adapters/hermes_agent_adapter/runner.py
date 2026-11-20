@@ -1,0 +1,288 @@
+# adapters/hermes_agent_adapter/runner.py
+# Purpose: How Haskap starts Hermes Agent (NousResearch/hermes-agent, unmodified, from the
+#   pinned source with its own locked dependencies on the pinned Python 3.14) and reads how it
+#   ended. It runs with all of its features: nothing it can do is taken away; what it may do is
+#   said by its risk tier (High), and its jail is the boundary for whatever no check sees.
+#   Everything is set through its documented command line, configuration and variables
+#   (website/docs in catalog_upstream/hermes-agent: reference/cli-commands.md,
+#   user-guide/features/hooks.md, user-guide/features/web-search.md,
+#   user-guide/features/browser.md, reference/mcp-config-reference.md,
+#   user-guide/security.md, reference/environment-variables.md):
+#   * headless: `hermes chat --oneshot -Q --query-file TASK --format stream-json`, its JSON
+#     events kept whole in its scratch for ``interpret``; its finite chat run answers the task
+#     and exits with the turn's outcome (0 completed, 1 failed or stopped partway, 130
+#     interrupted). Its local gateway (which every chat turn runs through) starts inside the
+#     jail, on loopback, and ends with it;
+#   * every tool of its default toolsets (its CLI's own: files, terminal and background
+#     processes, code execution, browser, web search and extraction, vision, image and speech,
+#     memory, skills, session search, to-do, sub-agents, cron, clarify, its tool-search bridge
+#     and the rest, each where its own availability checks let it), and Haskap's page reading
+#     and search as an MCP server (adapters/_shared/web_tool.py) on the run's search grant;
+#   * what it learns persists across runs, as it intends ("grows with you"): its memory
+#     (memories/: MEMORY.md, USER.md) and the skills it writes and improves (skills/) live in
+#     the home Haskap keeps for it (harness.entries.homes, under Haskap's data root, bound
+#     read-write by the broker: manifest sandbox.home), linked from its Hermes home; the rest
+#     of its Hermes home (its configuration, sessions, gateway state, logs, caches) and HOME
+#     are the run's own, in its scratch, so two runs never share a gateway;
+#   * its one provider a custom endpoint at Haskap's proxy (the run's grant token as its key,
+#     named by key_env, never a key), on every connection: Chat Completions on an API key,
+#     OpenRouter, a local model and a plan re-hosted (harness.entries.rehost), Anthropic
+#     Messages on an Anthropic key (api_mode);
+#   * its own web_search through Haskap's recorded search: its SearXNG backend pointed at
+#     Haskap's SearXNG-shaped search on the run's grant (search_service.SEARXNG_PATH), its
+#     keyless rescue off so no search leaves that way; its web_extract on its own keyless
+#     extract services and anything else it reads on the public web, through the jail's one way
+#     out (manifest network.web: public: public addresses, ports 80 and 443, each connection
+#     recorded and counted against the run's web limit);
+#   * its browser tools on the browser Haskap runs for the run (manifest sandbox.needs:
+#     browser), reached through the relay at its CDP address (browser.cdp_url), each page
+#     checked, recorded and logins and payments held for the person
+#     (harness.runtime.browser_relay);
+#   * every terminal command, any text it types into a process its terminal started
+#     (process_manage), and the Python its code execution and browser tools run (execute_code,
+#     browser_exec: shown to the check as `python3 -c ...`) checked first by Haskap's safety
+#     check through its own pre_tool_call shell hook (the shared PreToolUse hook,
+#     adapters/_shared/injail: exit 2 blocks), set fail_closed and pre-approved; calls through
+#     its tool-search bridge fire the hook as the tool they call. Haskap's check is the
+#     approval (its own approval prompts off, as no person is there to answer them; its
+#     hard-coded blocklist still applies). Programs a script starts are inside the jail, which
+#     reaches only Haskap's proxy, the browser relay and the public web through its way out;
+#   * its passive update checks, model-catalogue download and plugin update checks off, its
+#     shared-metrics telemetry off (as by default), NVIDIA NeMo Relay given an empty plugins
+#     file; packages it would install on first use of a backend are not (its environment is
+#     read-only in the jail): the backends that need no account are installed with it;
+#   * its configuration, its hook allowlist and its .env bound read-only (LaunchPlan.sealed),
+#     so nothing it does while it runs can change its settings or switch off its hook.
+#   Messaging gateways (Telegram, Discord, Slack, ...) and backends that need an account (image
+#   generation, paid web services, Nous Portal) read their tokens from its .env, which Haskap
+#   leaves empty: Haskap has no flow yet to connect them, and never reads such a token.
+# Used by: harness.entries.run (loaded from this file as RUNNER).
+
+from __future__ import annotations
+
+import json
+import shlex
+from pathlib import Path
+
+import yaml
+
+from adapters._shared import model_env
+from harness.entries.contract import LaunchPlan, Outcome
+
+HERE = Path(__file__).resolve().parent
+SHARED = HERE.parent / "_shared" / "injail"
+# Its JSON events (--format stream-json), kept whole in its scratch for ``interpret``.
+EVENTS = "hermes-events.jsonl"
+# What of its Hermes home persists across runs, in the home Haskap keeps for it: its memory
+# and its skills.
+KEPT = ("memories", "skills")
+# Its tools that run a command, those that type into one its terminal started (with the
+# argument holding the text), and those that run Python (with the argument holding the code),
+# each checked by Haskap first.
+SHELL_TOOLS = ("terminal",)
+INPUT_TOOLS = {"process_manage": "data"}
+CODE_TOOLS = {"execute_code": "code", "browser_exec": "code"}
+# The time its hook may take to answer (Haskap's check waits up to 90 seconds).
+HOOK_TIMEOUT = 120
+
+
+# Returns: The transport it speaks to the proxy for ``ctx`` (its api_mode): Anthropic Messages
+#   on an Anthropic key (the proxy serves only that for Anthropic; its Anthropic SDK adds
+#   /v1/messages to the proxy's root), Chat Completions on every other connection, re-hosted
+#   plans among them (the proxy serves it for every other provider; its OpenAI SDK adds
+#   /chat/completions).
+def api_mode(ctx) -> str:
+    from harness import providers
+    from harness.providers import wire
+
+    rehosted = ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost"
+    a = providers.adapter_of(ctx.model)
+    if not rehosted and a is not None and wire.protocol_of(a.id) == wire.ANTHROPIC:
+        return "anthropic_messages"
+    return "chat_completions"
+
+
+# Returns: The context window Haskap's catalogue records for ``ctx.model``, or None.
+def _context(ctx) -> int | None:
+    from harness.catalog import capabilities
+
+    route, _, bare = ctx.model.partition("/")
+    try:
+        c = capabilities.capability(route, bare)
+    except Exception:  # noqa: BLE001 - a catalogue that cannot be read gives no limit
+        return None
+    return int(c.context) if c is not None and c.context else None
+
+
+# Returns: The command line of its pre_tool_call hook (split by it with shlex, run without a
+#   shell): the shared PreToolUse hook with the system Python.
+def hook_command() -> str:
+    return shlex.join(["/usr/bin/python3", "-I", str(SHARED / "pretooluse_hook.py"),
+                       str(SHARED)])
+
+
+# Returns: {name: its MCP server entry} for Haskap's web tools on a run that holds a grant
+#   for them (web_tool.servers), as its mcp_servers setting takes them; {} otherwise.
+def _web(ctx) -> dict:
+    from adapters._shared import web_tool
+
+    return {name: {"command": s["command"], "args": list(s["args"]), "env": dict(s["env"]),
+                   "enabled": True, "timeout": 180}
+            for name, s in web_tool.servers(ctx).items()}
+
+
+# Returns: The address of Haskap's SearXNG-shaped search on the run's grant inside its jail
+#   (its SEARXNG_URL), or "" for a run that may not search.
+def searxng_url(ctx) -> str:
+    from harness.entries import search_service
+
+    if not ctx.search_token or ctx.search_refusal:
+        return ""
+    return model_env.base_url(ctx) + search_service.SEARXNG_PATH + ctx.search_token
+
+
+# Returns: The CDP address of the browser Haskap runs for the run, inside its jail.
+def cdp_url() -> str:
+    from harness.runtime import browser_relay
+
+    return f"http://127.0.0.1:{browser_relay.CDP_PORT}"
+
+
+# Returns: The run's whole Hermes configuration (its config.yaml; the person's is never read).
+def config(ctx) -> dict:
+    bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+    context = _context(ctx)
+    model = {"default": bare, "provider": "custom", "base_url": model_env.base_url(ctx),
+             # The grant token is read from this variable (never written here).
+             "key_env": "HASKAP_GRANT", "api_mode": api_mode(ctx),
+             **({"context_length": context} if context else {})}
+    web = _web(ctx)
+    return {
+        "model": model,
+        "approvals": {"mode": "off", "single_query_mode": "deny", "unattended_mode": "deny"},
+        "hooks_auto_accept": True,
+        "hooks": {"pre_tool_call": [{
+            "matcher": "|".join((*SHELL_TOOLS, *INPUT_TOOLS, *CODE_TOOLS)),
+            "command": hook_command(), "timeout": HOOK_TIMEOUT, "fail_closed": True}]},
+        # Its web search is Haskap's recorded search (its SearXNG backend), and only that.
+        "web": {"search_backend": "searxng", "keyless_rescue": False},
+        "browser": {"cdp_url": cdp_url()},
+        "updates": {"check": False},
+        "model_catalog": {"enabled": False},
+        "plugins": {"auto_update_check_hours": 0, "auto_apply": False},
+        "security": {"allow_lazy_installs": False},
+        "telemetry": {"shared_metrics": {"enabled": False, "send": False}},
+        **({"mcp_servers": web} if web else {}),
+    }
+
+
+# Returns: The home Haskap keeps for it across runs (harness.entries.homes), with its kept
+#   folders made.
+def kept_home(ctx) -> Path:
+    from harness.entries import homes
+
+    home = homes.home(ctx.entry.id)
+    for name in KEPT:
+        (home / name).mkdir(parents=True, exist_ok=True)
+    return home
+
+
+class _Runner:
+
+    # Returns: The LaunchPlan: its CLI with the run's configuration in its Hermes home, its
+    #   memory and skills linked to the home it keeps, its JSON events written to its scratch.
+    # Errors: ValueError when it is not installed as pinned or has no task.
+    def prepare(self, ctx):
+        task = ctx.inputs.get("task")
+        if task is None:
+            raise ValueError("Hermes Agent needs a task")
+        python = ctx.install_dir / "venv" / "bin" / "python"
+        if not python.exists():
+            raise ValueError("the pinned Hermes Agent is not installed")
+        src = ctx.entry.source_dir
+        s = ctx.scratch
+        home, hermes, tmp = s / "home", s / "hermes-home", s / "tmp"
+        for d in (home, hermes, tmp):
+            d.mkdir(parents=True, exist_ok=True)
+        kept = kept_home(ctx)
+        for name in KEPT:
+            link = hermes / name
+            if not link.is_symlink():
+                link.symlink_to(kept / name, target_is_directory=True)
+        conf, allow, dotenv = (hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
+                               hermes / ".env")
+        conf.write_text(yaml.safe_dump(config(ctx), sort_keys=False), encoding="utf-8")
+        # Its hook approved ahead (hooks.md, manual allowlisting), so it never waits to ask.
+        allow.write_text(json.dumps({"approvals": [
+            {"event": "pre_tool_call", "command": hook_command()}]}, indent=2) + "\n",
+            encoding="utf-8")
+        dotenv.write_text("", encoding="utf-8")
+        relay = s / "relay-plugins.toml"
+        relay.write_text("", encoding="utf-8")
+        inner = [str(python), str(src / "hermes"), "chat", "--oneshot", "-Q",
+                 "--query-file", str(task), "--format", "stream-json", "--source", "tool"]
+        # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
+        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
+        searx = searxng_url(ctx)
+        env = {
+            "HOME": str(home), "TMPDIR": str(tmp), "LANG": "C.UTF-8", "TERM": "dumb",
+            "NO_COLOR": "1", "PATH": "/usr/bin:/bin", "SHELL": "/bin/bash",
+            "PYTHONPATH": str(src), "PYTHONDONTWRITEBYTECODE": "1",
+            "HERMES_HOME": str(hermes), "HERMES_ACCEPT_HOOKS": "1",
+            "HERMES_NEMO_RELAY_PLUGINS_TOML": str(relay),
+            "BROWSER_CDP_URL": cdp_url(),
+            **({"SEARXNG_URL": searx} if searx else {}),
+            "HASKAP_STREAM": str(s / EVENTS),
+            # The grant token, named only in its configuration's key_env (never a key).
+            "HASKAP_GRANT": ctx.proxy_token,
+            # Read by its hook (which inherits its environment).
+            "HASKAP_SHELL_TOOLS": json.dumps(list(SHELL_TOOLS)),
+            "HASKAP_INPUT_TOOLS": json.dumps(INPUT_TOOLS),
+            "HASKAP_CODE_TOOLS": json.dumps(CODE_TOOLS),
+            **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
+        }
+        from harness.entries import install
+
+        interpreter = install.interpreter_root(ctx.install_dir)
+        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
+                          ro=(ctx.install_dir, src, SHARED, Path(task),
+                              *((interpreter,) if interpreter else ())),
+                          rw=(ctx.workspace, ctx.outputs_dir, s, kept),
+                          sealed=(conf, allow, dotenv))
+
+    # Returns: completed when it exited 0 and its last event is a result with exit code 0 and
+    #   no error, every output present; failed otherwise, saying what it reported.
+    def interpret(self, ctx, returncode, outputs, problems):
+        seen = events(ctx.scratch / EVENTS)
+        result = next((e for e in reversed(seen) if e.get("type") == "result"), None)
+        tools = sum(1 for e in seen if e.get("type") == "tool_use")
+        said = f" after {tools} tool calls" if tools else ""
+        ok = (result is not None and result.get("exit_code") == 0
+              and not result.get("error"))
+        if returncode == 0 and not problems and ok:
+            return Outcome(status="completed", outputs=outputs,
+                           detail=f"Hermes Agent finished its task{said}.")
+        why = str((result or {}).get("error") or "")[:500]
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"Hermes Agent exited with status {returncode}{said}"
+                              + (f": {why}" if why else "."))
+
+
+# Returns: The JSON events of a `--format stream-json` record, in order ([] when unreadable).
+def events(path: Path) -> list[dict]:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict):
+            out.append(e)
+    return out
+
+
+RUNNER = _Runner()

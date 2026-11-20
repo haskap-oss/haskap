@@ -518,6 +518,32 @@ def ffmpeg() -> Path | None:
     return binary if _marker(home) == decl.get("sha256", "") else None
 
 
+# Returns: The declaration of the pinned Python ``version`` ("3.14") a catalog entry's
+#   environment is built from (config/toolchains.yaml entry_python_<major>_<minor>), resolved
+#   for this machine, or {} when none is pinned for that version.
+def entry_python_decl(version: str) -> dict:
+    return dict(declared().get("entry_python_" + version.replace(".", "_")) or {})
+
+
+# Returns: The folder of the pinned entry Python ``decl`` (cpython-<version>+<release>-<tag>).
+def entry_python_home_dir(decl: dict) -> Path:
+    return install_root() / (f"cpython-{decl.get('version', '')}+{decl.get('release', '')}-"
+                             f"{platform_tag()}")
+
+
+# Returns: The pinned entry Python ``version``'s interpreter when it is installed and its
+#   marker equals the pinned sha256, else None.
+def entry_python(version: str) -> Path | None:
+    decl = entry_python_decl(version)
+    if not decl.get("version") or not decl.get("sha256"):
+        return None
+    home = entry_python_home_dir(decl)
+    binary = home / str(decl.get("binary") or "")
+    if binary.is_file() and _marker(home) == decl["sha256"]:
+        return binary
+    return None
+
+
 # Returns the pinned uv binary when it is present and its marker equals the pinned sha256, else None.
 def pinned_uv() -> Path | None:
     decl = declared().get("uv") or {}

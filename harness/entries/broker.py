@@ -480,6 +480,9 @@ class Broker:
             # Its own plan sign-in, for the plan's own client on that plan (named here,
             # never by the run): Claude Code's configuration folder.
             writable.append(_signin_dir(entry.manifest.sandbox.signin).resolve())
+        # The home it keeps across its runs (manifest sandbox.home: what it learns), named
+        # here, never by the run.
+        writable += _homes(entry)
         # The stored sign-in it gets is the one every Claude Code of the account uses: it holds
         # it while it may renew it (harness.entries.signin_hold), as Haskap's own do.
         holds_signin = bool(req.get("signin") and entry.manifest.sandbox.signin == "claude-code"
@@ -553,6 +556,17 @@ class Broker:
                     if whole and not Path(v).exists():
                         continue
                 env.setdefault(k, v)
+            if pack_m.pack.account is not None and not remote:
+                # Its own account with its vendor (harness.entries.vendor_signins): Haskap's folder
+                # for it, read-write in the jail at its own path, its tools pointed at it by
+                # their own settings. The sign-in stays on this computer: a machine's run has
+                # none, and its tools work signed out.
+                from harness.entries import vendor_signins as accounts
+
+                where = accounts.ensure(pack_m.id).resolve()
+                mounts.append(("--bind", str(where), str(where)))
+                for k, v in accounts.env(pack_m.pack.account, where).items():
+                    env.setdefault(k, v)
         if pack_m is not None and pack_m.pack is not None and pack_m.pack.libraries:
             # The libraries its tools' builds link against (manifest pack.libraries): their
             # pkg-config files and the libraries themselves, read-only in its installation
@@ -600,6 +614,18 @@ class Broker:
             for k, v in browser.env().items():
                 env.setdefault(k, v)
             argv = browser.wrap(argv, _system_python())
+        preview_dir = str(req.get("preview_dir") or "")
+        if preview_dir and not remote and (entry.manifest.sandbox.preview or (
+                pack_m is not None and pack_m.sandbox.preview)):
+            # Its live preview (manifest sandbox.preview): the bridge in its jail, in a folder of
+            # the run's it may write, bound at its own path (harness.ui.previews reads it).
+            where = _real(preview_dir)
+            if not _within(where, writable):
+                raise Refused(f"its preview folder must be one it may write: {where}")
+            Path(where).mkdir(parents=True, exist_ok=True)
+            mounts.append(("--bind", str(where), str(where)))
+            argv = [_system_python(), "-I", str(shared / "preview_bridge.py"), str(where),
+                    "--exclude", str(PROXY_PORT), "--", *argv]
         # Public web pages, for an entry (or a pack) that reads them itself: its jail's network
         # sends every connection to ports 80 and 443, and every DNS query, to its way out
         # (jail.Forward ``transparent``, harness.runtime.netjail), so its tools need no proxy
@@ -1334,7 +1360,7 @@ class Broker:
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
-                writable=list(self.writable), risk=got.risk, gpu=got.gpu,
+                writable=[*self.writable, *_homes(got.entry)], risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,
                 guard=({"enforce": enforce, "agent": got.entry.id,
                         "record": str(record) if record else ""}
@@ -1621,6 +1647,16 @@ def _start_hold():
     from harness.entries.signin_hold import StartHold
 
     return StartHold
+
+
+# Returns: [the home entry ``entry`` keeps across its runs (harness.entries.homes)] when its
+#   manifest keeps one (sandbox.home), else [].
+def _homes(entry) -> list[Path]:
+    if not getattr(entry.manifest.sandbox, "home", False):
+        return []
+    from harness.entries import homes
+
+    return [homes.home(entry.id).resolve()]
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).

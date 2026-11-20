@@ -134,11 +134,16 @@ def lock_sha256(entry: Entry) -> str:
     if not m.lockfile:
         return ""
     lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
-    if not m.data and not m.build:
-        # (Unchanged for an environment without data files or a build, so no existing pin
-        # moves.)
+    interpreter = _pinned_interpreter(m.python)
+    if not m.data and not m.build and not interpreter:
+        # (Unchanged for an environment without data files, a build or a pinned interpreter,
+        # so no existing pin moves.)
         return lock
     pinned: dict = {"lockfile_sha256": lock}
+    if interpreter:
+        # The pinned Python it is built from (config/toolchains.yaml), by version and release,
+        # the same on every computer.
+        pinned["interpreter"] = interpreter
     if m.data:
         pinned["data"] = [d.model_dump(exclude_defaults=True) for d in m.data]
     if m.build:
@@ -329,14 +334,32 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         raise
 
 
+# Returns: "<version>+<release>" of the Python config/toolchains.yaml pins for catalog entries
+#   of Python ``version`` (entry_python_<major>_<minor>), or "" when none is pinned.
+def _pinned_interpreter(version: str) -> str:
+    if not version:
+        return ""
+    decl = toolchains.entry_python_decl(version)
+    return f"{decl['version']}+{decl.get('release', '')}" if decl.get("version") else ""
+
+
 # Returns: The interpreter to build an entry's environment from for ``version`` ("3.12"):
-#   Haskap's own, pinned Python when it is that version (no lookup, nothing downloaded),
-#   else the version string for uv to resolve among the Pythons it already has.
+#   Haskap's own, pinned Python when it is that version (no lookup, nothing downloaded); the
+#   Python config/toolchains.yaml pins for entries of that version (entry_python_*), installed
+#   first when it is not (every download checked against its sha256), so the entry installs on
+#   every computer whatever Python it has; else the version string for uv to resolve among the
+#   Pythons it already has.
+# Errors: InstallError (harness.runtime.toolchain_install) when the pinned one cannot be
+#   installed.
 def python_for(version: str) -> str:
     if version == f"{sys.version_info.major}.{sys.version_info.minor}":
         own = Path(sys.base_prefix) / "bin" / f"python{version}"
         if own.is_file():
             return str(own)
+    if _pinned_interpreter(version):
+        from harness.runtime import toolchain_install
+
+        return str(toolchain_install.install_entry_python(version))
     return version
 
 

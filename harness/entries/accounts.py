@@ -1,0 +1,271 @@
+# harness/entries/accounts.py
+# Purpose: The third-party accounts catalog entries use themselves (a messaging bot's token, an
+#   image or speech service's key, a site's sign-in), connected once by the person on the entry's
+#   page (its Setup, shown once it is installed; a plan or run that needs one offers Connect in
+#   place) and handed to an entry's run only at run time. Haskap stores
+#   them as it stores provider keys: one JSON file in the settings folder, written atomically
+#   with mode 0600 in a 0700 directory under a file lock, and hidden from every sandbox
+#   (harness.runtime.sandbox.secret_paths). Nothing here logs or prints a value, and the page is
+#   never sent one back: status carries only whether each field is set and a masked tail.
+#
+# The API (all an adapter or another part of Haskap needs):
+#   ACCOUNTS: {id: Account} every account kind Haskap knows; add one here to offer it.
+#     Account(id, name, what, fields=(Field(env, label, secret, required),...), url, steps)
+#   EntryManifest.accounts (manifest `accounts: [id, ...]`): the kinds an entry can use; each must
+#     be in ACCOUNTS (harness.entries.manifest checks it).
+#   status(ids=None) -> [{"id", "name", "what", "url", "steps", "connected",
+#     "fields": [{"env", "label", "secret", "required", "set", "masked"}], "entries": [names]}]
+#     for an entry's Setup and Connect pop-up (never a value); ``ids``: only those.
+#   connected(account_id) -> bool: every required field saved.
+#   save(account_id, values: {env: value}) -> None: saves the fields given (an empty value
+#     removes that field). Errors: ValueError for an unknown account or field.
+#   disconnect(account_id) -> bool: removes every saved field of it.
+#   env_for(manifest) -> {env: value}: the saved fields of the accounts the manifest declares and
+#     the person connected, for the entry's adapter to put in its run's sealed .env or its
+#     environment at prepare time. The only function that returns values; an adapter must not
+#     log what it gets, and should remove a file it wrote them to when the run ends.
+# The HTTP API (harness.ui.entry_accounts_routes): GET /api/entry-accounts[?entry=<id>],
+#   POST /api/entry-accounts/<id> {values}, POST /api/entry-accounts/<id>/disconnect; the page's
+#   Connect pop-up is entryAccountPop(account) in harness/ui/page/entry_accounts.js.
+# Used by: harness.ui.entry_accounts_routes, harness.ui.entries_routes (an entry's card), harness.entries.manifest (the declared ids), adapters/<id>_adapter/runner.py (env_for),
+#   tests/entries/test_entry_accounts.py.
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from harness.paths import config_dir, guard_write
+
+
+@dataclass(frozen=True)
+class Field:
+    # The variable the entry reads it from (its own documented name).
+    env: str
+    label: str
+    # A secret is masked in status; a plain setting (a user id, a channel) is shown as saved.
+    secret: bool = True
+    required: bool = True
+
+
+@dataclass(frozen=True)
+class Account:
+    id: str
+    name: str
+    # One sentence: what connecting it lets an entry do.
+    what: str
+    fields: tuple[Field, ...]
+    # Where the person gets the token or key.
+    url: str = ""
+    steps: tuple[str, ...] = ()
+
+
+ACCOUNTS: dict[str, Account] = {a.id: a for a in (
+    Account("telegram", "Telegram bot",
+            "An agent answers you through your own Telegram bot.",
+            (Field("TELEGRAM_BOT_TOKEN", "Bot token"),
+             Field("TELEGRAM_ALLOWED_USERS", "Your Telegram user ID (who may talk to it)",
+                   secret=False)),
+            "https://core.telegram.org/bots#how-do-i-create-a-bot",
+            ("Message @BotFather in Telegram and send /newbot.",
+             "Paste the token it gives you, and your own user ID (from @userinfobot).")),
+    Account("discord", "Discord bot",
+            "An agent answers you through your own Discord bot.",
+            (Field("DISCORD_BOT_TOKEN", "Bot token"),
+             Field("DISCORD_ALLOWED_USERS", "Your Discord user ID (who may talk to it)",
+                   secret=False)),
+            "https://discord.com/developers/applications",
+            ("Create an application and a bot in the Discord developer portal.",
+             "Turn on the Message Content intent, invite the bot, and paste its token.")),
+    Account("slack", "Slack app",
+            "An agent answers you in Slack through your own Slack app.",
+            (Field("SLACK_BOT_TOKEN", "Bot token (xoxb-...)"),
+             Field("SLACK_APP_TOKEN", "App-level token (xapp-..., Socket Mode)"),
+             Field("SLACK_ALLOWED_USERS", "Your Slack member ID (who may talk to it)",
+                   secret=False)),
+            "https://api.slack.com/apps",
+            ("Create a Slack app with Socket Mode on, install it to your workspace.",
+             "Paste its bot token and its app-level token.")),
+    Account("nous-portal", "Nous Portal",
+            "Hermes Agent uses your Nous Portal subscription's tool gateway (web, images, "
+            "speech, cloud browser).",
+            (Field("NOUS_API_KEY", "Nous Portal API key"),),
+            "https://portal.nousresearch.com"),
+    Account("fal", "fal.ai",
+            "An agent generates images with your fal.ai account.",
+            (Field("FAL_KEY", "fal.ai API key"),),
+            "https://fal.ai/dashboard/keys"),
+    Account("pexels", "Pexels",
+            "A video maker finds free stock footage for your video on Pexels.",
+            (Field("PEXELS_API_KEY", "Pexels API key"),),
+            "https://www.pexels.com/api/"),
+    Account("pixabay", "Pixabay",
+            "A video maker finds free stock footage for your video on Pixabay.",
+            (Field("PIXABAY_API_KEY", "Pixabay API key"),),
+            "https://pixabay.com/api/docs/"),
+    Account("upload-post", "Upload-Post",
+            "A video maker posts your finished video to TikTok, Instagram or YouTube through "
+            "your Upload-Post account (each post asks you first).",
+            (Field("UPLOAD_POST_API_KEY", "Upload-Post API key"),
+             Field("UPLOAD_POST_USERNAME", "Your Upload-Post profile name", secret=False)),
+            "https://upload-post.com/",
+            (("Create an account at upload-post.com and connect your TikTok, Instagram or "
+              "YouTube there."), "Paste its API key and your profile name.")),
+    Account("elevenlabs", "ElevenLabs",
+            "An entry reads its script aloud with your ElevenLabs voices.",
+            (Field("ELEVENLABS_API_KEY", "ElevenLabs API key"),),
+            "https://elevenlabs.io/app/settings/api-keys"),
+)}
+
+
+# Returns: The file the accounts are kept in (hidden from every sandbox).
+def store_path() -> Path:
+    return config_dir() / "entry-accounts.json"
+
+
+def _read() -> dict:
+    try:
+        data = json.loads(store_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    accounts = data.get("accounts") if isinstance(data, dict) else None
+    return {k: {f: v for f, v in d.items() if isinstance(v, str)}
+            for k, d in (accounts or {}).items() if isinstance(d, dict)}
+
+
+def _write(accounts: dict) -> None:
+    path = store_path()
+    guard_write(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"accounts": accounts}, fh, indent=1, sort_keys=True)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+@contextlib.contextmanager
+def _locked():
+    lock = store_path().with_suffix(".lock")
+    guard_write(lock)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "a") as fh:
+        os.chmod(lock, 0o600)
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _account(account_id: str) -> Account:
+    a = ACCOUNTS.get(account_id)
+    if a is None:
+        raise ValueError(f"no such account: {account_id!r}")
+    return a
+
+
+# Returns: Whether every required field of ``account_id`` is saved.
+def connected(account_id: str) -> bool:
+    saved = _read().get(account_id, {})
+    return all(saved.get(f.env) for f in _account(account_id).fields if f.required)
+
+
+# Saves ``values`` ({env: value}) for ``account_id``: each given field set, an empty one removed.
+# Errors: ValueError for an unknown account or a field it does not have.
+def save(account_id: str, values: dict[str, str]) -> None:
+    a = _account(account_id)
+    known = {f.env for f in a.fields}
+    bad = [k for k in values if k not in known]
+    if bad:
+        raise ValueError(f"{a.name} has no field {bad[0]!r}")
+    with _locked():
+        data = _read()
+        mine = dict(data.get(account_id, {}))
+        for k, v in values.items():
+            v = str(v or "").strip()
+            if v:
+                mine[k] = v
+            else:
+                mine.pop(k, None)
+        if mine:
+            data[account_id] = mine
+        else:
+            data.pop(account_id, None)
+        _write(data)
+
+
+# Removes every saved field of ``account_id``. Returns: whether anything was saved.
+def disconnect(account_id: str) -> bool:
+    _account(account_id)
+    with _locked():
+        data = _read()
+        had = data.pop(account_id, None) is not None
+        if had:
+            _write(data)
+    return had
+
+
+def _masked(value: str) -> str:
+    return "…" + value[-4:] if len(value) >= 12 else "…"
+
+
+# Returns: Each account's status (never a value): its kind, connected, its fields (set or not,
+#   a masked tail for a secret, the value of a plain setting) and the catalog entries that can
+#   use it; only ``ids`` when given (an entry's declared accounts).
+def status(ids=None) -> list[dict]:
+    saved = _read()
+    users = _users()
+    out = []
+    for a in ACCOUNTS.values():
+        if ids is not None and a.id not in ids:
+            continue
+        mine = saved.get(a.id, {})
+        out.append({
+            "id": a.id, "name": a.name, "what": a.what, "url": a.url, "steps": list(a.steps),
+            "connected": all(mine.get(f.env) for f in a.fields if f.required),
+            "fields": [{"env": f.env, "label": f.label, "secret": f.secret,
+                        "required": f.required, "set": bool(mine.get(f.env)),
+                        "masked": (_masked(mine[f.env]) if f.secret else mine[f.env])
+                        if mine.get(f.env) else ""} for f in a.fields],
+            "entries": users.get(a.id, [])})
+    return out
+
+
+# Returns: {account id: [names of the listed entries that declare it]}.
+def _users() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    try:
+        from harness.entries import registry
+
+        for e in registry.entries().values():
+            for i in e.manifest.accounts:
+                out.setdefault(i, []).append(e.manifest.name)
+    except ValueError:
+        pass
+    return out
+
+
+# Returns: {env: value} of the connected accounts ``manifest`` declares, for its run only.
+def env_for(manifest) -> dict[str, str]:
+    saved = _read()
+    out: dict[str, str] = {}
+    for i in getattr(manifest, "accounts", ()) or ():
+        a = ACCOUNTS.get(i)
+        mine = saved.get(i, {})
+        if a is None or not all(mine.get(f.env) for f in a.fields if f.required):
+            continue
+        out.update({f.env: mine[f.env] for f in a.fields if mine.get(f.env)})
+    return out

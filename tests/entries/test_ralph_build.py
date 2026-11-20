@@ -53,7 +53,8 @@ def test_the_build_entry_point_and_its_settings():
     assert cfg["cli"] == {"backend": "codex", "args": ["-m", "gpt-6-luna"]}
     assert "hats" not in cfg, "the hats are Ralph's own built-in collection"
     assert cfg["tasks"]["enabled"] and cfg["memories"]["enabled"]
-    assert not cfg["hooks"]["enabled"] and not cfg["skills"]["enabled"]
+    assert not cfg["hooks"]["enabled"] and cfg["skills"]["enabled"]
+    assert cfg["features"]["parallel"] is True
     assert cfg["features"]["preflight"] == {"enabled": False}
 
 
