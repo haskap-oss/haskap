@@ -75,7 +75,7 @@ const PLAN_CSS = `
 .plan-card .plan-setup{margin:0;font-size:13.5px}
 .plan-card .plan-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .plan-card .plan-tags-label{color:var(--dim);font-size:12.5px;margin-right:2px}
-.plan-card .plan-tag{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12.5px;background:var(--panel)}
+.plan-card .plan-tag{border:1px solid var(--line);border-radius:min(999px,var(--r-cap));padding:2px 10px;font-size:12.5px;background:var(--panel)}
 .plan-card .plan-install{display:grid;gap:5px;margin-top:4px;max-width:440px}
 .plan-card .plan-install-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12.5px}
 .plan-card .plan-install-row .warn-note{margin:0}`;

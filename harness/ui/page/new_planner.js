@@ -31,9 +31,9 @@ const NEWPLAN_CSS = `
 .np-msg[data-who=person]{background:var(--panel)}.np-msg[data-who=haskap]{background:transparent;border-style:dashed;color:var(--dim);font-size:13px}
 .np-who{font-size:12px;color:var(--dim);margin-bottom:3px}
 .np-msgs > .np-msg[data-who=shared]{background:var(--raised);border:1px solid var(--line);border-left:3px solid var(--accent)}
-.np-ink-pic{display:block;max-width:100%;max-height:260px;border-radius:10px;border:1px solid var(--line-soft)}
-.np-deck-md{white-space:pre-wrap;font-size:12.5px;max-height:220px;overflow:auto;background:var(--code);color:var(--code-ink);border-radius:8px;padding:8px}
-.np-shared-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:10px;padding:8px 10px;font-size:13px;color:var(--dim)}
+.np-ink-pic{display:block;max-width:100%;max-height:260px;border-radius:min(10px,var(--r-cap));border:1px solid var(--line-soft)}
+.np-deck-md{white-space:pre-wrap;font-size:12.5px;max-height:220px;overflow:auto;background:var(--code);color:var(--code-ink);border-radius:min(8px,var(--r-cap));padding:8px}
+.np-shared-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:min(10px,var(--r-cap));padding:8px 10px;font-size:13px;color:var(--dim)}
 .np-q,.np-task,.np-guests{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
 .np-q h3,.np-task h3,.np-guests h3{margin:0;font-size:15px}
 .np-opt{display:grid;text-align:left;gap:2px;padding:8px 10px}.np-opt small{color:var(--dim)}
@@ -47,30 +47,30 @@ const NEWPLAN_CSS = `
 /* Who said what, at a glance (the mockup's group chat): you on the right; Haskap and guests on the
    left, each with its round mark and its name above its words. */
 .np-msgs > .np-msg{justify-self:start;max-width:min(680px,88%);min-width:0;overflow-wrap:anywhere}
-.np-msgs > .np-msg[data-who=person]{justify-self:end;background:var(--bubble-me);border-color:transparent;border-radius:16px 16px 4px 16px}
+.np-msgs > .np-msg[data-who=person]{justify-self:end;background:var(--bubble-me);border-color:transparent;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(4px,var(--r-cap)) min(16px,var(--r-cap))}
 .np-msgs > .np-msg[data-who=person] > .np-who{display:none}
-.np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-left:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-radius:4px 16px 16px 16px}
+.np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-left:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
 .np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{border-left:3px solid var(--st-warning)}
-.np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;left:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
+.np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;left:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
 .np-msgs > .np-msg[data-logo]::before{background:var(--raised) url("/assets/haskap.png") center/18px auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
 .np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
 .np-notice{display:flex;align-items:center;gap:12px;margin:2px 0;color:var(--link);font-size:13px;font-weight:600;text-align:center}
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--accent-ring)}
-.np-notice > span{padding:3px 12px;border:1px solid var(--accent-ring);border-radius:999px;background:var(--accent-soft)}
+.np-notice > span{padding:3px 12px;border:1px solid var(--accent-ring);border-radius:min(999px,var(--r-cap));background:var(--accent-soft)}
 /* Haskap's questions, above the box: the question in the display face, numbered rows with a line
    between them, Other as a row of its own. */
-.np-survey{border:1px solid var(--line);border-radius:14px;background:var(--raised);box-shadow:var(--shadow-md);padding:10px;margin-bottom:8px;display:grid;gap:2px}
+.np-survey{border:1px solid var(--line);border-radius:min(14px,var(--r-cap));background:var(--raised);box-shadow:var(--shadow-md);padding:10px;margin-bottom:8px;display:grid;gap:2px}
 .np-survey-head{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:2px 4px 8px}
 .np-survey-head b{flex:1;font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:18px;color:var(--ink)}
 .np-survey-nav{display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--dim);font-size:12.5px;white-space:nowrap}
-.np-survey-nav button{min-height:24px;width:24px;min-width:24px;padding:0;border:0;background:transparent;color:var(--dim);font-size:16px;border-radius:6px}
+.np-survey-nav button{min-height:24px;width:24px;min-width:24px;padding:0;border:0;background:transparent;color:var(--dim);font-size:16px;border-radius:min(6px,var(--r-cap))}
 .np-survey-nav button:not(:disabled):hover{background:var(--accent-soft);color:var(--link)}
 .np-survey-nav button:disabled{opacity:.35}
 .np-survey-body{display:grid;gap:2px}
 .np-survey-opt{display:flex;justify-content:flex-start;width:100%;gap:12px;align-items:center;text-align:left;min-height:42px;padding:4px 6px;border:0;border-top:1px solid var(--line-soft);border-radius:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:400;cursor:pointer}
 .np-survey-opt:hover,.np-survey-opt[aria-pressed=true]{background:var(--accent-soft)}
 .np-survey-opt small{display:block;color:var(--dim);font-size:12.5px}
-.np-survey-num{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--panel);color:var(--link);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.np-survey-num{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:min(6px,var(--r-cap));background:var(--panel);color:var(--link);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .np-survey-other{display:flex;gap:12px;align-items:center;min-height:42px;padding:0 6px;border-top:1px solid var(--line-soft);cursor:text}
 .np-survey-other:hover,.np-survey-other:focus-within{background:var(--accent-soft)}
 .np-survey .np-survey-other input{flex:1;min-width:0;border:0;border-radius:0;background:transparent;height:40px;padding:0;font-size:14px;color:var(--ink);box-shadow:none;outline:none}

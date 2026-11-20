@@ -45,7 +45,7 @@
 .box .send[data-mode=voice] .cmp-mic{display:block}
 .box.cmp-voice .send{display:none}
 .cmp-voice-ctl{display:inline-flex;gap:8px;margin-left:auto}
-.cmp-voice-btn{width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;border:0;display:grid;place-items:center;transition:background .15s,transform .08s;cursor:pointer}
+.cmp-voice-btn{width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border-radius:min(50%,var(--r-cap));border:0;display:grid;place-items:center;transition:background .15s,transform .08s;cursor:pointer}
 .cmp-voice-btn:active{transform:scale(.94)}
 .cmp-voice-btn svg{width:18px;height:18px;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .cmp-voice-mute{background:color-mix(in srgb,var(--st-failed) 34%,var(--raised))} .cmp-voice-mute svg{stroke:var(--raised)}
@@ -56,7 +56,7 @@
 .cmp-voice-call:hover{background:color-mix(in srgb,var(--st-completed) 45%,var(--raised))}
 .cmp-voice-end:hover{background:var(--accent-hover)}
 .cmp-wave{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;min-height:26px;margin:0 0 8px}
-.cmp-wave > i{width:4px;height:8px;border-radius:2px;background:var(--accent);animation:cmpWave 1s ease-in-out infinite}
+.cmp-wave > i{width:4px;height:8px;border-radius:min(2px,var(--r-cap));background:var(--accent);animation:cmpWave 1s ease-in-out infinite}
 .cmp-wave > i:nth-child(2){animation-delay:.12s} .cmp-wave > i:nth-child(3){animation-delay:.24s}
 .cmp-wave > i:nth-child(4){animation-delay:.36s} .cmp-wave > i:nth-child(5){animation-delay:.48s}
 .cmp-wave.cmp-paused > i{animation:none;opacity:.35}
@@ -65,8 +65,8 @@
 @keyframes cmpWave{0%,100%{height:6px}50%{height:22px}}
 @media (prefers-reduced-motion:reduce){.cmp-wave > i{animation:none;height:12px}}
 .cmp-mention{position:absolute;left:0;right:0;bottom:calc(100% + 8px);z-index:40;display:grid;padding:4px;max-height:330px;overflow:auto;
-  background:var(--raised);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-md)}
-.cmp-mention-opt{display:grid;grid-template-columns:18px auto 1fr;align-items:center;gap:10px;min-height:32px;padding:0 10px;border:0;border-radius:6px;
+  background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));box-shadow:var(--shadow-md)}
+.cmp-mention-opt{display:grid;grid-template-columns:18px auto 1fr;align-items:center;gap:10px;min-height:32px;padding:0 10px;border:0;border-radius:min(6px,var(--r-cap));
   background:transparent;color:var(--ink);text-align:left;font-size:14px;font-weight:400;justify-content:stretch;cursor:pointer}
 .cmp-mention-opt svg{width:16px;height:16px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
 .cmp-mention-opt[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
@@ -84,13 +84,13 @@
 .box-bar .cmp-approval:not([hidden]) ~ .send,.box-bar .cmp-approval:not([hidden]) ~ .cmp-voice-ctl{margin-left:0}
 @media (max-width:420px){.box-bar .cmp-approval .cmp-approval-word{display:none}.box-bar .cmp-approval{padding-left:8px;padding-right:8px}}
 .cmp-model-menu{position:absolute;left:0;bottom:calc(100% + 8px);z-index:41;min-width:min(340px,100%);max-width:100%;padding:10px 12px;display:grid;gap:8px;
-  background:var(--raised);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-md);font-size:13px;color:var(--ink)}
+  background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));box-shadow:var(--shadow-md);font-size:13px;color:var(--ink)}
 .cmp-model-menu:empty{display:none}
 .cmp-approval-menu{left:auto;right:0;width:min(420px,calc(100vw - 16px));min-width:0;max-width:none;padding:6px;gap:2px;
   max-height:min(72vh,560px);overflow:auto}
 .cmp-apm-head{padding:6px 10px 4px;font-size:12px;font-weight:500;color:var(--dim)}
 .cmp-apm-list{display:grid;gap:2px}
-.cmp-apm-opt{display:grid;grid-template-columns:18px minmax(0,1fr) 16px;align-items:start;gap:12px;padding:9px 10px;border:0;border-radius:9px;
+.cmp-apm-opt{display:grid;grid-template-columns:18px minmax(0,1fr) 16px;align-items:start;gap:12px;padding:9px 10px;border:0;border-radius:min(9px,var(--r-cap));
   background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0}
 .cmp-apm-opt:hover{background:color-mix(in srgb,var(--accent-soft) 55%,transparent)}
 .cmp-apm-opt:focus-visible{outline:2px solid var(--link);outline-offset:-2px}

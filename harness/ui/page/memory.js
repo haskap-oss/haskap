@@ -20,7 +20,7 @@ const MEMORY_CSS = `
 .mem-fact[data-stale="1"]{border-style:dashed}
 .mem-fact p{margin:0 0 4px}
 .mem-fact small{display:block;color:var(--dim);font-size:12.5px}
-.mem-fact .mem-tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:0 8px;margin-right:6px;color:var(--dim)}
+.mem-fact .mem-tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));padding:0 8px;margin-right:6px;color:var(--dim)}
 .mem-fact .mem-tag.stale{color:var(--st-warning);border-color:currentColor}
 .mem-fact .mem-actions{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
 .mem-fact textarea,.mem-add textarea{width:100%;min-height:3.2em;box-sizing:border-box}
@@ -38,15 +38,15 @@ const MEMORY_CSS = `
 .mem-table td.mem-files-cell{white-space:nowrap}
 .mem-tools button{white-space:nowrap}
 .mem-files{display:flex;gap:6px;flex-wrap:wrap}
-.mem-file{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:2px 9px;font-size:12.5px;background:var(--panel);color:var(--ink);min-height:28px;font-weight:400}
+.mem-file{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:min(8px,var(--r-cap));padding:2px 9px;font-size:12.5px;background:var(--panel);color:var(--ink);min-height:28px;font-weight:400}
 .mem-file:hover:not(:disabled){background:var(--accent-soft)}
 .mem-file svg{width:13px;height:13px;color:var(--dim);fill:none;stroke:currentColor;stroke-width:1.4}
 .mem-pager{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 20px;border-top:1px solid var(--line-soft);font-size:12.5px;color:var(--dim)}
 .mem-pager:empty{display:none}
 .mem-doc{font-size:14px;line-height:1.6}
 .mem-doc h3{font-size:20px;margin:0 0 8px}.mem-doc h4{font-size:15px;margin:16px 0 6px}
-.mem-doc code{font-family:var(--mono);font-size:12.5px;background:var(--panel);padding:1px 5px;border-radius:5px}
-.mem-filelist{list-style:none;margin:0;padding:0;border:1px solid var(--line-soft);border-radius:12px;overflow:hidden}
+.mem-doc code{font-family:var(--mono);font-size:12.5px;background:var(--panel);padding:1px 5px;border-radius:min(5px,var(--r-cap))}
+.mem-filelist{list-style:none;margin:0;padding:0;border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));overflow:hidden}
 .mem-filelist li{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;padding:8px 12px;border-top:1px solid var(--line-soft);flex-wrap:wrap}
 .mem-filelist li:first-child{border-top:0}
 .mem-forget-ask{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}

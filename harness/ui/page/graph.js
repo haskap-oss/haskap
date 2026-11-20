@@ -153,7 +153,7 @@
 .g-tools button{min-height:32px;padding:0 10px;font-size:13.5px}
 .g-tools button.g-icon{width:34px;padding:0;font-size:17px;line-height:1}
 .g-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:var(--r-pill);padding:2px 10px;font-size:12.5px;background:var(--raised)}
-.g-dot{width:9px;height:9px;border-radius:50%;background:var(--pend);display:inline-block;flex:none}
+.g-dot{width:9px;height:9px;border-radius:min(50%,var(--r-cap));background:var(--pend);display:inline-block;flex:none}
 .g-dot.p-running,.g-dot.p-working{background:var(--st-running)} .g-dot.p-completed{background:var(--st-completed)}
 .g-dot.p-record{background:var(--dim)} .g-dot.p-failed{background:var(--st-failed)} .g-dot.p-paused,.g-dot.p-waiting,.g-dot.p-ended,.g-dot.p-stopped{background:var(--st-warning)}
 .g-canvas{position:relative;height:min(70vh,760px);min-height:420px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg);overflow:hidden;overflow:clip;
@@ -248,11 +248,11 @@
 .g-panel ul{margin:0;padding-left:18px} .g-panel li{margin:3px 0}
 .g-panel .g-links{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .g-panel .g-links button{min-height:30px;font-size:13px;text-align:left}
-.g-flash{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.g-flash{outline:2px solid var(--accent);outline-offset:2px;border-radius:min(6px,var(--r-cap))}
 .g-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:640px){
   .g-canvas{height:62vh;min-height:360px}
-  .g-panel{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:58vh;border-radius:16px 16px 0 0;z-index:40;padding:14px 16px 20px}
+  .g-panel{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:58vh;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) 0 0;z-index:40;padding:14px 16px 20px}
   .g-tools button{min-height:36px} .g-tools .g-long{display:none}
 }
 @media (prefers-reduced-motion: reduce){

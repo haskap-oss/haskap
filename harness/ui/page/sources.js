@@ -13,7 +13,7 @@ const SOURCES_CSS = `
 .src-card{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere;color:var(--ink)}
 .src-q{font-size:12.5px;color:var(--dim)}
 .src-answer.md > :first-child{margin-top:0}.src-answer.md > :last-child{margin-bottom:0}
-.src-cite{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 4px;margin:0 1px;border-radius:999px;font-size:11px;font-weight:600;line-height:1;vertical-align:2px;text-decoration:none;color:var(--link);background:var(--accent-soft);border:1px solid var(--accent-ring)}
+.src-cite{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 4px;margin:0 1px;border-radius:min(999px,var(--r-cap));font-size:11px;font-weight:600;line-height:1;vertical-align:2px;text-decoration:none;color:var(--link);background:var(--accent-soft);border:1px solid var(--accent-ring)}
 .src-cite:hover,.src-cite:focus-visible{background:var(--accent-ring)}
 .src-disagree{margin:0;padding:8px 10px;border-radius:var(--r-box);border:1px solid var(--line);background:var(--panel);font-size:13px}
 .src-head{margin:2px 0 0;font-size:12.5px;font-weight:600;color:var(--dim)}
@@ -21,7 +21,7 @@ const SOURCES_CSS = `
 .src-list li{min-width:0}
 .src-list a{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:start;padding:7px 9px;border:1px solid var(--line-soft);border-radius:var(--r-box);background:var(--panel);color:inherit;text-decoration:none;min-width:0}
 .src-list a:hover,.src-list a:focus-visible{border-color:var(--line)}
-.src-n{grid-row:span 2;display:grid;place-items:center;width:20px;height:20px;border-radius:999px;font-size:11px;font-weight:600;background:var(--accent-soft);color:var(--link);border:1px solid var(--accent-ring)}
+.src-n{grid-row:span 2;display:grid;place-items:center;width:20px;height:20px;border-radius:min(999px,var(--r-cap));font-size:11px;font-weight:600;background:var(--accent-soft);color:var(--link);border:1px solid var(--accent-ring)}
 .src-title{font-size:13px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0}
 .src-site{font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .src-foot{font-size:12px;color:var(--dim)}
