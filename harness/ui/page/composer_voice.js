@@ -44,6 +44,9 @@ function composerVoiceAttach(){
   };
   window.HaskapComposer.attach(box, {
     input: document.getElementById('input'), send: document.getElementById('send'),
+    // Voice mode's call button: a voice call in the conversation with Haskap shown now
+    // (page/voice_call.js); plain dictation stays the round button's.
+    call: {available: () => !!convId() && !!window.HaskapCall, start: () => window.HaskapCall.start(convId())},
     // The model picker (page/composer_models.js): the models the connection's own client lists;
     // choosing one sets this conversation's model and Haskap's for new ones.
     model: {

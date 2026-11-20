@@ -27,6 +27,8 @@
 //     mentions() -> Promise<[{name, handle, by, does}]>   the agents that join conversations
 //                                   (default: GET /api/agents/joiners),
 //     voice: bool (default true)    the round button talks while the box is empty,
+//     call: {available() -> bool, start()} | null   voice mode's call button (a voice call in
+//                                   this conversation, page/voice_call.js), shown when available,
 //     approval: bool (default true) the approval mode chip by the round button,
 //   }
 //   handle: {refresh(), setBusy(bool), focus(), value(), clear(), endVoice(), destroy()}
@@ -49,6 +51,8 @@
 .cmp-voice-mute:hover{background:color-mix(in srgb,var(--st-failed) 48%,var(--raised))}
 .cmp-voice-mute[aria-pressed=true]{background:var(--panel)} .cmp-voice-mute[aria-pressed=true] svg{stroke:var(--st-failed)}
 .cmp-voice-end{background:var(--accent-fill)} .cmp-voice-end svg{stroke:var(--on-accent)}
+.cmp-voice-call{background:color-mix(in srgb,var(--st-completed) 30%,var(--raised))} .cmp-voice-call svg{stroke:var(--ink)}
+.cmp-voice-call:hover{background:color-mix(in srgb,var(--st-completed) 45%,var(--raised))}
 .cmp-voice-end:hover{background:var(--accent-hover)}
 .cmp-wave{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;min-height:26px;margin:0 0 8px}
 .cmp-wave > i{width:4px;height:8px;border-radius:2px;background:var(--accent);animation:cmpWave 1s ease-in-out infinite}
@@ -114,6 +118,8 @@
   // The round button's voice mark: a sound wave (the mockup's), not a microphone.
   const WAVE = ['M6 10v4', 'M10 7v10', 'M14 5v14', 'M18 9v6'];
   const PERSON = ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0'];
+  // A telephone handset: a voice call.
+  const PHONE = ['M5 4h3l2 5-2.5 1.5a11 11 0 0 0 5 5L14 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z'];
   const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   // An agent's @ handle: its name's words joined, each capitalised (Assumption auditor: @AssumptionAuditor).
   const handleOf = name => String(name || '').split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join('');
@@ -170,7 +176,16 @@
       const end = make('button', 'cmp-voice-btn cmp-voice-end'); end.type = 'button'; end.dataset.voiceBtn = 'end';
       end.setAttribute('aria-label', 'End voice'); end.title = 'End voice'; end.append(icon(['M7 7l10 10', 'M17 7L7 17']));
       mute.onclick = () => toggleMute(mute); end.onclick = () => endVoice();
-      ctl.append(mute, end); send.after(ctl);
+      ctl.append(mute);
+      // A voice call with Haskap and its guests (page/voice_call.js), in a conversation: the
+      // words said there go into the chat; dictation here ends first.
+      if (opts.call && opts.call.available()) {
+        const ring = make('button', 'cmp-voice-btn cmp-voice-call'); ring.type = 'button'; ring.dataset.voiceBtn = 'call';
+        ring.setAttribute('aria-label', 'Start a voice call'); ring.title = 'Start a voice call with Haskap';
+        ring.append(icon(PHONE)); ring.onclick = () => { endVoice(); opts.call.start(); };
+        ctl.append(ring);
+      }
+      ctl.append(end); send.after(ctl);
       wave = make('div', 'cmp-wave'); wave.dataset.part = 'composer-listening'; wave.setAttribute('role', 'status');
       wave.setAttribute('aria-label', 'Listening');
       for (let i = 0; i < 5; i++) wave.append(make('i'));

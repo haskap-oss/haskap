@@ -22,6 +22,7 @@
 #   share        {what: "plan"}: the person shows the plan;  unshare
 #   decide       {request, approve}: the person's answer to an action a member asked for
 # POST /api/voice/voices {op: "haskap_voice", voice, source ("local")} saves Haskap's voice;
+#                       {op: "member_voice", member, voice, source} a guest's;
 #                       {op: "listen", voice} -> {"audio": a WAV, base64} (202 {"speech"} while
 #                       the voices install)
 
@@ -51,6 +52,12 @@ def ready() -> tuple[int, dict] | None:
     return 409, {"error": st.get("detail") or "Voice calls cannot start here.", "speech": st}
 
 
+def _guests():
+    from harness.catalog import agent_trash
+
+    return agent_trash.guests()
+
+
 def _cid(raw) -> str:
     import re
 
@@ -70,6 +77,9 @@ def get(path: str, query: dict, state=None):
                      # Haskap's voice as it is used now ({source, voice}) and as saved.
                      "haskap_voice": {"source": mine.source, "voice": mine.id} if mine else None,
                      "chosen": speech.haskap_choice(),
+                     # Each guest's own voice setting, when one is saved ({member, source, voice}).
+                     "members": [speech.member_choice(g.id) for g in _guests()
+                                 if speech.member_choice(g.id)["voice"]],
                      "sources": [{"id": src.id, "name": src.name, "why": src.refusal(),
                                   "voices": [v.row() for v in src.voices()]}
                                  for src in speech.SOURCES.values()],
@@ -129,13 +139,18 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         return 400, {"error": "The request could not be read."}
     op = str(body.get("op") or "")
     if path == "/api/voice/voices":
-        if op == "haskap_voice":
+        if op in ("haskap_voice", "member_voice"):
+            mid = "haskap" if op == "haskap_voice" else str(body.get("member") or "")
+            if mid != "haskap" and mid not in {g.id for g in _guests()}:
+                return 400, {"error": "Choose Haskap or one of the agents that join conversations."}
             try:
-                v = speech.set_haskap_voice(str(body.get("voice") or ""),
+                v = speech.set_member_voice(mid, str(body.get("voice") or ""),
                                             str(body.get("source") or speech.LOCAL))
             except ValueError as exc:
                 return 400, {"error": str(exc)}
-            return 200, {"haskap_voice": {"source": v.source, "voice": v.id}, "name": v.name}
+            pick = {"source": v.source, "voice": v.id}
+            return 200, ({"haskap_voice": pick, "name": v.name} if mid == "haskap" else
+                         {"member": mid, **pick, "name": v.name})
         if op == "listen":
             v = speech.voice(str(body.get("voice") or ""))
             if v is None:

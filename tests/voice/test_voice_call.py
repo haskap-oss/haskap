@@ -492,3 +492,34 @@ def test_another_voice_source_says_haskaps_words(tmp_path, monkeypatch):
     c2.members = [m]
     assert c2.speaker_for(m) is eng and m.voice.source == "local"
     assert "sign in to ChatGPT first" in c2.events[0]["text"]
+
+
+# Each member's voice is its own setting {member, source, voice}: a guest's chosen voice is kept
+# unless another member has it, and no two members share one across sources.
+def test_each_member_may_have_its_own_voice_setting(tmp_path, monkeypatch):
+    class Remote(speech.VoiceSource):
+        id, name = "remote", "Remote voice"
+
+        def voices(self):
+            return [speech.Voice("vale", "Vale", 0, "", source="remote")]
+
+    monkeypatch.setitem(speech.SOURCES, "remote", Remote())
+    speech.set_member_voice("critic", "vale", "remote")
+    speech.set_member_voice("reviewer", "hazel")
+    assert speech.member_choice("critic") == {"member": "critic", "source": "remote",
+                                              "voice": "vale"}
+    assert choices.saved()["member_voices"]["reviewer"] == {"source": "local", "voice": "hazel"}
+    got = speech.assign(["haskap", "critic", "reviewer", "explainer"])
+    assert (got["critic"].id, got["reviewer"].id, got["haskap"].id) == ("vale", "hazel", "nora")
+    assert len({v.id for v in got.values()}) == 4 and len({v.name for v in got.values()}) == 4
+    # Two members asking for one voice: the first keeps it, the other gets a free local voice.
+    speech.set_member_voice("explainer", "hazel")
+    got = speech.assign(["haskap", "reviewer", "explainer"])
+    assert got["reviewer"].id == "hazel" and got["explainer"].id not in ("hazel", "nora")
+    assert _post("/api/voice/voices", {"op": "member_voice", "member": "critic",
+                                       "voice": "owen"}) == (
+        200, {"member": "critic", "source": "local", "voice": "owen", "name": "Owen"})
+    assert _post("/api/voice/voices", {"op": "member_voice", "member": "nobody",
+                                       "voice": "owen"})[0] == 400
+    rows = call_route.get("/api/voice/voices", {})[1]["members"]
+    assert {"member": "critic", "source": "local", "voice": "owen"} in rows

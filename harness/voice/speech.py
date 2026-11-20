@@ -16,9 +16,10 @@
 # installed first (./setup.sh install voice). Nothing updates itself, and nothing is downloaded
 # while someone talks.
 #
-# Haskap's voice is the setting voice.haskap_voice: "haskap_voice" in <config_dir>/voice.json
-# (beside the speech model chosen for voice input), a pinned voice's id; the first pinned voice
-# when unset. A call gives every other member a voice of its own (assign).
+# Each member's voice is a setting {member, source, voice} in <config_dir>/voice.json (beside
+# the speech model chosen for voice input): Haskap's is voice.haskap_voice, a guest's
+# voice.member_voices[<id>]; the first local voice no other member has when unset. A call gives
+# every member a voice no other member has (assign), whichever source it is from.
 
 from __future__ import annotations
 
@@ -68,8 +69,9 @@ class Voice:
 # A voice source: what says a member's words on a call. "local" is the Kokoro voices here
 #   (LocalEngine.say); another (a realtime session of a plan's own client, such as ChatGPT's
 #   voice through Codex's app-server) registers itself in SOURCES and gives its own voices,
-#   named apart from every local voice (OTHER_NAMES). A call opens the source of each member's
-#   voice once (open) and asks it to say each reply; guests always speak with local voices.
+#   named apart from every local voice (OTHER_NAMES). Any member's voice may be one of its
+#   voices (the setting {member, source, voice}); a call opens the source of each member's
+#   voice once (open) and asks it to say that member's replies.
 class VoiceSource:
     id = ""
     name = ""
@@ -350,14 +352,17 @@ def start_install() -> dict:
         return dict(_INSTALL)
 
 
-# ---------------------------------------------------------------- Haskap's voice
+# ---------------------------------------------------------------- each member's voice
+#
+# Each member's voice is a setting {member, source, voice}: Haskap's is voice.haskap_voice
+# ({"source", "voice"} in voice.json, as Settings' "Haskap's voice" saves it); a guest's is
+# voice.member_voices[<guest id>] ({"source", "voice"}), for when a guest's voice can be chosen
+# too. A member with no setting (or one whose source cannot be used now) gets the first local
+# voice no other member has. No two members of a call share a voice, whatever its source: every
+# voice of every source has its own id and name (OTHER_NAMES).
 
-# Returns: The setting voice.haskap_voice as {"source", "voice"} ({"source": "local", "voice":
-#   ""} when unset; an older plain voice id is a local voice).
-def haskap_choice() -> dict:
-    from harness.voice import choices
-
-    raw = choices.saved().get("haskap_voice")
+# Returns: {"source", "voice"} from a raw setting (an older plain voice id is a local voice).
+def _choice_of(raw) -> dict:
     if isinstance(raw, str):
         return {"source": LOCAL, "voice": raw}
     if isinstance(raw, dict):
@@ -365,22 +370,44 @@ def haskap_choice() -> dict:
     return {"source": LOCAL, "voice": ""}
 
 
-# Returns: Haskap's voice: the one voice.haskap_voice names when its source offers it and can be
-#   used now, else the first local voice (None when none is pinned).
+# Returns: Member mid's voice setting as {"member", "source", "voice"} ("voice" "" when unset).
+def member_choice(mid: str) -> dict:
+    from harness.voice import choices
+
+    doc = choices.saved()
+    if mid == "haskap":
+        raw = doc.get("haskap_voice")
+    else:
+        raw = (doc.get("member_voices") or {}).get(mid) if isinstance(
+            doc.get("member_voices"), dict) else None
+    return {"member": mid, **_choice_of(raw)}
+
+
+# Returns: The setting voice.haskap_voice as {"source", "voice"}.
+def haskap_choice() -> dict:
+    got = member_choice("haskap")
+    return {"source": got["source"], "voice": got["voice"]}
+
+
+# Returns: The voice a setting names when its source offers it and can be used now, else None.
+def chosen_voice(choice: dict) -> Voice | None:
+    if choice.get("source", LOCAL) == LOCAL:
+        return voice(str(choice.get("voice") or ""))
+    src = SOURCES.get(str(choice.get("source")))
+    if src is None or src.refusal():
+        return None
+    return next((v for v in src.voices() if v.id == choice.get("voice")), None)
+
+
+# Returns: Haskap's voice: the one voice.haskap_voice names when it can be used now, else the
+#   first local voice (None when none is pinned).
 def haskap_voice() -> Voice | None:
-    got = haskap_choice()
-    if got["source"] != LOCAL:
-        src = SOURCES.get(got["source"])
-        if src is not None and not src.refusal():
-            found = next((v for v in src.voices() if v.id == got["voice"]), None)
-            if found is not None:
-                return found
-    return voice(got["voice"]) or (voices() or [None])[0]
+    return chosen_voice(haskap_choice()) or (voices() or [None])[0]
 
 
-# Saves Haskap's voice as voice.haskap_voice: {"source", "voice"}.
-# Errors: ValueError when the source does not offer that voice.
-def set_haskap_voice(vid: str, source: str = LOCAL) -> Voice:
+# Saves member mid's voice ({source, voice}): Haskap's as voice.haskap_voice, a guest's in
+#   voice.member_voices. Errors: ValueError when the source does not offer that voice.
+def set_member_voice(mid: str, vid: str, source: str = LOCAL) -> Voice:
     from harness.voice import choices
 
     if source == LOCAL:
@@ -389,39 +416,54 @@ def set_haskap_voice(vid: str, source: str = LOCAL) -> Voice:
         src = SOURCES.get(source)
         v = next((x for x in src.voices() if x.id == vid), None) if src else None
     if v is None:
-        raise ValueError(f"{vid!r} is not one of Haskap's voices.")
+        raise ValueError(f"{vid!r} is not one of the voices.")
     with private_json.locked("voice.lock"):
         doc = choices.saved()
-        private_json.write_json(choices.settings_file(), {
-            **doc, "version": 1, "haskap_voice": {"source": v.source, "voice": v.id}})
+        pick = {"source": v.source, "voice": v.id}
+        if mid == "haskap":
+            doc["haskap_voice"] = pick
+        else:
+            others = doc.get("member_voices") if isinstance(doc.get("member_voices"), dict) else {}
+            doc["member_voices"] = {**others, mid: pick}
+        private_json.write_json(choices.settings_file(), {**doc, "version": 1})
     return v
 
 
-# Returns: {member id: Voice} for members (ids in order, Haskap's "haskap" among them): Haskap
-#   gets its own voice; each other member the voice it already has in taken (kept for the
-#   call), else the first pinned voice no member has. No two members share one while voices
-#   last (then they are reused in order).
+# Saves Haskap's voice as voice.haskap_voice. Errors: ValueError (set_member_voice).
+def set_haskap_voice(vid: str, source: str = LOCAL) -> Voice:
+    return set_member_voice("haskap", vid, source)
+
+
+# Returns: {member id: Voice} for members (ids in order, Haskap's "haskap" among them): each
+#   keeps the voice it has in taken (kept for the call), else gets the voice its setting names
+#   (Haskap first) when no member has it, else the first local voice no member has. No two
+#   members share one while voices last (then local voices are reused in order).
 def assign(members: list[str], taken: dict[str, str] | None = None) -> dict[str, Voice]:
     pinned = voices()
     if not pinned:
         return {}
-    by_id = {v.id: v for v in pinned}
     out: dict[str, Voice] = {}
-    mine = haskap_voice()
-    if "haskap" in members and mine is not None:
-        out["haskap"] = mine
-    # (Guests speak with local voices only; Haskap's may be another source's.)
+    used = lambda: {v.id for v in out.values()}  # noqa: E731 - the ids taken so far
+    known = {v.id: v for v in pinned}
+    for src in SOURCES.values():
+        if not src.refusal():
+            known.update({v.id: v for v in src.voices()})
     for m in members:
-        if m in out:
-            continue
-        had = by_id.get((taken or {}).get(m, ""))
-        if had is not None and had.id not in {v.id for v in out.values()}:
+        had = known.get((taken or {}).get(m, ""))
+        if had is not None and had.id not in used():
             out[m] = had
+    for m in sorted(members, key=lambda x: x != "haskap"):
+        if m in out:
+            continue
+        want = chosen_voice(member_choice(m))
+        if want is None and m == "haskap":
+            want = pinned[0]
+        if want is not None and want.id not in used():
+            out[m] = want
     for m in members:
         if m in out:
             continue
-        used = {v.id for v in out.values()}
-        free = [v for v in pinned if v.id not in used]
+        free = [v for v in pinned if v.id not in used()]
         out[m] = free[0] if free else pinned[len(out) % len(pinned)]
     return out
 
