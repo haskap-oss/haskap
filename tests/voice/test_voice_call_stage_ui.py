@@ -354,6 +354,7 @@ def test_slides_show_the_real_card_and_graph_and_ink_finds_their_steps(auth, rea
         page.click("[data-vc=slide-next]")
         _until(page, "document.querySelector('[data-part=vc-slide]').textContent === '3 of 3'")
         page.click("[data-vc=slide-back]")
+        _until(page, "document.querySelector('[data-part=vc-slide]').textContent === '2 of 3'")
         page.click("[data-vc=slide-back]")
         _until(page, "document.querySelector('[data-part=vc-slide]').textContent === '1 of 3'")
         _until(page, f"({c}.deckAnchors || {{}}).slide === 1")
@@ -395,6 +396,19 @@ def test_slides_show_the_real_card_and_graph_and_ink_finds_their_steps(auth, rea
         assert page.js("try { document.querySelector('[data-part=vc-deck]').contentWindow.document; return 'reached'; }"
                        " catch (e) { return 'kept out'; }") == "kept out"
         assert page.js("return document.querySelector('[data-part=vc-deck]').getAttribute('sandbox')") == "allow-scripts"
+
+        # A change's card as a slide's picture (page/entry_run.js erDiffFile): its file's head and
+        # each row by its line number (the new one, else the old), top to bottom.
+        ch = page.js("""const f = {path: 'app.py', status: 'changed', added: 2, removed: 1, hunks: [{header: '@@ -1,4 +1,5 @@',
+            lines: [['ctx', 1, 1, 'def greet():'], ['del', 2, null, "    return 'hello'"], ['add', null, 2, "    return 'hello, world'"],
+                    ['add', null, 3, ''], ['ctx', 3, 4, 'def main():']]}]};
+          const box = document.createElement('div'); box.append(erDiffFile(f));
+          const p = await window.HaskapCall.cardPicture(box, 'change');
+          return p && {type: p.png.type, w: p.w, h: p.h, lines: p.regions.lines.map(l => [l[0], l[1], l[3]]), file: Object.keys(p.regions.file)};""")
+        assert ch and ch["type"] == "image/png" and ch["w"] == 760 and ch["file"] == ["app.py"], ch
+        assert [x[1] for x in ch["lines"]] == [1, 2, 2, 3, 4] and {x[0] for x in ch["lines"]} == {"app.py"}, ch
+        ys = [x[2] for x in ch["lines"]]
+        assert ys == sorted(ys) and ys[-1] < ch["h"], ch
         assert not page.errors, page.errors
     finally:
         page.close()

@@ -1082,8 +1082,9 @@
       if (st && st.kind === 'deck') {
         const pg = mk('span', 'vc-pages'); pg.dataset.part = 'vc-pages';
         const n = this.slideNow || 1, total = st.slides || 1;
-        const back = btn('‹', 'slide-back', e => { e.stopPropagation(); this.page(n - 1); }, 'Previous slide'); back.disabled = n <= 1;
-        const fwd = btn('›', 'slide-next', e => { e.stopPropagation(); this.page(n + 1); }, 'Next slide'); fwd.disabled = n >= total;
+        // From the slide shown when pressed (two quick presses page twice).
+        const back = btn('‹', 'slide-back', e => { e.stopPropagation(); this.page((this.slideNow || 1) - 1); }, 'Previous slide'); back.disabled = n <= 1;
+        const fwd = btn('›', 'slide-next', e => { e.stopPropagation(); this.page((this.slideNow || 1) + 1); }, 'Next slide'); fwd.disabled = n >= total;
         back.setAttribute('aria-label', 'Previous slide'); fwd.setAttribute('aria-label', 'Next slide');
         const at = mk('span', null, n + ' of ' + total); at.dataset.part = 'vc-slide';
         pg.append(back, at, fwd); head.append(pg);
@@ -1508,6 +1509,8 @@
   }
 
   window.HaskapCall = {start, current: () => current, haskapVoiceRow, presentDeck,
-    // For tests and Troubleshooting: the slides' pictures made and the ink's layouts, with times.
-    stats: () => JSON.parse(JSON.stringify(STATS))};
+    // For tests and Troubleshooting: the slides' pictures made and the ink's layouts, with times;
+    // a picture of card node as a slide gets it (kind plan or change: with its regions).
+    stats: () => JSON.parse(JSON.stringify(STATS)),
+    cardPicture: (node, kind) => cardPicture(node, kind === 'plan' ? planRegions : kind === 'change' ? changeRegions : () => ({}))};
 })();
