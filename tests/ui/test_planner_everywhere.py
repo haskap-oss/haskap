@@ -294,3 +294,55 @@ def test_an_edit_of_an_earlier_message_continues_it_from_before_that_message(ui,
     again = spec_session.load(state.tickets_root, s.session_id)
     assert [t.text for t in again.turns if t.who == "human"] == ["Fix login", "auth.py"]
     assert not again.edits
+
+
+# A voice call from a fresh chat (POST /api/agents/planner/call): a conversation with no message
+# on the connection, effort and project a first message would use, made once per request id, and
+# listed as "Voice call" until the first thing said gives it its title and Haskap's first turn.
+def test_a_voice_call_makes_its_conversation_from_a_fresh_chat(ui, world, monkeypatch):  # noqa: F811
+    from harness.voice import call_route
+
+    monkeypatch.setattr(call_route, "ready", lambda: None)
+    made = world["script"]([[("text", "Happy to. Where shall it be?")]])
+    path = "/api/agents/planner/call"
+    assert call(ui, "POST", path, {"connection": CLAUDE}, session=False)[0] == 401
+    # A connection is needed: nothing is made without one.
+    before = {r["id"] for r in call(ui, "GET", "/api/agents/conversations")[1]["planner"]}
+    status, out = call(ui, "POST", path, {"request_id": "rq-call-none"})
+    assert status == 400 and out["error"] == "Choose Haskap’s model first."
+    status, r = call(ui, "POST", path, {"connection": CLAUDE, "request_id": "rq-call-1",
+                                        "effort": "high"})
+    assert status == 200 and r["id"].startswith("planner-"), r
+    # The same request sent again is the same conversation; another request is another.
+    status, again = call(ui, "POST", path, {"connection": CLAUDE, "request_id": "rq-call-1"})
+    assert status == 200 and again == {"id": r["id"], "repeated": True}
+    status, other = call(ui, "POST", path, {"connection": CLAUDE, "request_id": "rq-call-2"})
+    assert status == 200 and other["id"] not in (r["id"], *before)
+    rows = {x["id"]: x for x in call(ui, "GET", "/api/agents/conversations")[1]["planner"]}
+    assert set(rows) - before == {r["id"], other["id"]}
+    assert rows[r["id"]]["title"] == "Voice call"
+    status, v = call(ui, "GET", f"/api/agents/c/{r['id']}")
+    assert status == 200 and v["messages"] == [] and v["request"] == "", v
+    assert v["connection"] == CLAUDE and v["effort"] == "high"
+    assert v["project"] == {"path": str(world["project"]), "name": "project"}
+    assert not v["speaking"] and made == []          # no turn runs before anything is said
+    # The first thing said: the conversation's request and title, and Haskap's first turn.
+    status, out = call(ui, "POST", f"/api/agents/c/{r['id']}/say",
+                       {"text": "Plan a picnic for Saturday.", "spoken": True})
+    assert status == 202, out
+    v = _until(ui, f"/api/agents/c/{r['id']}",
+               lambda v: not v["speaking"] and len(v["messages"]) >= 2)
+    assert [(m["who"], m["text"]) for m in v["messages"]] == [
+        ("person", "Plan a picnic for Saturday."), ("planner", "Happy to. Where shall it be?")]
+    assert v["request"] == "Plan a picnic for Saturday." and v["spoken"] is True
+    assert "The person's request (spoken (transcribed)):\nPlan a picnic for Saturday." in \
+        made[0].texts[0]
+    rows = {x["id"]: x for x in call(ui, "GET", "/api/agents/conversations")[1]["planner"]}
+    assert rows[r["id"]]["title"] == "Plan a picnic for Saturday."
+    assert rows[other["id"]]["title"] == "Voice call"
+    # Where calls cannot run, the call is refused and no conversation is made.
+    monkeypatch.setattr(call_route, "ready",
+                        lambda: (409, {"error": "Voice calls cannot start here."}))
+    status, out = call(ui, "POST", path, {"connection": CLAUDE, "request_id": "rq-call-3"})
+    assert status == 409 and out["error"] == "Voice calls cannot start here."
+    assert len(call(ui, "GET", "/api/agents/conversations")[1]["planner"]) == len(rows)

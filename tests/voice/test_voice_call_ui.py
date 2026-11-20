@@ -1,5 +1,5 @@
 # tests/voice/test_voice_call_ui.py
-# Purpose: Checks the voice call in the real page in headless Chrome: started from the composer's voice controls in a conversation with Haskap; Gallery with Haskap's logo and initials; the speaker's ring, sound bars and named captions; talking over Haskap stops it at once with the pill; "invite the Reviewer" adds its tile with its own voice; what Haskap shares fills the stage (Sharing) and is a card in the chat panel, where everything spoken is marked with its voice; an action Haskap asks for waits for Approve, which takes typed chat's Start route; the theme's tokens in light, dark and a preset theme; a phone's width; Leave keeps the conversation.
+# Purpose: Checks the voice call in the real page in headless Chrome: started from the composer's voice controls in a conversation with Haskap, and from a fresh chat (the call makes the conversation, opens it, and the first thing said is its title and Haskap's first turn); Gallery with Haskap's logo and initials; the speaker's ring, sound bars and named captions; talking over Haskap stops it at once with the pill; "invite the Reviewer" adds its tile with its own voice; what Haskap shares fills the stage (Sharing) and is a card in the chat panel, where everything spoken is marked with its voice; an action Haskap asks for waits for Approve, which takes typed chat's Start route; the theme's tokens in light, dark and a preset theme; a phone's width; Leave keeps the conversation.
 # Used by: pytest (scripts/run_tests.py collects it). Run on its own (one browser file at a time).
 #
 # The real server with the owner signed in; Chrome's fake microphone. Stand-ins: the speech
@@ -66,8 +66,9 @@ class Engine:
         pass
 
 
-@pytest.fixture
-def world(monkeypatch):
+# The stand-ins every call here uses; scripts are the host sessions' turns (opener's).
+# Returns: {"engine", "started", "made", "opener"}.
+def _stand_ins(monkeypatch, *scripts) -> dict:
     from harness.ui import plan_runs
 
     monkeypatch.setattr(groupchat, "skill_text", lambda g: f"# {g.skill}\nThe skill.")
@@ -85,7 +86,33 @@ def world(monkeypatch):
     started = []
     monkeypatch.setattr(plan_runs, "start", lambda state, cid, body: (
         started.append((cid, body)) or (202, {"run_id": "run-call-1"})))
-    op, _made = opener(
+    # Haskap has its model here (Agents and workflows), so a fresh chat's first message, and its
+    # call, go on CLAUDE (GET /api/planner's "catalog").
+    from harness.ui import server
+
+    options = server.UIState._planner_options
+    route, model = CLAUDE.split("/", 1)
+    monkeypatch.setattr(server.UIState, "_planner_options", lambda self: {
+        **options(self), "selected": {"route": route, "model": model, "name": "Haiku 5.5",
+                                      "route_name": "Claude", "route_kind": "subscription"}})
+    # A repository is chosen: the start page's round button is not held for one.
+    monkeypatch.setattr(server.UIState, "target_chosen", lambda self: True)
+    op, made = opener(*scripts)
+    agents = call.Agents
+    monkeypatch.setattr(call, "Agents", lambda: agents(opener=op))
+    return {"engine": eng, "started": started, "made": made, "opener": op}
+
+
+def _end_calls() -> None:
+    for c in list(call.CALLS.values()):
+        c.ended = True
+    call.CALLS.clear()
+
+
+@pytest.fixture
+def world(monkeypatch):
+    got = _stand_ins(
+        monkeypatch,
         [[("call", "propose_task", TASK), ("text", "Proposed.")]],
         # Haskap on the call: shares the plan while it explains it; later replies to the guest.
         [[("call", "share_on_stage", {"what": "plan"}),
@@ -96,13 +123,17 @@ def world(monkeypatch):
         # The Reviewer, invited by the person's words: it only speaks.
         [[("names",), ("call", "give_verdict", {"verdict": "agree", "summary": "Fine."}),
           ("text", "The plan looks sound to me.")]])
-    agents = call.Agents
-    monkeypatch.setattr(call, "Agents", lambda: agents(opener=op))
-    v = planner.start("Fix my login bug", CLAUDE, opener=op)
-    yield {"cid": v["id"], "engine": eng, "started": started}
-    for c in list(call.CALLS.values()):
-        c.ended = True
-    call.CALLS.clear()
+    v = planner.start("Fix my login bug", CLAUDE, opener=got["opener"])
+    yield {**got, "cid": v["id"]}
+    _end_calls()
+
+
+# A call from a fresh chat: nothing is in place before it; Haskap's one session answers the
+# first thing said.
+@pytest.fixture
+def fresh(monkeypatch):
+    yield _stand_ins(monkeypatch, [[("text", "Happy to. Where shall it be?")]])
+    _end_calls()
 
 
 def _until(page, cond: str, ms: int = 20000):
@@ -145,13 +176,13 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
         "--autoplay-policy=no-user-gesture-required"))
     try:
         signin.open_signed_in(page, auth.base, session=session)
-        # Outside a conversation the voice control is plain dictation, as before: no call.
+        # On the start page the voice controls have the call too (it starts a conversation).
         page.js("await until(() => document.getElementById('send') && document.getElementById("
-                "'send').dataset.mode === 'voice', 30000); return 1", timeout=60)
+                "'send').dataset.mode === 'voice' && !!plannerOpts, 30000); return 1", timeout=60)
         page.click("#send")
         _until(page, "!!document.querySelector('[data-voice-btn=end]')")
         assert page.js("return [...document.querySelectorAll('[data-voice-btn]')].map(b => "
-                       "b.dataset.voiceBtn)") == ["mute", "end"]
+                       "b.dataset.voiceBtn)") == ["mute", "call", "end"]
         page.click("[data-voice-btn=end]")
         page.js(f"location.hash = '#planner/{cid}'; await until(() => document.querySelector("
                 "'[data-part=agent-conversation]') && document.getElementById('send')"
@@ -291,6 +322,76 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
         page.click("[data-part=haskap-voice-listen]")
         _until(page, "!document.querySelector('[data-part=haskap-voice-listen]').disabled")
         assert page.js("return document.querySelector('.vc-voice-said').textContent") == ""
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# Returns: The conversation cid's view once cond(view) holds (polled up to seconds).
+def _view_until(cid: str, cond, seconds: float = 30.0) -> dict:
+    import time
+
+    end = time.monotonic() + seconds
+    while True:
+        v = planner.get(cid)
+        if cond(v) or time.monotonic() > end:
+            return v
+        time.sleep(0.1)
+
+
+def test_a_voice_call_from_a_fresh_chat(auth, fresh, tmp_path):
+    eng = fresh["engine"]
+    before = {r["id"] for r in planner.listing()}
+    auth.enroll()
+    session = auth.sign_in()
+    page = browser.Page(tmp_path / "profile", width=1440, height=900, extra_args=(
+        "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+        "--autoplay-policy=no-user-gesture-required"))
+    try:
+        signin.open_signed_in(page, auth.base, session=session)
+        page.js("await until(() => document.getElementById('send') && document.getElementById("
+                "'send').dataset.mode === 'voice' && !!plannerOpts, 30000); return 1", timeout=60)
+        # The start page's voice controls: the phone between Mute and End.
+        page.click("#send")
+        _until(page, "!!document.querySelector('[data-voice-btn=call]')")
+        assert page.js("return [...document.querySelectorAll('[data-voice-btn]')].map(b => "
+                       "b.dataset.voiceBtn)") == ["mute", "call", "end"]
+        assert page.js("return location.hash") in ("", "#")
+        # Pressed: a conversation is made, opened, and the call starts in it.
+        page.click("[data-voice-btn=call]")
+        _until(page, "document.querySelectorAll('.vcall .vc-tile').length === 2")
+        cid = page.js("return view.id")
+        assert cid.startswith("planner-") and cid not in before
+        assert page.js("return location.hash") == f"#planner/{cid}"
+        assert page.js("return window.HaskapCall.current().cid") == cid
+        assert page.js("return document.querySelector('.vc-title').textContent") == "Voice call"
+        # Listed like any other, as "Voice call" until something is said; no message of the
+        # person's was made up: the call's own line is the first.
+        made = [r for r in planner.listing() if r["id"] not in before]
+        assert [(r["id"], r["title"]) for r in made] == [(cid, "Voice call")]
+        _until(page, f"!!document.querySelector('[data-part=side-row][data-id=\"{cid}\"]')")
+        v = planner.get(cid)
+        assert [(m["who"], m["text"]) for m in v["messages"]] == [("system", "Voice call started")]
+        assert v["connection"] == CLAUDE and v["request"] == ""
+
+        # The first thing said is its title, and Haskap's first turn on it.
+        eng.segments.put(b"Plan a picnic for Saturday.")
+        v = _view_until(cid, lambda v: any(m["who"] == "planner" for m in v["messages"]))
+        assert [m["who"] for m in v["messages"]] == ["system", "person", "planner"], v["messages"]
+        assert v["messages"][1]["text"] == "Plan a picnic for Saturday."
+        assert v["messages"][1].get("spoken") is True
+        assert v["request"] == "Plan a picnic for Saturday."
+        first = fresh["made"][0].texts[0]
+        assert "The person's request (spoken (transcribed)):\nPlan a picnic for Saturday." in first
+        assert [r["title"] for r in planner.listing() if r["id"] == cid] == [
+            "Plan a picnic for Saturday."]
+        _until(page, "/Plan a picnic/.test(document.querySelector('.vc-title').textContent)")
+        _until(page, f"/Plan a picnic/.test(document.querySelector('[data-part=side-row][data-id=\"{cid}\"]')"
+                     ".textContent)", 30000)
+
+        page.click("[data-vc=leave]")
+        _until(page, "!document.querySelector('.vcall')")
+        assert call.get(cid) is None
         assert not page.errors, page.errors
     finally:
         page.close()

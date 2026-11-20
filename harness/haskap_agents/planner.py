@@ -697,6 +697,18 @@ class Planner(Conversation):
             else:
                 self.doc["state"] = "open"
 
+    # Appends a message ``who`` said (Conversation.add). In a conversation started by a voice
+    #   call (``create_for_call``), the first thing the person says is its request, and so its
+    #   title, as a first message is in any other.
+    def add(self, who: str, text: str, **extra) -> dict:
+        msg = super().add(who, text, **extra)
+        if who == "person":
+            with self.mu:
+                if self.doc.get("started_on_call") and not self.doc.get("request"):
+                    self.doc["request"] = msg["text"]
+                    self.doc["spoken"] = bool(extra.get("spoken"))
+        return msg
+
     # Records what the person said; an open question takes it as its answer.
     def person_says(self, text: str, spoken: bool = False) -> None:
         with self.mu:
@@ -875,6 +887,21 @@ def create(request: str, connection: str, *, spoken: bool = False,
     return conv
 
 
+# Makes a conversation with Haskap for a voice call started on a fresh chat, before anything is
+#   said: on ``connection`` with ``effort`` and ``project`` as ``create`` takes them, saved, with
+#   no message at all (the call's "Voice call started" line is its first). The first thing the
+#   person says is its request and its title (Planner.add), and Haskap's first turn on it is a
+#   first turn (``say``); until then the sidebar calls it "Voice call".
+# Returns: The conversation.  Errors: hosting.HostUnavailable.
+def create_for_call(connection: str, *, root: Path | None = None, project: dict | None = None,
+                    effort: str = "") -> Planner:
+    extra: dict = {"effort": str(effort)} if effort else {}
+    if isinstance(project, dict) and project.get("path"):
+        extra["project"] = {"path": str(project["path"]), "name": str(project.get("name") or "")}
+    return Planner.new(connection, root, request="", spoken=True, questions=[], task=None,
+                       plan=[], alternatives=[], runs=[], started_on_call=True, **extra)
+
+
 # Runs the first turn of conversation ``conv`` (made by ``create``) on its request.
 # Returns: The view.  Errors: as Conversation.run.
 def first_turn(conv: Planner, opener=None) -> dict:
@@ -931,6 +958,8 @@ def say(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
     conv = _load(Planner, cid, root)
     open_q = (conv.doc.get("questions") or [{}])[-1]
     waiting = bool(open_q.get("n")) and open_q.get("answer") is None
+    # A conversation a voice call started (create_for_call), on the first thing the person says.
+    first = bool(conv.doc.get("started_on_call")) and not conv.doc.get("request")
     conv.person_says(text, spoken)
     pictures: list[str] = []
     extra = ""
@@ -952,6 +981,12 @@ def say(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
         extra = "\n\n" + str(files.get("text") or "")
         conv.close()            # the next session is offered the readers over them
     pictures = [p for p in pictures if Path(p).is_file()]
+    if first:
+        # Told as a first message is: the memory, the models, then the request.
+        if extra:
+            conv.doc["attached_text"] = extra.strip()
+        conv.save()
+        return first_turn(conv, opener)
     if waiting:
         return conv.run(f"Answer to question {open_q['n']}: {text}{extra}", opener,
                         images=pictures)

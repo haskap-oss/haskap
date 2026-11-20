@@ -237,6 +237,7 @@ class Call:
         self.wake = threading.Condition()
         self.mu = threading.RLock()
         self.title = ""
+        self.untitled = False
         self.guests_for_call: set[str] = set()
         # The speakers of voice sources other than the engine's local voices, opened once each
         #   (harness.voice.speech.VoiceSource).
@@ -298,7 +299,9 @@ class Call:
         conv = self.agents.conv(self.cid)
         doc = conv.doc
         self.title = str((doc.get("task") or {}).get("title") or doc.get("request") or
-                         "Call with Haskap")[:120]
+                         ("Voice call" if doc.get("started_on_call") else "Call with Haskap"))[:120]
+        # A call that started its conversation takes the first thing said as its title too.
+        self.untitled = bool(doc.get("started_on_call")) and not doc.get("request")
         ids = ["haskap", *[g["id"] for g in doc.get("guests") or []]]
         names = {g["id"]: g["name"] for g in doc.get("guests") or []}
         voices = speech.assign(ids)
@@ -497,6 +500,9 @@ class Call:
     # What the person said or typed: invites and removals it asks for, else a guest it speaks to
     #   (then Haskap replies to the guest), else Haskap's turn.
     def route(self, text: str, spoken: bool) -> None:
+        if self.untitled:
+            self.untitled = False
+            self.title = text[:120]
         if spoken:
             self.emit("caption", member="you", name="You", text=text)
         invite, remove = self.commands(text)

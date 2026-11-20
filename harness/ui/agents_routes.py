@@ -30,6 +30,10 @@
 #                                           edit of one of its messages (edit_of) continues it
 #                                           anew from before that message; intent "agent"
 #                                           (New agent): Haskap is to make an agent
+# POST /api/agents/planner/call {connection, effort, request_id}
+#                                           a conversation for a voice call started on a
+#                                           fresh chat (200 {id}): no message, no turn; the
+#                                           first thing said is its request and title
 # GET  /api/agents/conversations            the sidebar's list: conversations with Haskap
 # GET  /api/agents/c/<id>/plan, POST /api/agents/c/<id>/start    a plan's start form, and its
 #                                           run on the LangGraph host (harness.ui.plan_runs)
@@ -79,6 +83,8 @@ _ERRORS: dict[str, str] = {}
 _STARTING: set[str] = set()
 _STARTED: dict[str, dict] = {}
 _MU = threading.Lock()
+# One conversation made for a voice call at a time (so a request_id resent at once makes one).
+_CALL_MU = threading.Lock()
 # How long a finished job is kept to be read.
 JOB_TTL = 3600.0
 
@@ -415,6 +421,52 @@ def removed_guest_in(text: str) -> str:
     return ""
 
 
+# Answers POST /api/agents/planner/call {connection, effort, request_id}: a conversation with
+#   Haskap for a voice call started on a fresh chat (harness.haskap_agents.planner
+#   .create_for_call), on the connection and effort a first message would be sent with, and on
+#   the project it would start on. Nothing is said in it and no turn runs: the page starts the
+#   call in it (POST /api/voice/call {op: "start"}). Refused, with no conversation made, when
+#   calls cannot run here (harness.voice.call_route.ready: 409); while the voices install the
+#   conversation is made and the call waits for them.
+# Returns: (200, {"id"}) (with "repeated" for a request_id answered before), or (status,
+#   {"error", "kind"?}).
+def call_conversation(state, body: dict) -> tuple[int, dict]:
+    from harness.haskap_agents import planner
+    from harness.voice import call_route
+
+    conn = str(body.get("connection") or "").strip()
+    if not conn:
+        return 400, {"error": "Choose Haskap’s model first.", "kind": "no_planner"}
+    rid = str(body.get("request_id") or "").strip()[:128]
+    with _CALL_MU:
+        with _MU:
+            again = _STARTED.get("call:" + rid) if rid else None
+        if again:
+            return 200, {**again, "repeated": True}
+        wait = call_route.ready()
+        if wait is not None and wait[0] >= 400:
+            return wait
+        try:
+            from harness.ui import host_runs
+
+            project = host_runs._project(state)
+            if project:
+                from harness import memory
+
+                memory.sync(project["path"], host_runs.root_of(state))
+            conv = planner.create_for_call(conn, project=project,
+                                           effort=str(body.get("effort") or "").strip())
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            return _error(exc)
+        out = {"id": conv.id}
+        if rid:
+            with _MU:
+                if len(_STARTED) > 512:
+                    _STARTED.clear()
+                _STARTED["call:" + rid] = dict(out)
+    return 200, out
+
+
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
     from harness.haskap_agents import groupchat, planner
@@ -425,6 +477,9 @@ def post(handler, path: str, body: dict) -> bool:
             or model_picker.post(handler, path, body):
         return True
     text = lambda k: str(body.get(k) or "").strip()  # one field as text
+    if path == "/api/agents/planner/call":
+        handler._json(*call_conversation(handler.state, body))
+        return True
     if path == "/api/agents/planner":
         if not text("request") or not text("connection"):
             handler._json(400, {"error": "Say what you want done, and choose a connection."})

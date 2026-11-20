@@ -11,10 +11,40 @@
 //   have all run (composer.js and voice.js are parts), so window.HaskapComposer exists by then.
 //
 // What is said goes into the box at the cursor and is never sent by itself: Send stays the
-// person's.
+// person's. Voice mode's call button starts a voice call in the conversation shown, or, on a
+// fresh chat, makes a conversation for it (POST /api/agents/planner/call), opens it and calls.
 
 // The conversation with Haskap shown now ('' on the home).
 const convId = () => (typeof plannerHere === 'function' && plannerHere() ? view.id : '');
+
+// A fresh chat (the start page, no conversation yet): a call there starts its conversation.
+const callFresh = () => typeof view !== 'undefined' && view.kind === 'none';
+// The connection a first message would be sent on (GET /api/planner's "catalog"), or ''.
+const callConnection = () => (((typeof plannerOpts !== 'undefined' && plannerOpts) || {}).catalog || {}).connection || '';
+// Why the last call from a fresh chat could not start ('' when none): said under the box, where a
+// first message's refusal is (updateComposer draws it while the start page is shown).
+let callRefused = '';
+let callStarting = false;
+// Starts a voice call from a fresh chat: makes its conversation (POST /api/agents/planner/call,
+// on the connection, effort and project a first message would use), opens it, then starts the
+// call in it. Refused: the reason is said under the box.
+async function callFromFresh(){
+  if (callStarting) return;
+  callStarting = true; callRefused = '';
+  const from = JSON.stringify(view);
+  const r = await post('/api/agents/planner/call', {connection: callConnection(), request_id: requestId(),
+    effort: window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : ''})
+    .catch(e => reachError(e));
+  callStarting = false;
+  if (!r || !r.id) {
+    callRefused = 'The call could not start: ' + sentence((r && r.error) || 'something went wrong');
+    if (typeof announce === 'function') announce(callRefused);
+    updateComposer(); return;
+  }
+  if (JSON.stringify(view) === from) open('planner', r.id);
+  else loadSidebar().catch(() => {});
+  window.HaskapCall.start(r.id);
+}
 
 // Attaches the shared composer to #box once.
 function composerVoiceAttach(){
@@ -45,8 +75,10 @@ function composerVoiceAttach(){
   window.HaskapComposer.attach(box, {
     input: document.getElementById('input'), send: document.getElementById('send'),
     // Voice mode's call button: a voice call in the conversation with Haskap shown now
-    // (page/voice_call.js); plain dictation stays the round button's.
-    call: {available: () => !!convId() && !!window.HaskapCall, start: () => window.HaskapCall.start(convId())},
+    // (page/voice_call.js), or, on a fresh chat whose first message could be sent (Haskap has a
+    // connection), one that starts its conversation; plain dictation stays the round button's.
+    call: {available: () => !!window.HaskapCall && (!!convId() || (callFresh() && !!callConnection())),
+      start: () => (convId() ? window.HaskapCall.start(convId()) : callFromFresh())},
     // The model picker (page/composer_models.js): the models the connection's own client lists;
     // choosing one sets this conversation's model and Haskap's for new ones.
     model: {

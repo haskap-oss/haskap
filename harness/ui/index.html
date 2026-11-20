@@ -6691,6 +6691,8 @@ const changingTask = new Set();
 function updateComposer(){
   // New agent's intent (page/new_planner.js npNewIntent) lasts only while a new conversation is open.
   if (view.kind !== 'none' && typeof npNewIntent !== 'undefined') { npNewIntent = ''; npNewAgent = {id: '', name: ''}; }
+  // Why a voice call from the fresh chat could not start (page/composer_voice.js) lasts only there.
+  if (view.kind !== 'none' && typeof callRefused !== 'undefined') callRefused = '';
   if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) return window.HaskapNativeMac.mainComposer();
   $('#attach').disabled = false;
   $('#file').disabled = false; $('#input').readOnly = false;
@@ -6805,6 +6807,8 @@ function updateComposer(){
       hint.textContent = blocked || (agentIntent ? agentHint : '');
       if (agentIntent && !blocked) hint.dataset.part = 'new-agent-hint';
     }
+    // A voice call from this fresh chat that could not start (page/composer_voice.js): why.
+    if (typeof callRefused !== 'undefined' && callRefused) { hint.textContent = callRefused; hint.dataset.part = 'call-refused'; }
     send.setAttribute('aria-busy', String(sending));
     return;
   }

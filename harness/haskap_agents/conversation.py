@@ -660,8 +660,10 @@ def listing(kind: str, root: Path | None = None) -> list[dict]:
             continue
         if not isinstance(doc, dict):
             continue
+        # (A conversation a voice call started is "Voice call" until the person says something.)
         title = ((doc.get("task") or {}).get("title") or (doc.get("workflow") or {}).get("name")
-                 or str(doc.get("request") or "")[:80])
+                 or str(doc.get("request") or "")[:80]
+                 or ("Voice call" if doc.get("started_on_call") else ""))
         cid = str(doc.get("id") or "")
         stop = doc.get("stop") if isinstance(doc.get("stop"), dict) else {}
         if not stop and isinstance(doc.get("pending"), dict) and not _lock(cid).locked():

@@ -28,7 +28,8 @@
 //                                   (default: GET /api/agents/joiners),
 //     voice: bool (default true)    the round button talks while the box is empty,
 //     call: {available() -> bool, start()} | null   voice mode's call button (a voice call in
-//                                   this conversation, page/voice_call.js), shown when available,
+//                                   this conversation, or one that starts a conversation from a
+//                                   fresh chat, page/voice_call.js), shown when available,
 //     approval: bool (default true) the approval mode chip by the round button,
 //   }
 //   handle: {refresh(), setBusy(bool), focus(), value(), clear(), endVoice(), destroy()}
