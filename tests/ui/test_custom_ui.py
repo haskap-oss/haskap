@@ -173,3 +173,60 @@ def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypat
     assert opened == saved.name, opened
     assert (saved.name, saved.purpose, set(saved.capabilities)) == (
         proposal["name"], proposal["purpose"], set(proposal["capabilities"]))
+
+
+# Edit with Haskap in an agent of the person's View agent opens a new conversation for changing
+# it (the composer names it), sent with the agent; Haskap (a scripted session) is told the agent
+# as saved and proposes the changes, shown as Proposed changes with its limits kept; Save agent
+# saves them as version 2 of the same agent, and the conversation links to its View agent.
+def test_edit_with_haskap_changes_an_agent_as_a_new_version(journey, tmp_path, monkeypatch):
+    from harness.catalog import custom
+    from harness.haskap_agents import hosting
+    from harness.subscription import broker
+    from harness.ui import plan_runs
+    from tests.haskap_agents.test_haskap_agents import CLAUDE, opener
+    from tests.support.browser import Page
+
+    mine = custom.create({"name": "Changelog writer", "template": "builder",
+                          "description": "Writes the changelog.", "purpose": "Writes the changelog entry.",
+                          "instructions": "Group changes by kind.", "capabilities": ["read_files", "git_history"],
+                          "limits": {"requests_per_call": 4, "timeout_minutes": None}})
+    proposal = {"name": "Changelog writer", "description": "Writes the changelog and release notes.",
+                "purpose": "Writes the changelog entry and the release notes.",
+                "instructions": "Group changes by kind. Never invent a change.",
+                "capabilities": ["read_files", "git_history"]}
+    op, made = opener([[("call", "propose_agent", proposal), ("text", "Here are the changes.")]])
+    monkeypatch.setattr(broker, "session", op)
+    monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", **_kw: [CLAUDE])
+    monkeypatch.setattr(plan_runs, "catalog_connection", lambda selected: {"connection": CLAUDE, "why": ""})
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        signin.open_signed_in(page, journey, "/#agent-profiles")
+        page.js(f"""(await until(() => document.querySelector('#agent-card-{mine.id} [data-part=view-agent]'), 30000)).click();
+            await until(() => document.getElementById('agent-edit'), 10000); return 1""")
+        acts = page.js("return [...document.querySelectorAll('.modal.aw-doc [data-part=agent-actions] button')].map(b => b.innerText)")
+        page.click("#agent-edit")
+        said = page.js("""await until(() => view.kind === 'none' && /Say what to change/.test(document.getElementById('input').placeholder), 15000);
+            return [document.getElementById('input').placeholder, (document.querySelector('[data-part=new-agent-hint]') || {}).textContent || '']""")
+        page.js("""const box = document.getElementById('input'); box.value = 'Also write the release notes';
+            box.dispatchEvent(new Event('input')); document.getElementById('send').click();
+            await until(() => document.querySelector('[data-part=np-agent] #np-save-agent'), 30000); return 1""")
+        card = page.js("return document.querySelector('[data-part=np-agent]').innerText")
+        page.click("#np-save-agent")
+        saved = page.js("return (await until(() => document.querySelector('[data-part=np-agent-open]'), 30000)).parentElement.innerText")
+        page.click("[data-part=np-agent-open]")
+        opened = page.js("""await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 15000);
+            return document.querySelector('.modal.aw-doc [data-part=agent-by]').innerText""")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert acts == ["Edit with Haskap", "Duplicate", "Export", "Delete"], acts
+    assert said[0].startswith("Say what to change in Changelog writer") and "new version" in said[1], said
+    first = made[0].texts[0]
+    assert "Edit with Haskap on an agent of their own" in first and "Name: Changelog writer" in first, first
+    assert card.startswith("Proposed changes: Changelog writer") and "Limits are kept as they are." in card, card
+    assert "Saved as version 2." in saved, saved
+    assert opened.endswith("· version 2"), opened
+    [now] = custom.listing()["agents"].values()
+    assert now.id == mine.id and now.version == 2 and now.instructions == proposal["instructions"]
+    assert now.limits.requests_per_call == 4, "its limits kept"

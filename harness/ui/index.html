@@ -4941,7 +4941,7 @@ const HELP = [
     'On **Agents and workflows**, choose **New agent**: a new conversation opens, you describe the agent, and Haskap asks what it needs and proposes it with its tools; **Save agent** keeps it. **Import**, in the ▾ beside **New agent**, reads an agent file. Each new agent is on the **Agents** tab, by your GitHub @handle, and you can choose it in a workflow step.',
     '**Purpose** tells Haskap when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. Haskap writes them when it makes the agent.',
     '**Tools** are in groups: Read, Change, Run, Web, Project, See, Documents and CAD. A tool that needs another tool has it too. **Web access** gives the web search and web page reader tools; the agent, workflow and run settings must also allow it. **Downloads** is a separate agent setting: Offline, Registries only or Open.',
-    '**Runs.** A run keeps a copy of each custom agent as it was at Start. To delete an agent does not change a run that started. A step can only narrow what an agent may do. Web access works only when the agent, workflow and run settings allow it. Its **View agent** has **Duplicate**, **Export** and **Delete**. You cannot delete an agent permanently while one of your workflows uses it.',
+    '**Runs.** A run keeps a copy of each custom agent as it was at Start. To delete an agent does not change a run that started. A step can only narrow what an agent may do. Web access works only when the agent, workflow and run settings allow it. Its **View agent** has **Edit with Haskap** (a conversation with Haskap, the agent loaded; **Save agent** saves the changes as a new version, its limits kept), **Duplicate**, **Export** and **Delete**. You cannot delete an agent permanently while one of your workflows uses it.',
     'An agent that an earlier build of Haskap made is listed as **Made by an earlier build: recreate it.** Haskap does not use it. Delete it and create it again.'],
    links: [['Agents and workflows', 'profiles', '']]},
   {id: 'recommendations', sub: true, q: 'Model recommendations', a: [
@@ -6571,7 +6571,7 @@ const changingTask = new Set();
 // blocks sending. Reads GET /api/planner again when its reading is stale.
 function updateComposer(){
   // New agent's intent (page/new_planner.js npNewIntent) lasts only while a new conversation is open.
-  if (view.kind !== 'none' && typeof npNewIntent !== 'undefined') npNewIntent = '';
+  if (view.kind !== 'none' && typeof npNewIntent !== 'undefined') { npNewIntent = ''; npNewAgent = {id: '', name: ''}; }
   if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) return window.HaskapNativeMac.mainComposer();
   $('#attach').disabled = false;
   $('#file').disabled = false; $('#input').readOnly = false;
@@ -6634,11 +6634,15 @@ function updateComposer(){
   hint.textContent = ''; delete hint.dataset.part;
   if (view.kind === 'none') {
     if (plannerStale()) loadPlanner();
-    // From New agent (Agent profiles): the person describes the agent and Haskap makes it.
-    const agentIntent = typeof npNewIntent !== 'undefined' && npNewIntent === 'agent';
-    inp.placeholder = agentIntent ? 'Describe the agent you want. Haskap asks what it needs, then makes it.'
+    // From New agent (Agents and workflows): the person describes the agent and Haskap makes it;
+    // from Edit with Haskap, the person says what to change in an agent of theirs.
+    const editing = typeof npNewIntent !== 'undefined' && npNewIntent === 'edit_agent';
+    const agentIntent = typeof npNewIntent !== 'undefined' && (npNewIntent === 'agent' || editing);
+    inp.placeholder = editing ? 'Say what to change in ' + (npNewAgent.name || 'your agent') + '. Haskap asks what it needs, then proposes the changes.'
+      : agentIntent ? 'Describe the agent you want. Haskap asks what it needs, then makes it.'
       : 'A new idea, a small fix, a big what if…';
-    const agentHint = 'New agent: Haskap makes it from what you say, and you save it.';
+    const agentHint = editing ? 'Edit with Haskap: Haskap proposes the changes, and you save them as a new version of ' + (npNewAgent.name || 'the agent') + '.'
+      : 'New agent: Haskap makes it from what you say, and you save it.';
     const pl = plannerPicked(), line = $('#planner-line'); line.textContent = '';
     const po = plannerOpts || {};
     // The model is changed where every agent's is: its profile.
@@ -6989,6 +6993,8 @@ $('#send').onclick = async () => {
           attachments: files, acknowledge_partial: ack,
           workflow: where === 'new' && typeof wfNewInId === 'function' ? wfNewInId() : '',
           intent: where === 'new' && typeof npNewIntent !== 'undefined' ? npNewIntent : '',
+          // Edit with Haskap: the agent of the person's the conversation starts from.
+          agent: where === 'new' && typeof npNewIntent !== 'undefined' && npNewIntent === 'edit_agent' ? npNewAgent.id : '',
           // The effort chosen in the model picker before the conversation existed (page/composer_models.js).
           effort: where === 'new' && window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : '',
           from_session: where === 'new' ? '' : where})
@@ -7002,7 +7008,7 @@ $('#send').onclick = async () => {
   if (r.planner_id) {
     // Haskap has it: its conversation is opened, and follows its first turn.
     pendingOut = null; projNewIn = '';
-    if (where === 'new' && typeof npNewIntent !== 'undefined') npNewIntent = '';
+    if (where === 'new' && typeof npNewIntent !== 'undefined') { npNewIntent = ''; npNewAgent = {id: '', name: ''}; }
     if (where === 'new' && typeof wfNewInDone === 'function') wfNewInDone();
     if (whereNow() === where && inp.value.trim() === text) { drafts.clear(where); inp.value = ''; inp.style.height = 'auto'; }
     // The files went with it: the conversation holds them now.

@@ -469,7 +469,7 @@ def post(handler, path: str, body: dict) -> bool:
                 memory.sync(project["path"], host_runs.root_of(handler.state))
             conv = planner.create(req, conn, spoken=spoken, files=files, workflow=workflow,
                                   continues=continues, project=project, intent=text("intent"),
-                                  effort=text("effort"))
+                                  effort=text("effort"), agent=text("agent"))
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
             return True

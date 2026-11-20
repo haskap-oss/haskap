@@ -743,6 +743,20 @@ def check_new(fields) -> list[dict]:
     return problems(data, lib, names=_names())
 
 
+# Returns: What would stop agent ``cid`` saved with ``fields`` changed (update's checks:
+#   problems(), its own name allowed), [] when update would save it; a refusal when there is no
+#   such agent. Nothing is written (Haskap's propose_agent checks an edit with it).
+def check_edit(cid: str, fields) -> list[dict]:
+    if not isinstance(fields, dict):
+        return [{"field": "agent", "message": "Send the changes as an object."}]
+    prev = get(cid)
+    if prev is None:
+        return [{"field": "agent", "message": "There is no such agent of yours."}]
+    data = {k: v for k, v in prev.record().items() if k in EDITABLE}
+    data.update(_clean(fields))
+    return problems(data, _library(), names=_names(cid))
+
+
 # Saves changes to a custom agent.
 # Inputs: fields holds the EDITABLE fields to change; the others keep their saved value.
 #   template cannot change (where it was copied from).

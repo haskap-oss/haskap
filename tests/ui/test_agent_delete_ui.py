@@ -136,7 +136,7 @@ def test_an_agent_of_the_person_s_is_restored_then_deleted_permanently(world, tm
             page.js(f"""document.querySelector('#agent-card-{mine.id} [data-part=view-agent]').click();
                 await until(() => document.getElementById('agent-delete'), 10000); return 1""")
             acts = page.js("return [...document.querySelectorAll('.modal.aw-doc [data-part=agent-actions] button')].map(b => b.innerText)")
-            assert acts == ["Duplicate", "Export", "Delete"], acts
+            assert acts == ["Edit with Haskap", "Duplicate", "Export", "Delete"], acts
             page.click("#agent-delete")
             text = page.js("return (await until(() => document.querySelector('[data-part=agent-delete-dialog]'), 5000)).innerText")
             assert "until you delete it permanently there" in text and "Its saved models are kept with it" in text, text

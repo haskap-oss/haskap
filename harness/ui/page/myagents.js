@@ -282,7 +282,8 @@ const YOU_WORD = '@you';
 // conversations). Model has a small Change for an agent whose model is set here (a.profile:
 // Haskap, an agent of the person's; a guest's is chosen when it is invited): it opens the
 // composer's model menu (page/composer_models.js) anchored under it, and a choice is saved at
-// once (awModelMenu). A quiet footer holds Duplicate and Export for an agent of the person's.
+// once (awModelMenu). A quiet footer holds Edit with Haskap, Duplicate and Export for an agent of
+// the person's, and Delete for every agent but Haskap.
 // opts.model opens the model menu at once (awOpenAgent).
 function awViewAgent(a, opts){
   const s = sheet(a.name, 'aw-doc aw-pop aw-agent');
@@ -332,6 +333,11 @@ function awViewAgent(a, opts){
   // Delete.
   const acts = el('div', 'aw-acts2'); acts.dataset.part = 'agent-actions';
   if (a.own) {
+    // Edit with Haskap: agents of the person's are changed only through a conversation with
+    // Haskap, as they are made (page/new_planner.js npStartAgent).
+    const ed = el('button', 'ghost small', 'Edit with Haskap'); ed.type = 'button'; ed.id = 'agent-edit';
+    ed.onclick = () => { s.close(); if (typeof npStartAgent === 'function') npStartAgent({id: a.id, name: a.name}); };
+    acts.append(ed);
     const dup = el('button', 'ghost small', 'Duplicate'); dup.type = 'button'; dup.id = 'agent-duplicate';
     const exp = el('button', 'ghost small', 'Export'); exp.type = 'button'; exp.id = 'agent-export';
     dup.onclick = async () => { dup.disabled = true; const r = await customSend('/api/custom/agents/' + encodeURIComponent(a.id) + '/duplicate', 'POST', {});

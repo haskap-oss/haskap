@@ -164,7 +164,7 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
 
 # View agent for an agent of the person's (the mockup's A1, as its A4 draws one): Runs says its
 # own instructions with its tools, Made by its maker and version, no Joins; Change beside its
-# model; its footer has Duplicate, Export and Delete. Critic, Haskap and it at 1440 and 390, light and dark,
+# model; its footer has Edit with Haskap, Duplicate, Export and Delete. Critic, Haskap and it at 1440 and 390, light and dark,
 # centred and inside the window; with HASKAP_TEST_SHOTS set, each is saved.
 def test_view_agent_for_each_kind_in_light_and_dark(world, tmp_path, monkeypatch):  # noqa: F811
     from harness.catalog import custom
@@ -192,7 +192,7 @@ def test_view_agent_for_each_kind_in_light_and_dark(world, tmp_path, monkeypatch
         assert own["rows"] == ["Runs", "Model", "Made by"], own
         assert own["runs"].startswith("Its own instructions · with "), own
         assert own["by"].endswith(" · version 1") and not own["handle"], own
-        assert own["acts"] == ["Duplicate", "Export", "Delete"] and own["change"], own
+        assert own["acts"] == ["Edit with Haskap", "Duplicate", "Export", "Delete"] and own["change"], own
         for scheme in ("light", "dark"):
             page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
             for width, height in ((1440, 900), (390, 844)):

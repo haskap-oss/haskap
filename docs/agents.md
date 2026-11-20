@@ -350,8 +350,15 @@ To make one:
 4. Optional: in its **View agent**, select **Change** beside **Model** to
    choose its model.
 
-**View agent** for an agent of yours has **Duplicate**, **Export** and
-**Delete**. **Import** (in the ▾ beside **New agent**) reads an agent file
+**View agent** for an agent of yours has **Edit with Haskap**, **Duplicate**,
+**Export** and **Delete**.
+
+To change an agent of yours, select **Edit with Haskap** in its **View agent**.
+A conversation with Haskap opens with the agent loaded as it is saved: its
+name, description, purpose, instructions and tools. Say what to change. Haskap
+proposes the changes (**Proposed changes**); **Save agent** saves them as a new
+version of the same agent. Its limits, models and settings are kept as they
+are. Haskap refuses to save over a version that changed since it read it. **Import** (in the ▾ beside **New agent**) reads an agent file
 ([Import and export](workflows.md#import-and-export)). A new, copied or
 imported agent is on **Agents and workflows**, and a workflow step can use it.
 
