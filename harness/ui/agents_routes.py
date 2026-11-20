@@ -150,12 +150,13 @@ def _job(fn, cid: str = "") -> tuple[int, dict]:
 # Returns: GET /api/agents: {"planner": [...] (the conversations with Haskap, newest first),
 #   "connections" (model references usable now), "guests" ([{id, name, does}])}.
 def overview() -> dict:
-    from harness.haskap_agents import groupchat, hosting, planner
+    from harness.catalog import agent_trash
+    from harness.haskap_agents import hosting, planner
 
     return {"planner": planner.listing(),
             "connections": hosting.connected_refs(paid=True),
             "guests": [{"id": g.id, "name": g.name, "does": g.does}
-                       for g in groupchat.GUESTS.values()]}
+                       for g in agent_trash.guests()]}
 
 
 # Returns: (status, the conversation's view with "roster" and "error" (the last background
@@ -165,7 +166,11 @@ def view(cid: str) -> tuple[int, dict]:
 
     try:
         out = planner.get(cid)
-        out["roster"] = groupchat.roster(cid)
+        from harness.catalog import agent_trash
+
+        # A guest the person deleted (in Trash) cannot be invited: it is not on the roster.
+        gone = agent_trash.removed_guests()
+        out["roster"] = [g for g in groupchat.roster(cid) if g["id"] not in gone]
         out["memory_state"] = memory_state(out)
         from harness.haskap_agents import hosting
 
@@ -384,6 +389,28 @@ def get(handler, path: str, query: dict) -> bool:
     return False
 
 
+# Returns: Why ``text`` cannot be sent as it is ("" when it can): it invites (/invite) or
+#   @mentions a guest the person deleted (harness.catalog.agent_trash), which no conversation
+#   invites until it is restored from Trash.
+def removed_guest_in(text: str) -> str:
+    from harness.catalog import agent_trash
+    from harness.haskap_agents import groupchat
+
+    gone = agent_trash.removed_guests()
+    if not gone:
+        return ""
+    names = re.findall(r"(?<![\w@])@([A-Za-z][\w-]*)", text)
+    m = re.match(r"^/invite\s+@?(\S.*)$", text.strip(), re.IGNORECASE)
+    if m:
+        names.append(m.group(1).strip())
+    for n in names:
+        g = groupchat.find(n)
+        if g is not None and g.id in gone:
+            return (f"You deleted the {g.name}, so it cannot join. Restore it from Trash "
+                    "(Settings, System, Trash) to invite it.")
+    return ""
+
+
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
     from harness.haskap_agents import groupchat, planner
@@ -414,6 +441,10 @@ def post(handler, path: str, body: dict) -> bool:
             busy = _busy(going)
             if busy is not None:
                 handler._json(*busy)
+                return True
+            refused = removed_guest_in(req)
+            if refused:
+                handler._json(409, {"error": refused, "kind": "agent"})
                 return True
             status, out = _job(lambda: groupchat.post(going, req, spoken=spoken), cid=going)
             out.update(id=going, said=True)
@@ -532,6 +563,10 @@ def post(handler, path: str, body: dict) -> bool:
 
             # Sent once: the files are this conversation's now.
             attachments.bind(handler.state.tickets_root, files["recs"], cid, str(time.time()))
+        refused = removed_guest_in(said)
+        if refused:
+            handler._json(409, {"error": refused, "kind": "agent"})
+            return True
         _background(lambda: groupchat.post(cid, said, spoken=spoken, files=files), cid=cid)
         handler._json(202, {"accepted": True})
         return True
@@ -578,6 +613,10 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     try:
         if action == "invite":
+            refused = removed_guest_in("/invite " + text("guest"))
+            if refused:
+                handler._json(409, {"error": refused, "kind": "agent"})
+                return True
             groupchat.invite(cid, text("guest"), connection=text("connection"))
         else:
             groupchat.dismiss(cid, text("guest"))

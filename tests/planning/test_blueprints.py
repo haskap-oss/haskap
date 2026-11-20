@@ -233,7 +233,7 @@ def test_a_delegated_workflow_requires_its_helpers_with_a_model(world, monkeypat
     probs = v4.check_parameters(p, world["cfg"], CONFIG)
     mine = [x for x in probs if x.path == "parameters.agents.builder-a"]
     assert mine and mine[0].code == "not_configured" and "Builder helper" in mine[0].message
-    assert mine[0].anchor == "#agent-profiles/builder-helper"
+    assert mine[0].anchor == "#agent-profiles"
     # No helper at all (its profile never saved): the same.
     ap.clear("research-helper")
     q = _params(world, ids)

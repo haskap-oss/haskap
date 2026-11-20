@@ -218,65 +218,37 @@ template once to pre-fill the offline cache.
 
 An **agent profile** is the saved choice of model and connection for one
 agent: a **primary** and up to five ordered **backups**. Each model-driven
-agent has one profile. The **Agent profiles** page has two tabs, in the same
-order as on the Workflows page: **Built-in agents**, grouped as Planning,
-Building, Review and Checks, and **My agents**
-([Custom agents](#custom-agents)). The page opens on **Built-in agents**.
+agent has one profile.
 
-To set an agent's profile:
+To change an agent's model:
 
-1. Open **Agent profiles** in the sidebar.
-2. Select the agent's row.
-3. In the primary picker, type part of a model or connection name, then
-   select a choice.
-4. Optional: select **+ Add backup**, then choose a backup. Repeat for up to
-   five backups. Use the arrow buttons (or Alt+Up and Alt+Down) to change the
-   order.
-5. Optional: set **Web search**, **Downloads**, **Communication**, **Interrupts**
-   and **Context management**. For a built-in agent, **Profile default** removes
-   its saved Downloads, Communication or Interrupts override.
-6. Select **Save**.
+1. Open **Agents and workflows** in the sidebar.
+2. Select **View agent** on the agent's card.
+3. Beside **Model**, select **Change**. The model menu opens. It is the same
+   menu as the model picker under the message box: **Search models**, a
+   section for each plan by its name, **Recent**, the **Default** tag, and
+   **Effort** when the model has it. A model that Haskap cannot use is dimmed,
+   with the reason in its tooltip.
+4. Select a model. Haskap saves it at once, and the **Model** row shows it.
 
-**Cancel** discards the unsaved changes. **Clear profile** clears the draft;
-a saved cleared profile is removed.
+Haskap's model is the same choice as the model picker under the message box:
+changing one changes the other. For an agent of yours, **Change** saves its
+primary model and keeps its saved backups. A guest (the Critic, for example)
+has no **Change**: its model is chosen when you invite it, from another model
+family than Haskap's.
 
-### What the page shows
-
-* The overview row: the purpose, the primary as *model · connection* with a
-  **Subscription** or **API** badge, the backups in order, and the state:
-  *Saved*, *Unsaved changes* or *Not set*.
-* Four labels after the model line: **Web search**, **Downloads**,
-  **Communication** and **Interrupts**. Hover or keyboard focus opens an
-  explanation of the value, the full scale and where the value comes from.
-* The status: **Available** when an entry of the profile can be used,
-  **Unavailable** only when none can. When the agent runs on a backup, the
-  row names it ("Using backup 1") and says why the primary is unavailable.
-  Status comes from local records and the [model registry](providers.md#model-registry),
-  never from a model request ([providers.md](providers.md#availability)).
-* The pickers list every subscription choice first, then every paid API
-  choice. A choice that cannot work for the agent is shown with its reason
-  and cannot be picked.
-* **Web search: Auto, On or Off**: whether this agent may search
-  ([research.md](research.md#who-may-search)). It belongs to the agent, not to
-  a model. A workflow can override it for one step, and a run can disable
-  search for itself.
-* **Downloads: Offline, Registries only or Open**: what the agent's commands
-  may download. Offline allows no downloads, Registries only allows the
-  configured package registries, and Open also allows other hosts. Haskap's
-  own services and cloud metadata addresses stay closed in every mode.
-* **Context management: Auto, Favor quality or Conserve usage**
-  ([Context management](#context-management)).
-
-An unsaved draft stays while you move around Haskap. Reloading or closing the
-page asks first.
+Saved backups, **Web search**, **Downloads**, **Communication**,
+**Interrupts** and **Context management** keep working as they were saved.
+No page edits them now; a value that was never saved uses its default.
+The page that edited each agent (`#agent-profiles/<id>`) is gone. An old
+address opens **Agents and workflows**.
 
 ### Web search, Downloads, Communication and Interrupts
 
-These four settings belong to each agent. A custom agent saves its own
-values. Every built-in, variant and Haskap-owned agent can edit and save
-Downloads, Communication and Interrupts on its own profile; **Profile default**
-removes that exact profile's sparse override. The catalogue profile declares
-the default, and a variant without its own override uses its base profile's
+These four settings belong to each agent. A custom agent keeps its own
+saved values. A built-in, variant or Haskap-owned agent keeps any
+Downloads, Communication and Interrupts override saved for it. The catalogue
+profile declares the default, and a variant without its own override uses its base profile's
 declared values. A workflow can override any of the four settings for one step;
 an unset workflow parameter inherits the agent profile's current value
 ([Agent settings in steps](workflows.md#agent-settings-in-steps)). Duplicating
@@ -343,7 +315,7 @@ non-Blind review or judging step, with a recorded independence warning
   possible paid route; a run that may use it asks for an [API spending
   limit](billing-and-limits.md#api-spending-limit).
 * A run needs a saved primary for each agent it uses. The setup page names an
-  agent with none and links to its profile. Haskap's profile is
+  agent with none and links to **Agents and workflows**. Haskap's profile is
   needed to start a conversation.
 * Kimi Code is available for every agent (experimental)
   ([providers.md](providers.md#kimi)).
@@ -365,42 +337,49 @@ permissions of its own.
 
 To make one:
 
-1. Open **Agent profiles** and select **New agent**. A new conversation with
+1. Open **Agents and workflows** and select **New agent**. A new conversation with
    Haskap opens; no repository is needed.
 2. Describe the agent. Haskap asks what it needs, then proposes it: its
    **Name**, **Short description**, **Purpose**, **Instructions** and the tools
    it may use. Haskap checks the proposal as a saved agent is checked. Ask for
    a change in the conversation, and it proposes it again.
-3. Select **Save agent**. The agent is in **My agents**; the conversation links
-   to it. Haskap uses the purpose to decide when to use the agent, and the
-   agent gets it as its job. The instructions are added to the agent's prompt;
-   they never change its tools or permissions.
-4. In its editor, check **Tools**: what it may do. The tools are in groups: Read,
-   Change, Run, Web, Project, See, Documents and CAD.
-5. Choose its models. Optional: under **More**, choose its expected inputs and
-   outputs, lower its limits per call, and set **Web search**, **Downloads**,
-   **Communication**, **Interrupts** and **Context management**. The editor
-   previews the four agent-setting labels. An unset Downloads, Communication
-   or Interrupts value inherits the template or home profile's default.
-6. Select **Save**.
+3. Select **Save agent**. The agent is on **Agents and workflows**; the
+   conversation links to it. Haskap uses the purpose to decide when to use the
+   agent, and the agent gets it as its job. The instructions are added to the
+   agent's prompt; they never change its tools or permissions.
+4. Optional: in its **View agent**, select **Change** beside **Model** to
+   choose its model.
 
-To copy a built-in agent, open it and select **Duplicate**. The copy gets its
-purpose, instructions, tools, saved models, Downloads, Communication and
-Interrupts; the built-in agent does not change. **Import** reads an agent file
+**View agent** for an agent of yours has **Duplicate**, **Export** and
+**Delete**. **Import** (in the ▾ beside **New agent**) reads an agent file
 ([Import and export](workflows.md#import-and-export)). A new, copied or
-imported agent is in **My agents**, and a workflow step can use it. The **⋯**
-menu of a custom agent has **Duplicate**, **Disable** (or **Enable**),
-**Export** and **Delete**. Haskap refuses to delete an agent that one of your
-workflows uses, and names the workflow.
+imported agent is on **Agents and workflows**, and a workflow step can use it.
 
-The editor also shows:
+### Deleting an agent
 
-* **Tools**: a switch for each tool, with one line about it. A tool that
-  needs another tool turns it on too (**Edit files** and **Run commands** need
-  **Read files**), and the editor says so. The line of a tool says what it
-  needs, except **Read files**: the editor says once that the tools that use
-  files need it. A tool that needs a program that this computer does not
-  have says what is missing.
+Every agent except Haskap can be deleted: your own agents and the built-in
+guests. Select **Delete** in its **View agent**, or **Delete agent** in the
+**⋯** on its card. Haskap asks first, then moves it to **Trash**
+(Settings, System, Trash), with **Undo** for a few seconds.
+
+* An agent of yours waits in Trash with its saved models. While it is there,
+  no run, workflow or conversation uses it, and a workflow that names it says
+  so. **Restore** brings it back. **Delete permanently** removes it and its
+  saved models; Haskap refuses while one of your workflows uses it, and names
+  the workflow.
+* A built-in guest is removed for you only: it leaves **Agents and
+  workflows**, the **@** list and Haskap's invitations, and cannot be
+  invited. Its catalog entry and code are not changed. **Restore** brings it
+  back.
+
+A run that started keeps its own copy of each agent it uses.
+
+The tools of an agent of yours:
+
+
+* **Tools**: what it may do, in groups: Read, Change, Run, Web, Project, See,
+  Documents and CAD. A tool that needs another tool has it too (**Edit files**
+  and **Run commands** need **Read files**).
 * **Web access** (Web group): Haskap's web search and web page reader. It is
   off for a new agent. It works only when the run, the workflow and the
   agent's **Web search** setting allow it. It does not change what the agent's
@@ -434,10 +413,6 @@ The editor also shows:
     data, the home folder or other agents' copies, and limits on size, CPU
     time, memory and time. The files must be in the agent's own copy.
     ./setup.sh installs the PDF and Excel readers with Haskap.
-* **Roles it can take**: the roles of a workflow step that the agent can
-  fill, from its tools only. **Why not** gives the reason for each other role.
-* **What holds it**: the limits that Haskap enforces for the agent, and any
-  limit that it does not enforce.
 
 What is enforced:
 
@@ -596,8 +571,8 @@ repository name, and it sends nothing anywhere.
 
 When a subscription connects (a sign-in finishes or a key is saved), Haskap
 fills the profiles that are empty, or that still hold an earlier automatic
-fill that you did not change, with the recommended setup, and the
-**Agent profiles** page says so in one line. The line shows one time: after a
+fill that you did not change, with the recommended setup, and
+**Agents and workflows** says so in one line. The line shows one time: after a
 reload it is gone. Select **Dismiss** to remove it before then. Haskap does the same when it
 starts and finds a subscription connected that it has not seen before (on a
 new data root: each subscription that is already signed in). A profile you
@@ -607,7 +582,8 @@ within a run's approved API spending.
 
 ### Apply recommended setup
 
-1. On **Agent profiles**, select **Apply recommended setup**. The preview
+1. On **Agents and workflows**, open the ▾ beside **New agent** and select
+   **Apply recommended setup**. The preview
    shows one line for each agent: its name, the primary it gets, how many
    backups and what Apply does. Select a line to see the agent's current list,
    the recommended positions with their billing, the reasoning setting, the
@@ -743,8 +719,8 @@ writer's family.
   author's family. The Review page says which families wrote what.
 * A Lead Reviewer's helpers are evidence for its one verdict. They never
   count as additional independent reviews.
-* **Spread reviewers** is an option on the Agent profiles page, shown only
-  when you have two or more connections. When on, Haskap prefers a *different
+* **Spread reviewers** is a saved option, used only when you have two or
+  more connections. When on, Haskap prefers a *different
   connection* — a subscription or an API — for the reviewers than for the
   builder, and, when they must share one, a different model on it. It is
   best-effort and never weakens the family rule above: independence is always
@@ -766,9 +742,8 @@ setting (`harness/runtime/context_strategy.py`):
 * **Conserve usage**: compacts earlier and sends less. Reviewers, review
   helpers and the Evaluator get the standard behaviour, never lean.
 
-**How each model is handled** on the profile shows what the setting means for
-each model of the list. The overview row says "Context: Favor quality" or
-"Context: Conserve usage" when the setting is not Auto.
+A saved setting keeps applying; no page changes it now, and an agent with
+none saved uses **Auto**.
 
 Auto chooses one of three behaviours for each call:
 

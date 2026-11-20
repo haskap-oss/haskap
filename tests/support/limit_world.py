@@ -128,11 +128,7 @@ def consumers(route: str, journey=None) -> dict:
     # The profile picker: Haskap's, or the Builder's for a model that reads no images
     # (Haskap takes only models that do).
     picker = "spec" if planner_can(model) else "builder"
-    if journey is not None:
-        _, listing = api(journey, "GET", f"/api/agent-profiles/{picker}/options")
-        options = listing["options"]
-    else:
-        options = availability.options(picker)
+    options = availability.options(picker)
     [o] = [x for x in options if (x["route"], x["model"]) == (route, model)]
     out["picker"] = (o["available"], o["reason"])
     # Haskap.

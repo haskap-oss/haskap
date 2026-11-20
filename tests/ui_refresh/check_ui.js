@@ -235,23 +235,6 @@ function drawerFixture() {
 }
 
 {
-  // An unset status must not inherit the welcome page's .empty layout.
-  const {context} = fixture();
-  Object.assign(context,{profileDrafts:new Map(),savedChainOf:()=>[],PROFILE_STATE_LABEL:{empty:'Not set'},hashOf:()=> '#agent-profiles/example'});
-  vm.runInContext(actualFunction('profileRow'),context);
-  const row=context.profileRow({id:'example',name:'Example',purpose:'A profile with no model.'});
-  const state=descendants(row,x=>x.classList.contains('ar-state'))[0];
-  assert(state.classList.contains('unset'));assert(!state.classList.contains('empty'));assert.equal(state.textContent,'Not set');checks++;
-  // The state pill and the chevron are one trailing group, whatever the pill's words.
-  const end=descendants(row,x=>x.classList.contains('ar-end'))[0];
-  assert(end);assert.equal(end.children.length,2);
-  assert(end.children[0].classList.contains('ar-state'));
-  assert(end.children[1].classList.contains('ar-go'));
-  assert.equal(row.children[0].children.length,3, 'who, route and the trailing group');
-  checks++;
-}
-
-{
   // The conversation's two sides: the person's message is a compact bubble with no avatar
   // (their side is named for a screen reader only); a system note keeps the harness mark.
   const {context, Element} = fixture();

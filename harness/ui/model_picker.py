@@ -16,6 +16,8 @@
 #         where no plan is named and the card offers the choice, plan_choice: {label
 #         ("Which ChatGPT plan?"), href (the card)}}],
 #         "recent": [{route, model}], "several"}
+#      With profile=<agent profile id> (View agent's Change, page/myagents.js), the same lists
+#        judged for that agent's needs, and "current" its saved primary (never a conversation's).
 # POST /api/composer/model {route, model, effort, conversation}
 #        200 {"ok", "current"}: Haskap's primary is that model (its backups kept as saved), and
 #        conversation ``conversation`` (when given) moves to it; 400 {"error"} when the model is
@@ -134,8 +136,9 @@ def _routes(rts) -> list[dict]:
     return out
 
 
-# Returns: The model in use: the conversation's own, else Haskap's primary ({} without one).
-def _current(cid: str) -> dict:
+# Returns: The model in use: the conversation's own, else agent ``profile``'s primary (Haskap's
+#   by default; {} without one).
+def _current(cid: str, profile: str = PROFILE) -> dict:
     if cid:
         from harness.haskap_agents import hosting, planner
 
@@ -148,7 +151,7 @@ def _current(cid: str) -> dict:
                     "name": _name(route, ref)}
     from harness.runtime import agent_profiles as ap
 
-    cfg = ap.get(PROFILE)
+    cfg = ap.get(profile)
     if not cfg:
         return {}
     route, model = cfg.primary["route"], cfg.primary["model"]
@@ -157,17 +160,19 @@ def _current(cid: str) -> dict:
 
 # Returns: route_id's section of the picker: its plan's name (plan_names.plan), its kind, and
 #   its listing (client_models.listing, or ``last`` when ``cached``) with the rows as the picker
-#   shows them (rows_of), each with "available", "reason", "kind" and "tag" (TAGS) and "route".
-def _section(rid: str, kind: str, rts, *, cached: bool, refresh: bool) -> dict:
+#   shows them (rows_of), each with "available", "reason", "kind" and "tag" (TAGS) and "route",
+#   judged for agent ``profile``'s needs.
+def _section(rid: str, kind: str, rts, *, cached: bool, refresh: bool,
+             profile: str = PROFILE) -> dict:
     from harness.providers import availability, client_models, plan_names
     from harness.runtime import agent_profiles as ap
 
     listing = (client_models.last(rid) if cached
                else client_models.listing(rid, refresh=refresh, rts=rts))
-    needs = ap.BY_ID[PROFILE].needs
+    needs = ap.BY_ID[profile].needs
     rows = []
     for row in rows_of(listing.get("models") or []):
-        a = availability.of({"route": rid, "model": row["model"]}, needs, profile=PROFILE,
+        a = availability.of({"route": rid, "model": row["model"]}, needs, profile=profile,
                             rts=rts)
         rows.append({**row, "route": rid, "available": a["available"], "reason": a["reason"],
                      "kind": a["kind"], "tag": "" if a["available"] else
@@ -197,17 +202,20 @@ def _plan_choice(rid: str, p: dict) -> dict | None:
 #   each its own section (``_section``), read from the clients at once (``cached``: the last
 #   lists only, no client asked; ``refresh``: asked again, only ``route`` when given), and the
 #   models chosen last that are still listed, the one in use left out (``recent``, newest first,
-#   at most RECENT).
+#   at most RECENT). With ``profile`` (an agent's id): its lists, judged for that agent, and its
+#   primary as the model in use.
 #   {"current": {route, model, effort, name, plan, plan_short}, "plans": [section], "recent":
 #   [{route, model}], "several": more than one section}.
-def models(route: str = "", cid: str = "", refresh: bool = False, cached: bool = False) -> dict:
+def models(route: str = "", cid: str = "", refresh: bool = False, cached: bool = False,
+           profile: str = "") -> dict:
     from concurrent.futures import ThreadPoolExecutor
 
     from harness.providers import accounts, client_models
 
     rts = accounts.routes()
     want = [(r["route"], r["kind"]) for r in _routes(rts)]
-    current = _current(cid)
+    profile = profile or PROFILE
+    current = _current("" if profile != PROFILE else cid, profile)
     cur = current.get("route") or ""
     if cur and cur not in [w[0] for w in want] and client_models.last(cur).get("models"):
         # The model in use is on a connection Haskap cannot run on now: its last list is shown,
@@ -217,7 +225,7 @@ def models(route: str = "", cid: str = "", refresh: bool = False, cached: bool =
     def one(w):
         try:
             return _section(w[0], w[1], rts, cached=cached,
-                            refresh=refresh and (not route or route == w[0]))
+                            refresh=refresh and (not route or route == w[0]), profile=profile)
         except Exception:  # noqa: BLE001 - one connection that cannot be shown leaves the others
             return None
 
@@ -284,8 +292,13 @@ def get(handler, path: str, query: dict) -> bool:
     if path != "/api/composer/models":
         return False
     q = lambda k: str((query.get(k) or [""])[0])  # one query value
+    from harness.runtime import agent_profiles as ap
+
+    if q("profile") and q("profile") not in ap.BY_ID:
+        handler._json(404, {"error": "no such agent"})
+        return True
     handler._json(200, models(q("route"), q("conversation"), refresh=q("refresh") == "1",
-                              cached=q("cached") == "1"))
+                              cached=q("cached") == "1", profile=q("profile")))
     return True
 
 

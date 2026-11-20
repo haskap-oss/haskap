@@ -364,7 +364,7 @@ def test_team_setup_shows_the_backup_in_use_and_what_to_do_when_nothing_is_left(
     assert b["effective"] is None and b["blocked"]["message"].startswith("Cannot start")
     anchors = [link["anchor"] for link in b["blocked"]["links"]]
     assert anchors == ["#settings/models/chatgpt", "#settings/models/openai",
-                       "#settings/models/kimi", "#agent-profiles/builder"]
+                       "#settings/models/kimi", "#agent-profiles"]
     said = [x["message"] for x in team()["problems"]]
     assert any(m.startswith("Builder cannot start") for m in said), said
     for r in ("chatgpt", "openai", "kimi"):

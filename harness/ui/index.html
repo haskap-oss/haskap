@@ -1276,147 +1276,19 @@ details.dx-more{border:1px solid var(--line-soft);border-radius:var(--r-card);pa
 .side .mainnav a[aria-current=page]{font-weight:600}
 .side .foot .settings-link{padding:6px 8px;min-width:38px;min-height:38px;justify-content:center}
 .side .foot .settings-link span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-/* Agent profiles: a page of its own like Workflows. The overview is one
-   compact row per agent (name and purpose, saved choices, state), grouped;
-   one agent's editor is its own address. A choice is a button that opens its
-   search and list inside the editor (never a floating panel), so it works the
-   same at 390px, by touch and with the keyboard alone. */
-.aprofiles > .pnote{margin:0 0 4px;color:var(--dim);font-size:14px}
-/* "Spread reviewers": a compact switch + info icon, pushed to the right of the actions row; it
-   wraps with the toolbar (staying one group) rather than squeezing. */
-.aprof-spread{margin-left:auto;gap:4px}
-.info-icon{width:20px;height:20px;min-height:0;padding:0;border-radius:50%;border:1px solid var(--line);
-  background:transparent;color:var(--dim);font-style:italic;font-weight:600;font-size:12px;line-height:1;
-  display:inline-flex;align-items:center;justify-content:center;flex:none}
-.info-icon:hover,.info-icon:focus-visible{border-color:var(--accent);color:var(--accent)}
-.info-pop{position:fixed;z-index:60;max-width:300px;padding:8px 10px;border:1px solid var(--line);
-  border-radius:var(--r-box);background:var(--raised);box-shadow:var(--shadow-md);font-size:13px;line-height:1.45}
-.aprof-pending{margin:0;padding:8px 12px;border-radius:var(--r-box);background:var(--panel);font-size:14px;color:var(--st-warning)}
-.aprofs{display:flex;flex-direction:column;gap:20px;margin-top:6px}
-.aprof-group{display:flex;flex-direction:column;gap:8px;min-width:0}
-.aprof-group > h3{margin:0;font-size:13px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
-ul.aprows{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);overflow:hidden}
-ul.aprows > li{border-top:1px solid var(--line-soft)} ul.aprows > li:first-child{border-top:0}
-a.aprow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) auto;gap:4px 18px;align-items:center;
-  padding:11px 16px;color:var(--ink);text-decoration:none;min-height:56px}
-a.aprow:hover{background:var(--panel)}
-a.aprow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background:var(--panel)}
-.ar-who,.ar-route{display:flex;flex-direction:column;gap:2px;min-width:0}
-.ar-name{font-weight:600;font-size:15px}
-.ar-purpose{font-size:13.5px;color:var(--dim);overflow-wrap:anywhere}
-.ar-primary{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;font-size:14px}
-.ar-unavail{font-size:13px;color:var(--dim);overflow-wrap:anywhere}
-.ar-unavail-state{font-size:12.5px;font-weight:600;color:var(--st-failed)}
-.ar-model{font-weight:500;overflow-wrap:anywhere}
-.ar-none{font-size:14px;color:var(--faint)}
-.ar-backups{font-size:13px;color:var(--dim);overflow-wrap:anywhere}
-.ar-more{font-size:12.5px;color:var(--faint)} .ar-more .kb{font-size:11px;padding:0 5px}
-.ar-go{color:var(--faint);font-size:18px;line-height:1}
-/* The trailing group: the state pill and the chevron as one unit, content-sized
-   and set to the row's end, whatever the pill's words. */
-.ar-end{display:inline-flex;align-items:center;gap:8px;justify-self:end;white-space:nowrap}
-/* States: Saved, Unsaved changes and Not set look different, not only say so. */
-.ar-state{display:inline-flex;align-items:center;justify-content:center;text-align:center;align-self:center;justify-self:start;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:var(--r-pill);border:1px solid transparent;white-space:nowrap}
-.ar-state.saved{color:var(--st-completed);border-color:currentColor}
-.ar-state.unsaved{color:var(--on-accent);background:var(--st-warning);border-color:var(--st-warning)}
-.ar-state.unset{color:var(--faint);border:1px dashed var(--line)}
-a.aprow[data-state=unsaved]{box-shadow:inset 1px 0 0 var(--st-warning)}
+/* Agents and workflows (page/myagents.js): its cards and pop-ups are styled there. */
+#profiles-page{width:100%}
 /* Subscription and API: a small badge, the two clearly apart. */
 .kb{display:inline-block;font-size:11.5px;font-weight:600;line-height:1.5;padding:0 7px;border-radius:var(--r-pill);white-space:nowrap;letter-spacing:.01em}
 .kb.sub{background:var(--round-bg);color:var(--round);box-shadow:inset 0 0 0 1px var(--round)}
 .kb.api{background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
-@media (max-width:720px){
-  a.aprow{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:12px 14px}
-  .ar-who{grid-column:1;grid-row:1} .ar-end{grid-column:2;grid-row:1;align-self:start;justify-self:end}
-  .ar-route{grid-column:1 / -1;grid-row:2} .ar-end .ar-go{display:none}}
-/* One agent's editor. */
-.aprof{border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:16px 18px;display:flex;flex-direction:column;gap:14px;
-  min-width:0;max-width:760px;scroll-margin:16px 0 120px}
-.aprof.dirty{border-color:var(--st-warning)}
-.aprof-head{display:flex;gap:4px 12px;align-items:center;flex-wrap:wrap}
-.aprof h3{margin:0;font-size:17px} .aprof h3:focus{outline:none}
-.aprof-purpose{margin:-8px 0 0;color:var(--dim);font-size:14px}
-.aprof-eff{margin:0;font-size:13.5px}
-/* An agent's status: Available or Unavailable, the backup in use, the primary that is not. */
-.avail-box{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:13px}
-.avail-line{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;min-width:0}
+/* A model's state: Available or Unavailable. */
 .avail{font-size:12.5px;font-weight:600;white-space:nowrap}
 .avail.ok{color:var(--st-completed)} .avail.bad{color:var(--st-failed)}
-.avail-using{color:var(--ink);overflow-wrap:anywhere}
-.avail-why{color:var(--st-warning);overflow-wrap:anywhere}
-.avail-more{color:var(--dim);overflow-wrap:anywhere}
-.ar-backup{white-space:normal}
-.aprof-foot{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line-soft);padding-top:14px}
-.aprof-foot button[id^=aprof-clear-]{margin-left:auto}
-.aprof-foot button{min-width:88px}
 .aprof-status{font-size:13.5px;color:var(--dim);min-width:0;overflow-wrap:anywhere;flex:1 1 140px}
-.aprof[data-state=error] .aprof-status{color:var(--st-failed)}
-.aprof[data-state=unsaved] .aprof-status{color:var(--st-warning)}
-.aprof-note{margin:0;font-size:13px}
-#profiles-page{width:100%}
-#profiles-all{align-self:flex-start}
 /* Where an address landed is shown for a moment, never left as a box around the card. */
-.aprof.focus,.settings-body .proute.focus,.settings-body .pcard.focus{animation:flash-in 2.4s ease-out;border-radius:var(--r-box)}
+.settings-body .proute.focus,.settings-body .pcard.focus{animation:flash-in 2.4s ease-out;border-radius:var(--r-box)}
 @keyframes flash-in{from{box-shadow:0 0 0 2px var(--link)}to{box-shadow:0 0 0 2px transparent}}
-.chainpick{display:flex;flex-direction:column;gap:12px;min-width:0}
-.slot{display:flex;flex-direction:column;gap:6px;min-width:0}
-.slot-top{display:flex;align-items:center;gap:8px;min-height:24px}
-.slot-label{font-size:13px;font-weight:600;color:var(--dim)}
-.slot-clear{margin-left:auto;min-height:28px;padding:0 10px;font-size:13px}
-.slot-row{display:flex;gap:6px;align-items:stretch;min-width:0}
-button.pick{flex:1 1 auto;min-width:0;width:100%;justify-content:space-between;text-align:left;min-height:48px;padding:6px 12px;gap:10px;font-weight:400}
-.pick-val{display:flex;flex-direction:column;min-width:0;align-items:flex-start;gap:1px}
-.pick-name{font-weight:600;overflow-wrap:anywhere}
-.pick-conn{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
-.pick-empty{color:var(--dim)}
-.pick-caret{flex:none;color:var(--dim)}
-.slot-state{font-size:13.5px} .slot-state.ok{color:var(--st-completed)} .slot-state.bad{color:var(--st-warning)}
-.slot-err{font-size:13.5px;color:var(--st-failed);font-weight:500}
-.slot.bad button.pick{border-color:var(--st-failed)}
-.slot-tools{display:flex;gap:4px;flex:none}
-.slot-tools button.tool{min-width:44px;min-height:48px;padding:0;justify-content:center;font-size:16px}
-.slot-tools button.tool:disabled{opacity:.35}
-.pick-pop{border:1px solid var(--line);border-radius:var(--r-box);background:var(--raised);box-shadow:var(--shadow-md);display:flex;flex-direction:column;min-width:0;overflow:hidden}
-input.pick-search{border:0;border-bottom:1px solid var(--line-soft);border-radius:0;padding:10px 12px;font:inherit;font-size:16px;
-  background:var(--raised);color:var(--ink);width:100%;min-height:44px}
-input.pick-search:focus{outline:2px solid var(--accent);outline-offset:-2px}
-.pick-list{position:relative;max-height:min(52vh,380px);overflow:auto;padding:4px 0;outline:none}
-.pick-list:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
-.pick-note{padding:10px 12px}
-.pick-ghead{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;padding:10px 12px 4px;font-size:13px;font-weight:600}
-.pick-group.kind-first{border-top:1px solid var(--line);margin-top:4px}
-.pick-greason{padding:0 12px 4px;font-size:13px;color:var(--st-warning)}
-.pick-opt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:baseline;padding:9px 12px 9px 20px;cursor:pointer;
-  overflow-wrap:anywhere;min-height:40px}
-.pick-opt:hover:not([aria-disabled=true]){background:var(--panel)}
-.pick-opt[aria-selected=true]{box-shadow:inset 3px 0 0 var(--accent)}
-.pick-opt.active{background:var(--panel);outline:2px solid var(--accent);outline-offset:-2px}
-.pick-opt[aria-disabled=true]{cursor:default}
-.pick-opt[aria-disabled=true] .oname{color:var(--dim)}
-.pick-opt .oname{font-weight:500}
-.pick-opt .ostate{font-size:12.5px;white-space:nowrap} .pick-opt .ostate.ok{color:var(--st-completed)} .pick-opt .ostate.bad{color:var(--st-warning)}
-.pick-opt .owhy{grid-column:1 / -1;font-size:13px;color:var(--dim)}
-.chain-foot{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
-.chain-tier{display:flex;flex-direction:column;gap:12px;min-width:0}
-.chain-tier.first{padding:10px 12px 12px;border:1px solid var(--line);border-radius:var(--r-box);background:var(--panel)}
-.chain-tier.rest{gap:6px;padding-left:12px;border-left:2px solid var(--line-soft)}
-.chain-tier-label{font-size:12.5px;font-weight:600;color:var(--dim)}
-.chain-tier.rest .slot{display:grid;grid-template-columns:72px minmax(0,1fr);gap:3px 10px;align-items:center}
-.chain-tier.rest .slot > :not(.slot-top){grid-column:2}
-.chain-tier.rest .slot-top{min-height:0}
-.chain-tier.rest .slot-label{font-size:12.5px}
-.chain-tier.rest button.pick{min-height:44px;padding:4px 10px}
-.chain-tier.rest .pick-val{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
-.chain-tier.rest .slot-tools button.tool{min-height:44px}
-.chain-tier.rest .slot-state{font-size:13px}
-.chain-tier-note,.slot-note{font-size:12.5px}
-@media (max-width:560px){
-  .chain-tier.rest .slot{display:flex;align-items:stretch}
-  .chain-tier.rest .pick-val{flex-direction:column;align-items:flex-start}
-}
-.chain-foot button{min-height:40px}
-.chain-hint{flex:1 1 220px;min-width:0}
-@media (max-width:560px){.aprof{padding:14px 12px}.aprof-foot button{flex:0 0 auto}}
 
 /* ---------------------------------------------------- a calmer workspace
    Content sits on opaque paper. Translucency belongs only to navigation;
@@ -1478,7 +1350,7 @@ body:has(.modal) .skip-link{display:none}
 .msg.agent .txt{background:transparent;border-color:transparent;padding:4px 0}
 .msg.me .txt{border-radius:18px 18px 5px 18px;padding:10px 16px}
 .msg.me .msg-editor{width:min(100%,44rem)}
-.card,.pcard,.summary,.aprof,ul.aprows{background:var(--raised)}
+.card,.pcard,.summary{background:var(--raised)}
 .card,.summary{padding:22px 24px}.summary .headline{font-size:26px;letter-spacing:-.035em;line-height:1.25}
 .tabs{padding:5px;gap:4px;align-self:flex-start;border:1px solid var(--line);border-radius:14px;background:var(--panel);max-width:100%}
 .tabs button{background:transparent;border:0;border-radius:10px;padding:9px 15px;min-height:36px;font-size:13px}
@@ -1582,7 +1454,7 @@ textarea,input{caret-color:var(--accent)}
 .composer .box:focus-within{border:0;outline:2px solid var(--link);outline-offset:2px;box-shadow:inset 0 1px 0 var(--pearl-glint),inset 1px 0 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),4px 16px 38px var(--pearl-depth)}
 .composer textarea{font-size:14px;min-height:50px;padding:5px 3px}.composer .box-note{font-size:11px}.composer .send{width:34px;height:34px;min-width:34px;min-height:34px;border-radius:10px;box-shadow:none}
 .composer .opts{font-size:11px;margin-top:14px;gap:8px}.composer .hint{font-size:11px;margin-top:6px}.composer select{border-radius:8px;background:transparent;font-size:11px}
-.card,.pcard,.summary,.aprof,ul.aprows{border-radius:12px;box-shadow:none;background:var(--raised)}
+.card,.pcard,.summary{border-radius:12px;box-shadow:none;background:var(--raised)}
 .msg .txt{font-size:14px;line-height:1.8}.msg.me .txt{border-radius:14px 14px 4px 14px}.msg.agent .txt{max-width:72ch}.msg.me .body{max-width:min(82%,34rem)}
 .tabs{border:0;background:var(--accent-soft);border-radius:10px;padding:4px}.tabs button{border-radius:7px;font-size:12px;min-height:32px}
 .settings{gap:36px;padding-top:27px;grid-template-columns:166px minmax(0,1fr)}.settings-body h2,.libpage > h2,.page > h2{font-size:26px;font-weight:500;letter-spacing:-.03em}
@@ -3468,9 +3340,9 @@ async function openGithub(opts){
 // The Catalog (#catalog; an entry's workflow in a pop-up over it at #catalog/<entry id>, its
 // graph at #catalog/<entry id>/graph: page/catalog.js)
 // lists the open-source projects Haskap runs, by what people want to do.
-// Agent profiles (#agent-profiles, one agent's editor at
-// #agent-profiles/<id>) is a page of its own like Workflows, opened from the
-// sidebar, and every screen that needs a profile links to it. Workflows
+// Agents and workflows (#agent-profiles) is a page of its own, opened from the
+// sidebar; an agent's model is changed in its View agent pop-up there (an
+// older #agent-profiles/<id> address opens the page). Workflows
 // (#workflows, one workflow at #workflows/<id>) is opened from the sidebar
 // too; a task's setup opens it for that task (#workflows?task=<id>), and only
 // then can it change it.
@@ -3488,7 +3360,7 @@ let workView = {kind: 'none'};
 // The address of view v ('' for the empty page), in the form fromHash reads.
 function hashOf(v){
   if (v.kind === 'none') return '';
-  if (v.kind === 'profiles') return '#agent-profiles' + (v.tab ? '/' + v.tab : '');
+  if (v.kind === 'profiles') return '#agent-profiles';
   if (v.kind === 'settings') return '#settings/' + (v.id || 'models') + (v.tab ? '/' + v.tab : '');
   if (v.kind === 'help') return '#help' + (v.id ? '/' + v.id : '');
   if (v.kind === 'library') return '#library' + (v.id ? '/' + v.id : '');
@@ -3516,8 +3388,9 @@ function backToWork(){ const w = workView || {kind: 'none'}; open(w.kind, w.id, 
 function fromHash(){
   // A page by its address; a conversation by #session/<id>. An old run page's address
   // is an address of no page: the run page went with the old system (M13 S4).
-  const ap = /^#agent-profiles(?:\/([a-z0-9-]+))?$/.exec(location.hash || '');
-  if (ap) return {kind: 'profiles', id: '', tab: ap[1] || '', task: ''};
+  // Agents and workflows; an older address of one agent's editor (#agent-profiles/<id>, gone)
+  // opens the page, and canonicalHash puts its own address in place.
+  if (/^#agent-profiles(?:\/.*)?$/.test(location.hash || '')) return {kind: 'profiles', id: '', tab: '', task: ''};
   const hp = /^#help(?:\/([a-z0-9-]+))?$/.exec(location.hash || '');
   if (hp) return {kind: 'help', id: hp[1] || '', tab: ''};
   const lib = /^#library(?:\/([a-f0-9]+))?$/.exec(location.hash || '');
@@ -3691,7 +3564,7 @@ async function render(){
   else if (view.kind === 'planner') await renderNewPlanner(view.id);
   else if (view.kind === 'entryrun') await renderEntryRun(view.id);
   else if (view.kind === 'settings') await renderSettings(view.id, view.tab);
-  else if (view.kind === 'profiles') await renderProfilesPage(view.tab);
+  else if (view.kind === 'profiles') await renderProfilesPage();
   else if (view.kind === 'help') renderHelp(view.id);
   else if (view.kind === 'notfound') renderNotFound(view.id);
   else renderWelcome();
@@ -4931,48 +4804,16 @@ function routeCard(r){
   return c;
 }
 
-// ------------------------------------------------------------ agent profiles
-// Agent profiles (#agent-profiles): the model each agent role uses. A page of
-// its own, like Workflows:
-// a compact overview, one row per model-driven role (the server's list,
-// /api/agent-profiles) with its purpose, saved primary, backups and state,
-// and one agent's editor at #agent-profiles/<id>: a Primary model, up to
-// five Backups in order, and its own Save. A profile holds only what was
-// saved: the person's choices, Apply recommended setup (page/defaults.js), or
-// the server's fill of empty profiles when a subscription connection becomes
-// usable (harness.runtime.profile_defaults.fill_new_connections); the editor
-// preselects nothing. A choice that was saved and has since become
-// unavailable stays as saved and says why. Editing changes a draft only; Save
-// commits it. Saving a profile authorises no spending: a paid route in a
-// chain is approved before a run starts.
-// Six positions: the Primary and Backup 1 are the quality choices, Backups 2-5
-// the fallbacks after them (harness.runtime.agent_profiles.POSITIONS).
-const MAX_BACKUPS = 5;
-// A connection's name and billing kind where the server's options have not
-// been read yet (a saved choice is shown before its profile's options load).
-const CONN_NAME = {anthropic: 'Anthropic', 'claude-code': 'Claude subscription', openai: 'OpenAI', chatgpt: 'ChatGPT plan',
-  kimi: 'Kimi Platform', 'kimi-code': 'Kimi Code', glm: 'GLM API', 'glm-coding': 'GLM Coding Plan',
-  copilot: 'GitHub Copilot'};
+// ------------------------------------------------------------ agents and workflows
+// Agents and workflows (#agent-profiles, the sidebar's link): every agent and workflow as a
+// card, each agent's View agent pop-up with its model and a Change for it (page/myagents.js).
+// An older address of one agent (#agent-profiles/<id>, its editor before) opens this page.
+// A connection's billing kind: 'subscription' for a plan the person pays for, else 'api'
+// (page/defaults.js).
 const SUBSCRIPTION_ROUTES = ['claude-code', 'chatgpt', 'kimi-code', 'glm-coding', 'copilot'];
-// A connection's billing kind: 'subscription' for SUBSCRIPTION_ROUTES, else 'api'.
 const routeKind = r => SUBSCRIPTION_ROUTES.includes(r) ? 'subscription' : 'api';
-// The order of every model picker (availability.pick_rank on the server):
-// every subscription before every API connection, never alternating by
-// provider; within a kind the connections with something to choose first,
-// then the Model providers page's order.
-const PICK_ROUTES = ['claude-code', 'chatgpt', 'kimi-code', 'glm-coding', 'copilot', 'anthropic', 'openai', 'kimi', 'glm'];
-// A picker group's sort key: [subscription first, a group with an available model first, PICK_ROUTES order].
-function pickGroupRank(g){
-  const k = PICK_ROUTES.indexOf(g.route);
-  return [(g.kind || routeKind(g.route)) === 'subscription' ? 0 : 1, g.live ? 0 : 1, k < 0 ? 99 : k];
-}
-// The groups sorted by pickGroupRank (a new array).
-const pickGroupOrder = list => [...list].sort((a, b) => { const x = pickGroupRank(a), y = pickGroupRank(b);
-  return (x[0] - y[0]) || (x[1] - y[1]) || (x[2] - y[2]); });
 // A position's billing, said the same everywhere: a plan the person pays for, or an API billed per use.
 const KIND_WORD = {subscription: 'Subscription', api: 'Paid API'};
-// A choice's key "route::model"; '' for an empty place.
-const pickKey = s => s ? s.route + '::' + s.model : '';
 // The billing kind of a connection as a small badge, the same everywhere a choice is shown: a plan
 // the person already pays for, or an API billed per use ("API" alone when compact). Returns the span.
 function kindBadge(kind, compact){
@@ -4982,729 +4823,25 @@ function kindBadge(kind, compact){
   b.title = sub ? 'Subscription: uses your plan' : 'Paid API: billed per use'; b.dataset.part = 'billing-kind';
   return b;
 }
-// "<model> · <connection>", by name: never the connection's billing kind again.
-const choiceName = s => (s.name || modelName(s.model)) + ' · ' + (s.route_name || CONN_NAME[s.route] || s.route);
-
-// The model and connection pickers of one agent: a Primary and up to five
-// ordered Backups, no Save inside (the caller owns saving). Used by the Agent
-// profiles editor and by a run's team editor, so a choice reads and works the
-// same in both.
-//   cfg.profile      the profile (or its id), for labels and element ids
-//   cfg.chain        [{route, model}] the choices so far (null: an empty place);
-//                    [] is empty, nothing preselected
-//   cfg.options      the array from GET /api/agent-profiles/<id>/options, or a
-//                    function returning a promise of it (read when a list first opens)
-//   cfg.onChange     called with (chain, draft) after every edit: the chain with
-//                    empty places left out, and the draft with them as null
-//   cfg.idPrefix     element id prefix (default 'pick-<profile id>')
-//   cfg.clearPrimary offer Clear on the primary (the draft keeps its backups)
-//   cfg.isSaved      (sel) => whether a choice is saved: only a saved one at a limit
-//                    with no reset time offers Try again
-//   cfg.onRetried    called once that Try again is answered (allowed or not)
-// The returned element has getChain(), getDraft(), setChain(chain),
-// setOptions(options), emptySlots(), setErrors([{slot, message}]) -> the
-// problems it has no slot for, clearErrors() and focusFirstError().
-// Each choice is a button showing it; opening it shows a search field (a
-// combobox: type to filter by model or connection, arrows, Home, End, Enter,
-// Escape) over the list, grouped by connection with its billing kind. A choice
-// that cannot be used stays listed, cannot be selected, and says why in one
-// sentence; one that was selected stays selected and says "Unavailable: why".
-// A backup moves with its arrow buttons or Alt+Up / Alt+Down on its button.
-function chainPicker(cfg){
-  const pid = (cfg.profile && cfg.profile.id) || cfg.profile || 'agent';
-  const prefix = cfg.idPrefix || 'pick-' + pid;
-  let options = Array.isArray(cfg.options) ? cfg.options : null;
-  const loader = typeof cfg.options === 'function' ? cfg.options : null;
-  const root = el('div', 'chainpick'); root.id = prefix;
-  // The chain as slot objects {sel, err} (at most 1 + MAX_BACKUPS; one empty slot for none).
-  const toSlots = chain => {
-    const out = (chain || []).slice(0, 1 + MAX_BACKUPS).map(s => ({sel: s ? {...s} : null, err: ''}));
-    if (!out.length) out.push({sel: null, err: ''});
-    return out;
-  };
-  let slots = toSlots(cfg.chain);
-  let openAt = -1, loading = false, query = '', active = '', drawn = 0, touch = false;
-  // chainOf: the chain with empty places left out; draftOf: with them as null; emit: tells cfg.onChange.
-  const chainOf = () => slots.filter(s => s.sel).map(s => ({route: s.sel.route, model: s.sel.model}));
-  const draftOf = () => slots.map(s => s.sel ? {route: s.sel.route, model: s.sel.model} : null);
-  const emit = () => { if (cfg.onChange) cfg.onChange(chainOf(), draftOf()); };
-  // The option matching a choice's route and model, once the options are read.
-  const known = sel => (options || []).find(o => o.route === sel.route && o.model === sel.model);
-  // What a chosen model is, now: from the options when they are read, else
-  // from what the caller knew of the saved choice.
-  const infoOf = sel => {
-    const o = known(sel);
-    if (o) return {name: o.name, conn: o.route_name, kind: o.route_kind, available: o.available, reason: o.reason, limit: o.limit || null};
-    return {name: sel.name || modelName(sel.model), conn: sel.route_name || CONN_NAME[sel.route] || sel.route,
-      kind: sel.route_kind || routeKind(sel.route), available: sel.available === undefined ? null : sel.available,
-      reason: sel.reason || '', limit: sel.limit || null};
-  };
-  // labelOf: a slot's label (Primary model, Backup n); idOf: its element id; focusId: focuses an element by id.
-  const labelOf = i => i === 0 ? 'Primary model' : 'Backup ' + i;
-  const idOf = i => prefix + '-' + i;
-  const focusId = id => { const e = document.getElementById(id); if (e) e.focus(); };
-  // The options grouped by connection, in the order first listed.
-  const groups = () => {
-    const by = new Map();
-    for (const o of options || []) {
-      if (!by.has(o.route)) by.set(o.route, {route: o.route, name: o.route_name, kind: o.route_kind, items: []});
-      by.get(o.route).items.push(o);
-    }
-    // A connection that is all unavailable for one reason says it once, at its head.
-    for (const g of by.values()) {
-      g.live = g.items.some(o => o.available);
-      const why = new Set(g.items.map(o => o.reason));
-      g.common = !g.live && g.items.length > 1 && why.size === 1 ? g.items[0].reason : '';
-    }
-    // Subscriptions first, API connections last (pickGroupOrder).
-    return pickGroupOrder(by.values());
-  };
-  // Every word typed is in the model's name or reference, or the connection's name or kind.
-  const matches = (o, g) => {
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return true;
-    const hay = [o.name, o.model, g.name, KIND_WORD[g.kind] || g.kind].join(' ').toLowerCase();
-    return words.every(w => hay.includes(w));
-  };
-  // Closes the open list (focus back to its slot's button when back).
-  const close = back => { const i = openAt; openAt = -1; query = ''; render(); if (back) focusId(idOf(i)); };
-  // Puts option o in slot i, closes the list, focuses the slot and tells onChange.
-  const choose = (i, o) => {
-    slots[i].sel = {route: o.route, model: o.model}; slots[i].err = '';
-    openAt = -1; query = ''; render(); focusId(idOf(i)); emit();
-  };
-  // Where typing goes once a list is open: the search field, except after a
-  // touch, where the list itself takes focus so no on-screen keyboard covers it.
-  const focusOpen = () => {
-    if (openAt < 0) return;
-    const q = document.getElementById(idOf(openAt) + '-search');
-    if (touch) { const lb = document.getElementById(idOf(openAt) + '-list'); if (lb) { lb.focus({preventScroll: true}); return; } }
-    if (q) { q.focus({preventScroll: true}); q.setSelectionRange(q.value.length, q.value.length); }
-  };
-  // Opens slot `i`'s list (`typed`: the search text so far), reading the
-  // options first when they come from a loader.
-  const openList = (i, typed) => {
-    openAt = i; query = typed || ''; active = ''; loading = !options && !!loader; render(); focusOpen();
-    if (!options && loader) {
-      Promise.resolve().then(loader).then(o => { options = o || []; }).catch(() => { options = []; })
-        .finally(() => { loading = false; if (openAt === i) { render(); focusOpen(); } });
-    }
-  };
-  // Slot `i`'s open list: a search combobox over the options grouped by
-  // connection, with keyboard selection.
-  function popEl(i){
-    const id = idOf(i), pop = el('div', 'pick-pop'); pop.id = id + '-pop';
-    const q = el('input', 'pick-search'); q.type = 'text'; q.id = id + '-search'; q.value = query;
-    q.setAttribute('role', 'combobox'); q.setAttribute('aria-expanded', 'true'); q.setAttribute('aria-controls', id + '-list');
-    q.setAttribute('aria-autocomplete', 'list'); q.setAttribute('autocomplete', 'off'); q.spellcheck = false;
-    q.setAttribute('aria-label', 'Search models for ' + labelOf(i)); q.placeholder = 'Search models or connections';
-    const lb = el('div', 'pick-list'); lb.id = id + '-list'; lb.setAttribute('role', 'listbox'); lb.tabIndex = -1;
-    lb.setAttribute('aria-label', labelOf(i) + ': models');
-    const count = el('div', 'sr-only'); count.id = id + '-count'; count.setAttribute('aria-live', 'polite');
-    pop.append(q, lb, count);
-    // all: the list's options; setActive: marks one active for the combobox and keeps it in view.
-    const all = () => [...lb.querySelectorAll('[role=option]')];
-    const setActive = opt => {
-      for (const x of lb.querySelectorAll('.pick-opt.active')) x.classList.remove('active');
-      if (!opt) { q.removeAttribute('aria-activedescendant'); active = ''; return; }
-      opt.classList.add('active'); q.setAttribute('aria-activedescendant', opt.id); active = opt.dataset.key;
-      // Kept in view inside the list only: the page does not jump.
-      const top = opt.offsetTop, bottom = top + opt.offsetHeight;
-      if (top < lb.scrollTop + 4) lb.scrollTop = Math.max(0, top - 30);
-      else if (bottom > lb.scrollTop + lb.clientHeight) lb.scrollTop = bottom - lb.clientHeight;
-    };
-    // Lists the options matching the search; a model taken by another slot
-    // cannot be chosen again.
-    const fill = () => {
-      lb.textContent = ''; lb.removeAttribute('aria-busy');
-      if (loading) { lb.append(uiWorkingLine('div', 'Loading the choices…', 'pick-note dim')); lb.setAttribute('aria-busy', 'true'); return; }
-      if (!(options || []).length) { lb.append(el('div', 'pick-note dim', 'No models are listed for this agent.')); return; }
-      const taken = new Set(slots.filter((_, j) => j !== i).map(s => pickKey(s.sel)));
-      const cur = pickKey(slots[i].sel);
-      let n = 0;
-      groups().forEach((g, gi) => {
-        const items = g.items.filter(o => matches(o, g));
-        if (!items.length) return;
-        const grp = el('div', 'pick-group'); grp.setAttribute('role', 'group'); grp.dataset.kind = g.kind;
-        // A line where the API connections begin, after the subscriptions.
-        if (n && g.kind !== 'subscription' && lb.querySelector('.pick-group[data-kind=subscription]') && !lb.querySelector('.pick-group.kind-first')) grp.classList.add('kind-first');
-        const head = el('div', 'pick-ghead'); head.id = id + '-g' + gi;
-        const kb = kindBadge(g.kind); kb.classList.add('gkind');
-        head.append(el('span', 'gname', g.name), kb); head.firstChild.dataset.part = 'group-name';
-        grp.setAttribute('aria-labelledby', head.id); grp.append(head);
-        let groupWhy = null;
-        if (g.common) { groupWhy = el('div', 'pick-greason', here(g.common)); groupWhy.id = id + '-gr' + gi; groupWhy.dataset.part = 'pick-group-reason'; grp.append(groupWhy); }
-        items.forEach(o => {
-          const key = pickKey(o), dup = taken.has(key), dis = !o.available || dup;
-          const opt = el('div', 'pick-opt'); opt.id = id + '-o' + gi + '-' + g.items.indexOf(o); opt.dataset.key = key;
-          opt.setAttribute('role', 'option');
-          opt.setAttribute('aria-selected', String(key === cur)); opt.setAttribute('aria-disabled', String(dis));
-          const why = dup ? 'Already in this chain.' : o.available || g.common ? '' : here(o.reason);
-          // One already chosen elsewhere in the chain says only that.
-          opt.append(el('span', 'oname', o.name), dup ? el('span', 'ostate') : el('span', 'ostate ' + (o.available ? 'ok' : 'bad'), o.available ? 'Available' : 'Unavailable')); opt.children[0].dataset.part = 'option-name'; opt.children[1].dataset.part = 'option-state'; opt.dataset.state = dup ? 'in-chain' : o.available ? 'available' : 'unavailable';
-          if (why) { opt.append(el('span', 'owhy', why)); opt.lastChild.dataset.part = 'option-reason'; }
-          if (groupWhy && !o.available && !dup) opt.setAttribute('aria-describedby', groupWhy.id);
-          // The search field keeps focus while the pointer chooses.
-          opt.onmousedown = e => e.preventDefault();
-          opt.onclick = () => { if (!dis) choose(i, o); else setActive(opt); };
-          grp.append(opt); n++;
-        });
-        lb.append(grp);
-      });
-      if (!n) lb.append(el('div', 'pick-note dim', 'No model matches “' + query.trim() + '”.'));
-      count.textContent = query.trim() ? n + (n === 1 ? ' model matches.' : ' models match.') : '';
-      const list = all();
-      setActive(list.find(x => x.dataset.key === active) || list.find(x => x.dataset.key === cur)
-        || list.find(x => x.getAttribute('aria-disabled') !== 'true') || list[0] || null);
-    };
-    q.oninput = () => { query = q.value; active = ''; fill(); };
-    q.onfocus = () => { touch = false; };
-    pop.onkeydown = e => {
-      const list = all(), at = list.findIndex(x => x.dataset.key === active);
-      // Moves the active option to index k.
-      const go = k => { e.preventDefault(); if (list[k]) setActive(list[k]); };
-      if (e.key === 'ArrowDown') go(at < 0 ? 0 : Math.min(list.length - 1, at + 1));
-      else if (e.key === 'ArrowUp') go(Math.max(0, at - 1));
-      else if (e.key === 'Home') go(0);
-      else if (e.key === 'End') go(list.length - 1);
-      else if (e.key === 'PageDown') go(Math.min(list.length - 1, Math.max(0, at) + 8));
-      else if (e.key === 'PageUp') go(Math.max(0, at - 8));
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
-      else if (e.key === 'Enter') { e.preventDefault(); if (at >= 0) list[at].click(); }
-      else if (e.target === lb && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        // Typing on the list (after a touch) goes to the search field.
-        e.preventDefault(); touch = false; query += e.key; q.value = query; q.focus(); fill(); }
-    };
-    fill();
-    return pop;
-  }
-  // One slot's row: its label, the chosen model with its connection, billing
-  // and availability, and its Change, Remove and move controls.
-  function slotEl(s, i){
-    const id = idOf(i), box = el('div', 'slot' + (s.err ? ' bad' : '') + (i > 0 ? ' backup' : '')); box.id = id + '-slot'; box.dataset.part = 'chain-slot';
-    const top = el('div', 'slot-top');
-    const lab = el('div', 'slot-label', labelOf(i)); lab.id = id + '-label'; lab.dataset.part = 'slot-label'; top.append(lab);
-    if (i === 0 && cfg.clearPrimary && s.sel) {
-      const c = el('button', 'ghost small slot-clear', 'Clear'); c.type = 'button'; c.id = id + '-clear';
-      c.setAttribute('aria-label', 'Clear the primary model');
-      c.onclick = () => { slots[0].sel = null; slots[0].err = ''; openAt = -1; query = ''; render(); focusId(idOf(0)); emit(); };
-      top.append(c);
-    }
-    const row = el('div', 'slot-row');
-    const btn = el('button', 'pick'); btn.type = 'button'; btn.id = id;
-    btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', String(openAt === i));
-    const val = el('span', 'pick-val'); val.id = id + '-value';
-    const inf = s.sel ? infoOf(s.sel) : null;
-    if (inf) { const kb = kindBadge(inf.kind);
-      const conn = el('span', 'pick-conn'); conn.append(el('span', null, inf.conn), kb); conn.dataset.part = 'pick-connection';
-      val.append(el('span', 'pick-name', inf.name), conn); val.firstChild.dataset.part = 'pick-name'; }
-    else { val.append(el('span', 'pick-empty', 'Choose a model')); val.firstChild.dataset.part = 'pick-empty'; }
-    const caret = el('span', 'pick-caret', '▾'); caret.setAttribute('aria-hidden', 'true');
-    btn.append(val, caret);
-    btn.setAttribute('aria-labelledby', lab.id + ' ' + val.id);
-    btn.onpointerdown = e => { touch = e.pointerType === 'touch'; };
-    btn.onclick = () => { if (openAt === i) close(true); else openList(i); };
-    btn.onkeydown = e => {
-      touch = false;
-      if (e.altKey && i > 0 && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        e.preventDefault(); const j = e.key === 'ArrowUp' ? i - 1 : i + 1;
-        if (j >= 1 && j < slots.length) swap(i, j, true);
-        return;
-      }
-      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && openAt !== i) { e.preventDefault(); openList(i); }
-      else if (e.key === 'Escape' && openAt === i) { e.preventDefault(); e.stopPropagation(); close(true); }
-      else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && openAt !== i) {
-        // Typing on a closed choice opens its search with what was typed.
-        e.preventDefault(); openList(i, e.key); }
-    };
-    row.append(btn);
-    if (i > 0) {
-      const tools = el('div', 'slot-tools'); tools.setAttribute('role', 'group'); tools.setAttribute('aria-label', 'Order of ' + labelOf(i)); tools.dataset.part = 'order-controls';
-      // An order control button (move up, move down, remove) with its label and title.
-      const tool = (txt, aria, fn, off, cls) => { const b = el('button', 'ghost tool ' + (cls || ''), txt); b.type = 'button';
-        b.setAttribute('aria-label', aria); b.title = aria; b.disabled = !!off; b.onclick = fn; return b; };
-      const up = tool('↑', 'Move ' + labelOf(i) + ' up', () => swap(i, i - 1), i === 1);
-      const down = tool('↓', 'Move ' + labelOf(i) + ' down', () => swap(i, i + 1), i === slots.length - 1);
-      const rm = tool('✕', 'Remove ' + labelOf(i), () => remove(i), false, 'rm');
-      up.id = id + '-up'; down.id = id + '-down'; rm.id = id + '-remove';
-      tools.append(up, down, rm); row.append(tools);
-    }
-    box.append(top, row);
-    if (openAt === i) {
-      btn.setAttribute('aria-controls', id + '-list'); const pop = popEl(i); box.append(pop);
-      // Leaving the button and its list (Tab, a click elsewhere) closes the list;
-      // a click on the button itself toggles it.
-      const mine = drawn;
-      box.addEventListener('focusout', e => {
-        const to = e.relatedTarget;
-        if (to && (to === btn || pop.contains(to))) return;
-        // Closed without drawing the picker again: focus is already on the control it moved to.
-        // (Not when the picker was drawn again meanwhile: that list is another one.)
-        setTimeout(() => { if (mine === drawn && openAt === i && document.activeElement !== btn && !pop.contains(document.activeElement)) {
-          openAt = -1; query = ''; pop.remove(); btn.setAttribute('aria-expanded', 'false'); btn.removeAttribute('aria-controls'); } }, 0);
-      });
-    }
-    const describe = [];
-    // A further backup (2-5) says only what stops it: Available is the rule there.
-    const quiet = i >= 2 && inf && inf.available && !inf.limit;
-    if (inf && inf.available !== null && !quiet) {
-      // A position that cannot be used is passed over without a request when the agent runs.
-      const st = el('div', 'slot-state ' + (inf.available ? 'ok' : 'bad'), inf.available ? 'Available'
-        : 'Unavailable, skipped at runtime' + (inf.reason ? ': ' + here(inf.reason) : '.'));
-      st.id = id + '-state'; describe.push(st.id); box.append(st); st.dataset.part = 'slot-state'; st.dataset.state = inf.available ? 'available' : 'unavailable';
-      // A paid API backup is never used just because it is listed: only within a run's approved spending.
-      if (inf.available && inf.kind !== 'subscription' && i === 1) { const n = el('div', 'dim slot-note', 'Paid API: used only within a run’s approved API spending.'); n.dataset.part = 'slot-paid'; box.append(n); }
-      // A connection that has to be made again is one click away.
-      if (!inf.available && / in Settings, Model providers\.?$/.test(inf.reason || '')) {
-        const go = el('a', 'help-link', 'Open Model providers'); go.href = '#settings/models'; go.id = id + '-connect';
-        go.onclick = e => { e.preventDefault(); goSection('models'); }; st.append(' ', go); }
-      // A saved choice whose connection is at a limit that came with no reset time: Try again, for this agent's chain.
-      if (inf.limit && cfg.isSaved && cfg.isSaved(s.sel)) {
-        const ta = tryAgain(s.sel.route, inf.conn, inf.limit, {id: id + '-try-again', scope: {profile: pid},
-          after: async () => { if (cfg.onRetried) await cfg.onRetried(); }});
-        if (ta) st.append(' ', ta);
-      }
-    }
-    // A second model on a subscription already listed is no new capacity: it shares that position's usage limit.
-    const same = inf && inf.kind === 'subscription' ? slots.slice(0, i).findIndex(x => x.sel && x.sel.route === s.sel.route) : -1;
-    if (same >= 0) { const n = el('div', 'dim slot-note', 'Shares ' + (same === 0 ? 'the primary’s' : 'backup ' + same + '’s') + ' usage limit.'); n.id = id + '-shares'; n.dataset.part = 'slot-shares'; describe.push(n.id); box.append(n); }
-    if (s.err) { const er = el('div', 'slot-err', s.err); er.id = id + '-err'; er.setAttribute('role', 'alert'); er.dataset.part = 'slot-error'; describe.push(er.id);
-      btn.setAttribute('aria-invalid', 'true'); box.append(er); }
-    if (describe.length) btn.setAttribute('aria-describedby', describe.join(' '));
-    return box;
-  }
-  // A moved backup keeps focus with it: on its own button when moved with
-  // Alt+arrow, else on the arrow that moved it, or the other one when it has
-  // nowhere further to go.
-  const swap = (a, b, onButton) => { [slots[a], slots[b]] = [slots[b], slots[a]]; openAt = -1; query = ''; render();
-    if (onButton) focusId(idOf(b));
-    else {
-      const way = b < a ? ['-up', '-down'] : ['-down', '-up'];
-      const t = document.getElementById(idOf(b) + way[0]);
-      focusId(t && !t.disabled ? t.id : idOf(b) + way[1]);
-    }
-    emit(); };
-  // Removes backup i, focusing the slot now in its place (or Add backup) and telling onChange.
-  const remove = i => { slots.splice(i, 1); openAt = -1; query = ''; render(); focusId(slots[i] ? idOf(i) : prefix + '-add'); emit(); };
-  // Redraws the whole picker: the Primary and Backup 1, then Backups 2 to 5, and the footer; focus
-  // stays on the control it was on.
-  function render(){
-    // Focus stays on the control it was on when the picker is drawn again.
-    const had = root.contains(document.activeElement) ? document.activeElement.id : '';
-    drawn++; root.textContent = '';
-    // The Primary and Backup 1 together, the quality choices; Backups 2-5 after them, compact and in order.
-    const first = el('div', 'chain-tier first'); first.dataset.part = 'chain-quality';
-    slots.slice(0, 2).forEach((s, i) => first.append(slotEl(s, i)));
-    root.append(first);
-    if (slots.length > 2) {
-      const rest = el('div', 'chain-tier rest'); rest.dataset.part = 'chain-fallbacks';
-      const cap = el('div', 'chain-tier-label', 'Further backups, in order'); cap.id = prefix + '-rest-label';
-      rest.setAttribute('role', 'group'); rest.setAttribute('aria-labelledby', cap.id); rest.append(cap);
-      slots.slice(2).forEach((s, j) => rest.append(slotEl(s, j + 2)));
-      // Said once for the further backups: a paid API one never runs just because it is listed.
-      if (slots.slice(2).some(s => s.sel && infoOf(s.sel).kind !== 'subscription')) {
-        const n = el('div', 'dim chain-tier-note', 'Paid API backups are used only within a run’s approved API spending.'); n.dataset.part = 'slot-paid'; rest.append(n); }
-      root.append(rest);
-    }
-    drawFoot();
-    if (had && !root.contains(document.activeElement)) { const e = document.getElementById(had); if (e) e.focus({preventScroll: true}); }
-  }
-  // The footer: Add a backup, or why one cannot be added yet.
-  function drawFoot(){
-    // Backups come after a primary: nothing to add to before one is chosen.
-    if (!slots[0].sel) return;
-    const nb = slots.length - 1, foot = el('div', 'chain-foot');
-    const why = nb >= MAX_BACKUPS ? 'Five backups is the most.'
-      : slots.some(s => !s.sel) ? 'Choose a model for the empty backup first.' : '';
-    const add = el('button', 'small', '+ Add backup'); add.type = 'button'; add.id = prefix + '-add';
-    add.disabled = !!why;
-    add.onclick = () => { slots.push({sel: null, err: ''}); emit(); openList(slots.length - 1); };
-    foot.append(add);
-    const hint = why || (nb ? 'Used in this order when the model above is unavailable or at a limit.'
-      : 'Optional: used in order when the primary is unavailable or at a limit.');
-    const h = el('span', 'dim chain-hint', hint); h.id = prefix + '-hint'; add.setAttribute('aria-describedby', h.id);
-    foot.append(h); root.append(foot);
-  }
-  root.getChain = chainOf;
-  root.getDraft = draftOf;
-  root.setChain = chain => { slots = toSlots(chain); openAt = -1; query = ''; render(); };
-  // Drawn again only when something shown changes: a picker is never redrawn under a click for nothing.
-  root.setOptions = o => {
-    // What the picker shows that the options can change (the choices' details, an open list's options).
-    const seen = () => JSON.stringify([slots.map(s => s.sel && infoOf(s.sel)), openAt >= 0 ? options : 0]);
-    const was = seen(); options = o || [];
-    if (seen() !== was) { render(); focusOpen(); }
-  };
-  root.emptySlots = () => slots.map((s, i) => i > 0 && !s.sel ? i : 0).filter(Boolean);
-  root.clearErrors = () => { slots.forEach(s => { s.err = ''; }); render(); };
-  // Each problem shown on the picker it names; the ones that name none are returned.
-  root.setErrors = problems => {
-    const rest = [];
-    for (const p of problems || []) {
-      const i = p.slot === 'primary' ? 0 : /^backup (\d)$/.test(p.slot || '') ? Number(RegExp.$1) : -1;
-      if (i >= 0 && slots[i]) slots[i].err = p.message; else rest.push(p);
-    }
-    render(); return rest;
-  };
-  root.focusFirstError = () => { const i = slots.findIndex(s => s.err); if (i >= 0) focusId(idOf(i)); };
-  render();
-  return root;
-}
-
-// The page's drafts: per agent, the unsaved chain (null for an empty place),
-// kept while the person moves around Haskap until Save or Cancel; leaving
-// the page itself (a reload, closing the tab) asks first.
-const profileDrafts = new Map();
-let profilesScroll = 0;
-addEventListener('beforeunload', e => { if (profileDrafts.size) { e.preventDefault(); e.returnValue = ''; } });
-// A profile's saved chain as [{route, model}] (primary first); [] when nothing is saved.
-const savedChainOf = p => p.saved ? [p.saved.primary, ...(p.saved.backups || [])].map(s => ({route: s.route, model: s.model})) : [];
-// An empty primary with nothing after it is no choice at all.
-const normDraft = d => { const x = (d || []).map(s => s ? {route: s.route, model: s.model} : null); return x.length === 1 && !x[0] ? [] : x; };
-// Whether two drafts are the same choice once normalised.
-const sameDraft = (a, b) => JSON.stringify(normDraft(a)) === JSON.stringify(normDraft(b));
-const PROFILE_STATE_LABEL = {saved: 'Saved', unsaved: 'Unsaved changes', empty: 'Not set'};
-// An agent's status as availability.agent_status says it, the same words on the
-// Agent profiles overview and editor and the setup tree: Available or
-// Unavailable (with its reason), which backup is in use, and what is still to
-// be checked at Start. The chain beside it names each model and says why the
-// primary is unavailable: neither is said again here.
-const backupInUse = s => /^Reviews /.test(s.note || '') ? s.note : s.index > 0 ? 'Using backup ' + s.index : '';
-// An agent's status line (`s` from availability.agent_status): the
-// Available or Unavailable chip with its reason, the backup in use and what
-// is checked at Start. `compact` drops the longer notes.
-function agentStatusView(s, id, compact){
-  const box = el('span', 'avail-box'); box.id = id;
-  const line = el('span', 'avail-line');
-  const chip = el('span', 'avail ' + (s.available ? 'ok' : 'bad'), s.available ? 'Available' : 'Unavailable'); chip.id = id + '-state';
-  line.append(chip);
-  if (!s.available && s.reason) line.append(el('span', 'avail-why', sentence(s.reason)));
-  else if (backupInUse(s)) { const n = el('span', 'avail-using', backupInUse(s)); n.id = id + '-using'; line.append(n); }
-  box.append(line);
-  if (s.caveat) { box.append(el('span', 'avail-more', s.caveat)); box.lastChild.dataset.part = 'status-note'; }
-  if (!compact && s.independence) { box.append(el('span', 'avail-more', s.independence)); box.lastChild.dataset.part = 'status-note'; }
-  return box;
-}
-// One agent on the overview: a link to its editor with its purpose, saved
-// primary and backups by name, and its state.
-function profileRow(p, settingChoices){
-  const draft = profileDrafts.get(p.id), saved = savedChainOf(p);
-  const state = draft ? 'unsaved' : saved.length ? 'saved' : 'empty';
-  const a = el('a', 'aprow'); a.id = 'aprow-' + p.id; a.href = hashOf({kind: 'profiles', tab: p.id}); a.dataset.state = state; a.dataset.part = 'profile-row';
-  const who = el('span', 'ar-who'); who.append(el('span', 'ar-name', p.name), el('span', 'ar-purpose', p.description || p.purpose)); who.dataset.part = 'profile-who'; who.lastChild.dataset.part = 'profile-purpose';
-  const route = el('span', 'ar-route'); route.dataset.part = 'profile-route';
-  const chain = draft ? normDraft(draft) : saved;
-  if (chain[0]) { const m = el('span', 'ar-primary'); m.append(el('span', 'ar-model', choiceName(chain[0])), kindBadge(routeKind(chain[0].route), true)); m.dataset.part = 'profile-primary'; m.firstChild.dataset.part = 'profile-model';
-    // A saved primary passed over for a backup, said once, here, with its reason
-    // (an agent with nothing usable says why on its status line instead).
-    const first = !draft && (p.chain || [])[0], s = p.status || {};
-    if (first && first.available === false && s.available && s.index > 0) { const why = el('span', 'ar-unavail'); why.id = 'aprow-primary-' + p.id;
-      why.append(el('span', 'ar-unavail-state', 'Unavailable'), ' ' + sentence(first.reason || '')); m.append(why); }
-    route.append(m); }
-  else { route.append(el('span', 'ar-none', chain.length ? 'No primary model' : 'No model chosen')); route.lastChild.dataset.part = 'profile-none'; }
-  const backs = chain.slice(1).filter(Boolean);
-  if (backs.length) {
-    // Backup 1 beside the primary, the second quality choice; the further backups after it, smaller, in order.
-    const b = el('span', 'ar-backups'); b.append('then ');
-    // A saved backup that cannot be used now is marked, as its editor says it: skipped at runtime.
-    const item = (s, i) => { const one = el('span', 'ar-backup'); one.append(choiceName(s), ' ', kindBadge(routeKind(s.route), true)); one.dataset.part = 'profile-backup';
-      const at = !draft && (p.chain || [])[i + 1];
-      if (at && at.available === false) { const off = el('span', 'ar-unavail-state', '(Unavailable, skipped)'); off.dataset.part = 'profile-backup-unavailable';
-        if (at.reason) off.title = sentence(at.reason); one.append(' ', off); }
-      return one; };
-    b.append(item(backs[0], 0));
-    if (backs.length > 1) { const more = el('span', 'ar-more'); more.dataset.part = 'profile-more-backups'; more.append(', ');
-      backs.slice(1).forEach((s, i) => { if (i) more.append(', '); more.append(item(s, i + 1)); }); b.append(more); }
-    route.append(b);
-  }
-  // The four agent settings, after its model line (page/agent_settings.js).
-  if (typeof agentSettingsGroup === 'function') {
-    const tags = agentSettingsGroup(p, {setting_choices: settingChoices, part: 'profile-agent-settings', profileId: p.id, label: 'Agent settings'});
-    const web = tags.querySelector('[data-setting=web_search]');
-    if (web) { web.dataset.part = 'profile-web-search-tag'; web.classList.add('ar-ws', web.dataset.value === 'on' ? 'ws-on' : web.dataset.value === 'auto' ? 'ws-auto' : 'ws-off'); }
-    route.append(tags);
-  }
-  // The agent's status (the server's one routing decision): Available when an
-  // entry of its saved chain is eligible; the primary that is not is said apart
-  // and the backup in use is named.
-  if (!draft && saved.length && p.status) route.append(agentStatusView(p.status, 'aprow-avail-' + p.id, true));
-  // And its Context management, when it is not Auto (page/context.js).
-  const cmTag = typeof contextRowTag === 'function' ? contextRowTag(p) : null; if (cmTag) route.append(cmTag);
-  // A custom agent that is disabled or cannot be used says so (page/myagents.js).
-  const caTag = typeof customRowTag === 'function' ? customRowTag(p) : null; if (caTag) who.append(caTag);
-  // The trailing group: the state pill and the chevron together, with one
-  // consistent space between them, sized by their content.
-  const st = el('span', 'ar-state ' + (state === 'empty' ? 'unset' : state), PROFILE_STATE_LABEL[state]); st.id = 'aprow-state-' + p.id;
-  const go = el('span', 'ar-go', '›'); go.setAttribute('aria-hidden', 'true');
-  const end = el('span', 'ar-end'); end.append(st, go);
-  a.append(who, route, end);
-  a.onclick = e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); profilesScroll = $('#chat').scrollTop; open('profiles', '', p.id); };
-  const li = el('li'); li.append(a);
-  return li;
-}
-// The Agent profiles page's loading placeholder: the shared logo loader (uiLogoLoader above).
-function profilesLoader(){
-  return uiLogoLoader();
-}
-// Draws Agent profiles from GET /api/agent-profiles: the overview, or the editor of profile item
-// with its options (GET /api/agent-profiles/<id>/options, read before the editor is drawn). Stops
-// when a later render overtakes it.
-async function renderProfilesPage(item){
+// Draws Agents and workflows (page/myagents.js drawAgentsAndWorkflows) under its heading, with the
+// shared loading transition. Stops when a later render overtakes it.
+async function renderProfilesPage(){
   const mine = renderSeq;
   $('#title').textContent = 'Agents and workflows';
   $('#thread').classList.add('wide');
   const page = el('div', 'page libpage aprofiles'); page.id = 'profiles-page'; page.dataset.part = 'library-page';
-  const back = el('button', 'ghost back', '← ' + backLabel()); back.type = 'button'; back.id = 'profiles-back';
-  back.onclick = backToWork;
   const h = el('h2', null, 'Agents and workflows'); h.id = 'profiles-heading'; h.tabIndex = -1;
-  // The overview is a page of its own (the sidebar's link): no way "back" above its heading.
-  if (item) page.append(back);
-  page.append(h, el('p', 'lead', item ? 'The model each agent uses, and up to five backups in order.'
-    : 'Agents and workflows from Haskap OSS and the ones you made. Each new one is made with Haskap: it finds what the agent needs, proposes it, and your guests can critique it before you approve.'));
+  page.append(h, el('p', 'lead', 'Agents and workflows from Haskap OSS and the ones you made. Each new one is made with Haskap: it finds what the agent needs, proposes it, and your guests can critique it before you approve.'));
   $('#thread').append(page);
-  plannerAt = 0;       // a profile may change here: the composer asks again
-  let d;
-  const loading = uiLoading(page, profilesLoader());
-  // Your agents' store is read with the listing (page/myagents.js): the overview is drawn once.
-  // (And the recommended setup's notice, page/defaults.js, on the overview.)
-  try { [d] = await Promise.all([api('/api/agent-profiles'), typeof customAgents === 'function' ? customAgents(true) : null,
-    !item && typeof defLoad === 'function' ? defLoad() : null]); } catch (e) { d = {error: String(e)}; }
+  plannerAt = 0;       // an agent's model may change here: the composer asks again
+  const loading = uiLoading(page, uiLogoLoader());
+  // The recommended setup's state (page/defaults.js) is read with it: the ▾ menu holds its actions.
+  if (typeof defLoad === 'function') await defLoad().catch(() => null);
   if (mine !== renderSeq) return;
-  if (d.error || !Array.isArray(d.profiles)) {
-    await loading.error('Could not load the agents. ' + (d.error || 'No answer.'), () => render()); return; }
-  const p = item && d.profiles.find(x => x.id === item);
-  if (p) {
-    // The choices (and a custom agent's details, page/myagents.js) are read before the editor is
-    // drawn, so it is drawn once, with them.
-    const own = typeof isCustomAgent === 'function' && isCustomAgent(p);
-    const [opts] = await Promise.all([api('/api/agent-profiles/' + encodeURIComponent(p.id) + '/options')
-      .then(r => Array.isArray(r) ? r : (r.options || [])).catch(() => []),
-      own ? customAgents(true) : null, own && typeof myWorkflows === 'function' ? myWorkflows(true).catch(() => null) : null]);
-    if (mine !== renderSeq) return;
-    const loaded = el('div', 'ui-loaded'); drawProfileEditor(loaded, p, opts, d.setting_choices);
-    await loading.swap(loaded, () => {
-      // The editor was built off-document. Focus only once attached, and never
-      // steal it back from a newer navigation during the loading transition.
-      if (mine !== renderSeq || !loaded.isConnected) return;
-      const first = loaded.querySelector('#pick-' + p.id + '-0');
-      if (first) first.focus({preventScroll: true});
-    });
-    if (mine === renderSeq) $('#chat').scrollTop = 0;
-    return;
-  }
-  if (item) { const pr = el('div', 'problem', 'No agent profile is named ' + item + '.'); pr.id = 'profiles-missing'; page.append(pr); }
-  const loaded = el('div', 'ui-loaded'); drawProfilesOverview(loaded, d, mine); await loading.swap(loaded);
-  $('#chat').scrollTop = item ? 0 : profilesScroll || 0;
-}
-// The overview: the note that saving authorizes no spending, the recommended-setup actions
-// (page/defaults.js), the agents with unsaved changes, and the agents in two categories,
-// "Built-in agents" by group first, then "My agents"; their tabs stand above the actions row, as
-// on Workflows (page/myagents.js myAgentsTabs).
-function drawProfilesOverview(page, d, mine){
-  // Agents and workflows (page/myagents.js): the cards, their pop-ups and the split button.
-  if (typeof drawAgentsAndWorkflows === 'function') {
-    drawAgentsAndWorkflows(page, () => { profilesScroll = $('#chat').scrollTop; render(); }); return;
-  }
-  const note = el('p', 'pnote'); note.append('Saving a profile never authorizes spending. Connect models in ');
-  const to = el('a', null, 'Model providers'); to.href = '#settings/models'; to.onclick = e => { e.preventDefault(); goSection('models'); };
-  note.append(to, '.');
-  page.append(note);
-  // Apply recommended setup and Restore previous profiles (page/defaults.js):
-  // the page's only two setup actions; New agent and Import before them
-  // (page/myagents.js).
-  const bar = el('div', 'row rec-bar'); bar.id = 'profiles-actions'; page.append(bar);
-  const again = () => { profilesScroll = $('#chat').scrollTop; render(); };
-  if (typeof defaultsControl === 'function') defaultsControl(page, bar, again);
-  if (typeof myAgentsActions === 'function') myAgentsActions(page, bar, again, d.profiles);
-  // "Spread reviewers": a compact switch on the right of the actions row, shown only when two or
-  // more connections are usable (reviewers can land on different ones only then). Off by default,
-  // routing only — it never re-saves the profiles and never weakens independence (a reviewer is
-  // never put in the builder's family). Its secondary explanation lives in the info popover, not a
-  // paragraph, so the row stays tight; the icon never toggles the switch.
-  const usableConns = (d.connections || []).filter(c => c.usable).length;
-  if (usableConns >= 2 && typeof customSwitch === 'function') {
-    const group = el('div', 'row aprof-spread'); group.id = 'spread-reviewers-row'; group.dataset.part = 'spread-reviewers';
-    const sw = customSwitch('spread-reviewers', 'Spread reviewers',
-      !!d.spread_reviewers, async v => {
-        const r = await customSend('/api/agent-profiles/spread-reviewers', 'POST', {on: v}).catch(() => ({ok: false}));
-        if (!r || !r.ok) { sw.setAttribute('aria-checked', String(!v));
-          if (typeof customNote === 'function') customNote('Could not save that. Try again.'); }
-      });
-    group.append(sw);
-    if (typeof infoIcon === 'function') group.append(infoIcon('spread-reviewers-info', 'About spreading reviewers',
-      'Reviewers that share the builder’s model can miss the same things. This keeps them on a different model (and connection) for a more independent check.'));
-    bar.append(group);
-  }
-  const pending = d.profiles.filter(p => profileDrafts.has(p.id));
-  if (pending.length) {
-    const u = el('p', 'aprof-pending', pending.length === 1 ? pending[0].name + ' has unsaved changes, kept until you save or cancel them.'
-      : pending.length + ' agents have unsaved changes, kept until you save or cancel them.');
-    u.id = 'profiles-unsaved'; page.append(u);
-  }
-  const holder = el('div', 'aprofs'); holder.id = 'agent-profiles';
-  // The rows of profiles, a section per group, in the listing's order.
-  const drawGroups = (box, profiles) => {
-    const order = [];
-    for (const p of profiles) if (!order.includes(p.group)) order.push(p.group);
-    for (const g of order) {
-      const sec = el('section', 'aprof-group'); const gh = el('h3', null, g); gh.id = 'aprof-group-' + g.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      sec.setAttribute('aria-labelledby', gh.id); sec.dataset.part = 'profile-group';
-      const ul = el('ul', 'aprows'); ul.setAttribute('aria-labelledby', gh.id);
-      for (const p of profiles.filter(x => x.group === g)) ul.append(profileRow(p, d.setting_choices));
-      sec.append(gh, ul); box.append(sec);
-    }
-  };
-  page.append(holder);
-  if (typeof myAgentsTabs === 'function') myAgentsTabs(page, d, holder, drawGroups); else drawGroups(holder, d.profiles);
-}
-// One agent's editor: purpose, pickers (chainPicker), agent settings, Web search and Context
-//   management controls, Clear profile, and its own Save and Cancel. The section's data-state:
-//   empty (not set), saved, unsaved, saving, error. Unsaved edits are kept in their draft stores.
-// Side effects: Save sends PUT /api/agent-profiles/<id> {primary, backups} (DELETE to clear) when
-//   the models changed, then the agent-setting, web search and context saves; a refusal is shown.
-function drawProfileEditor(page, p, opts, settingChoices){
-  const all = el('a', 'small', '‹ Agents and workflows'); all.id = 'profiles-all'; all.href = hashOf({kind: 'profiles', tab: ''});
-  all.onclick = e => { e.preventDefault(); open('profiles'); };
-  const c = el('section', 'aprof'); c.id = 'agent-profile-' + p.id; c.setAttribute('aria-labelledby', 'aprof-h-' + p.id);
-  const head = el('div', 'aprof-head'); const h = el('h3', null, p.name); h.id = 'aprof-h-' + p.id; h.tabIndex = -1;
-  const mark = el('span', 'ar-state'); mark.id = 'aprof-state-' + p.id;
-  head.append(h, mark);
-  // Duplicate, and a custom agent's other actions (page/myagents.js).
-  if (typeof agentEditorActions === 'function') head.append(agentEditorActions(p));
-  c.append(head, el('p', 'aprof-purpose', typeof agentLead === 'function' ? agentLead(p) : p.purpose));
-  if (typeof agentSettingsGroup === 'function') {
-    const settings = agentSettingsGroup(p, {setting_choices: settingChoices, part: 'profile-editor-settings', profileId: p.id, label: 'Agent settings'});
-    settings.classList.add('aprof-settings'); c.append(settings);
-  }
-  // A custom agent's details, part of this editor's draft (page/myagents.js).
-  const det = typeof customAgentDetails === 'function' && isCustomAgent(p) ? customAgentDetails(p, () => refresh(), settingChoices) : null;
-  let saved = savedChainOf(p), chainNow = p.chain || [];
-  // A choice with what the listing knows of it now (available, reason, limit), for showing it
-  // before the options are read.
-  const withState = sel => { if (!sel) return null;
-    const k = chainNow.find(x => x.route === sel.route && x.model === sel.model);
-    return k ? {...sel, available: k.available, reason: k.reason, limit: k.limit || null} : {...sel}; };
-  // Reads the profile's options again (GET /api/agent-profiles/<id>/options); [] on failure.
-  const reread = () => api('/api/agent-profiles/' + encodeURIComponent(p.id) + '/options')
-    .then(r => Array.isArray(r) ? r : (r.options || [])).catch(() => []);
-  let busy = false;
-  const eff = el('div', 'aprof-eff'); eff.id = 'aprof-eff-' + p.id;
-  const status = el('div', 'aprof-status'); status.id = 'aprof-status-' + p.id; status.setAttribute('role', 'status');
-  const save = el('button', 'primary', 'Save'); save.type = 'button'; save.id = 'aprof-save-' + p.id;
-  save.setAttribute('aria-label', 'Save ' + p.name);
-  const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.id = 'aprof-cancel-' + p.id;
-  cancel.setAttribute('aria-label', 'Cancel the unsaved changes to ' + p.name);
-  const clear = el('button', 'ghost', 'Clear profile'); clear.type = 'button'; clear.id = 'aprof-clear-' + p.id;
-  clear.setAttribute('aria-label', 'Clear the primary model and backups of ' + p.name);
-  const picker = chainPicker({profile: p, chain: (profileDrafts.get(p.id) || saved).map(withState), options: opts.length ? opts : reread,
-    clearPrimary: true, onChange: () => refresh(),
-    // Try again on a saved choice (its connection at a limit with no reset time): the choices are read again.
-    isSaved: sel => saved.some(x => x.route === sel.route && x.model === sel.model),
-    onRetried: async () => { picker.setOptions(await reread()); }});
-  // draftNow: the picker's draft, normalised; chainDirty/dirty: whether the models (or anything) differ from the saved.
-  const draftNow = () => normDraft(picker.getDraft());
-  // Every non-custom profile (built-in, variant or Haskap-owned) edits Downloads, Communication and
-  // Interrupts here; a custom agent's shared form saves all four through its own store.
-  const as = !det && typeof agentProfileSettingsControl === 'function'
-    ? agentProfileSettingsControl(p, () => refresh(), settingChoices) : null;
-  // Web search keeps its existing control and store for both built-in and custom profiles.
-  const ws = !det && typeof webSearchProfileControl === 'function' ? webSearchProfileControl(p, () => refresh()) : null;
-  // Its Context management (Auto, Favor quality, Conserve usage), the same way;
-  // worked out again for each model as the chain changes (page/context.js).
-  const cm = typeof contextProfileControl === 'function' ? contextProfileControl(p, () => refresh()) : null;
-  const chainDirty = () => !sameDraft(draftNow(), saved);
-  const dirty = () => chainDirty() || !!(as && as.dirty()) || !!(ws && ws.dirty()) || !!(cm && cm.dirty()) || !!(det && det.dirty());
-  // Sets the editor's data-state, status line and state mark.
-  const show = (state, text) => { c.dataset.state = state; status.textContent = text;
-    mark.className = 'ar-state ' + (state === 'error' || state === 'saving' ? 'unsaved' : state === 'empty' ? 'unset' : state);
-    mark.textContent = PROFILE_STATE_LABEL[state] || PROFILE_STATE_LABEL.unsaved; c.classList.toggle('dirty', state === 'unsaved' || state === 'error'); };
-  // The saved chain's status (the server's routing decision), shown while
-  // nothing unsaved is in the editor: a draft is judged when it is saved.
-  const effective = () => {
-    eff.textContent = '';
-    eff.hidden = chainDirty() || !saved.length || !p.status;
-    if (!eff.hidden) eff.append(agentStatusView(p.status, 'aprof-avail-' + p.id, false));
-  };
-  // Brings the editor's buttons, status line and draft (kept in
-  // profileDrafts) up to date after any change.
-  const refresh = () => {
-    const d = dirty();
-    if (d) profileDrafts.set(p.id, draftNow()); else profileDrafts.delete(p.id);
-    save.disabled = busy || !d; cancel.disabled = busy || !d; clear.disabled = busy || !draftNow().some(Boolean);
-    effective();
-    if (cm) cm.update(draftNow());
-    if (busy) return;
-    if (d) show('unsaved', draftNow().some(Boolean) || !chainDirty() ? 'Unsaved changes.' : 'Unsaved changes: Save clears this profile.');
-    else if (saved.length) show('saved', 'Saved.'); else show('empty', 'Not set.');
-  };
-  // Shows a refused save: each problem at its slot, the rest in the status
-  // line; the options are read again when a slot was refused.
-  const fail = problems => {
-    const rest = picker.setErrors(problems);
-    show('error', 'Not saved' + (rest.length ? ': ' + rest.map(x => sentence(x.message)).join(' ') : '. See the choices marked above.'));
-    picker.focusFirstError();
-    // The refusal may be a connection that changed since the choices were read: read them again.
-    if (problems.some(x => x.slot)) reread().then(o => { if (o.length) { picker.setOptions(o); picker.focusFirstError(); } });
-  };
-  // Save: checks for empty places, then saves the models (PUT, or DELETE when cleared), web search and
-  // context management, each only when changed; says what was and was not saved.
-  save.onclick = async () => {
-    picker.clearErrors();
-    const dr = draftNow(), empty = !dr.some(Boolean), problems = [];
-    if (!empty && !dr[0]) problems.push({slot: 'primary', message: 'Choose a primary model, or clear the profile.'});
-    dr.forEach((s, i) => { if (i > 0 && !s) problems.push({slot: 'backup ' + i, message: 'Choose a model or remove this backup.'}); });
-    const models = chainDirty();
-    if (models && problems.length) return fail(problems);
-    busy = true; refresh(); show('saving', models && empty ? 'Clearing…' : 'Saving…');
-    // A custom agent's details first: a refusal is shown at its field and nothing else is saved.
-    const detSaved = !!(det && det.dirty()), dt = detSaved ? await det.save() : {ok: true};
-    if (!dt.ok) { busy = false; refresh(); show('error', 'Not saved' + (dt.error && !dt.shown ? ': ' + dt.error : '. See the fields marked above.')); return; }
-    if (detSaved && !models) {
-      // Its tools may change what its models must do (See images): each saved model's state and
-      // the choices offered are read again.
-      const q = await api('/api/agent-profiles').then(d => ((d && d.profiles) || []).find(x => x.id === p.id)).catch(() => null);
-      if (q) { chainNow = q.chain || []; p.effective = q.effective; p.status = q.status; picker.setChain(saved.map(withState)); }
-      const o = await reread(); if (o.length) picker.setOptions(o);
-    }
-    if (models) {
-      const r = await api('/api/agent-profiles/' + encodeURIComponent(p.id), empty ? {method: 'DELETE'}
-        : {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({primary: dr[0], backups: dr.slice(1)})})
-        .catch(e => ({ok: false, error: String(e)}));
-      if (!r.ok) { busy = false; refresh(); return fail(r.problems && r.problems.length ? r.problems : [{slot: '', message: r.error || 'Not saved.'}]); }
-      if (r.profile) { chainNow = r.profile.chain || []; p.effective = r.profile.effective; p.status = r.profile.status; }
-      saved = empty ? [] : dr; profileDrafts.delete(p.id);
-      picker.setChain(saved.map(withState));
-      // A custom agent's notes on what its saved models cannot do for it (page/myagents.js).
-      if (det && det.reread) await det.reread();
-    }
-    // Downloads, Communication and Interrupts, Web search and Context: each only when changed.
-    const ar = as && as.dirty() ? await as.save() : {ok: true};
-    const wr = ws && ws.dirty() ? await ws.save() : {ok: true};
-    const cr = cm && cm.dirty() ? await cm.save() : {ok: true};
-    busy = false; refresh();
-    if (!ar.ok) { show('error', (models ? 'Models saved; agent settings not saved: ' : 'Agent settings not saved: ') + sentence(ar.error || 'try again')); return; }
-    if (!wr.ok) { show('error', (models ? 'Models saved; web search not saved: ' : 'Web search not saved: ') + sentence(wr.error || 'try again')); return; }
-    if (!cr.ok) { show('error', (models ? 'Models saved; context management not saved: ' : 'Context management not saved: ') + sentence(cr.error || 'try again')); return; }
-    status.textContent = models && empty ? 'Cleared. This agent has no model until you choose one.' : 'Saved.';
-    save.blur(); h.focus({preventScroll: true});
-  };
-  cancel.onclick = () => { picker.clearErrors(); picker.setChain(saved.map(withState)); if (as) as.reset(); if (ws) ws.reset(); if (cm) cm.reset(); if (det) det.reset(); profileDrafts.delete(p.id); refresh();
-    status.textContent = 'Changes cancelled.'; const f = document.getElementById('pick-' + p.id + '-0'); if (f) f.focus(); };
-  clear.onclick = () => { picker.clearErrors(); picker.setChain([]); refresh(); save.focus(); };
-  const foot = el('div', 'aprof-foot'); foot.append(save, cancel, status, clear);
-  c.append(eff);
-  if (det) c.append(det);
-  c.append(picker);
-  // A custom agent's More, after its models: its inputs, outputs and limits, then Context management.
-  const into = det && det.moreExtra ? det.moreExtra : c;
-  if (as) into.append(as);
-  if (ws) into.append(ws);
-  if (cm) into.append(cm);
-  if (det && det.more) c.append(det.more);
-  c.append(foot);
-  if (!det) c.append(el('p', 'aprof-note dim', 'Saving never authorizes spending: a run that includes a paid API connection needs its API spending limit, set before it starts.'));
-  page.append(all, c);
-  refresh();
+  const loaded = el('div', 'ui-loaded');
+  await drawAgentsAndWorkflows(loaded, () => render());
+  if (mine !== renderSeq) return;
+  await loading.swap(loaded);
 }
 
 // The text with its first letter in lower case.
@@ -5783,26 +4920,28 @@ const HELP = [
     '**Artifact**: a concrete output, for example a candidate change, a document, measurements or review findings.'],
    links: [['Agents and workflows', 'profiles', '']]},
   {id: 'import-export', sub: true, q: 'Import and export', a: [
-    '**Export** is in the **⋯** menu of your agents. Haskap shows the file, and **Download** saves it. The file holds the structure and your words only. It holds no model choices, keys, sign-ins, passwords, Web search, project context, paths, conversations or authorizations.',
+    '**Export** is in the **View agent** of your agents. Haskap shows the file, and **Download** saves it. The file holds the structure and your words only. It holds no model choices, keys, sign-ins, passwords, Web search, project context, paths, conversations or authorizations.',
     '**Import** is in the ▾ beside **New agent** on Agents and workflows. It reads a JSON file of 256 KB or less. Haskap checks the file first and shows what each agent can do. It writes nothing until you choose **Import**. A file that is not correct is refused with the reason.',
     '**Export all workflows** and **Import a workflow** are in the ▾ beside **New workflow** on the Workflows tab. The file holds each workflow’s steps and checks in Haskap’s own workflow format, and never what a run sets: the model, machine or tests of a step, its reviewers’ models, or your project notes. An import is checked first, as Haskap checks its own workflows, and shows what it left out; it writes nothing until you choose **Import**, and nothing runs from it.',
     'An imported agent has no model, Web search Off, project context Off, and no Web access. A legacy import without Downloads stays Registries only, never gaining Open. An import never gives paid API use, network or file access, Git publishing or access to other projects. Choose models for imported agents before you use them.'],
    links: [['Agents and workflows', 'profiles', '']]},
   {id: 'profiles', q: 'Agents and profiles', a: [
     'Each agent has a profile: the model to use first, then ordered backups. An agent moves to its next backup only when the one before is unavailable or at a limit, and never to a model outside its list. The page has two tabs: **Agents** and **Workflows**.',
+    'To change an agent’s model, choose **View agent** on its card, then **Change** beside **Model**: the same model menu as under the message box. The choice is saved at once. Haskap’s model is the same choice as the picker under the message box. A guest’s model is chosen when you invite it. Saved backups, Web search, Downloads, Communication, Interrupts and Context management keep working as saved; no page changes them now.',
+    'Every agent except Haskap can be deleted: **Delete** in its **View agent**, or **Delete agent** in the **⋯** on its card. It moves to Trash (Settings, System, Trash), where **Restore** brings it back. A deleted guest leaves the @ list and cannot be invited; its catalog entry is not changed. An agent of yours can be deleted permanently from Trash.',
     '**Apply recommended setup** shows the whole setup first: subscription models suited to each role, with the reasoning setting for each. It fills empty profiles and updates the ones that still hold an earlier recommended setup; profiles you chose yourself are kept unless you tick them. It backs up your profiles first; **Restore previous profiles** puts a backup back. See Model recommendations.',
     'Turning a connection off makes agents use their next eligible entry; the entry stays saved. Turning it back on makes it eligible again and starts nothing.',
-    '**Web search** is off until you turn it on in Settings → Web search. Then each profile’s Web search (Auto, On or Off) and each run’s setting decide which agents may search. Paid search needs its own approval for each run.',
-    '**Downloads** is Offline, Registries only or Open on each agent’s profile. Offline allows no downloads; Registries only reaches package registries; Open also reaches other hosts. Documentation and the CAD Builder default to Offline, and other profiles default to Open. A run uses the value it started with.',
+    '**Web search** is off until you turn it on in Settings → Web search. Then each agent’s saved Web search (Auto, On or Off) and each run’s setting decide which agents may search. Paid search needs its own approval for each run.',
+    '**Downloads** is Offline, Registries only or Open for each agent, as saved. Offline allows no downloads; Registries only reaches package registries; Open also reaches other hosts. Documentation and the CAD Builder default to Offline, and other profiles default to Open. A run uses the value it started with.',
     '**Reviewer independence**: reviewers use a different model family from the work they review, helpers included. When your connections cannot provide that, Haskap says so. It never picks an API instead.',
     'A team page changes that run only; Save to profile keeps a change. A lead can hand work to helpers, each on its own model and with no more permissions than the lead. Keyboard: the arrow keys move between agents, Enter opens one, Left and Right fold its helpers.'],
    links: [['Agents and workflows', 'profiles', '']]},
   {id: 'custom-agents', sub: true, q: 'Custom agents', a: [
     'A **custom agent** is an agent of yours: a name, a purpose, instructions, tools, models and limits. Its tools decide what it may do. Its name and instructions never do.',
-    'On **Agents and workflows**, choose **New agent**: a new conversation opens, you describe the agent, and Haskap asks what it needs and proposes it with its tools; **Save agent** keeps it. Or choose **Duplicate** in a built-in agent’s **View agent** to make one like it with Haskap: the built-in agent does not change. **Import**, in the ▾ beside **New agent**, reads an agent file. Each new agent is on the **Agents** tab, by your GitHub @handle, and you can choose it in a workflow step.',
-    '**Purpose** tells Haskap when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. Haskap writes them when it makes the agent; you can change them in its editor.',
-    '**Tools** are in groups: Read, Change, Run, Web, Project, See, Documents and CAD. Each tool has one line that says what it does. A tool that needs another tool turns it on too, and the editor says so. **Web access** gives the web search and web page reader tools; it is off until you turn it on, and the agent, workflow and run settings must also allow it. **Downloads** is a separate agent setting: Offline, Registries only or Open. **Roles it can take** lists the roles the agent can have in a step, and why not the others. **What holds it** lists the limits that Haskap enforces, and any that it does not. **Agent settings** has Web search, Downloads, Communication and Interrupts with a live label preview. **More** has the expected inputs and outputs, the limits per call and Context management.',
-    '**Runs.** A run keeps a copy of each custom agent as it was at Start. To edit, disable or delete an agent does not change a run that started. A step can only narrow what an agent may do. Web access works only when the agent, workflow and run settings allow it. Use **⋯** in its editor to duplicate, disable, export or delete it. You cannot delete an agent that one of your workflows uses.',
+    'On **Agents and workflows**, choose **New agent**: a new conversation opens, you describe the agent, and Haskap asks what it needs and proposes it with its tools; **Save agent** keeps it. **Import**, in the ▾ beside **New agent**, reads an agent file. Each new agent is on the **Agents** tab, by your GitHub @handle, and you can choose it in a workflow step.',
+    '**Purpose** tells Haskap when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. Haskap writes them when it makes the agent.',
+    '**Tools** are in groups: Read, Change, Run, Web, Project, See, Documents and CAD. A tool that needs another tool has it too. **Web access** gives the web search and web page reader tools; the agent, workflow and run settings must also allow it. **Downloads** is a separate agent setting: Offline, Registries only or Open.',
+    '**Runs.** A run keeps a copy of each custom agent as it was at Start. To delete an agent does not change a run that started. A step can only narrow what an agent may do. Web access works only when the agent, workflow and run settings allow it. Its **View agent** has **Duplicate**, **Export** and **Delete**. You cannot delete an agent permanently while one of your workflows uses it.',
     'An agent that an earlier build of Haskap made is listed as **Made by an earlier build: recreate it.** Haskap does not use it. Delete it and create it again.'],
    links: [['Agents and workflows', 'profiles', '']]},
   {id: 'recommendations', sub: true, q: 'Model recommendations', a: [
@@ -6761,7 +5900,7 @@ function failedTurn(s){
   // Haskap's own models are where a backup is added or another chosen.
   if (['plan_limit', 'planner_unavailable'].includes(t.failure)) {
     const prof = el('button', 'ghost', 'Change Haskap’s model'); prof.id = 'open-planner-profile'; prof.type = 'button';
-    prof.onclick = () => goHash('#agent-profiles/spec'); row.append(prof);
+    prof.onclick = () => awOpenAgent('haskap', {model: true}); row.append(prof);
   }
   const more = el('button', 'link small', 'Error details'); more.id = 'error-details';
   more.onclick = () => openDiagnostics('Error details', [['What failed', t.failure || t.state || ''],
@@ -7501,7 +6640,7 @@ function updateComposer(){
       : 'A new idea, a small fix, a big what if…';
     const agentHint = 'New agent: Haskap makes it from what you say, and you save it.';
     const pl = plannerPicked(), line = $('#planner-line'); line.textContent = '';
-    const po = plannerOpts || {}, where_ = po.anchor || '#agent-profiles/spec';
+    const po = plannerOpts || {};
     // The model is changed where every agent's is: its profile.
     const chg = $('#planner-change'); chg.hidden = !plannerOpts; chg.textContent = 'Haskap’s model';
     chg.setAttribute('aria-label', 'Change Haskap’s model in Agents and workflows');
@@ -7523,8 +6662,9 @@ function updateComposer(){
     else if (plannerOpts) {
       // The sentence says where to go; the words "Agents and workflows" in it are the link.
       const why = sentence(po.why || 'Haskap has no model yet.'), k = why.indexOf('Agents and workflows');
-      const a = el('a', null, k >= 0 ? 'Agents and workflows' : 'Choose it in Agents and workflows'); a.href = where_; a.id = 'planner-profile-link';
-      a.onclick = e => { e.preventDefault(); goHash(where_); };
+      const a = el('a', null, k >= 0 ? 'Agents and workflows' : 'Choose it in Agents and workflows'); a.href = '#agent-profiles'; a.id = 'planner-profile-link';
+      // Haskap's View agent there, its model menu open.
+      a.onclick = e => { e.preventDefault(); awOpenAgent('haskap', {model: true}); };
       if (k >= 0) line.append(why.slice(0, k), a, why.slice(k + 'Agents and workflows'.length) + ' ');
       else line.append(why + ' ', a);
       const ta = planLimit(); if (ta) line.append(' · ', ta);
@@ -7614,7 +6754,8 @@ function updateComposer(){
   }
   send.setAttribute('aria-busy', String(sending));
 }
-$('#planner-change').onclick = () => goHash((plannerOpts || {}).anchor || '#agent-profiles/spec');
+// Haskap's model is changed in its View agent (page/myagents.js), its model menu open.
+$('#planner-change').onclick = () => awOpenAgent('haskap', {model: true});
 $('#input').addEventListener('input', e => {
   e.target.style.height = 'auto';
   e.target.style.height = Math.min(200, e.target.scrollHeight) + 'px';

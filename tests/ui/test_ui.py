@@ -145,19 +145,14 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "remote_access.save_caddyfile": "saves the gateway's Caddyfile unless it was customised",
         # Agent profiles and settings a person saves.
         "agent_profiles.save": "saves a profile's chain",
-        "agent_profiles.clear": "removes a profile's saved chain",
         "profile_defaults.apply": "writes the recommended profiles a person applied",
         "profile_defaults.restore": "puts a backup's profiles back",
         "profile_defaults.fill_new_connections": "fills empty profiles once a new subscription "
                                                  "connection is usable",
         "agent_profiles.set_spread_reviewers": "saves the Spread reviewers across connections switch",
-        "context_strategy.save_profile": "saves a profile's Context management mode",
         "request_settings.save": "saves the model requests per run",
         "token_settings.save": "saves the task token usage limit",
         "search_settings_view.save": "saves the web search settings",
-        "search_settings_view.save_profile": "saves one profile's Web search mode",
-        "search_settings_view.save_profile_settings": "saves one profile's Downloads, Communication "
-                                                       "and Interrupts",
         # This PC's per-run compute limits, saved only when the owner changes them.
         # Library deletion and its limit, each only on an explicit owner action.
         "library_view.delete": "permanently deletes selected Library bytes and records their tombstones",

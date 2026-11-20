@@ -33,8 +33,8 @@ independent reviews. See [provider setup](docs/providers.md#openrouter).
   computational science, with options such as helpers under a lead or tests
   written first. Agents work in confined copies of the repository
   ([Security](docs/security.md)).
-- **Your own agents and workflows.** Make agents with the tools you choose on
-  the Agent profiles page. Haskap makes the workflow that runs each plan, in the
+- **Your own agents and workflows.** Make agents with the tools you choose,
+  with Haskap, from Agents and workflows. Haskap makes the workflow that runs each plan, in the
   same conversation, and checks it before you see it and approve it
   ([Custom agents](docs/agents.md#custom-agents),
   [Custom workflows](docs/workflows.md#custom-workflows),

@@ -206,24 +206,6 @@ def test_profile_payloads_have_real_defaults_raw_values_and_effective_values(mon
     assert "network" not in builder
 
 
-def test_duplicating_a_built_in_preserves_effective_traits(monkeypatch, tmp_path):
-    _isolated_home(monkeypatch, tmp_path)
-    assert search_settings.save_profile_settings("builder", {
-        "communication": "board", "interrupts": "approval"})["ok"]
-    from harness.config import load_config
-    from harness.paths import harness_root
-    from harness.ui import server
-
-    config_path = harness_root() / "config" / "pipeline.yaml"
-    state = server.UIState(load_config(config_path), config_path, tmp_path / "tickets")
-    status, out = state.agent_profile_duplicate("builder")
-    assert status == 200 and out["ok"]
-    assert out["agent"]["communication"] == "board"
-    assert out["agent"]["interrupts"] == "approval"
-    assert out["agent"]["downloads"] == agent_settings.OPEN
-    assert search_settings.saved().trait_of("builder", "communication") == "board"
-
-
 def test_raw_legacy_network_migrates_once_without_materialising_absent_profiles(
         monkeypatch, tmp_path):
     path = _isolated_home(monkeypatch, tmp_path)

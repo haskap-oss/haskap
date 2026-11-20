@@ -20,7 +20,7 @@ import os
 import pytest
 
 from harness.runtime import confine, sandbox
-from tests.support import cad_world, signin
+from tests.support import cad_world
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
 
@@ -97,41 +97,13 @@ def plain_ui(tmp_path, monkeypatch):
     _stop(ui)
 
 
-# Takes a desktop (1440) and a phone (390) screenshot named name when HASKAP_TEST_SHOTS is set.
-def _shot(page, name: str) -> None:
-    if not SHOTS.name:
-        return
-    SHOTS.mkdir(parents=True, exist_ok=True)
-    for w, h, tag in ((1440, 900, "desktop"), (390, 844, "phone")):
-        page.size(w, h)
-        page.js("await new Promise(r => setTimeout(r, 400)); return 1")
-        page.shot(SHOTS / f"{name}-{tag}-standin.png")
-    page.size(1440, 900)
-
-
-# The CAD Reviewer is a built-in agent: its editor's Duplicate copies it into the person's own
-# agents with the same tools, and the built-in stays.
-def test_the_cad_agents_are_built_in_and_duplicable_into_my_agents(plain_ui, tmp_path):
+# The CAD Reviewer is a built-in agent: duplicating it (the store's duplicate; the editor that
+# offered it is gone) copies it into the person's own agents with the same tools, and the
+# built-in stays.
+def test_the_cad_agents_are_built_in_and_duplicable_into_my_agents(plain_ui):
     from harness.catalog import custom
-    from tests.support.browser import Page
 
-    page = Page(tmp_path / "chrome", width=1440, height=900)
-    try:
-        signin.open_signed_in(page, plain_ui, "/#agent-profiles")
-        page.js("await until(() => document.querySelector('#aw-agents [data-part=agent-card]'), 60000); return 1")
-        page.js("location.hash = '#agent-profiles/cad-reviewer';"
-                " (await until(() => document.getElementById('aprof-duplicate-cad-reviewer'), 30000)).click();"
-                " await until(() => /^#agent-profiles\\/ca-[0-9a-f]+$/.test(location.hash), 30000); return 1")
-        copy = page.js("return location.hash.split('/')[1]")
-        lead = page.js("return (await until(() => [...document.querySelectorAll('#thread *')].find("
-                       "x => x.children.length === 0 && /made from/.test(x.innerText)), 30000)).innerText")
-        _shot(page, "agents-cad-reviewer-copy")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    a = custom.get(copy)
-    assert a is not None and a.name == "CAD Reviewer copy"
+    a = custom.duplicate("cad-reviewer")
+    assert a is not None and a.name == "CAD Reviewer copy" and a.template == "cad-reviewer"
     assert set(a.capabilities) == {"read_files", "see_images", "cad_view"}, a.capabilities
     assert custom.builtin_agent("cad-reviewer").name == "CAD Reviewer"
-    assert "made from CAD Reviewer" in lead, lead
-

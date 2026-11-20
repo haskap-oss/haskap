@@ -1,5 +1,5 @@
 # harness/ui/search_settings_view.py
-# Purpose: Builds and saves Web search and shared per-profile agent settings.
+# Purpose: Builds and saves the Web search settings (Settings > Web search).
 # Used by: harness.ui.server.
 #
 # Settings > Web search and each agent profile's Web search setting, as the pages show
@@ -8,9 +8,9 @@
 # limit per run, Strict search limits, paid search, and every agent profile's setting
 # (Auto, On, Off) with whether its role has web tools at all. The retired global switch is
 # neither returned nor read.
-# POST /api/web-search saves the settings, POST /api/web-search/profile one profile's Web search,
-# and POST /api/agent-settings/profile a built-in profile's other shared settings, all through
-# harness.runtime.search_settings. Nothing here sends a request to a provider or starts a search.
+# POST /api/web-search saves the settings through harness.runtime.search_settings. Each agent's
+# own Web search, Downloads, Communication and Interrupts stay as saved and keep applying; no page
+# edits them now. Nothing here sends a request to a provider or starts a search.
 
 from __future__ import annotations
 
@@ -91,20 +91,3 @@ def save(body) -> tuple[int, dict]:
         return 400, out
     return 200, {**out, "web_search": view()}
 
-
-# Saves one profile's Web search mode for POST /api/web-search/profile ("profile", "mode")
-# through search_settings.save_profile.
-# Returns: (200, result) when saved, (400, result) for an unknown profile or mode.
-# Side effects: Writes the search settings file.
-def save_profile(body) -> tuple[int, dict]:
-    body = body if isinstance(body, dict) else {}
-    out = search_settings.save_profile(str(body.get("profile") or ""), str(body.get("mode") or ""))
-    return (200 if out["ok"] else 400), out
-
-
-# Saves one built-in profile's Communication, Interrupts and Downloads for POST
-# /api/agent-settings/profile ("profile", "values"); invalid input writes nothing.
-def save_profile_settings(body) -> tuple[int, dict]:
-    body = body if isinstance(body, dict) else {}
-    out = search_settings.save_profile_settings(str(body.get("profile") or ""), body.get("values"))
-    return (200 if out["ok"] else 400), out

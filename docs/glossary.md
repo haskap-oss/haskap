@@ -4,12 +4,12 @@ The documentation uses each term below for one concept only. UI labels are in
 bold, as the UI shows them.
 
 **Agent.** A purpose, instructions, tools, models and limits. Built-in agents
-come with Haskap; you make your own on the **Agent profiles** page (**My
-agents**). In a run, each agent is one model-backed participant. See
+come with Haskap; you make your own with Haskap from **Agents and
+workflows** (**New agent**). In a run, each agent is one model-backed participant. See
 [Agents](agents.md).
 
 **Agent profile.** The saved model and connection of an agent: a primary and up
-to five backups, on the **Agent profiles** page. See
+to five backups. Its model is changed with **Change** in its **View agent**. See
 [Agent profiles](agents.md#agent-profiles).
 
 **API spending limit.** The amount in US dollars that the owner sets before a

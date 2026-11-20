@@ -129,6 +129,8 @@
     }
     return joinersCache;
   }
+  // An agent deleted or restored (page/myagents.js, page/trash.js): the @ list is read again.
+  addEventListener('haskap-agents-changed', () => { joinersCache = null; });
 
   function attach(box, opts) {
     opts = opts || {}; addStyle();

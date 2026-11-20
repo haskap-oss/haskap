@@ -1834,7 +1834,7 @@ class UIState:
                # pictures itself): a chain with none says so, not each model's reason.
                else spec_mod.NO_VISION if not any(spec_mod.sees_images(c) for c in chain)
                else f"Haskap cannot run now: {chain[0]['reason']}")
-        return {"configured": cfg is not None, "profile": "spec", "anchor": "#agent-profiles/spec",
+        return {"configured": cfg is not None, "profile": "spec", "anchor": "#agent-profiles",
                 "chain": chain, "selected": selected,
                 "status": {k: v for k, v in status.items() if k != "entries"},
                 "paid_backups": [{"model": c["model"], "name": c["name"],
@@ -2576,16 +2576,13 @@ class UIState:
     # choices. A saved choice that later becomes unavailable stays, and its
     # chain entry says why.
     #
-    # ``GET /api/agent-profiles/<id>/options`` -> ``{"options": [{route, model,
-    # name, route_name, route_kind, family, available, state, kind,
-    # incompatible, reason}]}``: every model on every connection, the usable
-    # first, each unusable one with one short reason.
-    #
     # ``PUT /api/agent-profiles/<id>`` ``{"primary": {route, model},
     # "backups": [{route, model}, ...]}`` -> ``200 {"ok": true, "profile":
     # view}``, or ``422 {"ok": false, "error", "problems": [{slot, message}]}``
-    # with nothing written. ``DELETE`` clears the profile (``{"ok": true,
-    # "profile": view}``). Saving authorises no spending.
+    # with nothing written: View agent's Change for an agent of the person's
+    # (page/myagents.js), its backups sent as saved. Saving authorises no
+    # spending. (Each agent's own editor page, with its backups, settings and
+    # Clear, is gone; what it saved still applies.)
 
     # Answers GET /api/agent-profiles: {"profiles" (agent_profiles.views, each with effective agent
     # settings, declared defaults, raw saved traits, web search and context management), "groups",
@@ -2646,23 +2643,6 @@ class UIState:
                 # switch only when two or more connections are usable (reviewers can then differ).
                 "spread_reviewers": agent_profiles.spread_reviewers()}
 
-    # Answers GET /api/agent-profiles/<id>/options: every model on every connection, usable
-    # first, each unusable one with a reason, and the saved chain's entry used now.
-    # Returns: (200, {"options", "effective"}), or (404, error) for an unknown profile.
-    def agent_profile_options(self, profile_id: str) -> tuple[int, dict]:
-        from harness.providers import availability
-        from harness.runtime import agent_profiles
-
-        if profile_id not in agent_profiles.BY_ID:
-            return 404, {"ok": False, "error": f"no agent profile {profile_id!r}"}
-        from harness.providers import accounts
-
-        rts = accounts.routes()
-        # ``effective``: the saved chain's entry used now (``availability.effective``),
-        # None with nothing saved or nothing eligible.
-        return 200, {"options": availability.options(profile_id, rts=rts),
-                     "effective": agent_profiles.view(profile_id, rts=rts)["effective"]}
-
     # Answers PUT /api/agent-profiles/<id>: saves the person's primary and backups through
     # agent_profiles.save after its checks. Saving authorises no spending.
     # Returns: (200, {"ok": True, "profile"}); (422, {"ok": False, "error", "problems"})
@@ -2684,37 +2664,6 @@ class UIState:
         except agent_profiles.SelectionRefused as exc:
             return 422, {"ok": False, "error": str(exc), "problems": exc.problems}
         return 200, {"ok": True, "profile": agent_profiles.view(profile_id)}
-
-    # Answers DELETE /api/agent-profiles/<id>: clears the profile.
-    # Returns: (200, {"ok": True, "profile"}), or (404, ...) for an unknown profile.
-    def agent_profile_clear(self, profile_id: str) -> tuple[int, dict]:
-        from harness.runtime import agent_profiles
-
-        if profile_id not in agent_profiles.BY_ID:
-            return 404, {"ok": False, "error": f"no agent profile {profile_id!r}"}
-        agent_profiles.clear(profile_id)
-        return 200, {"ok": True, "profile": agent_profiles.view(profile_id)}
-
-    # Duplicates a profile as a custom agent. A built-in copy keeps its source's effective
-    # Communication and Interrupts, including saved overrides, rather than only its defaults.
-    def agent_profile_duplicate(self, profile_id: str) -> tuple[int, dict]:
-        from harness.catalog import custom
-        from harness.runtime import agent_profiles, search_settings
-        from harness.ui import custom_routes
-
-        try:
-            agent = custom.duplicate(profile_id)
-            definition = agent_profiles.BY_ID.get(profile_id)
-            if definition is not None and not definition.custom:
-                settings = search_settings.current()
-                agent = custom.update(agent.id, {
-                    key: settings.trait_of(profile_id, key)
-                    for key in search_settings.PROFILE_TRAITS})
-        except KeyError:
-            return 404, {"ok": False, "error": "not found"}
-        except custom.AgentRefused as exc:
-            return 422, {"ok": False, "problems": list(exc.problems or [])}
-        return 200, {"ok": True, "agent": custom_routes._agent_view(self, agent.id)}
 
     # ---- Default setup (harness.runtime.profile_defaults) -----------------
     #
@@ -3963,6 +3912,12 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(200, agents_page.library(self.state))
 
+        if path == "/api/agents/trash":
+            # Trash's agents (page/trash.js): the ones deleted from Agents and workflows.
+            from harness.ui import agents_page
+
+            return self._json(*agents_page.trash_answer("list"))
+
         if path == "/api/agent-profiles":
             return self._json(200, self.state.agent_profiles())
 
@@ -3971,10 +3926,6 @@ class Handler(BaseHTTPRequestHandler):
             include = [x for x in (query.get("include") or [""])[0].split(",") if x]
             skip = [x for x in (query.get("skip") or [""])[0].split(",") if x]
             return self._json(200, self.state.profile_defaults(include, skip))
-
-        if path.startswith("/api/agent-profiles/") and path.endswith("/options"):
-            return self._json(*self.state.agent_profile_options(
-                path[len("/api/agent-profiles/"):-len("/options")]))
 
         if path == "/api/request-settings":
             # Settings → Execution: the ceiling of a run's default request
@@ -4262,12 +4213,6 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(*voice_route.answer(
                 int(self.headers.get("Content-Length") or 0), self.rfile))
-        if path.startswith("/api/agent-profiles/") and path.endswith("/duplicate"):
-            from harness.ui import custom_routes
-
-            custom_routes.read_body(self.headers, self.rfile)
-            pid = path[len("/api/agent-profiles/"):-len("/duplicate")]
-            return self._json(*self.state.agent_profile_duplicate(pid))
         if path == "/api/agents/import-workflows":
             # Import a workflow (Agents and workflows): read before the small JSON body parser,
             # as an import file may be larger (harness.ui.agents_page.import_workflows).
@@ -4323,25 +4268,6 @@ class Handler(BaseHTTPRequestHandler):
             out = token_settings.save(body)
             return self._json(200 if out["ok"] else 422, out)
 
-        if path in ("/api/context-management/profile", "/api/context-management/preview"):
-            # Each agent's Context management: saved apart from its models,
-            # or what a mode would mean for a chain not yet saved (any
-            # length). Nothing is sent to a provider.
-            from harness.runtime import agent_profiles as _ap
-            from harness.runtime import context_strategy
-
-            prof = body.get("profile") if isinstance(body, dict) else None
-            if not isinstance(prof, str) or prof not in _ap.BY_ID:
-                return self._json(404, {"ok": False, "error": f"no agent profile {prof!r}"})
-            mode = body.get("mode")
-            if path.endswith("/profile"):
-                out = context_strategy.save_profile(prof, mode if isinstance(mode, str) else "")
-                return self._json(200 if out["ok"] else 422, out)
-            chain = body.get("chain") if isinstance(body.get("chain"), list) else []
-            return self._json(200, {"ok": True, "positions": context_strategy.positions(
-                prof, [x if isinstance(x, dict) else {} for x in chain],
-                mode=mode if mode in context_strategy.MODES else None)})
-
         if path == "/api/agent-profiles/spread-reviewers":
             # Settings → Agent profiles: the "spread reviewers across connections" switch. A local
             # record only (no provider is contacted). Separation is never weakened by it.
@@ -4350,12 +4276,6 @@ class Handler(BaseHTTPRequestHandler):
             on = bool(body.get("on"))
             agent_profiles.set_spread_reviewers(on)
             return self._json(200, {"ok": True, "spread_reviewers": on})
-
-        if path == "/api/agent-settings/profile":
-            # A built-in profile's Downloads, Communication and Interrupts; a local settings write only.
-            from harness.ui import search_settings_view
-
-            return self._json(*search_settings_view.save_profile_settings(body))
 
         if path == "/api/library/delete":
             try:
@@ -4375,12 +4295,11 @@ class Handler(BaseHTTPRequestHandler):
             except TypeError as exc:
                 return self._json(400, {"ok": False, "error": str(exc)})
 
-        if path in ("/api/web-search", "/api/web-search/profile"):
+        if path == "/api/web-search":
             # Saving sends nothing to a provider and starts no search.
             from harness.ui import search_settings_view
 
-            return self._json(*(search_settings_view.save_profile(body)
-                                if path.endswith("/profile") else search_settings_view.save(body)))
+            return self._json(*search_settings_view.save(body))
 
         if path == "/api/search/check":
             return self._json(*self.state.search_check_again(body))
@@ -4442,6 +4361,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, {"ok": False, "detail": "Browser access from other devices is off."})
                 return self._json(200, remote_access.save_caddyfile(r.origin, getattr(self.state, "port", 8765)))
             return self._json(404, {"error": "no such action"})
+
+        m_trash = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/(trash|restore|purge)$",
+                           path)
+        if m_trash:
+            # Delete (to Trash), Restore and Delete permanently of an agent (page/myagents.js,
+            # page/trash.js; harness.catalog.agent_trash). Haskap itself is refused.
+            from harness.ui import agents_page
+
+            return self._json(*agents_page.trash_answer(m_trash.group(2), m_trash.group(1), body))
 
         if path == "/api/agents/export-all":
             # Export all (Agents and workflows): every agent of yours, each its own file.
@@ -4638,11 +4566,11 @@ class Handler(BaseHTTPRequestHandler):
 
         return self._json(404, {"error": "no such endpoint"})
 
-    # Answers PUT and DELETE on /api/agent-profiles/<id> and /api/custom/* with the same
-    # checks as every other write: loopback Host (403), same-site (a DELETE checks only the
-    # Origin), and the owner session (_locked); nothing is answered without them. PUT saves
-    # the person's chain (UIState.agent_profile_save); DELETE clears it; the custom paths go
-    # to harness.ui.custom_routes.
+    # Answers PUT on /api/agent-profiles/<id>, and PUT and DELETE on /api/custom/*, with the
+    # same checks as every other write: loopback Host (403), same-site (a DELETE checks only
+    # the Origin), and the owner session (_locked); nothing is answered without them. PUT
+    # saves the person's chain (UIState.agent_profile_save); the custom paths go to
+    # harness.ui.custom_routes.
     def _profile_write(self, method: str) -> None:
         if not self._host_is_loopback():
             return self._json(403, {"error": "loopback only"})
@@ -4659,12 +4587,10 @@ class Handler(BaseHTTPRequestHandler):
             body = custom_routes.read_body(self.headers, self.rfile) if method == "PUT" else {}
             return self._json(*custom_routes.answer(self.state, method, path, body))
         prefix = "/api/agent-profiles/"
-        if not path.startswith(prefix) or "/" in path[len(prefix):] or len(path) == len(prefix):
+        if not path.startswith(prefix) or "/" in path[len(prefix):] or len(path) == len(prefix) \
+                or method != "PUT":
             return self._json(404, {"error": "no such endpoint"})
-        pid = path[len(prefix):]
-        if method == "PUT":
-            return self._json(*self.state.agent_profile_save(pid, self._body()))
-        return self._json(*self.state.agent_profile_clear(pid))
+        return self._json(*self.state.agent_profile_save(path[len(prefix):], self._body()))
 
     # Answers PUT through _profile_write.
     def do_PUT(self) -> None:

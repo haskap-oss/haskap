@@ -47,13 +47,6 @@ def _sandboxed(fn):
     return fn
 
 
-# Sets the value of the field `sel` as typing or choosing does.
-def _set(page, sel: str, value) -> None:
-    page.js(f"const e = await until(() => document.querySelector({json.dumps(sel)}), 30000);"
-            f" e.value = {json.dumps(value)}; e.dispatchEvent(new Event('input', {{bubbles: true}}));"
-            " e.dispatchEvent(new Event('change', {bubbles: true})); return 1")
-
-
 # Takes a desktop and a phone screenshot named `name` when HASKAP_TEST_SHOTS is set.
 def _shot(page, name: str) -> None:
     if not SHOTS.name:
@@ -67,23 +60,21 @@ def _shot(page, name: str) -> None:
 
 # An agent started from the built-in agent `template` (its tools) named `name`, saved as Haskap's
 # Save agent saves one (POST /api/custom/agents; agents are made through Haskap, never in a form:
-# tests/ui/test_custom_ui.py), then in its editor its purpose and instructions, `model` as
-# its primary (the picker of its editor), and Save.
+# tests/ui/test_custom_ui.py), its purpose and instructions saved to its record (PUT
+# /api/custom/agents/<id>) and `model` its primary (PUT /api/agent-profiles/<id>, as View agent's
+# Change saves it).
 # Returns: the new agent's id.
 def make_agent(page, template: str, name: str, purpose: str, instructions: str, model: dict) -> str:
     body = json.dumps({"name": name, "template": template})
     cid = page.js(f"const r = await post('/api/custom/agents', {body}); return r.agent.id")
-    page.js(f"location.hash = '#agent-profiles/{cid}';"
-            f" await until(() => document.getElementById('agent-{cid}-purpose'), 30000); return 1")
-    _set(page, f"#agent-{cid}-purpose", purpose)
-    _set(page, f"#agent-{cid}-instructions", instructions)
-    prefix = f"pick-{cid}-0"
-    page.js(f"const b = await until(() => document.getElementById('{prefix}'), 30000); b.click();"
-            f" await until(() => document.getElementById('{prefix}-list'), 30000); return 1")
-    option = f"#{prefix}-list [role=option][data-key=\"{model['route']}::{model['model']}\"]"
-    page.js(f"const o = await until(() => document.querySelector({json.dumps(option)}), 30000); o.click(); return 1")
-    page.click(f"#aprof-save-{cid}")
-    page.js(f"await until(() => document.getElementById('aprof-status-{cid}').textContent === 'Saved.', 30000); return 1")
+    words = json.dumps({"purpose": purpose, "instructions": instructions})
+    chain = json.dumps({"primary": model, "backups": []})
+    got = page.js(f"""const a = await api('/api/custom/agents/{cid}', {{method: 'PUT',
+          headers: {{'Content-Type': 'application/json'}}, body: {json.dumps(words)}}});
+        const m = await api('/api/agent-profiles/{cid}', {{method: 'PUT',
+          headers: {{'Content-Type': 'application/json'}}, body: {json.dumps(chain)}}});
+        return {{a: a.ok, m: m.ok}}""")
+    assert got == {"a": True, "m": True}, got
     return cid
 
 
@@ -148,14 +139,13 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
                           " return document.querySelector('[role=dialog]').innerText")
         _shot(page, "g-import-preview")
         page.click("#custom-import-confirm")
-        cid = page.js("await until(() => /^#agent-profiles\\/ca-[0-9a-f]+$/.test(location.hash), 30000);"
-                      " return location.hash.split('/')[1]")
-        got = page.js(f"""await until(() => document.getElementById('agent-{cid}-cap-project_context'), 30000);
-            await until(() => document.querySelector('input[name="agent-{cid}-settings-web_search"]:checked'), 30000);
-            return {{context: document.getElementById('agent-{cid}-cap-project_context').getAttribute('aria-checked'),
-                     web: (document.querySelector('input[name="agent-{cid}-settings-web_search"]:checked') || {{}}).value || '',
-                     state: document.getElementById('aprof-state-{cid}').textContent,
-                     on: [...document.querySelectorAll('#agent-{cid}-tools [role=switch][aria-checked=true]')].map(b => b.id.replace('agent-{cid}-cap-', ''))}}""")
+        # Its View agent opens on Agents and workflows: no model chosen yet.
+        view = page.js("""const m = await until(() => document.querySelector('.modal.aw-doc [data-part=agent-doc]'), 30000);
+            return {title: document.querySelector('.modal.aw-doc .aw-pop-head h3').innerText,
+                    model: m.querySelector('[data-part=agent-model-line]').innerText}""")
+        cid = next(a.id for a in custom.listing()["agents"].values() if a.name == "Eager helper")
+        prof = page.js(f"return (await api('/api/agent-profiles')).profiles.find(p => p.id === '{cid}')")
+        got = {"web": prof["web_search"]["mode"], "saved": prof["saved"]}
         _shot(page, "g-imported-agent")
         assert not page.errors, page.errors
     finally:
@@ -163,8 +153,9 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
 
     a = custom.get(cid)
     assert a is not None and "project_context" not in a.capabilities and a.downloads == "registries", a
-    assert got["context"] == "false" and got["web"] == "off" and got["state"] == "Not set", got
-    assert sorted(got["on"]) == ["read_files", "run_commands"], got
+    assert view == {"title": "Eager helper", "model": "No model chosen yet"}, view
+    assert got["web"] == "off" and got["saved"] is None, got
+    assert sorted(a.capabilities) == ["read_files", "run_commands"], a.capabilities
     eff = custom.effective(cid)
     assert not {"web_access", "network_commands"} & {t["id"] for t in eff["tools"] if t["on"]}, eff
     assert "Eager helper" in preview, preview

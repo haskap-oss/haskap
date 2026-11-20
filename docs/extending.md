@@ -14,8 +14,8 @@ checked like any other.
 
 ## Without files: custom agents and workflows
 
-For your own agents and workflows you do not need YAML. **Agent profiles**
-has **New agent** (Haskap makes it in a conversation) and **Duplicate**: a custom agent has the tools you
+For your own agents and workflows you do not need YAML. **Agents and workflows**
+has **New agent** (Haskap makes it in a conversation): a custom agent has the tools you
 choose from Haskap's list and runs on the executor of the role its step gives
 it ([agents.md](agents.md#custom-agents)). Haskap makes the workflow that runs each
 plan, in the same conversation; a custom workflow made earlier is a list of agent
@@ -104,8 +104,8 @@ does not get tools, instructions or a model chain of its own, and only one
 profile of each role runs in a run. The `instructions` are what the model is
 told, after Haskap's own directives that repository and page content is data
 ([architecture.md](architecture.md#role-instructions)). The new profile appears
-on the **Agent profiles** page; a run whose team includes it needs a model
-saved there.
+on **Agents and workflows**; a run whose team includes it needs a model saved
+for it.
 
 ## 3. Write the workflow
 

@@ -1,7 +1,6 @@
 # harness/ui/custom_routes.py
 # Purpose: Answers the routes of custom agents: list, create and edit agents, duplicate, disable, rename, delete, import and export.
-# Used by: harness.ui.server (Handler: GET, POST, PUT and DELETE under /api/custom/, and POST
-#   /api/agent-profiles/<id>/duplicate).
+# Used by: harness.ui.server (Handler: GET, POST, PUT and DELETE under /api/custom/).
 #
 # The Agent profiles page calls these; the server has already checked the loopback Host, the
 # same-site rule and the owner's session. Each write is made by the module that owns it:
@@ -17,7 +16,6 @@
 #   PUT    /api/custom/agents/<id>            edit
 #   DELETE /api/custom/agents/<id>            delete (409 while a workflow uses it)
 #   POST   /api/custom/agents/<id>/<action>   duplicate | disable | enable | rename
-#   POST   /api/agent-profiles/<id>/duplicate a built-in profile copied as a new custom agent
 #   POST   /api/custom/export                 {"ok", "name", "file"} of an agent
 #   POST   /api/custom/import                 an agent file: a preview, or with "confirm" the import
 
@@ -46,17 +44,14 @@ def read_body(headers, rfile) -> dict:
     return obj if isinstance(obj, dict) else {}
 
 
-# Returns: (status, payload) for one request under /api/custom/ (or a built-in profile's
-#   duplicate); (404, error) for any other path or method.
+# Returns: (status, payload) for one request under /api/custom/; (404, error) for any other
+#   path or method.
 def answer(state, method: str, path: str, body: dict) -> tuple[int, dict]:
     if body.get(_TOO_LARGE):
         return 413, {"ok": False, "error": "The request is too large.",
                      "problems": ["The file is larger than 256 KB."]}
     parts = [p for p in path.split("/") if p]
     try:
-        if parts[:2] == ["api", "agent-profiles"] and len(parts) == 4 \
-                and parts[3] == "duplicate" and method == "POST":
-            return _agent_duplicate(state, parts[2])
         if parts[:2] != ["api", "custom"] or len(parts) < 3:
             return 404, {"error": "no such endpoint"}
         kind, rest = parts[2], parts[3:]
@@ -168,18 +163,6 @@ def _fields(body: dict) -> dict:
             "problems", "reason", "effective", "used_by", "side", "needs", "eligible_for",
             "missing", "agent_settings"}
     return {k: v for k, v in body.items() if k not in meta}
-
-
-# Answers POST /api/agent-profiles/<id>/duplicate: a built-in profile copied as a new
-# custom agent, its template (the built-in is unchanged).
-def _agent_duplicate(state, pid: str) -> tuple[int, dict]:
-    from harness.catalog import custom
-
-    try:
-        a = custom.duplicate(pid)
-    except custom.AgentRefused as exc:
-        return _refused(exc)
-    return 200, {"ok": True, "agent": _agent_view(state, a.id)}
 
 
 # ------------------------------------------------------------------ workflows

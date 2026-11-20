@@ -5,8 +5,9 @@
 #   whose imported workflows are kept in a small store of their own beside the custom agents'
 #   (<config dir>/imported-workflows, one JSON file each).
 # Used by: harness.ui.server (GET /api/agents/joiners, GET /api/agents/library, POST
-#   /api/agents/export-all, /api/agents/export-workflows, /api/agents/import-workflows),
-#   page/composer.js, page/myagents.js.
+#   /api/agents/export-all, /api/agents/export-workflows, /api/agents/import-workflows; GET
+#   /api/agents/trash, POST /api/agents/<id>/trash, /restore and /purge), page/composer.js,
+#   page/myagents.js, page/trash.js.
 
 from __future__ import annotations
 
@@ -21,12 +22,34 @@ def handle_of(g) -> str:
 
 
 # Returns: {"agents": [{"id", "name", "handle", "by", "does"}]}: every agent that joins a
-#   conversation when it is @mentioned (harness.haskap_agents.groupchat.GUESTS).
+#   conversation when it is @mentioned (harness.haskap_agents.groupchat.GUESTS), less the ones
+#   this person deleted (harness.catalog.agent_trash).
 def joiners() -> dict:
-    from harness.haskap_agents import groupchat
+    from harness.catalog import agent_trash
 
     return {"agents": [{"id": g.id, "name": g.name, "handle": handle_of(g), "by": MAKER,
-                        "does": g.does} for g in groupchat.GUESTS.values()]}
+                        "does": g.does} for g in agent_trash.guests()]}
+
+
+# Answers Delete, Trash and Restore of an agent (harness.catalog.agent_trash): GET
+#   /api/agents/trash {"items"}; POST /api/agents/<id>/trash, /restore and /purge {confirm:
+#   true} {"ok", "item"} or 409 {"ok": False, "error"} in plain words.
+# Returns: (status, answer).
+def trash_answer(action: str, aid: str = "", body: dict | None = None) -> tuple[int, dict]:
+    from harness.catalog import agent_trash
+
+    if action == "list":
+        return 200, {"items": agent_trash.items()}
+    do = {"trash": agent_trash.trash, "restore": agent_trash.restore,
+          "purge": agent_trash.purge}.get(action)
+    if do is None:
+        return 404, {"ok": False, "error": "no such action"}
+    if action == "purge" and (body or {}).get("confirm") is not True:
+        return 400, {"ok": False, "error": "Deleting permanently needs your confirmation."}
+    try:
+        return 200, {"ok": True, "item": do(aid)}
+    except agent_trash.TrashRefused as exc:
+        return 409, {"ok": False, "error": str(exc)}
 
 
 # Haskap's checks on every workflow, when it names none of its own.
@@ -83,12 +106,14 @@ YOU = "@you"
 # Returns: Agents and workflows' data: {"agents": [...], "workflows": [...]}. An agent, as its
 #   card and View agent (the mockup's A1) show it: {"id", "name", "by", "version" (a custom
 #   agent's, else 0), "does", "model" (its model line), "runs": [{"name", "repo", "pinned_url",
-#   "detail"} | {"text", "detail"}], "joins", "handle", "change" (where its models are changed:
-#   a profile's page, or ""), "own" (a custom agent, which Duplicate and Export work on)}. A
+#   "detail"} | {"text", "detail"}], "joins", "handle", "profile" (the agent profile whose model
+#   View agent's Change sets: "spec" for Haskap, a custom agent's own id; "" for a guest, whose
+#   model is chosen when it is invited), "own" (a custom agent, which Duplicate and Export work
+#   on), "deletable" (every agent but Haskap: Delete moves it to Trash, agent_trash)}. A
+#   deleted agent is not listed.
 #   workflow: {"id", "name", "by", "does", "model", "steps": [{"name", "does"}], "checks":
 #   [str], "delivers": [str], "graph"}.
 def library(state) -> dict:
-    from harness.haskap_agents import groupchat
     from harness.runtime import agent_profiles
 
     views = {}
@@ -103,12 +128,16 @@ def library(state) -> dict:
                  "say so."),
         "model": _model_line(views.get("spec")),
         "runs": [{"text": "Plans with every catalog entry"}],
-        "joins": False, "handle": "", "change": "#agent-profiles/spec", "own": False}]
-    for g in groupchat.GUESTS.values():
+        "joins": False, "handle": "", "profile": "spec", "own": False,
+        "deletable": False}]
+    from harness.catalog import agent_trash
+
+    for g in agent_trash.guests():
         agents.append({
             "id": g.id, "name": g.name, "by": MAKER, "version": 0, "does": g.does,
             "model": GUEST_MODEL, "runs": _guest_runs(g),
-            "joins": True, "handle": handle_of(g), "change": "", "own": False})
+            "joins": True, "handle": handle_of(g), "profile": "", "own": False,
+            "deletable": True})
     you = YOU
     try:
         from harness.catalog import custom
@@ -121,7 +150,8 @@ def library(state) -> dict:
             "id": a.id, "name": a.name, "by": you, "version": a.version,
             "does": a.purpose or a.description, "model": _model_line(views.get(a.id)),
             "runs": _custom_runs(a),
-            "joins": False, "handle": "", "change": f"#agent-profiles/{a.id}", "own": True})
+            "joins": False, "handle": "", "profile": a.id, "own": True,
+            "deletable": True})
     return {"agents": agents, "workflows": workflows(state, you)}
 
 

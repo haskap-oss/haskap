@@ -234,8 +234,7 @@ def test_start_is_stopped_when_the_entry_the_builder_begins_on_now_leaves_a_revi
                and x["path"].endswith(".chain") and "reviewer" in x["path"]]
     assert {x["path"] for x in blocked} == {"parameters.agents.security-reviewer.chain",
                                             "parameters.agents.design-reviewer.chain"}
-    assert {x["anchor"] for x in blocked} == {"#agent-profiles/reviewer-security",
-                                              "#agent-profiles/reviewer-architecture"}
+    assert {x["anchor"] for x in blocked} == {"#agent-profiles"}
     d = v4.resolve_parameters(p, world["cfg"], CONFIG)
     assert any(x.path.endswith("security-reviewer.chain") for x in v4.availability_problems(d, gone))
     # Connected again, Start is allowed (and only the backups are noted).

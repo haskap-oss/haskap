@@ -58,9 +58,11 @@ EXHAUSTED = ("pause", "save_and_resume")
 EXHAUSTED_DEFAULT = "pause"
 
 
-# Returns: The page anchor of a profile on the Agent profiles page.
+# Returns: Where an agent's model is changed: Agents and workflows (its View agent's Change;
+#   the per-agent page that ``profile_id`` once named is gone).
 def anchor(profile_id: str) -> str:
-    return f"#agent-profiles/{profile_id}"
+    del profile_id
+    return "#agent-profiles"
 
 
 # Returns: The engine role an agent plays (harness.agents.chain.role_of(): its

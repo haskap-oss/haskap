@@ -13,7 +13,9 @@
 //   Choosing a model sets this conversation's model and Haskap's model for new ones; a list that
 //   cannot be read now is the last one the client gave, "as of" its time.
 // Used by: page/composer_voice.js (the page's own composer: the model option's label and menu);
-//   reads GET /api/composer/models and writes POST /api/composer/model (harness.ui.model_picker).
+//   page/myagents.js (View agent's Change: the same pop-up for Haskap, or for an agent of the
+//   person's); reads GET /api/composer/models and writes POST /api/composer/model
+//   (harness.ui.model_picker).
 //
 // API (window.HaskapModelPicker):
 //   label(cid) -> string          the model in use, short ("Opus 5.5"; "Opus 5.5 · Max" when more
@@ -24,9 +26,13 @@
 //                                 ("Claude Max 20x · claude-opus-5-5")
 //   modelId(cid) -> string        the model's id ("claude-opus-5-5")
 //   load(cid) -> Promise          reads the last lists (no client asked) for the label
-//   fill(holder, {cid, close, extra, onChange})   draws the pop-up into holder; extra, when
-//                                 given, is an element shown under it (only what the person can
-//                                 act on: a setup link, Try again; never what the model is billed to)
+//   fill(holder, {cid, close, extra, onChange, profile, save, effort})   draws the pop-up into
+//                                 holder; extra, when given, is an element shown under it (only
+//                                 what the person can act on: a setup link, Try again; never what
+//                                 the model is billed to). profile (an agent's id, never Haskap's)
+//                                 reads the lists judged for that agent; save(row) then saves the
+//                                 choice instead (a Promise of {ok, error}); effort: false leaves
+//                                 Effort out (an agent that keeps none)
 //   effort(cid) -> string         the effort chosen for cid ('' for the client's default; on the
 //                                 home, sent with the first message)
 
@@ -118,7 +124,10 @@
   const seen = new Map();
   // The effort chosen on the home before a conversation exists (sent with its first message).
   let homeEffort = '';
-  const q = (cid, extra) => '/api/composer/models?' + new URLSearchParams(Object.assign(cid ? {conversation: cid} : {}, extra || {}));
+  // A key of seen for an agent's own lists (fill's profile): never a conversation's.
+  const AGENT = 'agent:';
+  const q = (cid, extra) => '/api/composer/models?' + new URLSearchParams(Object.assign(
+    cid.startsWith(AGENT) ? {profile: cid.slice(AGENT.length)} : cid ? {conversation: cid} : {}, extra || {}));
   // The sections the person folded or opened ({route: true when folded}), kept in this browser.
   const FOLD_KEY = 'haskap.modelPicker.folded';
   const folds = (() => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { return {}; } })();
@@ -186,7 +195,7 @@
 
   function fill(holder, o) {
     addStyle(); o = o || {};
-    const cid = o.cid || '';
+    const cid = o.profile ? AGENT + o.profile : o.cid || '';
     holder.classList.add('cmp-models'); holder.setAttribute('aria-label', 'Select a model');
     let busy = false, failedRead = false, live = false, view = null, query = '', active = null;
     // The sections folded (true) or opened (false) while this pop-up is open.
@@ -225,7 +234,10 @@
     }
     async function choose(v, row, effort, then) {
       if (busy) return; busy = true; said.textContent = '';
-      const r = await send('/api/composer/model', {route: row.route, model: row.model, effort: effort || '', conversation: cid})
+      const r = await (o.save ? Promise.resolve().then(() => o.save(row, effort || ''))
+        .then(x => x && x.ok ? {ok: true, current: {route: row.route, model: row.model, effort: '', name: row.name}}
+          : {error: (x && x.error) || '', kind: 'picker'})
+        : send('/api/composer/model', {route: row.route, model: row.model, effort: effort || '', conversation: cid}))
         .catch(() => ({error: 'Could not reach Haskap.'}));
       busy = false;
       if (!holder.isConnected) return;
@@ -370,7 +382,7 @@
     function drawFoot(v) {
       foot.textContent = '';
       const at = v ? rowOf(v) : null, cur = at && at.row;
-      if (cur && cur.available && (cur.efforts || []).length) {
+      if (cur && cur.available && (cur.efforts || []).length && o.effort !== false) {
         const box = make('div', 'cmp-mm-effort'); box.dataset.part = 'composer-effort';
         const e = effortOf(cid), client = ((at.sec.listing || {}).client) || 'the client';
         box.append(make('span', 'cmp-mm-effort-head', 'Effort'));

@@ -208,11 +208,11 @@ def test_the_profile_pickers_keep_the_role_reasons_and_name_the_role(journey, mo
     from harness.runtime import agent_profiles as ap
 
     for profile, needs in (("reviewer-security", "tool_calls"), ("builder", "tool_calls")):
-        options = {(o["route"], o["model"]): o for o in call(f"/api/agent-profiles/{profile}/options")["options"]}
+        options = {(o["route"], o["model"]): o for o in availability.options(profile)}
         astra = options[("openai", "openai/gpt-6-astra")]
         assert astra["available"] is False and astra["incompatible"] is True and astra["kind"] == "capability"
         assert ap.BY_ID[profile].name in astra["reason"] and availability.WORDS[needs] in astra["reason"], astra
-    inspector = {(o["route"], o["model"]): o for o in call("/api/agent-profiles/visual-inspector/options")["options"]}
+    inspector = {(o["route"], o["model"]): o for o in availability.options("visual-inspector")}
     glm = inspector[("glm-coding", "glm-coding/glm-5.3")]
     assert glm["kind"] == "capability", glm
     assert ap.BY_ID["visual-inspector"].name in glm["reason"] and availability.WORDS["vision"] in glm["reason"], glm

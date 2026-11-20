@@ -17,7 +17,6 @@ import urllib.request
 import pytest
 
 from harness.catalog import custom
-from harness.runtime import agent_profiles as ap
 from harness.workflow import custom_workflows as cw
 from tests.support import signin
 from tests.support import team_world as tw
@@ -101,11 +100,8 @@ def test_agent_routes(ui):
     assert got["error"] == "Used by Plain change. Remove it there first, or disable it."
     assert custom.get(cid) is not None
 
-    before = ap.get("builder").chain()
-    status, got = call(ui, "POST", "/api/agent-profiles/builder/duplicate", {})
-    assert status == 200 and got["agent"]["template"] == "builder"
-    assert "edit_files" in got["agent"]["capabilities"]
-    assert ap.get("builder").chain() == before
+    # A built-in agent's Duplicate went with its editor: its route is not found.
+    assert call(ui, "POST", "/api/agent-profiles/builder/duplicate", {})[0] == 404
     status, got = call(ui, "POST", f"/api/custom/agents/{cid}/disable", {})
     assert status == 200 and got["agent"]["enabled"] is False
     # The workflow that uses it is one the earlier Workflows page saved; with that page gone it

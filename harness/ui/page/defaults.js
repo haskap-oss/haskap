@@ -1,7 +1,7 @@
 // harness/ui/page/defaults.js
 // Purpose: The Agent profiles page's Apply recommended setup preview and Restore previous profiles dialog.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html drawProfilesOverview
-//   (defaultsControl).
+// Used by: inlined into the page by harness.ui.server.page_bytes; page/myagents.js awSplit
+//   (defaultsControl: the ▾ menu's Apply recommended setup and Restore previous models).
 //
 // Apply recommended setup and Restore previous profiles, on the Agent
 // profiles page (harness.runtime.profile_defaults; GET /api/profile-defaults,

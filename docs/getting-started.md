@@ -91,8 +91,9 @@ checkout folder while Haskap is stopped.
    Connecting sends no model request. A paid API is used only within the
    spending limit of the run or conversation
    ([Billing and limits](billing-and-limits.md)).
-3. Choose the model and connection of each agent on the **Agent profiles**
-   page, with up to five backups ([Agents](agents.md#agent-profiles)).
+3. Choose Haskap's model in the model picker under the message box, or an
+   agent's model with **Change** in its **View agent** on **Agents and
+   workflows** ([Agents](agents.md#agent-profiles)).
 4. Connect GitHub or choose a local repository, then describe the change. The
    Haskap writes the task and proposes the task's workflow from the
    **Workflows** page. Review the task and the team, then start the run

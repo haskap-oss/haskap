@@ -1,8 +1,7 @@
 # tests/ui/test_web_search_policy_ui.py
-# Purpose: Checks who may search the web, on the pages in Chrome: each agent profile's
-#   Web search, Settings > Web search, and a run's setup before Start.
-# Used by: pytest (scripts/run_tests.py collects it); imported by
-#   tests/ui/test_context_management_ui.py (OPUS, PHONE, _page, world).
+# Purpose: Checks who may search the web, in Chrome: each agent's saved Web search (applied as
+#   saved; no page edits it now), Settings > Web search, and a run's setup before Start.
+# Used by: pytest (scripts/run_tests.py collects it).
 #
 # The run setup covers the run level, the allowance for a profile that is Off, and a
 # required search that cannot run.
@@ -127,75 +126,25 @@ def _both(page, name, selector):
         page.size(1440, 900)
 
 
-PROFILE = """const id = 'aprof-ws-' + %s;
-  // A redraw can replace the card between two calls: wait for its current copy.
-  await until(() => document.getElementById(id), 10000);
-  const b = document.getElementById(id); if (!b) return null;
-  const st = document.getElementById('aprof-status-' + %s);
-  return {mode: b.dataset.mode, checked: (b.querySelector('input:checked') || {}).value,
-    said: st ? st.innerText : '', text: b.innerText,
-    // With the models, above the card's Save row, with only the
-    // Context management between.
-    before_save: !!b.nextElementSibling && (b.nextElementSibling.classList.contains('aprof-foot')
-      || (b.nextElementSibling.classList.contains('cm-prof')
-          && b.nextElementSibling.nextElementSibling.classList.contains('aprof-foot')))}"""
-
-
-# A profile's Web search sits with its models and is saved only by the card's Save
-# (Cancel restores it); changing the primary model keeps it, the builder is Auto by default,
-# the Evaluator Off and Haskap Auto.
-# No search is started.
+# Each agent's saved Web search keeps applying though no page edits it now (its editor is gone):
+# the API reports each role's default (the builder and Haskap Auto, the Evaluator Off), a value
+# saved for an agent (through the store) is reported and kept when its models change, and
+# nothing starts a search.
 @pytest.mark.usefixtures("web_search_on")
-def test_each_profile_has_web_search_beside_its_models_and_switching_models_keeps_it(world, tmp_path):
-    page = _page(world, tmp_path, "/#agent-profiles/research")
+def test_each_agent_s_saved_web_search_applies_and_a_model_change_keeps_it(world, tmp_path):
+    page = _page(world, tmp_path, "/#agent-profiles")
     try:
-        page.js("await until(() => document.getElementById('aprof-ws-research'), 30000); return 1")
-        got = page.js(PROFILE % (json.dumps("research"), json.dumps("research")))
-        assert got["mode"] == "auto" and got["checked"] == "auto" and got["before_save"], got
-        assert "Searches when the task needs current or outside information." in got["text"]
-        # Saved with the card's Save, like the models: choosing alone saves nothing.
-        page.click("label[for=aprof-ws-mode-research-off]")
-        page.js("await until(() => document.getElementById('aprof-status-research').innerText === 'Unsaved changes.', 20000); return 1")
-        assert ss.current().mode_of("research") == "auto"
-        assert page.js("return document.getElementById('aprof-save-research').disabled") is False
-        _both(page, "profile-web-search-unsaved", "#agent-profile-research")
-        # Cancel puts it back.
-        page.click("#aprof-cancel-research")
-        got = page.js(PROFILE % (json.dumps("research"), json.dumps("research")))
-        assert got["mode"] == "auto" and got["checked"] == "auto", got
-        assert ss.current().mode_of("research") == "auto"
-        page.click("label[for=aprof-ws-mode-research-off]")
-        page.click("#aprof-save-research")
-        page.js("await until(() => document.getElementById('aprof-status-research').innerText === 'Saved.', 20000); return 1")
-        assert ss.current().mode_of("research") == "off"
-        assert "Never searches, nor reads web pages." in page.js(
-            "return document.getElementById('aprof-ws-research').innerText")
-        _both(page, "profile-web-search", "#agent-profile-research")
+        page.js("await until(() => document.getElementById('aw-tab-agents'), 30000); return 1")
+        modes = """const ps = (await api('/api/agent-profiles')).profiles;
+            return Object.fromEntries(ps.map(p => [p.id, p.web_search.mode]))"""
+        first = page.js(modes)
+        assert first["research"] == "auto" and first["builder"] == "auto", first
+        assert first["evaluator"] == "off" and first["spec"] == "auto", first
+        assert ss.save_profile("research", "off")["ok"]
+        assert page.js(modes)["research"] == "off"
         # Another primary model, saved: its Web search is what it was.
         assert ap.save("research", SONNET, [OPUS], rts=world["rts"])
-        # The old page marked, so the wait is for the reloaded one.
-        page.js("window.__before_reload = 1; location.reload(); return 1")
-        page.js("await until(() => !window.__before_reload && document.getElementById('aprof-ws-research'), 30000); return 1")
-        got = page.js(PROFILE % (json.dumps("research"), json.dumps("research")))
-        assert got["mode"] == "off" and got["checked"] == "off", got
-        assert ss.current().mode_of("research") == "off"
-        # The builder is Auto by its role's default.
-        page.js("location.hash = '#agent-profiles/builder'; await until(() => document.getElementById('aprof-ws-builder'), 30000); return 1")
-        got = page.js(PROFILE % (json.dumps("builder"), json.dumps("builder")))
-        assert got["mode"] == "auto" and got["checked"] == "auto", got
-        page.js("location.hash = '#agent-profiles/evaluator'; await until(() => document.getElementById('aprof-ws-evaluator'), 30000); return 1")
-        got = page.js(PROFILE % (json.dumps("evaluator"), json.dumps("evaluator")))
-        # The Evaluator can be given web search: Off by its role's default.
-        assert got["mode"] == "off" and got["checked"] == "off", got
-        assert "Never searches, nor reads web pages." in got["text"], got
-        _both(page, "profile-evaluator-web-search", "#agent-profile-evaluator")
-        # Haskap searches in its conversation when its setting lets
-        # it: Auto by default (harness.research.planner_search). The Picture
-        # reader keeps its "None" line (tests/ui/test_planner_search_profile_ui.py).
-        page.js("location.hash = '#agent-profiles/spec'; await until(() => document.getElementById('aprof-ws-spec'), 30000); return 1")
-        got = page.js(PROFILE % (json.dumps("spec"), json.dumps("spec")))
-        assert got["checked"] == "auto" and "None:" not in got["text"], got
-        _both(page, "profile-task-planner-web-search", "#agent-profile-spec")
+        assert page.js(modes)["research"] == "off" and ss.current().mode_of("research") == "off"
         assert world["searches"] == [], "saving started no search"
         assert page.errors == [], page.errors
     finally:

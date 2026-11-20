@@ -99,7 +99,7 @@ Haskap keeps everything it owns in the data folder: `haskap-data/` in the checko
 | A run cannot use a paid API connection, or paused at its API spending limit | [billing-and-limits.md](billing-and-limits.md#api-spending-limit) |
 | "Paused: this run used its request limit", "this run's request limit ... had no room for another turn" or "Paused: an agent used all its requests" | [billing-and-limits.md](billing-and-limits.md#request-limits) |
 | "Paused: a request is too large for its model", or the task's token limit was reached | [billing-and-limits.md](billing-and-limits.md#token-limits) |
-| Start says an agent has no model | Choose a primary for that agent and click **Save** ([agents.md](agents.md#agent-profiles)) |
+| Start says an agent has no model | Choose its model with **Change** in its **View agent** on **Agents and workflows** ([agents.md](agents.md#agent-profiles)) |
 | A run paused or stopped because no backup is left | [agents.md](agents.md#backups) |
 | A task that needs web search does not start, or an agent did not search | [research.md](research.md#who-may-search) |
 | Searches stopped partway through a run | [research.md](research.md#search-limits) |
@@ -143,7 +143,7 @@ Agent tools and checks run in the sandbox ([security.md](security.md#sandbox)). 
 * **Submit changes stays disabled.** Describe what you want changed first; an empty request is not sent.
 * **"the run's state changed since this page read it" or "the candidate is ... not the ... this request names".** Another tab or window decided first, or the page shows an older candidate. Nothing was recorded and your text is kept. Click **Read the candidate again**, then decide again.
 * **"changes are already requested for this candidate".** A revision of it is already under way. Follow it on the Approve tab, and request further changes on the revised candidate.
-* **The revision did not start.** The Approve tab says why: too few model requests are left (approve a larger budget there, [billing-and-limits.md](billing-and-limits.md#revision-requests)), the task has had its most revisions (Settings → Models & usage → Usage limits, **Revisions per task (Request changes)**), no Haskap is set up (choose its model in **Agent profiles**), or the run is a loop workflow or was started without a task file, which cannot be revised. You can still approve the candidate as it is.
+* **The revision did not start.** The Approve tab says why: too few model requests are left (approve a larger budget there, [billing-and-limits.md](billing-and-limits.md#revision-requests)), the task has had its most revisions (Settings → Models & usage → Usage limits, **Revisions per task (Request changes)**), no Haskap is set up (choose its model in the model picker under the message box), or the run is a loop workflow or was started without a task file, which cannot be revised. You can still approve the candidate as it is.
 * **The revision did not finish.** The Approve tab says why. **Try again** continues a stopped planning turn or a planned revision that did not start; a stopped revision run continues when you resume it. You can also approve the earlier candidate, or request changes again ([Revisions](workflows.md#review-and-approval)).
 * **Merge pull request stays disabled.** The **Merge** section lists each precondition that is not met: a draft (use **Mark ready for review**), checks pending or failed, reviews required, conflicts, or a head that is not the approved commit. Resolve it on GitHub, then reload.
 

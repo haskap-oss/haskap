@@ -244,7 +244,7 @@ def test_the_update_changes_no_saved_profile_fills_none_and_moves_no_backup(jour
     listing = get("/api/agent-profiles")
     offered = set()
     for p in agent_profiles.PROFILES:
-        offered |= {o["model"] for o in get(f"/api/agent-profiles/{p.id}/options")["options"]}
+        offered |= {o["model"] for o in availability.options(p.id)}
     get("/api/providers")
     for p in agent_profiles.PROFILES:
         cfg = agent_profiles.get(p.id)

@@ -3623,7 +3623,7 @@ body.g-full-open{overflow:hidden}
     p.append(dl);
     if (typeof workflowAgentSettings === 'function') {
       const settings = workflowAgentSettings(n, n.profile_settings || (typeof n.profile === 'object' ? n.profile : n),
-        {profileLink: true, source: 'profile', recorded: !!st.data.run, part: 'graph-agent-settings',
+        {source: 'profile', recorded: !!st.data.run, part: 'graph-agent-settings',
           setting_choices: st.data.setting_choices});
       if (settings.childNodes.length) { p.append(h('h4', null, 'Agent settings')); p.append(settings); }
     }

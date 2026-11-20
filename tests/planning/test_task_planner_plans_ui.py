@@ -152,24 +152,22 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         assert po["selected"] is None and po["why"] and [c["route"] for c in po["connections"] if c["available"]] == ["chatgpt"]
         assert before["line"].startswith(po["why"].split("Agents and workflows")[0].strip()), (before, po["why"])
         assert before["wide"] <= before["win"]
-        # 2. The link (in the composer's model pop-up) is the profile; the plan is offered there
-        # and Available.
+        # 2. The link (in the composer's model pop-up) opens Haskap's View agent with its model
+        # menu (the composer's picker); the plan is offered there and can be chosen.
         page.click("#box [data-part=composer-model]")
         page.click("#planner-profile-link")
-        page.js("await until(() => document.getElementById('pick-spec-0'), 30000); return 1")
-        page.click("#pick-spec-0")
-        page.js("await until(() => document.querySelector('#pick-spec-0-list [role=option]')); return 1")
-        groups = page.js("""return [...document.querySelectorAll('#pick-spec-0-list [role=group]')].map(g => ({
-            head: g.querySelector('[data-part=group-name]').innerText,
-            live: [...g.querySelectorAll('[role=option]')].some(o => o.getAttribute('aria-disabled') !== 'true')}))""")
+        row = (f"[data-part=agent-model-menu] [data-part=composer-model-row][data-route=\"{CHATGPT['route']}\"]"
+               f"[data-model=\"{CHATGPT['model']}\"]")
+        live = page.js(f"""const o = await until(() => document.querySelector({json.dumps(row)}), 30000);
+            return o.getAttribute('aria-disabled') !== 'true'""")
         shot(page, f"planner-plan-2-picker-{size}.png")
         phone_layout.at_phone(page, "Haskap picker", (), restore=SIZES[size])
-        assert {g["head"]: g["live"] for g in groups}["ChatGPT plan"] is True
-        page.click(f"#pick-spec-0-list [role=option][data-key=\"{CHATGPT['route']}::{CHATGPT['model']}\"]")
-        page.click("#aprof-save-spec")
-        page.js("await until(() => document.getElementById('agent-profile-spec').dataset.state === 'saved'); return 1")
+        assert live is True
+        page.click(row)
+        page.js("await until(() => !document.querySelector('[data-part=agent-model-menu]'), 30000); return 1")
         shot(page, f"planner-plan-3-saved-{size}.png")
         assert ap.get("spec").primary == CHATGPT
+        page.js("document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return 1")
         # 3. Back to a new conversation: the model, and that a plan is not billed per token.
         page.js("document.getElementById('newchat').click(); return 1")
         page.js("await until(() => document.getElementById('planner-line') && "

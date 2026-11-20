@@ -1,129 +1,23 @@
 // harness/ui/page/websearch.js
-// Purpose: Web search permission controls: each agent profile's setting, Settings → Web search, and a run's setup.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html drawProfileEditor
-//   (webSearchProfileControl), profileRow (webSearchRowTag), renderSettings (drawWebSearchSettings),
-//   setupPanel (runWebSearch); page/context.js contextProfileControl (wsSeg).
+// Purpose: Settings → Web search: who may search the web is each agent's own setting (saved as
+//   it was, and applied as saved), a workflow can set it for its steps and a run can turn it off;
+//   this page sets the preferred fallback connection, the search limit, strict limits and paid
+//   search.
+// Used by: inlined into the page by harness.ui.server.page_bytes; index.html renderSettings
+//   (drawWebSearchSettings).
 //
-// Who may search the web (harness.research.search_policy), on the three pages
-// that set it: each agent profile's Web search (Auto, On, Off) beside its
-// models; Settings → Web search (the agent/workflow/run explanation, preferred fallback
-// connection, the search limit, paid search); and a run's setup, before
-// Start (use the profile settings, enable or disable for this run, and an
-// explicit allowance for an agent whose profile is Off). Saving or choosing
-// here sends nothing to a provider and starts no search. Served after
-// index.html's own script (harness.ui.server.page_bytes), so it uses the
-// page's helpers (el, api, post, sentence, announce, goSection, hashOf, open).
+// Saving or choosing here sends nothing to a provider and starts no search. Served after
+// index.html's own script (harness.ui.server.page_bytes), so it uses the page's helpers (el, api,
+// post, sentence, announce, hashOf, open).
 const WEBSEARCH_CSS = `
-.ws-seg{position:relative;display:inline-flex;border:1px solid var(--line);border-radius:var(--r-ctl);overflow:hidden;vertical-align:middle}
-.ws-seg input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
-.ws-seg label{padding:3px 10px;font-size:13.5px;cursor:pointer;border-left:1px solid var(--line);min-height:28px;display:inline-flex;align-items:center}
-.ws-seg label:first-of-type{border-left:0}
-.ws-seg input:checked+label{background:var(--accent);color:var(--on-accent);font-weight:600}
-.ws-seg input:focus-visible+label{outline:2px solid var(--accent);outline-offset:-2px}
-.ws-seg input:disabled+label{opacity:.55;cursor:default}
-.ws-prof{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin:12px 0 0;padding:8px 0 0;border-top:1px solid var(--line-soft)}
-.ws-prof .ws-k{font-weight:600;font-size:14px}
-.ws-prof .ws-said,.ws-run .ws-said{font-size:13px;color:var(--dim)}
-.ar-ws{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:1.4;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 7px;white-space:nowrap;align-self:flex-start;width:max-content}
-/* Mode words and edges distinguish permission states in every custom palette. */
-.ar-ws.ws-on{font-weight:600;border-style:double;border-width:3px;padding:0 5px}
-.ar-ws.ws-auto{border-style:dashed}
 .ws-settings fieldset{border:1px solid var(--line);border-radius:var(--r-box);padding:10px 14px 12px;margin:0 0 12px;min-width:0}
 .ws-settings legend{font-weight:600;padding:0 4px}
 .ws-settings .ws-line{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:4px 0}
 .ws-settings select,.ws-settings input[type=number]{max-width:100%}
 .ws-settings input[type=number]{width:6em}
-.ws-run{margin:0 0 8px}
-.ws-run .ws-line{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
-.ws-run ul.ws-agents{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13.5px}
-.ws-run ul.ws-agents b{font-weight:600}
-.ws-run .ws-no{color:var(--dim)}
-.ws-run .ws-sum{margin:8px 0 0;font-size:14px}
-.ws-run .ws-req{margin:8px 0 0;font-size:14px}
-.ws-run details.ws-fold{margin:4px 0 0;font-size:13.5px}
-.ws-run details.ws-fold>summary{cursor:pointer;color:var(--accent);width:max-content;max-width:100%}
-.ws-run .ws-allow1{display:inline-flex;gap:6px;align-items:baseline;margin-left:8px;white-space:nowrap}
-@media (max-width:520px){.ws-seg label{padding:3px 8px}}
 `;
 // Adds WEBSEARCH_CSS to the page head once, when this script loads.
 (() => { const s = document.createElement('style'); s.id = 'websearch-css'; s.textContent = WEBSEARCH_CSS; document.head.append(s); })();
-
-const WS_MODE_LABEL = {auto: 'Auto', on: 'On', off: 'Off'};
-
-// Builds a compact choice of one value: radio buttons drawn as segments (also used by page/context.js).
-// Inputs: id names the group and its inputs; label is its accessible name; values are the choices in
-//   order; labels maps each value
-//   to its text; value is checked first; onPick(v) is called when another value is chosen;
-//   disabled disables every segment.
-// Returns: the span (role radiogroup).
-function wsSeg(id, label, values, labels, value, onPick, disabled){
-  const g = el('span', 'ws-seg'); g.id = id; g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', label);
-  for (const v of values) {
-    const r = el('input'); r.type = 'radio'; r.name = id; r.value = v; r.id = id + '-' + v; r.checked = v === value; r.disabled = !!disabled;
-    r.setAttribute('aria-label', labels[v]);
-    const l = el('label', null, labels[v]); l.htmlFor = r.id;
-    r.onchange = () => { if (r.checked) onPick(v); };
-    g.append(r, l);
-  }
-  return g;
-}
-
-// Profile Web search choices not saved yet, by profile id: kept while the page is redrawn.
-const wsProfileDrafts = new Map();
-// Builds an agent profile's Web search control (Auto, On, Off) beside its models: part of the
-//   profile's draft, saved with the card's Save and undone by its Cancel, like the models (choosing
-//   another model never changes it). An agent that works before a run has no web tools: it gets a
-//   line and no control.
-// Inputs: p is the agent profile (id, name, web_search); onChange is called when the choice changes.
-// Returns: the element, extended with mode() (chosen now), dirty() (differs from the saved one),
-//   reset() (back to the saved one) and save() (POST /api/web-search/profile when changed, else no
-//   request; resolves to the server's answer or {ok: false, error}).
-function webSearchProfileControl(p, onChange){
-  const w = p.web_search || {mode: 'auto', capable: true, global: true};
-  const box = el('div', 'ws-prof'); box.id = 'aprof-ws-' + p.id; box.dataset.part = 'profile-web-search';
-  const k = el('span', 'ws-k', 'Web search'); k.id = 'aprof-ws-k-' + p.id;
-  box.mode = () => box.dataset.mode; box.dirty = () => false; box.reset = () => {};
-  box.save = async () => ({ok: true});
-  box.dataset.mode = w.mode;
-  // An agent that works before a run has no web tools: no setting to offer.
-  if (!w.capable) { box.append(k, el('span', 'ws-said', 'None: it works before the run starts, without web tools.')); return box; }
-  const what = {auto: 'Searches when the task needs current or outside information.',
-    on: 'May search whenever it is relevant.', off: 'Never searches, nor reads web pages.'};
-  const hint = el('span', 'ws-said'); hint.id = 'aprof-ws-said-' + p.id;
-  const sayHint = () => { hint.textContent = what[box.dataset.mode] || ''; };
-  // Selects mode v: sets the radios, the draft entry and the hint.
-  const pick = v => { box.dataset.mode = v;
-    for (const r of box.querySelectorAll('input[type=radio]')) r.checked = r.value === v;
-    if (v === w.mode) wsProfileDrafts.delete(p.id); else wsProfileDrafts.set(p.id, v);
-    sayHint(); };
-  const seg = wsSeg('aprof-ws-mode-' + p.id, 'Web search for ' + p.name, ['auto', 'on', 'off'], WS_MODE_LABEL, w.mode,
-    v => { pick(v); if (onChange) onChange(); });
-  seg.setAttribute('aria-describedby', hint.id);
-  box.dirty = () => box.dataset.mode !== w.mode;
-  box.reset = () => pick(w.mode);
-  box.save = async () => {
-    const v = box.dataset.mode; if (v === w.mode) return {ok: true};
-    const r = await post('/api/web-search/profile', {profile: p.id, mode: v}).catch(e => ({ok: false, error: String(e)}));
-    if (r.ok) { w.mode = v; w.saved = true; wsProfileDrafts.delete(p.id); }
-    return r;
-  };
-  box.append(k, seg, hint);
-  // A choice not yet saved, kept while the page is redrawn, like the models' draft.
-  if (wsProfileDrafts.has(p.id)) pick(wsProfileDrafts.get(p.id)); else sayHint();
-  return box;
-}
-
-// The profile row's Web search label is the shared agent-setting component.
-function webSearchRowTag(p){
-  if (p.web_search && p.web_search.capable === false) return null;
-  const entry = typeof agentSettingEntries === 'function' ? agentSettingEntries(p).find(x => x.key === 'web_search') : null;
-  if (!entry) return null;
-  const tag = agentSettingChip(entry, {profileId: p.id});
-  tag.dataset.part = 'profile-web-search-tag'; tag.classList.add('ar-ws');
-  if (entry.value === 'on') tag.classList.add('ws-on');
-  if (entry.value === 'auto') tag.classList.add('ws-auto');
-  return tag;
-}
 
 // Draws Settings → Web search: the profile/workflow/run explanation, preferred fallback
 //   connection, searches per run, strict search limits and paid search.

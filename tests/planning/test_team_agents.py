@@ -91,13 +91,12 @@ def test_with_no_profile_saved_nothing_is_filled_in_and_each_role_is_missing(wor
         "dependency-check", "escalation", "documentation"}
     assert all(a["chain"] == [] and a["edited"] is False for a in p["agents"].values())
     problems = _problems(world, p)
-    assert {x.anchor for x in problems} == {f"#agent-profiles/{a['profile']}"
-                                            for a in p["agents"].values()}
+    assert {x.anchor for x in problems} == {"#agent-profiles"}
     assert {x.code for x in problems} == {"not_configured"}
     team = v4.team_payload(p, world["cfg"], CONFIG, rts=world["rts"])
     assert {m["profile"] for m in team["missing"] if m["blocks_start"]} == {
         a["profile"] for a in p["agents"].values()}
-    assert all(m["anchor"] == f"#agent-profiles/{m['profile']}" for m in team["missing"])
+    assert all(m["anchor"] == "#agent-profiles" for m in team["missing"])
     assert all(a["chain"] == [] and a["configured"] is False for a in team["agents"])
     assert ap.saved() == {}, "viewing the team saved nothing"
 

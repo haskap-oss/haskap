@@ -1,15 +1,9 @@
 # tests/ui/test_picker_order_ui.py
-# Purpose: Checks that every model picker lists subscriptions before API connections,
-#   and that a team's API spending shows only where paid routes exist, through the real
-#   page in Chrome.
+# Purpose: Checks that a team's API spending shows only where paid routes exist, through the
+#   real page in Chrome. (The order of an agent's model choices, subscriptions first, is
+#   tests/providers/test_picker_order.py's; the editor's pickers that drew it are gone.)
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Pickers: Agent profiles (a primary and a backup), Haskap's profile, and a
-# run's team editor. Each groups its choices by connection, every subscription group
-# before every API group (pickGroupOrder in harness/ui/index.html, the same rule as
-# harness.providers.availability.pick_rank), with a "Subscription" or "Paid API" label,
-# searchable by model name; a choice that cannot be used is listed with a short reason
-# and is not selectable.
 # Team page: a team on subscriptions only has no API spending section, no forecast and
 # nothing to approve; one paid API backup shows one API spending limit for the whole
 # run, and Start waits for it.
@@ -50,7 +44,6 @@ SONNET = {"route": "claude-code", "model": "anthropic/claude-sonnet-5"}
 GPT = {"route": "chatgpt", "model": "openai/gpt-5.6-sol"}
 GLM = {"route": "glm-coding", "model": "glm-coding/glm-5.3"}
 API_BACKUP = {"route": "anthropic", "model": "anthropic/claude-opus-5"}
-SUB_KINDS = {"Claude subscription", "ChatGPT plan", "Kimi Code", "GLM Coding Plan"}
 
 TICKET = ("# T-1: Add a CSV export.\n\n<!-- haskap-ticket v2 -->\n"
           "<!-- written 2026-01-01 00:00:00Z by spec -->\n\n## Problem\n\nNo export.\n\n"
@@ -124,96 +117,6 @@ def _task(ui) -> str:
     spec_session.save(s, tickets)
     return s.session_id
 
-
-GROUPS = """return [...document.querySelectorAll('#PICK-list [role=group]')].map(g => ({
-    kind: g.dataset.kind, name: g.querySelector('[data-part=group-name]').innerText,
-    label: g.querySelector('.gkind').innerText, line: g.classList.contains('kind-first'),
-    options: [...g.querySelectorAll('[role=option]')].map(o => ({key: o.dataset.key,
-      name: o.querySelector('[data-part=option-name]').innerText,
-      disabled: o.getAttribute('aria-disabled') === 'true',
-      reason: (o.querySelector('[data-part=option-reason]') || {}).innerText || ''}))}))"""
-
-
-# Opens the picker `pick_id` once it exists and lists its groups and options.
-# Returns: the GROUPS summary, one dict per group with its kind, name, label, divider
-# flag and options.
-def _open_picker(page, pick_id):
-    page.js(f"const b = await until(() => document.getElementById('{pick_id}'), 30000);"
-            " b.scrollIntoView({block: 'center'}); return 1")
-    page.click(f"#{pick_id}")
-    page.js(f"await until(() => document.querySelector('#{pick_id}-list [role=option]'), 30000); return 1")
-    return page.js(GROUPS.replace("PICK", pick_id))
-
-
-# Types `text` into the picker's search box.
-# Returns: the GROUPS summary of what is listed after the search.
-def _search(page, pick_id, text):
-    page.js(f"const q = document.getElementById('{pick_id}-search'); q.value = {json.dumps(text)};"
-            " q.dispatchEvent(new Event('input')); return 1")
-    return page.js(GROUPS.replace("PICK", pick_id))
-
-
-# Asserts every subscription group precedes every API group, the labels match the kinds,
-# and one divider marks the first API group only when subscriptions come first.
-def _assert_subscriptions_first(groups):
-    kinds = [g["kind"] for g in groups]
-    assert kinds == sorted(kinds, key=lambda k: k != "subscription"), kinds
-    assert {g["name"] for g in groups if g["kind"] == "subscription"} <= SUB_KINDS
-    assert all(g["label"] == ("Subscription" if g["kind"] == "subscription" else "Paid API") for g in groups)
-    # One line where the API connections begin, nowhere else.
-    lines = [g["name"] for g in groups if g["line"]]
-    first_api = next((g["name"] for g in groups if g["kind"] == "api"), None)
-    assert lines == ([first_api] if first_api and groups[0]["kind"] == "subscription" else []), lines
-
-
-# The builder's primary and backup pickers and Haskap's picker list
-# subscriptions first; HighSpeed is disabled with its reason, and a search for "opus"
-# keeps the grouping across both kinds.
-@pytest.mark.parametrize("size", ["desktop"])
-def test_agent_profiles_and_task_planner_pickers_list_subscriptions_then_apis(world, tmp_path, size):
-    page = _page(world, tmp_path, size, "/#agent-profiles/builder")
-    try:
-        groups = _open_picker(page, "pick-builder-0")
-        _shot(page, f"picker-builder-subscriptions-first-{size}.png", "#pick-builder-0")
-        # Scrolled to where the API connections begin, after every subscription.
-        page.js("const lb = document.getElementById('pick-builder-0-list'), g = lb.querySelector('.kind-first');"
-                " lb.scrollTop = g.offsetTop - lb.clientHeight / 2; return 1")
-        _shot(page, f"picker-builder-where-apis-begin-{size}.png")
-        searched = _search(page, "pick-builder-0", "opus")
-        _shot(page, f"picker-builder-search-opus-{size}.png", "#pick-builder-0")
-        # A backup's picker reads the same.
-        page.js("document.getElementById('pick-builder-0-search').dispatchEvent("
-                "new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1")
-        page.js("await until(() => !document.getElementById('pick-builder-0-list')); return 1")
-        page.click("#pick-builder-add")
-        backup = page.js("await until(() => document.querySelector('#pick-builder-1-list [role=option]'), 30000);"
-                         + GROUPS.replace("PICK", "pick-builder-1").replace("return ", "return ", 1))
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    _assert_subscriptions_first(groups)
-    _assert_subscriptions_first(backup)
-    assert [g["name"] for g in groups] == [g["name"] for g in backup]
-    by = {g["name"]: g for g in groups}
-    hs = next(o for o in by["Kimi Code"]["options"] if o["key"].endswith(HS))
-    assert hs["disabled"] and "Not included in your Kimi Code plan" in hs["reason"]
-    # Searching by model name keeps the grouping, across both kinds.
-    _assert_subscriptions_first(searched)
-    names = {o["name"] for g in searched for o in g["options"]}
-    assert names and all("opus" in n.lower() for n in names), names
-    assert {g["kind"] for g in searched} == {"subscription", "api"}
-
-    page = _page(world, tmp_path, size, "/#agent-profiles/spec", name="planner")
-    try:
-        planner = _open_picker(page, "pick-spec-0")
-        _shot(page, f"picker-task-planner-{size}.png", "#pick-spec-0")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    _assert_subscriptions_first(planner)
-
-
-# ------------------------------------------------------------------ the run header
 
 # Writes a simulated team run's records: its audit (run start plus `records`) and a
 # saved workflow with these agents and allowance approval.

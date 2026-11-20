@@ -206,17 +206,7 @@ def test_apply_previews_keeps_your_own_choice_and_restore_puts_it_back(world, tm
         kept = json.loads((ap._path().parent / pd.BACKUP_DIR / backups[0]["name"]).read_text())
         assert kept["profiles"] == before
         _shot(page, f"profiles-after-apply-{size}-standin.png", "#profiles-heading")
-        # The saved chain in its editor says the same of each backup: one on a
-        # subscription already listed shares that limit, nothing else does.
-        page.js("location.hash = '#agent-profiles/documentation'; await until(() =>"
-                " document.querySelectorAll('#agent-profile-documentation [data-part=chain-slot]').length > 1,"
-                " 30000); return 1")
-        shares = page.js("return [...document.querySelectorAll('#agent-profile-documentation [data-part=chain-slot]')]"
-                         ".slice(1).map(s => (s.querySelector('[data-part=slot-shares]') || {}).textContent || '')")
-        assert [x.rstrip(".") for x in shares] == [
-            x if x.endswith("usage limit") else "" for _b, x in lines], (shares, lines)
-        page.js("location.hash = '#agent-profiles'; await until(() =>"
-                " document.querySelector('#defaults-apply:not([disabled])'), 30000); return 1")
+        page.js("await until(() => document.querySelector('#defaults-apply:not([disabled])'), 30000); return 1")
         # Ticked, your own choice is replaced too.
         _menu(page, "apply")
         page.js("await until(() => document.querySelector('#defaults-preview[open] [data-part=defaults-replace]'),"

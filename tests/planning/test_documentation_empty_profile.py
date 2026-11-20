@@ -75,7 +75,7 @@ def test_an_empty_documentation_profile_is_named_as_missing_at_start(monkeypatch
                                 "ready for it."))]
     [miss] = v4.team_payload(p, cfg, tw.CONFIG, rts=rts)["missing"]
     assert (miss["profile"], miss["blocks_start"], miss["anchor"]) == (
-        "documentation", True, "#agent-profiles/documentation"), miss
+        "documentation", True, "#agent-profiles"), miss
 
 
 # A team whose agents leave Documentation out is refused as "cannot be removed".

@@ -1,7 +1,9 @@
 // harness/ui/page/agent_settings.js
-// Purpose: Shared agent-setting labels, tooltips, and built-in/custom profile controls.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html profile, workflow, setup and run views;
-//   page/myagents.js custom-agent forms; page/myworkflows.js saved and proposed workflows; page/graph.js agent details.
+// Purpose: Shared agent-setting labels and tooltips (Web search, Downloads, Communication,
+//   Interrupts), shown where a workflow's agent says them. Only shown here: the saved values keep
+//   applying as saved, and no page edits them now (an agent's own editor, which did, is gone).
+// Used by: inlined into the page by harness.ui.server.page_bytes; page/graph.js agent details
+//   (workflowAgentSettings); page/websearch.js.
 const AGENT_SETTINGS_CSS = `
 .as-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0;margin-top:4px}
 .as-chip{position:relative;display:inline-flex;align-items:center;gap:4px;width:max-content;max-width:100%;padding:2px 7px;
@@ -23,25 +25,6 @@ const AGENT_SETTINGS_CSS = `
 .as-tooltip .as-meta{color:var(--dim)}.as-tooltip .as-reason{color:var(--ink)}
 .as-warning{display:inline-flex;align-items:center;width:max-content;max-width:100%;margin-top:5px;padding:2px 7px;border:1px solid var(--st-warning);
   border-radius:6px;color:var(--st-warning);background:var(--raised);font-size:12px;font-weight:600;line-height:1.4}
-.as-form{display:flex;flex-direction:column;gap:12px;min-width:0}.as-form>h4{margin:0;font-size:15px}
-.as-field{margin:0;padding:0;border:0;min-width:0}.as-field>legend{padding:0;font-weight:600;font-size:14px}
-.as-form-purpose{margin:2px 0 6px;color:var(--dim);font-size:12.5px}
-.as-seg{display:inline-flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--line);border-radius:var(--r-ctl);overflow:hidden;background:var(--raised)}
-.as-seg input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
-.as-seg label{position:relative;display:flex;align-items:center;justify-content:center;min-height:34px;padding:5px 10px;background:transparent;
-  font-size:12px;text-align:center;white-space:nowrap;cursor:pointer}
-.as-seg label+label{border-left:1px solid var(--line)}
-.as-seg label:has(input:checked){background:var(--panel);color:var(--link);box-shadow:none;font-weight:600}
-.as-seg label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:-2px}
-.as-seg label:has(input:disabled){color:var(--dim);cursor:not-allowed}
-.as-choice-hint{margin:5px 0 0;min-height:1.4em;color:var(--dim);font-size:12.5px}
-.as-preview{margin:0;padding:9px 11px;border:1px solid var(--line-soft);border-radius:var(--r-box);background:var(--panel)}
-.as-preview>span{display:block;color:var(--dim);font-size:12.5px;font-weight:600}
-.aprof-settings{margin:2px 0 4px}.agent-settings-details{margin:4px 0}.agent-settings-details>summary{cursor:pointer;color:var(--link);font-size:13px}
-.agent-settings-list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
-.agent-settings-list .nm{font-weight:600;font-size:13px}.run-agent-settings{margin:0 0 12px}
-ul.aprows{overflow:visible}.aprows>li,.aprof-group{position:relative}.aprows>li:has(.as-chip:hover),.aprows>li:has(.as-chip:focus),
-.aprof-group:has(.as-chip:hover),.aprof-group:has(.as-chip:focus){z-index:30}
 @media(max-width:520px){.as-tooltip{width:calc(100vw - 16px)}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'agent-settings-css'; s.textContent = AGENT_SETTINGS_CSS; document.head.append(s); })();
@@ -127,9 +110,6 @@ function agentSettingChip(entry, options = {}){
   const scale = el('div', 'as-scale'); scale.setAttribute('aria-label', name + ' scale');
   for (const v of entry.values) { const one = el('span', null, v.label || v.value); if (v.value === entry.value) one.setAttribute('aria-current', 'true'); scale.append(one); }
   const source = el('p', 'as-meta', AGENT_SOURCE_WORDS[entry.source] || entry.source);
-  if (options.profileLink && entry.source === 'profile' && entry.profileId) {
-    source.append(' '); const a = el('a', null, 'Open this agent'); a.href = '#agent-profiles/' + encodeURIComponent(entry.profileId); source.append(a);
-  }
   if (entry.recorded) source.append(' · recorded with this run');
   tip.append(scale, source);
   if (entry.reason) tip.append(el('p', 'as-reason', (entry.source === 'workflow' ? 'Workflow reason: ' : 'Reason: ') + entry.reason));
@@ -225,135 +205,3 @@ function workflowAgentSettings(member, profile, options = {}){
   const warning = agentIndependenceWarning(member, entries); if (warning) box.append(warning);
   return box;
 }
-
-const agentSettingFormRecords = new Map();
-function agentSettingsForm(id, record, profile, onChange, options = {}){
-  agentSettingFormRecords.set(id, record);
-  const box = el('div', 'as-form'); box.id = id; box.dataset.part = options.part || 'custom-agent-settings';
-  box.append(el('h4', null, 'Agent settings'));
-  const previews = el('div', 'as-preview'); previews.dataset.part = options.previewPart || 'custom-agent-settings-preview';
-  const keys = options.keys || AGENT_SETTING_KEYS;
-  let registry = options.setting_choices || profile.setting_choices;
-  const inheritedRaw = key => {
-    const defaults = options.defaults || profile.setting_defaults || {};
-    const declared = agentSettingRaw(defaults, key); if (declared !== undefined) return declared;
-    if (key === 'web_search' && profile.web_search && profile.web_search.default) {
-      const value = profile.web_search.default; return {...profile.web_search, value, mode: value};
-    }
-    return undefined;
-  };
-  const unavailableReason = choice => choice.reason || choice.unavailable_reason ||
-    ((choice.meaning ? choice.meaning + ' ' : '') + 'Not available in this build.');
-  const update = () => {
-    const effective = {};
-    for (const key of keys) {
-      const saved = agentSettingValue(record[key]), chosen = saved || agentSettingValue(inheritedRaw(key));
-      if (chosen) effective[key] = {value: chosen, source: 'profile'};
-      const hint = document.getElementById(id + '-' + key + '-hint'); if (!hint) continue;
-      const def = agentSettingDefinition(key, profile, options), current = def && def.values.find(x => x.value === chosen);
-      hint.textContent = !current ? '' : current.available === false ? unavailableReason(current) : saved ? (current.meaning || '') :
-        'Use the template/home profile default: ' + current.label + '. ' + (current.meaning || '');
-    }
-    previews.textContent = '';
-    const labels = agentSettingsGroup({effective_settings: effective, setting_choices: registry},
-      {...options, setting_choices: registry, part: 'custom-agent-preview-labels'});
-    previews.append(el('span', null, 'Live label preview'), labels); previews.hidden = !labels.childNodes.length;
-  };
-  for (const key of keys) {
-    const def = agentSettingDefinition(key, profile, options); if (!def) continue;
-    const field = el('fieldset', 'as-field'); field.dataset.setting = key;
-    field.append(el('legend', null, def.label), el('p', 'as-form-purpose', def.description || ''));
-    const seg = el('div', 'as-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', def.label);
-    const hint = el('p', 'as-choice-hint'); hint.id = id + '-' + key + '-hint'; seg.setAttribute('aria-describedby', hint.id);
-    const selected = agentSettingValue(record[key]);
-    for (const choice of [{value: '', label: 'Profile default', available: true}, ...def.values]) {
-      const input = el('input'); input.type = 'radio'; input.name = id + '-' + key; input.value = choice.value; input.id = id + '-' + key + '-' + (choice.value || 'default');
-      input.checked = selected === choice.value; input.disabled = choice.available === false;
-      const label = el('label'); label.htmlFor = input.id;
-      if (input.disabled) {
-        label.title = unavailableReason(choice); label.tabIndex = 0;
-        label.onfocus = label.onmouseenter = () => { hint.textContent = unavailableReason(choice); };
-        label.onblur = label.onmouseleave = update;
-      }
-      input.onchange = () => { if (!input.checked) return; record[key] = choice.value; update(); if (onChange) onChange(); };
-      label.append(input, choice.label); seg.append(label);
-    }
-    field.append(seg, hint, customErrSafe((options.errorPrefix || id) + '-' + key + '-err')); box.append(field);
-  }
-  if (!box.querySelector('.as-field')) { box.hidden = true; return box; }
-  box.setValues = values => {
-    for (const key of keys) {
-      record[key] = agentSettingValue(values && values[key]);
-      for (const input of box.querySelectorAll('input[name="' + id + '-' + key + '"]')) input.checked = input.value === record[key];
-    }
-    update();
-  };
-  box.append(previews); box.updateProfile = p => {
-    profile = p || {}; registry = options.setting_choices || profile.setting_choices;
-    options = {...options, defaults: profile.setting_defaults}; update();
-  }; update();
-  return box;
-}
-const agentProfileSettingDrafts = new Map();
-// Downloads, Communication and Interrupts for a non-custom profile, saved with the editor's Save.
-// Web search keeps its own control and store; custom agents keep their shared full form.
-function agentProfileSettingsControl(p, onChange, settingChoices){
-  const keys = ['downloads', 'communication', 'interrupts'];
-  const raw = () => Object.fromEntries(keys.map(key => [key,
-    agentSettingValue(p.profile_settings && p.profile_settings[key] !== undefined ? p.profile_settings[key] : p[key])]));
-  let saved = raw();
-  const draft = agentProfileSettingDrafts.get(p.id), record = draft ? {...draft} : {...saved};
-  const box = el('div', 'aprof-agent-settings'); box.id = 'aprof-settings-' + p.id;
-  box.dataset.part = 'profile-agent-settings-control';
-  const changed = () => {
-    if (box.dirty()) agentProfileSettingDrafts.set(p.id, {...record}); else agentProfileSettingDrafts.delete(p.id);
-    if (onChange) onChange();
-  };
-  const form = agentSettingsForm('aprof-settings-form-' + p.id, record,
-    {...p, setting_choices: settingChoices || p.setting_choices}, changed,
-    {keys, setting_choices: settingChoices || p.setting_choices, part: 'profile-agent-settings-form',
-      previewPart: 'profile-agent-settings-preview', errorPrefix: 'aprof-settings-' + p.id});
-  box.append(form);
-  box.dirty = () => keys.some(key => record[key] !== saved[key]);
-  box.reset = () => { form.setValues(saved); agentProfileSettingDrafts.delete(p.id); };
-  box.save = async () => {
-    if (!box.dirty()) return {ok: true};
-    const values = Object.fromEntries(keys.map(key => [key, record[key]]));
-    const r = await post('/api/agent-settings/profile', {profile: p.id, values})
-      .catch(e => ({ok: false, error: String(e)}));
-    if (r.ok) {
-      saved = {...values}; form.setValues(saved); agentProfileSettingDrafts.delete(p.id);
-      p.profile_settings = {...saved}; for (const key of keys) p[key] = saved[key];
-    }
-    return r;
-  };
-  return box;
-}
-function customErrSafe(id){
-  return typeof customErr === 'function' ? customErr(id) : el('span', 'field-error');
-}
-
-// The custom-agent editor's older record helper predates shared Downloads. Extend its payload after
-// every page part has loaded, keeping that editor and this registry-driven form in sync.
-addEventListener('load', () => {
-  if (typeof customRecordOf === 'function') {
-    const recordOf = customRecordOf;
-    customRecordOf = a => {
-      const out = recordOf(a);
-      if (out && a && Object.prototype.hasOwnProperty.call(a, 'downloads')) out.downloads = agentSettingValue(a.downloads);
-      return out;
-    };
-  }
-  if (typeof api === 'function') {
-    const request = api;
-    api = (path, options) => {
-      if (path === '/api/custom/agents' && options && options.method === 'POST' && options.body) {
-        const record = agentSettingFormRecords.get('agent-new-settings');
-        const body = JSON.parse(options.body);
-        if (record && body.downloads === undefined) body.downloads = agentSettingValue(record.downloads);
-        options = {...options, body: JSON.stringify(body)};
-      }
-      return request(path, options);
-    };
-  }
-}, {once: true});

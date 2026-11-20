@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from harness.providers import availability
 from harness.runtime import agent_profiles
 from tests.support import signin
 
@@ -102,7 +103,7 @@ def test_every_profile_starts_empty_and_nothing_fills_one(journey):
         assert set(c) >= {"id", "name", "kind", "connected", "usable", "status"}
         assert c["kind"] in ("subscription", "api")
     # Reading the options, the providers or the setup saves nothing.
-    call(journey, "GET", "/api/agent-profiles/builder/options")
+    availability.options("builder")
     call(journey, "GET", "/api/providers")
     assert agent_profiles.saved() == {}
 
@@ -188,15 +189,18 @@ def test_spread_reviewers_handoff_preserves_the_reviewed_setting(journey, monkey
     assert agent_profiles.spread_reviewers() is False
 
 
-# Clearing a profile empties it and leaves the others; clearing twice succeeds.
+# Clearing a profile (the store's clear: Delete permanently of an agent of the person's) empties it
+# and leaves the others; clearing twice succeeds. No route clears one: the editor's Clear profile
+# is gone, and DELETE on a profile is not found.
 def test_clearing_a_profile_empties_it_and_touches_no_other(journey):
     call(journey, "PUT", "/api/agent-profiles/builder", {"primary": SONNET, "backups": []})
     call(journey, "PUT", "/api/agent-profiles/research", {"primary": OPUS, "backups": []})
-    status, out = call(journey, "DELETE", "/api/agent-profiles/builder")
-    assert status == 200 and out["ok"] and out["profile"]["saved"] is None
+    assert call(journey, "DELETE", "/api/agent-profiles/builder")[0] == 404
+    assert profile(journey, "builder")["saved"]["primary"] == SONNET
+    agent_profiles.clear("builder")
     assert profile(journey, "builder")["saved"] is None
     assert profile(journey, "research")["saved"]["primary"] == OPUS
-    assert call(journey, "DELETE", "/api/agent-profiles/builder")[0] == 200, "clearing twice is fine"
+    agent_profiles.clear("builder")
 
 
 # ------------------------------------------------------------------ refusals
@@ -233,7 +237,7 @@ def test_a_model_without_tool_calls_is_refused_for_a_role_that_needs_them(journe
     status, out = call(journey, "PUT", "/api/agent-profiles/builder",
                        {"primary": sel("openai", "openai/gpt-6-astra"), "backups": []})
     # Refused for what the model lacks (the picker's own reason for that choice), nothing saved.
-    opts = call(journey, "GET", "/api/agent-profiles/builder/options")[1]["options"]
+    opts = availability.options("builder")
     [astra] = [o for o in opts if (o["route"], o["model"]) == ("openai", "openai/gpt-6-astra")]
     assert astra["kind"] == "capability" and astra["incompatible"], astra
     assert status == 422 and out["problems"] == [{"slot": "primary", "message": astra["reason"]}]
@@ -267,7 +271,7 @@ def test_the_task_planner_takes_a_subscription_once_it_is_connected(journey):
                        {"primary": sel("claude-code", "anthropic/claude-sonnet-5"), "backups": []})
     assert status == 422 and out["problems"] == [
         {"slot": "primary", "message": "Sign in with Claude in Settings, Model providers."}]
-    assert [o for o in call(journey, "GET", "/api/agent-profiles/spec/options")[1]["options"]
+    assert [o for o in availability.options("spec")
             if o["route"] == "claude-code"], "its models are listed, each with the connection's state"
     status, out = call(journey, "PUT", "/api/agent-profiles/spec", {"primary": SONNET, "backups": []})
     assert status == 200
@@ -278,8 +282,7 @@ def test_the_task_planner_takes_a_subscription_once_it_is_connected(journey):
 def test_at_most_five_backups_and_no_choice_twice(journey):
     _, listing = call(journey, "GET", "/api/agent-profiles")
     assert listing["positions"] == 6
-    _, opts = call(journey, "GET", "/api/agent-profiles/builder/options")
-    opts = opts if isinstance(opts, list) else opts["options"]
+    opts = availability.options("builder")
     free = [{"route": o["route"], "model": o["model"]} for o in opts if o["available"]
             and {"route": o["route"], "model": o["model"]} != SONNET]
     six = free[:6]
@@ -319,12 +322,18 @@ def test_a_malformed_save_is_refused_and_writes_nothing(journey, body):
     assert agent_profiles.saved() == {}
 
 
-# An unknown profile, or an extra path segment, is answered 404.
+# An unknown profile, or an extra path segment, is answered 404; so are the editor's own routes,
+# gone with it (its options, Clear profile and a built-in's Duplicate).
 def test_an_unknown_profile_is_not_found(journey):
-    for method, path in (("PUT", "/api/agent-profiles/nope"), ("DELETE", "/api/agent-profiles/nope"),
-                         ("GET", "/api/agent-profiles/nope/options")):
-        status, out = call(journey, method, path, {"primary": SONNET} if method == "PUT" else None)
-        assert status == 404 and out["ok"] is False, (method, path)
+    status, out = call(journey, "PUT", "/api/agent-profiles/nope", {"primary": SONNET})
+    assert status == 404 and out["ok"] is False
+    for method, path in (("DELETE", "/api/agent-profiles/nope"), ("DELETE", "/api/agent-profiles/builder"),
+                         ("GET", "/api/agent-profiles/builder/options"),
+                         ("POST", "/api/agent-profiles/builder/duplicate"),
+                         ("POST", "/api/agent-settings/profile"), ("POST", "/api/web-search/profile"),
+                         ("POST", "/api/context-management/profile"),
+                         ("POST", "/api/context-management/preview")):
+        assert call(journey, method, path, {} if method == "POST" else None)[0] == 404, (method, path)
     assert call(journey, "PUT", "/api/agent-profiles/builder/extra", {"primary": SONNET})[0] == 404
 
 
@@ -334,9 +343,7 @@ def test_an_unknown_profile_is_not_found(journey):
 # why each unavailable one is not usable in one sentence, and are ordered subscriptions first,
 # then usable, unavailable and incompatible within each kind.
 def test_options_list_every_model_on_every_connection_and_say_why_not(journey):
-    status, out = call(journey, "GET", "/api/agent-profiles/visual-inspector/options")
-    assert status == 200
-    options = out["options"]
+    options = availability.options("visual-inspector")
     from harness.catalog.enforcement import known_models
 
     assert {(o["route"], o["model"]) for o in options} >= {

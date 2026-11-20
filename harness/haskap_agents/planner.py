@@ -550,12 +550,14 @@ class Planner(Conversation):
     #   .follow_invites).
     # Returns: (what the agent is told, is_error).
     def invite_guest(self, a: dict) -> tuple[str, bool]:
+        from harness.catalog import agent_trash
         from harness.haskap_agents import groupchat
 
         g = groupchat.find(str(a.get("guest") or ""))
-        if g is None:
+        # (A guest the person deleted is no guest here: harness.catalog.agent_trash.)
+        if g is None or agent_trash.guest_removed(g.id):
             return (f"There is no guest {a.get('guest')!r}; guests: "
-                    + ", ".join(x.name for x in groupchat.GUESTS.values()), True)
+                    + ", ".join(x.name for x in agent_trash.guests()), True)
         with self.mu:
             invites = self.doc.setdefault("invites", [])
             if any(i["guest"] == g.id for i in invites):
@@ -569,12 +571,13 @@ class Planner(Conversation):
     # suggest_guest (conversations started before invite_guest): a suggestion.
     # Returns: (what the agent is told, is_error).
     def suggest_guest(self, a: dict) -> tuple[str, bool]:
+        from harness.catalog import agent_trash
         from harness.haskap_agents import groupchat
 
         g = groupchat.find(str(a.get("guest") or ""))
-        if g is None:
+        if g is None or agent_trash.guest_removed(g.id):
             return (f"There is no guest {a.get('guest')!r}; guests: "
-                    + ", ".join(x.name for x in groupchat.GUESTS.values()), True)
+                    + ", ".join(x.name for x in agent_trash.guests()), True)
         with self.mu:
             self.doc["suggestions"].append({"guest": g.id, "name": g.name, "at": _now(),
                                             "why": str(a.get("why") or "").strip()})
@@ -1177,10 +1180,13 @@ def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
     elif key in ("memory", "spread_reviewers") and low in ("on", "off", "yes", "no"):
         setup[key] = low in ("on", "yes")
     elif key == "guests":
+        from harness.catalog import agent_trash
         from harness.haskap_agents import groupchat
 
+        gone = agent_trash.removed_guests()
         ids = [] if low in ("none", "no", "") else [
-            g.id for g in (groupchat.find(x.strip()) for x in v.split(",")) if g is not None]
+            g.id for g in (groupchat.find(x.strip()) for x in v.split(","))
+            if g is not None and g.id not in gone]
         setup["guests"] = ids
     elif key == "max_usd":
         import re
@@ -1223,10 +1229,15 @@ def chips_of(doc: dict) -> list[str]:
     out = [modifiers.KINDS[m["kind"]].name for m in modifiers_of(doc)]
     if s.get("memory"):
         out.append("Project memory")
+    from harness.catalog import agent_trash
+
+    gone = agent_trash.removed_guests()
     for gid in s.get("guests") or []:
         g = groupchat.GUESTS.get(gid)
         if g is not None:
-            out.append(f"Guest: {g.name}")
+            # A guest the person deleted since: said, and it is not invited.
+            out.append(f"Guest: {g.name}" + (" (deleted: restore it from Trash to invite it)"
+                                             if gid in gone else ""))
     if s.get("machine") and s["machine"] != "local":
         out.append(f"Runs on: {(s.get('words') or {}).get('machine') or s['machine']}")
     return out

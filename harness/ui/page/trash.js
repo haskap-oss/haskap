@@ -3,7 +3,8 @@
 //   the refusal of unfinished work), Pin, Trash, and the conversation settings in Settings, System, Appearance.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html rowFor (convMenuFor),
 //   paintSidebar (paintTrashLink), drawSession (trashNote, goneConversation), runHeader (runHoldNote),
-//   conversationMenu (convMenuExtra) and drawAppearance (convSettingsCard, drawTrash).
+//   conversationMenu (convMenuExtra) and drawAppearance (convSettingsCard, drawTrash); page/myagents.js
+//   (openConvMenu for an agent's card, loadAgentTrash after an agent is deleted).
 //
 // The menu opens from the row's "⋯" button (it slides in on hover or focus; always shown on touch
 // screens and phones) and from the keyboard with Shift+F10 or the context menu key on a focused row;
@@ -50,6 +51,7 @@ button.primary.danger{background:var(--st-failed);border-color:var(--st-failed);
 .trash-item .tn{font-weight:500;overflow-wrap:anywhere}
 .trash-item .tm{font-size:12.5px;color:var(--dim)}
 .trash-item .ta{display:flex;gap:8px;flex-wrap:wrap}
+.trash-agents{margin:4px 0 14px}.trash-agents h4{margin:0 0 8px;font-size:14px}
 .cleanup-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
 .cleanup-row select,.cleanup-row input{width:auto}
 .cleanup-row input{max-width:110px}
@@ -93,13 +95,14 @@ function convMenuExtra(cid){
     {id: 'menu-delete', label: 'Delete conversation', run: () => deleteConversation(cid)}];
 }
 // Opens the context menu for sidebar item it from row (the targeted row), at (x, y) or under the row
-// when no point is given. Focus moves into the menu and comes back to the row when it closes.
+// when no point is given; it.items, when given, are its items instead (an agent's card). Focus moves into the menu and comes back to the row when it closes.
 function openConvMenu(row, it, x, y){
   closeConvMenu();
   const menu = el('ul', 'convmenu'); menu.id = 'conv-menu'; menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', 'Actions for ' + (it.label || 'this conversation')); menu.dataset.part = 'conv-menu';
   menu.dataset.target = it.cid || it.id;
-  const items = convMenuItems(it);
+  // (it.items: another list's own items, as an agent's card gives them: page/myagents.js.)
+  const items = it.items || convMenuItems(it);
   items.forEach((m, i) => {
     if (m.danger && i) { const sep = el('li'); sep.setAttribute('role', 'separator'); sep.append(el('hr')); menu.append(sep); }
     const li = el('li'); li.setAttribute('role', 'none');
@@ -270,8 +273,11 @@ function showBlockers(r){
 function paintTrashLink(){
   const a = $('#nav-trash'); if (!a) return;
   let n = 0; for (const c of projMeta.byId.values()) if (c.trashed_at && c.kind === 'session') n++;
-  a.hidden = !n; a.textContent = 'Trash (' + n + ')';
-  a.setAttribute('aria-label', 'Trash: ' + n + (n === 1 ? ' conversation' : ' conversations'));
+  // And the agents deleted in Agents and workflows (loadAgentTrash).
+  const g = typeof agentTrashCount === 'number' ? agentTrashCount : 0;
+  a.hidden = !(n + g); a.textContent = 'Trash (' + (n + g) + ')';
+  a.setAttribute('aria-label', 'Trash: ' + [n || !g ? n + (n === 1 ? ' conversation' : ' conversations') : '',
+    g ? g + (g === 1 ? ' agent' : ' agents') : ''].filter(Boolean).join(' and '));
   if (view.kind === 'settings' && view.tab === 'trash') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
 }
 // Opens Trash (Settings, System, Trash).
@@ -310,10 +316,13 @@ async function drawTrash(page){
   const box = el('section', 'pcard'); box.setAttribute('aria-labelledby', 'trash-heading'); box.dataset.part = 'trash';
   box.append(h);
   page.append(back, box);
-  let r; try { r = await api('/api/trash'); } catch (e) { box.append(el('p', 'problem', 'Trash could not be read.')); return; }
+  let r, ag; try { [r, ag] = await Promise.all([api('/api/trash'), api('/api/agents/trash').catch(() => ({items: []}))]); }
+  catch (e) { box.append(el('p', 'problem', 'Trash could not be read.')); return; }
+  const agents = (ag && ag.items) || []; agentTrashCount = agents.length;
   box.append(el('p', 'dim', 'Conversations stay here for ' + r.retention_days + ' days, then Haskap deletes them permanently. '
     + 'Their runs, evidence and Git records are kept.'));
-  if (!r.items.length) { box.append(el('p', null, 'Trash is empty.')); return; }
+  if (!r.items.length && !agents.length) { box.append(el('p', null, 'Trash is empty.')); return; }
+  if (!r.items.length) { box.append(drawAgentTrash(agents)); setTimeout(() => { if (!document.querySelector('.modal')) h.focus(); }, 0); return; }
   const ul = el('ul', 'trash-list');
   for (const it of r.items) {
     const li = el('li', 'trash-item'); li.dataset.part = 'trash-item'; li.dataset.id = it.id;
@@ -333,9 +342,66 @@ async function drawTrash(page){
     acts.append(rs, del); li.append(info, acts); ul.append(li);
   }
   box.append(ul);
+  if (agents.length) box.append(drawAgentTrash(agents));
   // Not when a dialog opened meanwhile: it keeps the focus.
   setTimeout(() => { if (!document.querySelector('.modal')) h.focus(); }, 0);
 }
+// Trash's agents (GET /api/agents/trash, harness.catalog.agent_trash): the agents deleted in Agents and
+// workflows, each with when, Restore (POST /api/agents/<id>/restore) and, for an agent of the person's,
+// Delete permanently (agentPurgeDialog). A built-in agent has only Restore: its code stays. Returns
+// the section.
+function drawAgentTrash(agents){
+  const sec = el('section', 'trash-agents'); sec.dataset.part = 'trash-agents';
+  const h = el('h4', null, 'Agents'); h.id = 'trash-agents-heading'; sec.setAttribute('aria-labelledby', h.id);
+  const ul = el('ul', 'trash-list');
+  for (const it of agents) {
+    const li = el('li', 'trash-item'); li.dataset.part = 'trash-agent'; li.dataset.id = it.id;
+    const info = el('div', 'ti');
+    info.append(el('div', 'tn', it.name), el('div', 'tm', ['Moved to Trash ' + trashDay((it.trashed_at || 0) * 1000),
+      it.kind === 'guest' ? 'Built-in agent: Restore lists it and lets it join again' : 'Your agent, with its saved models'].join(' · ')));
+    const acts = el('div', 'ta');
+    const rs = el('button', 'small', 'Restore'); rs.type = 'button'; rs.dataset.part = 'trash-agent-restore';
+    rs.onclick = async () => { rs.disabled = true;
+      const x = await post('/api/agents/' + encodeURIComponent(it.id) + '/restore', {}).catch(() => ({}));
+      if (typeof customAgentsData !== 'undefined') customAgentsData = null;
+      loadAgentTrash(); projToast(x.ok ? 'Restored: ' + it.name + '.' : (x.error || 'Not restored.')); render(); };
+    acts.append(rs);
+    if (it.kind === 'custom') {
+      const del = el('button', 'small danger', 'Delete permanently'); del.type = 'button'; del.dataset.part = 'trash-agent-purge';
+      del.onclick = () => agentPurgeDialog(it); acts.append(del);
+    }
+    li.append(info, acts); ul.append(li);
+  }
+  sec.append(h, el('p', 'dim', 'Agents stay here until you restore them or delete them permanently.'), ul);
+  return sec;
+}
+// Asks, always, before deleting agent it of the person's permanently (POST /api/agents/<id>/purge
+// {confirm}): it and its saved models are gone. A workflow that uses it keeps it in Trash, said.
+function agentPurgeDialog(it){
+  const {wrap, body, foot, close} = sheet('Delete permanently?', 'purge-sheet'); wrap.dataset.part = 'agent-purge-dialog';
+  body.append(el('p', 'del-why', '“' + it.name + '” and its saved models are deleted. You cannot undo this.'),
+    el('p', 'del-why dim', 'Runs that used it keep their own copy.'));
+  const why = el('p', 'problem'); why.setAttribute('role', 'alert'); body.append(why);
+  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'agent-purge-cancel'; cancel.onclick = close;
+  const del = el('button', 'primary danger', 'Delete permanently'); del.type = 'button'; del.id = 'agent-purge-confirm';
+  del.onclick = async () => { del.disabled = true; cancel.disabled = true;
+    const r = await post('/api/agents/' + encodeURIComponent(it.id) + '/purge', {confirm: true}).catch(() => ({error: 'Could not reach Haskap.'}));
+    if (!r.ok) { del.disabled = false; cancel.disabled = false; why.textContent = r.error || 'Not deleted.'; return; }
+    close(); loadAgentTrash(); projToast('Deleted permanently.'); render(); };
+  foot.append(cancel, del);
+  setTimeout(() => cancel.focus(), 0);
+}
+// How many agents are in Trash (GET /api/agents/trash), for the sidebar's Trash link; read on load
+// and after an agent is deleted or restored.
+let agentTrashCount = 0;
+async function loadAgentTrash(){
+  // (The composer's @ list is read again too: page/composer.js.)
+  dispatchEvent(new Event('haskap-agents-changed'));
+  try { const r = await api('/api/agents/trash'); agentTrashCount = ((r && r.items) || []).length; } catch (e) { return; }
+  paintTrashLink();
+}
+if (document.readyState === 'loading') addEventListener('DOMContentLoaded', () => setTimeout(loadAgentTrash, 0));
+else setTimeout(loadAgentTrash, 0);
 // Asks, always, before deleting conversation it permanently (POST /api/session/<id>/purge {confirm}).
 function purgeDialog(it){
   const {wrap, body, foot, close} = sheet('Delete permanently?', 'purge-sheet'); wrap.dataset.part = 'purge-dialog';
