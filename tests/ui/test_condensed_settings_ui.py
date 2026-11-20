@@ -1,5 +1,8 @@
 # tests/ui/test_condensed_settings_ui.py
-# Purpose: Checks every former Settings card and the storage/checker controls in real Chrome.
+# Purpose: Checks in real Chrome that every Settings card kept a place in the new layout and that
+#   its controls save: the spending cap for pay-per-use keys on Models, the Safety
+#   checks on Machines, the storage limit and the installation checks on System, the signed-in
+#   browsers on Access & devices; the usage limits and "Before and after a run" are gone.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -17,65 +20,50 @@ pytestmark = [pytest.mark.browser,
 
 
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
-def test_merged_pages_keep_former_cards_and_save_new_controls(journey, tmp_path, width, height):
+def test_every_card_has_its_place_and_its_controls_save(journey, tmp_path, width, height):
     page = _page(journey, tmp_path)
     try:
         page.size(width, height)
         models = page.js("""location.hash = '#settings/models';
-          await until(() => document.querySelector('#provider-cards [data-part=provider-route]')
-            && document.getElementById('risk-checker-enabled'), 15000);
+          await until(() => document.querySelector('#provider-connect [data-part=connect-row]')
+            && document.getElementById('key-cap-usd'), 15000);
           return {hash: location.hash,
-            groups: [...document.querySelectorAll('[data-part=settings-fold]')].map(x => [x.dataset.group, x.open]),
-            providers: !!document.querySelector('[data-part=provider-card]'),
-            requests: !!document.querySelector('[data-part=request-ceiling]'),
-            tokens: !!document.querySelector('[data-part=token-limits]'),
-            searchGone: !document.getElementById('web-search-settings')}""")
-        assert models["hash"] == "#settings/models" and models["providers"]
-        # (No Web search group: search has no controls now, 2026-11-20.)
-        assert models["groups"] == [["providers", True], ["voice", True], ["usage", True],
-                                    ["checker", True],
-                                    ["run-help", True]]
-        assert models["searchGone"] and models["requests"] and models["tokens"]
-        checker = page.js("""const box = document.getElementById('risk-checker-enabled'); box.click();
-          await until(() => document.getElementById('risk-checker-status').textContent.includes('are off'));
-          const off = await api('/api/risk-checker'); box.click();
-          await until(() => document.getElementById('risk-checker-status').textContent.includes('are on'));
-          return {off: off.enabled, on: (await api('/api/risk-checker')).enabled}""")
-        assert checker == {"off": False, "on": True}
+            gone: !!document.querySelector('[data-part=request-ceiling], [data-part=token-limits], [data-part=run-help-settings], #voice-settings, #risk-checker-enabled, #web-search-settings')}""")
+        assert models["hash"] == "#settings/models" and not models["gone"], models
+        cap = page.js("""const i = document.getElementById('key-cap-usd'); i.value = '20'; i.dispatchEvent(new Event('change'));
+          await until(() => document.getElementById('key-cap-status').textContent.startsWith('Saved'));
+          const on = await api('/api/key-spend-cap'); i.value = ''; i.dispatchEvent(new Event('change'));
+          await until(() => document.getElementById('key-cap-status').textContent.startsWith('No cap'));
+          return {on: on.usd_per_day, off: (await api('/api/key-spend-cap')).usd_per_day}""")
+        assert cap == {"on": 20, "off": None}
 
-        running = page.js("""location.hash = '#settings/running';
-          await until(() => document.getElementById('machine-this-pc') && document.getElementById('machine-add'), 15000);
-          return {groups: [...document.querySelectorAll('[data-part=settings-fold]')].map(x => [x.dataset.group, x.open]),
-            requests: !!document.querySelector('[data-part=request-ceiling]'),
-            tokens: !!document.querySelector('[data-part=token-limits]'),
-            local: !!document.getElementById('machine-this-pc')}""")
-        # Machines is one list (this PC first), not folded groups.
-        assert running["groups"] == []
-        assert not running["requests"] and not running["tokens"] and running["local"]
+        checker = page.js("""location.hash = '#settings/machines';
+          const sw = await until(() => document.getElementById('risk-checker-enabled'), 15000); sw.click();
+          await until(() => document.getElementById('risk-checker-status').textContent.includes('are off'));
+          const off = await api('/api/risk-checker'); document.getElementById('risk-checker-enabled').click();
+          await until(() => document.getElementById('risk-checker-status').textContent.includes('are on'));
+          return {off: off.enabled, on: (await api('/api/risk-checker')).enabled,
+            usage: !!document.querySelector('[data-part=request-ceiling], [data-part=token-limits]')}""")
+        assert checker == {"off": False, "on": True, "usage": False}
 
         storage = page.js("""location.hash = '#settings/system';
           await until(() => document.getElementById('storage-settings') && document.getElementById('system-checks')
             && document.getElementById('system-removal'), 15000);
-          const groups = [...document.querySelectorAll('[data-part=settings-fold]')].map(x => [x.dataset.group, x.open]);
-          const input = document.getElementById('storage-limit-gb'); input.value = '2';
-          document.getElementById('storage-save').click();
+          const input = document.getElementById('storage-limit-gb'); input.value = '2'; input.dispatchEvent(new Event('change'));
           await until(() => document.getElementById('storage-status').textContent === 'Storage limit saved.');
-          const saved = await api('/api/library/storage'); input.value = '';
-          document.getElementById('storage-save').click();
-          await until(() => document.getElementById('storage-status').textContent === 'Storage limit saved.');
-          return {groups, limit: saved.limit_gb, used: Number.isFinite(saved.used), other: Number.isFinite(saved.other_haskap_data),
-            summary: document.getElementById('storage-summary').textContent}""")
-        # System: Appearance first, then storage and this installation.
-        assert storage["groups"] == [["appearance", True], ["storage", True]], storage
+          const saved = await api('/api/library/storage'); input.value = ''; input.dispatchEvent(new Event('change'));
+          await until(() => document.getElementById('storage-summary').textContent.includes('no limit'));
+          return {limit: saved.limit_gb, used: Number.isFinite(saved.used), other: Number.isFinite(saved.other_haskap_data),
+            summary: document.getElementById('storage-summary').textContent,
+            conv: !!document.querySelector('[data-part=conversation-settings]'), trash: !!document.getElementById('open-trash')}""")
         assert storage["limit"] == 2 and storage["used"] and storage["other"]
-        assert "no limit" in storage["summary"]
+        assert "no limit" in storage["summary"] and storage["conv"] and storage["trash"]
 
         page.js("location.hash = '#settings/access'; await until(() => document.getElementById('access-devices')); return 1")
         assert page.js("return !!document.getElementById('access-signin')")
-        # Appearance (in System; its old address opens System): its conversation settings (the old
-        # runs list's History choice went with it).
-        page.js("location.hash = '#settings/appearance'; await until(() => location.hash === '#settings/system'"
-                " && document.querySelector('#settings-group-appearance [data-part=conversation-settings]')); return 1")
+        # Appearance's old address opens Voice and look, with the themes and Customize.
+        page.js("location.hash = '#settings/appearance'; await until(() => location.hash === '#settings/look'"
+                " && document.querySelector('#appearance-customize .appearance-studio')); return 1")
         overflow = page.js("return {width: document.documentElement.scrollWidth, viewport: innerWidth}")
         assert overflow["width"] <= overflow["viewport"]
         assert not page.errors, page.errors

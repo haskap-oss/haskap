@@ -429,9 +429,9 @@ def disconnect() -> dict:
 def run_refusal() -> str:
     rec = account()
     if rec is None:
-        return "no GitHub account is signed in to GitHub Copilot. Sign in in Settings, Models & usage"
+        return "no GitHub account is signed in to GitHub Copilot. Sign in in Settings, Models"
     if rec.get("state") == "expired":
-        return "the GitHub Copilot sign-in has ended. Sign in again in Settings, Models & usage"
+        return "the GitHub Copilot sign-in has ended. Sign in again in Settings, Models"
     return cli.refusal()
 
 

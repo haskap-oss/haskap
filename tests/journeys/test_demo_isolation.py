@@ -236,7 +236,7 @@ def test_the_page_and_the_processes_it_starts_hold_no_planted_secret(isolated, t
     try:
         signin.open_signed_in(page, ui)
         text = page.js("location.hash = '#settings/providers';"
-                       " await until(() => document.getElementById('provider-openai'), 15000);"
+                       " await until(() => document.getElementById('route-openai') || document.getElementById('connect-openai'), 15000);"
                        " return document.body.innerText")
         html = page.js("return document.documentElement.outerHTML")
     finally:

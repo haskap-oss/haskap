@@ -244,7 +244,17 @@ class Planner(Conversation):
             out.append(tools.remember_tool(self.remember))
         if self.doc.get("files"):
             out += tools.file_tools(self.files_place())
+        from harness.voice import call_tools
+
+        # On a voice call: present on the stage, ask the person to approve (harness.voice).
+        out += call_tools.specs(self)
         return out
+
+    # Returns: The voice call's note while this conversation has a call (harness.voice.call_tools).
+    def turn_note(self) -> str:
+        from harness.voice import call_tools
+
+        return call_tools.note(self.id, "Haskap")
 
     # The folder of read-only copies of the files attached to the conversation (as the
     # agent names them, @attachments/<id>/<name>).

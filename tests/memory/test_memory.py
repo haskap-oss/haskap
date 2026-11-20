@@ -485,9 +485,13 @@ def test_the_memory_api_views_and_changes_only_known_projects(tmp_path, monkeypa
     (row,) = page["project"]["facts"]
     assert row["source_words"] == "You added this in Settings" and row["kind"] == "remembered"
     assert [k["id"] for k in page["settings"]["kinds"]][:2] == ["test_command", "build"]
-    # A folder memory knows nothing of is never read: the UI's project is shown instead.
+    # A folder Haskap knows nothing of is never read: refused.
     assert agents_routes.get(h, "/api/memory", {"project": ["/etc"]})
-    assert h.out[-1][1]["project"]["project"] == proj
+    assert h.out[-1][0] == 404 and "project" not in h.out[-1][1]
+    # Every project Haskap knows is listed, Everywhere apart.
+    assert agents_routes.get(h, "/api/memory/projects", {})
+    listed = h.out[-1][1]
+    assert [r["project"] for r in listed["projects"]] == [proj] and listed["everywhere"]["project"] == "*"
     assert agents_routes.post(h, f"/api/memory/facts/{fid}", {"text": "we ship with make"})
     assert h.out[-1][1]["fact"]["text"] == "we ship with make"
     assert agents_routes.post(h, "/api/memory/settings", {"guests": "facts_and_decisions"})

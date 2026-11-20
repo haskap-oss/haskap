@@ -1,5 +1,5 @@
 # tests/voice/test_voice_settings_ui.py
-# Purpose: Checks Settings, Models & usage, Voice input in headless Chrome: it lists exactly the pinned speech models with their words, size and state; choosing one not installed shows its progress and then uses it; Remove takes it away; at a desk's and a phone's width, light and dark.
+# Purpose: Checks Settings, Voice and look, Voice in headless Chrome: the speech model is one select of exactly the pinned models with their size; choosing one not installed shows its progress and then uses it; Remove takes it away; at a desk's and a phone's width, light and dark.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real server with the owner signed in; the toolchains folder is the test's own and the
@@ -51,15 +51,14 @@ def standin(tmp_path, monkeypatch):
     choices._INSTALLS.clear()
 
 
-# Returns: The options drawn: [id, name, state, checked, has Remove] each.
-def _options(page) -> list:
-    return page.js("""return [...document.querySelectorAll('#voice-models .vs-opt')].map(o => [
-      o.dataset.model, o.querySelector('.vs-name').textContent,
-      o.querySelector('[data-part=voice-model-state]').textContent,
-      o.querySelector('input').checked, !!o.querySelector('button')])""")
+# Returns: The select's options: [id, name, selected] each, and the line under the select.
+def _options(page) -> dict:
+    return page.js("""const s = document.getElementById('voice-model');
+      return {opts: [...s.options].map(o => [o.value, o.textContent, o.selected]), disabled: s.disabled,
+              about: (document.getElementById('voice-model-about') || {}).textContent || ''}""")
 
 
-# Keeps a screenshot of the Voice input card at each size and theme, when asked to.
+# Keeps a screenshot of the Voice card at each size and theme, when asked to.
 def _shots(page, tag: str) -> None:
     if not SHOTS.name:
         return
@@ -82,40 +81,38 @@ def test_choose_install_and_remove_a_speech_model(auth, standin, tmp_path):
     page = browser.Page(tmp_path / "profile", width=1440, height=1000)
     try:
         signin.open_signed_in(page, auth.base, session=session)
+        # The old address of Voice input opens Voice and look, at the Voice card.
         page.js("location.hash = '#settings/models/voice';"
-                " await until(() => document.querySelector('#voice-models .vs-opt'), 30000); return 1",
+                " await until(() => document.getElementById('voice-model') && location.hash === '#settings/look/voice', 30000); return 1",
                 timeout=60)
         cat = choices.catalogue()
         drawn = _options(page)
-        # Exactly the pinned models, the default first and in use, the others not installed.
-        assert [o[0] for o in drawn] == [c.id for c in cat]
-        assert [o[1] for o in drawn] == [c.name for c in cat]
-        assert drawn[0][2:] == ["In use", True, False]
-        assert all(o[2:] == ["Not installed", False, False] for o in drawn[1:])
-        text = page.js("return document.getElementById('voice-settings').innerText")
-        for c in cat:
-            assert c.summary in text and c.languages in text
+        # Exactly the pinned models in one select, the default first and in use.
+        assert [o[0] for o in drawn["opts"]] == [c.id for c in cat]
+        assert all(o[1].startswith(c.name + " · ") for o, c in zip(drawn["opts"], cat, strict=True))
+        assert [o[2] for o in drawn["opts"]] == [True] + [False] * (len(cat) - 1)
+        assert cat[0].summary in drawn["about"] and cat[0].languages in drawn["about"], drawn["about"]
         _shots(page, "default")
-        # Choosing one not installed: its progress, then in use.
+        # Choosing one not installed: it installs, with its progress, then it is in use.
         pick = cat[1]
-        page.click(f"#voice-model-{pick.id} input")
-        page.js("await until(() => document.querySelector('#voice-models progress'), 10000); return 1")
+        page.js(f"const s = document.getElementById('voice-model'); s.value = '{pick.id}';"
+                " s.dispatchEvent(new Event('change')); return 1")
+        page.js("await until(() => document.querySelector('#voice-settings progress'), 10000); return 1")
+        assert page.js("return document.getElementById('voice-model').disabled"), "one install at a time"
         _shots(page, "installing")
-        page.js(f"await until(() => document.querySelector('#voice-model-{pick.id}"
-                " [data-part=voice-model-state]').textContent === 'In use', 20000); return 1", timeout=30)
-        drawn = {o[0]: o for o in _options(page)}
-        assert drawn[pick.id][2:] == ["In use", True, True]
-        assert drawn[choices.DEFAULT_ID][2:] == ["Installed", False, False]
+        page.js("await until(() => /is installed and in use/.test(document.getElementById('voice-settings-said').textContent)"
+                f" && document.getElementById('voice-model').value === '{pick.id}', 20000); return 1", timeout=30)
+        drawn = _options(page)
+        assert [o[0] for o in drawn["opts"] if o[2]] == [pick.id] and not drawn["disabled"]
         assert choices.saved()["model"] == pick.id
-        assert "is installed and in use" in page.js(
-            "return document.getElementById('voice-settings-said').textContent")
+        # Back to the default: the one just installed can be removed.
+        page.js(f"const s = document.getElementById('voice-model'); s.value = '{choices.DEFAULT_ID}';"
+                f" s.dispatchEvent(new Event('change')); await until(() => document.getElementById('voice-remove-{pick.id}'), 10000); return 1")
         _shots(page, "chosen")
-        # Remove: its files go and the default is in use again.
         page.click(f"#voice-remove-{pick.id}")
-        page.js(f"await until(() => document.querySelector('#voice-model-{pick.id}"
-                " [data-part=voice-model-state]').textContent === 'Not installed', 10000); return 1")
-        drawn = {o[0]: o for o in _options(page)}
-        assert drawn[choices.DEFAULT_ID][2:4] == ["In use", True]
+        page.js(f"await until(() => !document.getElementById('voice-remove-{pick.id}')"
+                " && /Removed/.test(document.getElementById('voice-settings-said').textContent), 10000); return 1")
+        assert [o[0] for o in _options(page)["opts"] if o[2]] == [choices.DEFAULT_ID]
         assert not choices.installed(pick)
         # No horizontal scroll at a phone's width.
         page.size(390, 1400)

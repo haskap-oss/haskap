@@ -83,6 +83,7 @@
   }
   let prefs; try { const saved=JSON.parse(localStorage.getItem(KEY)||'null');prefs=validate(saved);if(saved?.version===1&&saved.palette!=='universal')try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){} } catch (_) { prefs=defaults(); }
   let host=null, status=null, drag=null, editing=false, hold=null, visibilityMenu=null, menuOpener=null;
+  let chooseLive=null;
   const make=(tag,cls,text)=>{const n=document.createElement(tag); if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
   const style=make('style'); style.id='appearance-studio-css'; document.head.append(style);
   const live=make('style'); live.id='appearance-studio-live'; document.head.append(live);
@@ -299,7 +300,7 @@
       handle.onkeydown=e=>{if(!editing)return;const position=kind==='sidebar'?({ArrowLeft:'left',ArrowRight:'right'})[e.key]:({ArrowUp:'top',ArrowDown:'bottom'})[e.key];if(!position)return;e.preventDefault();prefs.layout[kind]=position;persist('Layout saved.');handle.focus();};
     }
   }
-  function persist(message='Saved on this browser.'){prefs=validate(prefs);let saved=true;try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){saved=false;}decorate();if(status)status.textContent=saved?message:'Applied for this visit. Browser storage is unavailable.';}
+  function persist(message='Saved on this browser.'){prefs=validate(prefs);let saved=true;try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){saved=false;}decorate();if(status)status.textContent=saved?message:'Applied for this visit. Browser storage is unavailable.';try{document.dispatchEvent(new CustomEvent('haskap-appearance'));}catch(_){}}
   function field(label){const wrap=make('label','as-field');wrap.append(make('span',null,label));return wrap;}
   function select(label,values,value,change){const wrap=field(label),control=make('select');control.setAttribute('aria-label',label);for(const [key,name] of values){const option=make('option',null,name);option.value=key;control.append(option);}control.value=value;control.onchange=()=>change(control.value);wrap.append(control);return wrap;}
   function range(label,key,group,value,step=1,suffix=''){const wrap=field(label),head=wrap.firstChild,out=make('output','as-value',group==='material'&&prefs[group][key]===undefined?'Default':value+suffix),input=make('input');head.append(out);input.type='range';input.min=LIMITS[key][0];input.max=LIMITS[key][1];input.step=step;input.value=value;input.setAttribute('aria-label',label);input.oninput=()=>{const n=Number(input.value);prefs[group][key]=n;out.textContent=n+suffix;input.setAttribute('aria-valuetext',n+suffix);persist();};wrap.append(input);return wrap;}
@@ -387,6 +388,7 @@
     function colorsValue(key){const current=mode();const base={light:PRESETS.pearl,dark:['#141618','#ECEFF1','#D0D7DE','#24272B','#BEC4C9','#464D54']}[current];return prefs.colors[current][key]||base[COLORS.indexOf(key)];}
     function updateTheme(){currentTheme.textContent=themeLabel(prefs.theme);for(const item of tiles)item.button.setAttribute('aria-pressed',String(prefs.theme===item.id));}
     function refreshColors(){for(const control of editors){const value=colorsValue(control.key);control.picker.value=value;control.text.value=value;control.error.textContent='';control.text.removeAttribute('aria-invalid');}updateTheme();}
+    chooseLive=chooseTheme;
     function chooseTheme(id){if(id==='custom'){prefs.theme='custom';persist();updateTheme();return;}
       const mine=savedOf(id);
       if(mine){prefs.colors=clone(mine.colors);prefs.text=clone(mine.text);prefs.material=clone(mine.material);prefs.theme=id;persist(mine.name+' theme applied.');refreshColors();return;}
@@ -420,6 +422,24 @@
     mountBackdrop(body);body.append(keep);refreshColors();
     const foot=make('div','as-inline'),reset=make('button',null,'Reset appearance');reset.type='button';reset.onclick=()=>{prefs=defaults();exit();try{localStorage.removeItem(KEY);}catch(_){}window.HaskapBackdrop?.reset?.();decorate();const priorHost=host;mount(container);container.insertBefore(host,priorHost);priorHost.remove();status.textContent='Original appearance restored.';};foot.append(reset);status=make('div','as-state');status.setAttribute('role','status');status.textContent='Changes apply immediately and save on this browser.';host.append(foot,status);return host;
   }
-  window.HaskapAppearance={mount,apply,decorate,enter,exit,validate,defaults,getPreferences:()=>clone(prefs),setPreferences:raw=>{prefs=validate(raw);persist();},move,storageKey:KEY};
+  // The themes Settings, Voice and look shows as swatches: Original, each built-in one, then the
+  // person's saved ones, each with its background and accent; the one in use; and choosing one
+  // (through the studio when it is shown, so its tiles and fields follow).
+  function themes(){
+    const out=[{id:'original',name:THEME_LABELS.original,background:'#F3F4F3',accent:'#394F48'}];
+    for(const id of Object.keys(PRESETS))out.push({id,name:THEME_LABELS[id],background:PRESETS[id][0],accent:PRESETS[id][2]});
+    for(const t of prefs.savedThemes)out.push({id:t.id,name:t.name,background:t.colors.light.background||PRESETS.pearl[0],accent:t.colors.light.accent||PRESETS.pearl[2]});
+    return out;
+  }
+  function choose(id){
+    if(chooseLive&&host&&host.isConnected){chooseLive(id);return;}
+    const mine=prefs.savedThemes.find(x=>x.id===id);
+    if(mine){prefs.colors=clone(mine.colors);prefs.text=clone(mine.text);prefs.material=clone(mine.material);prefs.theme=id;persist(mine.name+' theme applied.');return;}
+    if(id!=='original'&&!PRESETS[id])return;
+    const chosen=id==='original'?{}:Object.fromEntries(COLORS.map((key,i)=>[key,PRESETS[id][i]]));
+    for(const scheme of ['light','dark'])prefs.colors[scheme]=clone(chosen);prefs.theme=id;persist(THEME_LABELS[id]+' theme applied.');
+  }
+  window.HaskapAppearance={mount,apply,decorate,enter,exit,validate,defaults,getPreferences:()=>clone(prefs),setPreferences:raw=>{prefs=validate(raw);persist();},move,storageKey:KEY,
+    themes,choose,current:()=>prefs.theme};
   apply();
 })();

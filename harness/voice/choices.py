@@ -1,6 +1,6 @@
 # harness/voice/choices.py
 # Purpose: The speech models one may choose for voice input: the pinned list, which one is in use, installing one when chosen, falling back to the default, and removing one.
-# Used by: harness.voice.route (Settings, Models & usage, Voice input: /api/voice/status and the
+# Used by: harness.voice.route (Settings, Voice and look, Voice: /api/voice/status and the
 #   ops "choose", "remove" of /api/voice/transcribe), harness.voice.transcribe (the model in use;
 #   the fallback), tests/voice/test_voice_choices.py.
 #
@@ -163,7 +163,9 @@ def set_chosen(cid: str) -> None:
     if not installed(c):
         raise ChoiceError(f"{c.name} is not installed.")
     with private_json.locked("voice.lock"):
-        private_json.write_json(settings_file(), {"version": 1, "model": c.id})
+        # The file's other settings (Haskap's voice on a call, harness.voice.speech) are kept.
+        doc = {k: v for k, v in saved().items() if k != "failed"}
+        private_json.write_json(settings_file(), {**doc, "version": 1, "model": c.id})
 
 
 # Records that the chosen model failed to load, so the default is used until the person
@@ -382,7 +384,8 @@ def remove(cid: str) -> None:
     with private_json.locked("voice.lock"):
         doc = saved()
         if doc.get("model") == cid:
-            private_json.write_json(settings_file(), {"version": 1, "model": DEFAULT_ID})
+            doc = {k: v for k, v in doc.items() if k != "failed"}
+            private_json.write_json(settings_file(), {**doc, "version": 1, "model": DEFAULT_ID})
 
 
 # Returns: What Settings shows: each pinned model with its words, size and whether it is

@@ -5,10 +5,10 @@
 #
 # The sidebar keeps to the history, the Catalog, Agents and workflows, Library and Help pages,
 # a compact repository switcher and one Settings entry.
-# Settings has five sections (Models & usage, Machines, Memory, Access & devices, System); merged
-# pages use collapsible card groups, Appearance first in System.
+# Settings has six sections (Models, Machines, Memory, Voice and look, Access & devices, System), each
+# a few cards of rows, long parts under a chevron.
 # Agents and workflows is a page of its own, never inside the Settings layout,
-# and the bare #settings address opens Models & usage.
+# and the bare #settings address opens Models.
 # Gemini appears nowhere. Keyboard focus moves to the section that opened.
 
 from __future__ import annotations
@@ -92,33 +92,34 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
     assert short >= 150, f"at 560px tall the history still has {short}px"
 
 
-# Settings opens on Models & usage with provider cards and a folded Web search group,
-# each section with its own lead; keyboard opening moves focus to the heading, the dark
-# theme is stored, and Back returns to the new conversation.
+# Settings opens on Models: what is connected (one row each, opening to its details) and what
+# can be connected (one line each, Connect opening a pop-up), each section with its own lead, in
+# the order Models, Machines, Memory, Voice and look, Access & devices, System; keyboard opening
+# moves focus to the heading, a theme swatch applies a theme kept in this browser; there is no
+# back button, and the bar shows no second page name.
 def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journey, tmp_path):
     page = _page(journey, tmp_path)
     try:
         page.js("document.getElementById('nav-settings').click();"
                 " await until(() => document.getElementById('settings-heading')); return 1")
-        ai = page.js("""await until(() => document.querySelector('#provider-cards [data-part=provider-route]'), 15000);
+        ai = page.js("""await until(() => document.querySelector('#provider-connect [data-part=connect-row]')
+              && document.getElementById('key-cap'), 15000);
             return {hash: location.hash, title: document.getElementById('settings-heading').innerText,
                     lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
                     leads: Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, v.lead])),
                     titles: SETTINGS_SECTIONS.map(id => SETTINGS[id].title),
                     nav: [...document.querySelectorAll('[data-part=settings-nav] a')].map(a => a.innerText),
                     current: document.querySelector('[data-part=settings-nav] a[aria-current=page]').innerText,
-                    cards: [...document.querySelectorAll('[data-part=provider-card]')].map(c => c.id),
-                    unseen: [...document.querySelectorAll('[data-part=provider-card]')].filter(c => !c.offsetParent).map(c => c.id),
-                    routes: Object.fromEntries([...document.querySelectorAll('[data-part=provider-card]')].map(c =>
-                        [c.id, [...c.querySelectorAll('[data-part=provider-route] h4')].map(h => h.innerText)])),
-                    disclosures: document.querySelectorAll('[data-part=settings] details').length,
-                    groups: [...document.querySelectorAll('[data-part=settings-fold]')].map(f => [f.dataset.group, f.querySelector('summary').innerText]),
-                    runHelp: !!document.querySelector('#settings-group-run-help [data-part=run-help-settings]'),
+                    cards: [...document.querySelectorAll('[data-part=settings-body] .set-card > h3')].map(h => h.innerText),
+                    connected: [...document.querySelectorAll('#provider-cards > [data-part=provider-route]')].map(c => c.id),
+                    toConnect: [...document.querySelectorAll('#provider-connect [data-part=connect-row]')].map(c => c.dataset.route),
+                    triangles: [...document.querySelectorAll('[data-part=settings] summary')].filter(s => getComputedStyle(s).listStyleType !== 'none').length,
+                    limits: !!document.querySelector('[data-part=request-ceiling], [data-part=token-limits], [data-part=run-help-settings]'),
                     text: document.querySelector('[data-part=settings]').innerText}""")
         if SHOTS.name:
             SHOTS.mkdir(parents=True, exist_ok=True)
             page.size(1280, 1000)
-            page.shot(SHOTS / "model-providers.png")
+            page.shot(SHOTS / "models.png")
         # Keyboard: a section link takes Enter, and focus lands on its heading.
         page.js("document.getElementById('settings-nav-access').focus(); return 1")
         page.press("Enter")
@@ -127,73 +128,82 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
             await until(() => document.activeElement.id === 'settings-heading', 5000);
             return {lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
                     focus: document.activeElement.id, text: document.querySelector('[data-part=settings]').innerText}""")
-        page.js("document.getElementById('settings-nav-running').click();"
+        page.js("document.getElementById('settings-nav-machines').click();"
                 " await until(() => document.getElementById('machine-this-pc') && document.getElementById('machine-add'), 15000);"
                 " return 1")
-        execution = page.js("""return {lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
+        machines = page.js("""return {hash: location.hash, lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
             local: !!document.getElementById('machine-this-pc'),
-            add: !!document.getElementById('machine-add'),
+            add: !!document.getElementById('machine-add'), checker: !!document.getElementById('risk-checker-enabled'),
+            limits: document.querySelectorAll('#machine-limits input').length,
+            tools: /used by/.test(document.querySelector('[data-part=settings]').innerText),
             disclosures: document.querySelectorAll('[data-part=settings] details').length}""")
-        # System: Appearance first, then storage and this installation.
-        page.js("document.getElementById('settings-nav-system').click();"
-                " await until(() => document.querySelector('[aria-label=\"Apply Smoke theme\"]') && document.getElementById('system-checks'), 15000); return 1")
-        system = page.js("""return {hash: location.hash, title: document.getElementById('settings-heading').innerText,
-            lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
-            groups: [...document.querySelectorAll('[data-part=settings-fold]')].map(f => [f.dataset.group, f.querySelector('summary').innerText]),
-            look: !!document.querySelector('#settings-group-appearance [aria-label="Apply Smoke theme"]')
-              && !!document.querySelector('#settings-group-appearance [data-part=conversation-settings]'),
-            store: !!document.querySelector('#settings-group-storage #system-checks')}""")
-        if SHOTS.name:
-            page.size(1280, 1000)
-            page.shot(SHOTS / "system.png")
-        # A dark look is a theme of Appearance's own (Smoke, Midnight, ...), kept in this browser.
-        page.js("document.querySelector('[aria-label=\"Apply Smoke theme\"]').click(); return 1")
+        # Voice and look: the themes as labelled swatches, Customize folded, the speech model.
+        page.js("document.getElementById('settings-nav-look').click();"
+                " await until(() => document.getElementById('theme-smoke') && document.getElementById('voice-settings'), 15000); return 1")
+        look = page.js("""return {hash: location.hash, title: document.getElementById('settings-heading').innerText,
+            swatches: [...document.querySelectorAll('#theme-swatches .set-swatch')].map(b => b.innerText),
+            customize: document.querySelector('#appearance-customize .set-fold-toggle').getAttribute('aria-expanded'),
+            voice: !!document.querySelector('#settings-group-voice [data-part=haskap-voice] select'),
+            studio: !!document.querySelector('#appearance-customize .appearance-studio')}""")
+        # A dark look is a theme of the swatches' own (Smoke, Midnight, ...), kept in this browser.
+        page.js("document.getElementById('theme-smoke').click(); return 1")
         appearance = page.js("""const bg = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number);
             return {dark: bg.reduce((a, b) => a + b, 0) < 3 * 96,
             stored: JSON.parse(localStorage.getItem('haskap.appearance.v1') || '{}').theme || '',
+            pressed: document.getElementById('theme-smoke').getAttribute('aria-pressed'),
             hide: !document.getElementById('hideUnreadable')}""")
-        # No Back button: Settings is left by clicking elsewhere (the sidebar).
-        back = page.js("return !document.getElementById('settings-back')")
+        page.js("window.HaskapAppearance.choose('original'); return 1")
+        # System: Conversations, Storage, This installation.
+        page.js("document.getElementById('settings-nav-system').click();"
+                " await until(() => document.getElementById('ask-before-delete') && document.getElementById('system-checks'), 15000); return 1")
+        system = page.js("""return {hash: location.hash, title: document.getElementById('settings-heading').innerText,
+            lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
+            cards: [...document.querySelectorAll('[data-part=settings-body] .set-card > h3')].map(h => h.innerText),
+            look: !!document.querySelector('[data-part=settings] .appearance-studio')}""")
+        if SHOTS.name:
+            page.size(1280, 1000)
+            page.shot(SHOTS / "system.png")
+        # No back button (the sidebar is the way back), and no second, small page name in the bar.
+        chrome = page.js("return {back: !!document.getElementById('settings-back'),"
+                         " title: getComputedStyle(document.getElementById('title')).visibility,"
+                         " tab: document.getElementById('title').textContent}")
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert ai["hash"] == "#settings/models" and ai["title"] == "Models & usage"
+    assert ai["hash"] == "#settings/models" and ai["title"] == "Models"
     # Each section opens with its own lead (the page's SETTINGS), under its heading.
     assert ai["lead"] == ai["leads"]["models"] and len(set(ai["leads"].values())) == len(ai["leads"])
-    # The section opens on the provider cards, each with its routes (which cards and routes,
-    # in which order, is test_provider_cards_ui's).
-    assert ai["routes"] and all(ai["routes"].values()), ai["routes"]
-    # Provider, voice input, usage, checker and "Before and after a run" groups keep the merged
-    # page scannable (no Web search group: search has no controls now); the last holds what was
-    # Approval's card.
-    assert ai["disclosures"] == 5
-    assert ai["groups"] == [["providers", "Model providers"],
-                            ["voice", "Voice input"], ["usage", "Usage limits"],
-                            ["checker", "Safety checks"], ["run-help", "Before and after a run"]], ai["groups"]
-    assert ai["runHelp"]
-    for gone in ("Technical information", "Check model", "Check connection", "Not checked"):
+    assert ai["cards"][:2] == ["Connected", "Connect another"], ai["cards"]
+    # Every connection is in one of the two lists, once.
+    assert ai["toConnect"] and not set(ai["connected"]) & {"route-" + r for r in ai["toConnect"]}
+    # No filled triangle anywhere, and no usage limits or "Before and after a run".
+    assert ai["triangles"] == 0 and not ai["limits"]
+    for gone in ("Technical information", "Check model", "Check connection", "Not checked", "Usage limits",
+                 "Before and after a run", "Model requests per run"):
         assert gone not in ai["text"], gone
+    assert "Spending cap for pay-per-use keys" in ai["text"]
     # Settings holds settings only: no Library in its section list.
-    assert ai["nav"] == ai["titles"] == ["Models & usage", "Machines", "Memory", "Access & devices", "System"]
+    assert ai["nav"] == ai["titles"] == ["Models", "Machines", "Memory", "Voice and look", "Access & devices", "System"]
     assert "Approval" not in ai["nav"] and "Appearance" not in ai["nav"]
-    assert "Sources" not in ai["nav"]
-    assert ai["current"] == "Models & usage"
-    assert ai["cards"] and set(ai["cards"]) == set(ai["routes"]), ai["cards"]
+    assert ai["current"] == "Models"
     assert "gemini" not in ai["text"].lower() and "google" not in ai["text"].lower()
-    assert ai["unseen"] == [], "no hidden unused-provider card"
     assert access["lead"] == ai["leads"]["access"]
     assert access["focus"] == "settings-heading"
     for word in ("PC 1", "PC 2", "this computer", "sign-in link"):
         assert word not in access["text"], word
     assert "Signed-in browsers" in access["text"] and "This browser" in access["text"]
     assert "owner@example.org" in access["text"]
-    assert execution["lead"] == ai["leads"]["running"]
-    assert execution["local"] and execution["add"] and execution["disclosures"] == 0
+    assert machines["hash"] == "#settings/machines" and machines["lead"] == ai["leads"]["machines"]
+    assert machines["local"] and machines["add"] and machines["checker"] and machines["limits"] == 3
+    assert not machines["tools"] and machines["disclosures"] == 0
+    assert look["hash"] == "#settings/look" and look["title"] == "Voice and look"
+    assert look["swatches"][:3] == ["Original", "Pearl", "Smoke"] and len(look["swatches"]) == 13, look
+    assert look["customize"] == "false" and look["studio"] and look["voice"], look
     assert system["hash"] == "#settings/system" and system["title"] == "System" and system["lead"] == ai["leads"]["system"]
-    assert system["groups"] == [["appearance", "Appearance"], ["storage", "Storage and installation"]], system
-    assert system["look"] and system["store"], system
-    assert appearance["dark"] and appearance["stored"] == "smoke" and appearance["hide"], appearance
-    assert back, "Settings has no Back button"
+    assert system["cards"] == ["Conversations", "Storage", "This installation"], system
+    assert not system["look"], "the appearance studio moved to Voice and look"
+    assert appearance["dark"] and appearance["stored"] == "smoke" and appearance["pressed"] == "true" and appearance["hide"], appearance
+    assert chrome == {"back": False, "title": "hidden", "tab": "Settings"}, chrome
 
 
 # Older addresses, including the removed Sources section, open their new section and card.
@@ -201,13 +211,16 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     ("#settings", "#settings/models"),
     ("#settings/providers", "#settings/models"),
     ("#settings/providers/claude-code", "#settings/models/claude-code"),
-    ("#settings/search", "#settings/models/search"),
+    ("#settings/search", "#settings/models"),
     ("#settings/sources", "#settings/models"),
-    ("#settings/execution", "#settings/models/usage"),
-    ("#settings/compute", "#settings/running"),
-    ("#settings/machines", "#settings/running"),
-    ("#settings/approval", "#settings/models/run-help"),
-    ("#settings/appearance", "#settings/system"),
+    ("#settings/execution", "#settings/models"),
+    ("#settings/compute", "#settings/machines"),
+    ("#settings/running", "#settings/machines"),
+    ("#settings/running/checker", "#settings/machines/checker"),
+    ("#settings/models/usage", "#settings/models"),
+    ("#settings/models/voice", "#settings/look/voice"),
+    ("#settings/approval", "#settings/models"),
+    ("#settings/appearance", "#settings/look"),
     ("#settings/appearance/trash", "#settings/system/trash"),
 ])
 def test_an_address_an_earlier_version_used_opens_its_section(journey, tmp_path, old, new):

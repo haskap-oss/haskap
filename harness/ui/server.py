@@ -3756,6 +3756,29 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(found[0])
             return None
 
+        if path.startswith("/stage-frame/"):
+            # The voice call's stage frames (harness.ui.stage_view): Haskap's ink (Excalidraw)
+            # and its decks (reveal.js), fixed files and the pinned tools, no data (the page
+            # posts them what to draw), sandboxed by their own policy, embeddable by this
+            # server's page only.
+            from harness.ui import stage_view
+
+            found = stage_view.frame_file(path[len("/stage-frame/"):])
+            if found is None:
+                return self._json(404, {"error": "no such file"})
+            self.send_response(200)
+            self.send_header("Content-Type", found[1])
+            self.send_header("Content-Length", str(len(found[0])))
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Security-Policy", stage_view.POLICY)
+            self.end_headers()
+            self.wfile.write(found[0])
+            return None
+
         if path.startswith("/pdf-frame/"):
             # The Results tab's PDF viewer: fixed files and pdf.js pinned by sha256, no data
             # (the page sends it the PDF), sandboxed by its own policy (an opaque origin, no
@@ -3827,6 +3850,17 @@ class Handler(BaseHTTPRequestHandler):
             from harness.voice import route as voice_route
 
             return self._json(*voice_route.status())
+
+        if path.startswith("/api/voice/call") or path == "/api/voice/voices":
+            # The voice call of a conversation (harness.voice.call_route): the call and its
+            # events, a clip to play, the picture on its stage; the voices.
+            from harness.voice import call_route
+
+            got = call_route.get(path, query, self.state)
+            if got is not None:
+                if len(got) == 3:
+                    return self._send(got[0], got[1], got[2])
+                return self._json(*got)
 
         if path == "/api/system/checks":
             if not self._is_local():
@@ -3933,6 +3967,12 @@ class Handler(BaseHTTPRequestHandler):
             from harness.runtime import request_settings
 
             return self._json(200, {"settings": request_settings.current().view()})
+        if path == "/api/key-spend-cap":
+            # Settings, Models: the spending cap for pay-per-use keys and today's spending on
+            # keys (harness.runtime.key_spend_cap). Reads local files.
+            from harness.runtime import key_spend_cap
+
+            return self._json(200, key_spend_cap.view())
         if path == "/api/token-settings":
             # Settings → Execution: the token limits (harness.runtime.token_settings),
             # with how each connection holds them. Reads a local file.
@@ -4213,6 +4253,14 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(*voice_route.answer(
                 int(self.headers.get("Content-Length") or 0), self.rfile))
+        if path in ("/api/voice/call", "/api/voice/voices"):
+            # The voice call (harness.voice.call_route): JSON like every other write, the
+            # microphone's pieces base64-encoded; read there, before the small JSON body
+            # parser, up to its limit.
+            from harness.voice import call_route
+
+            return self._json(*call_route.post(
+                path, int(self.headers.get("Content-Length") or 0), self.rfile, self.state))
         if path == "/api/agents/import-workflows":
             # Import a workflow (Agents and workflows): read before the small JSON body parser,
             # as an import file may be larger (harness.ui.agents_page.import_workflows).
@@ -4260,6 +4308,13 @@ class Handler(BaseHTTPRequestHandler):
             from harness.runtime import request_settings
 
             out = request_settings.save(body)
+            return self._json(200 if out["ok"] else 422, out)
+        if path == "/api/key-spend-cap":
+            # Settings, Models: the spending cap for pay-per-use keys, a day
+            # (harness.runtime.key_spend_cap); it approves nothing and sends nothing.
+            from harness.runtime import key_spend_cap
+
+            out = key_spend_cap.save(body.get("usd_per_day"))
             return self._json(200 if out["ok"] else 422, out)
         if path == "/api/token-settings":
             # Saves the token limits; sends nothing to any provider.

@@ -2049,7 +2049,7 @@ body.g-full-open{overflow:hidden}
       const g = s('g', {class: 'g-pill', tabindex: '0', role: 'button', 'aria-expanded': 'false',
         'aria-label': 'Show ' + folded, 'data-cluster': b.lead, transform: `translate(${b.x},${b.y})`}, L.clusters);
       s('rect', {width: b.w, height: b.h, rx: 15}, g);
-      const t = s('text', {x: b.w / 2, y: 19, 'text-anchor': 'middle'}, g); t.textContent = '▸ ' + folded;
+      const t = s('text', {x: b.w / 2, y: 19, 'text-anchor': 'middle'}, g); t.textContent = '› ' + folded;
       const lp = st.pos.get(b.lead);
       s('path', {class: 'g-edge k-delegation', d: `M${lp.x + lp.w / 2} ${lp.y + lp.h} V${b.y}`, ...(steps ? {'data-steps': '1'} : {})}, L.edges);
       g.addEventListener('click', ev => { ev.stopPropagation(); toggle(st, b.lead); });
@@ -2612,7 +2612,7 @@ body.g-full-open{overflow:hidden}
     const sub = s('text', {class: 'g-model', x: 14, y: 41}, g); sub.textContent = fit(n.sub || word, 11.5, 400, p.w - 26);
     if ((n.sub || '') !== sub.textContent) s('title', {}, g).textContent = n.label + ': ' + n.sub;
     const more = s('text', {class: 'g-word g-gopen', x: p.w - 10, y: p.h - 9, 'text-anchor': 'end'}, g);
-    more.textContent = 'Show every step ▸';
+    more.textContent = 'Show every step ›';
     return g;
   }
 

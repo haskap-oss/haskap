@@ -4,12 +4,11 @@
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_blueprint_previews.py (GPT, SONNET, ZERO, _model_requests, _page,
 #   _task, world), tests/ui/test_diagnose_repair_preview.py (ZERO, _model_requests,
-#   _page, _task, world), tests/ui/test_execution_limits_ui.py (_page, world),
+#   _page, _task, world),
 #   tests/ui/test_loop_compose_previews.py (ZERO, _model_requests, _rows, world),
 #   tests/ui/test_loop_previews.py (GPT, SONNET, ZERO, _model_requests, _page, _rows,
 #   _task, world), tests/ui/test_phone_layout.py (_task, world),
 #   tests/ui/test_process_preview.py (ZERO, _model_requests, world),
-#   tests/ui/test_request_allowance_ui.py (_page, _task, world),
 #   tests/ui/test_request_budget_ui.py (world), tests/ui/test_settings_notice_ui.py (_page,
 #   world), tests/ui/test_setup_plan_said.py (_page, world), tests/ui/test_workflow_sections_ui.py (SIZES, ZERO, _model_requests, _page,
 #   _task, _wait_rows, world).

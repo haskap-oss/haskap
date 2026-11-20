@@ -623,8 +623,8 @@ def test_access_and_devices_shows_this_browser_and_the_others(journey, tmp_path)
     page = Page(tmp_path / "chrome")
     try:
         signin.open_signed_in(page, journey, "/#settings/access")
-        rows = page.js("await until(() => document.querySelectorAll('#access-devices li[data-device]').length >= 2, 15000);"
-                       " return [...document.querySelectorAll('#access-devices li[data-device]')].map(d => d.innerText)")
+        rows = page.js("await until(() => document.querySelectorAll('#access-devices [data-device]').length >= 2, 15000);"
+                       " return [...document.querySelectorAll('#access-devices [data-device]')].map(d => d.innerText)")
         assert not page.errors, page.errors
     finally:
         page.close()

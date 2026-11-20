@@ -1609,7 +1609,7 @@ def _copilot_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     acc = copilot_signin.account()
     if acc is None:
         return Route(a, False, False, "not_connected",
-                     "Sign in to GitHub Copilot in Settings, Models & usage.")
+                     "Sign in to GitHub Copilot in Settings, Models.")
     offered = frozenset(acc["models"]) if isinstance(acc.get("models"), list) else None
     if not allowed.get(a.id, True):
         return _off(a, offered)

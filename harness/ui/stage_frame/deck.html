@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- harness/ui/stage_frame/deck.html
+     Purpose: A slide deck Haskap presents on a voice call's stage (or again from the chat): reveal.js 6.0.2 and its Markdown plugin (the pinned build, unmodified), in the applied theme's colours.
+     Used by: harness.ui.stage_view (served at /stage-frame/deck.html, sandboxed: an opaque origin, no request but these files), harness/ui/page/voice_call.js, harness/ui/page/new_planner.js. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Slides</title>
+<link rel="stylesheet" href="lib/reveal/dist/reset.css">
+<link rel="stylesheet" href="lib/reveal/dist/reveal.css">
+<style>
+:root{--hk-bg:#F3F4F3;--hk-ink:#222A29;--hk-accent:#354B43;--hk-panel:#E9ECEB;--hk-raised:#FBFCFB;--hk-line:#D6DCD9;--hk-dim:#58615F;--hk-font:system-ui,sans-serif}
+html,body{margin:0;height:100%;background:var(--hk-bg);color:var(--hk-ink)}
+.reveal{font-family:var(--hk-font);font-size:30px;color:var(--hk-ink);background:var(--hk-bg)}
+.reveal .slides{text-align:left}
+.reveal .slides section{padding:0 8px}
+.reveal h1,.reveal h2,.reveal h3{color:var(--hk-ink);font-weight:650;line-height:1.15;margin:0 0 .5em}
+.reveal h1{font-size:1.6em;color:var(--hk-accent)}.reveal h2{font-size:1.2em}
+.reveal ul,.reveal ol{margin:0 0 0 1em}.reveal li{margin:.25em 0}
+.reveal a{color:var(--hk-accent)}
+.reveal code{background:var(--hk-panel);border-radius:6px;padding:.05em .3em;font-size:.85em}
+.reveal .controls{color:var(--hk-accent)}.reveal .progress{color:var(--hk-accent)}
+.hk-embed{display:flex;flex-wrap:wrap;gap:.4em;align-items:center;margin:.4em 0}
+.hk-embed .n{background:var(--hk-raised);border:2px solid var(--hk-line);border-radius:12px;padding:.3em .6em;font-size:.6em}
+.hk-embed .n b{display:block}.hk-embed .a{color:var(--hk-dim);font-size:.6em}
+.hk-embed .f{font-size:.55em;color:var(--hk-dim)}.hk-embed .f b{color:var(--hk-ink)}
+</style>
+</head><body><div class="reveal"><div class="slides" id="slides"></div></div>
+<script src="lib/reveal/dist/reveal.js"></script>
+<script src="lib/reveal/dist/plugin/markdown.js"></script>
+<script src="deck.js"></script>
+</body></html>

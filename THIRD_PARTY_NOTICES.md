@@ -302,6 +302,30 @@ Voice input installs, on request:
 The installer checks itself on a clip from LibriSpeech (CC-BY-4.0, Panayotov et al.,
 openslr.org/12), which it downloads; Haskap does not distribute it.
 
+Voice calls install, the first time a call starts, and speak with the same sherpa-onnx:
+
+* Kokoro-82M v1.0 weights and voices (Apache-2.0, hexgrad), as exported to ONNX with int8
+  weights by k2-fsa (huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0, whose LICENSE
+  is the Apache License 2.0), with its US English lexicon, made by sherpa-onnx's scripts from
+  hexgrad/misaki's dictionaries (Apache-2.0). sherpa-onnx 2.0 reads it with no espeak-ng.
+* Silero VAD (MIT, snakers4/silero-vad), the copy sherpa-onnx's examples use
+  (huggingface.co/csukuangfj/vad).
+
+A call's stage installs, the first time it is shown, each project's own published build,
+unmodified, pinned by its npm tarball's sha256 (`config/toolchains.yaml`, voice.stage); their
+sources are pinned, unmodified, in `system_upstream/`:
+
+* Excalidraw 0.17.6 (MIT, Excalidraw), https://github.com/excalidraw/excalidraw; its source
+  (`LICENSE`, `package.json` and `src/packages/excalidraw`) in `system_upstream/excalidraw` at
+  commit 0dbd2a39319d41fda37b2945dea0dcbd58d6a564 (the v0.17.6 tag). Its build carries the
+  licences of what it bundles in `excalidraw.production.min.js.LICENSE.txt`, kept with it.
+* React and ReactDOM 18.3.1 (MIT, Meta Platforms), their UMD builds, which Excalidraw's build
+  loads.
+* reveal.js 6.0.2 (MIT, Hakim El Hattab and contributors), https://github.com/hakimel/reveal.js,
+  with its Markdown plugin (which bundles marked, MIT); its `dist`, `LICENSE` and
+  `package.json` in `system_upstream/reveal-js` at commit
+  75dff6f515d2d08df0c32cf2b7328b89425c6f25 (the 6.0.2 tag).
+
 ## Tool search (installed by setup)
 
 Tool search, Haskap's search over the skills of its catalog's entries, installs (`./setup.sh`,

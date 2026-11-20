@@ -242,6 +242,11 @@ class Conversation:
     def specs(self) -> list[tools.Spec]:
         raise NotImplementedError
 
+    # Returns: What this turn is told before the person's words beyond the conversation (by
+    #   subclass: a voice call's note); "" when nothing.
+    def turn_note(self) -> str:
+        return ""
+
     # Returns: The connection kind entries are judged for (the conversation's own).
     def connection_kind(self) -> str:
         from harness.entries import support
@@ -339,6 +344,17 @@ class Conversation:
         except Exception:  # noqa: BLE001 - unreadable settings: the documented default
             return 100
 
+    # Returns: Whether this conversation runs on a plan (a subscription), whose use Haskap does not
+    #   cap; False for a key or a connection that cannot be told.
+    def on_plan(self) -> bool:
+        try:
+            from harness.runtime import dispatch_gate
+
+            route = hosting.split(self.doc.get("connection") or "")[0]
+            return dispatch_gate.billing_class(route) == dispatch_gate.SUBSCRIPTION
+        except Exception:  # noqa: BLE001 - not known: held as a key is
+            return False
+
     # Returns: The model requests this conversation's turns made so far.
     def requests_used(self) -> int:
         return int((self.doc.get("usage") or {}).get("requests") or 0)
@@ -355,7 +371,9 @@ class Conversation:
             return self._stop("plan_limit", sent=False, route=held["route"],
                               route_name=held["route_name"], reset_at=st.get("reset_at"),
                               unknown_reset=bool(st.get("unknown_reset")))
-        if self.requests_used() >= self.request_allowance():
+        # A plan's conversation is not held to a number of requests (Haskap does not cap a plan's
+        # use); a key's is, besides its spending limit below.
+        if not self.on_plan() and self.requests_used() >= self.request_allowance():
             return self._stop("planning_requests", sent=False)
         if hosting.through_gateway(self.doc["connection"]):
             from harness.haskap_agents import gateway
@@ -492,9 +510,9 @@ class Conversation:
             if first:
                 cards = ""          # the transcript already holds every card, in order
             prompt = ((self.transcript() if first else "") + (cards + "\n\n" if cards else "")
-                      + text)
+                      + self.turn_note() + text)
             self._this_turn = {"asked": False}
-            left = max(self.request_allowance() - self.requests_used(), 1)
+            left = None if self.on_plan() else max(self.request_allowance() - self.requests_used(), 1)
             if stop_ev.is_set():
                 # Stopped while the session opened: nothing is sent.
                 self._stopped(self._stop("stopped", sent=False), text, images)

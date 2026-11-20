@@ -1,0 +1,652 @@
+# harness/voice/speech.py
+# Purpose: The voice call's speech on this computer: the pinned Kokoro voices and Silero VAD, installed on the first call, Haskap's own voice (a setting), and the engine a call speaks and listens with.
+# Used by: harness.voice.call (the engine: say, hear, transcribe), harness.voice.call_route
+#   (whether speech is ready, the install, Haskap's voice and a sample of each voice),
+#   tests/voice/.
+#
+# config/toolchains.yaml pins it (voice.speech): the Kokoro files and the VAD's, each by its
+# Hugging Face revision, size and sha256, and the voices a call gives its members (each a
+# Kokoro voice with a short name: Ember, Juniper, Slate, ...). It is installed the first time
+# a call starts (or Listen is used), in the background, into install_root()/voice-speech-
+# <digest>/ (model/, vad/, runtime.json, the marker), where digest covers the pins and LAYOUT:
+# each file downloaded beside the destination (or copied from an earlier folder holding the
+# same bytes) and checked by size and sha256; then the confined speech driver says a check
+# sentence and hears it again with the VAD; only then is the marker written and the folder
+# renamed into place. It runs on voice input's own engine (harness.voice.runtime), which must be
+# installed first (./setup.sh install voice). Nothing updates itself, and nothing is downloaded
+# while someone talks.
+#
+# Each member's voice is a setting {member, source, voice} in <config_dir>/voice.json (beside
+# the speech model chosen for voice input): Haskap's is voice.haskap_voice, a guest's
+# voice.member_voices[<id>]; the first local voice no other member has when unset. A call gives
+# every member a voice no other member has (assign), whichever source it is from.
+
+from __future__ import annotations
+
+import array
+import base64
+import hashlib
+import io
+import json
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import wave
+from dataclasses import dataclass
+from pathlib import Path
+
+from harness.runtime import private_json, toolchains
+from harness.voice import runtime
+
+PREFIX = "voice-speech-"
+LOCAL = "local"
+LAYOUT = 1
+MODEL = "model"
+VAD = "vad"
+PARTS = ("model", "voices", "tokens", "lexicon")
+CHECK_SENTENCE = "Hello, this is Haskap on a call."
+# The sample rate the listener reads and voice input transcribes.
+RATE = 16000
+
+
+# A voice a call can give a member: its id, short name, Kokoro speaker number and how it sounds.
+@dataclass(frozen=True)
+class Voice:
+    id: str
+    name: str
+    speaker: int
+    kokoro: str
+    sounds: str = ""
+    # Which voice source says it (VoiceSource.id): "local", the Kokoro voices on this computer.
+    source: str = LOCAL
+
+    def row(self) -> dict:
+        return {"id": self.id, "name": self.name, "sounds": self.sounds, "source": self.source}
+
+
+# A voice source: what says a member's words on a call. "local" is the Kokoro voices here
+#   (LocalEngine.say); another (a realtime session of a plan's own client, such as ChatGPT's
+#   voice through Codex's app-server) registers itself in SOURCES and gives its own voices,
+#   named apart from every local voice (OTHER_NAMES). Any member's voice may be one of its
+#   voices (the setting {member, source, voice}); a call opens the source of each member's
+#   voice once (open) and asks it to say that member's replies.
+class VoiceSource:
+    id = ""
+    name = ""
+
+    # Returns: The voices it offers (each Voice with source == self.id).
+    def voices(self) -> list[Voice]:
+        return []
+
+    # Returns: Why it cannot be used now ("" when it can): not signed in, not installed, ...
+    def refusal(self) -> str:
+        return ""
+
+    # Returns: A speaker for one call: an object with say(text, voice, cancel), yielding
+    #   (shown sentence, rate, 16-bit mono PCM) as each part is made and stopping once cancel is
+    #   set, and close().
+    def open(self):
+        raise NotImplementedError
+
+
+# The voice sources besides "local", by id (none is built yet; see VoiceSource).
+SOURCES: dict[str, VoiceSource] = {}
+# The voice names another source uses (ChatGPT's own voices through Codex's realtime voice):
+#   no local voice takes one, so no two members of a call are named alike whichever source
+#   Haskap's voice is from.
+OTHER_NAMES = ("Juniper", "Maple", "Spruce", "Ember", "Vale", "Breeze", "Arbor", "Sol", "Cove")
+
+
+# Returns: The voice.speech section of config/toolchains.yaml ({} when none).
+def declared() -> dict:
+    return runtime.declared().get("speech") or {}
+
+
+# Returns: The pinned voices, in their order (a voice whose pin is incomplete is left out).
+def voices(decl: dict | None = None) -> list[Voice]:
+    decl = declared() if decl is None else decl
+    out = []
+    for v in decl.get("voices") or []:
+        if isinstance(v, dict) and v.get("id") and v.get("name") and isinstance(
+                v.get("speaker"), int) and all(o.id != v["id"] for o in out):
+            out.append(Voice(id=str(v["id"]), name=str(v["name"]), speaker=int(v["speaker"]),
+                             kokoro=str(v.get("kokoro") or ""), sounds=str(v.get("sounds") or "")))
+    return out
+
+
+# Returns: The pinned voice of that id, or None.
+def voice(vid: str) -> Voice | None:
+    return next((v for v in voices() if v.id == vid), None)
+
+
+# Returns: The files to fetch: [(folder, name, url, size, sha256)].
+# Errors: ValueError when a pin is incomplete.
+def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
+    decl = declared() if decl is None else decl
+    out = []
+    for folder, pin, parts in ((MODEL, decl, (*PARTS, "licence")),
+                               (VAD, decl.get("vad") or {}, ("model",))):
+        files = pin.get("files") or {}
+        for part in parts:
+            f = files.get(part)
+            if not isinstance(f, dict) or not f.get("path") or not f.get("size") \
+                    or not f.get("sha256") or not pin.get("source") or not pin.get("revision"):
+                raise ValueError(f"voice.speech does not pin its {folder} {part} by path, size "
+                                 "and sha256")
+            out.append((folder, Path(str(f["path"])).name,
+                        runtime.file_url(pin, str(f["path"])), int(f["size"]),
+                        str(f["sha256"]).lower()))
+    return out
+
+
+# Returns: The sha256 of the pins (voice.speech and LAYOUT).
+def digest(decl: dict | None = None) -> str:
+    decl = declared() if decl is None else decl
+    return hashlib.sha256(json.dumps({"layout": LAYOUT, "speech": decl},
+                                     sort_keys=True).encode()).hexdigest()
+
+
+# Returns: The folder the speech is installed in.
+def home_dir(decl: dict | None = None) -> Path:
+    return toolchains.install_root() / f"{PREFIX}{digest(decl)[:12]}"
+
+
+# The installed speech: its folder and each file the driver loads.
+@dataclass(frozen=True)
+class Installed:
+    home: Path
+    model: Path
+    voices: Path
+    tokens: Path
+    lexicon: Path
+    vad: Path
+
+    def files(self) -> list[Path]:
+        return [self.model, self.voices, self.tokens, self.lexicon, self.vad]
+
+
+# Returns: The installed speech of the pins, or None (files only; nothing runs).
+def find() -> Installed | None:
+    decl = declared()
+    if not decl:
+        return None
+    home = home_dir(decl)
+    try:
+        if (home / toolchains.MARKER).read_text().strip() != digest(decl):
+            return None
+    except OSError:
+        return None
+    files = decl.get("files") or {}
+    vad = ((decl.get("vad") or {}).get("files") or {}).get("model") or {}
+    return Installed(home=home, vad=home / VAD / Path(str(vad.get("path"))).name,
+                     **{p: home / MODEL / Path(str(files[p]["path"])).name for p in PARTS})
+
+
+# ---------------------------------------------------------------- installing it
+
+_INSTALL: dict = {}
+_LOCK = threading.Lock()
+
+
+# Returns: Where the speech stands: {"state": "ready" | "installing" | "not_installed" |
+#   "failed" | "no_engine" | "not_pinned", "detail" (in words), "done", "total" (bytes)}.
+def state() -> dict:
+    decl = declared()
+    try:
+        total = sum(f[3] for f in wanted(decl)) if decl else 0
+    except ValueError:
+        decl = {}
+    if not decl:
+        return {"state": "not_pinned", "detail": "This Haskap pins no voices for calls.",
+                "done": 0, "total": 0}
+    if find() is not None:
+        return {"state": "ready", "detail": "Voices: ready.", "done": total, "total": total}
+    with _LOCK:
+        st = dict(_INSTALL)
+    if st.get("state") in ("installing", "failed"):
+        return {"detail": ("Installing the voices…" if st["state"] == "installing"
+                           else st.get("error") or "The voices could not be installed."),
+                "total": total, **st}
+    if runtime.find() is None:
+        return {"state": "no_engine", "done": 0, "total": total,
+                "detail": "Voice input is not installed, and calls need it. Run "
+                          f"{runtime.INSTALL_HINT} first."}
+    return {"state": "not_installed", "done": 0, "total": total,
+            "detail": f"The voices are not installed yet (about {total // (1 << 20)} MB, "
+                      "installed the first time you start a call)."}
+
+
+# Returns: An earlier speech folder's copy of a file with this name, size and sha256, or None.
+def _earlier_copy(folder: str, name: str, size: int, sha256: str, skip: Path) -> Path | None:
+    root = toolchains.install_root()
+    for home in sorted(root.glob(f"{PREFIX}*")) if root.is_dir() else []:
+        f = home / folder / name
+        if home != skip and f.is_file() and f.stat().st_size == size \
+                and runtime.sha256_file(f) == sha256:
+            return f
+    return None
+
+
+# Installs the pinned speech unless it is installed already.
+# Inputs: progress(done_bytes) is called as the files arrive.
+# Returns: A line for the person.
+# Errors: harness.runtime.toolchain_install.InstallError when voice input's engine is not
+#   installed, a file is not the pinned one, or the self-check does not hear the check sentence
+#   (nothing is installed then). OSError and URLError propagate.
+def install(progress=None) -> str:
+    from harness.runtime.toolchain_install import InstallError
+    from harness.voice import install as voice_install
+
+    decl = declared()
+    try:
+        files = wanted(decl)
+    except ValueError as exc:
+        raise InstallError(f"refused: {exc}") from None
+    if find() is not None:
+        return f"The voices are installed at {home_dir(decl)}"
+    rt = runtime.find()
+    if rt is None:
+        raise InstallError(f"refused: voice input is not installed; run {runtime.INSTALL_HINT}")
+    dest = home_dir(decl)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    done = 0
+    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".voice-speech-") as tmp:
+        home = Path(tmp) / "home"
+        for folder, name, url, size, sha256 in files:
+            (home / folder).mkdir(parents=True, exist_ok=True)
+            earlier = _earlier_copy(folder, name, size, sha256, dest)
+            if earlier is not None:
+                shutil.copyfile(earlier, home / folder / name)
+            else:
+                base = done
+                voice_install.fetch(url, home / folder / name, size, sha256,
+                                    progress=(lambda got, b=base: progress(b + got))
+                                    if progress else None)
+            done += size
+            if progress:
+                progress(done)
+        info = {"format": 1, "digest": digest(decl), "versions": rt.versions,
+                "model": {k: decl.get(k) for k in ("name", "licence", "source", "revision")},
+                "vad": {k: (decl.get("vad") or {}).get(k)
+                        for k in ("name", "licence", "source", "revision")}}
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        heard = self_check(rt, _installed_at(home, decl))
+        info["check"] = {"said": CHECK_SENTENCE, "seconds": heard}
+        (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
+        (home / toolchains.MARKER).write_text(digest(decl) + "\n")
+        shutil.rmtree(dest, ignore_errors=True)
+        home.rename(dest)
+    return f"The voices are installed at {dest}"
+
+
+def _installed_at(home: Path, decl: dict) -> Installed:
+    files = decl.get("files") or {}
+    vad = ((decl.get("vad") or {}).get("files") or {}).get("model") or {}
+    return Installed(home=home, vad=home / VAD / Path(str(vad.get("path"))).name,
+                     **{p: home / MODEL / Path(str(files[p]["path"])).name for p in PARTS})
+
+
+# Says CHECK_SENTENCE with Haskap's default voice and hears it again with the VAD, both in the
+#   confined driver.
+# Returns: The seconds of speech the VAD heard.
+# Errors: InstallError when it says nothing or the VAD hears no speech in it.
+def self_check(rt: runtime.Runtime, inst: Installed) -> float:
+    from harness.runtime.toolchain_install import InstallError
+    from harness.voice.worker import WorkerError
+
+    first = (voices() or [Voice("x", "x", 0, "")])[0]
+    try:
+        speaker = Speaker(rt, inst)
+        try:
+            clips = list(speaker.say(CHECK_SENTENCE, first, threading.Event()))
+        finally:
+            speaker.close()
+        listener = Listener(rt, inst)
+        try:
+            pcm = b"".join(resample(c[2], c[1]) for c in clips)
+            silence = b"\0\0" * RATE
+            got = listener.hear(silence + pcm + silence)
+        finally:
+            listener.close()
+    except WorkerError as exc:
+        raise InstallError(f"refused: the voices could not be checked: {exc}") from None
+    heard = sum(len(s) for s in got["segments"]) / 2 / RATE
+    if not clips or heard < 0.5:
+        raise InstallError("refused: the voices' self-check did not hear the check sentence")
+    return round(heard, 2)
+
+
+# Starts installing the speech in the background. Returns: its state.
+def start_install() -> dict:
+    total = 0
+    try:
+        total = sum(f[3] for f in wanted())
+    except ValueError:
+        pass
+    with _LOCK:
+        if _INSTALL.get("state") == "installing":
+            return dict(_INSTALL)
+        _INSTALL.clear()
+        _INSTALL.update(state="installing", done=0, total=total, error="")
+
+    def seen(n: int) -> None:
+        with _LOCK:
+            _INSTALL["done"] = min(n, total)
+
+    def work() -> None:
+        from harness.voice import choices
+
+        try:
+            install(progress=seen)
+        except Exception as exc:  # noqa: BLE001 - every failure is shown to the person
+            with _LOCK:
+                _INSTALL.update(state="failed", done=0, error=choices._plain(exc))
+            return
+        with _LOCK:
+            _INSTALL.clear()
+
+    threading.Thread(target=work, name="voice-speech-install", daemon=True).start()
+    with _LOCK:
+        return dict(_INSTALL)
+
+
+# ---------------------------------------------------------------- each member's voice
+#
+# Each member's voice is a setting {member, source, voice}: Haskap's is voice.haskap_voice
+# ({"source", "voice"} in voice.json, as Settings' "Haskap's voice" saves it); a guest's is
+# voice.member_voices[<guest id>] ({"source", "voice"}), for when a guest's voice can be chosen
+# too. A member with no setting (or one whose source cannot be used now) gets the first local
+# voice no other member has. No two members of a call share a voice, whatever its source: every
+# voice of every source has its own id and name (OTHER_NAMES).
+
+# Returns: {"source", "voice"} from a raw setting (an older plain voice id is a local voice).
+def _choice_of(raw) -> dict:
+    if isinstance(raw, str):
+        return {"source": LOCAL, "voice": raw}
+    if isinstance(raw, dict):
+        return {"source": str(raw.get("source") or LOCAL), "voice": str(raw.get("voice") or "")}
+    return {"source": LOCAL, "voice": ""}
+
+
+# Returns: Member mid's voice setting as {"member", "source", "voice"} ("voice" "" when unset).
+def member_choice(mid: str) -> dict:
+    from harness.voice import choices
+
+    doc = choices.saved()
+    if mid == "haskap":
+        raw = doc.get("haskap_voice")
+    else:
+        raw = (doc.get("member_voices") or {}).get(mid) if isinstance(
+            doc.get("member_voices"), dict) else None
+    return {"member": mid, **_choice_of(raw)}
+
+
+# Returns: The setting voice.haskap_voice as {"source", "voice"}.
+def haskap_choice() -> dict:
+    got = member_choice("haskap")
+    return {"source": got["source"], "voice": got["voice"]}
+
+
+# Returns: The voice a setting names when its source offers it and can be used now, else None.
+def chosen_voice(choice: dict) -> Voice | None:
+    if choice.get("source", LOCAL) == LOCAL:
+        return voice(str(choice.get("voice") or ""))
+    src = SOURCES.get(str(choice.get("source")))
+    if src is None or src.refusal():
+        return None
+    return next((v for v in src.voices() if v.id == choice.get("voice")), None)
+
+
+# Returns: Haskap's voice: the one voice.haskap_voice names when it can be used now, else the
+#   first local voice (None when none is pinned).
+def haskap_voice() -> Voice | None:
+    return chosen_voice(haskap_choice()) or (voices() or [None])[0]
+
+
+# Saves member mid's voice ({source, voice}): Haskap's as voice.haskap_voice, a guest's in
+#   voice.member_voices. Errors: ValueError when the source does not offer that voice.
+def set_member_voice(mid: str, vid: str, source: str = LOCAL) -> Voice:
+    from harness.voice import choices
+
+    if source == LOCAL:
+        v = voice(vid)
+    else:
+        src = SOURCES.get(source)
+        v = next((x for x in src.voices() if x.id == vid), None) if src else None
+    if v is None:
+        raise ValueError(f"{vid!r} is not one of the voices.")
+    with private_json.locked("voice.lock"):
+        doc = choices.saved()
+        pick = {"source": v.source, "voice": v.id}
+        if mid == "haskap":
+            doc["haskap_voice"] = pick
+        else:
+            others = doc.get("member_voices") if isinstance(doc.get("member_voices"), dict) else {}
+            doc["member_voices"] = {**others, mid: pick}
+        private_json.write_json(choices.settings_file(), {**doc, "version": 1})
+    return v
+
+
+# Saves Haskap's voice as voice.haskap_voice. Errors: ValueError (set_member_voice).
+def set_haskap_voice(vid: str, source: str = LOCAL) -> Voice:
+    return set_member_voice("haskap", vid, source)
+
+
+# Returns: {member id: Voice} for members (ids in order, Haskap's "haskap" among them): each
+#   keeps the voice it has in taken (kept for the call), else gets the voice its setting names
+#   (Haskap first) when no member has it, else the first local voice no member has. No two
+#   members share one while voices last (then local voices are reused in order).
+def assign(members: list[str], taken: dict[str, str] | None = None) -> dict[str, Voice]:
+    pinned = voices()
+    if not pinned:
+        return {}
+    out: dict[str, Voice] = {}
+    used = lambda: {v.id for v in out.values()}  # the ids taken so far
+    known = {v.id: v for v in pinned}
+    for src in SOURCES.values():
+        if not src.refusal():
+            known.update({v.id: v for v in src.voices()})
+    for m in members:
+        had = known.get((taken or {}).get(m, ""))
+        if had is not None and had.id not in used():
+            out[m] = had
+    for m in sorted(members, key=lambda x: x != "haskap"):
+        if m in out:
+            continue
+        want = chosen_voice(member_choice(m))
+        if want is None and m == "haskap":
+            want = pinned[0]
+        if want is not None and want.id not in used():
+            out[m] = want
+    for m in members:
+        if m in out:
+            continue
+        free = [v for v in pinned if v.id not in used()]
+        out[m] = free[0] if free else pinned[len(out) % len(pinned)]
+    return out
+
+
+# ---------------------------------------------------------------- audio
+
+# Returns: 16-bit little-endian mono PCM at rate as 16-bit PCM at RATE (each output sample the
+#   mean of its span).
+def resample(pcm: bytes, rate: int) -> bytes:
+    a = array.array("h")
+    a.frombytes(pcm[:len(pcm) - len(pcm) % 2])
+    if sys.byteorder != "little":
+        a.byteswap()
+    if rate == RATE or not a:
+        out = a
+    else:
+        ratio = rate / RATE
+        n = int(len(a) / ratio)
+        out = array.array("h", [0] * n)
+        for i in range(n):
+            lo = int(i * ratio)
+            hi = max(lo + 1, int((i + 1) * ratio))
+            span = a[lo:hi]
+            out[i] = int(sum(span) / len(span)) if span else 0
+    if sys.byteorder != "little":
+        out.byteswap()
+    return out.tobytes()
+
+
+# Returns: 16-bit little-endian mono PCM at rate as a WAV file's bytes.
+def wav(pcm: bytes, rate: int) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return out.getvalue()
+
+
+# ---------------------------------------------------------------- speaking and listening
+
+# Kokoro in its own confined driver: says a text sentence by sentence.
+class Speaker:
+    def __init__(self, rt: runtime.Runtime, inst: Installed):
+        from harness.voice.worker import Worker
+
+        self.mu = threading.Lock()
+        self.worker = Worker("speech", engine=rt.engine, shown=[inst.home, *inst.files()],
+                             tts={"model": str(inst.model), "voices": str(inst.voices),
+                                  "tokens": str(inst.tokens), "lexicon": str(inst.lexicon),
+                                  "threads": 2},
+                             memory_mb=int(declared().get("memory_mb") or 3072))
+        self.worker.start()
+
+    # Yields: (shown sentence, rate, 16-bit PCM) for each sentence of text, as each is made;
+    #   stops (and tells the driver) once cancel is set.
+    def say(self, text: str, v: Voice, cancel: threading.Event, speed: float = 1.0):
+        from harness.voice.worker import WorkerError
+
+        rid = f"s{time.monotonic_ns()}"
+        with self.mu:
+            self.worker.send({"op": "say", "id": rid, "text": text, "sid": v.speaker,
+                              "speed": speed})
+            told = False
+            while True:
+                if cancel.is_set() and not told:
+                    self.worker.send({"op": "cancel", "id": rid})
+                    told = True
+                got = self.worker.get(0.1)
+                if got is None:
+                    if not self.worker.alive():
+                        raise WorkerError("the speech engine stopped: " + self.worker.said())
+                    continue
+                if got.get("id") != rid:
+                    continue
+                if got.get("op") == "said":
+                    return
+                if got.get("op") == "error":
+                    raise WorkerError(f"the voice could not speak: {got.get('error')}")
+                if got.get("op") == "audio" and not cancel.is_set():
+                    yield (str(got.get("shown") or ""), int(got.get("rate") or 24000),
+                           base64.b64decode(str(got.get("pcm") or "")))
+
+    def close(self) -> None:
+        self.worker.close()
+
+
+# Silero VAD in its own confined driver: hears when someone starts and stops talking.
+class Listener:
+    def __init__(self, rt: runtime.Runtime, inst: Installed):
+        from harness.voice.worker import Worker
+
+        self.mu = threading.Lock()
+        self.worker = Worker("listen", engine=rt.engine, shown=[inst.home, inst.vad],
+                             vad={"model": str(inst.vad), "min_silence": 0.6,
+                                  "min_speech": 0.25},
+                             memory_mb=1024)
+        self.worker.start()
+
+    # Returns: {"speech": a voice now, "segments": [16-bit PCM at RATE of each utterance that
+    #   ended]} for pcm (16-bit at RATE).
+    # Errors: WorkerError when the driver stopped or did not answer.
+    def hear(self, pcm: bytes) -> dict:
+        from harness.voice.worker import WorkerError
+
+        with self.mu:
+            self.worker.send({"op": "hear", "pcm": base64.b64encode(pcm).decode()})
+            while True:
+                got = self.worker.get(10.0)
+                if got is None:
+                    raise WorkerError("the speech engine did not answer: " + self.worker.said())
+                if got.get("op") == "heard":
+                    return {"speech": bool(got.get("speech")),
+                            "segments": [base64.b64decode(s) for s in got.get("segments") or []]}
+                if got.get("op") == "error":
+                    raise WorkerError(str(got.get("error") or "no answer"))
+
+    def reset(self) -> None:
+        with self.mu:
+            self.worker.send({"op": "reset"})
+            self.worker.get(5.0)
+
+    def close(self) -> None:
+        self.worker.close()
+
+
+# The engine a call speaks, hears and transcribes with on this computer: a Speaker and a Listener
+#   started for the call, and voice input's transcription (harness.voice.transcribe) for what was
+#   said. Errors: worker.WorkerError when the speech is not installed or does not start.
+class LocalEngine:
+    def __init__(self):
+        from harness.voice.worker import WorkerError
+
+        rt, inst = runtime.find(), find()
+        if rt is None or inst is None:
+            raise WorkerError(state()["detail"])
+        self.speaker = Speaker(rt, inst)
+        try:
+            self.listener = Listener(rt, inst)
+        except BaseException:
+            self.speaker.close()
+            raise
+
+    def say(self, text: str, v: Voice, cancel: threading.Event):
+        return self.speaker.say(text, v, cancel)
+
+    def hear(self, pcm: bytes) -> dict:
+        return self.listener.hear(pcm)
+
+    def reset(self) -> None:
+        self.listener.reset()
+
+    # Returns: The words in pcm (16-bit at RATE), "" when none.
+    def transcribe(self, pcm: bytes) -> str:
+        from harness.voice import transcribe
+
+        if len(pcm) < RATE * 2 * transcribe.MIN_SECONDS:
+            return ""
+        try:
+            return str(transcribe.transcribe(wav(pcm, RATE)).get("text") or "").strip()
+        except transcribe.VoiceError:
+            return ""
+
+    def close(self) -> None:
+        self.speaker.close()
+        self.listener.close()
+
+
+# Says text with voice v once (Settings' Listen), in a driver of its own.
+# Returns: (rate, 16-bit PCM). Errors: worker.WorkerError when the speech is not installed or
+#   does not start.
+def sample(v: Voice, text: str = "") -> tuple[int, bytes]:
+    from harness.voice.worker import WorkerError
+
+    rt, inst = runtime.find(), find()
+    if rt is None or inst is None:
+        raise WorkerError(state()["detail"])
+    speaker = Speaker(rt, inst)
+    try:
+        clips = list(speaker.say(text or f"Hello, I'm {v.name}. This is how I sound on a call.",
+                                 v, threading.Event()))
+    finally:
+        speaker.close()
+    rate = clips[0][1] if clips else 24000
+    return rate, b"".join(c[2] for c in clips)

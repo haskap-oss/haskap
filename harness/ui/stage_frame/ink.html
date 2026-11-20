@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- harness/ui/stage_frame/ink.html
+     Purpose: The ink layer of a voice call's stage: Excalidraw 0.17.6 (the pinned build, unmodified) on a transparent canvas over what is shown, drawn by Haskap (its anchors laid out by the page) and by the person.
+     Used by: harness.ui.stage_view (served at /stage-frame/ink.html, sandboxed: an opaque origin, no request but these files), harness/ui/page/voice_call.js. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ink</title>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+#ink{position:absolute;inset:0}
+/* Only the drawing tools while the person draws: no menus, no library, no help. */
+.excalidraw .App-menu_top .layer-ui__wrapper__top-right,.excalidraw .main-menu-trigger,.excalidraw .help-icon,
+.excalidraw .layer-ui__wrapper__footer-right,.excalidraw .layer-ui__wrapper__footer-left .undo-redo-buttons~*{display:none!important}
+.excalidraw{--color-primary:var(--hk-accent,#4a6b60);--color-primary-darker:var(--hk-accent,#4a6b60);--color-primary-darkest:var(--hk-accent,#4a6b60)}
+.excalidraw .Island{background:var(--hk-raised,#fff)!important}
+/* Looking, not drawing: no controls at all over what is shown. */
+body:not(.drawing) .excalidraw .layer-ui__wrapper,body:not(.drawing) .excalidraw .zoom-actions,
+body:not(.drawing) .excalidraw .layer-ui__wrapper__footer-left{display:none!important}</style>
+</head><body><div id="ink"></div>
+<script src="ink-pre.js"></script>
+<script src="lib/react/umd/react.production.min.js"></script>
+<script src="lib/react-dom/umd/react-dom.production.min.js"></script>
+<script src="lib/excalidraw/dist/excalidraw.production.min.js"></script>
+<script src="ink.js"></script>
+</body></html>

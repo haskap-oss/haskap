@@ -242,7 +242,9 @@ def test_unknown_stale_and_tier_choice_are_said_as_such(cards, tmp_path):
         page.goto(page.js("return location.href"))
         page.js("await until(() => document.getElementById('tier-choice-kimi-code'), 30000); return 1")
         k = _card(page, "kimi-code")
-        assert k["tierSource"] == "none" and k["tierChoice"] and "Adagio" not in k["tier"]
+        # Asked first on its row: "Which Kimi Code plan are you on?", with the choice.
+        ask = page.js("return (document.getElementById(\x27tier-ask-kimi-code\x27) || {}).textContent || \x27\x27")
+        assert k["tierChoice"] and "Which Kimi Code plan are you on?" in ask and "Adagio" not in k["tier"]
         page.js("""const s = document.getElementById('tier-choice-kimi-code'); s.value = 'Pro';
                    s.dispatchEvent(new Event('change')); return 1""")
         page.js("await until(() => (document.getElementById('tier-kimi-code') || {dataset: {}}).dataset.source === 'owner', 30000); return 1")

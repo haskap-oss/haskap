@@ -40,7 +40,8 @@ def test_sign_in_with_github_shows_the_page_and_code_then_the_account(journey, c
                                                                      size):
     page = _open(journey, tmp_path, size)
     try:
-        assert "Not connected" in _card(page) and "Sign in with GitHub" in _card(page)
+        # Opened at its address: its Connect pop-up, with the sign-in.
+        assert page.js("return !!document.querySelector(\x27.modal #route-copilot\x27)") and "Sign in with GitHub" in _card(page)
         page.click("#copilot-connect")
         code = page.js("return (await until(() => document.getElementById('copilot-code'), 30000)).textContent")
         assert code == "WXYZ-1234"
@@ -51,8 +52,8 @@ def test_sign_in_with_github_shows_the_page_and_code_then_the_account(journey, c
         assert page.js("return document.getElementById('state-copilot').dataset.state") == "signing_in"
         copilot.switch("approve")
         page.js("await until(() => document.getElementById('who-copilot'), 30000); return 1")
-        if size == "phone":
-            page.click("#details-toggle-copilot")
+        # Signed in: the pop-up closed and the row is open in Connected.
+        assert page.js("return !document.querySelector(\x27.modal\x27) && !!document.querySelector(\x27#provider-cards > #route-copilot\x27)")
         text = _card(page)
         assert "Signed in as octocat" in text and "Disconnect" in text
         # The plan in GitHub's own words (the card writes its first letter large).
@@ -73,7 +74,7 @@ def test_cancel_connects_nothing(journey, copilot, tmp_path):
         page.js("await until(() => document.getElementById('copilot-cancel'), 30000); return 1")
         page.click("#copilot-cancel")
         page.js("await until(() => document.getElementById('msg-copilot')?.textContent === 'Sign-in cancelled.', 15000); return 1")
-        assert "Not connected" in _card(page)
+        assert "Sign in with GitHub" in _card(page) and page.js("return !!document.querySelector(\x27.modal #route-copilot\x27)")
         assert not page.js("return !!document.getElementById('copilot-code')")
         assert page.errors == []
     finally:

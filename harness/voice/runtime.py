@@ -94,9 +94,10 @@ WORDS = ("id", "label", "summary", "good_at", "languages", "memory_mb")
 
 
 # Returns: The section without the other models one may choose (voice.choices, each installed
-#   on its own, harness.voice.choices) and without the default model's WORDS.
+#   on its own, harness.voice.choices), without the voice call's speech (voice.speech, installed
+#   on its own, harness.voice.speech) and without the default model's WORDS.
 def pinned(decl: dict) -> dict:
-    out = {k: v for k, v in decl.items() if k != "choices"}
+    out = {k: v for k, v in decl.items() if k not in ("choices", "speech", "stage")}
     if isinstance(out.get("model"), dict):
         out["model"] = {k: v for k, v in out["model"].items() if k not in WORDS}
     return out
