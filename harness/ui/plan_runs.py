@@ -201,7 +201,7 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
         blockers.append("Haskap is still answering: wait for it to finish.")
     if manifests and not any(c["startable"] for c in compute):
         blockers.append("It cannot run on this computer or on a machine: "
-                        + (compute[0]["why"] if compute else "no step can run here") + ".")
+                        + (compute[0]["why"] if compute else "no step can run here").rstrip(".") + ".")
     # The project the conversation was started on, while it is there; else the one chosen now.
     started_on = v.get("project") if isinstance(v.get("project"), dict) else None
     from pathlib import Path

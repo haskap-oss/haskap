@@ -33,9 +33,11 @@
     borders:{none:'None',subtle:'Subtle',strong:'Strong'},
     shadows:{none:'None',soft:'Soft',deep:'Deep',hard:'Hard edge'},
     density:{compact:'Compact',comfortable:'Comfortable',spacious:'Spacious'},
+    // On a Flat theme: the composer on the page's own color, or raised a step lighter.
+    composer:{page:'Same as the page',raised:'Raised'},
     displayWeight:{400:'Regular',500:'Medium',600:'Semibold',700:'Bold',800:'Extra bold'}
   };
-  const STYLE_DEFAULT={material:'opal',corners:'rounded',borders:'subtle',shadows:'soft'};
+  const STYLE_DEFAULT={material:'opal',corners:'rounded',borders:'subtle',shadows:'soft',composer:'page'};
   // The page's own colors (index.html :root), as a palette: what an empty palette means.
   const BASE={light:['#F3F4F3','#222A29','#354B43','#FBFCFB','#58615F','#D6DCD9'],dark:['#141618','#ECEFF1','#D0D7DE','#24272B','#BEC4C9','#464D54']};
   const pal=(light,dark)=>({light:Object.fromEntries(COLORS.map((k,i)=>[k,light[i]])),dark:Object.fromEntries(COLORS.map((k,i)=>[k,(dark||light)[i]]))});
@@ -47,7 +49,7 @@
     {id:'smoke',family:'Opal',name:'Smoke',about:'Smoky grey glass, dark in both modes.',colors:pal(['#242628','#F0F2F1','#B8CCC2','#303336','#C0C6C3','#4B5350']),style:{...STYLE_DEFAULT},text:{}},
     {id:'midnight',family:'Opal',name:'Midnight',about:'Deep blue-black glass with a cool accent.',colors:pal(['#11151B','#EDF1F7','#ACC4E5','#1C2430','#B2C0D2','#394A60']),style:{...STYLE_DEFAULT},text:{}},
     {id:'ocean',family:'Opal',name:'Ocean',about:'Sea-blue glass, light by day and deep at night.',colors:pal(['#EAF2F7','#203541','#315C73','#F2F8FC','#516772','#C7D8E2'],['#121C24','#E6F0F6','#94C1DB','#1B2A35','#A9BFCD','#36505F']),style:{...STYLE_DEFAULT},text:{}},
-    {id:'graphite',name:'Graphite',about:'Plain white or near-black, light borders, a round composer and a clean sans.',colors:pal(['#FFFFFF','#0D0D0D','#0D0D0D','#F7F7F7','#5D5D5D','#E3E3E3'],['#212121','#ECECEC','#ECECEC','#2A2A2A','#B4B4B4','#3D3D3D']),style:{material:'flat',corners:'pill',borders:'subtle',shadows:'soft'},text:{bodyFont:'inter',displayFont:'inter',displayWeight:600,fontSize:15}},
+    {id:'graphite',name:'Graphite',about:'Plain white or near-black, light borders, a round composer and a clean sans.',colors:pal(['#FFFFFF','#0D0D0D','#0D0D0D','#F7F7F7','#5D5D5D','#E3E3E3'],['#212121','#ECECEC','#ECECEC','#2A2A2A','#B4B4B4','#3D3D3D']),style:{material:'flat',corners:'pill',borders:'subtle',shadows:'soft',composer:'raised'},text:{bodyFont:'inter',displayFont:'inter',displayWeight:600,fontSize:15}},
     {id:'parchment',name:'Parchment',about:'Warm cream, serif headings and a clay accent on soft surfaces.',colors:pal(['#F4F1EA','#2B2A27','#A3492A','#FBF9F4','#615D55','#DDD6C8'],['#262624','#F2F0E8','#D97757','#30302E','#BDB9AE','#4A4843']),style:{material:'solid',corners:'rounded',borders:'subtle',shadows:'soft'},text:{bodyFont:'dmsans',displayFont:'newsreader',displayWeight:500,fontSize:15}},
     {id:'swiss',name:'Swiss',about:'Square corners, black rules, a signal red and a bold sans.',colors:pal(['#FFFFFF','#000000','#C8001A','#F2F2F2','#474747','#000000'],['#000000','#FFFFFF','#FF4D4D','#121212','#C2C2C2','#FFFFFF']),style:{material:'flat',corners:'sharp',borders:'strong',shadows:'none'},text:{bodyFont:'inter',displayFont:'spacegrotesk',displayWeight:700}},
     {id:'terminal',name:'Terminal',about:'Square corners, monospace type and green on black.',colors:pal(['#0B0F0B','#D2F5CE','#4ADE6B','#111811','#93BD8E','#2B3D2A']),style:{material:'outlined',corners:'sharp',borders:'subtle',shadows:'none'},text:{bodyFont:'jetbrainsmono',displayFont:'ibmplexmono',displayWeight:600,fontSize:13,density:'compact'}},
@@ -182,7 +184,7 @@
   :root[data-material]:not([data-material=opal]) .composer .box,:root[data-material]:not([data-material=opal]) .composer .box:focus-within{background:var(--raised);border:1px solid var(--line);box-shadow:var(--surface-shadow,none)}
   :root[data-material]:not([data-material=opal]) :is(.card,.pcard,.set-card,.sheet,.summary){box-shadow:var(--surface-shadow,none)}
   :root[data-material]:not([data-material=opal]) .modal.signin .sheet{background:var(--raised);border:1px solid var(--line);box-shadow:var(--surface-shadow,none)}
-  :root[data-material=flat]:not([data-material=opal]) .composer .box,:root[data-material=flat]:not([data-material=opal]) .composer .box:focus-within{background:var(--bg)}
+  :root[data-material=flat]:not([data-material=opal]) .composer .box,:root[data-material=flat]:not([data-material=opal]) .composer .box:focus-within{background:var(--composer-fill,var(--bg))}
   :root[data-material=flat]:not([data-material=opal]) .side{box-shadow:none}
   :root[data-material=solid]:not([data-material=opal]) .side{background:var(--raised);border-color:var(--line-soft)}
   :root[data-material=outlined] :is(${SURFACES}),:root[data-material=outlined] .composer .box:focus-within{background:var(--bg);border:1px solid var(--line)}
@@ -243,12 +245,15 @@
     if(st.material!=='opal'){
       s+='--pearl-sheen:transparent;--pearl-glint:transparent;--pearl-rim-shadow:transparent;--pearl-depth:transparent;--chrome-line:transparent;';
       s+=st.material==='outlined'?'--chrome:'+p.background+';--pearl-glass:'+p.background+';':'--chrome:'+p.panel+';--pearl-glass:'+(st.material==='flat'?p.background:p.panel)+';--side:'+p.panel+';--raised:'+p.panel+';';
-      if(st.material==='flat')s+='--panel:'+mix(p.panel,p.ink,.05)+';';
+      if(st.material==='flat')s+='--panel:'+mix(p.panel,p.ink,.05)+';--composer-fill:'+composerFill(p,st.composer)+';';
     }
     s+=shadowCSS(st.shadows,dark);
     if(st.borders==='strong')s+='--line:'+mix(p.background,p.ink,.45)+';--line-soft:'+mix(p.background,p.ink,.25)+';';
     return s;
   }
+  // A Flat theme's composer: the page's color, or raised a step lighter (white stays white;
+  // a dark page gets a slightly lighter surface, as a raised field does there).
+  function composerFill(p,composer){return composer==='raised'?mix(p.background,'#FFFFFF',luminance(p.background)<.2?.07:.6):p.background;}
   // Mixes two hex colors (t of b into a).
   function mix(a,b,t){const x=a.slice(1).match(/../g).map(h=>parseInt(h,16)),y=b.slice(1).match(/../g).map(h=>parseInt(h,16));return '#'+x.map((v,i)=>Math.round(v+(y[i]-v)*t).toString(16).padStart(2,'0')).join('').toUpperCase();}
   const DISPLAY='.empty h2,.brand,.modal.signin .sheet>h3,.settings-body h2,.libpage>h2,.page>h2,.main:has([data-part=welcome])>.hdr .title';
@@ -496,7 +501,7 @@
     const content=make('span','as-theme-mini-content');content.append(make('span','as-theme-aa','Aa'));
     for(const width of [80,62]){const row=make('span','as-theme-text-line');row.style.width=width+'%';content.append(row);}
     const accent=make('span','as-theme-accent-line');accent.style.background=p.accent;
-    const composer=make('span','as-theme-composer');composer.style.borderColor=st.borders==='strong'?p.ink:p.border;composer.style.background=st.material==='flat'?p.background:p.panel;
+    const composer=make('span','as-theme-composer');composer.style.borderColor=st.borders==='strong'?p.ink:p.border;composer.style.background=st.material==='flat'?composerFill(p,st.composer):p.panel;
     content.append(accent,composer);box.append(nav,content);return box;
   }
   // Returns: a theme tile (button.as-theme-tile): its preview and its name.

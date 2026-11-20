@@ -20,7 +20,8 @@
     corners:{sharp:'Square corners everywhere.',slight:'Corners rounded a little (4 px at most).',rounded:'Soft rounded corners, as Haskap has today.',pill:'Fully round buttons, fields and composer.'},
     borders:{none:'No outlines on panels and cards.',subtle:'Light outlines.',strong:'Outlines in the text color.'},
     shadows:{none:'Flat: no shadows.',soft:'A light shadow under panels.',deep:'A deeper, softer shadow.',hard:'A solid offset shadow, like print.'},
-    density:{compact:'More fits on screen.',comfortable:'The usual spacing.',spacious:'More room between things.'}
+    density:{compact:'More fits on screen.',comfortable:'The usual spacing.',spacious:'More room between things.'},
+    composer:{page:'The composer sits on the page color.',raised:'The composer is a step lighter than the page.'}
   };
   const EFFECT_ABOUT={off:['None','A plain background. The default.'],aurora:['Aurora','Soft colored light drifting slowly.'],silk:['Silk','Flowing ribbons of color.'],tide:['Tide','Gentle waves rolling along the bottom.'],grid:['Dot grid','A fine grid of dots gliding past.'],fireflies:['Fireflies','Small glowing points that drift and fade.'],image:['Your picture','A picture of your own, dimmed and blurred to taste.']};
   const DRAFT_IMAGE='img-draft',CURRENT_IMAGE='img-current';
@@ -109,7 +110,7 @@
   .tw-preview:not([data-material=opal]) .tw-side{background:var(--side);box-shadow:var(--tw-shadow)}
   .tw-preview:not([data-material=opal]) .tw-composer{background:var(--raised);border-color:var(--line);box-shadow:var(--tw-shadow)}
   .tw-preview:not([data-material=opal]) .tw-card{box-shadow:var(--tw-shadow)}
-  .tw-preview[data-material=flat] .tw-side{box-shadow:none}.tw-preview[data-material=flat] .tw-composer{background:var(--bg)}
+  .tw-preview[data-material=flat] .tw-side{box-shadow:none}.tw-preview[data-material=flat] .tw-composer{background:var(--composer-fill,var(--bg))}
   .tw-preview[data-material=solid] .tw-side{background:var(--raised);border-color:var(--line-soft)}
   .tw-preview[data-material=outlined] :is(.tw-side,.tw-composer,.tw-card){background:var(--bg);border-color:var(--line)}
   .tw-preview[data-material=outlined] .tw-bubble{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
@@ -290,6 +291,7 @@
       controls.append(radioCards('tw-corners','Corners',C.corners,draft.style.corners,v=>{draft.style.corners=v;render();},ABOUT.corners));
       if(draft.style.corners==='rounded')controls.append(slider('Corner size',8,28,1,draft.material.radius,' px',n=>{draft.material.radius=n;render(true);},'tw-radius'));
       controls.append(radioCards('tw-material','Material',C.material,draft.style.material,v=>{draft.style.material=v;render();},ABOUT.material));
+      if(draft.style.material==='flat')controls.append(radioCards('tw-composer','Composer',C.composer,draft.style.composer||'page',v=>{draft.style.composer=v;render(true);},ABOUT.composer));
       if(draft.style.material==='opal'){const g=make('div','tw-fields');g.append(slider('Glass see-through',20,95,1,draft.material.opacity,'%',n=>{draft.material.opacity=n;render(true);},'tw-opacity'),slider('Glass blur',0,32,1,draft.material.blur,' px',n=>{draft.material.blur=n;render(true);},'tw-blur'));controls.append(g);}
       controls.append(radioCards('tw-borders','Borders',C.borders,draft.style.borders,v=>{draft.style.borders=v;render(true);},ABOUT.borders));
       controls.append(radioCards('tw-shadows','Shadows',C.shadows,draft.style.shadows,v=>{draft.style.shadows=v;render(true);},ABOUT.shadows));

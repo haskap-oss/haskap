@@ -163,6 +163,7 @@ APPLIED = """const probe = document.createElement('div'); probe.innerHTML =
     glass: getComputedStyle(document.querySelector('.side')).backdropFilter,
     body: getComputedStyle(document.body).fontFamily, heading: getComputedStyle(document.querySelector('.empty h2, .brand')).fontFamily,
     bg: getComputedStyle(document.body).backgroundColor, ink: getComputedStyle(document.body).color,
+    composerBg: getComputedStyle(document.querySelector('.composer .box')).backgroundColor,
     primary: [getComputedStyle(document.getElementById('pr-primary')).color, getComputedStyle(document.getElementById('pr-primary')).backgroundColor],
     link: getComputedStyle(document.getElementById('pr-link')).color};
   s.close(); probe.remove(); return out;"""
@@ -213,6 +214,16 @@ def test_every_theme_applies_its_corners_material_and_fonts(served, tmp_path, sc
         # Readable as drawn: text and links on the page, the primary button's words on its fill.
         assert _contrast(g["ink"], g["bg"]) >= 4.5 and _contrast(g["link"], g["bg"]) >= 4.5, (theme, g)
         assert _contrast(*g["primary"]) >= 4.5, (theme, g["primary"])
+    # Flat composers: Graphite's is raised (white on white by day, a step lighter than the page
+    # at night); Swiss and Paper keep theirs on the page's own color.
+    g = got["graphite"]
+    if scheme == "dark":
+        assert g["composerBg"] != g["bg"] and _contrast(g["composerBg"], "rgb(0, 0, 0)") > _contrast(g["bg"], "rgb(0, 0, 0)"), g
+        assert _contrast(g["composerBg"], g["bg"]) < 1.4, g
+    else:
+        assert g["composerBg"] == g["bg"], g
+    for theme in ("swiss", "paper"):
+        assert got[theme]["composerBg"] == got[theme]["bg"], (theme, got[theme])
     # Every theme is distinct at a glance: no two share background, material, corners and font.
     looks = {(got[t]["bg"], got[t]["material"], got[t]["corners"], got[t]["body"]) for t in BUILTIN}
     assert len(looks) == len(BUILTIN)

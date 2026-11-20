@@ -376,8 +376,13 @@ def compute_of(m) -> list[dict]:
                       else "" if "machine" in support.AVAILABLE_COMPUTE
                       else "Running a whole entry on a machine is not built yet.")
     else:
-        working = [c for c in support.CONNECTIONS if not support.refusal(m, c, "local")]
-        local_why = "" if working else "It does not work on any connection here yet."
+        refusals = {c: support.refusal(m, c, "local") for c in support.CONNECTIONS}
+        working = [c for c, why in refusals.items() if not why]
+        # When every connection refuses it for the same reason (a piece this computer lacks,
+        # such as the virtual display), that reason is the one said, not a vaguer one.
+        reasons = set(refusals.values())
+        local_why = ("" if working else next(iter(reasons)).rstrip(".") + "."
+                     if len(reasons) == 1 else "It does not work on any connection here yet.")
         # The support rules' own reason, on a connection it works on here.
         machine_why = (support.refusal(m, working[0], "machine") if working
                       else "It does not work on any connection here yet.")
