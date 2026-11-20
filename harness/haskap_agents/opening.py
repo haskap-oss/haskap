@@ -1,9 +1,12 @@
 # harness/haskap_agents/opening.py
 # Purpose: Haskap's own first message of New agent and New workflow (Agents and workflows, or a
 #   skill pack's "Make an agent with it" and "Add to a workflow" in the Catalog): what Haskap can
-#   make, the installed skill packs and catalog entries that fit the person's repository, and three
-#   suggestions. Assembled here from real data, with no model call, so it shows at once and costs
-#   nothing; a suggestion is sent as the person's message, and the conversation goes on as any.
+#   make, what an agent or workflow has and how making one goes, and three examples fitted to the
+#   installed skill packs, catalog entries and the person's repository, all in one scripted
+#   message (``text``). Assembled here from real data, with no model call, so it shows at once and
+#   costs nothing. The page draws it as Haskap's first message in an ordinary conversation; the
+#   person replies, and the conversation goes on as any. ``suggestions`` stay in the answer for
+#   callers that offer them; the page writes them into the message instead.
 # Used by: harness.ui.agents_routes (GET /api/agents/opening; POST /api/agents/planner keeps it as
 #   the conversation's first message, harness.haskap_agents.planner.create), page/new_planner.js,
 #   tests/haskap_agents/test_opening.py.
@@ -287,6 +290,41 @@ def _workflow(rows: list[dict], pack: dict | None) -> tuple[str, list[dict]]:
         chain(work[3] if len(work) > 3 else None, checks[0] if checks else None))
 
 
+# What an agent or a workflow is and how making one goes, said after the lead in every opening.
+_CAN = {
+    "agent": ("**What an agent has**\n"
+              "- Its own instructions, for one job you do often.\n"
+              "- The tools you allow it, and skills from your installed skill packs.\n"
+              "- Haskap's controls on every run: the sandbox, risky-command checks, recorded "
+              "search, your spending limit and the approval mode you choose.\n\n"
+              "**How it goes**\n"
+              "Tell me what it should do. I'll ask what I need, then propose it: its name, "
+              "instructions, tools and skills. Nothing is kept until you press Save agent."),
+    "workflow": ("**What a workflow has**\n"
+                 "- Steps, each a catalog entry or skill, run whole at its pinned version.\n"
+                 "- Checks between steps, and the approval mode you choose before anything "
+                 "is kept.\n"
+                 "- The same controls on every step: the sandbox, risky-command checks, "
+                 "recorded search and your spending limit.\n\n"
+                 "**How it goes**\n"
+                 "Tell me the goal, what it starts from and what you expect at the end. I'll "
+                 "plan the steps and show you the plan before anything runs. It's kept on the "
+                 "Workflows tab."),
+}
+# The closing of a lead written for clickable suggestions ("…, or pick one:").
+_PICK = re.compile(r"\s*Tell me what (?:it should do|you need), or pick one:\s*$")
+
+
+# Returns: Haskap's whole opening message (Markdown, as its conversation messages are): the
+#   ``lead`` (what it can make here), what an agent or workflow has and how making one goes, and
+#   the ``suggestions`` as examples written into the message, the person's to type or adapt.
+def message(kind: str, lead: str, suggestions: list[dict]) -> str:
+    parts = ["I'm Haskap. " + _PICK.sub("", lead).strip(), _CAN[kind]]
+    if suggestions:
+        parts.append("**For example**\n" + "\n".join(f"- {s['request']}" for s in suggestions))
+    return "\n\n".join(parts)
+
+
 # Assembles Haskap's opening of New agent or New workflow, with no model call.
 # Inputs: ``kind`` "agent" or "workflow"; ``pack`` a skill pack's entry id chosen in the Catalog
 #   ("" for none); ``repo`` the person's repository (its folder), whose file names say which
@@ -305,9 +343,9 @@ def assemble(kind: str, *, pack: str = "", repo: Path | str | None = None) -> di
         if chosen is None:
             raise ValueError(f"{pack!r} is not a skill pack of the catalog")
     place = (Path(repo).resolve().name if repo else "") or "my project"
-    text, suggestions = (_agent(rows, chosen, place) if kind == "agent"
+    lead, suggestions = (_agent(rows, chosen, place) if kind == "agent"
                          else _workflow(rows, chosen))
-    return {"kind": kind, "text": text, "suggestions": suggestions,
+    return {"kind": kind, "text": message(kind, lead, suggestions), "suggestions": suggestions,
             "pack": ({k: chosen[k] for k in ("id", "name", "installed", "skills")}
                      if chosen else None),
             "signals": sorted(signals)}
