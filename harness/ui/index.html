@@ -5310,6 +5310,10 @@ const HELP = [
     'Billed per token on the Kimi Open Platform, a separate account from Kimi Code: a key for one does not work on the other. Recharge at least $1 before first use; the total recharged sets your rate-limit tier, and the first tier allows one request at a time. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance or project budgets. Settings: `platform.kimi.ai`, or `platform.kimi.com` for China accounts.'],
    links: [['Model providers', 'settings', 'models']]},
+  {id: 'provider-qwen', sub: true, q: 'Qwen API (Alibaba Cloud)', a: [
+    'A pay-per-use key from Alibaba Cloud Model Studio, for Qwen models, billed per token to your Alibaba Cloud account in the key’s region. A key works only in its region (Singapore or China). Once Singapore’s free quota for new accounts is used up, billing goes on unless Free Quota Only is on. Each call counts toward the run’s API spending limit.',
+    '**Haskap cannot read or change** your balance or quotas. Settings: `modelstudio.console.alibabacloud.com` (Singapore) or `bailian.console.aliyun.com` (China).'],
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-local', sub: true, q: 'Local model (your own server)', a: [
     'A model server you run yourself, on this computer or your network (llama.cpp’s server, Ollama or vLLM): anything that serves the OpenAI Chat Completions API and its model list. Give its address (ending in `/v1`; llama.cpp’s server listens on port 8080 of this computer, Ollama’s on 11434) and the names of the models it serves, and a key only if you started the server with one. Connect reads its model list; no model is called to check it. Haskap downloads no model and bundles no server.',
     'Every request goes through Haskap’s proxy like any connection’s: on the run’s grant, within its limits, recorded with the run. It costs nothing, since your server bills nobody. A model’s family is read from its name (gpt-oss is OpenAI’s, Qwen is Alibaba’s…), so review by another family still holds.'],
