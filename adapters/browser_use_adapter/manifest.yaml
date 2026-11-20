@@ -77,7 +77,9 @@ network:
   # Its jail reaches only the model proxy and the browser relay; the browser reaches the web
   # through its own way out (public addresses only, ports 80 and 443), never the entry.
   models: proxy-only
-  search: none
+  # Its own search() (Agent(web_search=True)), answered by Haskap's search service: each
+  # search recorded and held to the run's search limit.
+  search: haskap
 sandbox:
   workspace: none
   # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay).
@@ -93,7 +95,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search: blocked
+  search: recorded
   # The Python its model writes runs in its own REPL worker, so no hook can check a cell
   # before it runs: it runs unchecked inside the sandbox. Every program it (or a cell) starts
   # is checked at the kernel before it runs, and a refused one fails with "Operation not

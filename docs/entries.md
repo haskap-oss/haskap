@@ -1652,7 +1652,7 @@ These are the only features that stay out, because restoring them would break a 
   * claude-seo's Google, DataForSEO, Moz, Bing, maps and image-generation skills.
   * Scientific Writer's Perplexity research, OpenRouter pictures and AI conversion, and its
     Google Scholar search (a scraper of a service against its terms).
-  * Excalidraw+, browser-use's own search, promptfoo sharing.
+  * Excalidraw+, promptfoo sharing (browser-use's own search runs on Haskap's search).
   * VideoLingo's cloud dubbing voices.
   * Podcastfy's ElevenLabs, OpenAI and Google voices, and its Gemini-only features (a podcast
     from a topic alone, which Gemini searches for, and pictures as material).
