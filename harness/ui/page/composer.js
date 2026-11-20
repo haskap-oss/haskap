@@ -52,8 +52,6 @@
 .cmp-voice-mute[aria-pressed=true]{background:var(--panel)} .cmp-voice-mute[aria-pressed=true] svg{stroke:var(--st-failed)}
 .cmp-voice-end{background:var(--accent-fill)} .cmp-voice-end svg{stroke:var(--on-accent)}
 .cmp-voice-call{background:color-mix(in srgb,var(--st-completed) 30%,var(--raised))} .cmp-voice-call svg{stroke:var(--ink)}
-.box-bar .cmp-call{margin-left:auto;width:36px;min-width:36px;height:36px;min-height:36px} .box-bar .cmp-call[hidden]{display:none}
-.box-bar .cmp-call:not([hidden]) + .send{margin-left:8px}
 .cmp-voice-call:hover{background:color-mix(in srgb,var(--st-completed) 45%,var(--raised))}
 .cmp-voice-end:hover{background:var(--accent-hover)}
 .cmp-wave{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;min-height:26px;margin:0 0 8px}
@@ -151,20 +149,8 @@
     let busy = false;
     const voiceWanted = opts.voice !== false;
 
-    // A voice call with Haskap and its guests (page/voice_call.js): always in the bar, beside the
-    // round button, in a conversation (never hidden inside voice mode). The words said on the
-    // call go into the chat; dictation here ends first.
-    let ring = null;
-    if (opts.call) {
-      ring = make('button', 'cmp-voice-btn cmp-voice-call cmp-call'); ring.type = 'button'; ring.dataset.voiceBtn = 'call';
-      ring.dataset.part = 'composer-call';
-      ring.setAttribute('aria-label', 'Start a voice call'); ring.title = 'Start a voice call with Haskap';
-      ring.append(icon(PHONE)); ring.onclick = () => { endVoice(); opts.call.start(); };
-      send.before(ring);
-    }
     // The one round button: voice while the box is empty (and nothing runs), else the arrow.
     function refresh() {
-      if (ring) ring.hidden = !opts.call.available();
       const m = send.dataset.mode || 'send';
       if (m !== 'send' && m !== 'voice') return;
       const empty = !input.value.trim() && !(box.querySelector('.files:not([hidden]) > *'));
@@ -191,6 +177,15 @@
       end.setAttribute('aria-label', 'End voice'); end.title = 'End voice'; end.append(icon(['M7 7l10 10', 'M17 7L7 17']));
       mute.onclick = () => toggleMute(mute); end.onclick = () => endVoice();
       ctl.append(mute);
+      // A voice call with Haskap and its guests (page/voice_call.js), between Mute and End: in a
+      // conversation, and on a fresh chat too (the call then starts its conversation). The words
+      // said there go into the chat; dictation here ends first.
+      if (opts.call && opts.call.available()) {
+        const ring = make('button', 'cmp-voice-btn cmp-voice-call'); ring.type = 'button'; ring.dataset.voiceBtn = 'call';
+        ring.setAttribute('aria-label', 'Start a voice call'); ring.title = 'Start a voice call with Haskap';
+        ring.append(icon(PHONE)); ring.onclick = () => { endVoice(); opts.call.start(); };
+        ctl.append(ring);
+      }
       ctl.append(end); send.after(ctl);
       wave = make('div', 'cmp-wave'); wave.dataset.part = 'composer-listening'; wave.setAttribute('role', 'status');
       wave.setAttribute('aria-label', 'Listening');
