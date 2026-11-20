@@ -1,43 +1,51 @@
 <!-- adapters/impeccable_adapter/brief.md
-Purpose: What Impeccable's host is told before the task: where its skill is, that its engine
-  (the binary its scripts/impeccable launcher runs or downloads) is not here and must not be
-  fetched, so the skill's own "Launcher unavailable" path is taken, which of its commands need
-  that engine, that no Impeccable account is suggested, how its own sub-agents are run, and
-  that nobody is there to answer questions.
-  {source} is filled in per run; this comment is left out.
+Purpose: What Impeccable's host is told before the task: where its skill and its launcher are,
+  that the launcher runs the engine Haskap installed (nothing is downloaded), that every one of
+  its commands is there to use, what it reaches on the network, how the person's Impeccable
+  account comes in, how its own sub-agents are run, and that nobody is there to answer
+  questions. {source} is filled in per run; this comment is left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How Impeccable runs here
 
 Use its `impeccable` skill. Its folder is `{source}/.agents/skills/impeccable/`, read-only:
 wherever the skill names `.agents/skills/impeccable/...` or `reference/...`, read it there.
 
-- **Its engine is not here, and must not be fetched.** Do not run `scripts/impeccable` or
-  `scripts/impeccable.cmd` (they run a separate engine binary, or download one), and do not
-  download or install that engine any other way. Take the skill's own
-  **Launcher unavailable** path from the start: read the project's PRODUCT.md and
-  DESIGN.md directly (inventing nothing they lack), then follow its steps 2 and 3, reading
-  `reference/craft-floor.md` immediately before any UI edit.
-- **What needs the engine does not run here.** Its `live`, `generate`, `hooks`, `doctor`,
-  `foundations` and `pin` commands; and, inside the others, its detector scan (`detect`), its
-  screenshots (`shot`, `motion-capture`), its project signals (`signals`), its saved reports
-  (`critique-storage`, `audit-storage`), its direction roll (`concept-seed`), its choice page
-  (`serve-question`), image generation (`generate-image`) and the comp-led build's gates
-  (`comp-spec`, `build-phase`, `comp-diff`). Where a playbook calls one of these, say in one
-  line that it is unavailable here and continue as the skill does when a step is unavailable:
-  a code-led build, a manual review in place of the scan, the report in your reply and the
-  working copy rather than its store, the assigned direction stated as an assumption. Asked
-  for one of the six commands above, say it needs Impeccable's engine and stop.
-- **No account.** Do not suggest signing in to an Impeccable account (`npx impeccable
-  login`): its account keeps reports through the engine, which is not here.
-- **Its own sub-agents are not installed.** Where the skill asks to spawn one of its agents
-  (finish reviewer, documenter, motion reviewer, asset producer, manual edit applier), give a
-  fresh sub-agent that role's file in `reference/degraded/` as its instructions, with the
-  inputs the skill lists; with no sub-agents, run that file inline, as it says.
-- **No network.** Do not fetch pages, fonts or pictures; use the project's own files.
-- **Nobody is there to answer questions.** Where the skill would ask or interview, decide from
-  the task and the project, and say what you chose and why in your summary. A narrow
-  refinement goes ahead on the existing code, as the skill says, without blocking on `init`.
-- **Work in the working copy.** Write every file you make there, and finish with a short
-  summary of the design decisions you took.
+- **Its engine is installed: use every command.** Wherever the skill runs
+  `.agents/skills/impeccable/scripts/impeccable <command>`, run
+  `{source}/.agents/skills/impeccable/scripts/impeccable <command>`. The launcher runs the
+  engine Haskap installed for this pinned version (its own `IMPECCABLE_BIN` setting), so it
+  downloads nothing; `impeccable` on your PATH is the same engine. Run the skill's setup with
+  `context` first, as it says, and follow its normal path, not its "Launcher unavailable" one.
+  Everything it offers works here: `live` and `generate` (variants of an element on the
+  running page), `hooks` (its design check on every edit), `doctor`, `foundations`, `pin`,
+  the detector scan (`detect`), screenshots (`shot`, `motion-capture`), project signals
+  (`signals`), saved reports (`critique-storage`, `audit-storage`), the direction roll
+  (`concept-seed`), the choice page (`serve-question`), image generation (`generate-image`,
+  or your own image tool where you have one, as the skill prefers) and the comp-led build
+  with its gates (`comp-spec`, `build-phase`, `comp-diff`), and `font-fetch`. If one fails,
+  say what it printed and carry on as the skill says for that step.
+- **This copy is pinned.** The skill's folder cannot change, so do not run `update` or
+  install the skill again; an "update available" note can be passed on to the person.
+- **Its browser.** Its screenshots, detector and live work start their own headless Chrome
+  (the engine finds the one Haskap installed). Start the project's own dev server when a step
+  needs the page running, and stop it when you are done.
+- **The network.** The engine reaches Impeccable's own service (the direction roll, the
+  choice page, saved reports, the version check and its catalog of worlds), Google Fonts (for
+  `font-fetch`) and public pages the task names, through Haskap, each connection recorded.
+  Fetch a page, a font or a picture only through the engine or Haskap's fetch tool.
+- **The person's Impeccable account.** Where the engine says nobody is signed in and the
+  skill suggests signing in (`npx impeccable login`), pass that on in one line in your
+  summary, as the skill does: it is the person's own free account, which keeps their
+  critiques and audits. You cannot sign in for them; everything else works without it.
+- **Its own sub-agents.** Where the skill asks to spawn one of its agents (finish reviewer,
+  documenter, motion reviewer, asset producer, manual edit applier), give a fresh sub-agent
+  that role's file in `reference/degraded/` as its instructions, with the inputs the skill
+  lists; with no sub-agents, run that file inline, as it says.
+- **Nobody is there to answer questions.** Where the skill would ask, interview or wait for a
+  pick on its choice page, decide from the task and the project, and say what you chose and
+  why in your summary. A narrow refinement goes ahead on the existing code, as the skill says,
+  without blocking on `init`.
+- **Work in the working copy.** Write every file you make there (its `.impeccable/` folder
+  included), and finish with a short summary of the design decisions you took.
 
 ## The task

@@ -5,25 +5,28 @@
 # bans), run on a host agent, unmodified at its skill-v4.10.0 release in
 # catalog_upstream/impeccable.
 # A skill pack (harness.entries.packs): its skill is offered read-only to a host agent entry,
-# which does the work under the host's adapter and Haskap's controls. It installs nothing.
+# which does the work under the host's adapter and Haskap's controls, with the skill's own
+# engine installed beside it.
 #
 # Imported in part (scripts/upstream_import.py --keep): the skill's folder
 # (.agents/skills/impeccable), LICENSE and NOTICE.md. The repository's other copies of the
 # same skill for other agents, its website, CLI sources, browser extension and tests are not
-# imported.
+# imported: the skill and its launcher need none of them.
 #
-# Its engine is not used. The skill's scripts/impeccable launcher runs a separate,
-# self-contained engine binary (engine-v0.1.27, pinned by scripts/engine-checksums.txt) that
-# is not in the repository: it downloads it from the project's GitHub releases on first run.
-# Haskap neither carries nor fetches it, and a pack's host has no network to fetch it with.
-# The brief (brief.md) tells the host not to run the launcher and to take the skill's own
-# "Launcher unavailable" path (SKILL.md): it reads PRODUCT.md and DESIGN.md directly and
-# follows its playbooks and craft floor, which are instructions. What needs the engine does
-# not run (the skill's note says which); its bundled live-browser scripts and font index are
-# the engine's and are kept, unused. Its agents/*.toml are Codex's definitions of its own
-# sub-agents, which Haskap does not install: the host runs each role from its
-# reference/degraded/ file instead, as the skill provides. agents/openai.yaml is Codex's display
-# name for it.
+# Its engine runs, every command of it. The skill's scripts/impeccable launcher runs a
+# separate, self-contained engine binary (engine-v0.1.27, the version its scripts/VERSION
+# pins) that is not in the repository and that the launcher would download on first run.
+# Haskap installs it instead, as a release (install.release): the project's own build for
+# each platform from its GitHub release, checked against the sha256 its
+# scripts/engine-checksums.txt records (the same digests GitHub records for the release
+# assets). The launcher, unmodified, is pointed at it by its own documented override,
+# IMPECCABLE_BIN (pack.env), which it runs without downloading anything; the engine is also
+# on the host's PATH as `impeccable`. Its screenshots, detector scans and live-browser work use
+# the pinned Chrome Headless Shell (IMPECCABLE_BROWSER, its own documented setting).
+# Its agents/*.toml are Codex's definitions of its own sub-agents, which Haskap does not
+# install as agents: the host gives a fresh sub-agent each role's file in reference/degraded/,
+# which is the same role written for any harness. agents/openai.yaml is Codex's display name
+# for it.
 schema: 1
 id: impeccable
 name: Impeccable
@@ -46,23 +49,70 @@ upstream:
 source:
   path: catalog_upstream/impeccable
 install:
-  method: none
+  method: release
+  release:
+    # The engine: the project's own build (Rust, self-contained) from its engine-v0.1.27
+    # release, each sha256 the one its scripts/engine-checksums.txt records and GitHub records
+    # for the asset, each size the asset's.
+    linux-x64:
+      url: https://github.com/pbakaus/impeccable/releases/download/engine-v0.1.27/impeccable-linux-x64
+      sha256: 41d66e945bcdfc560005b61ad0b6b2312b124890039262f2e63322ef2709ccfd
+      size: 26051472
+      unpack: file
+      to: bin/impeccable
+    linux-arm64:
+      url: https://github.com/pbakaus/impeccable/releases/download/engine-v0.1.27/impeccable-linux-arm64
+      sha256: 6ceb6188c80adb4b4fcc0721e677e2124d795b8e243599ad0d7bea33369b2c9c
+      size: 21745896
+      unpack: file
+      to: bin/impeccable
+    darwin-x64:
+      url: https://github.com/pbakaus/impeccable/releases/download/engine-v0.1.27/impeccable-darwin-x64
+      sha256: 3ecf11185ad7ea05cfc693ef969eb75ee7aef63f45472bf884e9b9f896a8d052
+      size: 23769344
+      unpack: file
+      to: bin/impeccable
+    darwin-arm64:
+      url: https://github.com/pbakaus/impeccable/releases/download/engine-v0.1.27/impeccable-darwin-arm64
+      sha256: e33578341212fe6ebeed273850b3af0a7f54bbdc5e9fdf03e760aae23482975b
+      size: 21015360
+      unpack: file
+      to: bin/impeccable
+  extra:
+    linux-x64:
+      # Chrome Headless Shell 156.0.8078.4, the browser its screenshots, detector scans and
+      # live-browser work drive: the same pinned build, URL and sha256 as the VHS, axe-core
+      # and playwright-test entries' (Linux x86-64). On macOS the engine finds the computer's
+      # own Chrome, as it does anywhere.
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        unpack: zip
+        to: browser
+        strip: 1
+  program: bin/impeccable
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
   skills:
-    # R1: its SKILL.md tells the agent to run its bundled launcher; the brief says not to, and
-    # if it is run anyway the command is checked first, finds no engine, fetches nothing (no
-    # network) and fails, and the skill carries on without it.
+    # R1 for the skill itself: it runs its bundled launcher and the engine, each command
+    # checked first. The entry is High (risk below): the engine reaches the network.
     - name: impeccable
       path: .agents/skills/impeccable
       risk: R1
-      note: >-
-        Its engine is not here, so these do not run: its live, generate, hooks, doctor,
-        foundations and pin commands; and, inside the others, its detector scan, screenshots,
-        saved reports, direction roll and choice page, image generation and the comp-led
-        build's gates. Its other commands work from its instructions, with a manual review in
-        place of the scan and a code-led build.
+  tools:
+    # The engine, by the name its own messages and the skill's PATH fallback call it.
+    impeccable: bin/impeccable
+  env:
+    # The launcher's own documented override: it runs this engine and downloads nothing.
+    IMPECCABLE_BIN: "{install}/bin/impeccable"
+    # The engine's own browser setting: the pinned Chrome Headless Shell (Linux x86-64; on
+    # a platform whose installation has none it is not set, and the engine looks for the
+    # computer's own Chrome, as it always does).
+    IMPECCABLE_BROWSER: "{install}/browser/chrome-headless-shell"
+    # Its documented switch for starting that browser without Chrome's own sandbox, as in CI:
+    # that sandbox needs a user namespace of its own, which cannot be made inside Haskap's
+    # jail; the jail confines Chrome instead.
+    PUPPETEER_DANGEROUS_NO_SANDBOX: "1"
   brief: brief.md
 entry_points:
   - id: design
@@ -77,6 +127,17 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # What its engine reaches itself, each connection through Haskap's one way out of the jail
+  # and recorded: Impeccable's own service (impeccable.style: its direction roll, the choice
+  # page's picks, its version check and its catalog of worlds' card images;
+  # api.impeccable.style: the person's Impeccable account, its saved critiques and audits,
+  # design health and taste; app.impeccable.style: its account pages), and Google Fonts
+  # (font-fetch self-hosts a font in the project).
+  hosts: [impeccable.style, api.impeccable.style, app.impeccable.style, fonts.googleapis.com,
+          fonts.gstatic.com]
+  # Its detector, screenshots and critique also work on a live public site the task names
+  # (and a reference image given by link), within the run's web limit.
+  web: public
 sandbox:
   workspace: rw
 compute:
@@ -99,15 +160,16 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R1
+  # High: its engine reaches the internet and the person's Impeccable account.
+  tier: R2
   reasons:
-    - Its skill tells the agent to run its bundled launcher (scripts/impeccable); the brief says not to, and if it is run anyway each command is checked first and, with no engine and no network, it fails without fetching anything.
-    - Its host edits the working copy and may run the project's own dev server or build to look at the result; each command is checked.
+    - "Its engine reaches the internet through Haskap's proxy: Impeccable's own service (its direction roll and the choice page send which direction was picked; with the person signed in, critiques and audits are saved to their Impeccable account), Google Fonts, and any public page the task names. Every connection is recorded."
+    - "Its host runs the engine and a headless Chrome in the sandbox, starts the project's own dev server or build to look at the result, and its hooks command writes hook settings into the working copy; every command is checked first."
 tests:
   offline: [tests/entries/test_impeccable_pack.py, tests/entries/test_skill_packs.py]
   live: []
 # Its own steps, from its skill (catalog_upstream/impeccable/.agents/skills/impeccable/
-# SKILL.md: Setup steps 1-3 by its "Launcher unavailable" path, Modes, Commands, Routing;
+# SKILL.md: Setup steps 1-3 through its engine's `context`, Modes, Commands, Routing;
 # reference/new-work.md for a new surface or a redesign, with its finish review;
 # reference/critique.md and audit.md for the reports; reference/craft-floor.md before every
 # edit; and its principle "Verify by looking at the rendered result"). One agent, your coding
@@ -122,7 +184,8 @@ graph:
           label: Your coding agent
           note: Following impeccable
           does: >-
-            Reads the project's PRODUCT.md and DESIGN.md and the code it will touch, and picks
+            Loads the project's context through its engine (PRODUCT.md, DESIGN.md, the
+            surface brief and the project's signals), reads the code it will touch, and picks
             the surface's mode (Persuade, Operate, Read or Experience) from what is asked.
     - id: playbook
       label: Playbook
@@ -143,9 +206,10 @@ graph:
           when: When the task asks for a critique or an audit.
           when_tag: If a review
           does: >-
-            Reviews the interface against its heuristics and scores it (design health, or
-            accessibility, performance, theming, responsiveness and implementation), with
-            issues ranked P0 to P3 and the commands that fix them.
+            Runs its detector scan and screenshots, reviews the interface against its
+            heuristics and scores it (design health, or accessibility, performance, theming,
+            responsiveness and implementation), with issues ranked P0 to P3 and the commands
+            that fix them, and saves the report (to the person's account when signed in).
     - id: direction
       label: Direction
       steps:
@@ -156,8 +220,9 @@ graph:
           when: When it is a new surface, a redesign or a new look.
           when_tag: If new work
           does: >-
-            Chooses the visual world and writes its direction contract (thesis, own world,
-            story, first viewport, form) in the surface's brief before any code.
+            Rolls directions with its engine, picks the visual world (comps from image
+            generation on a comp-led build) and writes its direction contract (thesis, own
+            world, story, first viewport, form) in the surface's brief before any code.
     - id: build
       label: Build
       steps:
@@ -167,8 +232,9 @@ graph:
           note: Craft floor first
           does: >-
             Reads its craft floor (the quality floor and its absolute bans) just before editing,
-            then makes the change in the working copy: a refinement keeps the existing
-            identity, a redesign replaces it.
+            then makes the change in the working copy, through the comp-led build's gates where
+            it has an approved comp: a refinement keeps the existing identity, a redesign
+            replaces it.
     - id: verify
       label: Verify
       steps:
@@ -177,8 +243,9 @@ graph:
           label: Looks at the result
           note: At the sizes it ships at
           does: >-
-            Looks at the rendered result where it can run it, fixes everything one look shows
-            before looking again, and says what it could not check.
+            Runs the page and takes its engine's screenshots and detector scan at the sizes it
+            ships at, fixes everything one look shows before looking again, and says what it
+            could not check.
     - id: finish
       label: Finish
       steps:

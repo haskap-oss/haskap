@@ -5,8 +5,8 @@
 #   binding placed after npm ci, never over a file it installed), Haskap's search in the shape
 #   of a SearxNG instance (through a real Proxy: one search recorded, the grant in its path never
 #   recorded, a grant that is not a search grant refused), the runner (Vane's config names only
-#   Haskap's proxy and the run's grant, never a provider key; no web search or an Anthropic key
-#   is refused before anything starts) and how a run ends (an answer with no source, or citing
+#   Haskap's proxy and the run's grant, never a provider key; no web search is refused before
+#   anything starts; an Anthropic key is given the proxy as any other) and how a run ends (an answer with no source, or citing
 #   what no search returned, is failed). The jailed run against a scripted model is run where
 #   the entry is installed.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -213,15 +213,43 @@ def test_its_config_names_only_haskaps_proxy_and_the_runs_grant(tmp_path, monkey
     assert plan.argv[1].endswith("ask.mjs") and plan.env["VANE_MODE"] == "speed"
 
 
-def test_no_web_search_or_an_anthropic_key_is_refused_before_it_starts(tmp_path):
+def test_no_web_search_is_refused_and_an_anthropic_key_works(tmp_path):
     r = _runner()
     with pytest.raises(ValueError, match="no web search"):
         r.RUNNER.prepare(_ctx(tmp_path, search=""))
-    with pytest.raises(ValueError, match="Anthropic API key"):
-        r.RUNNER.prepare(_ctx(tmp_path, model="anthropic/claude-haiku-5-5"))
+    # On an Anthropic API key its OpenAI provider is given the proxy as on any other: the
+    # proxy sends its Chat Completions to Anthropic as Messages (harness.providers
+    # .chat_messages).
+    plan = r.RUNNER.prepare(_ctx(tmp_path, model="anthropic/claude-haiku-5-5"))
+    cfg = json.loads((tmp_path / "scratch" / "vane" / "data" / "config.json").read_text())
+    assert cfg["modelProviders"][0]["type"] == "openai"
+    assert cfg["modelProviders"][0]["chatModels"] == [{"key": "claude-haiku-5-5",
+                                                      "name": "claude-haiku-5-5"}]
+    assert plan.env["VANE_MODEL"] == "claude-haiku-5-5"
     # On the Claude plan it is re-hosted, and its Chat Completions are answered there.
     r.RUNNER.prepare(_ctx(tmp_path, model="claude-code/claude-haiku-5-5",
                           connection="claude_sub"))
+
+
+def test_the_task_chooses_its_mode_sources_and_instructions(tmp_path):
+    r = _runner()
+    ctx = _ctx(tmp_path)
+    ctx.inputs["task"].write_text("mode: quality\nsources: web, academic, web\n"
+                                  "instructions: Answer in French.\nHow hardy is haskap?\n")
+    plan = r.RUNNER.prepare(ctx)
+    assert (plan.env["VANE_MODE"], plan.env["VANE_SOURCES"]) == ("quality", "web,academic")
+    assert plan.env["VANE_INSTRUCTIONS"] == "Answer in French."
+    assert (tmp_path / "scratch" / "question.txt").read_text() == "How hardy is haskap?\n"
+    # By default, its API's own: speed and the web, no instructions.
+    q, s = r.read_task("How hardy is haskap?")
+    assert (q, s) == ("How hardy is haskap?", {"mode": "speed", "sources": ["web"],
+                                                "instructions": ""})
+    for bad in ("mode: turbo\nq", "sources: video\nq"):
+        with pytest.raises(ValueError, match="Vane's"):
+            r.read_task(bad)
+    # Its widgets and page reading reach the public web through Haskap's way out.
+    m = registry.load_one("vane").manifest
+    assert m.network.web == "public" and m.network.search == "haskap"
 
 
 def _ended(tmp_path, answer, sources, searched):

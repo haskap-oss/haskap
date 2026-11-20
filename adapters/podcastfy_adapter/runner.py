@@ -4,7 +4,9 @@
 #   is set through its documented options and environment:
 #   * its model is a LiteLLM model (its llm_model_name and api_key_label): LiteLLM's
 #     "litellm_proxy" provider, an OpenAI-compatible endpoint, at Haskap's proxy
-#     (LITELLM_PROXY_API_BASE) with the run's grant token as its key, as the run's model;
+#     (LITELLM_PROXY_API_BASE) with the run's grant token as its key, as the run's model (on
+#     an Anthropic API key too: the proxy sends its Chat Completions to Anthropic as
+#     Messages, harness.providers.chat_messages, so its fixed Anthropic address is not used);
 #   * its voices are its "openai" TTS provider (the OpenAI client, OPENAI_BASE_URL): Kokoro TTS
 #     on loopback in the jail with the pinned Kokoro-82M weights, one Kokoro voice per host.
 #     Its free default, Edge TTS, sends the text to Microsoft and is never used; nor are
