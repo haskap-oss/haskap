@@ -16,8 +16,8 @@
 #   * with a search grant its web search is on, through Haskap's search service (the shim);
 #     without one it is off;
 #   * a task may start with a settings line, ``mode: quick|deep|adaptive`` (default quick).
-#   Its report, figures (PNG and the Plotly figure), reproduction script and results are
-#   written to the outputs folder.
+#   Its report, figures (PNG and the Plotly figure), its synthesis infographic (SVG, on a
+#   synthesis), reproduction script and results are written to the outputs folder.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 #
 # Its other providers' own addresses (Gemini, Groq, Mistral, Ollama, OpenRouter's) no seat
@@ -120,9 +120,11 @@ class _Runner:
             "PYTHONUNBUFFERED": "1", "XDG_CACHE_HOME": str(ctx.scratch / "cache"),
             "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(ctx.scratch / "matplotlib"),
             "PYTHONPATH": f"{HERE / 'shim'}:{ctx.entry.source_dir}",
-            # Its own settings (bambooai/bambooai.py, google_search.py): the local kernel, the
-            # synthesis picture off (it needs an image model), its Gemini search never used.
-            "EXECUTION_MODE": "local", "SYNTHESIS_INFOGRAPHIC": "false",
+            # Its own settings (bambooai/bambooai.py, google_search.py): the local kernel, and
+            # its synthesis infographic on (its own SVG renderer drawing its model's outline:
+            # no image model); its web search is Haskap's (the shim), so the mode its own
+            # Gemini search would read is never reached.
+            "EXECUTION_MODE": "local", "SYNTHESIS_INFOGRAPHIC": "true",
             "WEB_SEARCH_MODE": "google_ai",
             "DO_NOT_TRACK": "1", "ANONYMIZED_TELEMETRY": "false",
             **model_env.for_manifest(ctx),
