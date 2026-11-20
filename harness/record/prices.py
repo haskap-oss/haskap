@@ -305,6 +305,31 @@ def _from_models_dev(model: str) -> Price | None:
                               "the provider")
 
 
+# Routes whose own model list gives each model's prices for the key in use (Alibaba Cloud Model
+# Studio's List models), read by Haskap's key check (harness.runtime.provider_keys).
+PRICED_LISTS = ("qwen",)
+
+
+# Looks up `model` ("qwen/<id>") in the prices its provider's own list gave for the saved key
+#   (provider_keys.offered_prices: the highest of each over every input-length range).
+# Returns: A Price labelled as that list's, or None when the route lists no prices or none for it.
+def _from_provider_list(model: str) -> Price | None:
+    head, _, rest = (model or "").partition("/")
+    if head not in PRICED_LISTS or not rest:
+        return None
+    try:
+        from harness.runtime import provider_keys
+
+        got = provider_keys.offered_prices(head).get(rest)
+    except Exception:  # noqa: BLE001 - an unreadable record prices nothing
+        return None
+    if not got:
+        return None
+    return Price.from_dict({"input": got["input"], "output": got["output"]},
+                           "the provider's model list for the saved key (highest range), "
+                           "read as US dollars")
+
+
 # The price of a model on the person's own server (the Local model connection): nothing a
 # token. Never stored in a price table (a stored price is above $0); the proxy prices a
 # local model's requests with it.
@@ -314,7 +339,8 @@ OWN_SERVER = Price(Rates(0.0, 0.0, 0.0, 0.0, 0.0), "your own server: no charge")
 # Returns: The price for a model from today's tables (configured first, then litellm, then the
 #   models.dev snapshot), or None when unknown. A run charges from its pinned Snapshot instead.
 def price_of(model: str) -> Price | None:
-    return configured().models.get(model) or _from_bundled(model) or _from_models_dev(model)
+    return (configured().models.get(model) or _from_bundled(model) or _from_models_dev(model)
+            or _from_provider_list(model))
 
 
 # ------------------------------------------------------------------ the snapshot
@@ -394,7 +420,7 @@ def snapshot_for(models) -> Snapshot:
     t = configured()
     found, missing = {}, []
     for m in sorted(set(models)):
-        p = t.models.get(m) or _from_bundled(m) or _from_models_dev(m)
+        p = t.models.get(m) or _from_bundled(m) or _from_models_dev(m) or _from_provider_list(m)
         if p is None:
             missing.append(m)
         else:

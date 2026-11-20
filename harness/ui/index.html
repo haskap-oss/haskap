@@ -4915,7 +4915,7 @@ async function openConnect(id){
   let d; try { d = await api('/api/providers'); } catch (e) { d = {providers: []}; }
   const r = (d.providers || []).find(x => x.id === id); if (!r) return;
   if (routeConnected(r)) { providerLists(d); return; }
-  const info = CONNECT_INFO[r.id] || {what: '', steps: []};
+  const info = r.connect || CONNECT_INFO[r.id] || {what: '', steps: []};
   const s = setPop('Connect ' + routeRowName(r), {part: 'connect-pop'});
   s.wrap.dataset.route = r.id; s.wrap.closeSettingsPop = s.close;
   if (info.what) s.body.append(el('p', null, info.what));

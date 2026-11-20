@@ -1656,6 +1656,34 @@ can still clean up a leftover VM from an earlier build.
    chat accepts the Homebrew Codex 0.166.0. Still unverified: a real ChatGPT
    workflow turn end to end in the app.
 3. Consistency sweep: README/docs/platform tables kept in step with reality.
+4. Qwen connections (researched 2026-11-20, primary sources only; the Qwen API is built).
+   - **Qwen subscription** (chat.qwen.ai Plus or Pro): real and official. Qwen Code v0.26.8
+     (2026-11-05, QwenLM/qwen-code PR #16378) added "Qwen subscription support across CLI,
+     VS Code, and Desktop"; the free Qwen OAuth tier ended 2026-04-15 (CHANGELOG 0.14.5).
+     Latest stable 0.28.0 (npm `@qwen-code/qwen-code`, sha512-79fiaWIK…OUA==, Node >= 22,
+     Apache-2.0). Its own sign-in is a device-code flow against auth.qwen.ai, run by Qwen
+     Code itself: interactively through `/auth`, or headless through its daemon
+     (`qwen serve`: `POST /auth/subscription/flows`, poll `GET /auth/subscription/flows/:id`
+     for `authorizationUrl`, then `POST /workspaces/:workspace/auth/subscription`;
+     docs/users/qwen-serve.md); the credential stays in `$QWEN_HOME/subscription_credentials.json`
+     (0600). Turns through `qwen --acp` (ACP `session/request_permission`), with PreToolUse
+     hooks, `permissions.deny`, MCP servers and a `web_search` tool on the subscription
+     (capped at `tools.webSearch.maxPerSession`, default 200); the tier is userinfo's
+     `member_type` (plus, pro). To build, as Kimi Code is: pin the package (1468 files, 21
+     optional native packages left out) with a lockfile, a sandbox and ACP runtime of its own,
+     the daemon's sign-in flow, the search hook, `member_type` names, the models from the ACP
+     session's `availableModels`, and a new connection kind for entries.
+   - **Alibaba Cloud Coding Plan**: a flat plan key (`sk-sp-…`) for coding tools, Pro $50 a
+     month (¥200), 6,000 requests per 5 hours, 45,000 a week, 90,000 a month; calls stop at a
+     limit, never billed past it. Endpoints: coding-intl.dashscope.aliyuncs.com (and
+     coding.dashscope.aliyuncs.com for China) at `/v1` (OpenAI) and `/apps/anthropic`
+     (Claude Code: ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL qwen3.7-plus).
+     Not built: Alibaba writes "Do not use the plan's API key for automated scripts,
+     application backends, or other non-interactive scenarios" (model-studio/coding-plan), so
+     a run's unattended roles and every catalog entry are not eligible on it; only Haskap
+     conversations could be. It needs the GLM Coding Plan's route through Claude Code with
+     its own key, regions and a new entry connection kind every manifest declares as
+     unsupported, with that reason.
 
 Done in this pass: platform reorganization with legacy deletion (desktop/windows,
 desktop/electron/backends, desktop/linux), the open-as-link option, direct

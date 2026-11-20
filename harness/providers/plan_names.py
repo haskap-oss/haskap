@@ -65,7 +65,7 @@ NO_TIER = {"claude-code": "Claude", "chatgpt": "ChatGPT", "kimi-code": "Kimi Cod
 SEP = {"kimi-code": " · "}
 # An API key's connection, as a person names it.
 KEYS = {"anthropic": "Anthropic API", "openai": "OpenAI API", "openrouter": "OpenRouter",
-        "kimi": "Kimi API", "glm": "GLM API"}
+        "kimi": "Kimi API", "glm": "GLM API", "qwen": "Qwen API"}
 # Words cased their own way.
 WORDS = {"glm": "GLM", "api": "API", "ai": "AI", "pro+": "Pro+", "gpt": "GPT", "sku": "SKU"}
 

@@ -24,6 +24,7 @@ _ALIASES = {
     "openai": "openai", "gpt": "openai", "o1": "openai", "o3": "openai",
     "moonshotai": "moonshot", "moonshot": "moonshot", "kimi": "moonshot",
     "zai": "zai", "z-ai": "zai", "zai-org": "zai", "glm": "zai", "zhipuai": "zai",
+    "qwen": "qwen", "qwq": "qwen", "qvq": "qwen", "alibaba": "qwen", "dashscope": "qwen",
 }
 
 

@@ -268,6 +268,27 @@ ZAI_CODING_REGIONS = (
 )
 
 
+# Alibaba Cloud Model Studio (DashScope), pay per use, OpenAI-compatible: each region its own
+# endpoint, keys and models ("Each region has its own endpoint, API Key, and model list. These
+# cannot be used across regions", alibabacloud.com/help/en/model-studio/regions, Nov 2026). The
+# region's DashScope domain is the one its regions table gives for existing integrations
+# (dashscope-intl.aliyuncs.com for Singapore, dashscope.aliyuncs.com for China (Beijing)); the
+# workspace-dedicated domain it recommends needs the workspace's id, which Haskap does not ask
+# for. Chat at <domain>/compatible-mode/v1 (/help/en/model-studio/compatibility-of-openai-with-
+# dashscope); the models at <domain>/api/v1/models, "providers=qwen" and "page_size=100" as its
+# List models page documents them (/help/en/model-studio/list-models: each model's id, prices
+# per million tokens and model_info's context_window and max_output_tokens).
+QWEN_API_REGIONS = (
+    Region(GLOBAL, "International (Singapore)",
+           "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+           "https://dashscope-intl.aliyuncs.com/api/v1/models?providers=qwen&page_size=100",
+           "modelstudio.console.alibabacloud.com"),
+    Region("cn", "China (Beijing)", "https://dashscope.aliyuncs.com/compatible-mode/v1",
+           "https://dashscope.aliyuncs.com/api/v1/models?providers=qwen&page_size=100",
+           "bailian.console.aliyun.com"),
+)
+
+
 # The GLM API key connection (Z.ai's pay-as-you-go endpoint) is not one Haskap offers;
 # the GLM Coding Plan is unaffected, and OpenRouter serves GLM-5.3 and GLM-5.3-Flash
 # (models.yaml openrouter/z-ai/...). Why it was dropped is recorded nowhere (it predates
@@ -362,6 +383,15 @@ _ADAPTERS: tuple[Adapter, ...] = (
         notes=(("Runs through the pinned Claude Code, unmodified, against Z.ai's Anthropic-"
                 "compatible coding endpoint; usage counts against the plan's quota."),),
         regions=ZAI_CODING_REGIONS),
+    # Qwen models on Alibaba Cloud Model Studio, billed per token (QWEN_API_REGIONS).
+    Adapter(
+        id="qwen", name="Qwen API", card="qwen", card_label="API",
+        protocols=(wire.OPENAI_CHAT,), base_url=QWEN_API_REGIONS[0].base_url,
+        env="DASHSCOPE_API_KEY", check_url=QWEN_API_REGIONS[0].check_url, key_prefix=3,
+        client_prefix="openai", output_limit_field="max_tokens",
+        notes=(("Pay per use on Alibaba Cloud Model Studio: billed per token to your Alibaba "
+                "Cloud account."),),
+        regions=QWEN_API_REGIONS),
     # A GitHub Copilot plan (Free, Pro, Pro+, Business, Enterprise: the plan as the client
     # reports it), through the pinned GitHub Copilot CLI signed in with GitHub's device flow
     # (harness.subscription.copilot_signin). It serves models of several families (Anthropic's,
@@ -406,6 +436,9 @@ CARDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("glm", "GLM (Z.ai)", (
         ("GLM is used for programming and text work. Tasks that need images go to models that "
          "read them (Anthropic, OpenAI and Kimi models)."),)),
+    ("qwen", "Qwen (Alibaba Cloud)", (
+        ("A Model Studio key works only in the region it was made in, and is billed to that "
+         "Alibaba Cloud account."),)),
     ("github", "GitHub Copilot", (
         ("A Copilot plan's premium requests or AI credits are shared with your other Copilot "
          "apps, such as your editor."),)),

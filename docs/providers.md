@@ -16,6 +16,14 @@ another.
 | Kimi | Kimi Platform (API) | `KIMI_API_KEY` | Haskap's egress proxy | Experimental |
 | Kimi | Kimi Code | **Continue with Kimi** | Kimi Code CLI 2.1.1 | Experimental |
 | GLM (Z.ai) | GLM Coding Plan | `ZAI_CODING_API_KEY` | Claude Code 2.1.296 | Experimental |
+| Qwen (Alibaba Cloud) | Qwen API (Model Studio, pay per use; International (Singapore) or China (Beijing)) | `DASHSCOPE_API_KEY` | Haskap's egress proxy | Experimental, no real request made yet |
+
+The Qwen API's models are the Qwen models Model Studio's own list gives for the key's
+region (`GET /api/v1/models?providers=qwen`), each with its window and its price from that
+list (the highest of its input-length ranges, read as US dollars, so the spending cap never
+prices a request below its cost). A key works only in the region it was made in. Not built
+yet: the Qwen subscription (chat.qwen.ai Plus or Pro, through Qwen Code) and Alibaba Cloud's
+Coding Plan (see the roadmap).
 
 A subscription connection is billed by the provider's plan quota and a paid
 API connection per token with your key

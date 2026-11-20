@@ -66,7 +66,9 @@ def _from_adapter(a) -> Provider:
 
     u = urlsplit(a.check_url) if a.check_url else None
     base = f"{u.scheme}://{u.netloc}" if u else ""
-    return Provider(a.id, a.name, a.env, base, u.path if u else "", a.key_prefix)
+    # (A list's documented query, Model Studio's "providers=qwen&page_size=100", is kept.)
+    path = (u.path + (f"?{u.query}" if u.query else "")) if u else ""
+    return Provider(a.id, a.name, a.env, base, path, a.key_prefix)
 
 
 # Every provider route whose credential is a saved key, from the provider
@@ -560,6 +562,19 @@ def offered_limits(pid: str) -> dict[str, dict]:
         if isinstance(got, dict) else {}
 
 
+# Returns: The prices the provider's list gave for the key in use, {id: {"input", "output"}} in
+#   USD per million tokens (``_model_prices``); {} when ``offered`` has no list for this key or
+#   the list gives none.
+def offered_prices(pid: str) -> dict[str, dict]:
+    if pid not in PROVIDERS or offered(pid) is None:
+        return {}
+    got = (_section(_status_data(), "checks").get(PROVIDERS[pid].env) or {}).get("prices")
+    return {str(k): {"input": float(v["input"]), "output": float(v["output"])}
+            for k, v in got.items()
+            if isinstance(v, dict) and isinstance(v.get("input"), int | float)
+            and isinstance(v.get("output"), int | float)} if isinstance(got, dict) else {}
+
+
 # Drops the stored check result for env (read-modify-write of the status file under its lock).
 def _forget_deleted(env: str) -> None:
     with _locked(provider_status_path()):
@@ -652,7 +667,8 @@ def refresh_models(pid: str, *, models: list[str] | None = None,
         if not listing:
             return status(pid)
         u = urlsplit(listing)
-        url = (_override_base(f"{pid}:{region}") or f"{u.scheme}://{u.netloc}") + u.path
+        url = (_override_base(f"{pid}:{region}") or f"{u.scheme}://{u.netloc}") + u.path \
+            + (f"?{u.query}" if u.query else "")
     else:
         url = p.check_url() + p.check_path
     req = urllib.request.Request(url, method="GET")
@@ -700,6 +716,8 @@ def refresh_models(pid: str, *, models: list[str] | None = None,
                   "models": sorted(ids)[:1000],
                   # And the limits the list gave for each (``_model_limits``).
                   "limits": _model_limits(body, set(sorted(ids)[:1000])),
+                  # And the prices it gave for each, where it gives them (``_model_prices``).
+                  "prices": _model_prices(body, set(sorted(ids)[:1000])),
                   "detail": (f"{p.name} accepted the key and returned its model list. That does not show access "
                              if a.credential_check_url else
                              f"{p.name}'s model list accepted the key. That does not show access ")
@@ -749,16 +767,55 @@ def refresh_models(pid: str, *, models: list[str] | None = None,
     return status(pid)
 
 
-# Returns: The ids (or names) of the dict items in body's "data" or "models" list, each without a
+# Returns: The model items of a provider's list: body's "data" or "models" list, or Alibaba Cloud
+#   Model Studio's ``output.models`` (its List models answer).
+def _items(body: dict) -> list:
+    out = body.get("output") if isinstance(body.get("output"), dict) else {}
+    items = body.get("data") or body.get("models") or out.get("models") or []
+    return items if isinstance(items, list) else []
+
+
+# Returns: An item's model id: its "id", Model Studio's "model", else its "name", without a
 #   "models/" prefix.
+def _item_id(it: dict) -> str:
+    return str(it.get("id") or it.get("model") or it.get("name") or "").removeprefix("models/")
+
+
+# Returns: The ids of the dict items in the provider's list (``_items``, ``_item_id``).
 # Errors: AttributeError when body is not a dict (refresh_models checks that first).
 def _model_ids(body: dict) -> set[str]:
-    items = body.get("data") or body.get("models") or []
-    out = set()
-    for it in items if isinstance(items, list) else []:
-        if isinstance(it, dict):
-            name = str(it.get("id") or it.get("name") or "")
-            out.add(name.removeprefix("models/"))
+    return {_item_id(it) for it in _items(body) if isinstance(it, dict) and _item_id(it)}
+
+
+# Returns: {id: {"input", "output"}} in USD per million tokens, for the listed ids in ``keep``
+#   whose item gives its prices as Model Studio's list does ("prices": [{"prices": [{"type":
+#   "input_token" | "output_token", "price": "2", "price_unit": "per million tokens"}],
+#   "range_name"}]): the highest of each over every range (an input-length tier), so a request
+#   is never priced below what it may cost. A list gives no currency; Model Studio's pricing
+#   page states its prices in US dollars ("Unit price: USD/million tokens",
+#   /help/en/model-studio/billing-for-model-studio); an account billed in yuan is then counted
+#   higher than it is billed, never lower. Items without both prices are left out.
+def _model_prices(body: dict, keep: set[str]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for it in _items(body):
+        if not isinstance(it, dict) or _item_id(it) not in keep \
+                or not isinstance(it.get("prices"), list):
+            continue
+        best: dict[str, float] = {}
+        for rng in it["prices"]:
+            for pr in ((rng or {}).get("prices") or []) if isinstance(rng, dict) else []:
+                if not isinstance(pr, dict) or "per million tokens" not in str(
+                        pr.get("price_unit") or ""):
+                    continue
+                kind = {"input_token": "input", "output_token": "output"}.get(str(pr.get("type")))
+                try:
+                    value = float(str(pr.get("price")))
+                except ValueError:
+                    continue
+                if kind and value >= 0:
+                    best[kind] = max(best.get(kind, 0.0), value)
+        if "input" in best and "output" in best:
+            out[_item_id(it)] = best
     return out
 
 
@@ -780,15 +837,17 @@ def _count(v) -> int | None:
 #   gives a limit (CONTEXT_FIELDS, OUTPUT_FIELDS, OpenRouter's ``top_provider`` first for the
 #   output limit); ids with neither are left out.
 def _model_limits(body: dict, keep: set[str]) -> dict[str, dict]:
-    items = body.get("data") or body.get("models") or []
     out: dict[str, dict] = {}
-    for it in items if isinstance(items, list) else []:
+    for it in _items(body):
         if not isinstance(it, dict):
             continue
-        mid = str(it.get("id") or it.get("name") or "").removeprefix("models/")
+        mid = _item_id(it)
         if mid not in keep:
             continue
         top = it.get("top_provider") if isinstance(it.get("top_provider"), dict) else {}
+        # Model Studio gives them in ``model_info`` (context_window, max_output_tokens).
+        info = it.get("model_info") if isinstance(it.get("model_info"), dict) else {}
+        it = {**info, **it}
         ctx = next((c for c in (_count(it.get(k)) for k in CONTEXT_FIELDS) if c), None) \
             or _count(top.get("context_length"))
         out_limit = _count(top.get("max_completion_tokens")) or next(

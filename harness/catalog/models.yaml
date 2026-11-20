@@ -99,6 +99,7 @@ sources:
   copilot-cli-1.0.112: "pinned GitHub Copilot CLI 1.0.112 (haskap-data/toolchains/copilot-1.0.112-linux-x64/package/copilot), its own help read offline 2026-11-18: `copilot help environment` (COPILOT_BACKGROUND_COMPACTION_THRESHOLD 'fraction of the model's context window ... at which the CLI starts compacting ... defaults to 0.8'; COPILOT_BUFFER_EXHAUSTION_THRESHOLD 'defaults to 0.95'; COPILOT_AUTO_UPDATE), `copilot help billing` ('Each prompt you send costs one premium request times the model's multiplier'; AI credits 'Each model call costs its tokens'), `copilot help limits` (--max-ai-credits 'a soft cap'), `copilot login --help` (--device-code); -p --output-format json ends with a result record (sessionId, exitCode, usage.premiumRequests); no per-turn request limit"
   copilot-policy: "https://github.blog/changelog/2026-06-02-copilot-sdk-is-now-generally-available/ ('You can embed GitHub Copilot's agentic engine into your own applications, services, and developer tools'; 'available to all existing GitHub Copilot subscribers, including Copilot Free for personal use'); docs.github.com run-cli-programmatically (above); the GitHub Copilot CLI License ('license to install and run copies'; no modification); https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features (Copilot: GitHub Terms of Service section J, or the Generative AI Services Terms for Business and Enterprise) (read 2026-11-18)"
   copilot-billing: "https://docs.github.com/en/copilot/concepts/copilot-billing/understanding-and-managing-requests-in-copilot ('Each prompt to Copilot CLI uses one premium request with the default model. For other models, this is multiplied by the model's rate'; 'Requests to the included models may be subject to rate limiting'); https://github.blog/news-insights/company-news/github-copilot-is-moving-to-usage-based-billing/ (AI credits from 2026-06-01; annual plans stay on premium requests until renewal) (read 2026-11-18)"
+  qwen-api: "https://www.alibabacloud.com/help/en/model-studio/regions (Nov 2026: 'Each region has its own endpoint, API Key, and model list. These cannot be used across regions'; DashScope domain dashscope-intl.aliyuncs.com for Singapore and dashscope.aliyuncs.com for China (Beijing), for existing integrations; 'will no longer support new features after September 30, 2026'), /compatibility-of-openai-with-dashscope (Nov 16, 2026: base_url .../compatible-mode/v1; max_tokens 'The maximum number of tokens the model can generate'; stream_options include_usage), /list-models (Nov 16, 2026: GET .../api/v1/models, providers=qwen, page_size=100; output.models[].model, prices per million tokens, model_info.context_window and max_output_tokens), /billing-for-model-studio (Nov 20, 2026: 'Model invocation uses the pay-as-you-go billing method by default'; 'Unit price: USD/million tokens'), /new-free-quota (Nov 16, 2026: Singapore only, 90 days; 'After the free quota is exhausted, you are automatically billed on a pay-as-you-go basis' unless Free Quota Only is on), /get-api-key (a key 'is bound to the region in which it was created')"
   openai-compatible-servers: "llama.cpp's server (tools/server/README.md: '/v1/chat/completions', '/v1/models', '--api-key'), Ollama (docs/openai.md: 'Ollama provides compatibility with parts of the OpenAI API', /v1/chat/completions and /v1/models) and vLLM (docs/serving/openai_compatible_server.md: '--api-key', /v1/chat/completions, /v1/models) (read 2026-11-15): each serves Chat Completions and a model list at an address the person runs, a key only when started with one"
 # Membership tiers by connection, each ladder lowest first, as the provider
 # names them (the account's tier is the name Kimi's userinfo gives,
@@ -383,6 +384,25 @@ routes:
     output: {setting: max_tokens, kind: hard, documented: true}
     request_bound: {kind: hard, overshoot: 0, by: "Haskap's egress proxy counts each request and refuses one past the run's limit before it is sent"}
     sources: [kimi-platform, haskap-proxy]
+  qwen:
+    # Alibaba Cloud Model Studio, pay per use, OpenAI-compatible (providers.QWEN_API_REGIONS).
+    # Its models are the ones its own list gives for the key's region, Qwen's only
+    # (providers=qwen), each priced from that list (harness.record.prices.PRICED_LISTS).
+    billing: pay_as_you_go
+    overage: "per token to your Alibaba Cloud account; after Singapore's new-account free quota is used up, billed pay-as-you-go unless Free Quota Only is on; Haskap admits a request only within your spending cap"
+    family: qwen
+    runtime: haskap
+    images: ""   # Haskap records no image input for these models and sends them none
+    modes: {interactive: eligible, unattended: eligible}
+    compaction:
+      native: "none of its own on a request; Haskap condenses an agent's history on the API route (harness.review.masking)"
+      threshold: documented
+      controls:
+        - {setting: "Haskap's condenser (masking window per model)", documented: true, effective: true,
+           does: "Haskap's own: condenses before the model's window"}
+    output: {setting: max_tokens, kind: hard, documented: true}
+    request_bound: {kind: hard, overshoot: 0, by: "Haskap's egress proxy counts each request and refuses one past the run's limit before it is sent"}
+    sources: [qwen-api, haskap-proxy]
   kimi-code:
     billing: subscription
     overage: "Extra Usage, where the member turned it on in Kimi (docs/billing-and-limits.md#what-haskap-cannot-limit)"

@@ -143,13 +143,15 @@ def test_verdict_collector_refuses_partial_reads():
 # Models of families Haskap does not support, bare and behind a hosting
 # prefix: each is an unrecognised family, never its first path segment.
 UNSUPPORTED = ("", "deepinfra/Qwen/Qwen3", "deepinfra/deepseek-ai/DeepSeek-V3.1",
-               "deepseek/deepseek-chat", "qwen/qwen3-coder", "together_ai/meta-llama/Llama-3.3-70B",
+               "deepseek/deepseek-chat", "together_ai/meta-llama/Llama-3.3-70B",
                "mistral/mistral-large", "gemini/gemini-3.1-pro-preview", "openrouter/x-ai/grok-4",
                "bedrock/cohere.command-r", "deepinfra/unknown-model")
 SUPPORTED = {"anthropic/claude-sonnet-5": "anthropic", "claude-code/claude-opus-5-5": "anthropic",
              "openai/gpt-5.6-terra": "openai", "chatgpt/gpt-6-astra": "openai",
              "kimi/kimi-k3": "moonshot", "kimi-code/k3": "moonshot",
-             "glm/glm-5.3": "zai", "glm-coding/glm-5.3-flash": "zai"}
+             "glm/glm-5.3": "zai", "glm-coding/glm-5.3-flash": "zai",
+             # The Qwen API (Alibaba Cloud Model Studio) serves Qwen's family.
+             "qwen/qwen3-coder": "qwen", "qwen/qwen3.8-max": "qwen"}
 
 
 # Checks that a model of no supported family is unknown, bare or behind a hosting

@@ -51,10 +51,28 @@ WARNINGS: dict[str, str] = {
     "kimi-code": ("If Extra Usage is on in your Kimi account, use past the membership limit is "
                   "charged to its Extra Usage balance, up to any monthly cap."),
     "glm": "Billed per token to your Z.ai balance.",
+    "qwen": ("Billed per token to your Alibaba Cloud account, in the key's region; once "
+             "Singapore's free quota for new accounts is used up, billing goes on unless Free "
+             "Quota Only is on."),
     "glm-coding": ("Plan use draws only on plan credits, never your Z.ai balance; whether "
                    "automatic recharge tops that balance up from a card is not verified."),
     "copilot": ("If paid usage past the plan is allowed for your account or organization, GitHub "
                 "bills premium requests or AI credits past the plan's allowance."),
+}
+
+
+# What a connection's Connect pop-up says before its sign-in or key field, for connections
+# whose words the server gives (the page keeps its own for the others): "what" it is, and the
+# "steps". Cost, billing past the limit, region and web search come from the entry itself.
+CONNECT: dict[str, dict] = {
+    "qwen": {
+        "what": ("A pay-per-use key from Alibaba Cloud Model Studio, for Qwen models. Every "
+                 "request is billed to your Alibaba Cloud account, within your spending cap."),
+        "steps": [("Open Model Studio in the region you use (Singapore: "
+                   "modelstudio.console.alibabacloud.com; China: bailian.console.aliyun.com), "
+                   "then API Key, then Create."),
+                  "Choose that region below and paste the key. A key works only in its region.",
+                  "Haskap checks it and reads its Qwen models and their prices."]},
 }
 
 
@@ -488,6 +506,7 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
         # What the route can charge (one sentence after **Warning:**) and the
         # provider's Help section, the card's one Learn more.
         "warning": WARNINGS.get(a.id, ""), "warning_label": "Warning", "help": help_id(a.id),
+        **({"connect": CONNECT[a.id]} if a.id in CONNECT else {}),
         # The recorded usage limit as the one rule reads it (``accounts.limit_state``)
         # while one stands or one attempt is allowed; what the card offers (Try
         # again, or when it returns) is read from this and nothing else.

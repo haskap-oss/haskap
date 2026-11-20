@@ -537,6 +537,18 @@ def _yaml_models() -> dict:
     return capabilities.raw().get("models") or {}
 
 
+# Returns: Whether the provider's own list priced ``ref`` for the key in use (Alibaba Cloud Model
+#   Studio's: harness.record.prices.PRICED_LISTS), so the spending cap can price it.
+def _list_priced(route_id: str, ref: str) -> bool:
+    from harness.record import prices
+
+    if route_id not in prices.PRICED_LISTS:
+        return False
+    with contextlib.suppress(Exception):
+        return prices.price_of(ref) is not None
+    return False
+
+
 # Returns: A value that changes when the cache file does (its size and time), or None without one.
 def token():
     try:
@@ -578,7 +590,7 @@ def additions() -> dict:
                         out.setdefault(ref, {"served_on": {}})["served_on"][rid] = {}
                     continue
                 f = models_dev.facts(ref)
-                if paid and not f.get("price"):
+                if paid and not f.get("price") and not _list_priced(rid, ref):
                     continue
                 # What the client itself said of the model (the GitHub Copilot CLI's
                 # capabilities) wins over the snapshot's.
