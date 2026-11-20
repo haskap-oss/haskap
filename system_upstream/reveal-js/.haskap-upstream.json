@@ -1,0 +1,13 @@
+{
+  "repo": "https://github.com/hakimel/reveal.js",
+  "commit": "75dff6f515d2d08df0c32cf2b7328b89425c6f25",
+  "tag": "6.0.2",
+  "licence": "MIT",
+  "imported": "2026-11-20",
+  "tree_sha256": "d72d6ae426f61dd239f18452e58d99125d11201d6aa30a620562b972cd811cbe",
+  "paths": [
+    "LICENSE",
+    "dist",
+    "package.json"
+  ]
+}

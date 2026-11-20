@@ -246,8 +246,8 @@ class Planner(Conversation):
             out += tools.file_tools(self.files_place())
         from harness.voice import call_tools
 
-        # On a voice call: share on the stage, ask the person to approve (harness.voice).
-        out += call_tools.specs(self, "Haskap")
+        # On a voice call: present on the stage, ask the person to approve (harness.voice).
+        out += call_tools.specs(self)
         return out
 
     # Returns: The voice call's note while this conversation has a call (harness.voice.call_tools).

@@ -1,14 +1,17 @@
 # harness/voice/call_tools.py
-# Purpose: What a member of a voice call may do beyond talking, as MCP tools beside its own (the same tools, checks and limits as in typed chat): show something on the call's stage, ask the person to approve an action only the person takes in chat, invite another member; and the line it is told while a call is on.
+# Purpose: What Haskap may do on a voice call beyond talking, as MCP tools beside its own (the same tools, checks and limits as in typed chat): present on the call's stage (show an item as the chat shows it, a slide deck, the blank board; draw on it by anchors; page it), and ask the person to approve an action only the person takes in chat; and the line each member is told while a call is on.
 # Used by: harness.haskap_agents.planner (Planner.specs and turn_note, while its conversation
-#   has a call), harness.haskap_agents.groupchat (a guest's turn on a call), tests/voice/.
+#   has a call), harness.haskap_agents.groupchat (a guest's note on a call), tests/voice/.
 #
-# Nothing here loosens a control: sharing only shows what the conversation already holds (its
-# plan, one of its runs and that run's change, a file of the Library); starting the plan's run,
-# pausing a run and removing a member are never done by a member: each becomes a request the
+# Haskap is the stage's only presenter; guests have no tools on a call (they only speak, and ask
+# Haskap out loud to show something). Its know-how is one skill file, skills/stage.md, given
+# with its call note. Nothing here loosens a control: the stage only shows what the
+# conversation already holds (its plan, one of its runs and that run's change, a Library file,
+# a deck Haskap wrote), within Haskap's caps (harness.voice.stage.caps); starting the plan's
+# run, pausing a run and removing a member are never done by Haskap: each becomes a request the
 # person answers on the call (Approve or Not now), and Approve takes the route typed chat takes
 # (harness.voice.call.Call.decide: harness.ui.plan_runs.start, harness.ui.host_runs.pause), under
-# the same approval mode and checks. Inviting is what Haskap's invite_guest already does in chat.
+# the same approval mode and checks.
 
 from __future__ import annotations
 
@@ -20,27 +23,39 @@ _STR = {"type": "string"}
 IMAGES = {"PNG": "image/png", "JPEG": "image/jpeg", "GIF": "image/gif", "WEBP": "image/webp"}
 
 SHARE_SCHEMA = _obj({
-    "what": {"type": "string", "enum": ["plan", "options", "run", "change", "file"],
+    "what": {"type": "string",
+             "enum": ["plan", "options", "run", "change", "file", "board", "nothing"],
              "description": "plan: the proposed plan with its graph; options: the plan's "
-             "alternatives side by side; run: a run's progress; change: a run's change (its "
-             "diff); file: a file of the Library (a picture is shown)"},
+             "alternatives; run: a run's progress; change: a run's change (its diff); file: a "
+             "Library file (a picture is shown); board: a blank board to draw on; nothing: stop "
+             "showing"},
     "run_id": {**_STR, "description": "run and change: which run of this conversation "
                "(default: the latest)"},
-    "file": {**_STR, "description": "file: the Library file's name"},
-    "point_at": {**_STR, "description": "plan: the step to point at (its entry or number)"}},
-    ["what"])
+    "file": {**_STR, "description": "file: the Library file's name"}}, ["what"])
+DECK_SCHEMA = _obj({
+    "markdown": {**_STR, "description": "The outline: '# Title', then up to about six short "
+                 "slides, each starting '## heading' with a few short lines; a line 'Note: ...' "
+                 "is the slide's speaker note; '[[embed plan]]' (or change, run) puts that item "
+                 "in the slide"}}, ["markdown"])
+INK_SCHEMA = _obj({
+    "shape": {"type": "string", "enum": ["circle", "box", "underline", "arrow", "point",
+                                         "label"]},
+    "at": {**_STR, "description": "An anchor, never coordinates: node:<entry or number>, "
+           "lines:<from>-<to> or lines:<file>:<from>-<to>, file:<path>, region:<top | bottom | "
+           "left | right | center | top-left | top-right | bottom-left | bottom-right | title>, "
+           "slide:<n>"},
+    "to": {**_STR, "description": "arrow: the anchor it points to"},
+    "label": {**_STR, "description": "A few words written beside it"}}, ["shape", "at"])
+PAGE_SCHEMA = _obj({"slide": {"type": "integer", "minimum": 1, "maximum": 40}}, ["slide"])
 ASK_SCHEMA = _obj({
     "action": {"type": "string", "enum": ["start_run", "pause_run", "remove_member"]},
     "run_id": {**_STR, "description": "pause_run: which run (default: the latest)"},
     "member": {**_STR, "description": "remove_member: the guest's name"},
     "why": {**_STR, "description": "One short sentence the person reads"}}, ["action"])
-INVITE_SCHEMA = _obj({
-    "guest": {**_STR, "description": "The guest's name, such as Reviewer"},
-    "why": {**_STR, "description": "What it should look at"}}, ["guest"])
-
 
 # Returns: The note a member's turn starts with while a call is on ("" when none): talk in a few
-#   short spoken sentences, and how to show or ask for things.
+#   short spoken sentences; Haskap also gets the stage skill (skills/stage.md), a guest the
+#   words that it only speaks.
 def note(cid: str, name: str = "Haskap") -> str:
     from harness.voice import call
 
@@ -48,12 +63,22 @@ def note(cid: str, name: str = "Haskap") -> str:
     if c is None:
         return ""
     others = [m.name for m in c.members if m.kind != "person" and m.name != name]
-    return (f"[Voice call] You are {name}, speaking on a voice call with the person"
+    head = (f"[Voice call] You are {name}, speaking on a voice call with the person"
             + (f" and {', '.join(others)}" if others else "") + ". What you write is said "
             "aloud: answer in two to four short spoken sentences, in plain words, with no lists, "
-            "tables, code or links. To show something, use share_on_stage. To start or pause a "
-            "run, or to remove someone from the call, use ask_person: the person approves it; "
-            "never say it is done before they do.\n\n")
+            "tables, code or links. ")
+    if name != "Haskap":
+        return head + ("You only speak: if something should be shown, ask Haskap out loud "
+                       "(\"Haskap, can you bring up the diff?\").\n\n")
+    from harness.haskap_agents.conversation import skill
+
+    st = c.stage or {}
+    shown = (f"Shown now: {st.get('title')}" + (f", slide {c.slide} of {st.get('slides')}"
+                                                if st.get("kind") == "deck" else "")
+             if st else "Shown now: nothing (the blank board).")
+    return (head + "To start or pause a run, or to remove someone from the call, use "
+            "ask_person: the person approves it; never say it is done before they do.\n"
+            + shown + "\n\n" + skill("stage.md") + "\n\n")
 
 
 # Returns: [(n, step)] of the conversation's plan.
@@ -85,11 +110,8 @@ def library_file(state, name: str) -> dict | None:
         next((r for r in rows if low and low in r["name"].lower()), None)
 
 
-# Returns: The call's tools for a member of conversation conv (its turn's conversation) named
-#   name (its id member: "haskap" by default); [] when no call is on. Haskap invites with its
-#   own invite_guest; a guest gets invite_member. Haskap's shares go on the stage; a guest's
-#   raise its hand first (harness.voice.call.Call.offer).
-def specs(conv, name: str = "Haskap", guest: bool = False, member: str = "") -> list[Spec]:
+# Returns: Haskap's call tools for its turn writing conversation conv; [] when no call is on.
+def specs(conv) -> list[Spec]:
     from harness.voice import call
 
     if call.get(conv.id) is None:
@@ -108,7 +130,12 @@ def specs(conv, name: str = "Haskap", guest: bool = False, member: str = "") -> 
             return str(exc), True
         what = str(a.get("what") or "")
         doc = conv.doc
-        if what in ("plan", "options"):
+        if what == "nothing":
+            c.share(None, "Haskap", conv)
+            return "Nothing is shown now; the blank board is there to draw on.", False
+        if what == "board":
+            item = {"kind": "board", "title": "the board"}
+        elif what in ("plan", "options"):
             if not doc.get("task"):
                 return "There is no plan yet to show.", True
             if what == "options" and not doc.get("alternatives"):
@@ -116,7 +143,7 @@ def specs(conv, name: str = "Haskap", guest: bool = False, member: str = "") -> 
             item = {"kind": what, "title": "the plan" if what == "plan" else "the options",
                     "task": str((doc["task"] or {}).get("title") or ""),
                     "version": int((doc["task"] or {}).get("version") or 0),
-                    "steps": _steps(doc), "point": str(a.get("point_at") or "")[:80]}
+                    "steps": _steps(doc)}
         elif what in ("run", "change"):
             r = _run(doc, str(a.get("run_id") or ""))
             if r is None:
@@ -131,17 +158,46 @@ def specs(conv, name: str = "Haskap", guest: bool = False, member: str = "") -> 
                     "label": str(f.get("label") or ""), "size": int(f.get("size") or 0),
                     "image": str(f.get("label") or "") in IMAGES}
         else:
-            return "Share the plan, a run, a run's change or a Library file.", True
+            return ("Show the plan, its options, a run, a run's change, a Library file, the "
+                    "board, or nothing."), True
+        c.share(item, "Haskap", conv)
+        return f"It is on the stage for everyone on the call: {item['title']}.", False
+
+    def present(a: dict) -> tuple[str, bool]:
+        from harness.voice import stage
+
         try:
-            got, _req = c.offer(item, member or ("haskap" if not guest else name.lower()), name,
-                                conv=conv)
-        except ValueError as exc:
+            c = live()
+            st = c.present(str(a.get("markdown") or ""), conv)
+        except (LookupError, stage.StageError) as exc:
             return str(exc), True
-        return {"shown": f"It is on the stage for everyone on the call: {item['title']}.",
-                "queued": f"Approved; {item['title']} goes on the stage when the share before "
-                          "it ends.",
-                "raised": f"Your hand is raised to show {item['title']}; the person decides.",
-                "declined": "The person said not now; it is not shown."}.get(got, got), False
+        return (f"Presenting {st['title']}: slide 1 of {st['slides']}. Page it with "
+                "[[slide N]] in what you say, or page_stage."), False
+
+    def draw(a: dict) -> tuple[str, bool]:
+        from harness.voice import stage
+
+        try:
+            c = live()
+            c.draw(stage.ink(a.get("shape"), a.get("at"), a.get("to") or "", a.get("label") or ""))
+        except (LookupError, stage.StageError) as exc:
+            return str(exc), True
+        return "Drawn on what is shown (laid out on its anchor).", False
+
+    def page(a: dict) -> tuple[str, bool]:
+        try:
+            c = live()
+        except LookupError as exc:
+            return str(exc), True
+        got = c.page(int(a.get("slide") or 1), "Haskap")
+        return (f"Slide {got} is shown." if got else "No deck is shown."), not got
+
+    def clear(_a: dict) -> tuple[str, bool]:
+        try:
+            live().clear_ink()
+        except LookupError as exc:
+            return str(exc), True
+        return "Your ink on what is shown is cleared.", False
 
     def ask(a: dict) -> tuple[str, bool]:
         try:
@@ -169,40 +225,23 @@ def specs(conv, name: str = "Haskap", guest: bool = False, member: str = "") -> 
             member = g.id
         else:
             return "Ask to start_run, pause_run or remove_member.", True
-        req = c.ask(action, name, conv, run_id=run_id, member=member,
+        req = c.ask(action, "Haskap", conv, run_id=run_id, member=member,
                     why=str(a.get("why") or ""), task_version=version)
         return (f"Asked: {req['text']} The person answers on the call; it is not done until "
                 "they approve it."), False
 
-    out = [Spec("share_on_stage", "Show something on the call's stage for everyone on it, as "
-                "the chat shows it: the proposed plan with its graph (pointing at a step), the "
-                "plan's alternatives, a run's progress, a run's change, or a Library file. "
-                "Showing does nothing else: a run still starts only when the person approves it."
-                + (" A guest raises its hand first; it shows once approved." if guest else ""),
-                SHARE_SCHEMA, share),
-           Spec("ask_person", "Ask the person to approve starting the plan's run, pausing a "
-                "run, or removing a member from the call. Only the person does these; they "
-                "approve or decline on the call.", ASK_SCHEMA, ask)]
-    if guest:
-        def invite(a: dict) -> tuple[str, bool]:
-            from harness.catalog import agent_trash
-            from harness.haskap_agents import groupchat
-            from harness.haskap_agents.conversation import _now
-
-            g = groupchat.find(str(a.get("guest") or ""))
-            if g is None or agent_trash.guest_removed(g.id):
-                return (f"There is no guest {a.get('guest')!r}; guests: "
-                        + ", ".join(x.name for x in agent_trash.guests()), True)
-            with conv.mu:
-                invites = conv.doc.setdefault("invites", [])
-                if any(i["guest"] == g.id for i in invites):
-                    return f"The {g.name} is invited already.", True
-                invites.append({"guest": g.id, "name": g.name, "at": _now(),
-                                "why": str(a.get("why") or "").strip()})
-            conv.add("system", f"{name} invited {g.name}")
-            return f"Invited; the {g.name} joins the call after your turn.", False
-
-        out.append(Spec("invite_member", "Invite another guest to the call (such as the "
-                        "Reviewer): it joins after your turn and speaks once.", INVITE_SCHEMA,
-                        invite))
-    return out
+    return [
+        Spec("share_on_stage", "Show something on the call's stage, as the chat shows it: the "
+             "proposed plan with its graph, its options, a run's progress, a run's change, a "
+             "Library file, the blank board, or nothing. Showing does nothing else: a run still "
+             "starts only when the person approves it.", SHARE_SCHEMA, share),
+        Spec("present_deck", "Present a short slide deck (a Markdown outline) on the stage, in "
+             "the person's theme; it is kept in the chat to present again.", DECK_SCHEMA,
+             present),
+        Spec("draw_on_stage", "Draw on what is shown: circle, box, underline, arrow, point or "
+             "label, placed on an anchor (never coordinates).", INK_SCHEMA, draw),
+        Spec("page_stage", "Show slide N of the deck shown.", PAGE_SCHEMA, page),
+        Spec("clear_ink", "Clear your ink on what is shown.", _obj({}), clear),
+        Spec("ask_person", "Ask the person to approve starting the plan's run, pausing a run, "
+             "or removing a member from the call. Only the person does these; they approve or "
+             "decline on the call.", ASK_SCHEMA, ask)]

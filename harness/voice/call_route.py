@@ -19,10 +19,10 @@
 #   typed        {text}: typed during the call, answered aloud
 #   mute         {on}
 #   invite       {guest};  remove {guest}
-#   share        {what: "plan"}: the person shows the plan (taking the stage over);
-#   unshare      the person stops the share on the stage (the next approved one goes on)
-#   hand         {hand, approve}: the person's answer to a member's raised hand
-#   share_policy {policy: "haskap" | "ask" | "anyone"}: who approves a member's share
+#   unshare      the person stops what is shown (Haskap alone shows things)
+#   page         {slide}: the person pages the deck shown
+#   ink          {key, elements, png}: the ink layer key as the page draws it now (Haskap's
+#                ink laid out on its anchors, and the person's own), kept for the chat
 #   decide       {request, approve}: the person's answer to an action a member asked for
 # POST /api/voice/voices {op: "haskap_voice", voice, source ("local")} saves Haskap's voice;
 #                       {op: "member_voice", member, voice, source} a guest's;
@@ -94,11 +94,15 @@ def get(path: str, query: dict, state=None):
         return 404, {"call": None, "speech": speech.state(),
                      "error": "There is no call in this conversation now."}
     if path == "/api/voice/call":
+        from harness.voice import stage
+
         try:
             after = int(one("after") or 0)
         except ValueError:
             after = 0
-        return 200, c.view(after)
+        # The stage's tools install with the call's first stage (in the background).
+        tools = stage.state() if stage.find() is not None else stage.start_install()
+        return 200, {**c.view(after), "stage_tools": tools}
     if path == "/api/voice/call/clip":
         try:
             got = c.clip(int(one("n") or 0))
@@ -227,32 +231,23 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         if g is None or not c.remove(g.id):
             return 409, {"error": "That member is not on the call."}
         return 200, c.view(10 ** 9)
-    if op == "share":
-        from harness.voice import call_tools
-
-        doc = c.agents.conv(cid).doc
-        if not doc.get("task"):
-            return 409, {"error": "There is no plan yet to show."}
-        c.take_over({"kind": "plan", "title": "the plan",
-                     "task": str((doc["task"] or {}).get("title") or ""),
-                     "version": int((doc["task"] or {}).get("version") or 0),
-                     "steps": call_tools._steps(doc), "point": ""})
-        return 200, c.view(10 ** 9)
     if op == "unshare":
         c.stop_share()
         return 200, c.view(10 ** 9)
-    if op == "hand":
-        got, _req = c.answer_hand(str(body.get("hand") or ""), body.get("approve") is True,
-                                  "You")
-        if got == "gone":
-            return 409, {"error": "That hand was answered already."}
-        return 200, c.view(10 ** 9)
-    if op == "share_policy":
+    if op == "page":
         try:
-            c.set_policy(str(body.get("policy") or ""))
+            n = int(body.get("slide") or 0)
+        except (TypeError, ValueError):
+            n = 0
+        if not c.page(n, "You"):
+            return 409, {"error": "No deck is shown."}
+        return 200, {"slide": c.slide}
+    if op == "ink":
+        try:
+            c.set_ink(str(body.get("key") or ""), body.get("elements"), str(body.get("png") or ""))
         except ValueError as exc:
             return 400, {"error": str(exc)}
-        return 200, c.view(10 ** 9)
+        return 200, {"ok": True}
     if op == "decide":
         return c.decide(str(body.get("request") or ""), body.get("approve") is True, state)
     return 400, {"error": "Unknown request."}

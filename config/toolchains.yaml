@@ -620,6 +620,49 @@ voice:
       - {id: theo, name: Theo, speaker: 25, kokoro: bm_fable, sounds: "Gentle and low, British"}
       - {id: ivy, name: Ivy, speaker: 22, kokoro: bf_isabella, sounds: "Crisp, British"}
       - {id: clara, name: Clara, speaker: 5, kokoro: af_kore, sounds: "Quiet, American"}
+  # The voice call's stage (harness/voice/stage.py): Haskap's ink over what is shown (Excalidraw)
+  # and its slide decks (reveal.js), installed with the call's first stage into a folder of its
+  # own (not part of voice input's pins). Each is the project's own published build at the
+  # version whose source is pinned in system_upstream/ (excalidraw at v0.17.6, reveal-js at
+  # 6.0.2), unmodified; Excalidraw 0.17.6 is the last release with a browser (UMD) build, and
+  # loads React and ReactDOM 18.3.1 (their UMD builds). Each package is pinned by its npm
+  # tarball's size and sha256 (checked 2026-11-20 against a download and npm's sha512
+  # integrity); only the files listed are kept from it, and each package's licence with them.
+  stage:
+    packages:
+      excalidraw:
+        name: Excalidraw 0.17.6
+        licence: MIT                # github.com/excalidraw/excalidraw LICENSE at v0.17.6
+        url: https://registry.npmjs.org/@excalidraw/excalidraw/-/excalidraw-0.17.6.tgz
+        size: 10631356
+        sha256: 480dd1ea12156d84acd8af0605fcec894326c07f152f7ed2212145b9864ed4e7
+        keep: [dist/excalidraw.production.min.js, dist/excalidraw.production.min.js.LICENSE.txt,
+               dist/excalidraw-assets/]
+      react:
+        name: React 18.3.1
+        licence: MIT
+        url: https://registry.npmjs.org/react/-/react-18.3.1.tgz
+        size: 81751
+        sha256: 8d9bed01a672e7eaf387942d781ad47c6a43089a30a0306060f9fd5ac7870347
+        keep: [umd/react.production.min.js, LICENSE]
+      react-dom:
+        name: ReactDOM 18.3.1
+        licence: MIT
+        url: https://registry.npmjs.org/react-dom/-/react-dom-18.3.1.tgz
+        size: 1089001
+        sha256: 031d4427a99f2f3f6cac18bbbf308594a67e4f47d10f4896fdec446505b040e0
+        keep: [umd/react-dom.production.min.js, LICENSE]
+      reveal:
+        name: reveal.js 6.0.2
+        licence: MIT                # github.com/hakimel/reveal.js LICENSE at 6.0.2
+        url: https://registry.npmjs.org/reveal.js/-/reveal.js-6.0.2.tgz
+        size: 3214517
+        sha256: 2f0c20bfb02447a198a1ebe8a8c097a5437d035caa38f2820bf4ba887a3eac91
+        keep: [dist/reveal.js, dist/reveal.css, dist/reset.css, dist/plugin/markdown.js, LICENSE]
+    # What Haskap may put on the stage in one turn: ink actions (drawn with a tool or a cue)
+    # and slides in one deck.
+    ink_per_turn: 12
+    slides_per_deck: 10
 # Machines (harness/machines, docs/machines.md): the steps of a run can be placed on this PC's
 # own Incus or on another machine's, each in an Incus instance of its own with the same controls
 # as here. Incus (Apache-2.0, github.com/lxc/incus; its source at this tag in

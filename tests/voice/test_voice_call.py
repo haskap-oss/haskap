@@ -220,10 +220,10 @@ def test_saying_invite_the_reviewer_brings_it_in_with_its_own_voice(tmp_path):
         (m["who"], m["text"]) for m in _messages(tmp_path, cid)]
 
 
-def test_what_a_member_shares_reaches_the_stage_and_the_chat(tmp_path):
+def test_what_haskap_shares_reaches_the_stage_and_the_chat(tmp_path):
     cid, op, made = _conversation(tmp_path, [[
         ("names",),
-        ("call", "share_on_stage", {"what": "plan", "point_at": "gitleaks"}),
+        ("call", "share_on_stage", {"what": "plan"}),
         ("call", "share_on_stage", {"what": "run"}),
         ("call", "share_on_stage", {"what": "file", "file": "nothing.png"}),
         ("text", "Here is the plan.")]])
@@ -231,22 +231,22 @@ def test_what_a_member_shares_reaches_the_stage_and_the_chat(tmp_path):
     c = _start(tmp_path, cid, op)
     c.route("Show me the plan.", spoken=True)
     session = made[1]
-    assert {"share_on_stage", "ask_person"} <= set(session.listed)
-    assert "invite_guest" in session.listed
+    assert {"share_on_stage", "present_deck", "draw_on_stage", "page_stage", "clear_ink",
+            "ask_person", "invite_guest"} <= set(session.listed)
     assert not _error(session.results[0])[0], session.results[0]
     assert _error(session.results[1]) == (True, "This conversation has no such run.")
     assert _error(session.results[2])[0]
     st = c.view()["call"]["stage"]
-    assert st["kind"] == "plan" and st["by"] == "Haskap" and st["point"] == "gitleaks"
+    assert st["kind"] == "plan" and st["by"] == "Haskap"
     assert [s["entry"] for s in st["steps"]] == ["superpowers", "gitleaks"]
     assert [e for e in c.events if e["type"] == "stage"][-1]["stage"]["kind"] == "plan"
     card = next(m for m in _messages(tmp_path, cid) if m.get("shared"))
     assert (card["who"], card["text"]) == ("system", "Haskap shared the plan")
     assert card["shared"]["kind"] == "plan"
-    # The turn was told it is on a call.
-    assert session.texts[-1].startswith("This conversation was started earlier") or \
-        "[Voice call]" in session.texts[-1]
-    assert "[Voice call] You are Haskap" in session.texts[-1]
+    # The turn was told it is on a call, what is shown, and the stage skill.
+    text = session.texts[-1]
+    assert "[Voice call] You are Haskap" in text and "Shown now: nothing" in text
+    assert "# The call's stage" in text and "[[slide 3]]" in text
 
 
 def test_everything_spoken_is_in_the_chat_marked_spoken_with_its_voice(tmp_path):
@@ -330,7 +330,7 @@ def test_an_action_asked_for_on_a_call_needs_the_same_approval_as_in_chat(tmp_pa
     assert status == 202 and out["run_id"] == "run-1"
     assert started == [(state, cid, {"task_version": 1, "workflow": "plan",
                                      "request_id": f"call-{reqs[0]['id']}"})]
-    assert c.view()["call"]["stage"]["kind"] == "run"
+    assert c.view()["call"]["stage"] is None          # showing it is Haskap's to do
     assert c.decide(reqs[0]["id"], True)[0] == 409          # answered once
     # Refused by the route (its checks): nothing starts, and the call says why.
     monkeypatch.setattr(plan_runs, "start",

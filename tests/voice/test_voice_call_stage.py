@@ -1,5 +1,5 @@
 # tests/voice/test_voice_call_stage.py
-# Purpose: Checks sharing on a voice call's stage (harness.voice.call): a member raises its hand to share; Haskap approves by default; with "Ask me" the person approves from the tile or says "go ahead", or declines ("not now"); one raised hand per member and one share at a time, later ones in order; the person can always stop or take over the stage; every request, answer and share is a line of the chat; and a share never bypasses approval.
+# Purpose: Checks the voice call's stage (harness.voice.call, call_tools, stage): Haskap is its only presenter and a guest has no stage tools (it asks Haskap out loud, and Haskap shows it); ink is given by anchors, never coordinates; cue marks in Haskap's speech go with the sentence they precede and are neither said nor kept in the chat, and a barge-in leaves the ones not reached unfired; Haskap's caps on ink and slides; ink kept with its item and slide; decks and ink saved to the chat; the stage's tools installed from their pinned tarballs, only the files kept.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The same stand-ins as tests/voice/test_voice_call.py (its fixture and helpers): no model
@@ -7,11 +7,18 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
+import tarfile
+import threading
+import time
+
 import pytest
 
-from harness.voice import call, speech
+from harness.voice import call, call_tools, stage
 from tests.haskap_agents.test_haskap_agents import _error
 from tests.voice.test_voice_call import (  # noqa: F401 - quick is the fixture
+    FakeEngine,
     _conversation,
     _messages,
     _post,
@@ -19,147 +26,249 @@ from tests.voice.test_voice_call import (  # noqa: F401 - quick is the fixture
     quick,
 )
 
-PLAN = {"kind": "plan", "title": "the plan"}
-OPTIONS = {"kind": "options", "title": "the options"}
+VERDICT = {"verdict": "concerns", "summary": "Hard to judge.", "points": []}
+DECK = "# The login fix\n\n## Why\n- People cannot log in\nNote: start here\n\n## How\n[[embed plan]]\n"
 
 
 def _lines(tmp_path, cid):
-    return [m["text"] for m in _messages(tmp_path, cid) if m["who"] == "system"]
+    return [m for m in _messages(tmp_path, cid) if m["who"] == "system"]
 
 
-def test_a_member_raises_its_hand_to_share(tmp_path):
-    speech.set_share_policy("ask")
-    cid, op, made = _conversation(tmp_path, [[
-        ("call", "share_on_stage", {"what": "plan"}),
-        ("call", "share_on_stage", {"what": "options"}),
-        ("text", "I would like to show the plan.")]], [[("text", "Ok.")]])
+def test_a_guest_has_no_stage_tools_and_asks_haskap_to_show(tmp_path):
+    # Sessions in the order they open: the Critic's, then Haskap's reply to it.
+    cid, op, made = _conversation(
+        tmp_path,
+        [[("names",), ("call", "give_verdict", VERDICT),
+          ("text", "Haskap, can you bring up the options?")]],
+        [[("call", "share_on_stage", {"what": "options"}),
+          ("text", "Sure, here are the options.")]])
     c = _start(tmp_path, cid, op)
-    assert c.policy == "ask"
     c.invite("critic")
     c.route("Critic, what do you think?", spoken=True)
     critic = made[1]
-    assert _error(critic.results[0]) == (
-        False, "Your hand is raised to show the plan; the person decides.")
-    # One raised hand per member.
-    assert _error(critic.results[1]) == (
-        True, "Critic already has a hand raised; wait for the answer.")
-    v = c.view()["call"]
-    assert v["stage"] is None
-    assert [(h["member"], h["name"], h["title"]) for h in v["hands"]] == [
-        ("critic", "Critic", "the plan")]
-    assert "Critic raised a hand: wants to show the plan" in _lines(tmp_path, cid)
-    assert [e["hand"]["member"] for e in c.events if e["type"] == "hand"] == ["critic"]
-
-
-def test_haskap_approves_a_members_share_by_default(tmp_path):
-    cid, op, _made = _conversation(tmp_path, [[("text", "Hi.")]])
-    c = _start(tmp_path, cid, op)
-    assert c.policy == "haskap"
-    c.invite("critic")
-    assert c.offer(PLAN, "critic", "Critic")[0] == "shown"
-    assert c.view()["call"]["hands"] == []
+    # Only its own tools: reading the catalog and its verdict. Nothing of the stage or the call.
+    assert set(critic.listed) == {"list_entries", "read_entry", "give_verdict"}
+    assert "You only speak" in critic.texts[0] and "Haskap, can you bring up" in critic.texts[0]
+    # It asked out loud; Haskap, as host, showed it.
     st = c.view()["call"]["stage"]
-    assert (st["kind"], st["by"], st["member"]) == ("plan", "Critic", "critic")
-    lines = _lines(tmp_path, cid)
-    i = lines.index("Critic raised a hand: wants to show the plan")
-    assert lines[i + 1:i + 3] == ["Haskap let Critic show the plan", "Critic shared the plan"]
-    # Haskap's own shares need no approval: no hand, no answer.
-    before = len(_lines(tmp_path, cid))
-    c.stop_share()
-    assert c.offer(OPTIONS, "haskap", "Haskap")[0] == "shown"
-    assert _lines(tmp_path, cid)[before:] == ["You stopped Critic's share",
-                                              "Haskap shared the options"]
+    assert (st["kind"], st["by"]) == ("options", "Haskap")
+    said = [(m["who"], m.get("name", ""), m["text"]) for m in _messages(tmp_path, cid)]
+    assert ("guest", "Critic", "Haskap, can you bring up the options?") in said
+    assert ("system", "", "Haskap shared the options") in said
+    assert said[-1] == ("planner", "", "Sure, here are the options.")
 
 
-def test_ask_me_approval_from_the_tile_and_by_voice_and_decline(tmp_path):
-    cid, op, made = _conversation(tmp_path, [[("text", "Hi.")]])
-    c = _start(tmp_path, cid, op)
-    status, _v = _post("/api/voice/call", {"op": "share_policy", "c": cid, "policy": "ask"})
-    assert status == 200 and c.policy == "ask" and speech.share_policy() == "ask"
-    assert _post("/api/voice/call", {"op": "share_policy", "c": cid, "policy": "x"})[0] == 400
-    c.invite("critic")
-    c.invite("reviewer")
-    # From the tile: Approve.
-    got, req = c.offer(PLAN, "critic", "Critic")
-    assert got == "raised" and c.view()["call"]["stage"] is None
-    assert _post("/api/voice/call", {"op": "hand", "c": cid, "hand": req["id"],
-                                     "approve": True})[0] == 200
-    assert c.view()["call"]["stage"]["member"] == "critic"
-    assert "You let Critic show the plan" in _lines(tmp_path, cid)
-    assert _post("/api/voice/call", {"op": "hand", "c": cid, "hand": req["id"],
-                                     "approve": True})[0] == 409
-    # By voice: "not now" declines the oldest raised hand, and is no message to anyone else.
-    c.offer(OPTIONS, "reviewer", "Reviewer")
-    sessions = len(made)
-    c.route("Not now.", spoken=True)
-    assert c.view()["call"]["hands"] == [] and len(made) == sessions
-    assert c.view()["call"]["stage"]["member"] == "critic"
-    assert "You said not now: Reviewer does not show the options" in _lines(tmp_path, cid)
-    # "Go ahead": approved; it waits for the stage (the Critic's share is on it).
-    c.offer(OPTIONS, "reviewer", "Reviewer")
-    c.route("Go ahead.", spoken=True)
-    assert "You let Reviewer show the options" in _lines(tmp_path, cid)
-    assert [q["member"] for q in c.view()["call"]["queue"]] == ["reviewer"]
-    # Only a short answer counts as one.
-    assert call.Call.hand_answer("Go ahead and tell me about the whole plan in detail") is None
-    assert call.Call.hand_answer("Sure, show it") is True
+def test_ink_is_given_by_anchors_never_coordinates():
+    assert stage.ink("circle", "node:gitleaks") == {"shape": "circle", "at": "node:gitleaks",
+                                                   "label": ""}
+    a = stage.ink("arrow", "node:superpowers", "node:gitleaks", "add art first")
+    assert (a["at"], a["to"], a["label"]) == ("node:superpowers", "node:gitleaks", "add art first")
+    assert stage.ink("underline", "lines:12-18")["at"] == "lines:12-18"
+    assert stage.ink("box", "lines:harness/x.py:3-9")["at"] == "lines:harness/x.py:3-9"
+    for bad in ("120,340", "x:10", "region:somewhere", "node:", "lines:9"):
+        with pytest.raises(stage.StageError, match="never coordinates"):
+            stage.ink("circle", bad)
+    with pytest.raises(stage.StageError):
+        stage.ink("arrow", "node:a")
+    with pytest.raises(stage.StageError):
+        stage.ink("scribble", "node:a")
+    assert stage.cue("arrow from node:superpowers to node:gitleaks 'add art first'") == {
+        "do": "ink", "shape": "arrow", "at": "node:superpowers", "to": "node:gitleaks",
+        "label": "add art first"}
+    assert stage.cue("draw circle node:2") == {"do": "ink", "shape": "circle", "at": "node:2",
+                                                "label": ""}
+    assert stage.cue("slide 3") == {"do": "slide", "slide": 3}
+    assert stage.cue("clear") == {"do": "clear"}
+    assert stage.cue("circle at 120,340") is None
 
 
-def test_shares_wait_their_turn_in_order(tmp_path):
-    speech.set_share_policy("anyone")
-    cid, op, _made = _conversation(tmp_path, [[("text", "Hi.")]])
-    c = _start(tmp_path, cid, op)
-    for g in ("critic", "reviewer", "explainer"):
-        c.invite(g)
-    assert c.offer(PLAN, "haskap", "Haskap")[0] == "shown"
-    assert c.offer(OPTIONS, "critic", "Critic")[0] == "queued"
-    assert c.offer(PLAN, "reviewer", "Reviewer")[0] == "queued"
-    assert c.offer(OPTIONS, "explainer", "Explainer")[0] == "queued"
-    assert "Critic may show the options: anyone can share on this call" in _lines(tmp_path, cid)
-    # A member's new share replaces its own on the stage at once.
-    assert c.offer(OPTIONS, "haskap", "Haskap")[0] == "shown"
-    order = []
-    for _ in range(3):
-        c.stop_share()
-        order.append(c.view()["call"]["stage"]["member"])
-    assert order == ["critic", "reviewer", "explainer"]
-    # The person can always take the stage over; a member who leaves takes its waiting shares.
-    c.offer(PLAN, "critic", "Critic")
-    c.take_over({"kind": "plan", "title": "the plan"})
-    assert c.view()["call"]["stage"]["member"] == "you"
-    assert "You took over the stage from Explainer" in _lines(tmp_path, cid)
-    assert [q["member"] for q in c.view()["call"]["queue"]] == ["critic"]
-    c.remove("critic")
-    assert c.view()["call"]["queue"] == []
-    c.stop_share()
-    assert c.view()["call"]["stage"] is None
+def test_cues_go_with_their_sentence_and_are_not_said_or_kept(tmp_path):
+    reply = ("Here is the plan. [[circle node:gitleaks]] Gitleaks checks it for secrets. "
+             "[[arrow from node:superpowers to node:gitleaks \"art first\"]] Add the art step "
+             "before it. [[clear]]")
+    cid, op, _made = _conversation(tmp_path, [[("call", "share_on_stage", {"what": "plan"}),
+                                               ("text", reply)]])
+    eng = FakeEngine()
+    c = _start(tmp_path, cid, op, eng)
+    c.route("Walk me through it.", spoken=True)
+    clips = [e for e in c.events if e["type"] == "clip"]
+    assert [x["text"] for x in clips] == ["Here is the plan.", "Gitleaks checks it for secrets.",
+                                          "Add the art step before it."]
+    assert "cues" not in clips[0]
+    assert clips[1]["cues"] == [{"do": "ink", "shape": "circle", "at": "node:gitleaks",
+                                 "label": ""}]
+    assert clips[2]["cues"][0]["shape"] == "arrow"
+    after = next(e for e in c.events if e["type"] == "cue")
+    assert after["cues"] == [{"do": "clear"}] and after["after"] == clips[2]["id"]
+    # Never said, never kept in the chat.
+    assert not any("[[" in t or "node:" in t for _v, t in eng.said)
+    assert _messages(tmp_path, cid)[-1]["text"] == (
+        "Here is the plan. Gitleaks checks it for secrets. Add the art step before it.")
 
 
-def test_a_share_never_bypasses_approval(tmp_path, monkeypatch):
-    from harness.ui import host_runs, plan_runs
+def test_a_barge_in_leaves_the_cues_not_reached_unfired(tmp_path):
+    reply = ("First the plan. [[slide 2]] Then the build. [[circle node:gitleaks]] Then the "
+             "check. [[slide 3]] Then your decision.")
+    cid, op, _made = _conversation(tmp_path, [[("text", reply)]])
+    eng = FakeEngine()
+    eng.gate = threading.Semaphore(0)
+    c = _start(tmp_path, cid, op, eng)
+    t = threading.Thread(target=c.route, args=("Go on.", True))
+    t.start()
+    assert eng.started.wait(10)
+    eng.gate.release()
+    eng.gate.release()                      # two sentences are made ...
+    for _ in range(300):
+        if len([e for e in c.events if e["type"] == "clip"]) == 2:
+            break
+        time.sleep(0.01)
+    assert c.hear(b"SPEECH" + b"\0" * 64, playing=2)["barge"]     # ... then the person talks
+    t.join(10)
+    clips = [e for e in c.events if e["type"] == "clip"]
+    assert len(clips) == 2 and clips[1]["cues"] == [{"do": "slide", "slide": 2}]
+    barge = next(e for e in c.events if e["type"] == "barge")
+    assert barge["clips"] == [x["id"] for x in clips]      # the page drops them (and their cues)
+    # The cues after where it stopped were never offered.
+    offered = [cu for e in c.events for cu in e.get("cues") or []]
+    assert {"do": "slide", "slide": 3} not in offered
+    assert not any(cu.get("at") == "node:gitleaks" for cu in offered)
 
-    monkeypatch.setattr(plan_runs, "start", lambda *a: pytest.fail("a share started a run"))
-    monkeypatch.setattr(host_runs, "pause", lambda *a: pytest.fail("a share paused a run"))
-    speech.set_share_policy("anyone")
+
+def test_haskaps_caps_on_ink_and_slides(tmp_path):
+    most, slides = stage.caps()
+    assert (most, slides) == (12, 10)
     cid, op, made = _conversation(tmp_path, [[
-        ("call", "share_on_stage", {"what": "plan", "point_at": "1"}),
-        ("call", "share_on_stage", {"what": "plan", "start_run": True}),
-        ("text", "Here it is.")]])
+        ("call", "share_on_stage", {"what": "plan"}),
+        *[("call", "draw_on_stage", {"shape": "circle", "at": "node:1"})] * (most + 1),
+        ("call", "present_deck", {"markdown": "# Too long\n\n" + "\n\n".join(
+            f"## Slide {i}\n- point" for i in range(slides + 1))}),
+        ("call", "draw_on_stage", {"shape": "circle", "at": "12,40"}),
+        ("text", "Done [[circle node:2]].")]])
     c = _start(tmp_path, cid, op)
-    c.route("Show me.", spoken=True)
-    st = c.view()["call"]["stage"]
-    # What is shown is something to look at, as the chat shows it, and nothing to do.
-    assert st["kind"] == "plan" and not {"action", "start_run", "run", "command"} & set(st)
-    assert not _error(made[1].results[0])[0]
-    c.invite("critic")
-    c.offer(PLAN, "critic", "Critic")
-    c.stop_share()
-    c.take_over({"kind": "plan", "title": "the plan"})
-    # Nothing was asked of the person and nothing started: a run still needs ask_person and
-    # the person's Approve (tests/voice/test_voice_call.py).
-    assert c.view()["call"]["requests"] == []
-    from harness.voice import call_tools
+    c.route("Draw a lot.", spoken=True)
+    res = made[1].results
+    assert all(not _error(r)[0] for r in res[1:1 + most])
+    assert _error(res[1 + most])[0] and "the most ink for one turn (12)" in _error(res[1 + most])[1]
+    assert "at most 10 slides (this one has 11)" in _error(res[2 + most])[1]
+    assert "never coordinates" in _error(res[3 + most])[1]
+    assert len([e for e in c.events if e["type"] == "ink_op"]) == most
+    # The cue past the cap is dropped too.
+    assert not any(e.get("cues") for e in c.events if e["type"] == "clip")
+    with pytest.raises(stage.StageError, match="title"):
+        stage.deck("## No title\n- x")
 
-    spec = next(s for s in call_tools.specs(c.agents.conv(cid), "Haskap")
-                if s.name == "share_on_stage")
-    assert "a run still starts only when the person approves it" in spec.description
+
+def test_ink_stays_with_its_slide_and_item(tmp_path):
+    cid, op, _made = _conversation(tmp_path, [[("call", "present_deck", {"markdown": DECK}),
+                                               ("call", "draw_on_stage",
+                                                {"shape": "underline", "at": "region:title"}),
+                                               ("text", "Here is the deck.")]])
+    c = _start(tmp_path, cid, op)
+    c.route("Present it.", spoken=True)
+    st = c.view()["call"]["stage"]
+    assert (st["kind"], st["slides"], c.slide) == ("deck", 2, 1)
+    one = f"deck:{st['deck']}:1"
+    op1 = next(e for e in c.events if e["type"] == "ink_op")
+    assert op1["key"] == one and op1["op"]["shape"] == "underline"
+    c.set_ink(one, [{"id": "a", "type": "line"}])
+    assert _post("/api/voice/call", {"op": "page", "c": cid, "slide": 2}) == (200, {"slide": 2})
+    two = c.view()["call"]["key"]
+    assert two == f"deck:{st['deck']}:2"
+    c.set_ink(two, [{"id": "b", "type": "ellipse"}])
+    c.page(1)
+    v = c.view()["call"]
+    assert v["key"] == one and v["inks"][one]["elements"] == [{"id": "a", "type": "line"}]
+    assert v["inks"][two]["elements"] == [{"id": "b", "type": "ellipse"}]
+    assert _post("/api/voice/call", {"op": "page", "c": cid, "slide": 9})[1] == {"slide": 2}
+    # Another item has its own ink; the blank board too.
+    c.share({"kind": "plan", "title": "the plan"})
+    assert c.ink_key() == "plan"
+    c.stop_share()
+    assert c.ink_key() == "board"
+    assert _post("/api/voice/call", {"op": "ink", "c": cid, "key": "../x", "elements": []})[0] \
+        == 400
+
+
+def test_decks_and_ink_are_saved_to_the_chat(tmp_path):
+    cid, op, _made = _conversation(tmp_path, [[("call", "present_deck", {"markdown": DECK}),
+                                               ("text", "Here it is.")]])
+    c = _start(tmp_path, cid, op)
+    c.route("Present it.", spoken=True)
+    deck = next(m for m in _messages(tmp_path, cid) if m.get("deck"))
+    assert deck["text"] == "Haskap presented a deck: The login fix (2 slides)"
+    card = deck["deck"]
+    assert card["title"] == "The login fix" and card["slides"] == 2
+    # Its Markdown presents again (outside a call, the chat's card does: page/new_planner.js).
+    again = stage.deck(card["markdown"])
+    assert [s["markdown"] for s in again["slides"]] == ["## Why\n- People cannot log in",
+                                                       "## How\n[[embed plan]]"]
+    assert again["slides"][0]["notes"] == "start here"
+    key = c.ink_key()
+    png = "data:image/png;base64,iVBORw0KGgo="
+    c.set_ink(key, [{"id": "a", "type": "ellipse"}], png)
+    c.leave()
+    ink = next(m for m in _messages(tmp_path, cid) if m.get("ink"))
+    assert ink["text"] == "Ink on The login fix, slide 1"
+    assert (ink["ink"]["png"], ink["ink"]["count"], ink["ink"]["key"]) == (png, 1, key)
+    # Each layer once.
+    assert len([m for m in _messages(tmp_path, cid) if m.get("ink")]) == 1
+
+
+def _tgz(files: dict[str, bytes], links: tuple[str, ...] = ()) -> bytes:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as t:
+        for name, data in files.items():
+            info = tarfile.TarInfo("package/" + name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+        for name in links:
+            info = tarfile.TarInfo("package/" + name)
+            info.type = tarfile.SYMTYPE
+            info.linkname = "/etc/passwd"
+            t.addfile(info)
+    return out.getvalue()
+
+
+def test_the_stage_tools_install_from_their_pinned_tarballs(tmp_path, monkeypatch):
+    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tmp_path / "toolchains"))
+    good = _tgz({"dist/app.js": b"js", "dist/assets/a.woff2": b"font", "dist/app.js.map": b"m",
+                 "LICENSE": b"MIT", "extra.txt": b"not kept"})
+    (tmp_path / "good.tgz").write_bytes(good)
+    pins = {"packages": {"tool": {
+        "name": "Tool 1", "licence": "MIT", "url": (tmp_path / "good.tgz").as_uri(),
+        "size": len(good), "sha256": hashlib.sha256(good).hexdigest(),
+        "keep": ["dist/app.js", "dist/assets/", "LICENSE"]}}}
+    monkeypatch.setattr(stage, "declared", lambda: pins)
+    assert stage.state()["state"] == "not_installed"
+    stage.install()
+    home = stage.find()
+    got = sorted(str(p.relative_to(home)) for p in home.rglob("*") if p.is_file())
+    assert got == [".haskap-sha256", "runtime.json", "tool/LICENSE", "tool/dist/app.js",
+                   "tool/dist/assets/a.woff2"]
+    # A tarball that is not the pinned one, or holds a link, installs nothing.
+    from harness.runtime.toolchain_install import InstallError
+
+    bad = _tgz({"dist/app.js": b"js", "LICENSE": b"MIT"}, links=("dist/assets/x",))
+    (tmp_path / "bad.tgz").write_bytes(bad)
+    pins["packages"]["tool"].update(url=(tmp_path / "bad.tgz").as_uri(), size=len(bad),
+                                    sha256=hashlib.sha256(bad).hexdigest())
+    with pytest.raises(InstallError, match="not a plain file"):
+        stage.install()
+    pins["packages"]["tool"]["sha256"] = "0" * 64
+    with pytest.raises(InstallError, match="not the pinned file"):
+        stage.install()
+
+
+def test_the_real_pins_name_the_projects_whose_sources_are_pinned():
+    pkgs = stage.declared()["packages"]
+    assert set(pkgs) == {"excalidraw", "react", "react-dom", "reveal"}
+    assert all(p["licence"] == "MIT" and p["url"].startswith("https://registry.npmjs.org/")
+               and len(p["sha256"]) == 64 for p in pkgs.values())
+    from harness.entries import upstream
+    from harness.paths import harness_root
+
+    for sid, ver in (("excalidraw", "v0.17.6"), ("reveal-js", "6.0.2")):
+        rec = upstream.read_record(harness_root() / "system_upstream" / sid)
+        assert rec["licence"] == "MIT" and rec["tag"] == ver
+    assert call_tools.specs  # (the tools module loads)
+    assert call.get("planner-0000000000000000") is None
