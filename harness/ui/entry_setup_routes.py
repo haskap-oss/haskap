@@ -17,13 +17,15 @@
 # GET  /api/entries/<id>/home-file?path=   {"path", "text"}: one memory or skill file
 # POST /api/entries/<id>/services/<point>/start {model?}   starts the service (202 {"run_id"})
 # POST /api/entries/<id>/home/delete {confirm: true}       deletes everything its home holds
+# POST /api/entries/<id>/extras {request}  adds a Python extra from its own lock (200
+#      {"installed": [...]}, or 400 {"error": why it was refused})
 
 from __future__ import annotations
 
 import re
 
 _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|home/delete|"
-                    r"services/([a-z0-9][a-z0-9-]{0,40})/start)$")
+                    r"extras|services/([a-z0-9][a-z0-9-]{0,40})/start)$")
 
 
 def _entry(handler, entry_id: str):
@@ -101,6 +103,15 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(400, {"error": "Confirm deleting what it keeps."})
             return True
         handler._json(200, {"deleted": setup.delete_home(e)})
+        return True
+    if m.group(2) == "extras":
+        request = str((body or {}).get("request") or "") if isinstance(body, dict) else ""
+        try:
+            handler._json(200, {"installed": setup.add_extra(e, request)})
+        except ValueError as exc:
+            handler._json(400, {"error": str(exc)})
+        except Exception as exc:  # noqa: BLE001 - a download that failed: said, nothing added
+            handler._json(502, {"error": f"It could not be installed: {exc}"})
         return True
     point = m.group(3)
     if not any(p.id == point and getattr(p, "service", False) for p in e.manifest.entry_points):

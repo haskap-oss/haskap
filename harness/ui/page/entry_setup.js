@@ -165,6 +165,30 @@ async function drawEntrySetup(box, e){
       for (const p of s.packages) pk.append(el('div', 'es-mono', p.name + ' ' + p.version + (p.sha256 ? ' · sha256 ' + p.sha256.slice(0, 16) + '…' : '')));
       g.append(pk);
     }
+    const ex = s.extras || {};
+    if ((ex.available || []).length || (ex.installed || []).length || (ex.refused || []).length) {
+      const xg = el('div'); xg.dataset.part = 'entry-setup-extras';
+      xg.append(el('div', 'dim', 'Python extras (only what its own lock pins, each wheel checked against its sha256)'));
+      for (const p of ex.installed || []) xg.append(el('div', 'es-mono', p.name + ' ' + p.version + ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…' + (p['for'] ? ' · for ' + p['for'] : '')));
+      if ((ex.available || []).length) {
+        const row = el('div', 'es-row');
+        const pick = el('select'); pick.dataset.part = 'entry-extra-pick'; pick.setAttribute('aria-label', 'Python extra to add');
+        for (const n of ex.available) { const o = el('option', null, n); o.value = n; pick.append(o); }
+        const add = el('button', 'small', 'Add extra'); add.type = 'button'; add.dataset.part = 'entry-extra-add';
+        const msg = el('span', 'dim'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-extra-msg';
+        add.onclick = async () => { add.disabled = true; msg.textContent = 'Installing…';
+          const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/extras', {request: 'hermes-agent[' + pick.value + ']'}).catch(x => ({error: String(x)}));
+          if (!out || out.error) { add.disabled = false; msg.textContent = (out && out.error) || 'It could not be installed.'; return; }
+          redraw(); };
+        row.append(pick, add, msg); xg.append(row);
+      }
+      for (const r of (ex.refused || []).slice(0, 10)) {
+        const d = el('div', 'problem'); d.dataset.part = 'entry-extra-refused';
+        d.textContent = 'Refused ' + r.request + (r.where === 'run' ? ' (asked in a run)' : '') + ': ' + r.why;
+        xg.append(d);
+      }
+      g.append(xg);
+    }
     if (s.has_data) {
       const del = el('button', 'danger small', 'Delete what it keeps'); del.type = 'button'; del.dataset.part = 'entry-setup-delete';
       const ask = el('span', 'dim'); ask.setAttribute('role', 'status');

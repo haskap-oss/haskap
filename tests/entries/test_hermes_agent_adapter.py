@@ -20,7 +20,9 @@
 #   starts with that note in its memory; on an OpenAI key over Chat Completions and on an
 #   Anthropic key over Messages. Its gateway runs as a service until stopped, and its cron
 #   entry point runs. Its session history is merged back into its home after each run, so two
-#   overlapping runs (unit and jailed) both keep their sessions.
+#   overlapping runs (unit and jailed) both keep their sessions. Its Python extras on demand
+#   come only from its own uv.lock (each wheel checked against its sha256) into a layer in its
+#   home, by Setup or by the pip on its PATH in a run; anything else is refused, saying why.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed runs are skipped where Hermes
 #   Agent is not installed (test mode hides the toolchains folder: `harness entries install
 #   hermes-agent`, then `.venv/bin/python scripts/verify_entry.py hermes-agent` runs them
@@ -312,7 +314,8 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
 
     assert plan.env["HERMES_RUNTIME_DIR"] == str(kept / "packages")
     tool = toolchains.pinned_tool_home("cua_driver")
-    assert plan.env["PATH"].split(":")[0] == str(tool) and tool in plan.ro
+    # (after its pip and its extras' scripts: test_its_launch_puts_its_extras_layer_and_pip_first)
+    assert plan.env["PATH"].split(":")[2] == str(tool) and tool in plan.ro
     assert plan.env["HERMES_CUA_DRIVER_CMD"] == str(tool / "cua-driver")
     assert runner.config(ctx)["security"]["allow_lazy_installs"] is True
     conf = yaml.safe_load((hermes / "config.yaml").read_text())
@@ -943,3 +946,193 @@ def test_two_overlapping_jailed_runs_both_keep_their_sessions(tmp_path):
     assert sum("OVERLAPB" in text for text in got.values()) == 1, got
     assert _found(kept / "state.db", "OVERLAPA") >= 1
     assert _found(kept / "state.db", "OVERLAPB") >= 1
+
+
+# Its Python extras on demand (extras.py): a stand-in lock in its uv.lock's shape, wheels made
+# here, its read-only environment holding one package already.
+def _wheel(folder: Path, name: str, version: str, body: str = "X = 1\n",
+           script: bool = False) -> Path:
+    import zipfile
+
+    f = folder / f"{name}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(f, "w") as z:
+        z.writestr(f"{name}/__init__.py", body)
+        z.writestr(f"{name}-{version}.dist-info/METADATA",
+                   f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
+        if script:
+            z.writestr(f"{name}-{version}.data/scripts/{name}-tool", "#!python\nprint('hi')\n")
+    return f
+
+
+def _sha(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _extras_fixture(tmp_path: Path):
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    made = {n: _wheel(wheels, n, v, script=(n == "alpha"))
+            for n, v in (("alpha", "1.0"), ("beta", "2.0"), ("already", "3.0"),
+                         ("gamma", "1.0"))}
+    url = {n: f"https://files.example.org/{f.name}" for n, f in made.items()}
+
+    def pkg(n, v, deps=()):
+        d = ", ".join(f'{{ name = "{x}" }}' for x in deps)
+        return (f'[[package]]\nname = "{n}"\nversion = "{v}"\n'
+                f'source = {{ registry = "https://pypi.org/simple" }}\n'
+                f"dependencies = [{d}]\n"
+                f'wheels = [{{ url = "{url[n]}", hash = "sha256:{_sha(made[n])}" }}]\n\n')
+
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        'version = 1\nrequires-python = ">=3.11"\n\n'
+        '[[package]]\nname = "hermes-agent"\nversion = "0.23.3"\nsource = { editable = "." }\n'
+        '[package.optional-dependencies]\n'
+        'voice = [{ name = "alpha" }, { name = "winonly", marker = "sys_platform == \'win32\'" }]\n'
+        'tampered = [{ name = "gamma" }]\nsource-only = [{ name = "srconly" }]\n\n'
+        + pkg("alpha", "1.0", ("beta", "already")) + pkg("beta", "2.0") + pkg("already", "3.0")
+        + pkg("gamma", "1.0")
+        + '[[package]]\nname = "srconly"\nversion = "1.0"\n'
+          'source = { registry = "https://pypi.org/simple" }\n'
+          'sdist = { url = "https://files.example.org/srconly-1.0.tar.gz", hash = "sha256:'
+        + "0" * 64 + '" }\n')
+    base = tmp_path / "base"
+    (base / "already-3.0.dist-info").mkdir(parents=True)
+    by_url = {u: made[n] for n, u in url.items()}
+    fetched = []
+
+    def fetch(u, sha, dest):
+        fetched.append(u)
+        data = by_url[u].read_bytes()
+        if "gamma" in u:
+            data += b"tampered"
+        dest.write_bytes(data)
+
+    return lock, base, fetch, fetched
+
+
+def test_its_python_extras_come_only_from_its_lock_each_wheel_checked(tmp_path):
+    import re
+
+    from adapters.hermes_agent_adapter import extras
+
+    lock, base, fetch, fetched = _extras_fixture(tmp_path)
+    home = tmp_path / "home"
+    got = extras.install(home, lock, ["hermes-agent[voice]"], base, fetch=fetch,
+                         python="/x/python")
+    # Its closure from the lock: what its environment has and what this platform's markers
+    # leave out are not installed.
+    assert [(r["name"], r["version"]) for r in got] == [("alpha", "1.0"), ("beta", "2.0")]
+    site = extras.site_dir(home)
+    assert (site / "alpha" / "__init__.py").is_file() and (site / "beta").is_dir()
+    assert not (site / "already").exists() and len(fetched) == 2
+    tool = home / extras.LAYER / "bin" / "alpha-tool"
+    assert tool.read_text().startswith("#!/x/python\n") and os.access(tool, os.X_OK)
+    listed = extras.listing(home, lock)
+    assert listed["available"] == ["source-only", "tampered", "voice"]
+    assert [r["name"] for r in listed["installed"]] == ["alpha", "beta"]
+    assert all(len(r["sha256"]) == 64 for r in listed["installed"])
+    # Again: nothing to do.
+    assert extras.install(home, lock, ["alpha"], base, fetch=fetch) == []
+    # Refused whole, saying why, and recorded for Setup: a package or version or extra its lock
+    # does not pin, a wheel whose sha256 is not its lock's, one with no wheel, a URL.
+    for request, why in (("requests", "is not in Hermes Agent's own uv.lock"),
+                         ("alpha==9.9", "pins alpha 1.0, not ==9.9"),
+                         ("hermes-agent[nope]", "declares no extra nope"),
+                         ("hermes-agent[tampered]", "does not match the sha256"),
+                         ("hermes-agent[source-only]", "does not build one from source"),
+                         ("x @ https://evil.example/x.whl", "names a URL")):
+        with pytest.raises(extras.Refused, match=re.escape(why)):
+            extras.install(home, lock, [request], base, where="run", fetch=fetch)
+    assert not (site / "gamma").exists()
+    refused = extras.listing(home, lock)["refused"]
+    assert [r["request"] for r in refused][:2] == ["x @ https://evil.example/x.whl",
+                                                  "hermes-agent[source-only]"]
+    assert all(r["where"] == "run" and r["why"] for r in refused)
+
+
+def test_its_pip_in_a_run_installs_from_its_lock_and_says_why_it_refuses(tmp_path, monkeypatch,
+                                                                          capsys):
+    from adapters.hermes_agent_adapter import extras, runner
+
+    lock, base, _fetch, _seen = _extras_fixture(tmp_path)
+    home, scratch = tmp_path / "home", tmp_path / "scratch"
+    scratch.mkdir()
+    for k, v in (("HASKAP_EXTRAS_HOME", home), ("HASKAP_EXTRAS_LOCK", lock),
+                 ("HASKAP_EXTRAS_BASE", base),
+                 ("HASKAP_EXTRAS_LOG", scratch / runner.EXTRAS_LOG)):
+        monkeypatch.setenv(k, str(v))
+    assert extras.pip_main(["install", "left-pad-not-locked"]) == 1
+    assert "not in Hermes Agent's own uv.lock" in capsys.readouterr().err
+    assert extras.pip_main(["install", "--index-url", "https://evil.example", "alpha"]) == 1
+    assert extras.pip_main(["download", "alpha"]) == 2
+    ctx = type("C", (), {"scratch": scratch})()
+    said = runner.refused_in_run(ctx)
+    assert said.startswith(" Haskap refused to install: left-pad-not-locked (")
+    assert "--index-url" in said
+    assert len(extras.listing(home, lock)["refused"]) == 2
+
+
+def test_every_extra_of_its_real_lock_resolves_to_its_own_pinned_wheels():
+    from adapters.hermes_agent_adapter import extras
+
+    lock = extras.load_lock(_entry().source_dir / "uv.lock")
+    env, tags = extras._environment(), extras.supported_tags()
+    declared = extras.declared(lock)
+    assert {"voice", "stt-whisper", "documents", "bedrock"} <= set(declared)
+    for extra in ("voice", "documents", "bedrock"):
+        pkgs, _ = extras.resolve(lock, [f"hermes-agent[{extra}]"], env)
+        assert pkgs
+        for p in pkgs:
+            w = extras.wheel_for(p, tags)
+            assert f"sha256:{w['sha256']}" in {x["hash"] for x in p["wheels"]}
+
+
+def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
+    from adapters.hermes_agent_adapter import extras, runner
+
+    ctx = _ctx(tmp_path)
+    kept = tmp_path / "kept-home"
+    monkeypatch.setattr(homes, "home", lambda entry_id: kept)
+    inst = ctx.install_dir / "venv" / "bin"
+    inst.mkdir(parents=True, exist_ok=True)
+    (inst / "python").write_text("")
+    plan = runner.RUNNER.prepare(ctx)
+    layer = extras.site_dir(kept)
+    assert plan.env["PYTHONPATH"].split(":") == [str(ctx.entry.source_dir), str(layer)]
+    path = plan.env["PATH"].split(":")
+    assert path[0] == str(ctx.scratch / runner.EXTRAS_BIN)
+    pip = (ctx.scratch / runner.EXTRAS_BIN / "pip").read_text()
+    assert str(runner.HERE / "extras.py") in pip and str(kept) in pip
+    assert "uv.lock" in pip and os.access(ctx.scratch / runner.EXTRAS_BIN / "pip3", os.X_OK)
+    assert runner.HERE in plan.ro and kept in plan.rw
+
+
+PROBE = "import haskap_probe; open('probe.txt', 'w').write(haskap_probe.SAID)"
+EXTRAS_STEPS = [("terminal", {"command": "pip install left-pad-not-locked"}),
+                ("execute_code", {"code": PROBE}),
+                None]
+
+
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_in_its_jail_its_extras_layer_imports_and_its_pip_refuses_what_its_lock_lacks(tmp_path):
+    from adapters.hermes_agent_adapter import extras
+
+    kept = tmp_path / "kept"
+    site = extras.site_dir(kept)
+    site.mkdir(parents=True)
+    # A package in its layer (as Setup or its pip puts one there) is importable in its run.
+    (site / "haskap_probe.py").write_text("SAID = 'from the extras layer'\n")
+    outcome, seen, _q = scenario(tmp_path / "run", kept=kept, steps=EXTRAS_STEPS, connected={})
+    results = " ".join(tool_results(seen))
+    assert outcome.status == "completed", outcome
+    assert _read(tmp_path / "run" / "ws" / "probe.txt") == "from the extras layer"
+    # Its pip refused what its lock does not pin, saying why, to it and in the run's outcome,
+    # and Setup lists the refusal.
+    assert "not in Hermes Agent's own uv.lock" in results, results
+    assert "Haskap refused to install: left-pad-not-locked" in outcome.detail
+    refused = extras.listing(kept, None)["refused"]
+    assert refused and refused[0]["request"] == "left-pad-not-locked"
+    assert refused[0]["where"] == "run"

@@ -6,7 +6,8 @@
 #   set up; Settings > Memory's entries' memory; a home file shown only from its memory or skill
 #   folders, never through a link or outside them; deleting what the home holds; Haskap firing a
 #   due scheduled job as a run of the entry's scheduled entry point, once per due time, with a
-#   connection the entry works on; and the routes answering the same (404 when not installed).
+#   connection the entry works on; the routes answering the same (404 when not installed); and its
+#   Python extras offered from its own lock, a request its lock lacks refused with why, and listed.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -131,3 +132,21 @@ def test_the_setup_routes(home, monkeypatch):
     assert r.post(h, "/api/entries/hermes-agent/services/solve/start", {}) and h.out[0] == 404
     assert r.post(h, "/api/entries/hermes-agent/home/delete", {"confirm": True})
     assert h.out[1] == {"deleted": True}
+
+
+def test_a_python_extra_is_offered_from_its_lock_and_a_refusal_says_why(home, monkeypatch,
+                                                                         tmp_path):
+    from harness.entries import install
+    from harness.ui import entry_setup_routes as r
+
+    monkeypatch.setattr(install, "installed", lambda e: tmp_path / "inst")
+    e = registry.get("hermes-agent")
+    s = setup.setup_of(e)
+    assert {"voice", "stt-whisper"} <= set(s["extras"]["available"])
+    assert s["extras"]["installed"] == [] and s["extras"]["refused"] == []
+    h = _Handler()
+    assert r.post(h, "/api/entries/hermes-agent/extras", {"request": "left-pad-not-locked"})
+    assert h.out[0] == 400 and "not in Hermes Agent's own uv.lock" in h.out[1]["error"]
+    (row,) = setup.setup_of(e)["extras"]["refused"]
+    assert row["request"] == "left-pad-not-locked" and row["where"] == "setup"
+    assert r.post(h, "/api/entries/goose/extras", {"request": "x"}) and h.out[0] == 404
