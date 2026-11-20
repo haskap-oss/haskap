@@ -46,6 +46,9 @@ HEARTBEAT = 30.0
 # it may set. The one past the limit is refused and the run stopped.
 WEB_LIMIT = 100
 MAX_WEB_LIMIT = 2000
+# The folder in a run's scratch where an entry's live preview bridge keeps its socket and the
+# ports listening in its jail (manifest sandbox.preview; harness.ui.previews reads it).
+PREVIEW_DIR = "haskap-preview"
 # The longest an entry may stay paused inside its run (its whole jail held); then it is
 # stopped. Each pause's length is recorded with its resume. HASKAP_ENTRY_PAUSE_MAX_S sets it.
 PAUSE_MAX_S = 3600
@@ -408,6 +411,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # an entry whose browser runs in a jail of its own (the broker starts it).
                 **({"browser": browser.request} if browser is not None else {}),
                 **({"meter_socket": _as_tmp(meter.path, tmp)} if meter is not None else {}),
+                # Its live preview's folder (manifest sandbox.preview, its own or its pack's):
+                # the bridge's socket and the ports listening in its jail (harness.ui.previews).
+                **({"preview_dir": str(scratch / PREVIEW_DIR)}
+                   if m.sandbox.preview or (pack is not None and pack.manifest.sandbox.preview)
+                   else {}),
                 # The project's own log lines its signal rules name, sent as they come.
                 **({"lines": request_lines} if request_lines else {}),
                 **({"skills_socket": _as_tmp(skills_svc.path, tmp),

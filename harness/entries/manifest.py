@@ -715,6 +715,13 @@ class Sandbox(_Strict):
     # (its sign-in, which Haskap never reads), bound read-write by the broker, which names
     # the folder itself.
     signin: Literal["", "claude-code"] = ""
+    # Whether the servers it starts on loopback inside its jail (a dev server, a live-edit
+    # server with its picker) may be opened by the person in their browser while it runs: a
+    # bridge in its jail (adapters/_shared/injail/preview_bridge.py) lists the ports listening
+    # there, and Haskap serves the one the person opens on the same port of this computer,
+    # only to a browser holding the short-lived address a signed-in request made for it
+    # (harness.ui.previews). On this computer only. For a skill pack, its host's run.
+    preview: bool = False
     # The host agents an orchestrator drives in a terminal (interactively, in tmux panes:
     # adapters/_shared/host_agents.py ``interactive``). "codex": Codex's terminal, which
     # runs only with Haskap's checked shell as the jail's login shell (LaunchPlan

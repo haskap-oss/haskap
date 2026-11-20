@@ -31,6 +31,12 @@ wherever the skill names `.agents/skills/impeccable/...` or `reference/...`, rea
   to connect, and carry on code-led as the skill does without image generation.
 - **This copy is pinned.** The skill's folder cannot change, so do not run `update` or
   install the skill again; an "update available" note can be passed on to the person.
+- **Live mode and generate reach the person.** The servers you start on this machine (the
+  project's dev server, Impeccable's live server) can be opened by the person from the run's
+  page in Haskap ("Open live preview"), on the same port, while you run: their browser gets the
+  page with the live picker as it would on their own computer. Say which port to open in your
+  summary and in the message you leave while you wait for their picks, and keep the servers up
+  while the skill's live loop waits; if no pick comes, carry on as the skill says.
 - **Its browser.** Its screenshots, detector and live work start their own headless Chrome
   (the engine finds the one Haskap installed). Start the project's own dev server when a step
   needs the page running, and stop it when you are done.

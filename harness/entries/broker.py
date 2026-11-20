@@ -611,6 +611,18 @@ class Broker:
             for k, v in browser.env().items():
                 env.setdefault(k, v)
             argv = browser.wrap(argv, _system_python())
+        preview_dir = str(req.get("preview_dir") or "")
+        if preview_dir and not remote and (entry.manifest.sandbox.preview or (
+                pack_m is not None and pack_m.sandbox.preview)):
+            # Its live preview (manifest sandbox.preview): the bridge in its jail, in a folder of
+            # the run's it may write, bound at its own path (harness.ui.previews reads it).
+            where = _real(preview_dir)
+            if not _within(where, writable):
+                raise Refused(f"its preview folder must be one it may write: {where}")
+            Path(where).mkdir(parents=True, exist_ok=True)
+            mounts.append(("--bind", str(where), str(where)))
+            argv = [_system_python(), "-I", str(shared / "preview_bridge.py"), str(where),
+                    "--exclude", str(PROXY_PORT), "--", *argv]
         # Public web pages, for an entry (or a pack) that reads them itself: its jail's network
         # sends every connection to ports 80 and 443, and every DNS query, to its way out
         # (jail.Forward ``transparent``, harness.runtime.netjail), so its tools need no proxy

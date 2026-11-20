@@ -205,7 +205,7 @@ async function renderEntryRun(id){
     const live = await activity.read().catch(() => null);
     if (mine !== renderSeq) return;
     const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish, (v.searches || []).length, (v.browser || []).length, v.browser_approval, (v.checks || []).map(c => c.check + c.status), v.needs_you, (v.explanations || []).length, (v.estimate || {}).actual]);
-    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && live.notes.length]);
+    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && live.notes.length, v.previews, v.images]);
     if (key !== lastKey) {
       lastKey = key;
       $('#title').textContent = head.textContent = (v.plan && v.plan.title) || (v.entry || {}).name || 'Run';
@@ -286,6 +286,19 @@ function erStatus(box, v, activity, say, again){
     b.title = 'Ends it now, with its whole sandbox. Its records stay.';
     b.onclick = () => { if (!confirm('Stop this run now? Its sandbox is ended; what it recorded stays, and you can resume it later.')) return;
       b.disabled = true; entryRunAct(v, 'stop', {}, say, again); }; acts.append(b); }
+  // Its live previews (harness.ui.previews): each server listening in its jail now, opened on
+  // the same port of this computer for this browser in a new tab.
+  for (const pv of v.previews || []) {
+    const b = el('button', 'ghost small', 'Open live preview (port ' + pv.port + ')'); b.type = 'button';
+    b.dataset.control = 'preview'; b.dataset.port = String(pv.port);
+    b.title = 'Opens what it serves on port ' + pv.port + ' in its sandbox, in a new tab, while it runs.';
+    b.onclick = async () => {
+      const tab = window.open('', '_blank');
+      const out = await post('/api/run/' + encodeURIComponent(v.run_id) + '/preview', {step: pv.step, port: pv.port}).catch(err => reachError(err));
+      if (out.url && tab) tab.location = out.url; else { if (tab) tab.close(); say.textContent = out.error || ''; }
+    };
+    acts.append(b);
+  }
   if (acts.childElementCount) box.append(acts);
   box.append(say);
 }

@@ -826,6 +826,13 @@ def event_words(r: dict, calls_model: bool = True) -> str:
     return ""
 
 
+# Returns: The run's live previews now (harness.ui.previews.of_run).
+def _previews(folder: Path) -> list[dict]:
+    from harness.ui import previews
+
+    return previews.of_run(folder)
+
+
 # Returns: The run's images (harness.runtime.images.run_images): how many, what they cost and
 #   which connection paid; None for a run that made none.
 def _run_images(folder: Path) -> dict | None:
@@ -1031,6 +1038,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "events": events_of(folder, calls), "searches": searches_of(folder),
            # The images its entries made: how many, what they cost and which connection paid.
            "images": _run_images(folder),
+           # Its entries' live previews: the servers listening in their jails now.
+           "previews": _previews(folder) if st == "running" else [],
            "browser": browser_of(folder),
            "browser_approval": browser_approval_of(folder) if st == "running" else None,
            "checks": result_checks_of(folder),

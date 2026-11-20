@@ -31,6 +31,9 @@
 # GET  /api/run/<id>/result-slides?n=<i>         a deck's slides, drawn by Haskap's preview
 # GET  /api/run/<id>/result-slide?n=<i>&s=<k>    one slide's picture
 # POST /api/run/<id>/result-frame {n}  a short-lived address for a web or game build's frame
+# POST /api/run/<id>/preview {step, port}  opens an entry's live preview on that port of this
+#   computer for this browser (harness.ui.previews): a short-lived address
+# POST /api/run/<id>/preview/close {port}  closes it
 #   (<id> a run, or a host run started from the catalog)
 
 from __future__ import annotations
@@ -667,5 +670,27 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(400, {"error": "Say which result (n)."})
             return True
         handler._json(*result_view.frame_for(run_dir, n))
+        return True
+    m = re.match(r"^/api/run/([^/]+)/preview(/close)?$", path)
+    if m:
+        # An entry's live preview (harness.ui.previews): opened on the same port of this
+        # computer for this signed-in browser, or closed.
+        from harness.ui import previews
+
+        if handler._caller().sandboxed:
+            handler._json(403, {"error": "not for a sandboxed process"})
+            return True
+        run_dir = _run_dir(handler.state, m.group(1))
+        if run_dir is None:
+            handler._json(404, {"error": f"no such run: {m.group(1)[:80]}"})
+            return True
+        port = body.get("port") if isinstance(body, dict) else None
+        if not isinstance(port, int) or isinstance(port, bool):
+            handler._json(400, {"error": "Say which port."})
+            return True
+        if m.group(2):
+            handler._json(200, {"closed": previews.close_preview(port)})
+            return True
+        handler._json(*previews.open_preview(run_dir, str(body.get("step") or ""), port))
         return True
     return False

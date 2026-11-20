@@ -159,6 +159,9 @@ network:
   images: true
 sandbox:
   workspace: rw
+  # Its live mode and generate: the project's dev server and Impeccable's live server with its
+  # picker, opened by the person from the run's page while it runs (harness.ui.previews).
+  preview: true
 compute:
   local: true
   machine: true
