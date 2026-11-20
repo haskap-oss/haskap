@@ -38,7 +38,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 import yaml
 
-from harness.entries import broker, homes, install, registry, support
+from harness.entries import accounts, broker, homes, install, registry, support
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
 
@@ -47,13 +47,18 @@ HOOK = HERE / "adapters" / "_shared" / "injail" / "pretooluse_hook.py"
 EIGHT = ("api_key", "openrouter", "local", "claude_sub", "chatgpt_sub", "kimi_sub", "glm_sub",
          "copilot_sub")
 NOTE = "HASKAP-NOTE: this repository keeps its greeting in hello.txt"
+STANDIN_TOKEN = "stand-in-telegram-token-0000"
 CODE = "open('code_ran.txt', 'w').write('ran inside the jail\\n')"
 BROWSE = "new_tab('about:blank'); print('BROWSER-OK', page_info())"
+# Computer use's desktop driver, found on its PATH in its jail, on its own display.
+DESKTOP = ("command -v cua-driver > desktop.txt && cua-driver --version >> desktop.txt 2>&1; "
+           "echo \"display=$DISPLAY\" >> desktop.txt")
 STEPS = [("terminal", {"command": "printf 'hello from hermes\\n' > hello.txt"}),
          ("web_search", {"query": "hermes agent nous research"}),
          ("execute_code", {"code": CODE}),
          ("browser_exec", {"code": BROWSE}),
          ("memory", {"action": "add", "target": "memory", "content": NOTE}),
+         ("terminal", {"command": DESKTOP}),
          ("terminal", {"command": "touch blocked.txt"}),
          None]
 # The second run: it answers at once (its memory is in what it is given).
@@ -84,9 +89,18 @@ def test_its_manifest_pin_placement_risk_and_controls():
     assert m.controls["risky_commands"] == "hooks" and m.controls["search"] == "recorded"
     assert m.network.models == "proxy-only" and m.network.search == "haskap"
     assert m.network.web == "public" and not m.network.hosted_search
-    assert m.sandbox.needs == ("browser",) and m.sandbox.home is True
-    assert (e.adapter_dir / "manifest.yaml").read_text().count("browser/chrome-headless-shell")
+    # Its browser is Haskap's pinned relay browser; its own display for computer use, whose
+    # desktop driver is pinned; it runs on every platform.
+    assert m.sandbox.needs == ("browser", "display") and m.sandbox.home is True
+    assert m.sandbox.browser == "" and m.install.toolchains == ("cua_driver",)
+    assert m.platforms == ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64")
     assert m.compute.machine is True
+    # Its own accounts, its gateway service and its scheduled jobs' entry point.
+    assert m.accounts == ("telegram", "discord", "slack", "nous-portal", "fal")
+    points = {p.id: p for p in m.entry_points}
+    assert set(points) == {"solve", "gateway", "cron"}
+    assert points["gateway"].service and not points["solve"].service
+    assert points["cron"].scheduled and not points["gateway"].scheduled
     assert set(m.models.connections.values()) <= {"proxy", "rehost"}
     for connection in EIGHT:
         assert support.adapter_refusal(m, connection, "local") == "", connection
@@ -122,6 +136,8 @@ def test_its_lock_is_its_own_uv_lock_with_its_accountless_extras_on_python_3_14(
     assert pins["openai"] == "2.54.0" and pins["pydantic"] == "2.14.1"
     assert pins["mcp"] == "2.3.0" and pins["httpx2"] == "2.15.1"
     assert pins["anthropic"] == "0.125.0" and pins["edge-tts"] == "7.3.1"
+    assert pins["python-telegram-bot"] == "22.8" and pins["discord-py"] == "2.7.1"
+    assert pins["slack-bolt"] == "1.30.0" and pins["fal-client"] == "0.14.1"
     assert pins["nemo-relay"] == "0.11.0" and pins["psutil"] == "7.2.2"
     assert pins["browser-harness"] == "0.1.13"
     # Every wheel by its hash; the Android-only git line left out.
@@ -129,11 +145,12 @@ def test_its_lock_is_its_own_uv_lock_with_its_accountless_extras_on_python_3_14(
     assert not [ln for ln in body if "git+" in ln or " @ " in ln]
     reqs = [r for r in lock.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#") and "==" in r]
-    assert len(reqs) == 99 and all("--hash=sha256:" in r for r in reqs)
+    assert len(reqs) == 113 and all("--hash=sha256:" in r for r in reqs)
     assert all("python_full_version >= '3.14'" in r for r in reqs)
     # Each matches its uv.lock.
     uvlock = (e.source_dir / "uv.lock").read_text()
-    for name in ("openai", "mcp", "nemo-relay", "browser-harness", "anthropic", "edge-tts"):
+    for name in ("openai", "mcp", "nemo-relay", "browser-harness", "anthropic", "edge-tts",
+                 "python-telegram-bot", "slack-bolt", "fal-client"):
         assert f'name = "{name}"\nversion = "{pins[name]}"' in uvlock, name
 
 
@@ -239,6 +256,9 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
 
     kept = tmp_path / "entry-home"
     monkeypatch.setattr(homes, "home", lambda i: kept.mkdir(exist_ok=True) or kept)
+    monkeypatch.setattr(accounts, "store_path", lambda: tmp_path / "cfg" / "entry-accounts.json")
+    accounts.save("fal", {"FAL_KEY": STANDIN_TOKEN})
+    accounts.save("discord", {"DISCORD_BOT_TOKEN": STANDIN_TOKEN})      # not complete
     ctx = _ctx(tmp_path, search_token="hx-search")
     (ctx.install_dir / "venv" / "bin").mkdir(parents=True)
     (ctx.install_dir / "venv" / "bin" / "python").write_text("")
@@ -251,7 +271,7 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     assert inner[inner.index("--format") + 1] == "stream-json"
     assert "--toolsets" not in inner and "--max-turns" not in inner
     # Its memory and skills are the home Haskap keeps for it; the rest is the run's own.
-    for name in ("memories", "skills"):
+    for name in ("memories", "skills", "cron", "sessions"):
         assert (hermes / name).is_symlink() and (hermes / name).resolve() == kept / name
         assert (kept / name).is_dir()
     assert plan.env["HERMES_HOME"] == str(hermes) and plan.env["HOME"].startswith(
@@ -272,6 +292,19 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     assert plan.hidden == ()
     assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch, kept}
     assert ctx.entry.source_dir in plan.ro
+    # Its connected accounts only, in its sealed .env, 0600; nothing in its environment.
+    env_file = hermes / ".env"
+    assert env_file.read_text() == f'FAL_KEY="{STANDIN_TOKEN}"\n'
+    assert oct(env_file.stat().st_mode & 0o777) == "0o600"
+    assert STANDIN_TOKEN not in json.dumps(plan.env)
+    # Its package manager's store and computer use's desktop driver.
+    from harness.runtime import toolchains
+
+    assert plan.env["HERMES_RUNTIME_DIR"] == str(kept / "packages")
+    tool = toolchains.pinned_tool_home("cua_driver")
+    assert plan.env["PATH"].split(":")[0] == str(tool) and tool in plan.ro
+    assert plan.env["HERMES_CUA_DRIVER_CMD"] == str(tool / "cua-driver")
+    assert runner.config(ctx)["security"]["allow_lazy_installs"] is True
     conf = yaml.safe_load((hermes / "config.yaml").read_text())
     assert conf == runner.config(ctx)
     allow = json.loads((hermes / "shell-hooks-allowlist.json").read_text())
@@ -505,7 +538,8 @@ class Checker:
 # Returns: (its Outcome, every request the stand-in model saw, every search the stand-in
 #   service answered).
 def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4.1-mini",
-             kept: Path | None = None, steps: list = STEPS):
+             kept: Path | None = None, steps: list = STEPS, point: str = "solve",
+             timeout_s: int | None = None, connected: dict | None = None):
     StandIn.seen, StandIn.searched, StandIn.steps, Checker.asked = [], [], steps, []
     run_dir.mkdir(parents=True, exist_ok=True)
     kept = kept or run_dir / "kept"
@@ -517,18 +551,26 @@ def scenario(run_dir: Path, provider: str = "openai", model: str = "openai/gpt-4
     (run_dir / "ws").mkdir(exist_ok=True)
     ptmp = Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
-    granted, home_of = entry_run._search_grant, homes.home
+    granted, home_of, store = entry_run._search_grant, homes.home, accounts.store_path
+    # Its accounts: a stand-in Telegram bot connected, so its run's sealed .env carries it.
+    accounts.store_path = lambda: run_dir / "config" / "entry-accounts.json"
+    (run_dir / "config").mkdir(exist_ok=True)
+    if connected is None:
+        connected = {"telegram": {"TELEGRAM_BOT_TOKEN": STANDIN_TOKEN,
+                                  "TELEGRAM_ALLOWED_USERS": "12345"}}
+    (run_dir / "config" / "entry-accounts.json").write_text(json.dumps({"accounts": connected}))
     entry_run._search_grant = lambda *a, **kw: ("hx-search-grant", "grant-s", "")
     homes.home = lambda entry_id: kept
     try:
         outcome = entry_run.run_entry(
-            "hermes-agent", "solve", proxy_state=proxy.ProxyState({}, generations={}),
+            "hermes-agent", point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=srv.server_address[1], provider=provider, workspace=run_dir / "ws",
-            outputs_dir=run_dir / "out", scratch=run_dir / "scratch", inputs={"task": task},
+            outputs_dir=run_dir / "out", scratch=run_dir / "scratch",
+            inputs={"task": task} if point == "solve" else {},
             connection="api_key", model=model, checker=Checker(),
-            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, timeout_s=timeout_s)
     finally:
-        entry_run._search_grant, homes.home = granted, home_of
+        entry_run._search_grant, homes.home, accounts.store_path = granted, home_of, store
         b.stop()
         srv.shutdown()
         shutil.rmtree(ptmp, ignore_errors=True)
@@ -582,9 +624,12 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
         "made its change": hello.is_file() and hello.read_text() == "hello from hermes\n",
         "its code execution ran inside the jail, in the working copy": _read(
             run_dir / "ws" / "code_ran.txt") == "ran inside the jail\n",
-        "its hook asked Haskap's check first, the code shown as Python": Checker.asked[:4] == [
+        "its hook asked Haskap's check first, the code shown as Python": Checker.asked[:5] == [
             "printf 'hello from hermes\\n' > hello.txt", "python3 -c " + _quoted(CODE),
-            "python3 -c " + _quoted(BROWSE), "touch blocked.txt"],
+            "python3 -c " + _quoted(BROWSE), DESKTOP, "touch blocked.txt"],
+        "computer use's pinned desktop driver runs in its jail, on its own display":
+            "cua-driver-0.52.0" in _read(run_dir / "ws" / "desktop.txt")
+            and "display=:" in _read(run_dir / "ws" / "desktop.txt"),
         "its browser tool drove the browser Haskap runs, through the relay": "BROWSER-OK" in
             results and "about:blank" in results,
         "the refused command never ran": not (run_dir / "ws" / "blocked.txt").exists(),
@@ -601,12 +646,18 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
             "browser_dialog", "browser_vault", "vision_analyze", "delegate_task", "clarify",
             "memory", "skill_manage", "skill_view", "skills_list", "session_search",
             "todo_list", "cronjob_manage", "text_to_speech", "manage_connections",
-            "tool_search", "tool_describe", "tool_call", "mcp__haskap_web__search",
+            "tool_search", "tool_describe", "tool_call", "computer_use", "mcp__haskap_web__search",
             "mcp__haskap_web__fetch"} <= offered,
         "what it learned is in the home Haskap keeps": NOTE in _read(
             run_dir / "kept" / "memories" / "MEMORY.md") and (run_dir / "kept" / "skills").is_dir(),
         "its settings were not changed": "fail_closed: true" in _read(
             run_dir / "scratch" / "hermes-home" / "config.yaml"),
+        "its connected account was in its sealed .env only for the run (emptied after)":
+            (run_dir / "scratch" / "hermes-home" / ".env").is_file() and _read(
+                run_dir / "scratch" / "hermes-home" / ".env") == "",
+        "its scheduled jobs, session history and packages are kept in its home": all(
+            (run_dir / "kept" / d).is_dir() for d in ("cron", "sessions", "packages")) and (
+            run_dir / "kept" / "state.db").is_file(),
     }
     return [name for name, ok in checks.items() if not ok]
 
@@ -654,3 +705,25 @@ def test_it_runs_jailed_with_every_tool_and_remembers_across_runs(tmp_path):
 def test_on_an_anthropic_key_it_speaks_messages_to_the_proxy(tmp_path):
     outcome, seen, searched = scenario(tmp_path, "anthropic", "anthropic/claude-haiku-5-5")
     assert failures(tmp_path, outcome, seen, searched, "/v1/messages") == [], outcome
+
+
+# Returns: Every failed expectation of a run of its gateway service stopped at its timeout, and of
+#   its cron entry point with no job due (empty when all hold).
+def failures_services(gw, gw_dir: Path, cron, cron_dir: Path) -> list[str]:
+    log = _read(gw_dir / "scratch" / "hermes-home" / "logs" / "gateway.log")
+    checks = {
+        "its gateway ran as a service in its jail until stopped": gw.status in (
+            "stopped", "failed") and "gateway" in log.lower(),
+        "its gateway's .env was emptied when it ended": _read(
+            gw_dir / "scratch" / "hermes-home" / ".env") == "",
+        "its cron entry point ran its due jobs (none) and finished": cron.status == "completed",
+    }
+    return [name for name, ok in checks.items() if not ok]
+
+
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_its_gateway_runs_as_a_service_and_its_cron_entry_point_runs(tmp_path):
+    gw, _s, _q = scenario(tmp_path / "gw", point="gateway", timeout_s=45, connected={},
+                          steps=[None])
+    cron, _s, _q = scenario(tmp_path / "cron", point="cron", connected={}, steps=[None])
+    assert failures_services(gw, tmp_path / "gw", cron, tmp_path / "cron") == [], (gw, cron)
