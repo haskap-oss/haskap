@@ -400,13 +400,10 @@ def test_it_drafts_runs_and_keeps_a_solution_in_its_jail(tmp_path, model, path):
     assert "LinearRegression" in best and RISKY in best
     assert sorted(p.name for p in (tmp_path / "ws").iterdir()) == ["best_solution.py"]
     assert sorted(p.name for p in data.iterdir()) == ["test.csv", "train.csv"]
-    # Its own report (on its Anthropic client only) and journal are its outputs.
+    # Its own report (on every client: the shim gives its OpenAI library's Chat Completions
+    # call the limit AIDE names in the Responses API's word) and journal are its outputs.
     by_name = {o.name: o for o in outcome.outputs}
-    anthropic = path == "/v1/messages"
-    if anthropic:
-        assert "haskap-report" in by_name["report"].path.read_text()
-    else:
-        assert "report" not in by_name
+    assert "haskap-report" in by_name["report"].path.read_text()
     journal = json.loads(by_name["journal"].path.read_text())
     node = journal["nodes"][0]
     assert "risky refused" in "".join(node["_term_out"]) and "RISKY RAN" not in "".join(
@@ -415,7 +412,7 @@ def test_it_drafts_runs_and_keeps_a_solution_in_its_jail(tmp_path, model, path):
     assert "Validation RMSE" in "".join(node["_term_out"])
     # Every request went through the relay with the grant token, on the client for its
     # model: the draft, the review (its submit_review function) and the report.
-    assert [s["path"] for s in ScriptedModel.seen] == [path] * (3 if anthropic else 2)
+    assert [s["path"] for s in ScriptedModel.seen] == [path] * 3
     assert all("hx-" in s["auth"] for s in ScriptedModel.seen)
     assert "submit_review" in json.dumps(ScriptedModel.seen[1]["body"])
     bare = model.split("/", 1)[1]

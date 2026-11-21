@@ -256,15 +256,42 @@ def plan(*, checkout: str, needed: list[str], keep: list[str], environ=None, hom
             "keep": kept}
 
 
-# The plan for this checkout and this process's environment: the interpreter needed, the temporary
-# roots and caches writable, the toolchains it found (tests.support.claude_fixture.toolchains_root)
-# kept.
+# The git folders of a checkout that is a linked worktree (its .git a file, "gitdir: <path>"): its
+# own folder under the main repository's .git/worktrees/ and that repository's .git (its
+# "commondir"), which git reads to answer anything about the checkout (git check-ignore, git
+# ls-files). They lie outside the checkout, under the hidden home; a checkout whose .git is a
+# folder of its own needs nothing more.
+# Returns: those folders, resolved; [] for any other checkout.
+def git_dirs(checkout: str) -> list[str]:
+    try:
+        with open(os.path.join(checkout, ".git"), encoding="utf-8") as fh:
+            line = fh.readline().strip()
+    except OSError:
+        return []                       # a folder (IsADirectoryError) or none
+    if not line.startswith("gitdir:"):
+        return []
+    gitdir = line.split(":", 1)[1].strip()
+    gitdir = _real(gitdir if os.path.isabs(gitdir) else os.path.join(checkout, gitdir))
+    out = [gitdir]
+    try:
+        with open(os.path.join(gitdir, "commondir"), encoding="utf-8") as fh:
+            common = fh.readline().strip()
+    except OSError:
+        return out
+    common = _real(common if os.path.isabs(common) else os.path.join(gitdir, common))
+    return [common] if _within(gitdir, common) else [*out, common]
+
+
+# The plan for this checkout and this process's environment: the interpreter needed (and a linked
+# worktree's git folders, git_dirs), read-only; the temporary roots and caches writable, the
+# toolchains it found (tests.support.claude_fixture.toolchains_root) kept.
 def host_plan(checkout: str, *, tmp: str = "") -> dict:
     from tests.support.claude_fixture import toolchains_root
 
     writable = [tmp, os.environ.get("HASKAP_TEST_TMP", ""), os.environ.get("HASKAP_TEST_CACHE", ""),
                 os.environ.get("TMPDIR", ""), "/tmp"]
-    needed = [sys.prefix, sys.base_prefix, sys.executable, os.path.dirname(_real(sys.executable))]
+    needed = [sys.prefix, sys.base_prefix, sys.executable, os.path.dirname(_real(sys.executable)),
+              *git_dirs(checkout)]
     return plan(checkout=checkout, needed=needed, writable=writable, keep=[str(toolchains_root())])
 
 

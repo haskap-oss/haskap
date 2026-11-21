@@ -304,3 +304,20 @@ def test_an_exported_spec_that_leaves_places_out_is_refused(tmp_path, monkeypatc
     # This session's own start passes the same check against the real home.
     monkeypatch.setenv(readguard.ENV, started)
     assert readguard.started_problems(str(ROOT)) == []
+
+
+# A checkout that is a linked worktree (its .git a file naming its folder under the main
+# repository's .git/worktrees/) has that repository's .git found for it, so git answers inside
+# the guard; a checkout with a .git folder of its own, or none, needs nothing more.
+def test_a_linked_worktree_s_git_folders_are_found(tmp_path):
+    main_git = tmp_path / "main" / ".git"
+    (main_git / "worktrees" / "wt").mkdir(parents=True)
+    (main_git / "worktrees" / "wt" / "commondir").write_text("../..\n")
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text(f"gitdir: {main_git / 'worktrees' / 'wt'}\n")
+    assert readguard.git_dirs(str(wt)) == [os.path.realpath(main_git)]
+    own = tmp_path / "own"
+    (own / ".git").mkdir(parents=True)
+    assert readguard.git_dirs(str(own)) == []
+    assert readguard.git_dirs(str(tmp_path / "none")) == []

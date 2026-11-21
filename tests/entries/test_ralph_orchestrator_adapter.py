@@ -481,8 +481,13 @@ def codex_script(body: dict, n: int) -> dict:
     hat = hat_of(flat)
     done = sum(1 for i in body.get("input") or []
                if isinstance(i, dict) and i.get("type") == "function_call_output")
+    by_file = "Please read and execute the task in" in flat
+    if hat and by_file:
+        # Reading the task file is not one of the hat's steps: without this its first step
+        # (the coordinator's verdict.json) would be taken as done.
+        done -= 1
     todo = steps(hat) if hat else []
-    if hat == "" and "Please read and execute the task in" in flat and done == 0:
+    if hat == "" and by_file and done == 0:
         # Ralph gives a long prompt as a file to read.
         import re
 
