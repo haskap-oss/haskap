@@ -385,8 +385,8 @@ def _backend(connection: str):
 # One search through Haskap's search for the Researcher of ``conv``, recorded.
 # Returns: [{"title", "url", "snippet", "date", "site"}]. Errors: ResearchError.
 def web_search(conv, query: str, connection: str, *, backend=None, limit: int = 6) -> list[dict]:
+    from harness.providers.search import query_guard
     from harness.providers.search.search import SearchError
-    from harness.research import query_guard
 
     query = " ".join(str(query or "").split())[:300]
     row = {"kind": "search", "query": query, "via": "haskap"}
