@@ -62,6 +62,8 @@ button.set-sw .switch-label{display:none}
 .set-route-why.warn{color:var(--st-warning)}
 .set-fold-toggle:has(.set-route-why)>.set-dot{align-self:flex-start;margin-top:7px}
 .set-fold-toggle:has(.set-route-why)>.ui-chev{align-self:flex-start;margin-top:4px}
+/* Turned off with its own switch: its state on the switch's line (the row keeps its shape). */
+.set-route-off{white-space:nowrap}
 .set-fold-body{padding:0 20px 16px 46px;display:grid;gap:10px;font-size:13px;min-width:0}
 .set-fold-body[hidden]{display:none}
 .set-fold-body>*{margin:0;min-width:0}

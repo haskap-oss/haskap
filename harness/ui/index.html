@@ -4992,8 +4992,11 @@ function routeCard(r, mode){
   // Its name, and under it a line on its state when there is one (a usage limit and when it
   // resets, a sign-in that ended): the tag and the switch stay on the right, on one line.
   const label = el('span', 'set-route-label'); label.append(name);
-  if (why) { why.classList.add('set-d', 'set-route-why'); if (routeDot(r).classList.contains('warn')) why.classList.add('warn'); label.append(why); }
-  const f = setFold([routeDot(r), label, chip], [routeTag(r), sw],
+  // Turned off with its own switch: "Turned off." on the switch's line, before its tag, where the
+  // row has room on desktop and phone, so the row keeps its shape on and off.
+  const off = !!why && r.switch === false;
+  if (why) { why.classList.add('set-d', off ? 'set-route-off' : 'set-route-why'); if (routeDot(r).classList.contains('warn')) why.classList.add('warn'); if (!off) label.append(why); }
+  const f = setFold([routeDot(r), label, chip], off ? [why, routeTag(r), sw] : [routeTag(r), sw],
     {id: 'route-fold-' + r.id, open: provOpen.has(r.id), onToggle: open => { if (open) provOpen.add(r.id); else provOpen.delete(r.id); }});
   chip.classList.add('sr-only');
   const body = f.body;

@@ -206,7 +206,11 @@ def test_its_environment_routes_model_voice_and_prompts(tmp_path):
     # No key but the grant token; its voice's placeholder is in its documented .env.
     assert [k for k in env if k.endswith("_API_KEY")] == ["LITELLM_PROXY_API_KEY"]
     work = tmp_path / "scratch" / "podcastfy"
-    assert (work / ".env").read_text() == "OPENAI_API_KEY=kokoro\n"
+    # Its Gemini client (topic search, pictures) is given a placeholder key: the in-jail
+    # forwarder replaces whatever it sends with the run's grant (manifest intercept), and the
+    # proxy adds the real Gemini key, so no key is ever in the run.
+    assert (work / ".env").read_text() == (
+        "OPENAI_API_KEY=kokoro\nGEMINI_API_KEY=haskap-intercepted\n")
     req = json.loads((work / "request.json").read_text())
     assert req["model"] == "litellm_proxy/gpt-4.1-mini"
     assert req["key_label"] == "LITELLM_PROXY_API_KEY"
