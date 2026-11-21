@@ -8,7 +8,9 @@
 #   is), waits until the test lets it finish (or fail), and then counts it installed, its
 #   installation a small folder there (toolchains/entries/<id>/pin/ of the test root), which the
 #   real Uninstall (harness.entries.install.uninstall) removes. Entries named ``placed`` start
-#   installed that way; nothing of this computer's own installations is ever touched.
+#   installed that way; nothing of this computer's own installations is ever touched. An
+#   installed entry that needs a virtual display counts as having brought its Xvfb, as a real
+#   install does.
 # Used by: tests/entries/test_install_queue.py, tests/entries/test_uninstall.py,
 #   tests/haskap_agents/test_install_questions.py, tests/ui/test_entry_install_ui.py.
 
@@ -58,6 +60,14 @@ class InstallStandIn:
         monkeypatch.setattr(sizes, "_cache", {"mtime": None, "data": {}})
         monkeypatch.setattr(sizes, "free_space", lambda: self.free)
         monkeypatch.setattr(install_queue, "POLL", 0.1)
+        # The real install also installs what the entry needs of this computer, such as the
+        # pinned Xvfb for an entry that needs a virtual display (harness.entries.needs): once a
+        # stand-in install has installed such an entry, this computer counts as having it.
+        from harness.runtime import display
+
+        real_display = display.problem
+        self.displays: set[str] = set()
+        monkeypatch.setattr(display, "problem", lambda: "" if self.displays & self.placed else real_display())
         install_queue.reset()
         for i in placed:
             self.place(i)
@@ -65,6 +75,11 @@ class InstallStandIn:
     # Installs ``entry_id`` as a folder of the test root at once (toolchains/entries/<id>/pin/,
     # with one file of INSTALL_BYTES), as if it had been installed.
     def place(self, entry_id: str) -> Path:
+        from harness.entries import registry
+
+        entry = registry.get(entry_id)
+        if entry is not None and "display" in entry.manifest.sandbox.needs:
+            self.displays.add(entry_id)
         pin = self.root / entry_id / "pin"
         pin.mkdir(parents=True, exist_ok=True)
         (pin / "part").write_bytes(b"x" * INSTALL_BYTES)
