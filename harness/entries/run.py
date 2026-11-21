@@ -245,14 +245,23 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # search is recorded: counted against the run's searches and recorded by the proxy.
         tool_search = any((x.controls or {}).get("search") == "recorded"
                           for x in (m, pack.manifest if pack else None) if x is not None)
+        from harness.entries.manifest import PLAN_FAMILY
+
         for prov in sorted({r.provider for r in routes_of}
                            | {INTERCEPT_HOSTS[h][0] for h in hosts_of}):
             if prov == provider and token:
                 tool_tokens[prov] = token
                 continue
-            tok, gid = _model_grant(m, proxy_state, entry.id, prov, "api_key", call_id,
-                                    images=makes_images, gemini=uses_gemini,
-                                    search=tool_search)
+            # A route of the run's own plan's family that asks for it (ToolRoute.plan): its
+            # calls answered by the plan's own client, re-hosted, on a grant of the run.
+            on_plan = (PLAN_FAMILY.get(connection) == prov
+                       and any(r.provider == prov and r.plan for r in routes_of))
+            tok, gid = (_model_grant(m, proxy_state, entry.id, _plan_route(connection),
+                                     connection, call_id, rehost_on=connection)
+                        if on_plan else
+                        _model_grant(m, proxy_state, entry.id, prov, "api_key", call_id,
+                                     images=makes_images, gemini=uses_gemini,
+                                     search=tool_search))
             tool_tokens[prov] = tok
             tool_grants.append(gid)
     # A grant of its own for Haskap's search service, for an entry that needs web search
@@ -688,8 +697,10 @@ def _intercept_dir(tmp: Path, hosts, tokens: dict) -> Path:
 
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                  call_id: str, images: bool = False, gemini: bool = False,
-                 search: bool = False) -> tuple[str, str]:
-    rehosted = m.models.connections.get(connection) == "rehost"
+                 search: bool = False, rehost_on: str = "") -> tuple[str, str]:
+    # (``rehost_on``: a tool route's calls answered by plan ``connection``'s own client,
+    # ToolRoute.plan, whatever the entry's own route on that plan is.)
+    rehosted = bool(rehost_on) or m.models.connections.get(connection) == "rehost"
     # The provider's own web search only where its manifest allows it, or for its tools'
     # own grants (``search``) where its search is recorded (counted and recorded by the
     # proxy), and its own image tool only for an entry that makes images (charged by the
@@ -702,6 +713,14 @@ def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                             call_id=call_id, ttl=proxy_grant_ttl(), hosted_tools=hosted,
                             rehost=connection if rehosted else "", images=images,
                             gemini=gemini)
+
+
+# Returns: The provider route a plan connection's re-hosted requests are answered on
+#   (harness.entries.rehost.PLANS: "claude-code" for the Claude plan).
+def _plan_route(connection: str) -> str:
+    from harness.entries import rehost
+
+    return rehost.PLANS[connection][0]
 
 
 # Mints the search grant of entry ``entry_id`` (manifest ``m``) for its run on provider route
