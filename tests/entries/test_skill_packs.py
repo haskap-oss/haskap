@@ -38,6 +38,8 @@ RUN_UNMODIFIED: dict[str, str] = {"strudel": "AGPL-3.0-or-later", "mlt": "LGPL-2
 # use asked about before a plan uses it: Academic Research Skills (CC BY-NC 4.0, asked for by
 # the owner on 2026-11-18).
 NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0",
+                            # What-If Oracle, a scientific skill under its own CC BY-NC-SA 4.0.
+                            "what-if-oracle": "CC-BY-NC-SA-4.0",
                             # CodeQL, under its maker's CodeQL Terms: the non-free home of the
                             # CodeQL that Trail of Bits Skills names (2026-11-20).
                             "codeql": "LicenseRef-GitHub-CodeQL-Terms",

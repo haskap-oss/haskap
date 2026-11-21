@@ -58,7 +58,8 @@
 # * omero-integration: omero-py needs zeroc-ice 3.6, which has no wheel for Python 3.12.
 # * diffdock: its code is not published as a package and its weights are not installed.
 # * rowan: its SKILL.md declares a proprietary licence.
-# * what-if-oracle: its licence is CC BY-NC-SA 4.0 (non-commercial).
+# * what-if-oracle: its licence is CC BY-NC-SA 4.0 (non-commercial): offered as its own entry
+#   in the non-free area (adapters/what_if_oracle_adapter), not here.
 # * deepspot-m: its licence is PolyForm Noncommercial.
 schema: 1
 id: scientific-skills
