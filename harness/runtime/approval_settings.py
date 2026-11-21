@@ -29,15 +29,17 @@ LOCK = "approval-mode.lock"
 DEFAULT = "ask"
 # Each mode, in the order Settings shows them, with its name and what it does.
 MODES: dict[str, tuple[str, str]] = {
-    "ask": ("Ask every time",
-            "Nothing is approved until you approve it."),
-    "auto_checks": ("Approve when Haskap's checks pass",
-                    ("A result is approved for you when every one of Haskap's checks on it "
-                     "passed. If any check failed or did not finish, Haskap asks you.")),
+    "ask": ("Ask",
+            "I ask you before I keep anything."),
+    "auto_checks": ("Checks pass",
+                    "I keep it for you when all my checks pass. If one fails, I ask."),
     "full_auto": ("Full auto",
-                  ("Every result is approved for you, whatever the checks found. What the "
-                   "checks found and the approval are still recorded with the run.")),
+                  "I keep everything for you and tell you what the checks found."),
 }
+# What asks whatever the mode, said where the mode is chosen (the chip's pop-up, Help).
+ALWAYS_ASKS = ("Some things always ask you, whatever you pick: anything rated Very high "
+               "risk (it posts, pays or can't be undone), and pushing to your GitHub "
+               "repository.")
 # Risk tiers that always ask, whatever the mode: actions in the real world.
 ALWAYS_ASK_TIERS = frozenset({"R3"})
 # How many earlier choices are kept to decide runs that finished before the latest change.
@@ -99,6 +101,7 @@ def view() -> dict:
     now = current()
     return {**now, "default": DEFAULT,
             "modes": [{"id": k, "name": v[0], "text": v[1]} for k, v in MODES.items()],
+            "always_asks": ALWAYS_ASKS,
             "always_ask": ("Real-world actions, such as a live trade or a payment (Very high "
                            "risk), always ask, whatever the mode.")}
 

@@ -5195,7 +5195,8 @@ const HELP = [
    links: []},
   {id: 'approval-mode', sub: true, q: 'Your approval mode', a: [
     'Your approval mode decides what happens when a run’s result is ready and Haskap’s checks on it have finished. Choose it from the chip by the send button (**Ask**, **Checks pass** or **Full auto**); a choice is saved at once and is the same for every run.',
-    '- **Ask every time** (the default): nothing is approved until you approve it.\n- **Approve when Haskap’s checks pass**: a result is approved for you when every one of Haskap’s checks on it passed. If any check failed or did not finish, Haskap asks you.\n- **Full auto**: every result is approved for you, whatever the checks found. What the checks found and the approval are still recorded with the run.',
+    '- **Ask** (the default): I ask you before I keep anything.\n- **Checks pass**: I keep it for you when all my checks pass. If one fails, I ask.\n- **Full auto**: I keep everything for you and tell you what the checks found. What the checks found and the approval are recorded with the run.',
+    'Some things always ask you, whatever you pick: anything rated **Very high** risk (it posts, pays or can’t be undone), and pushing to your GitHub repository.\n\n| Work rated | Ask | Checks pass | Full auto |\n| --- | --- | --- | --- |\n| Low, Medium, High | asks | kept if checks pass | kept |\n| Very high | asks | asks | asks |\n| Pushing to GitHub | asks | asks | asks |',
     '**When a change applies.** A new mode applies to every run whose checks finish from now on, runs under way included. A run already waiting for you still waits.',
     '**What no mode changes.** Real-world actions, such as a live trade or a payment (Very high risk), always ask, whatever the mode. Haskap never publishes to GitHub for you: a project with a GitHub origin is always yours to approve.'],
    links: []},

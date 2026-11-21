@@ -1708,6 +1708,9 @@ class EntryManifest(_Strict):
     # messaging bot, an image service's key), connected in Settings and handed to its run only
     # at run time; () for none.
     accounts: tuple[str, ...] = ()
+    # Things a person should know before using it, in plain words, shown in its View workflow
+    # (e.g. a part an outside service's terms keep Haskap from running); () for none.
+    notices: tuple[str, ...] = ()
     network: Network = Network()
     sandbox: Sandbox = Sandbox()
     compute: Compute = Compute()

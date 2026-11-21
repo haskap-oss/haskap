@@ -100,6 +100,8 @@ const CATALOG_CSS = `
 .cat-seg button[aria-pressed=true],.cat-seg button[aria-pressed=true]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 18%,var(--raised));color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
 .cat-seg button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .cat-filter-note{margin:0;color:var(--dim);font-size:13px}
+/* A notice in an entry's View workflow: what to know before using it. */
+.cat-notice{margin:10px 0 0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warning) 40%,var(--line));border-radius:var(--r-box);background:color-mix(in srgb,var(--st-warning) 7%,transparent);font-size:13px;line-height:1.5}
 .cat-filter-note:empty{display:none}
 /* A skill pack's Use it, in its View workflow: three ways to use it, or Install first. */
 .cat-use{display:grid;gap:10px;margin:18px 0 0;padding:14px 0 0;border-top:1px solid var(--line-soft);min-width:0}
@@ -608,6 +610,8 @@ function catalogWorkflow(body, e){
   }
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
+  // What a person should know before using it (its manifest's notices), each in a notice box.
+  for (const n of e.notices || []) { const p = el('p', 'cat-notice', n); p.dataset.part = 'catalog-notice'; p.setAttribute('role', 'note'); page.append(p); }
   catalogSetup(page, e);
   // A skill pack: Use it.
   if (e.kind === 'skill-pack') { const use = el('section', 'cat-use'); use.dataset.part = 'catalog-use'; page.append(use); catalogUse(use, e); }

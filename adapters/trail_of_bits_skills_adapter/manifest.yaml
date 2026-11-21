@@ -823,8 +823,9 @@ pack:
       risk: R0
       note: >-
         Its Codex review runs the pinned Codex in the sandbox on this run's grant (your ChatGPT
-        plan, or your OpenAI key), every command it runs checked first. Antigravity is not
-        given in the run, so a review asked of it is reported as skipped.
+        plan, or your OpenAI key), every command it runs checked first. Antigravity isn't
+        offered (Google's terms forbid third-party software driving it), so a review asked of
+        it is reported as skipped.
     - {name: semgrep-rule-creator, path: plugins/semgrep-rule-creator/skills/semgrep-rule-creator, risk: R1}
     - {name: semgrep-rule-variant-creator, path: plugins/semgrep-rule-variant-creator/skills/semgrep-rule-variant-creator, risk: R1}
     - name: spec-to-code-compliance
@@ -1109,6 +1110,13 @@ pack:
     DO_NOT_TRACK: "1"
 # Its GitHub account, connected by the person in this entry's Setup, for gh.
 accounts: [github]
+notices:
+  - >-
+    second-opinion asks Codex and Google's Antigravity for second opinions. Codex works here, on
+    your ChatGPT plan or OpenAI key. Antigravity isn't offered: Google's terms say that using
+    third-party software to access it is a breach, and Haskap running it for you would be
+    that, which could put your Google account at risk. Its review is reported as skipped.
+    Haskap will add it if Google allows tools or publishes an API for it.
 entry_points:
   - id: review
     summary: Reviews the code in the working copy for security as the task asks, following the pack's skills, and writes the findings there.

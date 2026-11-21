@@ -148,7 +148,7 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         assert " ".join(got["crumbs"].split()) == "Conversation / Run" and got["title"] == "Look for leaked secrets"
         assert "Back to the catalog" not in got["text"] and "posts its updates here" not in got["text"]
         # Where it is, in the chat as Haskap's last message: the question, why, the buttons.
-        assert got["inChat"] and "Keep it?" in got["state"] and "Ask every time" in got["state"]
+        assert got["inChat"] and "Keep it?" in got["state"] and "(Ask)" in got["state"]
         assert "Waiting for your decision" in got["status"] and "gitleaks" in got["status"]
         assert got["tabs"] == [["Chat", "true"], ["Workflow", "false"], ["Deliverables", "false"],
                                ["Activity", "false"]], got["tabs"]

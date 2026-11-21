@@ -61,7 +61,7 @@ def _code_run(root: Path) -> Path:
                                                      "started": "2026-11-18T10:00:00+00:00"}))
     (d / "host" / "status.json").write_text(json.dumps({
         "status": "waiting", "reason": "person", "node": "approve", "question": "Keep it?",
-        "approval_mode": {"mode": "ask", "mode_name": "Ask every time", "why": "You decide."}}))
+        "approval_mode": {"mode": "ask", "mode_name": "Ask", "why": "You decide."}}))
     folder = d / "host" / "candidates" / "abc123def456"
     (folder / "change.patch").write_text(_patch())
     (d / "host" / "candidate.json").write_text(json.dumps({"id": "abc123def456",

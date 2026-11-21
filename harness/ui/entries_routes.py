@@ -287,6 +287,8 @@ def card(e) -> dict:
             # command for the person's terminal (harness.entries.vendor_signins; None: it has none).
             "signin": _signin_of(e),
             "has_graph": m.graph is not None,
+            # What a person should know before using it (its manifest's notices), plain words.
+            "notices": [" ".join(n.split()) for n in m.notices],
             # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
             "skills": [s.name for s in m.pack.skills] if m.pack is not None else [],
             # Its own third-party accounts (harness.entries.accounts): each with whether the
@@ -645,9 +647,7 @@ def get(handler, path: str, query: dict) -> bool:
 
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
-    from harness.ui import host_runs, run_help
-
-    from harness.ui import theme_maker
+    from harness.ui import host_runs, run_help, theme_maker
 
     if host_runs.post(handler, path, body) or run_help.post(handler, path, body) \
             or theme_maker.post(handler, path, body):
