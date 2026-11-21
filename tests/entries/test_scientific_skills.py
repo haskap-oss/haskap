@@ -170,6 +170,26 @@ def test_its_service_sdks_are_hash_locked_environments_installed_with_it():
         assert f"| {skill} | `{{install}}/envs/{name}/bin/" in brief, skill
 
 
+# The model weights a skill's own code loads are pinned by sha256 from their official source
+# and installed with it (TimesFM 2.5 and 3.0, at the revisions its SKILL.md names), and the
+# brief loads them from the installation, so nothing unpinned is downloaded while it runs.
+def test_its_skills_model_weights_are_pinned_and_installed():
+    e = _entry()
+    data = {d.to: d for d in e.manifest.install.data}
+    for name, rev in (("timesfm-2.5-200m-pytorch", "1d952420fba87f3c6dee4f240de0f1a0fbc790e3"),
+                      ("timesfm-3.0-pytorch", "43046b85ec22d584a13f8098c2ed39c889e129c2")):
+        for f in ("config.json", "model.safetensors"):
+            d = data[f"models/{name}/{f}"]
+            assert d.url == f"https://huggingface.co/google/{name}/resolve/{rev}/{f}"
+            assert d.size and len(d.sha256) == 64
+    brief = (e.adapter_dir / e.manifest.pack.brief).read_text()
+    assert "{install}/models/timesfm-2.5-200m-pytorch" in brief
+    inst = install.installed(e)
+    if inst is not None:
+        for to, d in data.items():
+            assert (inst / to).stat().st_size == d.size, to
+
+
 def _ready() -> bool:
     from tests.entries.test_run_entry import _bwrap_works
 

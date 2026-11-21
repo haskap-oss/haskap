@@ -51,7 +51,7 @@ their descriptions.
   | tellurium | `{install}/envs/tellurium/bin/python` (Tellurium 2.2.13.1 and its libraries) |
   | torchdrug | `{install}/envs/torchdrug/bin/python` (TorchDrug 0.2.1, PyTorch 2.0; Python 3.10) |
   | datalad | `{install}/envs/datalad/bin/datalad` (DataLad 1.6.5, with git-annex in the same folder) |
-  | timesfm-forecasting | `{install}/envs/timesfm/bin/python` (TimesFM 3.0.2 with PyTorch) |
+  | timesfm-forecasting | `{install}/envs/timesfm/bin/python` (TimesFM 3.0.2 with PyTorch); load its checkpoints from `{install}/models/timesfm-2.5-200m-pytorch` (or `.../timesfm-3.0-pytorch`) in place of the Hugging Face name: they are pinned and installed, nothing is downloaded |
   | vaex | `{install}/envs/vaex/bin/python` (vaex-core 4.19.0, vaex-hdf5, vaex-viz, vaex-ml) |
   | transformers' ONNX export | `{install}/envs/waypoint/bin/python` (optimum-onnx needs Transformers 4.57) |
 
