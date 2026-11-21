@@ -262,6 +262,8 @@ def test_a_call_with_a_run_on_the_stage(auth, world, tmp_path):
         _shot(page, "watch-output-light-1280")
         page.click("[data-part=vc-mini] [data-vc=back]")
         _until(page, "!document.querySelector('.vcall').hidden")
+        # Back is back: nothing from that press shows the call small again a moment later.
+        assert page.js("await new Promise(r => setTimeout(r, 600)); return document.querySelector('.vcall').hidden") is False
 
         # A deliverable rendered as its kind: the report formatted; ink anchors on its blocks.
         _say(world, "Show me the report.")
