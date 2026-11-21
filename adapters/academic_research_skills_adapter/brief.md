@@ -5,7 +5,7 @@ Purpose: What Academic Research Skills' host is told before the task: which of i
   (harness.entries.ask_person; the task's own answer is taken first, and a question no one
   answers ends the run there), how the web is reached (Semantic Scholar through Haskap's fetch),
   how its cross-model checks are made (through Haskap's proxy on the run's grant, after the
-  person's consent), what is off (DOCX and PDF), and where the report goes. {source}, {outputs} and
+  person's consent), how its DOCX and PDF are made, and where the report goes. {source}, {outputs} and
   {entry_point} are filled in per run; this comment is left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How Academic Research Skills runs here
@@ -86,14 +86,28 @@ on the person's own OpenAI or Gemini key and counts it against this run's spendi
 Never print, change or replace them. If the OpenAI route answers that no OpenAI key is
 connected, use the Gemini route instead with `ARS_CROSS_MODEL=gemini-4-argon` set for those
 calls; if neither is connected, record `[CROSS-MODEL-ERROR]` and go on single-model, as the
-skills say. Its Codex subscription transport (`ARS_CROSS_MODEL_TRANSPORT=codex`) is not used
-here.
+skills say.
+
+Its Codex subscription transport for citation checks works too: `codex` on your PATH is the
+pinned Codex, under Haskap's controls, on this run's grant (on the ChatGPT plan, answered by
+the plan itself; `codex login status` says which). Use it as
+`shared/cross_model_verification.md` says, with `ARS_CROSS_MODEL_TRANSPORT=codex` set for
+those commands, when the task asks for it or the OpenAI route answers that no OpenAI key is
+connected on a ChatGPT-plan run; its own detection (`python3 scripts/cross_model_codex_transport.py
+detect`) tells you whether it is available.
+
+## DOCX and PDF
+
+`pandoc` (3.13) and `tectonic` (0.17.0) are on your PATH, as ARS's setup names them. Make DOCX
+with Pandoc (`pandoc paper.md -o paper.docx ...`) and PDF from the LaTeX source with
+`tectonic paper.tex` (or `pandoc ... --pdf-engine=tectonic`): Tectonic fetches the TeX
+packages it needs (ARS's `apa7` class among them) through Haskap's way out the first time.
+Times New Roman and Courier New, which ARS's template names, are not installed: use
+`TeX Gyre Termes` and `TeX Gyre Cursor` (their metric twins, in Tectonic's bundle) instead,
+and say so in the report.
 
 ## What is off here
 
-- DOCX and PDF: there is no Pandoc or tectonic here. Write Markdown (and the `.tex` source
-  when it is asked for), and say that DOCX and PDF were not made, as the skills say when
-  those tools are unavailable.
 - The `/ars-*` commands are for a person typing; use the skills.
 - There is no Workflow tool: for sr-screener, use `build_workflow.py --emit-prompts` and one
   sub-agent per prompt file, as its skill says.

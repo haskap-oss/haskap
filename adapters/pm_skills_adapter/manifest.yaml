@@ -47,6 +47,7 @@ install:
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
+  brief: brief.md
   skills:
     - {name: ab-test-analysis, path: pm-data-analytics/skills/ab-test-analysis, risk: R0}
     - {name: cohort-analysis, path: pm-data-analytics/skills/cohort-analysis, risk: R0}
@@ -158,7 +159,8 @@ tests:
 # (an opportunity solution tree, a lean canvas, RICE or Kano, a PRD's sections, job stories,
 # a survey's question rules), filled in from what the task and the working copy give, then its
 # own checklist. No router: your agent picks skills by their descriptions. Their questions to
-# you cannot be asked in a run; the task stands in for the answers.
+# you are asked on the run page (harness.entries.ask_person, brief.md), the run waiting for
+# your answer.
 graph:
   rows:
     - id: frame
@@ -171,7 +173,7 @@ graph:
           does: >-
             Picks the skills that fit the task by their descriptions (discovery, strategy,
             execution, research, analytics, go-to-market) and reads the product, its users
-            and its goal from the task and the working copy.
+            and its goal from the task and the working copy, and asks you what they do not say.
     - id: work
       label: Work
       steps:
@@ -192,7 +194,7 @@ graph:
           note: Assumptions named
           does: >-
             Checks the result against the skill's own checklist and marks every assumption
-            it had to make where the task did not say.
+            it had to make where neither the task nor you said.
   edges:
     - {from: pm, to: framework}
     - {from: framework, to: review}

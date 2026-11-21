@@ -1,0 +1,9 @@
+# adapters/frontend_slides_adapter/requirements.in
+# Purpose: What Frontend Slides' PowerPoint conversion runs on (its Phase 4:
+#   scripts/extract-pptx.py, which its SKILL.md says needs python-pptx), as its own hash-locked
+#   environment first on its host's PATH (pack.python), compiled into requirements.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       requirements.in -o requirements.lock
+# Used by: maintainers, when a pin moves.
+python-pptx

@@ -1,0 +1,16 @@
+# adapters/scientific_skills_adapter/envs/timesfm.in
+# Purpose: timesfm-forecasting: TimesFM 3.0.2 with PyTorch (here on the CPU), NumPy and pandas,
+#   as its SKILL.md installs them, with JAX and scikit-learn for its covariate examples: an
+#   environment of its own (install.environments "timesfm"). Its checkpoints are pinned by
+#   sha256 and installed with the entry (install.data). Compiled into timesfm.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       timesfm.in -o timesfm.lock
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+timesfm[torch]==3.0.2
+numpy
+pandas
+jax
+scikit-learn
+matplotlib

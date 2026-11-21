@@ -5,7 +5,7 @@
 # work under the host's adapter and Haskap's controls.
 #
 # Imported whole (scripts/upstream_import.py, 2026-11-20): all 177 of its skills and the
-# licence, 138 of them offered. generate-image, infographics and research-lookup ask OpenRouter
+# licence, 155 of them offered. generate-image, infographics and research-lookup ask OpenRouter
 # themselves (openrouter.ai written into their scripts): Haskap stands in for openrouter.ai in
 # the host's jail and gives OPENROUTER_API_KEY as a grant token of the run (pack.intercept,
 # pack.tool_routes), so their requests go through its proxy on the run's OpenRouter connection,
@@ -14,8 +14,11 @@
 # jail, and their keys are grant tokens of the run.
 # Its skills' scripts run on one hash-locked scientific Python environment (requirements.in:
 # 451 wheels, PyTorch on the CPU), first on its host's PATH; its LaTeX skills on the pinned
-# TinyTeX (the same pins as Scientific Writer's) with pdftoppm; uv (Haskap's own pin) for the
-# packages a skill tells its agent to add (a service's SDK), fetched from PyPI when it runs.
+# TinyTeX (the same pins as Scientific Writer's) with pdftoppm. The packages a skill tells its
+# agent to install (a service's SDK, pinned by its SKILL.md) are installed with it, each skill's
+# in a hash-locked environment of its own (install.environments; envs/<name>.in says what and
+# why), so nothing is installed from PyPI while it runs (uv, Haskap's own pin, is on its PATH
+# with its offline switch set, for `uv run` and `uv venv`).
 # Its public databases and services (UniProt, NCBI, Ensembl, ChEMBL, PubChem, KEGG, Reactome,
 # OpenAlex, CrossRef, arXiv, bioRxiv, the Materials Project's public data, the 1000 Genomes,
 # CELLxGENE and IDC open data, and some 80 more) are far more hosts than a manifest names
@@ -27,23 +30,24 @@
 # protocols.io, AlphaGenome, Exa, Adaptyv Bio, Hugging Face, EvolutionaryScale Forge) are
 # connected by the person in this entry's Setup (accounts) and reach the run beside its
 # environment, never in it.
-# Kept but not offered (39), each for its reason:
-# * tellurium: its libroadrunner loads libpython from the system's library path, which the
-#   pinned interpreter's is not, and a pack never sets LD_LIBRARY_PATH.
-# * flowkit, etetoolkit, phylogenetics, pytdc, deeptools, scvi-tools, scvelo, pathml, torchdrug,
-#   13c-metabolic-flux, vaex, pufferlib: a package each needs is published only as source
-#   (flowio's current release, ete4's compiled tree module, ete3, PyTDC,
-#   deeptoolsintervals, docrep, loompy, spams, torch-scatter and torch-cluster, mfapy,
-#   vaex-core for Python 3.12, pufferlib's numpy); building them in the jail with the pinned
-#   Zig, CMake and Ninja (as Hermes Agent's extras do) is not wired for this pack yet.
-# * opentrons-integration, pyhealth, histolab: their current releases need a numpy or a PyTorch
-#   other than the environment's (numpy 1, PyTorch below 2.8).
+# Offered since (17), each on its own pinned environment (install.environments, envs/<name>.in
+# says what and why), built where it must be from source in the install's jail on the pinned
+# Zig: flowkit, etetoolkit, phylogenetics, pytdc (Python 3.11), deeptools, scvi-tools, scvelo,
+# 13c-metabolic-flux, vaex, torchdrug (Python 3.10, the PyG project's torch-scatter and
+# torch-cluster builds), opentrons-integration and pyhealth (their own NumPy and PyTorch),
+# histolab (Python 3.10, OpenSlide from the openslide-bin wheel, preloaded), tellurium (the
+# pinned interpreter's libpython preloaded), datalad (git-annex from its PyPI wheel),
+# timesfm-forecasting (its checkpoints pinned by sha256 and installed) and matlab (its Python
+# tools and code; MATLAB itself is the person's own, proprietary and licensed per person, and
+# GNU Octave is not installed).
+# Kept but not offered (22), each for its reason:
+# * pathml: python-javabridge (only source) builds against a JDK, which is not pinned here.
+# * pufferlib: its build downloads raylib from GitHub while it builds, which the install's jail
+#   (no network) does not allow.
 # * tiledbvcf: TileDB-VCF is not published on PyPI.
 # * mageck, qiime2-amplicon: conda only.
 # * nextflow, pacsomatic: Nextflow (Java) with pipelines fetched at run time and containers.
-# * matlab: MATLAB is proprietary and licensed per person.
 # * cellprofiler, relion: desktop and HPC applications Haskap does not install.
-# * datalad: git-annex is not installed.
 # * autoskill: it watches the person's screen through Screenpipe, a desktop recorder.
 # * open-notebook: a server with its own database (SurrealDB) and web app.
 # * pi-agent: another coding agent (pi) with its own provider sign-ins.
@@ -51,10 +55,11 @@
 #   images; pz from its own installer) are not installed.
 # * ginkgo-cloud-lab, fictiv: they work through the vendor's logged-in web app.
 # * bgpt-paper-search: a remote MCP server of its own, which a pack does not give its host.
-# * omero-integration: omero-py needs zeroc-ice, which has no wheel for Python 3.12.
-# * timesfm-forecasting, diffdock: their model weights and packages are not installed.
+# * omero-integration: omero-py needs zeroc-ice 3.6, which has no wheel for Python 3.12.
+# * diffdock: its code is not published as a package and its weights are not installed.
 # * rowan: its SKILL.md declares a proprietary licence.
-# * what-if-oracle: its licence is CC BY-NC-SA 4.0 (non-commercial).
+# * what-if-oracle: its licence is CC BY-NC-SA 4.0 (non-commercial): offered as its own entry
+#   in the non-free area (adapters/what_if_oracle_adapter), not here.
 # * deepspot-m: its licence is PolyForm Noncommercial.
 schema: 1
 id: scientific-skills
@@ -86,6 +91,32 @@ install:
       unpack: tar.xz
       to: tex
       strip: 1
+  # timesfm-forecasting's checkpoints, from Google's own Hugging Face repositories at the
+  # revisions its SKILL.md names (TimesFM 2.5 200M at 1d952420, the one its code loads; TimesFM
+  # 3.0 at 43046b85, whose card it names), each file by its sha256 (the weights' Git LFS
+  # sha256; the configs' taken 2026-11-21), so nothing is downloaded while it runs. Its brief
+  # loads them from {install}/models/<name> (from_pretrained takes a folder).
+  data:
+    - url: https://huggingface.co/google/timesfm-2.5-200m-pytorch/resolve/1d952420fba87f3c6dee4f240de0f1a0fbc790e3/config.json
+      sha256: cd3315b760d5cc7e278d7afdf41b897031ced888fc6c115bd9b3ac0ea2c47408
+      size: 475
+      unpack: file
+      to: models/timesfm-2.5-200m-pytorch/config.json
+    - url: https://huggingface.co/google/timesfm-2.5-200m-pytorch/resolve/1d952420fba87f3c6dee4f240de0f1a0fbc790e3/model.safetensors
+      sha256: 2f776efe6245e42b24bc4153ffdf61810140210e4bd3b01fb21f7aa779ab6ce8
+      size: 925181104
+      unpack: file
+      to: models/timesfm-2.5-200m-pytorch/model.safetensors
+    - url: https://huggingface.co/google/timesfm-3.0-pytorch/resolve/43046b85ec22d584a13f8098c2ed39c889e129c2/config.json
+      sha256: ff17bbc07b792c5a904cca265b8468579d736a4fe84981da25eb871b0a125bc6
+      size: 1273
+      unpack: file
+      to: models/timesfm-3.0-pytorch/config.json
+    - url: https://huggingface.co/google/timesfm-3.0-pytorch/resolve/43046b85ec22d584a13f8098c2ed39c889e129c2/model.safetensors
+      sha256: a7592b0a8432baee54483254e5647856911ce69e09d09a9bb65904b2d98f17da
+      size: 1322898824
+      unpack: file
+      to: models/timesfm-3.0-pytorch/model.safetensors
   extra:
     linux-x64:
       # The poster and slide packages TinyTeX lacks, from TeX Live 2025's frozen final archive
@@ -137,7 +168,8 @@ install:
         size: 231296
         unpack: deb
         to: poppler
-      # uv 0.12.23 (Haskap's own pin, config/toolchains.yaml), for the packages a skill adds:
+      # uv 0.12.23 (Haskap's own pin, config/toolchains.yaml), offline (pack.env), for the
+      # `uv run` and `uv venv` its skills' commands use:
       # GitHub's sha256 of the release asset.
       - url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-unknown-linux-gnu.tar.gz
         sha256: 9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6
@@ -150,6 +182,65 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   source_use: path
+  # The service SDKs its skills tell their agent to install, each in an environment of its own
+  # as its skill makes one (envs/<name>.in says what and why), at envs/<name>/ of the
+  # installation: every wheel by its hash, a package published only as source (dxpy, Adaptyv
+  # Bio's SDK) built in the install's jail on the pinned Zig, paperclip's wheel by its sha256.
+  # Nothing is installed from PyPI while it runs.
+  environments:
+    adaptyv: {lockfile: envs/adaptyv.lock, builds: envs/adaptyv.builds,
+              build_requirements: envs/hatchling-build.lock}
+    alphagenome: {lockfile: envs/alphagenome.lock}
+    benchling: {lockfile: envs/benchling.lock}
+    cirq-google: {lockfile: envs/cirq-google.lock}
+    dnanexus: {lockfile: envs/dnanexus.lock, builds: envs/dnanexus.builds,
+               build_requirements: envs/setuptools-build.lock}
+    esm: {lockfile: envs/esm.lock}
+    exa: {lockfile: envs/exa.lock}
+    # The optional plugins and companions its skills add beside the scientific Python
+    # (Qiskit's add-ons, PennyLane's and Cirq's device plugins, the spike sorters, the BIDS
+    # converters and more): a layer the main `python3` imports from too.
+    extras: {lockfile: envs/extras.lock, layered: true, builds: envs/extras.builds,
+             build_requirements: envs/extras-build.lock}
+    hypogenic: {lockfile: envs/hypogenic.lock}
+    lamindb: {lockfile: envs/lamindb.lock}
+    modal: {lockfile: envs/modal.lock}
+    paperclip: {lockfile: envs/paperclip.lock, builds: envs/paperclip.builds}
+    pennylane: {lockfile: envs/pennylane.lock}
+    pyzotero: {lockfile: envs/pyzotero.lock}
+    scholarly: {lockfile: envs/scholarly.lock}
+    tamarind: {lockfile: envs/tamarind.lock}
+    transformers: {lockfile: envs/transformers.lock}
+    waypoint: {lockfile: envs/waypoint.lock}
+    # The skills whose packages are published only as source, or need another NumPy,
+    # PyTorch or Python than the main environment's: each skill's own pinned environment, as
+    # its SKILL.md makes one, built from source in the install's jail where it must be.
+    deeptools: {lockfile: envs/deeptools.lock, builds: envs/deeptools.builds,
+                build_requirements: envs/deeptools-build.lock}
+    ete: {lockfile: envs/ete.lock, builds: envs/ete.builds,
+          build_requirements: envs/ete-build.lock}
+    flowkit: {lockfile: envs/flowkit.lock, builds: envs/flowkit.builds,
+              build_requirements: envs/flowkit-build.lock}
+    histolab: {lockfile: envs/histolab.lock, python: "3.10", builds: envs/histolab.builds,
+               build_requirements: envs/histolab-build.lock,
+               preload: ["{site}/openslide_bin/libopenslide.so.1"]}
+    mfa: {lockfile: envs/mfa.lock, builds: envs/mfa.builds, build_requirements: envs/mfa-build.lock}
+    opentrons: {lockfile: envs/opentrons.lock}
+    phylo: {lockfile: envs/phylo.lock, builds: envs/phylo.builds,
+            build_requirements: envs/phylo-build.lock}
+    pyhealth: {lockfile: envs/pyhealth.lock}
+    pytdc: {lockfile: envs/pytdc.lock, python: "3.11", builds: envs/pytdc.builds,
+            build_requirements: envs/pytdc-build.lock}
+    scvi: {lockfile: envs/scvi.lock, builds: envs/scvi.builds,
+           build_requirements: envs/scvi-build.lock}
+    tellurium: {lockfile: envs/tellurium.lock, preload: ["{prefix}/lib/libpython3.12.so.1.0"]}
+    torchdrug: {lockfile: envs/torchdrug.lock, python: "3.10"}
+    vaex: {lockfile: envs/vaex.lock, builds: envs/vaex.builds,
+           build_requirements: envs/vaex-build.lock}
+    velocity: {lockfile: envs/velocity.lock, builds: envs/velocity.builds,
+               build_requirements: envs/velocity-build.lock}
+    datalad: {lockfile: envs/datalad.lock}
+    timesfm: {lockfile: envs/timesfm.lock}
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -268,6 +359,42 @@ pack:
     - {name: usfiscaldata, path: skills/usfiscaldata, risk: R0}
     - {name: venue-templates, path: skills/venue-templates, risk: R1}
     - {name: zarr-python, path: skills/zarr-python, risk: R0}
+    # Each on its own pinned environment (install.environments; the brief names it).
+    - {name: 13c-metabolic-flux, path: skills/13c-metabolic-flux, risk: R1}
+    - {name: deeptools, path: skills/deeptools, risk: R1}
+    - {name: etetoolkit, path: skills/etetoolkit, risk: R1}
+    - {name: flowkit, path: skills/flowkit, risk: R1}
+    - {name: histolab, path: skills/histolab, risk: R1}
+    - name: matlab
+      path: skills/matlab
+      risk: R1
+      note: >-
+        It writes, reviews and migrates MATLAB and GNU Octave code and runs its own Python
+        tools; running the code needs MATLAB (proprietary, your own licence) or GNU Octave,
+        neither of which Haskap installs.
+    - name: opentrons-integration
+      path: skills/opentrons-integration
+      risk: R1
+      note: >-
+        It writes and simulates Opentrons protocols; it reaches no robot from here.
+    - {name: phylogenetics, path: skills/phylogenetics, risk: R1}
+    - {name: pyhealth, path: skills/pyhealth, risk: R1}
+    - {name: pytdc, path: skills/pytdc, risk: R1}
+    - {name: scvelo, path: skills/scvelo, risk: R1}
+    - {name: scvi-tools, path: skills/scvi-tools, risk: R1}
+    - {name: tellurium, path: skills/tellurium, risk: R1}
+    - {name: torchdrug, path: skills/torchdrug, risk: R1}
+    - {name: vaex, path: skills/vaex, risk: R1}
+    - name: datalad
+      path: skills/datalad
+      risk: R1
+      note: >-
+        Its datasets' files come from where they are published, through the public-web way out.
+    - name: timesfm-forecasting
+      path: skills/timesfm-forecasting
+      risk: R1
+      note: >-
+        Its TimesFM 2.5 and 3.0 checkpoints are pinned by sha256 and installed with it.
     # Each asks OpenRouter itself (an image model, or Perplexity's Sonar), through Haskap's
     # proxy on the run's OpenRouter connection, under the run's spending limit.
     - {name: generate-image, path: skills/generate-image, risk: R1}
@@ -291,7 +418,7 @@ pack:
       risk: R2
       note: >-
         It uses your AlphaGenome API key once you connect it in this entry's Setup; its client
-        installs with uv.
+        is installed with this entry.
     - name: arbor
       path: skills/arbor
       risk: R2
@@ -307,13 +434,13 @@ pack:
       risk: R3
       note: >-
         It runs jobs on your DNAnexus account (billed to it) once you connect it in this entry's
-        Setup; its dx tools install with uv.
+        Setup; its dx tools are installed with this entry.
     - name: esm
       path: skills/esm
       risk: R2
       note: >-
         It uses EvolutionaryScale's Forge with your account, or open ESM weights from Hugging
-        Face; its client installs with uv.
+        Face; its client is installed with this entry.
     - name: exa-search
       path: skills/exa-search
       risk: R2
@@ -334,7 +461,7 @@ pack:
       risk: R2
       note: >-
         Its model calls go through Haskap's proxy on your OpenAI or Anthropic connection; it
-        installs with uv.
+        is installed with this entry.
     - name: labarchive-integration
       path: skills/labarchive-integration
       risk: R2
@@ -346,7 +473,7 @@ pack:
       risk: R2
       note: >-
         It uses your LaminDB instance once you connect your account in this entry's Setup; lamindb
-        installs with uv.
+        is installed with this entry.
     - name: modal
       path: skills/modal
       risk: R3
@@ -379,7 +506,7 @@ pack:
       risk: R2
       note: >-
         It reads and organises your Zotero library once you connect it in this entry's Setup;
-        pyzotero installs with uv.
+        pyzotero is installed with this entry.
     - name: tamarind
       path: skills/tamarind
       risk: R3
@@ -391,12 +518,13 @@ pack:
       risk: R2
       note: >-
         It downloads models from Hugging Face when it runs (gated ones with your token);
-        transformers installs with uv.
+        transformers is installed with this entry.
     - name: waypoint-bio
       path: skills/waypoint-bio
       risk: R2
       note: >-
-        It downloads its models from Hugging Face when it runs; its packages install with uv.
+        It downloads its models from Hugging Face when it runs; its packages
+        are installed with this entry.
   # Its own programs on its host's PATH: TeX (with the helpers it starts itself, such as
   # mktexpk drawing a font at a size) and pdftoppm.
   tools:
@@ -448,6 +576,11 @@ pack:
     # Its libraries' own switches: no telemetry, no update checks.
     MPLBACKEND: Agg
     DO_NOT_TRACK: "1"
+    # Nothing installed from a package index while it runs: its packages are pinned and
+    # installed with it (install.environments).
+    UV_OFFLINE: "1"
+    UV_NO_INDEX: "1"
+    PIP_NO_INDEX: "1"
 # The person's accounts with the services its skills use, connected in this entry's Setup.
 accounts: [benchling, dnanexus, genomic-intelligence, labarchives, lamin, modal, paperclip,
            parallel, tamarind, zotero, protocols-io, alphagenome, exa, adaptyv, huggingface,
@@ -490,7 +623,7 @@ risk:
   tier: R3
   reasons:
     - "With your accounts connected, some skills spend or order on your behalf: Adaptyv Bio experiments, and jobs billed on Modal, DNAnexus and Tamarind Bio. Each command is checked first."
-    - Its skills run the scripts they bundle on its scientific Python and TeX, and packages they add with uv from PyPI; each command is checked first.
+    - Its skills run the scripts they bundle on its scientific Python and TeX, and the service SDKs their SKILL.md pins, installed with it (each wheel checked against its hash); each command is checked first.
     - "Its public databases are read through the public-web way out (network.web: public): what it looks up is seen by those services, as when the skills are run by hand."
     - Its pictures and research lookups are model requests of their own on your OpenRouter connection, through Haskap's proxy, inside the run's spending limit.
 tests:

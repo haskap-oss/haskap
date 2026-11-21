@@ -1,6 +1,7 @@
 <!-- adapters/ppt_master_adapter/brief.md
 Purpose: What ppt-master's host is told before the task: its skill's folder, its Python with
-  its packages, its pictures, narration and pages, no one to confirm, and where the deck goes. {source} and
+  its packages, its pictures, narration and pages, that it asks the person at its confirmation
+  stops through Haskap's ask_person tool, and where the deck goes. {source} and
   {outputs} are filled in per run; this comment is left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How ppt-master runs here
@@ -10,9 +11,16 @@ following its `ppt-master` skill. Its folder (`SKILL_DIR`) is
 `{source}/skills/ppt-master`; it is read-only. `python3` on your PATH is its own Python with
 the packages its scripts need, already installed: do not install anything.
 
-- **Nobody is there to confirm.** Use its **Quick** route ("quick generate"), which has no
-  confirmation stops. Wherever it would ask the person, take its recommended default and say
-  which in your summary.
+- **Ask the person at its confirmation stops.** Route as its `routing.md` says (its Default
+  route unless the task asks for Quick, an image deck or Beautify). At each `⛔ BLOCKING`
+  gate use its **chat branch**, asking through the `ask_person` tool (the `haskap-ask`
+  server: `mcp__haskap-ask__ask_person` on Claude Code), its recommended values and their
+  options as the choices: it shows your question on the run page and waits for the answer,
+  the run held meanwhile. Ask one stage at a time, as the skill does (Stage 1, then the final
+  Stage 2, and any review it offers), and keep each question to what the person needs to
+  decide. The task's own answers count: if it says to decide for them or to go quickly, that
+  is the skill's explicit delegation or its Quick route. If a question gets no answer, take
+  its recommended values as delegated and say which in your summary.
 - **Its pictures, narration and pages work.** Generate pictures with its `image_gen.py`. Its
   `openai` backend is set up for you (`OPENAI_BASE_URL` and `OPENAI_API_KEY`: Haskap's image
   route, paid by the person's OpenAI API key or OpenRouter key), and so are its `gemini` and
@@ -34,8 +42,8 @@ the packages its scripts need, already installed: do not install anything.
 - **Work in the working copy.** Create the project with its `project_manager.py init` from
   the current folder (it goes in `./projects/`).
 
-Deliver the deck into `{outputs}`: export with its `svg_to_pptx.py` as the Quick route says,
+Deliver the deck into `{outputs}`: export with its `svg_to_pptx.py` as its route says,
 adding `-o {outputs}/deck.pptx`. Finish with a short summary: the slides and what each
-says, and every default you took.
+says, what the person chose, and every default you took.
 
 ## The task

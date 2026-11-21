@@ -322,6 +322,12 @@ def test_a_skill_of_an_entry_not_installed_is_found_with_its_size(monkeypatch):
     real = upstream.missing_source
     monkeypatch.setattr(upstream, "missing_source",
                         lambda root: root.name == "academic-research-skills" or real(root))
+    # Its own downloads (Pandoc, Tectonic) are not installed either.
+    from harness.entries import install
+
+    was = install.installed
+    monkeypatch.setattr(install, "installed",
+                        lambda e: None if e.id == "academic-research-skills" else was(e))
 
     def no_source(e, root):
         raise AssertionError("search read a source")

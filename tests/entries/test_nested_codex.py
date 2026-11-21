@@ -499,3 +499,27 @@ def test_second_opinion_runs_the_nested_codex_in_a_jailed_run(tmp_path):
     nested = [q for q in stand.requests if q["path"].endswith("/responses")
               and q["body"]["model"] == "gpt-5.6-sol"]
     assert len(nested) == 2
+
+
+# A caller that starts `codex` with a bare environment (ARS's citation transport: only PATH,
+# HOME, CODEX_HOME and the locale) still gets Haskap's settings and the run's grant, taken
+# from the process that started it, and nothing else of that process's environment.
+def test_a_bare_environment_takes_haskaps_settings_from_the_caller(tmp_path):
+    parent = ("import subprocess, sys\n"
+              "r = subprocess.run(['/usr/bin/python3', '-I', sys.argv[1], 'login', 'status'],\n"
+              "                   env={'PATH': '/usr/bin:/bin', 'HOME': sys.argv[2],\n"
+              "                        'CODEX_HOME': sys.argv[2]}, capture_output=True,\n"
+              "                   text=True)\n"
+              "sys.stdout.write(r.stdout); sys.stderr.write(r.stderr); sys.exit(r.returncode)\n")
+    env = {"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path),
+           "HASKAP_NESTED_CODEX": str(_fake_codex(tmp_path)),
+           "HASKAP_NESTED_CODEX_ROUTE": ROUTE, "HASKAP_NESTED_CODEX_CONFIG": _settings(),
+           "HASKAP_NESTED_CODEX_ACCOUNT": "chatgpt", "SKILLS_OPENAI_API_KEY": GRANT,
+           "SOMETHING_ELSE": "not taken"}
+    run = subprocess.run(["/usr/bin/python3", "-I", "-c", parent, str(WRAPPER),
+                          str(tmp_path / "callers-home")], capture_output=True, text=True,
+                         timeout=60, check=False, env=env)
+    assert run.returncode == 0, run.stderr
+    got = json.loads(run.stdout)
+    assert got["argv"] == ["login", "status"] and got["auth"]["auth_mode"] == "chatgpt"
+    assert got["env"]["SKILLS_OPENAI_API_KEY"] == GRANT and "SOMETHING_ELSE" not in got["env"]

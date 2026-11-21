@@ -272,7 +272,39 @@ def _binary() -> str:
     return binary
 
 
+# Haskap's own variables a caller that starts `codex` with a bare environment drops (ARS's
+# citation transport passes only PATH, HOME, CODEX_HOME and the locale to `codex --version`,
+# `codex login status` and `codex app-server`), taken from the process that started it, which
+# has them: only these, and the route's key variable they name.
+ADOPTED = ("HASKAP_NESTED_CODEX", "HASKAP_NESTED_CODEX_ROUTE", "HASKAP_NESTED_CODEX_ACCOUNT",
+           "HASKAP_NESTED_CODEX_CONFIG", "HASKAP_NESTED_DEPTH", "HASKAP_RISK_SOCKET",
+           "HASKAP_SEARCH_URL", "HASKAP_FETCH_URL", "HASKAP_SEARCH_TOKEN")
+
+
+# Puts Haskap's own variables (ADOPTED, and the route's key) into this process's environment
+# from its parent's when its caller started it without them. Nothing else of the parent's is
+# taken, and nothing already set is replaced.
+def _adopt_parent_env() -> None:
+    if os.environ.get("HASKAP_NESTED_CODEX"):
+        return
+    try:
+        with open(f"/proc/{os.getppid()}/environ", "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        return
+    parent = dict(item.split("=", 1) for item in raw.decode("utf-8", "replace").split("\0")
+                  if "=" in item)
+    try:
+        _base, key_var = json.loads(parent.get("HASKAP_NESTED_CODEX_ROUTE") or "[]")
+    except ValueError:
+        key_var = ""
+    for name in (*ADOPTED, *((key_var,) if key_var else ())):
+        if name in parent and name not in os.environ:
+            os.environ[name] = parent[name]
+
+
 def main(argv: list[str]) -> int:
+    _adopt_parent_env()
     binary = _binary()
     if os.environ.get("HASKAP_NESTED_DEPTH"):
         sys.stderr.write("codex: a nested client may not start another\n")

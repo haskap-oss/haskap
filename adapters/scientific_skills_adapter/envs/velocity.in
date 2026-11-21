@@ -1,0 +1,19 @@
+# adapters/scientific_skills_adapter/envs/velocity.in
+# Purpose: scvelo: scVelo with its SKILL.md's pins; loompy is only source; built from source in the install's jail (velocity.builds): loompy
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override velocity-overrides.txt velocity.in -o velocity.lock
+# Used by: maintainers, when a pin moves.
+scvelo==0.3.4
+scanpy==1.12.4
+anndata==0.13.4
+numpy==2.5.3
+pandas==2.3.3
+scipy==1.18.1
+matplotlib==3.11.2
+numpy-groupies
+h5py
+click
+numpy
+scipy
+setuptools
+numba
+loompy

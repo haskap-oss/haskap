@@ -1,0 +1,6 @@
+# adapters/scientific_skills_adapter/envs/pytdc-build.in
+# Purpose: The build requirements of pytdc.builds, installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... pytdc-build.in -o pytdc-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools==80.9.0
+wheel

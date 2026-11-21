@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/K-Dense-AI/scientific-agent-skills",
+  "commit": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+  "tag": "",
+  "licence": "CC-BY-NC-SA-4.0",
+  "imported": "2026-11-21",
+  "tree_sha256": "2b0605ec6ae1446bb788b9fc6384594e7c7b46eec5571d883b0b19e539dd3c6e",
+  "paths": [
+    "LICENSE.md",
+    "skills/what-if-oracle"
+  ]
+}

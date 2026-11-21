@@ -1,0 +1,10 @@
+# adapters/scientific_skills_adapter/envs/vaex.in
+# Purpose: vaex: vaex-core 4.19.0, vaex-hdf5 0.15.0, vaex-viz 0.6.0 and vaex-ml 0.19.0, as its SKILL.md pins them; built from source in the install's jail (vaex.builds): aplus, annoy
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override vaex-overrides.txt vaex.in -o vaex.lock
+# Used by: maintainers, when a pin moves.
+vaex-core==4.19.0
+vaex-hdf5==0.15.0
+vaex-viz==0.6.0
+vaex-ml==0.19.0
+aplus
+annoy

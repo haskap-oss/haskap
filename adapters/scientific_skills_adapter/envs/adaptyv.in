@@ -1,0 +1,11 @@
+# adapters/scientific_skills_adapter/envs/adaptyv.in
+# Purpose: adaptyv: the requirements of Adaptyv Bio's SDK at the commit its SKILL.md names (adaptyv.builds, built from source in the install's jail): an environment of its own (install.environments "adaptyv", envs/adaptyv/ of
+#   the installation), as its skill makes one, compiled into adaptyv.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       adaptyv.in -o adaptyv.lock
+#   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+# Used by: maintainers, when a pin moves.
+httpx>=0.27.0
+pydantic>=2.0.0
+pydantic-settings>=2.0.0

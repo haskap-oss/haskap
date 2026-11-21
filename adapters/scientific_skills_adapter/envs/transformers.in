@@ -1,0 +1,21 @@
+# adapters/scientific_skills_adapter/envs/transformers.in
+# Purpose: transformers: the training stack its SKILL.md pins (Transformers 5.18, PyTorch 2.14 here on the CPU, Hub, Datasets, Accelerate, PEFT), and what it adds for quantisation, search and logging: an environment of its own (install.environments "transformers", envs/transformers/ of
+#   the installation), as its skill makes one, compiled into transformers.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       transformers.in -o transformers.lock
+#   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+transformers[torch]==5.18.0
+huggingface-hub==1.33.0
+datasets==5.0.1
+accelerate==1.15.0
+peft==0.21.2
+bitsandbytes==0.50.2
+optuna
+wandb
+evaluate
+scikit-learn
+gradio-client==2.7.1
+python-dotenv

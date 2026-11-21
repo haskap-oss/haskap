@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -159,7 +160,19 @@ def test_its_manifest_and_upstream_copy():
     assert m.network.search == "haskap" and m.controls["search"] == "recorded"
     # A local MCP server is a command its MCP client starts: its shim has it checked first.
     assert m.controls["risky_commands"] == "environment-shim"
-    assert [o.kind for o in m.entry_points[0].outputs] == ["report"]
+    assert [o.kind for o in m.entry_points[0].outputs] == ["report", "pdf", "word", "image"]
+    # Its arXiv retriever's hosts, its pictures on Haskap's Gemini route, and its packages
+    # published only as source built at install time (sgmllib3k, langdetect, docopt).
+    assert m.network.hosts[:2] == ("export.arxiv.org", "arxiv.org") and m.network.gemini
+    # Its ModelsLab pictures: the person's account, its API and picture hosts.
+    assert m.accounts == ("modelslab",) and "modelslab.com" in m.network.hosts
+    assert m.models.intercept == ("generativelanguage.googleapis.com",)
+    from harness.entries import py_source_build
+
+    built = [a.filename for a in py_source_build.read_builds(e.adapter_dir
+                                                           / m.install.source_builds)]
+    assert built == ["sgmllib3k-1.0.0.tar.gz", "langdetect-1.0.9.tar.gz", "docopt-0.6.2.tar.gz"]
+    assert m.install.source_build_requirements == "build-requirements.lock"
     # Every connection, a local model's server too (its client speaks Chat Completions).
     for connection in ("api_key", "openrouter", "local", "claude_sub", "chatgpt_sub"):
         assert support.refusal(m, connection) == "", connection
@@ -169,6 +182,21 @@ def test_its_manifest_and_upstream_copy():
     assert m.network.input_hosts is True and m.risk.tier == "R2"
     lock = (e.adapter_dir / "requirements.lock").read_text()
     assert "\nlangchain-mcp-adapters==" in lock
+
+
+# Its settings on the task's first lines: arXiv and pictures off and both copies on unless
+# said, the question what follows; and every document type its loader reads is taken.
+def test_its_settings_are_read_from_the_tasks_first_lines():
+    r = _runner()
+    assert r.settings_of("What is a haskap?") == (
+        "What is a haskap?", {"arxiv": False, "images": False, "pdf": True, "docx": True})
+    question, s = r.settings_of("arxiv: on\nImages: yes\ndocx: off\n\nWhat is a haskap?\n"
+                                "pdf: off stays in the question")
+    assert s == {"arxiv": True, "images": "google", "pdf": True, "docx": False}
+    assert r.settings_of("images: modelslab\nQ")[1]["images"] == "modelslab"
+    assert r.settings_of("images: off\nQ")[1]["images"] is False
+    assert question == "What is a haskap?\npdf: off stays in the question"
+    assert {"md", "docx", "pptx", "csv", "xlsx", "epub"} <= r.DOCUMENT_TYPES
 
 
 def _mcp_ctx(tmp_path: Path, task: str, mcp: str | None = None):
@@ -316,6 +344,11 @@ def test_it_runs_jailed_and_writes_a_cited_report_from_the_documents(tmp_path):
     assert report.kind == "report" and report.path.suffix == ".md"
     text = report.path.read_text()
     assert "notes.txt" in text and "-46 C" in text
+    # Its PDF (md2pdf with WeasyPrint) and Word (htmldocx) copies, as its command line makes
+    # them, each checked to be what its kind says.
+    copies = {o.name: o for o in outcome.outputs}
+    assert copies["report_pdf"].path.read_bytes()[:5] == b"%PDF-"
+    assert copies["report_docx"].kind == "word"
     # Only its model, only through the relay, only with the grant token.
     assert seen and all(s["path"] == "/chat/completions" for s in seen)
     assert all(s["auth"].startswith("Bearer hx-") for s in seen)
@@ -331,3 +364,23 @@ def test_on_an_anthropic_key_it_speaks_messages_through_litellm(tmp_path):
     assert seen and all(s["path"].startswith("/v1/messages") for s in seen)
     assert all(s["body"]["model"] == "claude-haiku-5-5" for s in seen)
     assert any("Lonicera caerulea" in json.dumps(s["body"]) for s in seen)
+
+
+# Its shim reads the person's ModelsLab key from the run's file into its own process's
+# environment, never the jail's, and takes nothing else from it.
+def test_its_shim_loads_only_the_modelslab_key_from_the_runs_file(tmp_path, monkeypatch):
+    import importlib.util
+
+    shim = Path(registry.entries()["gpt-researcher"].adapter_dir) / "shim"
+    spec = importlib.util.spec_from_file_location("haskap_gptr_main_t",
+                                                  shim / "haskap_gptr_main.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    f = tmp_path / "accounts.json"
+    f.write_text(json.dumps({"MODELSLAB_API_KEY": "ml-test", "PATH": "/evil"}))
+    monkeypatch.setenv("HASKAP_GPTR_ACCOUNTS", str(f))
+    monkeypatch.delenv("MODELSLAB_API_KEY", raising=False)
+    path = os.environ["PATH"]
+    mod.load_accounts()
+    assert os.environ["MODELSLAB_API_KEY"] == "ml-test" and os.environ["PATH"] == path
+    assert "HASKAP_GPTR_ACCOUNTS" not in os.environ

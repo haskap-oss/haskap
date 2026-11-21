@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/scvi-overrides.txt
+# Purpose: The packages of scvi.in published only as source, kept out of the wheel lock and built from their archives instead (scvi.builds).
+# Used by: maintainers, when a pin moves.
+docrep ; sys_platform == "never"

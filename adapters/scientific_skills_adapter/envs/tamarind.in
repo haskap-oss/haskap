@@ -1,0 +1,10 @@
+# adapters/scientific_skills_adapter/envs/tamarind.in
+# Purpose: tamarind: Tamarind Bio's official CLI and Custom Tools client, with requests for its REST examples: an environment of its own (install.environments "tamarind", envs/tamarind/ of
+#   the installation), as its skill makes one, compiled into tamarind.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       tamarind.in -o tamarind.lock
+#   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+# Used by: maintainers, when a pin moves.
+tamarind-cli
+requests

@@ -139,8 +139,9 @@ def test_its_web_is_haskaps_and_it_has_no_key_or_way_out_of_its_own():
     from tests.entries.test_claude_seo_pack import _ctx as web_ctx
 
     m = _entry().manifest
+    # Its one way out reaches only Tectonic's bundle hosts (its PDF output).
     assert (m.network.search, m.network.hosts, m.network.web, m.network.target) == (
-        "haskap", (), "none", "none")
+        "haskap", ("relay.fullyjustified.net", "data1b.fullyjustified.net"), "none", "none")
     # A run holding its grant is given Haskap's search and fetch (Semantic Scholar through
     # fetch), on either host.
     for host in m.pack.hosts:
@@ -309,7 +310,10 @@ def test_the_brief_names_the_skill_the_checkpoints_and_what_is_off(tmp_path, poi
     assert "https://api.semanticscholar.org/graph/v1/paper/search" in text
     assert "`fetch`" in text and "no `S2_API_KEY`" in text
     assert "`ARS_CROSS_MODEL` is set" in text and "consent" in text
-    assert "gemini-4-argon" in text and "no Pandoc or tectonic" in text
+    assert "gemini-4-argon" in text and "`pandoc` (3.13) and `tectonic` (0.17.0)" in text
+    m = _entry().manifest
+    assert (m.install.method, m.pack.tools) == (
+        "release", {"pandoc": "pandoc/bin/pandoc", "tectonic": "tectonic/tectonic"})
     assert not text.startswith("<!--")
 
 
@@ -510,6 +514,121 @@ def test_jailed_its_synthesis_agent_keeps_to_its_tools_and_its_guard(tmp_path, m
 
 
 # ------------------------------------------------------------------ its graph
+
+def _tools_ready() -> bool:
+    from harness.entries import install
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return install.installed(_entry()) is not None and _bwrap_works()
+
+
+# The real jail, offline: its host finds Pandoc and Tectonic first on its PATH, and Pandoc makes
+# the Word copy of a Markdown paper there, as ARS's DOCX output does.
+@pytest.mark.skipif(not _tools_ready(), reason="its tools are not installed, or no sandbox")
+def test_jailed_pandoc_makes_its_docx_and_tectonic_is_on_its_path(tmp_path):
+    import socket
+    import zipfile
+
+    from harness.entries import broker
+    from harness.runtime.run_env import subprocess_env
+
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    (ws / "paper.md").write_text("# Haskap\n\nA berry of the far north.\n")
+    relay = socket.socket(socket.AF_UNIX)
+    relay.bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    cmd_line = ("command -v pandoc tectonic && tectonic --version && "
+                "pandoc paper.md -o paper.docx && echo made")
+    req = {"entry": "claude-code", "pack": ID, "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/bin/sh", "-c", cmd_line],
+                    "env": {"HOME": str(ws), "TMPDIR": str(ws)},
+                    "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
+    cmd, env, tok = b.command(req)
+    try:
+        proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=300, check=False)
+    finally:
+        relay.close()
+    assert proc.returncode == 0 and "made" in proc.stdout, (proc.stdout, proc.stderr[-2000:])
+    assert "/run/haskap-pack-tools/pandoc" in proc.stdout and "Tectonic 0.17.0" in proc.stdout
+    assert "word/document.xml" in zipfile.ZipFile(ws / "paper.docx").namelist()
+
+
+# Its Codex subscription transport: the pinned Codex is given to its scripts on its OpenAI route
+# (answered by the ChatGPT plan itself on that plan), with a read-only placeholder CODEX_HOME.
+def test_its_codex_transport_has_the_nested_pinned_codex_on_its_openai_route(tmp_path,
+                                                                            monkeypatch):
+    from harness.entries import broker
+    from harness.runtime import toolchains
+
+    m = _entry().manifest
+    assert m.pack.clients == ("codex",)
+    route = next(r for r in m.pack.tool_routes if r.provider == "openai")
+    assert route.plan and (route.base_url_env, route.key_env) == ("OPENAI_BASE_URL",
+                                                                  "OPENAI_API_KEY")
+    home = tmp_path / "codex"
+    home.mkdir()
+    (home / "codex").write_text("x")
+    monkeypatch.setattr(toolchains, "codex", lambda: {"home": home, "binary": home / "codex",
+                                                      "version": "0.171.0"})
+    where = tmp_path / "placeholder"
+    mounts, env = broker._client_mounts(_entry(), env={"HASKAP_NESTED_CODEX_ACCOUNT": "chatgpt"},
+                                        home=where)
+    assert ("--ro-bind", str(where.resolve()), packs.NESTED_CODEX_HOME) in mounts
+    assert json.loads((where / "auth.json").read_text())["auth_mode"] == "chatgpt"
+    assert json.loads(env["HASKAP_NESTED_CODEX_ROUTE"]) == ["OPENAI_BASE_URL", "OPENAI_API_KEY"]
+    assert env["CODEX_HOME"] == packs.NESTED_CODEX_HOME
+    text = packs.brief(_entry(), tmp_path / "out")
+    assert "ARS_CROSS_MODEL_TRANSPORT=codex" in text and "not used" not in text
+
+
+def _codex_jail_ready() -> bool:
+    from harness.runtime import toolchains
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return toolchains.codex() is not None and _bwrap_works()
+
+
+# The real jail, offline, on a ChatGPT-plan run: ARS's own detection of its Codex transport
+# (scripts/cross_model_codex_transport.py detect: the pinned Codex's version, its placeholder
+# sign-in and `codex login status`) finds it available, unmodified.
+@pytest.mark.skipif(not _codex_jail_ready(), reason="the pinned Codex or bubblewrap is missing")
+def test_jailed_its_own_detection_finds_the_codex_transport(tmp_path):
+    import socket
+
+    from harness.entries import broker
+    from harness.runtime.run_env import subprocess_env
+
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    relay = socket.socket(socket.AF_UNIX)
+    relay.bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    script = _entry().source_dir / "scripts" / "cross_model_codex_transport.py"
+    req = {"entry": "claude-code", "pack": ID, "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/usr/bin/python3", "-I", str(script), "detect"],
+                    "env": {"HOME": str(ws), "TMPDIR": str(ws),
+                            "ARS_CROSS_MODEL_TRANSPORT": "codex",
+                            "ARS_CROSS_MODEL": "gpt-6-astra",
+                            "HASKAP_NESTED_CODEX_ACCOUNT": "chatgpt"},
+                    "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
+    cmd, env, tok = b.command(req)
+    try:
+        proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok,
+                                            # A grant token of the run, as its route gives it.
+                                            "OPENAI_API_KEY": "hx-test-grant"},
+                              capture_output=True, text=True, timeout=300, check=False)
+    finally:
+        relay.close()
+    out = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else {}
+    assert out.get("available") is True and out.get("auth_mode") == "chatgpt_subscription", (
+        proc.stdout, proc.stderr[-2000:])
+
 
 def test_its_graph_draws_each_entry_point_with_its_checkpoints_and_checks():
     from harness.ui import entries_routes

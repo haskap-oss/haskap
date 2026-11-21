@@ -1,0 +1,10 @@
+# adapters/scientific_skills_adapter/envs/exa.in
+# Purpose: exa-search: Exa's SDK and python-dotenv's CLI, as its SKILL.md says: an environment of its own (install.environments "exa", envs/exa/ of
+#   the installation), as its skill makes one, compiled into exa.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       exa.in -o exa.lock
+#   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+# Used by: maintainers, when a pin moves.
+exa-py>=2.23.0,<3
+python-dotenv[cli]
