@@ -173,7 +173,7 @@ async function drawVoiceSettings(card){
     const f = d.denoise || {};
     if (!f.pinned) return [];
     const desc = el('span');
-    desc.append('A small noise-removal model cleans each clip before Whisper writes it down. It helps with fans, traffic and music, and adds a moment per clip. It only cleans what you say, never Haskap’s own voice.');
+    desc.append('A small noise-removal model cleans each clip before Whisper writes it down, and adds a moment per clip. It can help with steady background noise; use Try it to see whether it helps where you are. It only cleans what you say, never Haskap’s own voice.');
     const line = el('span', 'vs-model-line'); line.id = 'voice-denoise-model';
     line.append(el('span', null, 'Model: ' + (f.name || 'speech enhancement') + ', run by the speech engine Haskap already uses · ' + voiceSize(f.size)), voiceStateTag(f));
     if (f.state === 'downloading') {
