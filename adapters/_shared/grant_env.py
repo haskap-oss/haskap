@@ -86,8 +86,11 @@ GUARDS: dict[str, tuple[str, str]] = {
     "tradingagents": ("no-model-code", "runs no command"),
     "vane": ("no-model-code", "runs no command"),
     "pdf-math-translate": ("no-model-code", "runs no command"),
-    "hermes-agent": ("program-scrub", ("it scrubs its config's key_env (HASKAP_GRANT) from its "
-                     "terminal's and code's environment; not confined by Haskap")),
+    "hermes-agent": ("confined-shell", ("the bash its terminal runs is Haskap's confined shell "
+                     "(first on its PATH, and its SHELL); every program its processes holding "
+                     "the grant start without it (its code execution's kernel, its browser "
+                     "code) is confined too (startup/sitecustomize.py: "
+                     "grant_guard.confine_others)")),
 }
 
 
