@@ -73,7 +73,7 @@ The visual design is one cohesive implementation across the requested branches. 
 
 The frontmatter records the committed default light and smoky graphite values from `harness/ui/index.html`. Operational running, warning and failure colors retain their own text and glyphs. They are separate from the customizable accent.
 
-Appearance exposes one universal palette. The named themes are Pearl, Smoke, Midnight, Ocean, Plum, Sand, Forest, Slate, Rose, Amber, Mono and Contrast. Original restores the source defaults; manual color edits select Custom. There is no separate palette-mode dropdown or light/dark settings block. Earlier version-one split palettes migrate from the currently active appearance, then use identical user colors in both CSS scopes.
+Every theme has a light and a dark palette (harness/ui/page/appearance_studio.js BUILTIN): Opal, Opal · Ocean, Graphite, Parchment, Swiss, Terminal, Paper, Poster, Blueprint and Neon, each with three to five variants (an accent, or a warmer or cooler base) made readable in both modes. Retired themes (Smoke, Midnight and the earlier palettes) move to the nearest one. Describe a theme (harness/ui/theme_maker.py) asks Haskap's model, through the model proxy, for a strict JSON theme checked against the same lists.
 
 Custom canvas, text, accent, panel, secondary and border values remain the user's values. Panel choices tint content and glass. Background luminance selects appropriate dark or light sheen, glint, edge, depth and ambient-light treatments, so a dark custom palette does not inherit a bright white material rim from a legacy theme state. Explicit material opacity and blur remain in force. Primary-action foreground switches between light and dark ink to suit the chosen accent.
 

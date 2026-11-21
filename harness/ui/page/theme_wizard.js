@@ -1,7 +1,9 @@
 // harness/ui/page/theme_wizard.js
 // Purpose: The theme pop-up. "Create a theme" (and Edit on one of the person's own themes) opens
-//   it: six pages, Back and Next inside the pop-up, a step list showing where you are, and a
-//   live preview of a small Haskap (sidebar, a chat message, a card, the composer) drawn in the
+//   it; "Describe a theme" opens it at its first page's description box, where Haskap's own model
+//   makes a theme from a description (harness.ui.theme_maker) to adjust on the pages. Six
+//   pages, Back and Next inside the pop-up, a step list showing where you are, and a live
+//   preview of a small Haskap (sidebar, a chat message, a card, the composer) drawn in the
 //   theme being made. Pages: start from a style; colors for light and dark, with readability
 //   warnings; shape (corners, material, borders, shadows, density); type; background (none, an
 //   animation or a picture); name and save. Saving adds the theme to the tiles in Settings and
@@ -23,7 +25,7 @@
     density:{compact:'More fits on screen.',comfortable:'The usual spacing.',spacious:'More room between things.'},
     composer:{page:'The composer sits on the page color.',raised:'The composer is a step lighter than the page.'}
   };
-  const EFFECT_ABOUT={off:['None','A plain background. The default.'],aurora:['Aurora','Soft colored light drifting slowly.'],silk:['Silk','Flowing ribbons of color.'],tide:['Tide','Gentle waves rolling along the bottom.'],grid:['Dot grid','A fine grid of dots gliding past.'],fireflies:['Fireflies','Small glowing points that drift and fade.'],image:['Your picture','A picture of your own, dimmed and blurred to taste.']};
+  const EFFECT_ABOUT={off:['None','A plain background. The default.'],aurora:['Aurora','Soft colored light drifting slowly.'],silk:['Silk','Flowing ribbons of color.'],tide:['Tide','Gentle waves rolling along the bottom.'],grid:['Dot grid','A fine grid of dots gliding past.'],fireflies:['Fireflies','Small glowing points that drift and fade.'],mesh:['Gradient mesh','Broad fields of color turning slowly.'],constellation:['Constellation','Stars joined by fine lines, drifting and twinkling.'],rain:['Rain on glass','Drops running down a window, beads catching the light.'],contours:['Contours','Topographic lines around two summits, breathing slowly.'],bokeh:['Bokeh','Large soft discs of out-of-focus light.'],image:['Your picture','A picture of your own, dimmed and blurred to taste.']};
   const DRAFT_IMAGE='img-draft',CURRENT_IMAGE='img-current';
   const clone=v=>JSON.parse(JSON.stringify(v));
   const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
@@ -55,6 +57,11 @@
   .tw-style:has(input:checked) .as-theme-name{font-weight:600}
   .tw-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;opacity:0}
   .tw-about{font-size:13px;color:var(--dim);margin:0;min-height:20px}
+  .tw-describe{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-box);background:var(--panel)}
+  .tw-describe textarea{width:100%;min-height:58px;font-size:14px;padding:8px 10px}
+  .tw-describe-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+  .tw-describe-status{margin:0;font-size:12.5px;color:var(--dim);flex:1 1 200px;min-width:0}
+  .tw-made{font-size:12.5px;color:var(--dim);padding:8px 10px;border:1px dashed var(--line);border-radius:var(--r-box)}
   .tw-colors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
   .tw-color{display:grid;gap:6px;font-size:13px;min-width:0}.tw-color>span{font-weight:500}.tw-color small{color:var(--dim);font-weight:400}
   .tw-color .tw-pair{display:flex;gap:8px;align-items:center}
@@ -150,12 +157,17 @@
     // The background, as a still frame.
     const b=draft.background||{effect:'off'},c=b.colors||['#6F8F82','#72709C','#8296B5'],fx=view.fx;
     fx.style.cssText='';view.dim.style.opacity='0';fx.dataset.effect=b.effect;
-    const strength=Math.min(1,(b.intensity??.25)*({aurora:1,silk:1,tide:1.3,grid:1.6,fireflies:1.8}[b.effect]||1)*1.6);
+    const strength=Math.min(1,(b.intensity??.25)*({aurora:1,silk:1,tide:1.3,grid:1.6,fireflies:1.8,mesh:1.1,constellation:1.9,rain:1.7,contours:1.8,bokeh:1.4}[b.effect]||1)*1.6);
     if(b.effect==='aurora')fx.style.cssText='background:radial-gradient(ellipse at 25% 30%,'+c[0]+',transparent 55%),radial-gradient(ellipse at 75% 65%,'+c[1]+',transparent 55%),radial-gradient(ellipse at 60% 15%,'+c[2]+',transparent 50%);opacity:'+strength;
     else if(b.effect==='silk')fx.style.cssText='background:conic-gradient(from 210deg at 45% 55%,'+c[0]+','+c[1]+','+c[2]+','+c[0]+');-webkit-mask:radial-gradient(ellipse at 50% 50%,#000 10%,transparent 72%);mask:radial-gradient(ellipse at 50% 50%,#000 10%,transparent 72%);opacity:'+strength*.7;
     else if(b.effect==='tide')fx.style.cssText='background:radial-gradient(140% 38% at 30% 104%,'+c[0]+' 0 60%,transparent 61%),radial-gradient(130% 30% at 75% 104%,'+c[1]+' 0 60%,transparent 61%),radial-gradient(120% 22% at 50% 104%,'+c[2]+' 0 60%,transparent 61%);opacity:'+strength*.8;
     else if(b.effect==='grid')fx.style.cssText='background-image:radial-gradient(circle,'+c[0]+' 1.2px,transparent 1.7px);background-size:16px 16px;-webkit-mask:radial-gradient(ellipse at 50% 42%,#000 18%,transparent 78%);mask:radial-gradient(ellipse at 50% 42%,#000 18%,transparent 78%);opacity:'+strength;
     else if(b.effect==='fireflies')fx.style.cssText='background:'+[[12,22,0],[30,70,1],[48,35,2],[66,80,0],[80,24,1],[90,58,2],[22,48,1],[58,60,0]].map(([x,y,i])=>'radial-gradient(circle at '+x+'% '+y+'%,'+c[i]+' 0 3px,transparent 6px)').join(',')+';opacity:'+strength;
+    else if(b.effect==='mesh')fx.style.cssText='background:radial-gradient(circle at 18% 22%,'+c[0]+',transparent 55%),radial-gradient(circle at 82% 20%,'+c[1]+',transparent 55%),radial-gradient(circle at 22% 82%,'+c[2]+',transparent 55%),radial-gradient(circle at 80% 80%,'+c[0]+',transparent 55%);opacity:'+strength;
+    else if(b.effect==='constellation')fx.style.cssText='background:'+[[14,20],[30,38],[52,18],[70,34],[86,22],[22,66],[44,58],[64,74],[84,62]].map(([x,y])=>'radial-gradient(circle at '+x+'% '+y+'%,'+c[1]+' 0 2px,transparent 3px)').join(',')+',linear-gradient(20deg,transparent 49.7%,'+c[0]+' 50%,transparent 50.3%),linear-gradient(-34deg,transparent 49.7%,'+c[0]+' 50%,transparent 50.3%);opacity:'+strength;
+    else if(b.effect==='rain')fx.style.cssText='background:repeating-linear-gradient(97deg,transparent 0 26px,'+c[0]+' 26px 27.5px);-webkit-mask:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask:linear-gradient(transparent,#000 30%,#000 70%,transparent);opacity:'+strength*.7;
+    else if(b.effect==='contours')fx.style.cssText='background:repeating-radial-gradient(ellipse 135% 100% at 34% 42%,transparent 0 13px,'+c[0]+' 13px 14.5px),repeating-radial-gradient(ellipse 135% 100% at 74% 68%,transparent 0 15px,'+c[2]+' 15px 16.5px);opacity:'+strength*.6;
+    else if(b.effect==='bokeh')fx.style.cssText='background:'+[[14,24,40,0],[40,70,28,1],[60,30,52,2],[82,66,34,0],[28,46,22,2]].map(([x,y,r,i])=>'radial-gradient(circle at '+x+'% '+y+'%,'+c[i]+' 0 '+r+'px,transparent '+(r+10)+'px)').join(',')+';opacity:'+strength*.6;
     else if(b.effect==='image'&&pictureURL){fx.style.cssText='background:center/cover no-repeat url("'+pictureURL+'");filter:blur('+Math.round((b.blur||0)/2)+'px);transform:scale('+(b.blur?1.06:1)+')';view.dim.style.opacity=String((b.dim??30)/100);}
   }
   function buildPreview(){
@@ -201,6 +213,8 @@
     const base=only||opts.fromCurrent||!startId?A.currentLook():A.resolve(startId);
     let draft={name:editing?base.name:'',colors:clone(base.colors),style:clone(base.style),text:clone(base.text),material:clone(base.material||{}),background:clone(base.background||{effect:'off'})};
     if(only&&B?.get){const now=B.get();draft.background={effect:now.effect,colors:now.colors,intensity:now.intensity,speed:now.speed,paused:now.paused,image:now.image,dim:now.dim,blur:now.blur};}
+    // Describe a theme: what was asked, and what Haskap made of it (made: {model, fixed}).
+    let described=opts.description?String(opts.description):'',made=null,making=false;
     let picked=startId||'',scheme=A.mode(),step=only?4:0,sameColors=JSON.stringify(A.paletteOf(draft.colors,'light'))===JSON.stringify(A.paletteOf(draft.colors,'dark')),pictureURL='',pictureKey='',closed=false;
     const visited=new Set([step]);
     const pop=shell(only?'Background':editing?'Edit '+base.name:'Create a theme',only?'tw-single':'');
@@ -245,14 +259,60 @@
       controls.replaceChildren();
       const [id,,title]=STEPS[step];
       const h=make('h4',null,only?'Choose a background':title);h.tabIndex=-1;h.id='tw-heading-'+(++seq);controls.setAttribute('aria-labelledby',h.id);controls.dataset.step=id;controls.append(h);
+      if(made&&id!=='style')controls.append(madeBar());
       ({style:stepStyle,colors:stepColors,shape:stepShape,type:stepType,background:stepBackground,name:stepName})[id]();
       stepButtons.forEach((b,i)=>{if(i===step)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');b.classList.toggle('tw-done',visited.has(i)&&i!==step);});
       back.hidden=only||step===0;next.hidden=only||step===STEPS.length-1;saveButton.hidden=!only&&step!==STEPS.length-1;saveNew.hidden=only||!editing||step!==STEPS.length-1;
     }
     function go(i){if(i<0||i>=STEPS.length||closed)return;step=i;visited.add(i);render();live.textContent='Step '+(i+1)+' of '+STEPS.length+': '+STEPS[i][2];controls.querySelector('h4')?.focus();}
+    // Describe a theme: a box for the description and Make it (Try again once a theme was
+    // made). Haskap's own model makes it (POST /api/appearance/describe); the pages then open
+    // filled in, with the preview, to adjust before saving.
+    function describeBox(){
+      const box=make('div','tw-describe');box.dataset.part='theme-describe';
+      const label=make('label','tw-field'),input=make('textarea');label.append(make('span',null,'Describe a theme, and Haskap makes it'));
+      input.id='tw-describe';input.rows=2;input.maxLength=400;input.value=described;input.placeholder='For example: cozy autumn library, or neon cyberpunk with sharp corners';
+      input.oninput=()=>{described=input.value;};input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();describe();}};
+      const row=make('div','tw-describe-row'),make_=make('button','primary',made?'Try again':'Make it');make_.type='button';make_.id='tw-make';make_.disabled=making;if(making)make_.textContent='Making…';
+      make_.onclick=()=>describe();
+      const said=make('p','tw-describe-status');said.id='tw-describe-status';said.setAttribute('role','status');
+      if(lastSaid)said.replaceChildren(...lastSaid());
+      row.append(make_,said);label.append(input);box.append(label,row);return box;
+    }
+    let lastSaid=null;
+    function modelsLink(){const a=make('a',null,'Open Models');a.href='#settings/models';a.id='tw-open-models';
+      a.onclick=e=>{e.preventDefault();close();if(typeof goSection==='function')goSection('models');else location.hash='#settings/models';};return a;}
+    function madeBar(){
+      const bar=make('div','tw-made');bar.dataset.part='theme-made';
+      bar.append(make('span',null,'Made from “'+described.slice(0,80)+(described.length>80?'…':'')+'” by '+made.model+'.'));
+      const again=make('button','link small','Try again');again.type='button';again.id='tw-try-again';again.onclick=()=>{go(0);setTimeout(()=>controls.querySelector('#tw-describe')?.focus(),0);};
+      bar.append(' ',again);return bar;
+    }
+    // Asks Haskap's model for a theme from the description; fills the pages with it.
+    async function describe(){
+      const words=described.trim();if(making)return;
+      // What the status line says: words, and (with no model) the way to Models, made afresh
+      // each time the page is drawn again.
+      const say_=(...parts)=>{lastSaid=()=>parts.map(x=>x==='models'?modelsLink():document.createTextNode(x));const st=controls.querySelector('#tw-describe-status');if(st)st.replaceChildren(...lastSaid());};
+      if(!words){say_('Describe the theme you want first.');controls.querySelector('#tw-describe')?.focus();return;}
+      making=true;render();say_('Haskap is making it…');
+      let r;try{r=await post('/api/appearance/describe',{description:words});}catch(e){r={error:'Haskap could not be reached. Try again in a moment.'};}
+      making=false;if(closed)return;
+      if(!r||!r.theme){
+        const parts=[(r&&r.error)||'That did not work.'];
+        if(r&&r.models)parts.push(' ','models');
+        render();say_(...parts);controls.querySelector('#tw-make')?.focus();return;
+      }
+      const t=r.theme;
+      draft={name:t.name||'',colors:clone(t.colors),style:{...draft.style,...t.style},text:clone(t.text||{}),material:{},background:clone(t.background||{effect:'off'})};
+      sameColors=false;picked='';made={model:r.model||'Haskap’s model',fixed:r.fixed||[]};
+      say_('Made by '+made.model+'.'+(made.fixed.length?' '+made.fixed.length+' color'+(made.fixed.length>1?'s were':' was')+' made easier to read.':''));
+      go(1);say(t.name+' made by '+made.model+'. Adjust anything, then save.');
+    }
     // 1. Start from a style: every theme as a tile, one chosen.
     function stepStyle(){
-      controls.append(make('p','tw-lead','Pick the theme closest to what you want. You can change everything on the next pages.'));
+      controls.append(describeBox());
+      controls.append(make('p','tw-lead','Or pick the theme closest to what you want. You can change everything on the next pages.'));
       const grid=make('div','tw-styles');grid.setAttribute('role','radiogroup');grid.setAttribute('aria-label','Styles');
       const about=make('p','tw-about');about.setAttribute('aria-live','polite');
       for(const t of A.themes()){const record=A.resolve(t.id);const label=make('label','tw-style'),input=make('input','tw-sr');input.type='radio';input.name='tw-style-'+seq;input.value=t.id;input.id='tw-style-'+t.id;input.checked=picked===t.id;
@@ -316,7 +376,7 @@
       controls.append(make('p','tw-lead','None is the default. Animations move slowly, stop while the tab is hidden, and stay still when your system asks for reduced motion.'));
       const options=Object.fromEntries(Object.entries(EFFECT_ABOUT).map(([k,[name]])=>[k,name])),about=Object.fromEntries(Object.entries(EFFECT_ABOUT).map(([k,[,text]])=>[k,text]));
       controls.append(radioCards('tw-effect','Background',options,b.effect==='image'&&!b.image?'image':b.effect,v=>{b.effect=v;render();},about));
-      if(['aurora','silk','tide','grid','fireflies'].includes(b.effect)){
+      if(['aurora','silk','tide','grid','fireflies','mesh','constellation','rain','contours','bokeh'].includes(b.effect)){
         const g=make('div','tw-fields');
         g.append(slider('Strength',0,60,1,Math.round((b.intensity??.25)*100),'%',n=>{b.intensity=n/100;render(true);},'tw-intensity'),slider('One cycle takes',8,60,1,b.speed??24,' seconds',n=>{b.speed=n;render(true);},'tw-speed'));
         for(let i=0;i<3;i++){const wrap=make('label','tw-color'),pair=make('div','tw-pair'),color=make('input');color.type='color';color.value=b.colors[i];color.setAttribute('aria-label','Animation color '+(i+1));color.id='tw-effect-color-'+i;color.oninput=()=>{b.colors=[...b.colors];b.colors[i]=color.value.toUpperCase();render(true);};pair.append(color);wrap.append(make('span',null,'Color '+(i+1)),pair);g.append(wrap);}
@@ -381,8 +441,8 @@
       saved=true;B?.apply?.({effect:'off',...background});close();say((EFFECT_ABOUT[background.effect]?.[0]||'No')+' background in use.');
     }
     render();if(!only)live.textContent='Step 1 of '+STEPS.length+': '+STEPS[0][2];
-    setTimeout(()=>{if(!closed)(controls.querySelector('input:checked')||controls.querySelector('h4'))?.focus();},0);
-    return {close,step:i=>go(i),draft:()=>clone(draft),usePicture:f=>usePicture(f,controls.querySelector('#tw-picture-status')||make('p')),save,node:sheetNode};
+    setTimeout(()=>{if(!closed)(opts.describe?controls.querySelector('#tw-describe'):controls.querySelector('input:checked')||controls.querySelector('h4'))?.focus();},0);
+    return {close,step:i=>go(i),draft:()=>clone(draft),describe:text=>{described=String(text||'');return describe();},usePicture:f=>usePicture(f,controls.querySelector('#tw-picture-status')||make('p')),save,node:sheetNode};
   }
   window.HaskapThemeWizard=Object.freeze({open,openBackground:()=>open({only:'background'})});
 })();

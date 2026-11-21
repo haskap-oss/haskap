@@ -63,7 +63,7 @@ const container = new Element();
   const byAria = label => tiles().find(x => x.getAttribute('aria-label') === label);
   // Built-in themes only, in their own order, before anything is saved.
   assert.equal(tiles().length, 10);
-  assert.equal(tiles()[0].getAttribute('aria-label'), 'Use Opal · Pearl theme'); checks++;
+  assert.equal(tiles()[0].getAttribute('aria-label'), 'Use Opal theme'); checks++;
   // Create a theme and Change background open the pop-up; on a built-in theme the second
   // button offers a copy of it.
   withId('as-create-theme').onclick(); withId('as-change-background').onclick(); withId('as-customize-theme').onclick();
@@ -79,14 +79,14 @@ const container = new Element();
   assert.equal(saved.length, 1); assert.equal(saved[0].name, 'Harbour'); assert.equal(saved[0].id, id);
   assert(/^st-[a-z0-9]{4,}$/.test(id)); assert.equal(api.current(), id); checks++;
   assert.equal(tiles().length, 11);
-  assert.equal(tiles()[9].getAttribute('aria-label'), 'Use Poster theme');
+  assert.equal(tiles()[9].getAttribute('aria-label'), 'Use Neon theme');
   assert.equal(tiles()[10].getAttribute('aria-label'), 'Use Harbour theme');
   assert.equal(tiles()[10].getAttribute('aria-pressed'), 'true');
   assert.equal(withId('as-customize-theme').textContent, 'Edit this theme'); checks++;
   // Move away to a built-in theme, then restore: every saved setting returns, light and dark.
-  byAria('Use Opal · Smoke theme').onclick();
+  byAria('Use Opal · Ocean theme').onclick();
   const moved = api.getPreferences();
-  assert.equal(moved.theme, 'smoke'); assert.notEqual(moved.colors.light.accent, '#31A96B'); assert.equal(moved.style.corners, 'rounded'); checks++;
+  assert.equal(moved.theme, 'ocean'); assert.notEqual(moved.colors.light.accent, '#31A96B'); assert.equal(moved.style.corners, 'rounded'); checks++;
   byAria('Use Harbour theme').onclick();
   const back = api.getPreferences();
   assert.equal(back.theme, id);
@@ -111,7 +111,7 @@ const container = new Element();
   assert.equal(api.current(), id);
   const builtinCopy = await api.duplicateTheme('terminal');
   assert.equal(api.resolve(builtinCopy).name, 'Terminal copy'); assert.equal(api.resolve(builtinCopy).style.material, 'outlined'); checks++;
-  // Delete asks first, then removes; the theme in use goes back to Opal · Pearl.
+  // Delete asks first, then removes; the theme in use goes back to Opal.
   withId('as-delete-' + id).onclick();
   assert.equal(api.getPreferences().savedThemes.length, 3);
   withId('as-delete-yes-' + id).onclick();
