@@ -1,12 +1,14 @@
 # tests/ui/test_entry_run_ui.py
-# Purpose: Checks in a real Chrome starting a run from Haskap's plan card and its run's page
-#   (page/plan.js, page/entry_run.js): Start run opening the run's page, its status line and tabs
-#   (Chat with Haskap's updates, Workflow's live graph, Deliverables by entry opened in a pop-up,
-#   Activity with its totals), the run waiting for the person with its question, a request for
-#   changes needing a note, Approve ending it; and the Results tab drawing a .glb
-#   result in the sealed 3D viewer frame (WebGL on SwiftShader). Nothing scrolls sideways on a
-#   phone. The host itself is not run here (tests/ui/test_entry_start.py checks what is started;
-#   a host-written run folder stands in for it).
+# Purpose: Checks in a real Chrome starting a run from Haskap's plan card and the run's parts
+#   (page/plan.js, page/conversation_run.js, page/entry_run.js): Start run keeping the
+#   conversation, with the run's strip and Haskap's card for the decision it waits for; its
+#   panels beside the chat (Workflow's live graph, Deliverables by entry opened in a pop-up,
+#   Activity with its totals); a request for changes needing a note, Approve ending it; a run
+#   started from an entry's page on a page of its own (notes to a step, an agent put in); a
+#   browser's login to approve; Connect in place; and the Results viewer drawing a .glb result
+#   in the sealed 3D viewer frame (WebGL on SwiftShader). Nothing scrolls sideways on a phone.
+#   The host itself is not run here (tests/ui/test_entry_start.py checks what is started; a
+#   host-written run folder stands in for it).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -80,12 +82,12 @@ def _fake_host(state, root: Path) -> list[list[str]]:
     return seen
 
 
-# Start run on Haskap's plan card (runs start only from Haskap's plan) opens the run's page: its
-# status line (in a card) and its tabs (as the Catalog's). Chat has Haskap's updates (its entry started and finished, Haskap's
-# checks, the decision it waits for); Workflow its live graph; Deliverables its report by entry,
-# opened in a centred pop-up as the Catalog's and downloadable from its viewer; Activity every signal with its totals. The decision
-# waits above the tabs; asking for changes needs a note; Approve ends it as Finished, and its row
-# in the sidebar says so. The sidebar's Catalog is not marked on a run's page.
+# Start run on Haskap's plan card (runs start only from Haskap's plan) keeps the conversation: its
+# status strip at the top, Haskap's card at the end with the decision it waits for (why, from the
+# approval mode); Deliverables beside the chat has its report by entry, opened in a centred pop-up
+# as the Catalog's and downloadable from its viewer; Activity every signal with its totals;
+# Workflow its live graph. Asking for changes needs a note; Approve ends it as Finished, in the
+# strip and on the conversation's row in the sidebar. The sidebar's Catalog is not marked.
 def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
     from harness.entries import install
     from harness.runtime import child_reaper
@@ -107,84 +109,30 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         ("text", "Here is the plan.")])
     page = _page(journey, tmp_path)
     try:
-        page.js("""const r = await post('/api/agents/planner', {request: 'Check for secrets',
+        cid = page.js("""const r = await post('/api/agents/planner', {request: 'Check for secrets',
                 connection: '""" + planner_standin.CONNECTION + """'});
             location.hash = '#planner/' + r.id;
             await until(() => document.querySelector('#plan-card #plan-start') && !document.getElementById('plan-start').disabled, 30000);
             document.getElementById('plan-start').click();
-            await until(() => location.hash.startsWith('#entryrun/'), 15000);
-            await until(() => document.querySelector('[data-part=entry-run-decide]'), 20000);
-            await until(() => document.querySelectorAll('[data-part=entry-run-chat] .er-msg').length >= 2, 20000);
-            return 1""", timeout=120)
+            await until(() => document.querySelector('[data-part=run-state-card] [data-part=entry-run-decide]'), 20000);
+            await until(() => /running now/.test((document.querySelector('[data-part=plan-start-said]') || {}).innerText || ''), 20000);
+            return r.id""", timeout=120)
         assert seen[0][seen[0].index("host") + 1] == "run"
-        got = page.js("""const p = document.querySelector('[data-part=entry-run]');
-            return {state: p.querySelector('[data-part=entry-run-state]').innerText,
-              status: p.querySelector('[data-part=entry-run-status]').innerText,
-              tabs: [...p.querySelectorAll('[data-part=entry-run-tabs] [role=tab]')].map(t => [t.innerText, t.getAttribute('aria-selected')]),
-              chat: p.querySelector('[data-part=entry-run-chat]').innerText,
-              composer: !!p.querySelector('[data-part=entry-run-composer] .box textarea'),
-              inChat: !!p.querySelector('[data-part=entry-run-chat] [data-part=entry-run-state]'),
-              above: [...p.children].slice(0, [...p.children].indexOf(p.querySelector('[data-part=entry-run-tabs]')))
-                .filter(x => x.offsetHeight).map(x => x.dataset.part),
-              heading: (h => h && {tag: h.tagName, text: h.innerText})(p.querySelector('[data-part=entry-run-title]')),
-              // The heading in the column, clear of the title in the gutter, the status card and the chat.
-              clear: (() => { const r = e => e.getBoundingClientRect(), h = r(p.querySelector('[data-part=entry-run-title]')),
-                  t = r(document.getElementById('title')), s = r(p.querySelector('[data-part=entry-run-status]')),
-                  c = r(p.querySelector('[data-part=entry-run-chat]'));
-                const meet = (a, b) => a.width && b.width && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-                return !meet(h, t) && h.bottom <= s.top && h.bottom <= c.top; })(),
-              crumbs: p.querySelector('[data-part=entry-run-crumbs]').innerText,
-              title: document.getElementById('title').textContent,
-              text: p.innerText,
+        got = page.js("""const c = document.querySelector('[data-part=run-state-card]');
+            return {state: c.querySelector('[data-part=entry-run-state]').innerText,
+              strip: document.querySelector('[data-part=run-strip]').innerText, hash: location.hash,
               nav: document.getElementById('nav-catalog').getAttribute('aria-current'),
-              look: {status: getComputedStyle(p.querySelector('[data-part=entry-run-status]')).borderTopStyle,
-                tabsRound: getComputedStyle(p.querySelector('[data-part=entry-run-tabs]')).borderTopLeftRadius,
-                chosenBg: getComputedStyle(p.querySelector('[data-part=entry-run-tabs] [aria-selected=true]')).backgroundColor
-                  !== getComputedStyle(p.querySelector('[data-part=entry-run-tabs]')).backgroundColor}}""")
-        # Above the tabs, as the mockup has them: the way back to the plan's conversation, the
-        # run's title (the plan's task's) and one status line, no more.
-        assert got["above"] == ["entry-run-crumbs", "entry-run-title", "entry-run-status"], got["above"]
-        assert got["heading"] == {"tag": "H2", "text": "Look for leaked secrets"} and got["clear"], got
-        assert " ".join(got["crumbs"].split()) == "Conversation / Run" and got["title"] == "Look for leaked secrets"
-        assert "Back to the catalog" not in got["text"] and "posts its updates here" not in got["text"]
-        # Where it is, in the chat as Haskap's last message: the question, why, the buttons.
-        assert got["inChat"] and "Keep it?" in got["state"] and "(Ask)" in got["state"]
-        assert "Waiting for your decision" in got["status"] and "gitleaks" in got["status"]
-        assert got["tabs"] == [["Chat", "true"], ["Workflow", "false"], ["Deliverables", "false"],
-                               ["Activity", "false"]], got["tabs"]
-        # As the mockup draws them: the status line in a card, the tabs as the Catalog's.
-        assert got["look"] == {"status": "solid", "tabsRound": "14px", "chosenBg": True}, got["look"]
-        assert "gitleaks started in its sandbox" in got["chat"], got["chat"]
-        # (Updates that follow one another are one message.)
-        assert "gitleaks started in its sandbox. gitleaks finished. Haskap's checks passed." in got["chat"], got["chat"]
-        assert got["composer"]
-        # A note from the chat box goes to the step that runs next, as a note card; an @mention
-        # asks Haskap to put that agent in, with Approve and Not now.
-        say = """const box = document.querySelector('[data-part=entry-run-composer] textarea');
-            box.value = TEXT; box.dispatchEvent(new Event('input', {bubbles: true}));
-            box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-            await until(() => UNTIL, 20000); return 1"""
-        page.js(say.replace("TEXT", repr("Look at the tests folder too."))
-                .replace("UNTIL", "document.querySelector('[data-part=entry-run-note-card]')"))
-        page.js(say.replace("TEXT", repr("@critic is the report sound?"))
-                .replace("UNTIL", "document.querySelector('[data-part=entry-run-proposal] [data-decision=approve]')"))
-        talk = page.js("""const c = document.querySelector('[data-part=entry-run-chat]');
-            return {note: c.querySelector('[data-part=entry-run-note-card]').innerText,
-              prop: c.querySelector('[data-part=entry-run-proposal]').innerText,
-              box: document.querySelector('[data-part=entry-run-composer] textarea').value}""")
-        assert "Note for" in talk["note"] and "Look at the tests folder too." in talk["note"], talk
-        assert "Put Critic after gitleaks" in talk["prop"] and "Not now" in talk["prop"], talk
-        assert talk["box"] == ""
-        _shot(page, "chat.png")
-        page.js("document.querySelector('[data-part=entry-run-proposal] [data-decision=approve]').click();"
-                " await until(() => document.querySelector('[data-part=entry-run-proposal]').dataset.status === 'approved', 20000); return 1")
-        assert "Approved: it goes in after gitleaks." in page.js(
-            "return document.querySelector('[data-part=entry-run-proposal]').innerText")
-        rid = page.js("return location.hash.split('/')[1]")
-        wf = json.loads((state.host_runs_root / rid / "host" / "workflow.json").read_text())
-        assert any(n.get("label") == "Critic" for n in wf["nodes"]), wf["nodes"]
+              start: document.getElementById('plan-start').disabled,
+              startSaid: document.querySelector('[data-part=plan-start-said]').innerText}""")
+        assert got["hash"] == "#planner/" + cid, got
+        assert "Keep it?" in got["state"] and "(Ask)" in got["state"], got
+        assert "Waiting for your decision" in got["strip"], got
+        # (This version of the plan is running: Start run is not offered twice.)
+        assert got["start"] and "running now" in got["startSaid"], got
+        # A run belongs to its conversation: the sidebar's Catalog is not marked on its page.
+        assert got["nav"] is None, got["nav"]
         # Deliverables: grouped by entry, the report Haskap shows, opened in a pop-up; Download.
-        page.js("document.getElementById('er-tab-deliverables').click();"
+        page.js("document.querySelector('[data-part=run-strip] [data-panel=deliverables]').click();"
                 " await until(() => document.querySelector('[data-part=entry-run-deliverable-view] [data-part=entry-run-deliverable-open]'), 20000);"
                 " return 1")
         dv = page.js("""const p = document.querySelector('[data-part=entry-run-deliverables]');
@@ -212,7 +160,7 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         page.js("document.querySelector('[data-part=entry-run-deliverable-popup] [data-part=pop-close]').click(); return 1")
         _shot(page, "deliverables.png")
         # Activity: every signal, newest first, with its totals and one Show menu.
-        page.js("document.getElementById('er-tab-activity').click();"
+        page.js("document.querySelector('[data-part=run-strip] [data-panel=activity]').click();"
                 " await until(() => document.querySelector('[data-part=entry-run-activity-feed] li'), 20000); return 1")
         act = page.js("""const p = document.querySelector('[data-part=entry-run-activity]');
             return {feed: [...p.querySelectorAll('[data-part=entry-run-activity-feed] li')].map(l => l.dataset.kind),
@@ -222,37 +170,78 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         assert any("Haskap's checks passed" in e for e in act["events"])
         _shot(page, "activity.png")
         # Workflow: the live graph.
-        page.js("document.getElementById('er-tab-workflow').click();"
+        page.js("document.querySelector('[data-part=run-strip] [data-panel=workflow]').click();"
                 " await until(() => /gitleaks/.test((document.querySelector('[data-part=entry-run-graph] svg') || {}).textContent || ''), 20000);"
                 " await new Promise(r => setTimeout(r, 800)); return 1")
         graph = page.js("return document.querySelector('[data-part=entry-run-graph]').parentElement.innerText")
         assert "Sign in" not in graph and "could not" not in graph, graph
         _shot(page, "workflow.png")
-        # A run belongs to its conversation: the sidebar's Catalog is not marked on its page.
-        assert got["nav"] is None, got["nav"]
-        page.js("document.querySelector('[data-part=entry-run-decide] [data-decision=revise]').click(); return 1")
-        assert "Say what to change" in page.js("return document.querySelector('[data-part=entry-run-said]').innerText")
+        page.js("document.querySelector('[data-part=run-side-close]').click();"
+                " document.querySelector('[data-part=run-state-card] [data-decision=revise]').click(); return 1")
+        assert "Say what to change" in page.js("return document.querySelector('[data-part=run-strip-said]').innerText")
         assert len(seen) == 1
         page.size(390, 844)
-        page.js("document.getElementById('er-tab-chat').click(); return 1")
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
-        # On a phone too, the title ends before the status card, which ends before the chat.
-        assert page.js("""const r = s => document.querySelector(s).getBoundingClientRect();
-            return r('[data-part=entry-run-title]').bottom <= r('[data-part=entry-run-status]').top
-              && r('[data-part=entry-run-status]').bottom <= r('[data-part=entry-run-chat]').top""")
         _shot(page, "chat-phone.png", 390)
         page.size(1280, 900)
-        page.js("document.querySelector('[data-part=entry-run-decide] [data-decision=approve]').click();"
-                " await until(() => /Finished/.test(document.querySelector('[data-part=entry-run-state-words]').innerText), 20000); return 1")
+        page.js("document.querySelector('[data-part=run-state-card] [data-decision=approve]').click();"
+                " await until(() => /^Finished/.test(document.querySelector('[data-part=run-strip-state]').innerText), 20000); return 1")
         assert _arg(seen[-1], "--decision") == "approve"
-        # Its row in the sidebar: its task's title, then where the run is now (not "Started" for
-        # ever), as the mockup has it ("A small metroidvania · running"); never its id.
-        row = page.js("""const id = location.hash.split('/')[1];
-            const r = await until(() => { const x = document.querySelector('.side [data-part=side-row][data-kind=entryrun][data-id="' + id + '"]');
-              return x && /finished/.test(x.innerText) && x; }, 30000);
-            return {label: r.querySelector('.l').innerText, meta: r.querySelector('.m').innerText, dot: r.dataset.state}""")
-        assert " ".join(row["label"].split()) == "Look for leaked secrets · finished" and row["dot"] == "ok", row
-        assert row["meta"].startswith("Started ") and "host-" not in row["label"] + row["meta"], row
+        # Its conversation's row in the sidebar: where the run is now (not "Started" for ever);
+        # never its id, and no row of its own.
+        row = page.js("""const r = await until(() => { const x = document.querySelector('.side #list [data-part=side-row][data-kind=planner][data-id="CID"]');
+              return x && /Finished/.test(x.innerText) && x; }, 30000);
+            return {label: r.querySelector('.l').innerText, meta: r.querySelector('.m').innerText, dot: r.dataset.state,
+              runs: document.querySelectorAll('.side [data-part=side-row][data-kind=entryrun]').length}""".replace("CID", cid))
+        assert " ".join(row["label"].split()) == "Look for leaked secrets" and row["dot"] == "ok", row
+        assert row["meta"].startswith("Finished · ") and "host-" not in row["label"] + row["meta"], row
+        assert row["runs"] == 0, row
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# A run started from an entry's page has no conversation: its page is the same parts (its title,
+# the strip, its quiet notes, Haskap's card). A note from its chat box goes to the step that runs
+# next, as a note card; an @mention asks Haskap to put that agent in, a card with Apply and Not
+# now; applied, the run's workflow has it.
+def test_a_catalog_runs_page_takes_notes_and_an_agent(journey, tmp_path):
+    state = journey["state"]
+    state.host_runs_root = tmp_path / "host-runs"
+    d = _waiting(state.host_runs_root, "host-20261121-130000-cccccc")
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#entryrun/{d.name}';"
+                " await until(() => document.querySelector('[data-part=run-state-card] [data-part=entry-run-decide]'), 20000); return 1")
+        got = page.js("""const p = document.querySelector('[data-part=entry-run]');
+            return {title: p.querySelector('[data-part=entry-run-title]').innerText, hash: location.hash,
+              strip: p.querySelector('[data-part=run-strip]').innerText,
+              notes: [...p.querySelectorAll('[data-part=run-note]')].map(n => n.innerText),
+              composer: !!p.querySelector('[data-part=entry-run-composer] .box textarea')}""")
+        assert got["hash"] == f"#entryrun/{d.name}" and got["title"] == "gitleaks", got
+        assert got["strip"].startswith("Waiting for your decision") and got["composer"], got
+        assert "✓ gitleaks finished · 1 s" in got["notes"], got
+        say = """const box = document.querySelector('[data-part=entry-run-composer] textarea');
+            box.value = TEXT; box.dispatchEvent(new Event('input', {bubbles: true}));
+            box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+            await until(() => UNTIL, 20000); return 1"""
+        page.js(say.replace("TEXT", repr("Look at the tests folder too."))
+                .replace("UNTIL", "document.querySelector('[data-part=entry-run-note-card]')"))
+        page.js(say.replace("TEXT", repr("@critic is the report sound?"))
+                .replace("UNTIL", "document.querySelector('[data-part=run-proposal] [data-decision=approve]')"))
+        talk = page.js("""const c = document.querySelector('[data-part=entry-run-chat]');
+            return {note: c.querySelector('[data-part=entry-run-note-card]').innerText,
+              prop: c.querySelector('[data-part=run-proposal]').innerText,
+              box: document.querySelector('[data-part=entry-run-composer] textarea').value}""")
+        assert "Note for" in talk["note"] and "Look at the tests folder too." in talk["note"], talk
+        assert "Add Critic after gitleaks" in talk["prop"] and "Not now" in talk["prop"], talk
+        assert talk["box"] == ""
+        _shot(page, "catalog-run-chat.png")
+        page.js("document.querySelector('[data-part=run-proposal] [data-decision=approve]').click();"
+                " await until(() => document.querySelector('[data-part=run-proposal]').dataset.status === 'approved', 20000); return 1")
+        assert "Applied." in page.js("return document.querySelector('[data-part=run-proposal]').innerText")
+        wf = json.loads((d / "host" / "workflow.json").read_text())
+        assert any(n.get("label") == "Critic" for n in wf["nodes"]), wf["nodes"]
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -276,53 +265,6 @@ def test_a_glb_result_is_drawn_in_the_sealed_viewer(journey, tmp_path):
         assert not page.errors, page.errors
     finally:
         page.close()
-
-
-# A running run whose entry asked the person a question (harness.entries.ask_person): its page
-# shows a question card with the choices as buttons and a box for words of one's own; a choice
-# with a note is the person's answer, recorded for the run, and the page fits a phone.
-def test_a_running_runs_question_card(journey, tmp_path):
-    import subprocess
-    import sys
-
-    from harness.entries import ask_person
-
-    state = journey["state"]
-    state.host_runs_root = tmp_path / "host-runs"
-    d = _waiting(state.host_runs_root, "host-20261115-100000-cccccc",
-                 entry="academic-research-skills")
-    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
-    driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
-                               d.name], start_new_session=True)
-    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
-    q = ask_person.ask(d, "Which research question do you want to pursue?",
-                       [{"label": "Question A", "detail": "narrower, one country"},
-                        "Question B"], entry_id="academic-research-skills")
-    page = _page(journey, tmp_path)
-    try:
-        page.js(f"location.hash = '#entryrun/{d.name}';"
-                " await until(() => document.querySelector('[data-part=entry-run-question]'), 20000); return 1")
-        got = page.js("""const c = document.querySelector('[data-part=entry-run-question]');
-            return {text: c.innerText, choices: [...c.querySelectorAll('[data-choice]')].map(b => b.innerText),
-                    lead: document.querySelector('[data-part=entry-run-state]').innerText}""")
-        assert "Question: Which research question do you want to pursue?" in got["text"]
-        assert got["choices"][0].startswith("Question A") and "narrower" in got["choices"][0]
-        assert "The run is held until you answer" in got["lead"]
-        page.size(390, 844)
-        assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
-        page.size(1280, 900)
-        page.js("const c = document.querySelector('[data-part=entry-run-question]');"
-                " const box = c.querySelector('[data-part=entry-run-answer]'); box.value = 'with recent data';"
-                " box.dispatchEvent(new Event('input'));"
-                " c.querySelector('[data-choice=\"0\"]').click();"
-                " await until(() => /Sent/.test(document.querySelector('[data-part=entry-run-said]').innerText), 20000); return 1")
-        got = ask_person.take(d, q["id"])
-        assert got["answer"] == "Question A\n\nwith recent data" and got["choice"] == 0
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-        driver.kill()
-        driver.wait()
 
 
 # A running run whose browser (harness.runtime.browser_relay) was stopped before a login: its
@@ -358,6 +300,7 @@ def test_a_running_runs_browser_pages_and_its_approval(journey, tmp_path):
     try:
         page.js(f"location.hash = '#entryrun/{d.name}';"
                 " await until(() => document.querySelector('[data-part=entry-run-browser-approval]'), 20000);"
+                " document.querySelector('[data-part=run-strip] [data-panel=activity]').click();"
                 " await until(() => document.querySelector('[data-part=entry-run-browser]'), 20000); return 1")
         got = page.js("""return {ask: document.querySelector('[data-part=entry-run-browser-approval]').innerText,
             pages: [...document.querySelectorAll('[data-part=entry-run-browser] li')].map(l => l.innerText),
@@ -371,7 +314,7 @@ def test_a_running_runs_browser_pages_and_its_approval(journey, tmp_path):
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
         page.size(1280, 900)
         page.js("document.querySelector('[data-part=entry-run-browser-approval] [data-decision=approve]').click();"
-                " await until(() => /Approved/.test(document.querySelector('[data-part=entry-run-said]').innerText), 20000); return 1")
+                " await until(() => /Approved/.test(document.querySelector('[data-part=run-strip-said]').innerText), 20000); return 1")
         assert browser_approval.take(d, "b1-abc")["decision"] == "approve"
         assert not page.errors, page.errors
     finally:

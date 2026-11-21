@@ -47,7 +47,10 @@
 # GET  /api/entry-runs/<id>/graph        its workflow as a live graph (harness.ui.plan_graph), each
 #                                           step's state and what it is doing now, and what
 #                                           each step shows when clicked (harness.ui.step_details)
-# POST /api/entry-runs/<id>/propose {handle, text}  Haskap's proposal to put an agent in after a step
+# POST /api/entry-runs/<id>/propose {kind (agent | machine | model), handle, step, machine, model,
+#                                     text}   a proposal to change the run (harness.ui.run_changes):
+#                                           put an agent in after a step, or move a step that has
+#                                           not run to another machine or model
 # POST /api/entry-runs/<id>/proposal {id, decision: approve | not_now}   the person's answer
 # POST /api/entry-runs/<id>/steer {text, step}   a note for a running step's next model request
 # POST /api/entry-runs/<id>/hold {step, on}      hold one running step, or let it go on
@@ -951,17 +954,36 @@ def browser_approval_of(folder: Path) -> dict | None:
 
 # Returns: The questions the run's entry asked you and waits for the answers to, oldest
 #   first: [{"id", "question", "choices": [{"label", "detail"}], "other", "entry_id",
-#   "asked_at", "max_s"}] (harness.entries.ask_person).
+#   "asked_at", "max_s", "step" (its node), "step_n" (its place among the run's steps, from 1;
+#   0 when not known), "step_name", "asker" (who asks: the step's entry or agent, by name)}]
+#   (harness.entries.ask_person).
 def asking_of(folder: Path) -> list[dict]:
     from harness.entries import ask_person
 
-    return [{"id": str(q.get("id") or ""), "question": str(q.get("question") or ""),
-             "choices": [{"label": str(c.get("label") or ""),
-                          "detail": str(c.get("detail") or "")}
-                         for c in q.get("choices") or () if isinstance(c, dict)],
-             "other": bool(q.get("other", True)), "entry_id": str(q.get("entry_id") or ""),
-             "asked_at": str(q.get("asked_at") or ""), "max_s": int(q.get("max_s") or 0)}
-            for q in ask_person.pending(folder)]
+    wf = _read(folder / "host" / "workflow.json")
+    steps = [n for n in ((wf or {}).get("nodes") or []) if isinstance(n, dict)
+             and n.get("type") in ("entry", "agent", "extracted")] if isinstance(wf, dict) else []
+    out = []
+    for q in ask_person.pending(folder):
+        # (Answered already, its entry not yet given the answer: it waits on no one.)
+        if ask_person.take(folder, str(q.get("id") or "")) is not None:
+            continue
+        entry = str(q.get("entry_id") or "")
+        node = str(q.get("step") or "")
+        n = next((k for k, s in enumerate(steps, 1) if s.get("id") == node), 0) or next(
+            (k for k, s in enumerate(steps, 1) if entry and s.get("entry") == entry), 0)
+        s = steps[n - 1] if n else {}
+        name = ((_entry_view(entry)["entry"] or {}).get("name") if entry else "") or \
+            str(s.get("label") or s.get("agent") or "") or "The run"
+        out.append({"id": str(q.get("id") or ""), "question": str(q.get("question") or ""),
+                    "choices": [{"label": str(c.get("label") or ""),
+                                 "detail": str(c.get("detail") or "")}
+                                for c in q.get("choices") or () if isinstance(c, dict)],
+                    "other": bool(q.get("other", True)), "entry_id": entry,
+                    "asked_at": str(q.get("asked_at") or ""), "max_s": int(q.get("max_s") or 0),
+                    "step": str(s.get("id") or node), "step_n": n,
+                    "step_name": str(s.get("label") or s.get("entry") or ""), "asker": name})
+    return out
 
 
 # Returns: The run's events in words, oldest first: [{"at", "event", "text"}], at most
@@ -979,6 +1001,21 @@ def events_of(folder: Path, calls_model: bool = True) -> list[dict]:
         if text:
             out.append({"at": str(r.get("ts") or ""), "event": str(r.get("event")), "text": text})
     return out[-MAX_EVENTS:]
+
+
+# Returns: When the person asked for changes on the run (each a new round of its steps, in the
+#   same conversation): [{"at", "note"}], oldest first, from its host_step records of a person
+#   step answered revise.
+def rounds_of(folder: Path) -> list[dict]:
+    from harness.record.jsonl import read_jsonl
+
+    try:
+        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+    except (OSError, ValueError):
+        return []
+    return [{"at": str(r.get("ts") or ""), "note": str(r.get("detail") or "")[:300]}
+            for r in raw if r.get("event") == "host_step" and r.get("node_type") == "person"
+            and r.get("outcome") == "revise"]
 
 
 # Returns: Why `harness host` refused the last action this window started for run_id (it exited
@@ -1024,7 +1061,9 @@ def _entry_node(wf) -> dict:
 #   may run its steps still to run: harness.ui.plan_runs.compute_of_plan, when it can resume),
 #   "publish" (where publishing its approved change to GitHub stands: harness.host.publish.view,
 #   or null before a change was approved), "asking" (the questions its entry asked you and
-#   waits for the answers to, while it runs: asking_of)}.
+#   waits for the answers to, while it runs: asking_of), "rounds" (each time you asked for
+#   changes: rounds_of), "flow" (the steps you count: flow_of) and "progress" ({"n", "of"}:
+#   progress_of)}.
 def view(state, run_id: str) -> tuple[int, dict]:
 
     if not RUN_ID.match(run_id or ""):
@@ -1081,6 +1120,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "not_reviewed": str(status.get("not_reviewed") or ""),
            "pause_asked": (folder / "pause.json").exists(),
            "events": events_of(folder, calls), "searches": searches_of(folder),
+           # Each time the person asked for changes: the run's next round of its steps.
+           "rounds": rounds_of(folder),
            # The images its entries made: how many, what they cost and which connection paid.
            "images": _run_images(folder),
            # Its entries' live previews: the servers listening in their jails now.
@@ -1094,7 +1135,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "output": _output_tail(state, run_id) if st in ("interrupted", "stopped") else "",
            "refused": _refused(state, run_id), "can": can}
     out.update(_entry_view(node.get("entry") or (started or {}).get("entry")))
-    out.update(steps=_steps_of(wf), plan=_plan_of(started))
+    out.update(steps=_steps_of(wf), plan=_plan_of(started), flow=flow_of(wf),
+               progress=progress_of(folder, wf))
     settings = _read(folder / "host" / "run.json")
     machine = str((settings or {}).get("machine") or "") if isinstance(settings, dict) else ""
     out["where"] = {"id": machine, "name": _machine_name(machine)} if machine else None
@@ -1271,6 +1313,37 @@ def _steps_of(wf) -> list[dict]:
     return out
 
 
+# Returns: The steps of a host workflow's data the person counts ("step 2 of 4"), in the order
+#   they are first reached from its start: [{"id", "type" (entry | agent | extracted |
+#   person), "label", "entry", "model", "machine"}]; Haskap's own checks and the ends are not
+#   counted.
+def flow_of(wf) -> list[dict]:
+    if not isinstance(wf, dict):
+        return []
+    nodes = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
+    edges = [e for e in wf.get("edges") or [] if isinstance(e, dict)]
+    order, seen, queue = [], set(), [str(wf.get("start") or "")]
+    while queue:
+        nid = queue.pop(0)
+        if nid in seen or nid not in nodes:
+            continue
+        seen.add(nid)
+        order.append(nid)
+        queue += [str(e.get("to")) for e in edges if str(e.get("from")) == nid]
+    order += [k for k in nodes if k not in seen]
+    out = []
+    for nid in order:
+        n = nodes[nid]
+        if n.get("type") not in ("entry", "agent", "extracted", "person"):
+            continue
+        name = (_entry_view(n.get("entry"))["entry"] or {}).get("name") if n.get("entry") else ""
+        out.append({"id": nid, "type": str(n.get("type")),
+                    "label": str(n.get("label") or name or n.get("agent") or nid),
+                    "entry": str(name or n.get("entry") or n.get("agent") or ""),
+                    "model": str(n.get("model") or ""), "machine": str(n.get("machine") or "")})
+    return out
+
+
 # Returns: The plan a run was started from ({"conversation", "task_version", "workflow", "title"
 #   (its task's title, "" for a run started before it was kept)}), as its start recorded it
 #   (harness.ui.plan_runs), or None for a run started from an entry's page.
@@ -1305,7 +1378,8 @@ def _entry_view(entry_id) -> dict:
 
 
 # Returns: GET /api/entry-runs: {"runs": [{"run_id", "state", "entry", "goal", "started",
-#   "outcome"}]} for the newest 50 host runs.
+#   "outcome", "step" (where a run under way is: progress_of), "asking" (how many questions a
+#   running run waits on)}]} for the newest 50 host runs.
 def listing(state) -> dict:
     from harness.host import runs
 
@@ -1314,11 +1388,43 @@ def listing(state) -> dict:
         r = _describe(Path(r["folder"])) or r if r.get("state") == "running" else r
         wf = _read(Path(r["folder"]) / "host" / "workflow.json")
         entry = _entry_node(wf).get("entry") or ""
-        out.append({"run_id": r["run_id"], "state": r["state"], "entry": entry,
-                    "workflow": r.get("workflow", ""), "goal": r.get("goal", ""),
-                    "started": r.get("started", ""),
-                    "outcome": str((r.get("status") or {}).get("outcome") or "")})
+        row = {"run_id": r["run_id"], "state": r["state"], "entry": entry,
+               "workflow": r.get("workflow", ""), "goal": r.get("goal", ""),
+               "started": r.get("started", ""),
+               "outcome": str((r.get("status") or {}).get("outcome") or "")}
+        if r["state"] in ("running", "waiting", "paused"):
+            row["step"] = progress_of(Path(r["folder"]), wf)
+        if r["state"] == "running":
+            # The questions its entries wait on your answers to (it waits for you then).
+            row["asking"] = len(asking_of(Path(r["folder"])))
+        out.append(row)
     return {"runs": out}
+
+
+# Returns: Where run ``folder`` (its workflow's data ``wf``) is among the steps the person
+#   counts (flow_of): {"n" (the step it is on, from 1), "of"}; n is 0 before any started.
+def progress_of(folder: Path, wf) -> dict:
+    from harness.record.jsonl import read_jsonl
+
+    ids = [s["id"] for s in flow_of(wf)]
+    try:
+        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+    except (OSError, ValueError):
+        raw = []
+    # (Each time the person asked for changes the steps run again: only this round counts.)
+    last = max((k for k, r in enumerate(raw) if r.get("event") == "host_step"
+                and r.get("node_type") == "person" and r.get("outcome") == "revise"), default=-1)
+    raw = raw[last + 1:]
+    done = {str(r.get("node") or "") for r in raw if r.get("event") == "host_step"} | {
+        str(r.get("state") or "") for r in raw if r.get("event") == "adapter_finished"}
+    began = {str(r.get("state") or "") for r in raw if r.get("event") == "adapter_started"}
+    waits = str((_read(Path(folder) / "host" / "status.json") or {}).get("node") or "")
+    if waits in ids and waits not in done:
+        return {"n": ids.index(waits) + 1, "of": len(ids)}
+    finished = sum(1 for i in ids if i in done)
+    working = any(i in began and i not in done for i in ids)
+    n = min(finished + (1 if working or finished else 0), len(ids))
+    return {"n": n, "of": len(ids)}
 
 
 # ------------------------------------------------------------------ the person's actions
@@ -1662,101 +1768,83 @@ def entryrun_words(st: str) -> str:
             "ended": "Ended", "stopped": "Stopped"}.get(st, st.title())
 
 
-# The run's proposals, Haskap's to put an agent in after a step (host/proposals.json, written
-# here only): [{"id", "handle", "name", "after", "after_name", "does", "text", "status" (open |
-# approved | not_now | refused), "why", "at"}].
+# The run's proposals (harness.ui.run_changes): Haskap's to put an agent in after a step, to move
+# a step to another machine or to give it another model, each applied only by the person.
 PROPOSALS = "proposals.json"
 
 
 def _proposals(folder: Path) -> list[dict]:
-    got = _read(folder / "host" / PROPOSALS)
-    return got if isinstance(got, list) else []
+    from harness.ui import run_changes
+
+    return run_changes.proposals(folder)
 
 
 # Haskap proposes to put the agent the person @mentioned (``handle``, one that joins
 #   conversations: harness.ui.agents_page.joiners) in after the step working now, else after the
 #   last entry step still to run, as a reviewer that passes the work on or sends it back at most
-#   twice (harness.entries.injection.insert). The person approves or not (proposal).
+#   twice (harness.entries.injection.insert). The person approves or not (proposal). With
+#   "kind" machine or model (and "step", "machine" or "model"), it proposes moving a step that
+#   has not run yet, or giving it another model (harness.ui.run_changes).
 # Returns: (201, {"proposal"}) or (400 | 404 | 409, {"error"}).
 def propose(state, run_id: str, body: dict) -> tuple[int, dict]:
     from harness.entries import signals
-    from harness.ui import agents_page
+    from harness.ui import agents_page, run_changes
 
     folder = run_dir(state, run_id)
     if folder is None:
         return 404, {"error": "There is no such run."}
     body = body if isinstance(body, dict) else {}
-    handle = str(body.get("handle") or "").lstrip("@").lower()
-    agent = next((a for a in agents_page.joiners()["agents"]
-                  if handle in (a["handle"].lower(), a["id"].lower(), a["name"].lower())), None)
-    if agent is None:
-        return 400, {"error": f"There is no agent @{handle} to put in."}
-    wf = _read(folder / "host" / "workflow.json") or {}
-    steps = [n for n in wf.get("nodes") or [] if n.get("type") in ("entry", "agent", "extracted")]
-    if not steps:
-        return 409, {"error": "This run has no step to put an agent after."}
+    kind = str(body.get("kind") or "agent")
+    agent = None
+    if kind == "agent":
+        handle = str(body.get("handle") or "").lstrip("@").lower()
+        agent = next((a for a in agents_page.joiners()["agents"]
+                      if handle in (a["handle"].lower(), a["id"].lower(), a["name"].lower())),
+                     None)
+        if agent is None:
+            return 400, {"error": f"There is no agent @{handle} to put in."}
     working = [k for k, s in signals.collect(folder)["steps"].items() if s["state"] == "working"]
-    trail = set(((_describe(folder) or {}).get("status") or {}).get("trail") or [])
-    after = next((n for n in steps if n["id"] in working), None) or next(
-        (n for n in reversed(steps) if n["id"] not in trail), steps[-1])
-    rec = {"id": "prop-" + secrets.token_hex(4), "handle": agent["handle"], "name": agent["name"],
-           "agent": agent["id"], "after": after["id"],
-           "after_name": after.get("label") or after.get("entry") or after["id"],
-           "does": agent["does"], "text": str(body.get("text") or "")[:MAX_NOTE],
-           "status": "open", "why": "", "at": time.time()}
-    _write(folder / "host" / PROPOSALS, [*_proposals(folder), rec])
+    try:
+        rec = run_changes.propose(folder, kind, step=str(body.get("step") or ""), agent=agent,
+                                  machine=str(body.get("machine") or ""),
+                                  model=str(body.get("model") or ""),
+                                  text=str(body.get("text") or "")[:MAX_NOTE],
+                                  by="person", working=working)
+    except run_changes.Refused as exc:
+        return exc.status, {"error": str(exc)}
     return 201, {"proposal": rec}
 
 
 # The person's answer to proposal ``id`` (POST .../proposal {id, decision}): Not now closes it;
-#   Approve puts the agent into the run's workflow after its step (a reviewing turn on the run's
-#   model that passes the work on or sends it back at most twice), only while the run is not
+#   Approve changes the run's workflow (harness.ui.run_changes.answer: an agent put in after its
+#   step, a step moved to another machine or given another model), only while the run is not
 #   running and that step has not run yet, so nothing already decided changes; else it says why.
+#   An applied change is a decision of the person's in the ledger of the plan's conversation.
 # Returns: (200, {"proposal"}) or (400 | 404 | 409, {"error"}).
 def answer_proposal(state, run_id: str, body: dict) -> tuple[int, dict]:
-    from harness.entries import injection
-    from harness.haskap_agents import groupchat
-    from harness.host import workflow as hw
+    from harness.ui import run_changes
 
     folder = run_dir(state, run_id)
     if folder is None:
         return 404, {"error": "There is no such run."}
     body = body if isinstance(body, dict) else {}
-    props = _proposals(folder)
-    rec = next((p for p in props if p["id"] == str(body.get("id") or "")), None)
-    if rec is None or rec["status"] != "open":
-        return 400, {"error": "There is no such proposal waiting."}
-    decision = str(body.get("decision") or "")
-    if decision not in ("approve", "not_now"):
-        return 400, {"error": "Approve it, or not now."}
-    if decision == "not_now":
-        rec["status"] = "not_now"
-    else:
-        d = _describe(folder) or {}
-        trail = set((d.get("status") or {}).get("trail") or [])
-        if d.get("state") == "running":
-            return 409, {"error": "It goes in while the run is paused or waiting for you: pause "
-                                  "it first, then approve."}
-        if rec["after"] in trail:
-            rec.update(status="refused", why=f"{rec['after_name']} has run already, so nothing "
-                                             "is put in after it")
-        else:
-            g = groupchat.GUESTS.get(rec["agent"])
-            task = ((groupchat.instructions(g) + "\n\n") if g is not None else "") + (
-                hw._review_brief({"of": rec["after"]})
-                + (f"\n\nThe person asked: {rec['text']}" if rec["text"] else ""))
-            node = {"id": f"{rec['agent']}-{rec['id'][5:]}"[:40], "type": "agent",
-                    "label": rec["name"], "agent": hw.DEFAULT_HOST_AGENT, "task": task,
-                    "verdict_file": hw.VERDICT_FILE, "workspace": "shared"}
-            try:
-                wf = injection.insert(_read(folder / "host" / "workflow.json") or {}, node,
-                                      after=rec["after"], send_back=2)
-            except (ValueError, hw.HostWorkflowError) as exc:
-                rec.update(status="refused", why=str(exc)[:400])
-            else:
-                _write(folder / "host" / "workflow.json", wf)
-                rec.update(status="approved", node=node["id"])
-    _write(folder / "host" / PROPOSALS, props)
+    try:
+        rec = run_changes.answer(folder, str(body.get("id") or ""),
+                                 str(body.get("decision") or ""))
+    except run_changes.Refused as exc:
+        return exc.status, {"error": str(exc)}
+    plan = _plan_of(_read(_ui_dir(state, run_id) / "started.json"))
+    if rec.get("status") == "approved" and plan:
+        import contextlib
+
+        # (The ledger is Haskap's notes, never a reason the change fails.)
+        with contextlib.suppress(Exception):
+            from harness.haskap_agents import ledger
+
+            ledger.update(plan["conversation"], {
+                "kind": "decision", "key": f"change:{run_id}:{rec['id']}", "by": "person",
+                "source": "change",
+                "text": f"Applied to run {run_id}: {run_changes.title(rec)}"})
     return 200, {"proposal": rec}
 
 
@@ -1810,15 +1898,28 @@ def change(state, run_id: str) -> tuple[int, dict]:
 # run; never one of Haskap's checks (its reviewers take no note from the person).
 # Returns: (202, {"ok", "note", "words"}) or (400 | 404 | 409, {"error"}).
 def steer(state, run_id: str, body: dict) -> tuple[int, dict]:
-    from harness.entries import signals, steering
-
     code, v = view(state, run_id)
     if code != 200:
         return code, v
-    if v["state"] in ("ended", "not_started"):
-        return 409, {"error": "This run is not running, so there is no next request."}
     body = body if isinstance(body, dict) else {}
-    folder = root_of(state) / run_id
+    return steer_folder(root_of(state) / run_id, str(body.get("text") or ""),
+                        str(body.get("step") or ""), state_now=v["state"])
+
+
+# Writes a note of the person's for a step of run ``folder`` (as steer: the step named, else the
+#   one working now, else the next still to run), passed on by Haskap in its conversation
+#   (harness.haskap_agents.run_tools) or from the run's own page. ``state_now`` is the run's
+#   state when already read.
+# Returns: (202, {"ok", "note", "words", "step"}) or (400 | 409, {"error"}).
+def steer_folder(folder: Path, text: str, step: str = "", *,
+                 state_now: str = "") -> tuple[int, dict]:
+    from harness.entries import signals, steering
+
+    folder = Path(folder)
+    if not state_now:
+        state_now = str((_describe(folder) or {}).get("state") or "ended")
+    if state_now in ("ended", "not_started"):
+        return 409, {"error": "This run is not running, so there is no next request."}
     wf = _read(folder / "host" / "workflow.json") or {}
     steps = [str(n.get("id")) for n in wf.get("nodes") or []
              if n.get("type") in ("entry", "agent", "extracted")]
@@ -1831,19 +1932,22 @@ def steer(state, run_id: str, body: dict) -> tuple[int, dict]:
                   if isinstance(r, dict) and r.get("event") == "host_step"}
     except (OSError, ValueError):
         pass
-    step = str(body.get("step") or "")
     if step not in steps:
-        step = next((n for n in steps if n in working), "") or next(
+        named = next((str(n.get("id")) for n in wf.get("nodes") or []
+                      if n.get("type") in ("entry", "agent", "extracted")
+                      and str(step).lower() in (str(n.get("label") or "").lower(),
+                                                str(n.get("entry") or "").lower())), "") \
+            if step else ""
+        step = named or next((n for n in steps if n in working), "") or next(
             (n for n in steps if n not in trail), "")
     if not step:
         return 409, {"error": "Every step of this run has run already, so no step is left "
                               "to give a note to."}
     try:
-        note = steering.post(folder, str(body.get("text") or "")[:MAX_NOTE],
-                             by="person", step=step)
+        note = steering.post(folder, str(text or "")[:MAX_NOTE], by="person", step=step)
     except ValueError as exc:
         return 400, {"error": str(exc)}
-    return 202, {"ok": True, "note": note,
+    return 202, {"ok": True, "note": note, "step": step,
                  "words": "Haskap adds your note to its next model request, and records it."}
 
 

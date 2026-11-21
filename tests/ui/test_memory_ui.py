@@ -239,8 +239,8 @@ def test_the_questions_turn_memory_off_for_the_run(journey, tmp_path, monkeypatc
             return 1""".replace("N", str(n)), timeout=120)
         said = page.js("return [...document.querySelectorAll('.np-msg[data-who=person]')].map(m => m.innerText)")
         page.js("""document.getElementById('plan-start').click();
-            await until(() => location.hash.startsWith('#entryrun/'), 15000); return 1""")
-        run_id = page.js("return location.hash.split('/')[1]")
+            await until(() => document.querySelector('#plan-card [data-part=plan-started]'), 15000); return 1""")
+        run_id = page.js("return [...document.querySelectorAll('#plan-card [data-part=plan-started]')].pop().dataset.run")
         ui = state.host_runs_root / ".ui" / run_id
         return (asked, said, json.loads((ui / "started.json").read_text()),
                 json.loads((ui / "workflow.json").read_text()))

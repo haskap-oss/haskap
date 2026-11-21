@@ -1,0 +1,294 @@
+# harness/ui/run_changes.py
+# Purpose: Changes to a run's plan while it runs, each proposed as a card the person applies or
+#   not: put an agent in after a step (a reviewer that passes the work on or sends it back at
+#   most twice), move a step that has not run yet to another machine, or give it another model.
+#   Proposed by Haskap in the conversation (harness.haskap_agents.planner's propose_change) or by
+#   an @mention on a run started from an entry's page (harness.ui.host_runs.propose); applied only
+#   to the run's saved workflow (host/workflow.json), only while the run is not running and only
+#   to a step that has not run yet, so nothing already decided changes.
+# Used by: harness.ui.host_runs (POST /api/entry-runs/<id>/propose and .../proposal, GET of
+#   them), harness.haskap_agents.planner (Haskap's tool), tests/ui/test_run_changes.py.
+#
+# Stored as <run>/host/proposals.json: [{"id", "kind" (agent | machine | model), "step" (the
+#   node it changes, or the one an agent goes after), "step_name", "status" (open | approved |
+#   not_now | refused), "why", "text", "by" (haskap | person), "at", "decided_at", and by kind:
+#   agent: "handle", "name", "agent", "does", "after", "after_name", "node" once applied;
+#   machine: "machine", "machine_name"; model: "model"}].
+
+from __future__ import annotations
+
+import json
+import secrets
+import time
+from pathlib import Path
+
+PROPOSALS = "proposals.json"
+KINDS = ("agent", "machine", "model")
+# The steps a change may touch: a catalog entry's, an extracted agent's or a host agent's turn.
+STEP_TYPES = ("entry", "agent", "extracted")
+MAX_TEXT = 4000
+
+
+# A change that cannot be proposed or applied, said in the person's words.
+class Refused(ValueError):
+    def __init__(self, why: str, status: int = 400):
+        super().__init__(why)
+        self.status = status
+
+
+def _read(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write(path: Path, data) -> None:
+    from harness.host import graph
+
+    graph.write_json(Path(path), data)
+
+
+# Returns: The run's proposals, oldest first.
+def proposals(folder: Path) -> list[dict]:
+    got = _read(Path(folder) / "host" / PROPOSALS)
+    return [p for p in got if isinstance(p, dict)] if isinstance(got, list) else []
+
+
+def _workflow(folder: Path) -> dict:
+    got = _read(Path(folder) / "host" / "workflow.json")
+    return got if isinstance(got, dict) else {}
+
+
+def _steps(wf: dict) -> list[dict]:
+    return [n for n in wf.get("nodes") or [] if isinstance(n, dict)
+            and n.get("type") in STEP_TYPES]
+
+
+# Returns: How a step is named to the person: its label, else its entry, else its id.
+def step_name(n: dict) -> str:
+    return str(n.get("label") or n.get("entry") or n.get("agent") or n.get("id") or "")
+
+
+# Returns: The steps of the run that have run (or are running), by node id: the host's trail,
+#   every host_step it recorded and every step its entry started.
+def ran(folder: Path) -> set[str]:
+    from harness.host import runs
+
+    folder = Path(folder)
+    done = set(((runs.describe(folder) or {}).get("status") or {}).get("trail") or [])
+    try:
+        from harness.record.jsonl import read_jsonl
+
+        for r in read_jsonl(folder / "audit.jsonl"):
+            if not isinstance(r, dict):
+                continue
+            if r.get("event") == "host_step":
+                done.add(str(r.get("node") or ""))
+            elif r.get("event") == "adapter_started":
+                done.add(str(r.get("state") or r.get("node") or ""))
+    except (OSError, ValueError):
+        pass
+    return done
+
+
+# Returns: The step of the run's workflow ``step`` names (its node id, its label or its entry,
+#   any case), or None.
+def find_step(wf: dict, step: str) -> dict | None:
+    want = str(step or "").strip().lower().strip("\"'“”")
+    if not want:
+        return None
+    nodes = _steps(wf)
+    for key in ("id", "label", "entry", "agent"):
+        hit = next((n for n in nodes if str(n.get(key) or "").lower() == want), None)
+        if hit is not None:
+            return hit
+    return next((n for n in nodes if want in str(n.get("label") or "").lower()), None)
+
+
+# Returns: The machine ``machine`` names (its id or its label, any case; "local" or "this pc"
+#   for this computer) as {"id", "label"}, or None when no machine is so named.
+def find_machine(machine: str) -> dict | None:
+    want = str(machine or "").strip().lower()
+    if want in ("local", "this pc", "this computer"):
+        return {"id": "local", "label": "This PC"}
+    from harness.host import cli
+
+    for m in cli.machines():
+        if want in (str(m.get("id") or "").lower(), str(m.get("label") or "").lower()):
+            return {"id": str(m["id"]), "label": str(m.get("label") or m["id"]),
+                    "ready": m.get("ready", True), "why": str(m.get("why") or "")}
+    return None
+
+
+# Returns: Why ``model`` ("route/model") cannot be a step's model: it is not one the person
+#   has connected; "" when it can (or the connections cannot be read).
+def model_refusal(model: str) -> str:
+    if "/" not in str(model or "") or not str(model).split("/", 1)[1]:
+        return "Name the model as route/model, one of the person's connections."
+    try:
+        from harness.haskap_agents import hosting
+
+        offered = hosting.offered_refs()
+    except Exception:  # noqa: BLE001 - connections that cannot be read are not checked
+        return ""
+    if offered and model not in offered:
+        return (f"{model} is not a model the person has connected. One of: "
+                + ", ".join(offered) + ".")
+    return ""
+
+
+# Records a proposal on run ``folder``: put agent ``agent`` ({"id", "handle", "name", "does"})
+#   in after ``step`` (else after the step working now, else the last still to run); move
+#   ``step`` to ``machine``; or give ``step`` the model ``model``.
+# Returns: The proposal.  Errors: Refused (with its status) when it cannot be proposed: no such
+#   step or machine or model, or the step has run already (it can be redone in a second round).
+def propose(folder: Path, kind: str, *, step: str = "", agent: dict | None = None,
+            machine: str = "", model: str = "", text: str = "", why: str = "",
+            by: str = "haskap", working: list[str] | None = None) -> dict:
+    folder = Path(folder)
+    if kind not in KINDS:
+        raise Refused("A change adds an agent, moves a step to a machine, or changes its model.")
+    wf = _workflow(folder)
+    steps = _steps(wf)
+    if not steps:
+        raise Refused("This run has no step to change.", 409)
+    done = ran(folder)
+    rec = {"id": "prop-" + secrets.token_hex(4), "kind": kind, "status": "open",
+           "why": str(why or "")[:400], "text": str(text or "")[:MAX_TEXT], "by": by,
+           "at": time.time(), "decided_at": None}
+    if kind == "agent":
+        if not agent:
+            raise Refused("Say which agent to put in.")
+        after = find_step(wf, step) if step else None
+        if step and after is None:
+            raise Refused(f"This run has no step {step!r}.")
+        if after is None:
+            after = next((n for n in steps if n["id"] in (working or [])), None) or next(
+                (n for n in reversed(steps) if n["id"] not in done), steps[-1])
+        rec.update(handle=str(agent.get("handle") or ""), name=str(agent.get("name") or ""),
+                   agent=str(agent.get("id") or ""), does=str(agent.get("does") or ""),
+                   after=after["id"], after_name=step_name(after), step=after["id"],
+                   step_name=step_name(after))
+    else:
+        node = find_step(wf, step)
+        if node is None:
+            raise Refused(f"This run has no step {step!r}." if step else "Say which step.")
+        if node["id"] in done:
+            raise Refused(f"{step_name(node)} has run already, so it cannot change now. It can be "
+                          "done again in a second round.", 409)
+        rec.update(step=node["id"], step_name=step_name(node))
+        if kind == "machine":
+            m = find_machine(machine)
+            if m is None:
+                raise Refused(f"There is no machine {machine!r}. The machines are in Settings, "
+                              "Machines.")
+            if m.get("ready") is False:
+                raise Refused(f"{m['label']} cannot take steps now: {m.get('why') or 'not ready'}.",
+                              409)
+            if str(node.get("machine") or "local") == m["id"]:
+                raise Refused(f"{step_name(node)} already runs on {m['label']}.")
+            rec.update(machine=m["id"], machine_name=m["label"])
+        else:
+            why_not = model_refusal(model)
+            if why_not:
+                raise Refused(why_not)
+            if str(node.get("model") or "") == model:
+                raise Refused(f"{step_name(node)} already runs on {model}.")
+            rec.update(model=str(model))
+    _write(folder / "host" / PROPOSALS, [*proposals(folder), rec])
+    return rec
+
+
+# The person's answer to proposal ``pid`` of run ``folder`` (``decision``: approve | not_now):
+#   Not now closes it; approve changes the run's saved workflow, only while the run is not
+#   running (the host then reads it when it goes on) and only for a step that has not run, else
+#   the proposal is closed as refused with why.
+# Returns: The proposal as it is now.  Errors: Refused when there is no such open proposal, the
+#   decision is not one, or the run is running (409: pause it first; nothing changes).
+def answer(folder: Path, pid: str, decision: str) -> dict:
+    from harness.host import runs
+
+    folder = Path(folder)
+    props = proposals(folder)
+    rec = next((p for p in props if p.get("id") == str(pid or "")), None)
+    if rec is None or rec.get("status") != "open":
+        raise Refused("There is no such proposal waiting.")
+    if decision not in ("approve", "not_now"):
+        raise Refused("Apply it, or not now.")
+    kind = rec.get("kind") or "agent"
+    if decision == "not_now":
+        rec.update(status="not_now", decided_at=time.time())
+    else:
+        if (runs.describe(folder) or {}).get("state") == "running":
+            raise Refused("It changes the run while it is paused or waiting for you: pause it "
+                          "first, then apply.", 409)
+        step = rec.get("after") if kind == "agent" else rec.get("step")
+        if step in ran(folder) and kind != "agent":
+            rec.update(status="refused", decided_at=time.time(),
+                       why=f"{rec.get('step_name')} has run already, so it was not changed")
+        elif kind == "agent" and step in set(((runs.describe(folder) or {}).get("status")
+                                              or {}).get("trail") or []):
+            rec.update(status="refused", decided_at=time.time(),
+                       why=f"{rec.get('after_name')} has run already, so nothing is put in "
+                           "after it")
+        else:
+            try:
+                wf = _apply(folder, rec)
+            except (ValueError, KeyError) as exc:
+                rec.update(status="refused", why=str(exc)[:400], decided_at=time.time())
+            else:
+                _write(folder / "host" / "workflow.json", wf)
+                rec.update(status="approved", decided_at=time.time())
+    _write(folder / "host" / PROPOSALS, props)
+    return rec
+
+
+# Returns: The run's workflow with proposal ``rec`` applied (checked as a host workflow).
+# Errors: ValueError (harness.host.workflow.HostWorkflowError among them) when it cannot be.
+def _apply(folder: Path, rec: dict) -> dict:
+    from harness.host import workflow as hw
+
+    wf = _workflow(folder)
+    kind = rec.get("kind") or "agent"
+    if kind == "agent":
+        from harness.entries import injection
+        from harness.haskap_agents import groupchat
+
+        g = groupchat.GUESTS.get(rec.get("agent") or "")
+        task = ((groupchat.instructions(g) + "\n\n") if g is not None else "") + (
+            hw._review_brief({"of": rec["after"]})
+            + (f"\n\nThe person asked: {rec['text']}" if rec.get("text") else ""))
+        node = {"id": f"{rec.get('agent') or 'agent'}-{rec['id'][5:]}"[:40], "type": "agent",
+                "label": rec.get("name") or "Agent", "agent": hw.DEFAULT_HOST_AGENT,
+                "task": task, "verdict_file": hw.VERDICT_FILE, "workspace": "shared"}
+        out = injection.insert(wf, node, after=rec["after"], send_back=2)
+        rec["node"] = node["id"]
+    else:
+        node = next((n for n in _steps(wf) if n.get("id") == rec.get("step")), None)
+        if node is None:
+            raise ValueError(f"{rec.get('step_name')} is no longer a step of this run")
+        if kind == "machine":
+            node["machine"] = rec["machine"]
+        else:
+            node["model"] = rec["model"]
+        out = wf
+    try:
+        hw.parse(out)
+    except hw.HostWorkflowError as exc:
+        raise ValueError("; ".join(exc.problems)) from None
+    return out
+
+
+# Returns: A proposal in one sentence, as its card's title says it.
+def title(rec: dict) -> str:
+    kind = rec.get("kind") or "agent"
+    if kind == "agent":
+        return f"Add {rec.get('name')} after {rec.get('after_name')}"
+    if kind == "machine":
+        return f"Run “{rec.get('step_name')}” on {rec.get('machine_name')}"
+    return f"Run “{rec.get('step_name')}” on {str(rec.get('model') or '').split('/', 1)[-1]}"
+
+
+__all__ = ("KINDS", "PROPOSALS", "Refused", "answer", "find_machine", "find_step", "proposals",
+           "propose", "ran", "step_name", "title")

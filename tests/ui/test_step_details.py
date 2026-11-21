@@ -63,9 +63,10 @@ def _past(root: Path, rid: str, seconds: int) -> None:
          "state": WRITE, "status": "completed", "outputs": []}])
 
 
-# A run of PLAN started from conversation CID: its first step working on LUNA (three requests
+# A run of PLAN started from conversation ``cid``: its first step working on LUNA (three requests
 #   on its call so far, one more on another call), its second waiting to run on the lab box.
-def _running(root: Path, rid: str = "host-d1", start: str = "2026-11-21T10:00:01Z") -> Path:
+def _running(root: Path, rid: str = "host-d1", start: str = "2026-11-21T10:00:01Z",
+             cid: str = CID) -> Path:
     d = root / rid
     (d / "host").mkdir(parents=True)
     wf = planner.plan_to_workflow(TASK, PLAN)
@@ -87,23 +88,23 @@ def _running(root: Path, rid: str = "host-d1", start: str = "2026-11-21T10:00:01
     ui_dir = root / ".ui" / rid
     ui_dir.mkdir(parents=True)
     (ui_dir / "started.json").write_text(json.dumps({
-        "run_id": rid, "plan": {"conversation": CID, "task_version": 1, "workflow": "plan"}}))
+        "run_id": rid, "plan": {"conversation": cid, "task_version": 1, "workflow": "plan"}}))
     return d
 
 
 # Stages, under host runs folder ``root``, two past runs of the first step (4 and 6 minutes),
-#   the run of plan_of(said) working on its first step since ``start``, the conversation's
+#   the run of plan_of(said) from conversation ``cid`` working on its first step since ``start``, the conversation's
 #   ledger, the lab box on Settings, Machines, and the plan's usage reading (stand-ins: no
 #   provider is asked). Returns: the run's folder.
 def stage(root: Path, monkeypatch, *, rid: str = "host-d1", start: str = "2026-11-21T10:00:01Z",
-          said: str = "2026-11-17") -> Path:
+          said: str = "2026-11-17", cid: str = CID) -> Path:
     from harness.machines import registry
 
     root.mkdir(parents=True, exist_ok=True)
     _past(root, "host-old-1", 240)
     _past(root, "host-old-2", 360)
-    d = _running(root, rid, start)
-    ledger.update(CID, {"kind": "plan", "task_version": 1, "steps": plan_of(said), "setup": {},
+    d = _running(root, rid, start, cid)
+    ledger.update(cid, {"kind": "plan", "task_version": 1, "steps": plan_of(said), "setup": {},
                         "connection": "claude-code/claude-opus-5-5"})
     monkeypatch.setattr(registry, "load", lambda: [{"id": "lab-box", "label": "Lab box"}])
     # The plan's usage as Settings, Models last read it (a stand-in: no provider is asked).

@@ -1,13 +1,14 @@
 # tests/ui/test_step_details_ui.py
-# Purpose: Checks in a real Chrome that clicking a step of a run's Workflow graph opens its live
-#   details (page/graph.js over GET /api/entry-runs/<id>/graph, harness.ui.step_details): the step
+# Purpose: Checks in a real Chrome that clicking a step of a run's Workflow graph (the side panel
+#   beside its conversation: page/conversation_run.js) opens its live details (page/graph.js over
+#   GET /api/entry-runs/<id>/graph, harness.ui.step_details): the step
 #   working now says Now (running, its time so far, how long it usually takes), Runs on, Agent,
 #   Model (with Spread's reason), Spent (billed, requests on the plan, the plan's limit used),
 #   Using, Takes and Makes ("not made yet"); its time ticks and its numbers follow the next poll;
 #   a step still to run says where it runs with "you asked on <day>"; Watch its output opens
-#   Activity showing that step only, and Ask Haskap about it puts the question in the chat box
-#   without sending it; a finished step keeps its numbers; the panel works at phone width, in
-#   light and dark.
+#   Activity showing that step only, and Ask Haskap about it puts the question in the
+#   conversation's chat box without sending it; a finished step keeps its numbers; the panel works
+#   at phone width, in light and dark; the plan card's steps say the same reasons quietly.
 # Used by: pytest (scripts/run_tests.py collects it). The host is not run: a host-written run
 #   folder stands in for it, kept running by a stand-in driver process; no model is called.
 
@@ -70,6 +71,8 @@ def _until_fact(page, name: str, test: str, timeout: int = 15000) -> dict:
 
 
 def test_a_steps_live_details(journey, tmp_path, monkeypatch):
+    from harness.haskap_agents import planner
+    from tests.support import planner_standin
     from tests.support.browser import Page
     from tests.ui.test_ui_conversation import _signed_in
 
@@ -79,18 +82,31 @@ def test_a_steps_live_details(journey, tmp_path, monkeypatch):
     begun = datetime.now(UTC) - timedelta(seconds=192)
     start = begun.strftime("%Y-%m-%dT%H:%M:%SZ")
     said = datetime.now(UTC).astimezone().date() - timedelta(days=4)
-    d = stage(root, monkeypatch, rid=RID, start=start, said=said.isoformat())
-    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
-    driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host", RID],
-                              start_new_session=True)
-    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
+    planner_standin.install(monkeypatch)
     page = Page(tmp_path / "chrome")
+    driver = None
     try:
         _signed_in(page, journey)
+        # The conversation the plan was started from (Haskap's client is the stand-in), its run.
+        cid = page.js("const r = await post('/api/agents/planner', {request: 'Fix login', connection: '"
+                      + planner_standin.CONNECTION + "'}); return r.id", timeout=60)
+        d = stage(root, monkeypatch, rid=RID, start=start, said=said.isoformat(), cid=cid)
+        (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
+        driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host", RID],
+                                  start_new_session=True)
+        (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
+        # (Once Haskap's first reply is saved, so its save keeps the run.)
+        for _ in range(200):
+            v = planner.get(cid)
+            if not v.get("speaking") and len(v.get("messages") or []) >= 2:
+                break
+            time.sleep(0.1)
+        planner.record_run(cid, {"run_id": RID, "at": time.time(), "task_version": 1})
+        assert [r["run_id"] for r in planner.get(cid)["runs"]] == [RID]
+        # The run's old address opens its conversation with the Workflow beside the chat.
         page.js(f"location.hash = '#entryrun/{RID}';"
-                " await until(() => document.getElementById('er-tab-workflow'), 20000);"
-                " document.getElementById('er-tab-workflow').click();"
-                f" await until(() => document.querySelector('.g-node[data-node^=\"{WRITE}/\"]'), 20000);"
+                f" await until(() => location.hash.startsWith('#planner/{cid}')"
+                f" && document.querySelector('[data-part=run-side] .g-node[data-node^=\"{WRITE}/\"]'), 30000);"
                 " return 1", timeout=60)
         # The step working now: every field.
         _click(page, WRITE)
@@ -127,19 +143,21 @@ def test_a_steps_live_details(journey, tmp_path, monkeypatch):
         page.js("document.querySelector('[data-part=entry-run-activity-all]').click(); return 1")
         assert page.js("return [...document.querySelectorAll('[data-part=entry-run-activity-feed] li')].filter(li => li.hidden).length") == 0
         assert page.js("return document.querySelector('[data-part=entry-run-activity-only]').hidden")
-        # Ask Haskap about it: the question in the chat box, not sent.
+        # Ask Haskap about it: the question in the conversation's chat box, not sent; the
+        # Workflow stays beside the chat.
+        before = len(planner.get(cid).get("messages") or [])
         page.js("document.getElementById('er-tab-workflow').click();"
                 " await until(() => document.querySelector('[data-part=graph-step-ask]'), 5000);"
                 " document.querySelector('[data-part=graph-step-ask]').click(); return 1")
-        ask = page.js("""await until(() => document.getElementById('er-tab-chat').getAttribute('aria-selected') === 'true', 5000);
-          const box = document.querySelector('[data-part=entry-run-composer] textarea');
+        ask = page.js("""const box = document.getElementById('input');
           return {value: box.value, focused: document.activeElement === box,
-                  chat: document.querySelector('[data-part=entry-run-chat]').innerText}""")
-        assert ask["value"] == "Tell me about the Claude Code step" and ask["focused"], ask
+                  side: !document.querySelector('[data-part=run-side]').hidden,
+                  thread: document.getElementById('thread').innerText}""")
+        assert ask["value"] == "Tell me about the Claude Code step" and ask["focused"] and ask["side"], ask
         time.sleep(1)
-        assert "Tell me about" not in page.js("return document.querySelector('[data-part=entry-run-chat]').innerText")
-        assert not (d / "host" / "steering").exists() or not list((d / "host" / "steering").rglob("*.json"))
-        page.js("document.querySelector('[data-part=entry-run-composer] textarea').value = '';"
+        assert "Tell me about" not in page.js("return document.getElementById('thread').innerText")
+        assert len(planner.get(cid).get("messages") or []) == before
+        page.js("const i = document.getElementById('input'); i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true}));"
                 " document.getElementById('er-tab-workflow').click(); return 1")
         # The step still to run: where the plan put it, and the standing request behind it.
         _click(page, SCAN)
@@ -182,11 +200,21 @@ def test_a_steps_live_details(journey, tmp_path, monkeypatch):
                 if SHOTS.name:
                     page.shot(SHOTS / f"finished-step-{width}-{scheme}.png")
         assert colours["light"] != colours["dark"], colours
+        # At phone width the panel is a sheet over the chat: Ask Haskap about it closes it, so the
+        # chat box with the question is in view.
+        page.js("document.querySelector('[data-part=graph-step-ask]').click(); return 1")
+        ask = page.js("""const box = document.getElementById('input'), r = box.getBoundingClientRect();
+          return {value: box.value, side: !document.querySelector('[data-part=run-side]').hidden,
+                  seen: r.bottom > 0 && r.top < innerHeight}""")
+        assert ask == {"value": "Tell me about the Claude Code step", "side": False, "seen": True}, ask
+        if SHOTS.name:
+            page.shot(SHOTS / "ask-390-dark.png")
         assert not page.errors, page.errors
     finally:
         page.close()
-        driver.kill()
-        driver.wait()
+        if driver is not None:
+            driver.kill()
+            driver.wait()
 
 
 # The plan card's step list says the same reasons, quietly: the step the standing request placed

@@ -4,8 +4,8 @@
 //   entries, as one document: Goal, Steps (each entry with its credit), the Workflow and its
 //   graph (page/graph.js, harness.ui.plan_graph; the same in words, to download), one line of
 //   how it runs (model and connection, where, what it works on, the limit: from Haskap's
-//   questions), the modifiers for this run, and Start run (on the LangGraph host, opening the
-//   run's page); then the runs started from it. A step whose entry is not installed offers its
+//   questions), the modifiers for this run, and Start run (on the LangGraph host; the run lives
+//   in the same conversation: page/conversation_run.js); then the runs started from it. A step whose entry is not installed offers its
 //   install (the Catalog's: page/catalog.js entryInstall*) with its progress ("Installing
 //   Godogen… 40%"), and Start run waits until it is installed. Nothing here starts or answers a loop run any
 //   more (the removal of the old system: S3, and the run page with S4).
@@ -281,6 +281,12 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
   const go = el('button', 'primary', 'Start run'); go.type = 'button'; go.id = 'plan-start'; go.dataset.part = 'plan-start';
   go.disabled = !!(f.blockers || []).length || (f.needs_model && !(f.setup || {}).model);
   const out = el('div', 'dim'); out.dataset.part = 'plan-start-said'; out.setAttribute('role', 'status');
+  // This version of the plan running now: its run is above (its strip and notes), not started twice.
+  const rows = typeof entryRunRows === 'object' ? entryRunRows : {};
+  if ((f.runs || []).some(r => r.task_version === f.task_version
+      && ['running', 'starting', 'waiting', 'paused', undefined].includes((rows[r.run_id] || {}).state))) {
+    go.disabled = true; out.textContent = 'This plan is running now. Its progress is above.';
+  }
   go.onclick = async () => {
     go.disabled = true; out.textContent = 'Starting…';
     // How it runs is what Haskap's questions set up (the start form's setup); only the version
@@ -289,7 +295,10 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/start', body).catch(e => reachError(e));
     // Refused (a plan revised meanwhile among the reasons): said here; nothing started.
     if (!r || r.error || !r.run_id) { go.disabled = false; out.textContent = (r && r.error) || 'It could not be started.'; return; }
-    ch.rid = requestId(); open('entryrun', r.run_id);
+    // The run lives in this conversation (page/conversation_run.js): its strip appears at the top
+    // and its progress below; nothing opens elsewhere.
+    ch.rid = requestId(); out.textContent = '';
+    if (typeof npRefresh === 'function' && npRefresh) npRefresh();
   };
   acts.append(go);
   node.append(why, acts, out);
@@ -378,8 +387,11 @@ function hostPlanStarted(r){
   what.append(el('b', null, 'Started ' + r.run_id + ':'), ' ' + (r.workflow || 'the plan') + ' (version ' + (r.task_version || 1) + ')');
   const res = [r.connection ? 'on ' + r.connection + (r.second_connection ? ' and ' + r.second_connection : '') : 'calls no model',
     r.where && r.where !== 'This PC' ? 'on ' + r.where : '', r.max_usd != null ? 'spending limit ' + money(r.max_usd) : ''].filter(Boolean);
+  // Its Workflow beside the chat, in this conversation (page/conversation_run.js).
   const go = el('a', null, 'Open the run'); go.href = '#entryrun/' + r.run_id; go.dataset.part = 'plan-started-open';
-  go.onclick = e => { e.preventDefault(); open('entryrun', r.run_id); };
+  go.onclick = e => { e.preventDefault();
+    if (typeof crOpenPanel === 'function' && typeof view !== 'undefined' && view.kind === 'planner') crOpenPanel(view.id, 'workflow', r.run_id);
+    else open('entryrun', r.run_id); };
   box.append(what, el('span', 'dim', res.join(' · ')), go);
   return box;
 }

@@ -581,6 +581,7 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
                                  test_command=tests)
     if code == 202:
         planner.record_run(cid, {"run_id": run_id, "at": time.time(),
+                                 "folder": str(host_runs.root_of(state) / run_id),
                                  "task_version": form["task_version"],
                                  "workflow": chosen["name"],
                                  "connection": record["model"], "second_connection": second,
