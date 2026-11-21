@@ -6,20 +6,35 @@
 #   version the lock's satisfies); its closure is resolved from the lock alone (each dependency's
 #   markers evaluated for its Python 3.14 on this platform), the packages its environment already
 #   has are left out, and every other package's wheel for this platform is downloaded and checked
-#   against the sha256 the lock records before anything is unpacked. Anything not in its lock (a
-#   package it does not pin, a version it does not pin, a URL, a file, a requirements file, a
-#   package with no wheel for this platform, since a source build would run its code) is refused
-#   whole, saying why; each refusal is recorded in the layer (refused.json) so its page's Setup
-#   lists it, and each install in installed.json (name, version, sha256, what asked for it).
+#   against the sha256 the lock records before anything is unpacked. A package its lock pins only
+#   as source (no wheel for this platform) is built from that source, pinned by the sha256 the
+#   lock records, inside its jail (the sandbox its own code runs in): its build requirements come
+#   only from its lock, or, for a build tool its lock does not pin, from build-tools.lock beside
+#   this file (each wheel pinned by sha256 the same way); the build runs its build backend
+#   (PEP 517) in a process of its own Python with nothing else on its path, with the system's C
+#   and C++ compiler and CMake as its jail shows them (CMAKE_POLICY_VERSION_MINIMUM set as Hermes
+#   sets it for python-olm), and the wheel it makes is unpacked into the layer like any other.
+#   Anything not in its lock (a package it does not pin, a version it does not pin, a URL, a
+#   file, a requirements file, a package with neither a wheel for this platform nor a source
+#   archive, a build requirement nothing pins) is refused whole, saying why (a package its lock
+#   pins as a git commit is fetched at that commit by git, which checks every object against its
+#   hash, and built the same way); each refusal is
+#   recorded in the layer (refused.json) so its page's Setup lists it, and each install in
+#   installed.json (name, version, sha256, what asked for it, and "source" for one built from
+#   its source).
 #
-# Two callers, one code: its page's Setup (Haskap's own process, downloading through Haskap's
-#   installer) and, inside its jail during a run, `pip install ...` (the pip on its PATH is this
-#   file, run by its own Python; its downloads leave through the jail's one way out, recorded and
-#   counted like the rest of its web use); a refusal in the run is printed for it and written to
-#   the run's refusal log (HASKAP_EXTRAS_LOG), which the runner reports with its outcome.
+# It always runs inside its jail, run by its own Python, its downloads leaving through the jail's
+#   one way out (recorded and counted like the rest of its web use): as its "extras" entry point,
+#   which its page's Setup starts for an extra the person adds, and as the pip on its PATH in any
+#   run (`pip install ...`); a refusal is printed and written to the run's refusal log
+#   (HASKAP_EXTRAS_LOG), which the runner reports with its outcome. Haskap's own process only
+#   checks a request against its lock before starting the run (check) and lists the layer.
+# Its own installer (pm) may also add an extra a tool asks for, building a whole environment of
+#   its own (uv --frozen from its uv.lock) in its extras' folder: own_installer_extras reads its
+#   record, so Setup lists those too (runner.py: OWN_INSTALLER, UV_NO_INDEX, UV_FIND_LINKS).
 # Standard library and `packaging` only (which its environment holds), so it runs in both.
-# Used by: adapters/hermes_agent_adapter/runner.py (prepare: the layer and pip on its PATH;
-#   interpret: the run's refusals; add_extra and home_listing for Setup),
+# Used by: adapters/hermes_agent_adapter/runner.py (prepare: the layer and pip on its PATH, and
+#   the extras entry point; interpret: the run's refusals; add_extra and home_listing for Setup),
 #   tests/entries/test_hermes_agent_adapter.py.
 
 from __future__ import annotations
@@ -31,7 +46,9 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.request
@@ -47,6 +64,11 @@ OWN = "hermes-agent"
 PYTHON = (3, 14)
 # The most refusals the layer remembers for Setup.
 KEEP_REFUSED = 50
+# Build tools its lock does not pin (a build requirement of a package it pins only as source),
+# pinned here the same way: uv.lock's shape, each wheel by its sha256.
+BUILD_TOOLS = Path(__file__).resolve().with_name("build-tools.lock")
+# The longest one source build may take.
+BUILD_TIMEOUT = 1800
 WHY_NOT_LOCKED = ("only what Hermes Agent's own uv.lock pins can be installed (each wheel "
                   "checked against the sha256 it records)")
 
@@ -102,6 +124,13 @@ def supported_tags(python=PYTHON) -> list:
     platforms = list(tags.platform_tags())
     return [*tags.cpython_tags(tuple(python), platforms=platforms),
             *tags.compatible_tags(tuple(python), f"cp{python[0]}{python[1]}", platforms)]
+
+
+# Returns: Whether this is Linux on x86-64 (where its lock's source-only packages are known).
+def platform_tag_is_linux_x64() -> bool:
+    import platform
+
+    return sys.platform.startswith("linux") and platform.machine() in ("x86_64", "AMD64")
 
 
 def _true(marker: str | None, env: dict) -> bool:
@@ -183,9 +212,11 @@ def resolve(lock: dict, requests: list[str], env: dict) -> tuple[list[dict], lis
     return [out[k] for k in sorted(out)], extras
 
 
-# Returns: The best wheel of lock entry ``p`` for ``tags`` (its url, sha256 and file name).
-# Errors: Refused when its lock has none for this platform (a source build would run its code).
-def wheel_for(p: dict, tags: list) -> dict:
+# Returns: The best wheel of lock entry ``p`` for ``tags`` (its url, sha256 and file name), or,
+#   when its lock pins none for this platform but pins its source archive (and ``source``), that
+#   archive (with "source": True), to build.
+# Errors: Refused when its lock has neither.
+def wheel_for(p: dict, tags: list, source: bool = True) -> dict:
     from packaging.utils import parse_wheel_filename
 
     rank = {str(t): i for i, t in enumerate(tags)}
@@ -200,14 +231,193 @@ def wheel_for(p: dict, tags: list) -> dict:
         if score is not None and (best is None or score < best[0]):
             best = (score, w, fname)
     if best is None:
-        raise Refused(f"Hermes Agent's uv.lock has no wheel of {p['name']} {p['version']} for "
-                      f"this platform, and Haskap does not build one from source (that would "
-                      f"run its code)")
+        sd = p.get("sdist") or {}
+        git = str((p.get("source") or {}).get("git") or "")
+        if source and git:
+            # A package its lock pins as a git commit (misaki, for kittentts): that commit,
+            # fetched by git, which checks every object against its hash.
+            url, _, rest = git.partition("?")
+            commit = rest.rpartition("#")[2] or git.rpartition("#")[2]
+            if not re.fullmatch(r"[0-9a-f]{40}", commit) or not url.startswith("https://"):
+                raise Refused(f"its uv.lock pins {p['name']} to {git}, not an https:// "
+                              f"repository at a full commit")
+            return {"git": url, "commit": commit, "file": f"{p['name']}@{commit[:12]}",
+                    "sha256": "", "source": True}
+        if source and sd.get("url"):
+            fname = sd["url"].rsplit("/", 1)[-1]
+            algo, _, digest = str(sd.get("hash", "")).partition(":")
+            if algo != "sha256" or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise Refused(f"its uv.lock records no sha256 for {fname}")
+            return {"url": sd["url"], "sha256": digest, "file": fname, "source": True}
+        raise Refused(f"Hermes Agent's uv.lock pins neither a wheel of {p['name']} "
+                      f"{p['version']} for this platform nor its source")
     _s, w, fname = best
     algo, _, digest = str(w.get("hash", "")).partition(":")
     if algo != "sha256" or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise Refused(f"its uv.lock records no sha256 for {fname}")
     return {"url": w["url"], "sha256": digest, "file": fname}
+
+
+# The build backend's hooks (PEP 517), run in a process of its own: argv is the build
+# environment, the backend ("module:object"), its backend-path (":"-joined, may be empty), the
+# hook ("requires" or "wheel") and the folder for the wheel. Prints its answer as JSON last.
+_HOOK = r"""
+import importlib, json, os, sys
+benv, backend, bpath, hook, out = sys.argv[1:6]
+sys.path[:0] = [benv] + [os.path.abspath(p) for p in bpath.split(":") if p]
+mod, _, obj = backend.partition(":")
+b = importlib.import_module(mod)
+for part in [x for x in obj.split(".") if x]:
+    b = getattr(b, part)
+if hook == "requires":
+    got = list(getattr(b, "get_requires_for_build_wheel", lambda c=None: [])({}))
+else:
+    got = b.build_wheel(out, {})
+print("\nHASKAP-HOOK " + json.dumps(got))
+"""
+
+
+class BuildFailed(RuntimeError):
+    pass
+
+
+# Returns: {normalized name: [entries]} of build-tools.lock (empty when there is none).
+def build_tools() -> dict[str, list[dict]]:
+    return load_lock(BUILD_TOOLS) if BUILD_TOOLS.is_file() else {}
+
+
+# Unpacks source archive ``sdist`` (a .tar.gz or .zip) into ``dest`` (nothing outside it, no
+# link or device). Returns: Its top folder (the one holding its build files).
+def _unpack_source(sdist: Path, dest: Path) -> Path:
+    dest.mkdir(parents=True, exist_ok=True)
+    if sdist.name.endswith(".zip"):
+        with zipfile.ZipFile(sdist) as z:
+            for name in z.namelist():
+                parts = Path(name).parts
+                if name.startswith("/") or ".." in parts:
+                    raise Refused(f"{sdist.name} holds a file outside its own folder: {name}")
+            z.extractall(dest)
+    else:
+        with tarfile.open(sdist) as t:
+            t.extractall(dest, filter="data")
+    tops = [d for d in dest.iterdir() if d.is_dir()]
+    return tops[0] if len(tops) == 1 else dest
+
+
+def _build_system(src: Path) -> tuple[list[str], str, list[str]]:
+    import tomllib
+
+    try:
+        data = tomllib.loads((src / "pyproject.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    bs = data.get("build-system") or {}
+    if not bs:
+        # PEP 517's default for a project with no build-system table.
+        return ["setuptools>=40.8.0"], "setuptools.build_meta:__legacy__", []
+    return (list(bs.get("requires") or []), str(bs.get("build-backend") or
+                                                  "setuptools.build_meta:__legacy__"),
+            list(bs.get("backend-path") or []))
+
+
+def _run_hook(python: str, benv: Path, src: Path, backend: str, bpath: list[str], hook: str,
+              out: Path, env: dict):
+    proc = subprocess.run([python, "-I", "-c", _HOOK, str(benv), backend, ":".join(bpath), hook,
+                           str(out)], cwd=src, env=env, capture_output=True, text=True,
+                          timeout=BUILD_TIMEOUT)
+    tail = (proc.stdout + proc.stderr)[-1500:]
+    line = next((x for x in reversed(proc.stdout.splitlines()) if x.startswith("HASKAP-HOOK ")),
+                None)
+    if proc.returncode or line is None:
+        raise BuildFailed(f"its build failed ({hook}, exit {proc.returncode}): {tail}")
+    return json.loads(line[len("HASKAP-HOOK "):])
+
+
+# The environment of a source build: its own (in its jail), with the system's C and C++
+# compiler named (its Python was built with another), CMake's old-minimum policy as Hermes sets
+# it (pm/environment.py), and no PYTHONPATH (the build sees only its build environment).
+def _build_env(work: Path) -> dict:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    env.setdefault("CC", "cc")
+    env.setdefault("CXX", "c++")
+    env.setdefault("LDSHARED", "cc -pthread -shared")
+    env.setdefault("LDCXXSHARED", "c++ -pthread -shared")
+    env.setdefault("CMAKE_POLICY_VERSION_MINIMUM", "3.5")
+    env["TMPDIR"] = str(work)
+    env["HOME"] = str(work)
+    return env
+
+
+# Fetches commit ``commit`` of git repository ``url`` into ``dest`` (git checks every object
+# against its hash; the checkout must be that commit). In its jail, through its way out.
+def fetch_git(url: str, commit: str, dest: Path) -> Path:
+    dest.mkdir(parents=True, exist_ok=True)
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+           "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(dest.parent)}
+    for args in (["init", "-q"], ["fetch", "-q", "--depth", "1", url, commit],
+                 ["-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD"]):
+        proc = subprocess.run(["git", *args], cwd=dest, env=env, capture_output=True,
+                              text=True, timeout=600)
+        if proc.returncode:
+            raise BuildFailed(f"git {args[0]} of {url} failed: {(proc.stderr or '')[-600:]}")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=dest, env=env, capture_output=True,
+                          text=True).stdout.strip()
+    if head != commit:
+        raise Refused(f"{url} gave commit {head}, not the {commit} its uv.lock pins")
+    return dest
+
+
+# Builds a wheel from source archive ``sdist`` (already checked against its lock's sha256; or a
+# folder of source fetched at its pinned git commit) in
+# ``work``: its build requirements from ``lock`` (then build-tools.lock), each wheel fetched and
+# checked against its pinned sha256 and unpacked into a build environment of its own; then its
+# build backend's build_wheel, run by ``python``.
+# Returns: The wheel it built.
+# Errors: Refused for a build requirement nothing pins; BuildFailed when the build fails.
+def build_from_source(sdist: Path, work: Path, lock: dict, env: dict, tags: list, fetch,
+                      python: str) -> Path:
+    src = sdist if sdist.is_dir() else _unpack_source(sdist, work / "src")
+    requires, backend, bpath = _build_system(src)
+    pinned = dict(lock)
+    for k, v in build_tools().items():
+        pinned.setdefault(k, v)
+    benv, out = work / "benv", work / "out"
+    benv.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
+    have: set[str] = set()
+    benv_env = _build_env(work)
+
+    def provide(reqs: list[str]) -> None:
+        try:
+            pkgs, _ = resolve(pinned, reqs, env)
+        except Refused as exc:
+            raise Refused(f"building {sdist.name} needs {', '.join(reqs)}, but {exc}") from None
+        for p in pkgs:
+            if norm(p["name"]) in have:
+                continue
+            w = wheel_for(p, tags, source=False)
+            whl = work / w["file"]
+            # Its installation's copy (the build tools it installs with, by the same pins), else
+            # downloaded; checked against its pinned sha256 either way.
+            local = Path(os.environ.get("HASKAP_EXTRAS_BUILD_WHEELS", "") or "/nonexistent")
+            if (local / w["file"]).is_file():
+                shutil.copyfile(local / w["file"], whl)
+            else:
+                fetch(w["url"], w["sha256"], whl)
+            if _sha256(whl) != w["sha256"]:
+                raise Refused(f"{w['file']} does not match the sha256 pinned for it")
+            _unpack(whl, work / "benv-extra", benv, python)
+            have.add(norm(p["name"]))
+
+    provide(requires)
+    more = _run_hook(python, benv, src, backend, bpath, "requires", out, benv_env)
+    if more:
+        provide([str(r) for r in more])
+    name = _run_hook(python, benv, src, backend, bpath, "wheel", out, benv_env)
+    built = out / str(name)
+    if not built.is_file():
+        raise BuildFailed(f"its build made no wheel ({name})")
+    return built
 
 
 # Returns: {normalized name: version} of the distributions in ``sites`` (its read-only
@@ -308,9 +518,10 @@ def record_refusal(home: Path, request: str, why: str, where: str) -> None:
 # Installs ``requests`` into the layer of ``home`` from the uv.lock at ``lock_path``, leaving out
 # what ``base`` (its read-only environment's site-packages) has. ``fetch(url, sha256, dest)``
 # downloads (Setup: Haskap's installer, which checks the sha256 too).
-# Returns: The packages installed now: [{"name", "version", "sha256", "for"}].
-# Errors: Refused (recorded, from ``where``) for anything its lock does not pin, a wheel whose
-#   sha256 is not its lock's, or one with no wheel for this platform; nothing is installed then.
+# Returns: The packages installed now: [{"name", "version", "sha256", "for", "source"?}].
+# Errors: Refused (recorded, from ``where``) for anything its lock does not pin, a file whose
+#   sha256 is not its lock's, or a build requirement nothing pins; BuildFailed when a source
+#   build fails; nothing is installed then.
 def install(home: Path, lock_path: Path, requests: list[str], base: Path, *,
             where: str = "setup", fetch=download, python: str = "") -> list[dict]:
     layer = Path(home) / LAYER
@@ -332,15 +543,29 @@ def install(home: Path, lock_path: Path, requests: list[str], base: Path, *,
                 staged.mkdir()
                 for p, w in wanted:
                     whl = Path(t) / w["file"]
+                    if w.get("git"):
+                        tree = fetch_git(w["git"], w["commit"], Path(t) / ("git-" + norm(p["name"])))
+                        whl = build_from_source(tree, Path(t) / ("build-" + norm(p["name"])),
+                                                lock, env, tags, fetch,
+                                                python or sys.executable)
+                        _unpack(whl, Path(t), staged, python or sys.executable)
+                        got.append({"name": p["name"], "version": p["version"], "sha256": "",
+                                    "commit": w["commit"], "for": asked, "source": True})
+                        continue
                     fetch(w["url"], w["sha256"], whl)
                     seen = _sha256(whl)
                     if seen != w["sha256"]:
                         raise Refused(f"{w['file']} does not match the sha256 Hermes Agent's "
                                       f"uv.lock records for it (got {seen[:16]}…, expected "
                                       f"{w['sha256'][:16]}…)")
+                    if w.get("source"):
+                        whl = build_from_source(whl, Path(t) / ("build-" + norm(p["name"])),
+                                                lock, env, tags, fetch,
+                                                python or sys.executable)
                     _unpack(whl, Path(t), staged, python or sys.executable)
                     got.append({"name": p["name"], "version": p["version"],
-                                "sha256": w["sha256"], "for": asked})
+                                "sha256": w["sha256"], "for": asked,
+                                **({"source": True} if w.get("source") else {})})
                 site.mkdir(parents=True, exist_ok=True)
                 for item in sorted(staged.iterdir()):
                     target = site / item.name
@@ -362,9 +587,40 @@ def install(home: Path, lock_path: Path, requests: list[str], base: Path, *,
         raise
 
 
+# Checks ``request`` against the uv.lock at ``lock_path`` (Setup's check before it starts the
+# run that installs it).
+# Returns: The packages it would bring (lock entries).
+# Errors: Refused (recorded, from Setup), saying why, for anything its lock does not pin.
+def check(home: Path, lock_path: Path, request: str) -> list[dict]:
+    try:
+        if not request:
+            raise Refused("name an extra (hermes-agent[NAME]) or a package its uv.lock pins")
+        lock = load_lock(lock_path)
+        pkgs, _ = resolve(lock, [request], _environment())
+        return pkgs
+    except Refused as exc:
+        record_refusal(home, request, str(exc), "setup")
+        raise
+
+
+# Returns: The extras its own installer added for a tool that asked (its own record: facts.json
+#   of its dependency state, kept in its extras' folder: runner.OWN_INSTALLER), sorted.
+def own_installer_extras(home: Path) -> list[str]:
+    out: set[str] = set()
+    for facts in (Path(home) / LAYER / "hermes" / "installs").glob("*/facts.json"):
+        try:
+            venv = json.loads(facts.read_text(encoding="utf-8")).get("packages", {}).get("venv")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(venv, dict) and venv.get("environment"):
+            out |= {str(e) for e in venv.get("extras") or () if isinstance(e, str)}
+    return sorted(out)
+
+
 # Returns: What the layer of ``home`` holds and refused, for Setup: {"available": [its declared
-#   extras], "installed": [{"name", "version", "sha256", "for"}], "refused": [{"request", "why",
-#   "where", "when"}] (newest first)}.
+#   extras], "installed": [{"name", "version", "sha256" (or "commit"), "for", "source"?}],
+#   "refused": [{"request", "why", "where", "when"}] (newest first), "own": [the extras its
+#   own installer added for a tool that asked]}.
 def listing(home: Path, lock_path: Path | None) -> dict:
     layer = Path(home) / LAYER
     available = []
@@ -372,7 +628,8 @@ def listing(home: Path, lock_path: Path | None) -> dict:
         with contextlib.suppress(Exception):
             available = declared(load_lock(lock_path))
     return {"available": available, "installed": _read(layer / INSTALLED),
-            "refused": list(reversed(_read(layer / REFUSED)))}
+            "refused": list(reversed(_read(layer / REFUSED))),
+            "own": own_installer_extras(home)}
 
 
 # The pip on its PATH in its jail: `pip install NAME...` installs from its uv.lock into the layer
@@ -393,8 +650,14 @@ def pip_main(argv: list[str]) -> int:
               "pip install NAME (or hermes-agent[EXTRA]); pip list shows what it added.",
               file=sys.stderr)
         return 2
-    names = [a for a in argv[1:] if a not in ("-q", "--quiet", "-U", "--upgrade",
-                                               "--no-input", "--disable-pip-version-check")]
+    args = list(argv[1:])
+    entry_point = args[:1] == ["--haskap-request-file"] and len(args) == 2
+    if entry_point:
+        # The extras entry point: the request Setup wrote for it.
+        args = Path(args[1]).read_text(encoding="utf-8").split()
+        argv = ["install", *args]
+    names = [a for a in args if a not in ("-q", "--quiet", "-U", "--upgrade",
+                                          "--no-input", "--disable-pip-version-check")]
     flags = [a for a in names if a.startswith("-")]
     try:
         if flags:
@@ -405,15 +668,23 @@ def pip_main(argv: list[str]) -> int:
             record_refusal(home, " ".join(argv[1:]), str(exc), "run")
         why = f"Haskap refused to install {' '.join(argv[1:])}: {exc}"
         print(why, file=sys.stderr)
+        if entry_point:
+            print(why)
         if log:
             with contextlib.suppress(OSError), open(log, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"request": " ".join(argv[1:]), "why": str(exc)}) + "\n")
         return 1
-    except Exception as exc:  # noqa: BLE001 - a download that failed: said, nothing installed
-        print(f"Haskap could not install {' '.join(names)}: {exc}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - a download or build that failed: said, nothing installed
+        said = f"Haskap could not install {' '.join(names)}: {exc}"
+        print(said, file=sys.stderr)
+        if entry_point:
+            print(said)
         return 1
     for row in got:
-        print(f"Installed {row['name']} {row['version']} (sha256 {row['sha256'][:16]}…, "
+        how = "built from its source, " if row.get("source") else ""
+        pin = (f"commit {row['commit'][:12]}" if row.get("commit")
+               else f"sha256 {row['sha256'][:16]}…")
+        print(f"Installed {row['name']} {row['version']} ({how}{pin}, "
               f"as Hermes Agent's uv.lock pins it)")
     if not got:
         print("Nothing to install: it is there already.")

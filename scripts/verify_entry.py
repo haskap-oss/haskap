@@ -129,6 +129,20 @@ def hermes_agent() -> bool:
         except AssertionError as exc:
             print(f"FAIL two overlapping runs: {exc}")
             ok = False
+    # Its Python extras, live: Setup's extras run building a source-only extra, and a tool
+    # asking its own installer for a missing one, which the next run has.
+    from tests.entries.test_hermes_agent_adapter import (
+        test_a_tool_asking_its_own_installer_for_an_extra_gets_it as own_installer,
+        test_its_extras_run_builds_a_source_only_extra_in_its_jail as source_build)
+
+    for name, check in (("a source-only extra built in its jail", source_build),
+                        ("a tool's own install of a missing extra", own_installer)):
+        try:
+            check()
+            print(f"ok   {name}")
+        except AssertionError as exc:
+            print(f"FAIL {name}: {exc}")
+            ok = False
     return ok
 
 

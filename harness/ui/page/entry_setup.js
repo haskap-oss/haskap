@@ -166,20 +166,26 @@ async function drawEntrySetup(box, e){
       g.append(pk);
     }
     const ex = s.extras || {};
-    if ((ex.available || []).length || (ex.installed || []).length || (ex.refused || []).length) {
+    if ((ex.available || []).length || (ex.installed || []).length || (ex.refused || []).length || (ex.own || []).length) {
       const xg = el('div'); xg.dataset.part = 'entry-setup-extras';
       xg.append(el('div', 'dim', 'Python extras (only what its own lock pins, each wheel checked against its sha256)'));
-      for (const p of ex.installed || []) xg.append(el('div', 'es-mono', p.name + ' ' + p.version + ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…' + (p['for'] ? ' · for ' + p['for'] : '')));
+      for (const p of ex.installed || []) { const r = el('div', 'es-mono', p.name + ' ' + p.version + (p.source ? ' · built from source' : '') + (p.commit ? ' · commit ' + String(p.commit).slice(0, 12) : ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…') + (p['for'] ? ' · for ' + p['for'] : '')); r.dataset.part = 'entry-extra'; if (p.source) r.dataset.source = '1'; xg.append(r); }
+      if ((ex.own || []).length) {
+        const o = el('div', 'es-mono', 'Added by its own installer when a tool asked: ' + ex.own.join(', ') + ' (every file checked against its lock)');
+        o.dataset.part = 'entry-extra-own'; xg.append(o);
+      }
       if ((ex.available || []).length) {
         const row = el('div', 'es-row');
         const pick = el('select'); pick.dataset.part = 'entry-extra-pick'; pick.setAttribute('aria-label', 'Python extra to add');
         for (const n of ex.available) { const o = el('option', null, n); o.value = n; pick.append(o); }
         const add = el('button', 'small', 'Add extra'); add.type = 'button'; add.dataset.part = 'entry-extra-add';
         const msg = el('span', 'dim'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-extra-msg';
-        add.onclick = async () => { add.disabled = true; msg.textContent = 'Installing…';
+        add.onclick = async () => { add.disabled = true; msg.textContent = 'Checking it against its lock…';
           const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/extras', {request: 'hermes-agent[' + pick.value + ']'}).catch(x => ({error: String(x)}));
-          if (!out || out.error) { add.disabled = false; msg.textContent = (out && out.error) || 'It could not be installed.'; return; }
-          redraw(); };
+          if (!out || out.error || !out.run_id) { add.disabled = false; msg.textContent = (out && out.error) || 'It could not be installed.'; return; }
+          msg.textContent = 'Installing in a run of its own' + ((out.source || []).length ? ' (building ' + out.source.join(', ') + ' from source)' : '') + '; it is listed here when the run ends.';
+          const o = el('button', 'small', 'Open run'); o.type = 'button'; o.dataset.part = 'entry-extra-run';
+          o.onclick = () => { if (catalogPop) catalogPop.dismiss(false); open('entryrun', out.run_id); }; row.append(o); };
         row.append(pick, add, msg); xg.append(row);
       }
       for (const r of (ex.refused || []).slice(0, 10)) {

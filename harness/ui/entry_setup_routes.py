@@ -17,8 +17,9 @@
 # GET  /api/entries/<id>/home-file?path=   {"path", "text"}: one memory or skill file
 # POST /api/entries/<id>/services/<point>/start {model?}   starts the service (202 {"run_id"})
 # POST /api/entries/<id>/home/delete {confirm: true}       deletes everything its home holds
-# POST /api/entries/<id>/extras {request}  adds a Python extra from its own lock (200
-#      {"installed": [...]}, or 400 {"error": why it was refused})
+# POST /api/entries/<id>/extras {request, model?}  checks a Python extra against its own lock,
+#      then starts the run of its extras entry point that installs it in its jail (202
+#      {"run_id", "packages", "source"}, or 400 {"error": why it was refused})
 
 from __future__ import annotations
 
@@ -107,11 +108,19 @@ def post(handler, path: str, body: dict) -> bool:
     if m.group(2) == "extras":
         request = str((body or {}).get("request") or "") if isinstance(body, dict) else ""
         try:
-            handler._json(200, {"installed": setup.add_extra(e, request)})
+            plan = setup.add_extra(e, request)
         except ValueError as exc:
             handler._json(400, {"error": str(exc)})
-        except Exception as exc:  # noqa: BLE001 - a download that failed: said, nothing added
-            handler._json(502, {"error": f"It could not be installed: {exc}"})
+            return True
+        model = str((body or {}).get("model") or "") or schedules._model_for(handler.state, e.id)
+        if not model:
+            handler._json(409, {"error": "None of your connections can run it now: connect one "
+                                         "in Settings, Models."})
+            return True
+        status, got = host_runs.start(handler.state, e.id, {
+            "entry_point": setup.EXTRAS_POINT, "task": request, "model": model,
+            "works_on": "nothing", "request_id": str((body or {}).get("request_id") or "")})
+        handler._json(status, {**got, **plan} if status < 300 else got)
         return True
     point = m.group(3)
     if not any(p.id == point and getattr(p, "service", False) for p in e.manifest.entry_points):

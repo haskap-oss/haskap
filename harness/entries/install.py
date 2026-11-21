@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -135,7 +136,7 @@ def lock_sha256(entry: Entry) -> str:
         return ""
     lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
     interpreter = _pinned_interpreter(m.python)
-    if not m.data and not m.build and not interpreter and not m.extra:
+    if not m.data and not m.build and not interpreter and not m.extra and not m.record_source:
         # (Unchanged for an environment without data files, a build or a pinned interpreter,
         # so no existing pin moves.)
         return lock
@@ -151,6 +152,9 @@ def lock_sha256(entry: Entry) -> str:
         # computer).
         pinned["extra"] = {p: [d.model_dump(exclude_defaults=True) for d in ds]
                            for p, ds in sorted(m.extra.items())}
+    if m.record_source:
+        # Its environment records the upstream folder as its install of the project.
+        pinned["record_source"] = True
     if m.build:
         # The build scripts selected change what the installation holds, so they pin it too
         # (the scripts' own code is in the pinned source commit).
@@ -435,6 +439,39 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
                "--no-build-isolation", "--no-index", str(built))
         if entry.source_refusal():
             _refuse(f"refused: installing changed {entry.source_dir}")
+    elif m.source_use == "path" and m.record_source:
+        _record_source(entry, work / "venv")
+
+
+# Records ``entry``'s upstream folder as environment ``venv``'s install of the project (its
+# pyproject's name and version): a dist-info with METADATA, INSTALLER, RECORD and a
+# direct_url.json naming the folder as an editable install, as `uv sync` writes for a checkout.
+# Nothing of the folder is read beyond its pyproject.toml.
+# Errors: InstallError when its pyproject names no project.
+def _record_source(entry: Entry, venv: Path) -> None:
+    import tomllib
+
+    try:
+        project = tomllib.loads((entry.source_dir / "pyproject.toml").read_text(
+            encoding="utf-8")).get("project") or {}
+    except (OSError, ValueError):
+        project = {}
+    name, version = str(project.get("name") or ""), str(project.get("version") or "")
+    if not name or not version:
+        _refuse(f"refused: {entry.source_dir}/pyproject.toml names no project to record")
+    sites = sorted((venv / "lib").glob("python3*/site-packages"))
+    if not sites:
+        _refuse("refused: its environment has no site-packages to record its source in")
+    dist = sites[0] / f"{re.sub(r'[-_.]+', '_', name)}-{version}.dist-info"
+    dist.mkdir()
+    files = {"METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
+             "INSTALLER": "haskap\n",
+             "direct_url.json": json.dumps({"url": entry.source_dir.resolve().as_uri(),
+                                            "dir_info": {"editable": True}}) + "\n"}
+    for rel, text in files.items():
+        (dist / rel).write_text(text, encoding="utf-8")
+    (dist / "RECORD").write_text("".join(f"{dist.name}/{rel},,\n" for rel in
+                                         (*files, "RECORD")), encoding="utf-8")
 
 
 # Installs an npm-ci entry: npm ci (scripts never run) from its lockfile, then its pinned

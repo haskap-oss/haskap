@@ -222,6 +222,12 @@ class Install(_Strict):
     #   environment (its build backend must be in the lockfile; nothing is fetched to
     #   build it). "path": run from the read-only upstream folder on PYTHONPATH.
     source_use: Literal["package", "path"] = "package"
+    # pip-venv with source_use "path": the upstream folder recorded as the environment's own
+    #   install of the project (a dist-info naming it in direct_url.json, as `uv sync` records an
+    #   editable install), so a client that asks which environment installs its checkout (Hermes
+    #   Agent's own package manager, before it installs an extra a tool asks for) finds this one.
+    #   Nothing of the folder is built, copied or changed; part of the pin.
+    record_source: bool = False
     # npm-ci: npm run scripts the install runs, in order, to build the project's own
     #   compiled runtime from a copy of its pinned source (its devDependencies must be in
     #   the lockfile; the build runs offline, no install scripts, telemetry off). The copy
