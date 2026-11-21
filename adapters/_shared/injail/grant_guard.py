@@ -31,7 +31,7 @@ import sys
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-import confine  # noqa: E402
+import confine
 
 _INSTALLED: dict = {}
 
@@ -66,7 +66,7 @@ def install(*, forked: bool = False) -> dict:
         guarded = object.__new__(_Held)
         guarded.__dict__.update(os.environ.__dict__)
         guarded.__dict__["_held"] = held
-        os.environ = guarded
+        os.environ = guarded  # noqa: B003 - the same environment, held names answered
     child = confine.prepared()
     _patch_popen(child, set(names))
     _patch_system()

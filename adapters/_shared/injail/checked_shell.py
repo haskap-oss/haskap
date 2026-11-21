@@ -26,8 +26,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import confine  # noqa: E402
-import risk_client  # noqa: E402
+import confine
+import risk_client
 
 # The real shell an allowed line runs in, the first that exists.
 BASH = ("/usr/bin/bash", "/bin/bash")

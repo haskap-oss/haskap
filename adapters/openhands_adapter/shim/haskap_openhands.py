@@ -24,15 +24,15 @@ from pathlib import Path
 # non-dumpable, the grant's variable read here only, every program it starts (its terminal's
 # tmux and commands) without it and in a Landlock domain of its own.
 sys.path.insert(0, os.environ.get("HASKAP_SHARED", ""))
-import grant_guard  # noqa: E402
+import grant_guard
 
 GUARD = grant_guard.install()
 
-from openhands.sdk import LLM, Conversation  # noqa: E402
-from openhands.sdk.hooks import HookConfig, HookDefinition, HookMatcher  # noqa: E402
-from openhands.sdk.tool import Tool  # noqa: E402
-from openhands.tools.preset.default import get_default_agent  # noqa: E402
-from pydantic import SecretStr  # noqa: E402
+from openhands.sdk import LLM, Conversation
+from openhands.sdk.hooks import HookConfig, HookDefinition, HookMatcher
+from openhands.sdk.tool import Tool
+from openhands.tools.preset.default import get_default_agent
+from pydantic import SecretStr
 
 # The variable the run's grant token is given in (adapters/openhands_adapter/runner.py).
 TOKEN_ENV = "HASKAP_OH_TOKEN"

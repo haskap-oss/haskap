@@ -438,7 +438,7 @@ def run_hooks(hooks: list, event: str, tool: str, aliases: list, payload: dict, 
                 r = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload),
                                    capture_output=True, text=True, cwd=cwd, env=env,
                                    timeout=int(h.get("timeout") or 600), check=False,
-                                   preexec_fn=confined_child())  # noqa: PLW1509
+                                   preexec_fn=confined_child())
             except subprocess.TimeoutExpired:
                 continue
             reason = r.stderr.strip()
@@ -984,7 +984,7 @@ class ResponsesExecutor(Executor):
             raise SpecError("apply_patch needs the pinned binary (apply_patch_program)")
         r = subprocess.run([program, self.meta["tools_runtime"]["apply_patch"]["argv1"], patch],
                            cwd=cwd, capture_output=True, text=True, check=False, timeout=120,
-                           env=self.command_env, preexec_fn=confined_child())  # noqa: PLW1509
+                           env=self.command_env, preexec_fn=confined_child())
         if r.returncode == 0:
             return True, r.stdout
         text = r.stderr.strip()

@@ -24,8 +24,8 @@ from typing import ClassVar
 import pytest
 
 from harness.entries import broker, install, registry, support
-from tests.support import grant_probe
 from tests.entries.test_pr_agent_adapter import OPEN
+from tests.support import grant_probe
 
 
 def _entry() -> registry.Entry:

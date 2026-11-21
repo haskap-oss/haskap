@@ -28,7 +28,7 @@ from pathlib import Path
 
 import yaml
 
-from adapters._shared import model_env, pinned_files
+from adapters._shared import grant_env, model_env, pinned_files
 from adapters.kokoro_onnx_adapter import runner as kokoro
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -266,8 +266,10 @@ class _Runner:
         ro = [install, ctx.entry.source_dir, HERE / "shim", INJAIL, ctx.workspace,
               media.parent, *((srt.parent,) if srt is not None else ()),
               *((interpreter,) if interpreter else ())]
-        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch,
-                          ro=tuple(dict.fromkeys(ro)), rw=(ctx.outputs_dir, ctx.scratch))
+        # With Haskap's grant guard in its process: no program it starts holds, or can read,
+        # the grant token (it runs no command or code of its model's).
+        return grant_env.guard_python(LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch,
+                          ro=tuple(dict.fromkeys(ro)), rw=(ctx.outputs_dir, ctx.scratch)))
 
     # Returns: Completed when its pipeline completed and wrote its subtitles; failed with its
     #   reason otherwise.

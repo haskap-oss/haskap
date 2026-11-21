@@ -30,7 +30,7 @@ import json
 import re
 from pathlib import Path
 
-from adapters._shared import model_env, search_env
+from adapters._shared import grant_env, model_env, search_env
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -104,8 +104,10 @@ class _Runner:
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim",
               *((interpreter,) if interpreter else ())]
-        return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch, ro=tuple(ro),
-                          rw=(ctx.outputs_dir, ctx.scratch))
+        # With Haskap's grant guard in its process: the REPL its model writes Python in (a
+        # worker process) neither holds nor can read the grant token.
+        return grant_env.guard_python(LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
+                                                 ro=tuple(ro), rw=(ctx.outputs_dir, ctx.scratch)))
 
     # Returns: Completed when it finished the task with an answer; failed when it ended
     #   unfinished (its own error or step limit), could not start, or its answer is missing.

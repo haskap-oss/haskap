@@ -33,9 +33,8 @@ def _token_vars(env: dict) -> set[str]:
                                          ("goose", "openai/gpt-5.5"),
                                          ("mini-swe-agent", "openai/gpt-5.5")])
 def test_each_launch_names_its_grants_variables_as_never_a_commands(tmp_path, entry, model):
-    from harness.entries import run as entry_run
-
     from harness.entries import broker
+    from harness.entries import run as entry_run
     from harness.entries.contract import RunContext
 
     e = registry.get(entry)

@@ -248,13 +248,12 @@ def test_without_the_command_check_the_agent_does_not_start(tmp_path, monkeypatc
 @jailed
 def test_no_command_codex_runs_sees_its_grant_original_or_extracted(tmp_path):
     from adapters.codex_adapter import runner as codex
-
     from tests.support import grant_probe
 
     # Its own variable, then every place a program in the jail could find the token: every
     # process's /proc environ, cmdline and memory, and its own environment. And it still
     # works: a command runs and reads its files, and its requests reach the proxy.
-    script = [{"exec": ['echo "[${%s:-none}]"' % codex.KEY_ENV]},
+    script = [{"exec": ['echo "[${' + codex.KEY_ENV + ':-none}]"']},
               {"exec": [grant_probe.command()]},
               {"exec": ["printf 'kept\\n' > k.txt && cat k.txt"]}, {"say": "Done."}]
     o = wire.run_original("codex", "change", "openai/gpt-5.5", script, "Show it.",

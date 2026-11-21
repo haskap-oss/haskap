@@ -42,7 +42,7 @@ import re
 import shutil
 from pathlib import Path
 
-from adapters._shared import model_env, pinned_files, search_env
+from adapters._shared import grant_env, model_env, pinned_files, search_env
 from adapters.kokoro_onnx_adapter import runner as kokoro
 from harness.entries import broker
 from harness.entries.contract import LaunchPlan, Outcome
@@ -350,8 +350,10 @@ class _Runner:
         interpreter = entry_install.interpreter_root(install)
         ro = [install, ctx.entry.source_dir, HERE / "shim", INJAIL, ctx.workspace,
               *{p.parent for p in pdfs + texts}, *((interpreter,) if interpreter else ())]
-        return LaunchPlan(argv=tuple(argv), env=env, chdir=work,
-                          ro=tuple(dict.fromkeys(ro)), rw=(ctx.outputs_dir, ctx.scratch))
+        # With Haskap's grant guard in its process: no program it starts holds, or can read,
+        # the grant token (it runs no command or code of its model's).
+        return grant_env.guard_python(LaunchPlan(argv=tuple(argv), env=env, chdir=work,
+                          ro=tuple(dict.fromkeys(ro)), rw=(ctx.outputs_dir, ctx.scratch)))
 
     # Returns: Completed when it made the podcast (or its transcript, when only that was
     #   asked); failed with its reason otherwise.

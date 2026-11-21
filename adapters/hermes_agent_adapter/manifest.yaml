@@ -226,6 +226,7 @@ risk:
     - Its computer use clicks and types in a virtual desktop of its own.
     - It can add Python packages to its home while it runs, but only those its own lock pins, each checked against the sha256 there; anything else is refused and listed in Setup.
     - It builds some extras from source, those its lock pins only that way, running their build code inside its sandbox.
+    - "Its terminal and code tools get an environment without its model grant (its own scrubbing), but they are not confined by Haskap: a command could read the grant from its process (valid only for this run, revoked when it ends)."
 tests:
   offline: [tests/entries/test_hermes_agent_adapter.py]
 # Its own steps, from Hermes Agent's agent loop (run_agent.py, agent/; its tools in tools/ and

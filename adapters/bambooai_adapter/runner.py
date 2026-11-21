@@ -34,7 +34,7 @@ import json
 import re
 from pathlib import Path
 
-from adapters._shared import model_env, search_env
+from adapters._shared import grant_env, model_env, search_env
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -182,8 +182,10 @@ class _Runner:
               *((interpreter,) if interpreter else ())]
         if data.parent != ctx.workspace and not str(data).startswith(str(ctx.workspace)):
             ro.append(data.parent)
-        return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch, ro=tuple(ro),
-                          rw=(ctx.outputs_dir, ctx.scratch))
+        # With Haskap's grant guard in its process: the Python its model writes runs in its
+        # kernel's worker process, which neither holds nor can read the grant token.
+        return grant_env.guard_python(LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
+                                                 ro=tuple(ro), rw=(ctx.outputs_dir, ctx.scratch)))
 
     # Returns: Completed when it answered with a report and its replay reproduced what the
     #   report cites; failed when it ended on a question to the person (exit 3), without a

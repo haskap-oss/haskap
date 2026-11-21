@@ -27,7 +27,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import confine  # noqa: E402
+import confine
 
 PREFIX = "HASKAP_TOOL__"
 

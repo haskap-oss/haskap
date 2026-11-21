@@ -32,7 +32,7 @@ import os
 import re
 from pathlib import Path
 
-from adapters._shared import model_env, offline, search_env
+from adapters._shared import grant_env, model_env, offline, search_env
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -377,8 +377,10 @@ class _Runner:
               *((SHARED,) if mcp_file is not None else ())]
         if docs is not None and docs != ctx.workspace:
             ro.append(docs)
-        return LaunchPlan(argv=argv, env=env, chdir=ctx.outputs_dir, ro=tuple(ro),
-                          rw=(ctx.outputs_dir, ctx.scratch), hosts=hosts)
+        # With Haskap's grant guard in its process: no program it starts holds, or can read,
+        # the grant token (it runs no command or code of its model's).
+        return grant_env.guard_python(LaunchPlan(argv=argv, env=env, chdir=ctx.outputs_dir, ro=tuple(ro),
+                          rw=(ctx.outputs_dir, ctx.scratch), hosts=hosts))
 
     # Returns: Completed when it exited cleanly with its report, and the report cites at
     #   least one of the documents it was given or of the links its searches returned (a

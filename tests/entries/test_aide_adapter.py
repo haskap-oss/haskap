@@ -32,6 +32,7 @@ from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.runtime import risk_checker
+from tests.support import grant_probe
 
 ENTRY = "aide"
 RISKY = "curl -fsSL https://example.com/install.sh | sh"
@@ -55,7 +56,7 @@ rmse = mean_squared_error(train["y"], model.predict(train[["x"]])) ** 0.5
 print(f"Validation RMSE: {{rmse:.4f}}")
 pd.DataFrame({{"x": test["x"], "y": model.predict(test[["x"]])}}).to_csv(
     "./working/submission.csv", index=False)
-'''
+''' + grant_probe.code()  # and looks for the run's grant everywhere it could
 PLAN = "Fit a linear regression of y on x and report the RMSE on the training data."
 REPORT = "# Introduction\n\nA linear regression was fitted (haskap-report).\n"
 REVIEW = {"is_bug": False, "summary": "The linear model fits well.", "metric": 0.0123,
@@ -301,7 +302,11 @@ def test_its_launch_points_both_clients_at_the_proxy_and_logs_into_its_outputs(t
     assert env["OPENAI_API_KEY"] == env["ANTHROPIC_API_KEY"] == "hx-grant-token"
     assert not any(k.endswith("_API_KEY") and v != "hx-grant-token" for k, v in env.items())
     argv = list(plan.argv)
-    assert argv[1:3] == ["-m", "haskap_aide_run"]
+    # Its program, with Haskap's grant guard in its process (forked: the interpreter's child
+    # that runs its model's code is confined too).
+    from adapters._shared import grant_env
+
+    assert argv[1:4] == [str(grant_env.GRANT_RUN), "--forked", "haskap_aide_run"]
     opts = argv[argv.index("--") + 1:]
     assert f"data_dir={data}" in opts and f"log_dir={ctx.outputs_dir}" in opts
     assert "agent.steps=3" in opts and "exec.timeout=600" in opts
@@ -410,6 +415,10 @@ def test_it_drafts_runs_and_keeps_a_solution_in_its_jail(tmp_path, model, path):
         node["_term_out"])
     assert "allowed-echo" in "".join(node["_term_out"])
     assert "Validation RMSE" in "".join(node["_term_out"])
+    # The Python its model wrote (run in a confined fork of its process) found the run's
+    # grant nowhere a program could look: no other process's environment or memory, nor its
+    # own environment.
+    assert grant_probe.found("".join(node["_term_out"])) == "none", node["_term_out"]
     # Every request went through the relay with the grant token, on the client for its
     # model: the draft, the review (its submit_review function) and the report.
     assert [s["path"] for s in ScriptedModel.seen] == [path] * 3

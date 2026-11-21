@@ -7,7 +7,10 @@
 #   recommendations, one proposal and one evaluation at a time, its own price table only
 #   (SHINKA_PRICING_MODE=offline), and its own spending cap (evo.max_api_costs) beside
 #   Haskap's. Then writes its best program into the working copy (evolved.<ext>), its best
-#   score and metrics (OUT/best.json) and a short report (OUT/report.md).
+#   score and metrics (OUT/best.json) and a short report (OUT/report.md). ShinkaEvolve runs
+#   with Haskap's grant guard in its process (injail/grant_run.py, when HASKAP_SHARED names
+#   the helpers), and this program marks itself non-dumpable, so no program it starts can
+#   read the grant token.
 # Used by: adapters/shinka_evolve_adapter/runner.py (run inside the entry's jail with the
 #   installation's Python: python -I haskap_shinka_run.py ...).
 #
@@ -22,6 +25,20 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+
+# Marks this process (which holds the grant token in its environment) non-dumpable, so no
+# other process of the jail can read its /proc environ (injail/confine.py, from HASKAP_SHARED).
+# Returns: What its child must run before its program starts: made dumpable again, so the exec
+#   check can read the program it starts (None when not marked).
+def _not_dumpable():
+    shared = os.environ.get("HASKAP_SHARED")
+    if not shared:
+        return None
+    sys.path.insert(0, shared)
+    import confine
+
+    return confine.dumpable_again if confine.not_dumpable() else None
 
 
 # Returns: The task folder's initial program (initial.<ext>, ShinkaEvolve's contract), or None.
@@ -48,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-cost", type=float, required=True)
     ap.add_argument("--timeout", type=int, default=7000)
     args = ap.parse_args(argv)
+    again = _not_dumpable()
     work = args.work
     shutil.rmtree(work, ignore_errors=True)
     task_dir = work / "task"
@@ -60,7 +78,12 @@ def main(argv: list[str] | None = None) -> int:
             "evo.task_sys_msg": args.task_text.read_text(encoding="utf-8").strip(),
             "evo.max_api_costs": f"{args.max_cost:g}",
             "evo.init_program_path": initial.name if initial else "initial.py"}
-    cmd = [args.python, "-m", "shinka.cli.run", "--task-dir", str(task_dir),
+    # With Haskap's grant guard in its process (injail/grant_run.py), so neither the
+    # evaluations of the programs its model writes nor any other program it starts sees the
+    # grant token, nor can read it from another process.
+    run_module = ([str(Path(os.environ["HASKAP_SHARED"]) / "grant_run.py")]
+                  if os.environ.get("HASKAP_SHARED") else ["-m"])
+    cmd = [args.python, *run_module, "shinka.cli.run", "--task-dir", str(task_dir),
            "--results_dir", str(results), "--num_generations", str(args.generations),
            "--max-evaluation-jobs", "1", "--max-proposal-jobs", "1",
            *[x for k, v in sets.items() for x in ("--set", f"{k}={v}")]]
@@ -71,7 +94,8 @@ def main(argv: list[str] | None = None) -> int:
             # its files (its data) relative to where it runs, as Haskap's measure runs it from
             # a copy of the result.
             ran = subprocess.run(cmd, cwd=task_dir, env=env, stdin=subprocess.DEVNULL, stdout=log,
-                                 stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
+                                 stderr=subprocess.STDOUT, timeout=args.timeout, check=False,
+                                 preexec_fn=again)
             code = ran.returncode
         except subprocess.TimeoutExpired:
             code = "timeout"

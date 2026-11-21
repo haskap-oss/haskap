@@ -30,8 +30,8 @@ import pytest
 
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
-from tests.support import grant_probe
 from harness.runtime import proxy, risk_checker
+from tests.support import grant_probe
 
 HERE = Path(__file__).resolve().parents[2]
 PLUGIN = HERE / "adapters" / "opencode_adapter" / "plugin" / "index.js"

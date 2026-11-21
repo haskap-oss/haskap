@@ -112,6 +112,7 @@ risk:
   reasons:
     - Imports and runs the project's code (in a copy of the working copy, with no network but Haskap's model proxy) to write tests for it; every program it starts is checked at the kernel first. Its tests are a code change, checked and approved like any other.
     - In its model-assisted mode, the module's source (up to 64,000 characters) is sent to the run's model through Haskap's proxy, on the run's grant and limits.
+    - "With its model, the test ideas it asks for run in the same process as its model client, which holds the run's grant: code could read it there. The grant is valid only for this run and revoked when it ends."
 tests:
   offline: [tests/entries/test_code_quality_entries.py]
   live: [claude_sub, chatgpt_sub]

@@ -90,7 +90,7 @@ def retry_after(r: Reply) -> float | None:
         return None
     import datetime
 
-    return max(0.0, (when - datetime.datetime.now(datetime.timezone.utc)).total_seconds())
+    return max(0.0, (when - datetime.datetime.now(datetime.UTC)).total_seconds())
 
 
 # Returns: every session id a request's input shows, in order.
