@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/deeptools-overrides.txt
+# Purpose: The packages of deeptools.in published only as source, kept out of the wheel lock and built from their archives instead (deeptools.builds).
+# Used by: maintainers, when a pin moves.
+deeptoolsintervals ; sys_platform == "never"

@@ -1,0 +1,6 @@
+# adapters/scientific_skills_adapter/envs/flowkit-build.in
+# Purpose: The build requirements of flowkit.builds, installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... flowkit-build.in -o flowkit-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel

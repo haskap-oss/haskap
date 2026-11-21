@@ -1,6 +1,6 @@
 # tests/entries/test_scientific_skills.py
 # Purpose: Checks the Scientific Skills pack (K-Dense's scientific-agent-skills, all 177 kept):
-#   138 offered (its OpenRouter, OpenAI and Anthropic calls through the proxy, its services on
+#   153 offered (its OpenRouter, OpenAI and Anthropic calls through the proxy, its services on
 #   the person's connected accounts), each left out for its stated reason (a licence that is
 #   not open source, a tool outside Python, a package published only as source, a web app or
 #   a desktop app), every offered skill's licence open; its scientific Python hash-locked from wheels with PyTorch the CPU-only build and no
@@ -50,7 +50,17 @@ SERVICE_ENVS = {"adaptyv": ("adaptyv", "adaptyv"), "alphagenome": ("alphagenome"
                 "hugging-science": ("transformers", "gradio_client"),
                 "cirq": ("cirq-google", "cirq_google"),
                 "pennylane": ("pennylane", "pennylane_qiskit"),
-                "citation-management": ("scholarly", "scholarly")}
+                "citation-management": ("scholarly", "scholarly"),
+                # The skills whose packages are only source or need another NumPy, PyTorch or
+                # Python: each on its own environment.
+                "13c-metabolic-flux": ("mfa", "mfapy"), "deeptools": ("deeptools", "deeptools"),
+                "etetoolkit": ("ete", "ete4"), "flowkit": ("flowkit", "flowkit"),
+                "histolab": ("histolab", "histolab"),
+                "opentrons-integration": ("opentrons", "opentrons"),
+                "phylogenetics": ("phylo", "ete3"), "pyhealth": ("pyhealth", "pyhealth"),
+                "pytdc": ("pytdc", "tdc"), "scvelo": ("velocity", "scvelo"),
+                "scvi-tools": ("scvi", "scvi"), "tellurium": ("tellurium", "tellurium"),
+                "torchdrug": ("torchdrug", "torchdrug"), "vaex": ("vaex", "vaex")}
 # Its layer of optional plugins over the main environment, and modules the main python3 then
 # imports from it.
 EXTRAS = ("qiskit_ibm_runtime", "qiskit_algorithms", "qiskit_machine_learning", "qiskit_nature",
@@ -75,7 +85,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     offered = {s.name for s in m.pack.skills}
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
     # Every skill is kept; those not offered are each named in its manifest with the reason.
-    assert len(kept) == 177 and len(offered) == 138 and offered <= kept
+    assert len(kept) == 177 and len(offered) == 153 and offered <= kept
     header = (e.adapter_dir / "manifest.yaml").read_text()
     for name in kept - offered:
         assert f"# * {name}:" in header or f" {name}," in header or f", {name}:" in header, name
@@ -97,9 +107,8 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     assert m.pack.tools["uv"] == "uv/uv" and m.compute.gpu == "optional"
     # Nothing from a package index while it runs: its packages are installed with it.
     assert {m.pack.env[k] for k in ("UV_OFFLINE", "UV_NO_INDEX", "PIP_NO_INDEX")} == {"1"}
-    for gone in ("rowan", "matlab", "flowkit",
-                 "what-if-oracle", "deepspot-m", "nextflow", "scvi-tools", "pytdc", "vaex",
-                 "pyhealth", "13c-metabolic-flux"):
+    for gone in ("rowan", "what-if-oracle", "deepspot-m", "nextflow", "pathml", "pufferlib",
+                 "tiledbvcf"):
         assert gone not in offered and f" {gone}" in header, gone
     # Every offered skill's own licence (its front matter) is an open one.
     for s in m.pack.skills:
@@ -137,7 +146,8 @@ def test_its_service_sdks_are_hash_locked_environments_installed_with_it():
     for name, env in envs.items():
         text = (e.adapter_dir / env.lockfile).read_text()
         pins = [ln for ln in text.splitlines() if ln and not ln[0].isspace() and ln[0] != "#"]
-        assert pins and all(("==" in ln or " @ https://download-r2.pytorch.org/whl/cpu/" in ln)
+        assert pins and all(("==" in ln or " @ https://download-r2.pytorch.org/whl/cpu/" in ln
+                             or " @ https://data.pyg.org/whl/" in ln)
                             and ln.rstrip().endswith("\\") for ln in pins), name
         assert "--hash=sha256:" in text, name
         if env.builds:
@@ -171,6 +181,9 @@ def _imports() -> set[str]:
     e = _entry()
     found: set[str] = set()
     for s in e.manifest.pack.skills:
+        if s.name in SERVICE_ENVS:
+            # Its scripts run on its own environment, checked in its jail below.
+            continue
         folder = e.source_dir / s.path
         local = {p.stem for p in folder.rglob("*.py")} | {p.name for p in folder.rglob("*")
                                                           if p.is_dir()}

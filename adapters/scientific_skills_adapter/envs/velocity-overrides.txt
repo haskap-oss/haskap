@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/velocity-overrides.txt
+# Purpose: The packages of velocity.in published only as source, kept out of the wheel lock and built from their archives instead (velocity.builds).
+# Used by: maintainers, when a pin moves.
+loompy ; sys_platform == "never"

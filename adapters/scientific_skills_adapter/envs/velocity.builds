@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/velocity.builds
+# Purpose: The archives velocity's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.source_build); their build requirements in velocity-build.lock.
+# Used by: maintainers, when a pin moves.
+https://files.pythonhosted.org/packages/c0/41/6d499b9b63406b204dd551002712c088abf0e130686721f403aa105736ba/loompy-3.0.8.tar.gz --hash=sha256:c1f48d0bf21aa2bbdeee21a0577553cba9609d9435d7c32b687686bbb5869ca7

@@ -37,6 +37,20 @@ their descriptions.
   | cirq | `{install}/envs/cirq-google/bin/python` for cirq-google (Google's devices) |
   | pennylane | `{install}/envs/pennylane/bin/python` for its device plugins (Qiskit, Cirq, IonQ, Braket) |
   | citation-management | `{install}/envs/scholarly/bin/python` for its Google Scholar search |
+  | 13c-metabolic-flux | `{install}/envs/mfa/bin/python` (mfapy at its commit, NLopt) |
+  | deeptools | `{install}/envs/deeptools/bin/` (deepTools 4.0.0 and its commands) |
+  | etetoolkit | `{install}/envs/ete/bin/python` (ete4 4.4.0 with its rendering) |
+  | flowkit | `{install}/envs/flowkit/bin/python` (FlowKit 1.3.2) |
+  | histolab | `{install}/envs/histolab/bin/python` (histolab 0.7.0, OpenSlide; Python 3.10) |
+  | opentrons-integration | `{install}/envs/opentrons/bin/python` and `.../bin/opentrons_simulate` |
+  | phylogenetics | `{install}/envs/phylo/bin/python` (ete3 3.1.3, PyQt5) |
+  | pyhealth | `{install}/envs/pyhealth/bin/python` (PyHealth 2.1.0) |
+  | pytdc | `{install}/envs/pytdc/bin/python` (PyTDC 1.1.15; Python 3.11) |
+  | scvelo | `{install}/envs/velocity/bin/python` (scVelo 0.3.4 with its pins) |
+  | scvi-tools | `{install}/envs/scvi/bin/python` (scvi-tools 1.5.1, scanpy 1.12.4) |
+  | tellurium | `{install}/envs/tellurium/bin/python` (Tellurium 2.2.13.1 and its libraries) |
+  | torchdrug | `{install}/envs/torchdrug/bin/python` (TorchDrug 0.2.1, PyTorch 2.0; Python 3.10) |
+  | vaex | `{install}/envs/vaex/bin/python` (vaex-core 4.19.0, vaex-hdf5, vaex-viz, vaex-ml) |
   | transformers' ONNX export | `{install}/envs/waypoint/bin/python` (optimum-onnx needs Transformers 4.57) |
 
   The optional plugins and companions other skills add (Qiskit's add-ons and IBM Runtime,

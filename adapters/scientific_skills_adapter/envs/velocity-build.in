@@ -1,0 +1,6 @@
+# adapters/scientific_skills_adapter/envs/velocity-build.in
+# Purpose: The build requirements of velocity.builds, installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... velocity-build.in -o velocity-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel

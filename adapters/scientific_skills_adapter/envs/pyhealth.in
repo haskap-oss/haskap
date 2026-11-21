@@ -1,0 +1,6 @@
+# adapters/scientific_skills_adapter/envs/pyhealth.in
+# Purpose: pyhealth: PyHealth 2.1.0 (NumPy 2, PyTorch 2.10 or later, here on the CPU)
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 pyhealth.in -o pyhealth.lock
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.11.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+pyhealth==2.1.0

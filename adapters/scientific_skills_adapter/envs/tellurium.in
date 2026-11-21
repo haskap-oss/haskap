@@ -1,0 +1,10 @@
+# adapters/scientific_skills_adapter/envs/tellurium.in
+# Purpose: tellurium: Tellurium and its libraries as its SKILL.md pins them (its libroadrunner loads libpython by name: the environment loads the pinned interpreter's first)
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 tellurium.in -o tellurium.lock
+# Used by: maintainers, when a pin moves.
+tellurium==2.2.13.1
+libroadrunner==2.10.0
+antimony==3.2.0
+python-libsbml==5.21.2
+python-libsedml==2.0.34
+python-libcombine==0.2.20

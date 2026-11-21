@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/ete-overrides.txt
+# Purpose: The packages of ete.in published only as source, kept out of the wheel lock and built from their archives instead (ete.builds).
+# Used by: maintainers, when a pin moves.
+ete4 ; sys_platform == "never"

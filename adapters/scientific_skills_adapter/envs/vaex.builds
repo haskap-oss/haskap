@@ -1,0 +1,5 @@
+# adapters/scientific_skills_adapter/envs/vaex.builds
+# Purpose: The archives vaex's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.source_build); their build requirements in vaex-build.lock.
+# Used by: maintainers, when a pin moves.
+https://files.pythonhosted.org/packages/9a/25/58f13028bc43c2d219e32402995275ed577cb02da7e43876a4020727c66a/aplus-0.11.0.tar.gz --hash=sha256:4f57025413bd9611fb54782b8f46946ea874ae7bb6dd876c0ec45c6a8d60f6e7
+https://files.pythonhosted.org/packages/07/38/e321b0e05d8cc068a594279fb7c097efb1df66231c295d482d7ad51b6473/annoy-1.17.3.tar.gz --hash=sha256:9cbfebefe0a5f843eba29c6be4c84d601f4f41ad4ded0486f1b88c3b07739c15

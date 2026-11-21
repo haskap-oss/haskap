@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/flowkit-overrides.txt
+# Purpose: The packages of flowkit.in published only as source, kept out of the wheel lock and built from their archives instead (flowkit.builds).
+# Used by: maintainers, when a pin moves.
+flowio ; sys_platform == "never"

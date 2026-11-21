@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/pytdc.builds
+# Purpose: The archives pytdc's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.source_build); their build requirements in pytdc-build.lock.
+# Used by: maintainers, when a pin moves.
+https://files.pythonhosted.org/packages/db/bf/db7525f0e9c48d340a66ae11ed46bbb1966234660a6882ce47d1e1d52824/pytdc-1.1.15.tar.gz --hash=sha256:cd6164859af7b9b6f60e0c6d6e50679eacaffd09cfdea1acfc8bb7360e8e2205
