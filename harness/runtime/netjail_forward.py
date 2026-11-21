@@ -13,20 +13,42 @@
 #   * 127.0.0.1:DNS_PORT (UDP and TCP), where every DNS query is redirected: an A query's
 #     name asked of the gate (RESOLVE), answered with the public addresses the gate gives, or
 #     refused; any other query is answered with no records.
+#   With ``--intercept DIR`` (manifest ``intercept``: a tool that hard-codes a model
+#   provider's address), the hosts DIR's routes.json names are answered by the resolver with
+#   an address of its own (INTERCEPT_ADDRESS, so the namespace sends their connections here),
+#   and a connection whose TLS server name is one of them is ended here with that host's
+#   certificate (signed by the run's own authority, harness.entries.intercept): each request
+#   is read, its path given the proxy's own form (the route's prefix left out), every key the
+#   tool sent (Authorization, x-api-key, x-goog-api-key, a key= query) replaced by the run's
+#   grant token on that host's connection, and sent to the socket as a plain request to
+#   Haskap's proxy, whose answer goes back to the tool. One request per connection.
 #   Then it replaces itself with the command.
 # Used by: harness.runtime.jail (Forward with ``transparent``), harness.runtime.netjail.
 #
-#   python3 -I netjail_forward.py PORT TCP_PORT DNS_PORT SOCKET -- COMMAND [ARGS...]
+#   python3 -I netjail_forward.py PORT TCP_PORT DNS_PORT SOCKET [--intercept DIR]
+#       -- COMMAND [ARGS...]
 
 import json
 import os
 import resource
 import socket
+import ssl
 import struct
 import sys
 import threading
+import urllib.parse
 
 SO_ORIGINAL_DST = 80
+# The address an intercepted host is answered with (TEST-NET-2: never a real host), so its
+# connections go to the relay; and the routes and certificates' folder (``--intercept``).
+INTERCEPT_ADDRESS = "198.51.100.7"
+INTERCEPT = {"dir": "", "routes": {}}
+MAX_HEAD = 65536
+MAX_BODY = 64 * 1024 * 1024
+# The request headers that carry a key or name the connection: dropped, the grant's set.
+_DROPPED = {"host", "authorization", "x-api-key", "x-goog-api-key", "connection",
+            "content-length", "transfer-encoding", "proxy-authorization", "proxy-connection",
+            "keep-alive", "te", "upgrade"}
 
 
 def _pipe(a, b):
@@ -97,6 +119,8 @@ def _transparent(conn, path):
             first = b""
         conn.settimeout(None)
         name = _sni(first) or (_host(first) if port == 80 else "")
+        if port == 443 and name in INTERCEPT["routes"]:
+            return _intercept(conn, name, path)
         up = _gate(path)
         head = f"CONNECT {ip}:{port} HTTP/1.1\r\nHost: {ip}:{port}\r\n"
         if name and all(c.isalnum() or c in ".-" for c in name):
@@ -159,7 +183,9 @@ def _answer(path, query):
     name = ".".join(labels).rstrip(".").lower()
     addresses = []
     rcode = 0
-    if qd == 1 and qtype == 1 and name:
+    if qd == 1 and qtype == 1 and name in INTERCEPT["routes"]:
+        addresses = [INTERCEPT_ADDRESS]
+    elif qd == 1 and qtype == 1 and name:
         got = _resolve(path, name)
         if got is None:
             rcode = 5                                               # refused
@@ -195,6 +221,108 @@ def _dns_tcp_one(conn, path):
         pass
     finally:
         conn.close()
+
+
+# Returns: (the request's head lines, its body) read from ``f`` (a file over the TLS
+#   connection): its body by Content-Length, or decoded from chunks; None for no request.
+def _read_request(f):
+    head = b""
+    while not head.endswith(b"\r\n\r\n"):
+        line = f.readline(MAX_HEAD)
+        if not line:
+            return None
+        head += line
+        if len(head) > MAX_HEAD:
+            return None
+    lines = head.decode("latin-1").split("\r\n")[:-2]
+    fields = {}
+    for ln in lines[1:]:
+        k, _, v = ln.partition(":")
+        fields[k.strip().lower()] = v.strip()
+    body = b""
+    if "chunked" in fields.get("transfer-encoding", "").lower():
+        while True:
+            size = int(f.readline(1024).split(b";", 1)[0].strip() or b"0", 16)
+            if size == 0:
+                while f.readline(1024) not in (b"\r\n", b"\n", b""):
+                    pass
+                break
+            body += f.read(size)
+            f.readline(1024)
+            if len(body) > MAX_BODY:
+                return None
+    else:
+        n = int(fields.get("content-length") or 0)
+        if n > MAX_BODY:
+            return None
+        body = f.read(n) if n else b""
+    return lines, body
+
+
+# Returns: The request ``lines`` and ``body`` as the plain request the proxy takes for route
+#   ``route``: its path without the route's prefix (and any key= query), its key headers
+#   replaced by the run's grant token, Host the proxy's, and the connection closed after.
+def _to_proxy(lines, body, route):
+    method, target, _version = (lines[0].split(" ") + ["", "", ""])[:3]
+    url = urllib.parse.urlsplit(target)
+    path = url.path or "/"
+    strip = route.get("strip") or ""
+    if strip and (path == strip or path.startswith(strip + "/")):
+        path = path[len(strip):] or "/"
+    query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(
+        url.query, keep_blank_values=True) if k != "key"])
+    out = [f"{method} {path}{'?' + query if query else ''} HTTP/1.1", "Host: 127.0.0.1",
+           f"Authorization: Bearer {route['token']}", f"Content-Length: {len(body)}",
+           "Connection: close"]
+    for ln in lines[1:]:
+        k, _, v = ln.partition(":")
+        if k.strip().lower() not in _DROPPED:
+            out.append(f"{k.strip()}: {v.strip()}")
+    return ("\r\n".join(out) + "\r\n\r\n").encode("latin-1") + body
+
+
+# Ends the tool's TLS connection to intercepted ``name`` with its certificate, and sends its
+# request to Haskap's proxy through the socket at ``path`` on the run's grant; the proxy's
+# answer goes back to the tool, and the connection is closed.
+def _intercept(conn, name, path):
+    route = INTERCEPT["routes"][name]
+    try:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(os.path.join(INTERCEPT["dir"], f"host-{name}.pem"))
+        ctx.set_alpn_protocols(["http/1.1"])
+        tls = ctx.wrap_socket(conn, server_side=True)
+    except (OSError, ssl.SSLError):
+        conn.close()
+        return
+    try:
+        f = tls.makefile("rb")
+        got = _read_request(f)
+        if got is None:
+            tls.close()
+            return
+        up = _gate(path)
+        up.sendall(_to_proxy(got[0], got[1], route))
+        while True:
+            data = up.recv(65536)
+            if not data:
+                break
+            tls.sendall(data)
+        up.close()
+    except (OSError, ssl.SSLError, ValueError):
+        pass
+    finally:
+        try:
+            tls.close()
+        except OSError:
+            pass
+
+
+# Reads the interception's routes from folder ``where`` (``--intercept``).
+def load_intercept(where):
+    with open(os.path.join(where, "routes.json")) as f:
+        routes = json.load(f)
+    INTERCEPT["dir"] = where
+    INTERCEPT["routes"] = {str(k): v for k, v in routes.items() if isinstance(v, dict)}
 
 
 def _listen(port):
@@ -237,10 +365,15 @@ def main():
     # No core dump from the forwarder or the command it becomes (it would hold the jail's
     # memory, tokens included); soft and hard, so neither can raise it again.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    if len(sys.argv) < 7 or sys.argv[5] != "--":
-        raise SystemExit("usage: netjail_forward.py PORT TCP_PORT DNS_PORT SOCKET -- COMMAND")
-    port, tcp, dns, path = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
-    command = sys.argv[6:]
+    argv = sys.argv[1:]
+    if len(argv) >= 6 and argv[4] == "--intercept":
+        load_intercept(argv[5])
+        argv = argv[:4] + argv[6:]
+    if len(argv) < 6 or argv[4] != "--":
+        raise SystemExit("usage: netjail_forward.py PORT TCP_PORT DNS_PORT SOCKET "
+                         "[--intercept DIR] -- COMMAND")
+    port, tcp, dns, path = int(argv[0]), int(argv[1]), int(argv[2]), argv[3]
+    command = argv[5:]
     r, w = os.pipe()
     if os.fork() == 0:
         os.close(r)

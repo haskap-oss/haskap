@@ -12,6 +12,9 @@ DuckDB, openpyxl and pyarrow already installed: do not install anything.
 - **No connectors.** No data warehouse, notebook or analytics tool is connected. Work on the
   files and databases in the working copy; run SQL on them with DuckDB
   (`python3 -c "import duckdb; ..."`), as the skills say to do without a connector.
+  data-context-extractor discovers the schema the same way, from a DuckDB database, an
+  SQLite one (Python's own sqlite3) or the CSV and Parquet files in the working copy, and
+  writes its skill there.
 - **No network.** Do not fetch data or pages. A dashboard page may load its chart library
   from its CDN when the person opens it; nothing else is fetched.
 - **Nobody is there to answer questions.** Where a skill would ask, decide from the task and

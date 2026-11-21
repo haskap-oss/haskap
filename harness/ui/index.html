@@ -5304,6 +5304,10 @@ const HELP = [
     '**Models and limits.** Z.ai has no model list to read, so Haskap pins its GLM models from Z.ai’s docs (read 2026-11-20): GLM-5.3, GLM-5.3-Flash, GLM-5.3-FlashX and GLM-5.2 with a 1M-token window, GLM-5.1, GLM-5 and GLM-4.7 with 200K, each up to 128K output, at the prices on Z.ai’s pricing page. The China platform bills in CNY at its own prices, so the spending limit is approximate there. No image input and no web search.',
     '**Haskap cannot read or change** your balance or bundles. Settings: `z.ai/manage-apikey/billing`, or the bigmodel.cn finance center for China accounts.'],
    links: [['Model providers', 'settings', 'models']]},
+  {id: 'provider-gemini', sub: true, q: 'Gemini API (Google)', a: [
+    'A pay-per-use key from Google AI Studio for Google’s Gemini models, billed per token to the Google Cloud project the key belongs to (turn on billing for it: the paid tier). Runs use its Gemini 4 models through Google’s OpenAI-compatible endpoint. Entries that use Gemini themselves (Google Search grounding, pictures as material, image making, speech) use the same key through Haskap’s Gemini route, whatever model the run uses. Each call, and each Google search it runs, counts toward the run’s API spending limit; searches also count toward the run’s search limit and are recorded.',
+    '**Haskap cannot read or change** your balance, quotas or Google’s free search allowance (it charges every search at the paid rate). Settings: `aistudio.google.com`.'],
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-qwen', sub: true, q: 'Qwen API (Alibaba Cloud)', a: [
     'A pay-per-use key from Alibaba Cloud Model Studio, for Qwen models, billed per token to your Alibaba Cloud account in the key’s region. A key works only in its region (Singapore or China). Once Singapore’s free quota for new accounts is used up, billing goes on unless Free Quota Only is on. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance or quotas. Settings: `modelstudio.console.alibabacloud.com` (Singapore) or `bailian.console.aliyun.com` (China).'],
