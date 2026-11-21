@@ -37,7 +37,7 @@
 # torch-cluster builds), opentrons-integration and pyhealth (their own NumPy and PyTorch),
 # histolab (Python 3.10, OpenSlide from the openslide-bin wheel, preloaded), tellurium (the
 # pinned interpreter's libpython preloaded), datalad (git-annex from its PyPI wheel),
-# timesfm-forecasting (its checkpoints from Hugging Face when it runs) and matlab (its Python
+# timesfm-forecasting (its checkpoints pinned by sha256 and installed) and matlab (its Python
 # tools and code; MATLAB itself is the person's own, proprietary and licensed per person, and
 # GNU Octave is not installed).
 # Kept but not offered (22), each for its reason:
@@ -58,7 +58,8 @@
 # * omero-integration: omero-py needs zeroc-ice 3.6, which has no wheel for Python 3.12.
 # * diffdock: its code is not published as a package and its weights are not installed.
 # * rowan: its SKILL.md declares a proprietary licence.
-# * what-if-oracle: its licence is CC BY-NC-SA 4.0 (non-commercial).
+# * what-if-oracle: its licence is CC BY-NC-SA 4.0 (non-commercial): offered as its own entry
+#   in the non-free area (adapters/what_if_oracle_adapter), not here.
 # * deepspot-m: its licence is PolyForm Noncommercial.
 schema: 1
 id: scientific-skills
@@ -90,6 +91,32 @@ install:
       unpack: tar.xz
       to: tex
       strip: 1
+  # timesfm-forecasting's checkpoints, from Google's own Hugging Face repositories at the
+  # revisions its SKILL.md names (TimesFM 2.5 200M at 1d952420, the one its code loads; TimesFM
+  # 3.0 at 43046b85, whose card it names), each file by its sha256 (the weights' Git LFS
+  # sha256; the configs' taken 2026-11-21), so nothing is downloaded while it runs. Its brief
+  # loads them from {install}/models/<name> (from_pretrained takes a folder).
+  data:
+    - url: https://huggingface.co/google/timesfm-2.5-200m-pytorch/resolve/1d952420fba87f3c6dee4f240de0f1a0fbc790e3/config.json
+      sha256: cd3315b760d5cc7e278d7afdf41b897031ced888fc6c115bd9b3ac0ea2c47408
+      size: 475
+      unpack: file
+      to: models/timesfm-2.5-200m-pytorch/config.json
+    - url: https://huggingface.co/google/timesfm-2.5-200m-pytorch/resolve/1d952420fba87f3c6dee4f240de0f1a0fbc790e3/model.safetensors
+      sha256: 2f776efe6245e42b24bc4153ffdf61810140210e4bd3b01fb21f7aa779ab6ce8
+      size: 925181104
+      unpack: file
+      to: models/timesfm-2.5-200m-pytorch/model.safetensors
+    - url: https://huggingface.co/google/timesfm-3.0-pytorch/resolve/43046b85ec22d584a13f8098c2ed39c889e129c2/config.json
+      sha256: ff17bbc07b792c5a904cca265b8468579d736a4fe84981da25eb871b0a125bc6
+      size: 1273
+      unpack: file
+      to: models/timesfm-3.0-pytorch/config.json
+    - url: https://huggingface.co/google/timesfm-3.0-pytorch/resolve/43046b85ec22d584a13f8098c2ed39c889e129c2/model.safetensors
+      sha256: a7592b0a8432baee54483254e5647856911ce69e09d09a9bb65904b2d98f17da
+      size: 1322898824
+      unpack: file
+      to: models/timesfm-3.0-pytorch/model.safetensors
   extra:
     linux-x64:
       # The poster and slide packages TinyTeX lacks, from TeX Live 2025's frozen final archive
@@ -367,8 +394,7 @@ pack:
       path: skills/timesfm-forecasting
       risk: R1
       note: >-
-        Its model's checkpoint comes from Hugging Face when it runs, through the public-web way
-        out.
+        Its TimesFM 2.5 and 3.0 checkpoints are pinned by sha256 and installed with it.
     # Each asks OpenRouter itself (an image model, or Perplexity's Sonar), through Haskap's
     # proxy on the run's OpenRouter connection, under the run's spending limit.
     - {name: generate-image, path: skills/generate-image, risk: R1}

@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -45,20 +46,32 @@ DOCUMENT_TYPES = frozenset({"pdf", "txt", "html", "htm", "md", "doc", "docx", "p
 # retriever and its inline pictures off (as upstream), its PDF and Word copies on (as its
 # command line makes them).
 SETTINGS = {"arxiv": False, "images": False, "pdf": True, "docx": True}
-_SETTING = re.compile(r"^\s*(arxiv|images|pdf|docx)\s*:\s*(on|off|yes|no|true|false)\s*$",
-                      re.IGNORECASE)
+_SETTING = re.compile(r"^\s*(arxiv|images|pdf|docx)\s*:\s*(on|off|yes|no|true|false|google|"
+                      r"modelslab)\s*$", re.IGNORECASE)
+# Its picture providers (gpt_researcher/skills/image_generator.py): "google" (Gemini's image
+# models, through Haskap's Gemini route) or "modelslab" (ModelsLab's, on the person's own
+# account, its key read from a file of the run's scratch by the shim).
+IMAGE_PROVIDERS = ("google", "modelslab")
+# The file of the run's scratch its shim reads the person's account keys from (never its
+# environment), mode 0600, gone with the scratch when the run ends.
+ACCOUNTS_FILE = "haskap-accounts.json"
 # The hosts its arXiv retriever reaches: arXiv's API, and the papers it then reads.
 ARXIV_HOSTS = ("export.arxiv.org", "arxiv.org")
 
 
-# Returns: (the question, its settings {name: bool}) from the task's text: its first lines
-#   "arxiv: on", "images: on", "pdf: off" or "docx: off", in any order, are its settings.
-def settings_of(text: str) -> tuple[str, dict[str, bool]]:
+# Returns: (the question, its settings) from the task's text: its first lines "arxiv: on",
+#   "images: on" (or "images: modelslab"), "pdf: off" or "docx: off", in any order, are its
+#   settings: each True or False, but "images", which is False or its picture provider.
+def settings_of(text: str) -> tuple[str, dict]:
     lines = text.strip().splitlines()
-    out = dict(SETTINGS)
+    out: dict = dict(SETTINGS)
     while lines and _SETTING.match(lines[0]):
-        key, value = _SETTING.match(lines[0]).groups()
-        out[key.lower()] = value.lower() in ("on", "yes", "true")
+        key, value = (g.lower() for g in _SETTING.match(lines[0]).groups())
+        on = value in ("on", "yes", "true", *IMAGE_PROVIDERS)
+        if key == "images":
+            out[key] = (value if value in IMAGE_PROVIDERS else "google") if on else False
+        else:
+            out[key] = on
         lines = lines[1:]
     return "\n".join(lines).strip(), out
 
@@ -283,7 +296,22 @@ class _Runner:
         hosts = remote_hosts(servers)
         # Its arXiv retriever's hosts are its manifest's own (network.hosts): through its one
         # way out, like a remote MCP server's.
-        out_way = bool(hosts) or settings["arxiv"]
+        out_way = bool(hosts) or settings["arxiv"] or settings["images"] == "modelslab"
+        accounts_file = None
+        if settings["images"] == "modelslab":
+            # ModelsLab's pictures on the person's own account: its key in a file of the run's
+            # scratch the shim reads (never in its environment).
+            from harness.entries import accounts
+
+            key = accounts.env_for(ctx.entry.manifest).get("MODELSLAB_API_KEY", "")
+            if not key:
+                raise ValueError("its ModelsLab pictures need your ModelsLab account: connect it "
+                                 "on GPT Researcher's page (Setup)")
+            accounts_file = ctx.scratch / ACCOUNTS_FILE
+            accounts_file.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(accounts_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump({"MODELSLAB_API_KEY": key}, fh)
         argv = (str(python), str(HERE / "shim" / "haskap_gptr_main.py"), str(source / "cli.py"),
                 question,
                 "--report_type", "research_report", "--report_source", report_source,
@@ -321,9 +349,13 @@ class _Runner:
             # provider: Gemini's image models through google-genai, whose address is stood in
             # for in its jail and sent to Haskap's Gemini route; the key is the run's grant
             # token, the proxy adds the real one).
+            # Or its "modelslab" provider: ModelsLab's API and the pictures it serves, through
+            # its one way out (network.hosts), on the person's ModelsLab account.
             "IMAGE_GENERATION_ENABLED": "true" if settings["images"] else "false",
             **({"IMAGE_GENERATION_PROVIDER": "google", "GEMINI_API_KEY": ctx.proxy_token}
-               if settings["images"] else {}),
+               if settings["images"] == "google" else {}),
+            **({"IMAGE_GENERATION_PROVIDER": "modelslab",
+                "HASKAP_GPTR_ACCOUNTS": str(accounts_file)} if accounts_file else {}),
             "FAST_LLM": llm, "SMART_LLM": llm, "STRATEGIC_LLM": llm,
             # No telemetry, tracing or downloads (LangSmith, unstructured's analytics,
             # Hugging Face, NLTK data, LiteLLM's model map).

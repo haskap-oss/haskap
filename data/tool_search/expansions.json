@@ -6447,6 +6447,14 @@
     "People ask for this when they need Rule Tiles, hex or isometric grids, or tiles set from code in a Unity 2D game.",
     "People ask for this when Unity cannot find RuleTile or their tile palette is not working."
    ]
+  },
+  "what-if-oracle/what-if-oracle": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to know what happens to their research plan if things go better or worse than expected.",
+    "People ask for this when they need contingency plans for a study before they commit money or time to it.",
+    "People ask for this when they want favourable, adverse and wild-card scenarios for a scientific decision, with the triggers to watch."
+   ]
   }
  }
 }

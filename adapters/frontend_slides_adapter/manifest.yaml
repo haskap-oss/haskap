@@ -3,7 +3,9 @@
 # agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
 # catalog_upstream/frontend-slides, are offered read-only to a host agent entry, which does the work under the
-# host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+# host's adapter and Haskap's controls. Its connections are its hosts'. Its PowerPoint
+# conversion (Phase 4, scripts/extract-pptx.py) runs on its own hash-locked Python with
+# python-pptx (requirements.in), first on its host's PATH.
 # Its brief (brief.md): where the skill asks, it asks the person on the run page (Haskap's
 # ask_person tool, harness.entries.ask_person), and its style previews are served in its jail
 # for the person to open from the run's page (sandbox.preview) before they pick one.
@@ -27,7 +29,11 @@ upstream:
 source:
   path: catalog_upstream/frontend-slides
 install:
-  method: none
+  # Its PowerPoint conversion's Python (python-pptx), every wheel by its hash.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -36,9 +42,11 @@ pack:
       path: plugins/frontend-slides/skills/frontend-slides
       risk: R1
       note: >-
-        Its PDF export, its Vercel deploy (they need the network) and PowerPoint conversion
-        (it needs python-pptx) do not work in the sandbox; the HTML deck does.
+        Its PowerPoint conversion works here. Its PDF export (which installs Playwright and a
+        browser from the internet while it runs) and its Vercel deploy (your Vercel account)
+        do not, yet.
   brief: brief.md
+  python: venv
 entry_points:
   - id: slides
     summary: Writes the deck as a single HTML file in the working copy.
@@ -76,7 +84,7 @@ risk:
   reasons:
     - Its skill may try the scripts it bundles (PowerPoint extraction, PDF export, deploy); each command is checked first and the sandbox has no network.
 tests:
-  offline: [tests/entries/test_skill_packs.py]
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_frontend_slides_pack.py]
   live: [claude_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
@@ -87,8 +95,8 @@ usage:
 # frontend-slides/SKILL.md: Phase 0 the mode; Phase 1 the content, from the task here; Phase 2
 # three single-slide style previews (a preset, a bold template, a wildcard) and a pick; Phase 3
 # the deck on its fixed 1920x1080 stage, verified for overflow and overlap; Mode C's rules for
-# an existing deck). Its PowerPoint conversion (Phase 4: python-pptx) and sharing (Phase 6:
-# Vercel, PDF) cannot run here. Its questions and its style pick are asked of you on the run
+# an existing deck; its PowerPoint conversion, Phase 4, on its own python-pptx). Its sharing
+# (Phase 6: Vercel, PDF) cannot run here yet. Its questions and its style pick are asked of you on the run
 # page (brief.md), the previews opened from it. One agent, on your host agent.
 graph:
   rows:

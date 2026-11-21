@@ -9,6 +9,10 @@
 #   check (risk_client, on the run's risk socket): one refused is left out, and why is
 #   printed; a remote one is reached through the run's one way out, which allows exactly the
 #   hosts the run was given. With no servers, cli.py runs exactly as it would on its own.
+#   The person's account keys a run needs (ModelsLab's, for its "modelslab" pictures) are read
+#   from the file HASKAP_GPTR_ACCOUNTS names (written by the runner in the run's scratch, mode
+#   0600) into this process's own environment, where GPT Researcher reads them; they are never
+#   in the jail's environment.
 # Used by: adapters/gpt_researcher_adapter/runner.py (its argv, this folder on PYTHONPATH).
 
 from __future__ import annotations
@@ -72,8 +76,21 @@ def checked(servers: list[dict]) -> list[dict]:
     return out
 
 
+# Puts the account keys of the file HASKAP_GPTR_ACCOUNTS names into this process's environment.
+def load_accounts() -> None:
+    path = os.environ.pop("HASKAP_GPTR_ACCOUNTS", "")
+    if not path:
+        return
+    with open(path, encoding="utf-8") as fh:
+        got = json.load(fh)
+    for k, v in (got.items() if isinstance(got, dict) else ()):
+        if k == "MODELSLAB_API_KEY" and isinstance(v, str):
+            os.environ[k] = v
+
+
 def main(argv: list[str]) -> int:
     cli = argv[0]
+    load_accounts()
     servers = checked(configs())
     if servers:
         give(servers)
