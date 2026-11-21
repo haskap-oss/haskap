@@ -2804,7 +2804,8 @@ class _Handler(BaseHTTPRequestHandler):
         more = getattr(self, "_openrouter", None)
         worst = (size.bound_tokens * rate_in + int(requested or 0) * rate_out
                  + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0)
-                 + self._hosted_images_worst() + (more.extra_usd if more is not None else 0.0))
+                 + _Handler._hosted_images_worst(self)
+                 + (more.extra_usd if more is not None else 0.0))
         return key_spend_cap.refusal(worst)
 
     # Checks a request's measured input against its model's context window (leaving room
