@@ -3766,6 +3766,14 @@
     "People ask for this when saying \"stress test this plan\" or \"find the blind spots\"."
    ]
   },
+  "scientific-skills/13c-metabolic-flux": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they have carbon-13 labelling data and want to estimate the fluxes through a cell's metabolism.",
+    "People ask for this when they need to fit a metabolic model to mass isotopomer measurements and check how good the fit is.",
+    "People ask for this when they are planning a tracer experiment and want to know which labelled substrate tells them most."
+   ]
+  },
   "scientific-skills/adaptyv": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -3969,6 +3977,14 @@
     "People ask for this when a lookup must be cited and repeatable."
    ]
   },
+  "scientific-skills/datalad": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to version a large dataset with git without putting the data in git.",
+    "People ask for this when they need to get, update or publish a DataLad dataset and its files.",
+    "People ask for this when they want a reproducible record of which data and code produced a result."
+   ]
+  },
   "scientific-skills/datamol": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -3985,6 +4001,14 @@
     "People ask for this when featurizing SMILES, using graph neural networks, scaffold splits or masked labels.",
     "People ask for this when transferring a pretrained molecular encoder with validated chemistry ML.",
     "People ask for this when benchmarking models on MoleculeNet datasets."
+   ]
+  },
+  "scientific-skills/deeptools": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to turn aligned sequencing reads into coverage tracks they can view in a genome browser.",
+    "People ask for this when they need heatmaps or profiles of ChIP-seq or ATAC-seq signal around genes or peaks.",
+    "People ask for this when they want quality checks on sequencing samples, such as how well replicates correlate."
    ]
   },
   "scientific-skills/depmap": {
@@ -4021,6 +4045,14 @@
     "People ask for this when they are moving from fair-esm or Forge to the current ESM SDK."
    ]
   },
+  "scientific-skills/etetoolkit": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to read, edit, compare or draw a phylogenetic tree.",
+    "People ask for this when they need to annotate a tree with taxonomy or find duplication and speciation events in a gene tree.",
+    "People ask for this when they want to measure how different two trees are or prune a tree to some species."
+   ]
+  },
   "scientific-skills/exa-search": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4054,6 +4086,14 @@
     "People ask for this when extracting channel metadata or event data to NumPy, handling multi-dataset files or creating FCS 3.1 files.",
     "People ask for this when exporting FCS data to tables or repairing file format issues.",
     "People ask for this when compensation or gating is not needed, otherwise FlowKit is used."
+   ]
+  },
+  "scientific-skills/flowkit": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they have flow cytometry files and want gates, cell counts and population percentages.",
+    "People ask for this when they need to apply compensation and transforms to cytometry data reproducibly.",
+    "People ask for this when they want to reproduce a FlowJo workspace's gating in code."
    ]
   },
   "scientific-skills/fluidsim": {
@@ -4160,6 +4200,14 @@
     "People ask for this when working with genomic interval sets using the Gtars toolkit in Python, Rust or CLI: set algebra, overlaps, counts and coverage.",
     "People ask for this when doing tokenization, fragment processing, consensus regions or refget and BEDbase planning.",
     "People ask for this when running local inspections of interval data before upstream processing."
+   ]
+  },
+  "scientific-skills/histolab": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they have whole-slide pathology images and want to cut out tissue tiles for analysis.",
+    "People ask for this when they need to find the tissue on a slide and extract tiles by grid or by score.",
+    "People ask for this when they want to prepare a tile dataset from histology slides for a model."
    ]
   },
   "scientific-skills/hugging-science": {
@@ -4311,6 +4359,14 @@
     "People ask for this when doing LC-MS feature detection or proteomics instead, which needs pyopenms."
    ]
   },
+  "scientific-skills/matlab": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want MATLAB or GNU Octave code written, reviewed or explained.",
+    "People ask for this when they need to move MATLAB code to a newer release, to Octave or to Python.",
+    "People ask for this when they want to read a MAT file or plan how to run numerical code reproducibly."
+   ]
+  },
   "scientific-skills/matplotlib": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4436,6 +4492,14 @@
     "People ask for this when doing flow visualization with seeded particles."
    ]
   },
+  "scientific-skills/opentrons-integration": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want a protocol written for an Opentrons liquid-handling robot.",
+    "People ask for this when they need to check or simulate an Opentrons protocol before running it on the robot.",
+    "People ask for this when they want to set up the deck, labware and pipettes for an automated lab procedure."
+   ]
+  },
   "scientific-skills/optimize-for-gpu": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4503,6 +4567,14 @@
     "People ask for this when making quantum machine learning hybrid models with PyTorch or JAX.",
     "People ask for this when estimating molecular energies on a quantum simulator and moving circuits to provider plugins.",
     "People ask for this when training parameterized quantum circuits with gradient descent, like a neural network."
+   ]
+  },
+  "scientific-skills/phylogenetics": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they have sequences and want a phylogenetic tree built from them.",
+    "People ask for this when they need sequences aligned and a maximum-likelihood tree with branch support.",
+    "People ask for this when they want to see how a set of genes or species are related."
    ]
   },
   "scientific-skills/pkpd-modeling": {
@@ -4603,6 +4675,14 @@
     "People ask for this when opening a CT or MRI scan file to look at its header."
    ]
   },
+  "scientific-skills/pyhealth": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to build a clinical prediction model from electronic health records.",
+    "People ask for this when they need to predict mortality, readmission or length of stay from hospital data such as MIMIC.",
+    "People ask for this when they want to work with medical codes or recommend medications with machine learning."
+   ]
+  },
   "scientific-skills/pylabrobot": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4655,6 +4735,14 @@
     "People ask for this when doing pileups, coverage counts, indexing or tabix queries and CRAM reference handling.",
     "People ask for this when streaming through aligned sequencing reads and variant records at a low level.",
     "People ask for this when scripting HTSlib genomic file operations."
+   ]
+  },
+  "scientific-skills/pytdc": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want a benchmark dataset for drug discovery machine learning.",
+    "People ask for this when they need standard splits and metrics to evaluate a molecular property model.",
+    "People ask for this when they want to score generated molecules with a therapeutic oracle."
    ]
   },
   "scientific-skills/pytorch-lightning": {
@@ -4827,6 +4915,22 @@
     "People ask for this when using the scikit-survival Python package for time-to-event or lifetime prediction."
    ]
   },
+  "scientific-skills/scvelo": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want RNA velocity from single-cell data to see which way cells are changing.",
+    "People ask for this when they need latent time or the genes that drive a developmental trajectory.",
+    "People ask for this when they have spliced and unspliced counts and want velocity plots."
+   ]
+  },
+  "scientific-skills/scvi-tools": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to integrate single-cell datasets from different batches.",
+    "People ask for this when they need cell types annotated from a reference or differential expression with uncertainty.",
+    "People ask for this when they have CITE-seq or multiome data and want a joint model of it."
+   ]
+  },
   "scientific-skills/seaborn": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4907,6 +5011,22 @@
     "People ask for this when they want docking or binder design jobs run through Tamarind Bio."
    ]
   },
+  "scientific-skills/tellurium": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to simulate a biochemical reaction network over time.",
+    "People ask for this when they have an SBML or Antimony model and want to run it or change its parameters.",
+    "People ask for this when they need a reproducible simulation archive with SED-ML."
+   ]
+  },
+  "scientific-skills/timesfm-forecasting": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to forecast a time series with a pretrained model.",
+    "People ask for this when they need forecasts with uncertainty ranges for sales, demand or sensor data.",
+    "People ask for this when they want to add covariates to a time-series forecast without training a model."
+   ]
+  },
   "scientific-skills/torch-geometric": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4914,6 +5034,14 @@
     "People ask for this when using message passing layers such as GCN, GAT, GraphSAGE or GIN, heterogeneous graphs and neighbor sampling.",
     "People ask for this when making custom graph datasets for torch_geometric.",
     "People ask for this when doing deep learning on molecules, social networks or knowledge graphs."
+   ]
+  },
+  "scientific-skills/torchdrug": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want a graph neural network for molecular property prediction with TorchDrug.",
+    "People ask for this when they need to generate molecules or plan a retrosynthesis with machine learning.",
+    "People ask for this when they want to learn protein or knowledge-graph representations for drug discovery."
    ]
   },
   "scientific-skills/transformers": {
@@ -4958,6 +5086,14 @@
     "People ask for this when looking up the national debt (Debt to the Penny), Daily or Monthly Treasury Statements and Treasury auctions.",
     "People ask for this when finding interest rates, exchange rates, savings bonds or government revenue and spending statistics.",
     "People ask for this when asking how much the U.S. government owes or spends."
+   ]
+  },
+  "scientific-skills/vaex": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they have a table too big for memory and want statistics or plots from it.",
+    "People ask for this when they need to filter and convert large HDF5, Arrow, CSV or Parquet files quickly.",
+    "People ask for this when they want to engineer features on a huge dataset without loading it all."
    ]
   },
   "scientific-skills/venue-templates": {
@@ -6320,6 +6456,14 @@
     "People ask for this when a Unity player catches on the seams between tile colliders.",
     "People ask for this when they need Rule Tiles, hex or isometric grids, or tiles set from code in a Unity 2D game.",
     "People ask for this when Unity cannot find RuleTile or their tile palette is not working."
+   ]
+  },
+  "what-if-oracle/what-if-oracle": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to know what happens to their research plan if things go better or worse than expected.",
+    "People ask for this when they need contingency plans for a study before they commit money or time to it.",
+    "People ask for this when they want favourable, adverse and wild-card scenarios for a scientific decision, with the triggers to watch."
    ]
   }
  }

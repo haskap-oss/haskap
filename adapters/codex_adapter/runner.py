@@ -164,6 +164,19 @@ def _mcp(ctx, hook: str) -> tuple[list[str], list[str], dict]:
 _pack_mcp = _mcp
 
 
+# Returns: For a run whose skill pack's scripts start the pinned Codex (pack.clients codex),
+#   the setting that names the nested Codex's placeholder home as CODEX_HOME in the shells it
+#   runs (its own CODEX_HOME stays its own: harness.entries.packs.NESTED_CODEX_HOME); [] for
+#   any other run.
+def _nested_codex_home(ctx) -> list[str]:
+    from harness.entries import packs, registry
+
+    pack = registry.get(ctx.pack) if ctx.pack else None
+    if pack is None or pack.manifest.pack is None or "codex" not in pack.manifest.pack.clients:
+        return []
+    return [f"shell_environment_policy.set.CODEX_HOME={_toml(packs.NESTED_CODEX_HOME)}"]
+
+
 class _Runner:
 
     def prepare(self, ctx):
@@ -226,6 +239,7 @@ class _Runner:
             *(["skills.bundled.enabled=false"] if ctx.skills else []),
             "project_root_markers=[]",
             *mcp_over,
+            *_nested_codex_home(ctx),
         ]
         # Its hooks run only once trusted, unless told this run's hooks are already vetted:
         # the one hook is Haskap's own, shipped with this adapter.
@@ -298,6 +312,33 @@ class _WithoutSubagents:
 
     def interpret(self, *a):
         return self.inner.interpret(*a)
+
+
+# Returns: {"before": [...], "after": [...]}: the `-c` settings a nested Codex (a skill pack's
+#   scripts' `codex`, adapters/_shared/injail/nested_codex.py, pack.clients "codex") is given
+#   before its caller's and after them, so Haskap's controls win: as this runner gives its own
+#   Codex, its provider Haskap's proxy at ``base_url`` with its key in the variable ``key_env``
+#   (the pack's openai tool route), its hook ``hook``, the features off that are off here, and
+#   besides them its own sub-agents off (one level: it may not nest again) and
+#   HASKAP_NESTED_DEPTH set in every shell it runs; before its caller's, its provider's web
+#   search off unless the caller asks for it (Haskap's proxy records or refuses each search).
+def nested_settings(base_url: str, key_env: str, hook: str) -> dict[str, list[str]]:
+    p = f"model_providers.{PROVIDER}"
+    after = [
+        f'model_provider="{PROVIDER}"', f'{p}.name="Haskap"', f"{p}.base_url={_toml(base_url)}",
+        f"{p}.env_key={_toml(key_env)}", f'{p}.wire_api="responses"',
+        f"{p}.requires_openai_auth=false", f"{p}.supports_websockets=false",
+        "agents.enabled=false", "features.multi_agent=false", "features.multi_agent_v2=false",
+        "check_for_update_on_startup=false", "analytics.enabled=false",
+        'history.persistence="none"', "project_root_markers=[]",
+        "tools.experimental_request_user_input.enabled=false",
+        *(f"features.{f}=false" for f in FEATURES_OFF),
+        "features.hooks=true",
+        "hooks.PreToolUse=[{matcher=" + _toml("^Bash$") + ", hooks=[{type=\"command\", "
+        f"command={_toml(hook)}, timeout={HOOK_TIMEOUT}}}]}}]",
+        'shell_environment_policy.set.HASKAP_NESTED_DEPTH="1"',
+    ]
+    return {"before": ['web_search="disabled"'], "after": after}
 
 
 # Writes the model catalogue Codex is given for a run on model ``bare`` to ``out``, from the

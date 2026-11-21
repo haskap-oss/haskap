@@ -59,10 +59,12 @@ def test_anything_not_on_the_list_or_unreadable_is_not_free(expr):
 
 def test_every_licence_the_catalog_uses_is_known():
     # Each licence a manifest names today is on the list, but Claude Code's, Academic
-    # Research Skills' (CC BY-NC 4.0), CodeQL's (GitHub's CodeQL Terms) and Unity's (Unity's
-    # terms, on the person's own plan), whose limit Haskap knows (NON_FREE_TERMS).
+    # Research Skills' (CC BY-NC 4.0), What-If Oracle's (CC BY-NC-SA 4.0), CodeQL's (GitHub's
+    # CodeQL Terms) and Unity's (Unity's terms, on the person's own plan), whose limit Haskap
+    # knows (NON_FREE_TERMS).
     used = {m.upstream.licence for m in ALL.values()}
     assert {x for x in used if not areas.is_free(x)} == {"proprietary", "CC-BY-NC-4.0",
+                                                         "CC-BY-NC-SA-4.0",
                                                          "LicenseRef-GitHub-CodeQL-Terms",
                                                          "LicenseRef-Unity-Terms",
                                                          "LicenseRef-PortSwigger-Burp-Terms",
@@ -113,6 +115,8 @@ NOT_MAIN = {
     # Valve's Steam Subscriber Agreement, with the person's own Steam account; it runs on Claude
     # Code, Codex or OpenCode.
     "steamcmd": ("non-free", ()),
+    # CC BY-NC-SA 4.0 (the skill's own licence); it runs on Claude Code, Codex or OpenCode.
+    "what-if-oracle": ("non-free", ()),
 }
 
 

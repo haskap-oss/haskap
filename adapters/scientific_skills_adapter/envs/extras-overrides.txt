@@ -1,0 +1,9 @@
+# adapters/scientific_skills_adapter/envs/extras-overrides.txt
+# Purpose: The extras' requirements published only as source, kept out of the wheel lock
+#   (uv pip compile --override) and built from their archives in the install's jail instead
+#   (extras.builds): docplex (qiskit-optimization's), isosplit6 (mountainsort5's) and annoy
+#   (bbknn's).
+# Used by: maintainers, compiling extras.lock (extras.in says how).
+docplex ; sys_platform == "never"
+isosplit6 ; sys_platform == "never"
+annoy ; sys_platform == "never"

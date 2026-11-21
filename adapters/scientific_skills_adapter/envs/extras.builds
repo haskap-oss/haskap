@@ -1,0 +1,13 @@
+# adapters/scientific_skills_adapter/envs/extras.builds
+# Purpose: The extras' requirements PyPI publishes only as source (extras-overrides.txt keeps
+#   them out of the wheel lock), each PyPI's archive by its sha256, built into a wheel in the
+#   install's jail with no network on the pinned Zig, CMake and Ninja
+#   (harness.entries.py_source_build), their build requirements in extras-build.lock:
+#   * docplex 2.32.264: qiskit-optimization's modelling layer (pure Python);
+#   * isosplit6 0.1.4: mountainsort5's clustering (C++ with pybind11; PyPI has no wheel of it
+#     for Python 3.12);
+#   * annoy 1.17.3: bbknn's nearest neighbours (C++; no wheel for Linux).
+# Used by: adapters/scientific_skills_adapter/manifest.yaml (install.environments extras).
+https://files.pythonhosted.org/packages/b4/02/7aec9042e1727b9f8fd745fa799bc8b4fd76e4db57f05a81eb676ead401b/docplex-2.32.264.tar.gz --hash=sha256:4e2b29b3559e702bcfe12c6747428c752b0c39a508a81addf05edaab36b76bd8
+https://files.pythonhosted.org/packages/65/5d/3e56dc1d994dd51ecf50669dfa6ca8497a1b7c8866198d65c331a687f49b/isosplit6-0.1.4.tar.gz --hash=sha256:a5d60ef34687a5418151105c288253f4be15086c63f17d3e8d61f8e6d1ae34c8
+https://files.pythonhosted.org/packages/07/38/e321b0e05d8cc068a594279fb7c097efb1df66231c295d482d7ad51b6473/annoy-1.17.3.tar.gz --hash=sha256:9cbfebefe0a5f843eba29c6be4c84d601f4f41ad4ded0486f1b88c3b07739c15

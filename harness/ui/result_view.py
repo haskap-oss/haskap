@@ -104,7 +104,7 @@ KIND_VIEWERS = {"files": "diff", "candidate": "diff", "report": "markdown",
                 "scan-findings": "findings", "figure": "image", "diagram": "image", "browser-screenshots": "image",
                 "paper": "document", "cad-model": "model3d", "3d-model": "model3d",
                 "game-build": "web", "image": "image", "pdf": "document", "audio": "audio",
-                "video": "video", "deck": "slides"}
+                "video": "video", "deck": "slides", "word": "download"}
 # What each viewer is called on the page.
 VIEWER_WORDS = {"markdown": "Report", "text": "Text", "table": "Table", "diff": "Code change",
                 "json": "Data", "findings": "Findings", "image": "Image", "audio": "Audio",

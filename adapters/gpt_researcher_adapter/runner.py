@@ -8,8 +8,14 @@
 #   documents given too), else from local documents only (--report_source local, DOC_PATH,
 #   the retriever plugin that searches nothing), keyword ranking of passages instead of
 #   embeddings (CONTEXT_FILTER=keyword: no embeddings endpoint is needed), its three models the
-#   run's model at Haskap's proxy with the run's grant token, the PDF and Word copies off,
-#   and every telemetry, tracing and model-map download off.
+#   run's model at Haskap's proxy with the run's grant token, its PDF and Word copies of the
+#   report (its md2pdf with WeasyPrint, and htmldocx, as its command line makes them), and every
+#   telemetry, tracing and model-map download off. Settings on the task's first lines
+#   (settings_of): ``arxiv: on`` adds its arXiv retriever (export.arxiv.org and arxiv.org,
+#   through its one way out, network.hosts), ``images: on`` its inline pictures (Gemini's image
+#   models through Haskap's Gemini route on the run's grant, network.gemini, paid by the Gemini
+#   API key), ``pdf: off`` and ``docx: off`` leave out a copy. Every document type its loader
+#   reads is read (langdetect, unstructured's, is built from source at install time).
 #   MCP servers the person or the plan gives it (the "mcp" input, or an ```mcp block of the
 #   task; mcp_servers) are given to its GPTResearcher by its shim (shim/haskap_gptr_main.py:
 #   its command line takes no MCP settings), its MCP retriever on: a local server is started
@@ -22,6 +28,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -30,11 +37,43 @@ from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
 SHARED = HERE.parent / "_shared" / "injail"
-# The document types its loader reads here (gpt_researcher/document/document.py): PDF, text
-# and HTML. Its other types (Markdown, Word, PowerPoint, CSV, Excel, EPUB) are read through
-# unstructured, which needs langdetect, published only as source and so not installed
-# (overrides.txt).
-DOCUMENT_TYPES = frozenset({"pdf", "txt", "html", "htm"})
+# The document types its loader reads (gpt_researcher/document/document.py): PDF, text and
+# HTML, and through unstructured (with langdetect, built from source at install time:
+# source-builds.txt) Markdown, Word, PowerPoint, CSV, Excel and EPUB.
+DOCUMENT_TYPES = frozenset({"pdf", "txt", "html", "htm", "md", "doc", "docx", "pptx", "csv",
+                            "xls", "xlsx", "epub"})
+# Its settings on the task's first lines, "name: value", and their defaults: its arXiv
+# retriever and its inline pictures off (as upstream), its PDF and Word copies on (as its
+# command line makes them).
+SETTINGS = {"arxiv": False, "images": False, "pdf": True, "docx": True}
+_SETTING = re.compile(r"^\s*(arxiv|images|pdf|docx)\s*:\s*(on|off|yes|no|true|false|google|"
+                      r"modelslab)\s*$", re.IGNORECASE)
+# Its picture providers (gpt_researcher/skills/image_generator.py): "google" (Gemini's image
+# models, through Haskap's Gemini route) or "modelslab" (ModelsLab's, on the person's own
+# account, its key read from a file of the run's scratch by the shim).
+IMAGE_PROVIDERS = ("google", "modelslab")
+# The file of the run's scratch its shim reads the person's account keys from (never its
+# environment), mode 0600, gone with the scratch when the run ends.
+ACCOUNTS_FILE = "haskap-accounts.json"
+# The hosts its arXiv retriever reaches: arXiv's API, and the papers it then reads.
+ARXIV_HOSTS = ("export.arxiv.org", "arxiv.org")
+
+
+# Returns: (the question, its settings) from the task's text: its first lines "arxiv: on",
+#   "images: on" (or "images: modelslab"), "pdf: off" or "docx: off", in any order, are its
+#   settings: each True or False, but "images", which is False or its picture provider.
+def settings_of(text: str) -> tuple[str, dict]:
+    lines = text.strip().splitlines()
+    out: dict = dict(SETTINGS)
+    while lines and _SETTING.match(lines[0]):
+        key, value = (g.lower() for g in _SETTING.match(lines[0]).groups())
+        on = value in ("on", "yes", "true", *IMAGE_PROVIDERS)
+        if key == "images":
+            out[key] = (value if value in IMAGE_PROVIDERS else "google") if on else False
+        else:
+            out[key] = on
+        lines = lines[1:]
+    return "\n".join(lines).strip(), out
 
 
 # Returns: The wire protocol of the provider ``model`` is on (harness.providers).
@@ -232,7 +271,7 @@ class _Runner:
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("GPT Researcher needs a question (the task)")
-        question = Path(task).read_text(encoding="utf-8").strip()
+        question, settings = settings_of(Path(task).read_text(encoding="utf-8"))
         if not question:
             raise ValueError("the question is empty")
         web = bool(ctx.search_token)
@@ -255,10 +294,31 @@ class _Runner:
             mcp_file.parent.mkdir(parents=True, exist_ok=True)
             mcp_file.write_text(json.dumps(servers, indent=1), encoding="utf-8")
         hosts = remote_hosts(servers)
+        # Its arXiv retriever's hosts are its manifest's own (network.hosts): through its one
+        # way out, like a remote MCP server's.
+        out_way = bool(hosts) or settings["arxiv"] or settings["images"] == "modelslab"
+        accounts_file = None
+        if settings["images"] == "modelslab":
+            # ModelsLab's pictures on the person's own account: its key in a file of the run's
+            # scratch the shim reads (never in its environment).
+            from harness.entries import accounts
+
+            key = accounts.env_for(ctx.entry.manifest).get("MODELSLAB_API_KEY", "")
+            if not key:
+                raise ValueError("its ModelsLab pictures need your ModelsLab account: connect it "
+                                 "on GPT Researcher's page (Setup)")
+            accounts_file = ctx.scratch / ACCOUNTS_FILE
+            accounts_file.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(accounts_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump({"MODELSLAB_API_KEY": key}, fh)
         argv = (str(python), str(HERE / "shim" / "haskap_gptr_main.py"), str(source / "cli.py"),
                 question,
                 "--report_type", "research_report", "--report_source", report_source,
-                "--tone", "objective", "--no-pdf", "--no-docx")
+                "--tone", "objective", *(() if settings["pdf"] else ("--no-pdf",)),
+                *(() if settings["docx"] else ("--no-docx",)))
+        retrievers = ["haskap" if web else "haskap_none", *(["arxiv"] if settings["arxiv"]
+                                                             else [])]
         llm, client_env = _llm(ctx)
         cache = ctx.scratch / "cache"
         env = {
@@ -268,7 +328,7 @@ class _Runner:
             # Its retriever plugin (shim/) first, then its own source.
             "PYTHONPATH": f"{HERE / 'shim'}:{source}",
             # What it researches and how (gpt_researcher/config/variables/default.py).
-            "REPORT_SOURCE": report_source, "RETRIEVER": "haskap" if web else "haskap_none",
+            "REPORT_SOURCE": report_source, "RETRIEVER": ",".join(retrievers),
             **({"DOC_PATH": str(docs)} if docs is not None else {}),
             **search_env.for_run(ctx),
             **({"HASKAP_SEARCH_NOTES": str(ctx.scratch / SEARCH_NOTES)} if web else {}),
@@ -277,13 +337,25 @@ class _Runner:
             "CONTEXT_FILTER": "keyword", "MCP_STRATEGY": "fast" if servers else "disabled",
             **({"HASKAP_GPTR_MCP": str(mcp_file), "HASKAP_SHARED": str(SHARED)}
                if mcp_file is not None else {}),
-            # Its remote MCP servers through its one way out (the hosts it was given, port
-            # 443); its model and Haskap's services on loopback, never through it.
+            # Its remote MCP servers and its arXiv retriever through its one way out (the
+            # hosts it was given and arXiv's, port 443); its model and Haskap's services on
+            # loopback, never through it.
             **({"HTTPS_PROXY": f"http://127.0.0.1:{ctx.proxy_port}",
                 "https_proxy": f"http://127.0.0.1:{ctx.proxy_port}",
                 "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
-               if hosts else {}),
-            "CURATE_SOURCES": "false", "IMAGE_GENERATION_ENABLED": "false",
+               if out_way else {}),
+            "CURATE_SOURCES": "false",
+            # Its inline pictures (gpt_researcher/skills/image_generator.py, its "google"
+            # provider: Gemini's image models through google-genai, whose address is stood in
+            # for in its jail and sent to Haskap's Gemini route; the key is the run's grant
+            # token, the proxy adds the real one).
+            # Or its "modelslab" provider: ModelsLab's API and the pictures it serves, through
+            # its one way out (network.hosts), on the person's ModelsLab account.
+            "IMAGE_GENERATION_ENABLED": "true" if settings["images"] else "false",
+            **({"IMAGE_GENERATION_PROVIDER": "google", "GEMINI_API_KEY": ctx.proxy_token}
+               if settings["images"] == "google" else {}),
+            **({"IMAGE_GENERATION_PROVIDER": "modelslab",
+                "HASKAP_GPTR_ACCOUNTS": str(accounts_file)} if accounts_file else {}),
             "FAST_LLM": llm, "SMART_LLM": llm, "STRATEGIC_LLM": llm,
             # No telemetry, tracing or downloads (LangSmith, unstructured's analytics,
             # Hugging Face, NLTK data, LiteLLM's model map).
@@ -323,6 +395,9 @@ class _Runner:
         except ValueError:
             names = []
         found = searched_urls(ctx)
+        # Its arXiv retriever's papers count as its sources too.
+        found += sorted({u for u in re.findall(r"https?://(?:export\.)?arxiv\.org/[^\s)\]]+",
+                                               text) if u not in found})
         cited = [n for n in names if n in text]
         links = [u for u in found if u in text]
         if not cited and not links:

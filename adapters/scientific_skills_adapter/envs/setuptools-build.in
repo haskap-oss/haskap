@@ -1,0 +1,11 @@
+# adapters/scientific_skills_adapter/envs/setuptools-build.in
+# Purpose: The build requirements of the packages its environments build from source with
+#   setuptools (dxpy, for dnanexus-integration), installed only into the copy of an environment
+#   its build runs in (install.environments' build_requirements), compiled into
+#   setuptools-build.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       setuptools-build.in -o setuptools-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel

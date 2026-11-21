@@ -1,0 +1,9 @@
+# adapters/scientific_skills_adapter/envs/mfa.in
+# Purpose: 13c-metabolic-flux: its assets/requirements.txt (mfapy at its pinned GitHub commit, built from source here; NumPy, SciPy, NLopt); built from source in the install's jail (mfa.builds): see there
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 mfa.in -o mfa.lock
+# Used by: maintainers, when a pin moves.
+numpy==2.5.3
+scipy==1.18.1
+nlopt==2.11.0
+matplotlib
+joblib

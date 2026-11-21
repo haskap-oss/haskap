@@ -1,0 +1,83 @@
+# adapters/scientific_skills_adapter/envs/extras.in
+# Purpose: The optional packages its offered skills tell their agent to add beside the
+#   scientific Python (a library's plugins and companions: Qiskit's add-ons, PennyLane's and
+#   Cirq's device plugins, scanpy's bbknn, pydicom's decoders, the spike sorters, the BIDS
+#   converters and more), as a layer over the main environment (install.environments "extras",
+#   layered: each finds the other's packages, the main one's first), compiled into extras.lock
+#   with the main lockfile as its constraints, so a package both hold is the main one's
+#   version, then the packages the main lockfile pins removed:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       -c ../requirements.lock --override extras-overrides.txt extras.in -o extras.lock
+# Used by: maintainers, when a pin moves.
+# qiskit
+qiskit-ibm-runtime
+qiskit-algorithms
+qiskit-machine-learning
+qiskit-nature
+qiskit-nature-pyscf
+qiskit-optimization
+qiskit-addon-aqc-tensor
+qiskit-addon-cutting
+qiskit-addon-mpf
+qiskit-addon-obp
+qiskit-addon-sqd
+# (docplex, which qiskit-optimization needs, is built from source: extras.builds)
+six
+# pennylane
+# (its device plugins pin PennyLane versions of their own: their own environment, pennylane.in)
+# cirq
+# (cirq-google pins a protobuf of its own: its own environment, cirq-google.in)
+cirq-ionq
+cirq-aqt
+cirq-pasqal
+azure-quantum
+qdk
+ply
+# qutip
+qutip-qip
+qutip-qtrl
+qutip-jax
+# scanpy, cellxgene-census
+bbknn>=1.6
+# (annoy, which bbknn needs, is built from source: extras.builds)
+tiledbsoma-ml
+# bids
+bidscoin
+dcm2bids
+heudiconv
+bids-validator-deno
+# neuropixels-analysis
+kilosort
+mountainsort5
+# (isosplit6, which mountainsort5 needs, is built from source: extras.builds)
+ibllib
+ibl-neuropixel
+bombcell
+skops
+# pydicom
+pylibjpeg
+pyjpegls
+python-gdcm
+# statistics
+pingouin
+lifelines
+# geomaster
+pystac-client
+planetary-computer
+odc-stac
+# networkx, geniml
+momepy
+gensim
+# torch-geometric, pytorch-lightning, stable-baselines3
+captum
+mlflow
+sb3-contrib
+# markitdown
+markitdown-mcp
+azure-ai-contentunderstanding
+# citation-management, pymatgen
+# (scholarly needs bibtexparser 1, the main one pins 2: its own environment, scholarly.in)
+mp-api
+# exa-search's helper tasks
+invoke

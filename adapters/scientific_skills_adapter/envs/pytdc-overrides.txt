@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/pytdc-overrides.txt
+# Purpose: The packages of pytdc.in published only as source, kept out of the wheel lock and built from their archives instead (pytdc.builds).
+# Used by: maintainers, when a pin moves.
+PyTDC ; sys_platform == "never"

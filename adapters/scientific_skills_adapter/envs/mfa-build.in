@@ -1,0 +1,6 @@
+# adapters/scientific_skills_adapter/envs/mfa-build.in
+# Purpose: The build requirements of mfa.builds, installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... mfa-build.in -o mfa-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel

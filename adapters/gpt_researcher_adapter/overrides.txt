@@ -1,9 +1,9 @@
 # adapters/gpt_researcher_adapter/overrides.txt
-# Purpose: Dependencies published only as source (no wheel; nothing is built when installing),
-#   left out: docopt (declared, imported nowhere), sgmllib3k (feedparser's, used by the arXiv
-#   retriever only), langdetect (unstructured's language detection, imported by every
-#   unstructured partition: without it the entry reads PDF, text and HTML documents, not
-#   Markdown, Word, PowerPoint, CSV, Excel or EPUB, until a wheel of it is pinned).
+# Purpose: Dependencies published only as source, kept out of the wheel lock: docopt (declared,
+#   imported nowhere), sgmllib3k (feedparser's, for the arXiv retriever) and langdetect
+#   (unstructured's language detection, imported by every unstructured partition) are built
+#   from their archives at install time instead, in a jail with no network on the pinned Zig
+#   (source-builds.txt, install.source_builds).
 # Used by: requirements.in's compile command.
 docopt ; sys_platform == "never"
 langdetect ; sys_platform == "never"

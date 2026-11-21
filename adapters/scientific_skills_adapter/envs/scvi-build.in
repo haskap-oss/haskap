@@ -1,0 +1,6 @@
+# adapters/scientific_skills_adapter/envs/scvi-build.in
+# Purpose: The build requirements of scvi.builds, installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... scvi-build.in -o scvi-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel

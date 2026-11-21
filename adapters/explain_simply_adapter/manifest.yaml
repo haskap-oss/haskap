@@ -31,6 +31,7 @@ install:
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
+  brief: brief.md
   skills:
     - {name: explain-simply, path: skills/explain-simply, risk: R0}
 entry_points:
@@ -73,8 +74,9 @@ tests:
 # Its own steps, from its skill (catalog_upstream/explain-simply/skills/explain-simply/SKILL.md:
 # the gist first, an everyday comparison and where it breaks, plain words with any needed
 # term defined, why it matters, the corner the simple version cuts, then its quality checks),
-# on your coding agent as this pack's host. Its questions to you (your level, why you ask)
-# cannot be asked in a run without you, so it works from the task. One model; no rounds.
+# on your coding agent as this pack's host. Its questions to you (your level, why you ask, and
+# whether to go a layer deeper) are asked on the run page (harness.entries.ask_person,
+# brief.md), the run waiting for your answer. One model; no rounds.
 graph:
   rows:
     - id: read
@@ -85,8 +87,8 @@ graph:
           label: Your coding agent
           note: Following explain-simply
           does: >-
-            Reads what the task asks to have explained, who it is for and how much they already
-            know.
+            Reads what the task asks to have explained, and asks you who it is for and how much
+            they already know when the task does not say.
     - id: explain
       label: Explain
       steps:

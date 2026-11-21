@@ -47,7 +47,7 @@ MOVED = ("harness.loop.journal", "harness.agents.output_allowance", "harness.cad
                                            "review_quality", "test_changes")),
          *(f"harness.research.{m}" for m in ("routes", "search_policy", "native", "refusals",
                                              "fetch", "helper_search", "search",
-                                             "search_usage")))
+                                             "search_usage", "query_guard")))
 # The new pages of the UI (the catalog, a host run, Haskap and Designer).
 UI_NEW = ("harness/ui/entries_routes.py", "harness/ui/host_runs.py",
           "harness/ui/result_view.py", "harness/ui/agents_routes.py",

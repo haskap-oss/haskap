@@ -1,0 +1,7 @@
+# adapters/scientific_skills_adapter/envs/paperclip.builds
+# Purpose: paperclip's client (gxl-paperclip 0.8.23), which its vendor publishes as a wheel at
+#   an unversioned address outside PyPI: the sha256 its own version.json reported on 2026-11-20
+#   (the file served then had that sha256), installed as it is. When the vendor moves the
+#   address on, Haskap's mirror serves this one by its sha256.
+# Used by: adapters/scientific_skills_adapter/manifest.yaml (install.environments paperclip).
+https://paperclip.gxl.ai/paperclip.whl#gxl_paperclip-0.8.23-py3-none-any.whl --hash=sha256:5ab022594f3168a132cbdffbe18de48a92ce6d69adf4df564472890d593fe651
