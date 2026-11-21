@@ -177,10 +177,9 @@ def test_a_guest_at_its_limit_says_when_and_retries(world, tmp_path, monkeypatch
         page.close()
     assert "could not answer" in card and "Resets " in card and "Nothing was sent" in card, card
     assert sent_while_limited == 0
-    # Answered on Retry: it came back for it and left again; no retry is left to press.
+    # Answered on Retry: it stayed in the chat and answered; no retry is left to press.
     assert not after["retry"], after
-    assert after["notices"] == ["Critic joined the conversation", "Critic left the conversation",
-                                "Critic joined the conversation", "Critic left the conversation"], after
+    assert after["notices"] == ["Critic joined the conversation"], after
 
 
 def test_the_run_page_resumes_on_a_saved_machine(world, tmp_path, monkeypatch):  # noqa: F811

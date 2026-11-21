@@ -5,7 +5,7 @@
 #   1..N+1 and ← →, no skipping; Send and voice are off while it is open; the answers are posted
 #   as the person's message; the plan then shows how it runs from them and the modifiers for this
 #   run as chips. × leaves the system line "User rejected the survey" and Haskap asks what was
-#   wrong. A guest comes in by @mention and leaves after its verdict, each said as a system line;
+#   wrong. A guest comes in by @mention, said as a system line, and stays after its verdict;
 #   its reply is under its name, with no "Guest" tag or verdict badge; there is no Guests panel
 #   and no memory switch on the page. As the mockup draws them: your messages on the right, the
 #   others on the left with a round mark (H, or the guest's first letter); system lines as pills;
@@ -215,8 +215,9 @@ def test_rejected_questions_and_a_guest_by_mention_are_system_lines(world, tmp_p
     finally:
         page.close()
     assert rejected == ["User rejected the survey"], rejected
-    assert seen["notices"] == ["User rejected the survey", "Critic joined the conversation",
-                               "Critic left the conversation"], seen["notices"]
+    # The Critic stays in the chat after it speaks (it leaves when the person lets it go).
+    assert seen["notices"] == ["User rejected the survey", "Critic joined the conversation"], \
+        seen["notices"]
     assert [" ".join(g.split()) for g in seen["guest"]] == ["Critic It has no way back."], seen["guest"]
     assert seen["cards"] == 0 and not seen["panel"]
     for who, side, mark, drawn in seen["sides"]:

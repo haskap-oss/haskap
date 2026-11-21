@@ -89,15 +89,20 @@ def test_plan_answer_invite_mention_and_its_workflow(ui, scripted):
     assert json.loads(body) == v["workflow"]
     assert v["setup"]["model"] == CLAUDE and v["setup"]["memory"] is True
     assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": []})[0] == 400
-    # @Critic brings the Critic in: it joins, gives its verdict, leaves; Haskap replies.
+    # @Critic brings the Critic in: it joins, gives its verdict and stays; Haskap replies.
     assert call(ui, "POST", f"/api/agents/c/{cid}/say",
                 {"text": "@Critic is this sound?"})[0] == 202
     v = _until(ui, f"/api/agents/c/{cid}", lambda v: v["cards"] and not v["speaking"])
     [card] = v["cards"]
     assert (card["verdict"], card["summary"]) == ("concerns", VERDICT["summary"])
-    assert v["guests"] == [] and v["error"] == ""
+    assert [g["id"] for g in v["guests"]] == ["critic"] and v["error"] == ""
     assert [m["text"] for m in v["messages"] if m["who"] == "system"] == [
-        "Critic joined the conversation", "Critic left the conversation"]
+        "Critic joined the conversation"]
+    assert [a["id"] for a in v["here"]["agents"]] == ["critic"] and v["floor"]["busy"] is False
+    # × on its chip: it leaves, said as a quiet line.
+    assert call(ui, "POST", f"/api/agents/c/{cid}/dismiss", {"guest": "critic"})[0] == 200
+    v = _until(ui, f"/api/agents/c/{cid}", lambda v: not v["speaking"])
+    assert v["guests"] == [] and v["messages"][-1]["text"] == "Critic left · you removed it"
     # The Designer is gone: nothing answers its address, and a designer conversation is no one.
     assert call(ui, "POST", "/api/agents/designer", {"planner": cid})[0] == 404
     assert call(ui, "GET", "/api/agents/c/designer-0000000000000000")[0] == 404

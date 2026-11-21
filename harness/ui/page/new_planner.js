@@ -7,8 +7,11 @@
 //   to reject, no skipping; Send and voice off while it is open; the answers posted as your
 //   message), the Proposed plan card (page/plan.js hostPlanCard: one document of the goal, the
 //   steps, the workflow and its graph, one line of how it runs from your answers, the modifiers
-//   for this run and Start run), guests brought in by @mention or Haskap and their replies (no
-//   panel of guests: they leave after their verdict), a chat box that takes voice (with Stop
+//   for this run and Start run), agents brought in by @mention or Haskap and their replies (they
+//   stay: the "In this chat" strip at the top has a chip for Haskap and each agent with its model
+//   and ×, and who's on what from their claimed topics, npHere; an agent's words say the topic it
+//   takes or that it joined in; quiet lines say when one stopped to let you speak or left; one not
+//   used in a while is asked about only in the corner notification, npIdleToasts), a chat box that takes voice (with Stop
 //   while a turn runs), a turn that did not finish said plainly with its retry (a plan's usage
 //   limit and when it resets, the conversation's model requests or spending limit, your Stop), a
 //   guest that could not answer with its own retry (at a plan's limit: when it resets, in your
@@ -57,6 +60,27 @@ const NEWPLAN_CSS = `
 .np-notice{display:flex;align-items:center;gap:12px;margin:2px 0;color:var(--link);font-size:13px;font-weight:600;text-align:center}
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--accent-ring)}
 .np-notice > span{padding:3px 12px;border:1px solid var(--accent-ring);border-radius:min(999px,var(--r-cap));background:var(--accent-soft)}
+/* Who's here (the mockup's "In this chat" strip): at the top of a conversation with agents in it,
+   kept in view as the chat scrolls; chips for Haskap and each agent with its model and ×, and who
+   is on what. It wraps at phone width. */
+.np-here{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-sm,none)}
+.np-here-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.np-here-label{font-size:12px;color:var(--dim);margin-right:2px}
+.np-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 4px 2px 9px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));background:var(--panel);font-size:13px;color:var(--ink);max-width:100%;min-width:0}
+.np-chip[data-agent=haskap]{padding-right:10px}
+.np-chip > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-chip-logo{width:16px;height:16px;flex:none;background:url("/assets/haskap.png") center/contain no-repeat}
+.np-chip-mark{display:inline-grid;place-items:center;width:18px;height:18px;flex:none;border-radius:min(50%,var(--r-cap));font-size:11px;font-weight:700;background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
+.np-chip-model{color:var(--dim);font-size:12px}
+.np-chip-x{display:inline-grid;place-items:center;min-width:24px;min-height:24px;width:24px;height:24px;padding:0;border:0;border-radius:min(50%,var(--r-cap));background:transparent;color:var(--dim);font-size:15px;line-height:1;cursor:pointer}
+.np-chip-x:hover,.np-chip-x:focus-visible{background:var(--accent-soft);color:var(--ink)}
+.np-on-what{margin-left:auto;font-size:12.5px;color:var(--dim);min-width:0;overflow-wrap:anywhere}
+/* At phone width it scrolls with the chat: kept in view it would take a quarter of the screen. */
+@media (max-width:640px){.np-on-what{margin-left:0;flex-basis:100%}.np-here{position:static}}
+/* The corner notification about an agent not used in a while: its words, then Remove and Keep. */
+.np-idle-toast{cursor:default}
+.np-idle-text{font-size:13px;line-height:1.4;color:var(--ink);white-space:normal}
+.np-idle-actions{display:flex;gap:8px;margin-top:9px}
 /* Haskap's questions, above the box: the question in the display face, numbered rows with a line
    between them, Other as a row of its own. */
 .np-survey{border:1px solid var(--line);border-radius:min(14px,var(--r-cap));background:var(--raised);box-shadow:var(--shadow-md);padding:10px;margin-bottom:8px;display:grid;gap:2px}
@@ -87,8 +111,10 @@ const NEWPLAN_CSS = `
 `;
 (() => { const s = document.createElement('style'); s.id = 'newplan-css'; s.textContent = NEWPLAN_CSS; document.head.append(s); })();
 
-// How often a running turn is followed, in milliseconds.
+// How often a running turn is followed, in milliseconds; and a conversation with agents in it
+// while nothing runs.
 const NP_POLL_MS = 2000;
+const NP_IDLE_POLL_MS = 30000;
 // What each open conversation with Haskap last read (GET /api/agents/c/<id>), by id: the composer
 // is its chat box (index.html updateComposer: Send, or Stop while it speaks).
 const agentViews = new Map();
@@ -319,8 +345,12 @@ function npMessage(m){
   // first letter.
   if (m.who === 'planner') { d.dataset.mark = ''; d.dataset.logo = ''; }
   else if (m.who === 'guest' || m.who === 'card') d.dataset.mark = (who || '?')[0].toUpperCase();
+  // An agent of the group chat says what it does: the topic it takes (the first time it says it),
+  // or that it joined in by itself because something landed in its area.
+  const doing = m.who !== 'guest' ? '' : m.joined_in ? ' · joined in (it saw something in its area)'
+    : m.takes && m.topic ? ' · takes “' + m.topic + '”' : '';
   // Said on a voice call: marked spoken, with the voice that said it.
-  d.append(el('div', 'np-who', who + (m.spoken ? ' · spoken' + (m.voice ? ' · ' + m.voice : '') : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
+  d.append(el('div', 'np-who', who + doing + (m.spoken ? ' · spoken' + (m.voice ? ' · ' + m.voice : '') : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
   if ((m.files || []).length) { const f = el('div', 'dim', 'Attached: ' + m.files.join(', ')); f.dataset.part = 'np-files'; d.append(f); }
   return d;
 }
@@ -594,6 +624,83 @@ function npSurvey(cid, v, refresh){
 let npSurveyKeys = null;
 document.addEventListener('keydown', e => { if (npSurveyKeys) npSurveyKeys(e); });
 
+// Who's here (v.here, harness.haskap_agents.groupchat.here): the strip at the top of a conversation
+// with agents in it: "In this chat", a chip for Haskap and one for each agent with its model and ×
+// (POST /api/agents/c/<id>/dismiss: it leaves, said as a quiet line "Critic left · you removed
+// it"), and the "who's on what" line from the topics the agents claimed. Returns the element, or
+// null when no agent is here.
+function npHere(cid, v, refresh){
+  const h = v.here || {}, agents = h.agents || [];
+  if (!agents.length) return null;
+  const bar = el('div', 'np-here'); bar.dataset.part = 'np-here';
+  bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'In this chat');
+  const chips = el('div', 'np-here-chips');
+  chips.append(el('span', 'np-here-label', 'In this chat'));
+  const hk = el('span', 'np-chip'); hk.dataset.agent = 'haskap'; hk.dataset.part = 'np-chip';
+  const logo = el('span', 'np-chip-logo'); logo.setAttribute('aria-hidden', 'true');
+  hk.append(logo, el('span', null, 'Haskap'));
+  if ((h.haskap || {}).model) hk.append(el('span', 'np-chip-model', '· ' + h.haskap.model));
+  chips.append(hk);
+  for (const a of agents) {
+    const c = el('span', 'np-chip'); c.dataset.agent = a.id; c.dataset.part = 'np-chip';
+    const mark = el('b', 'np-chip-mark', (a.name || '?')[0].toUpperCase()); mark.setAttribute('aria-hidden', 'true');
+    c.append(mark, el('span', null, a.name));
+    if (a.model) c.append(el('span', 'np-chip-model', '· ' + a.model));
+    const x = el('button', 'np-chip-x', '×'); x.type = 'button'; x.dataset.part = 'np-chip-remove';
+    x.setAttribute('aria-label', 'Remove ' + a.name + ' from this chat'); x.title = 'Remove ' + a.name + ' from this chat';
+    x.onclick = async () => {
+      x.disabled = true;
+      const r = await post('/api/agents/c/' + cid + '/dismiss', {guest: a.id}).catch(e => reachError(e));
+      if (!r || r.error) { x.disabled = false; if (typeof announce === 'function') announce('Not removed: ' + ((r && r.error) || 'something went wrong')); }
+      refresh();
+    };
+    c.append(x); chips.append(c);
+  }
+  bar.append(chips);
+  if (h.on_what) { const w = el('span', 'np-on-what', h.on_what); w.dataset.part = 'np-on-what'; bar.append(w); }
+  return bar;
+}
+
+// The idle agents already asked about on this page (conversation:agent), so each is asked once.
+const npIdleAsked = new Set();
+// The corner notification for each agent of view v not used in a while (v.here.idle: twenty minutes
+// with nothing in its area and no @ to it): "You haven't used Critic in a while. Keeping it up to
+// date uses your plan's usage. Remove it?" with Remove and Keep. Never a chat message; once per agent
+// until it is active again (the server notes it shown: POST /api/agents/c/<id>/idle {op: shown});
+// Remove makes it leave as × on its chip does; Keep keeps it. Nothing is removed without the person.
+function npIdleToasts(cid, v, refresh){
+  const box = $('#toasts'); if (!box) return;
+  for (const a of ((v.here || {}).idle || [])) {
+    const k = cid + ':' + a.id;
+    if (npIdleAsked.has(k)) continue;
+    npIdleAsked.add(k);
+    const say = op => post('/api/agents/c/' + cid + '/idle', {guest: a.id, op}).catch(() => ({}));
+    say('shown');
+    const t = el('div', 'toast np-idle-toast'); t.setAttribute('role', 'status'); t.dataset.part = 'np-idle-toast'; t.dataset.agent = a.id;
+    const tb = el('div', 'tb');
+    const words = 'You haven’t used ' + a.name + ' in a while. Keeping it up to date uses your plan’s usage. Remove it?';
+    tb.append(el('div', 'np-idle-text', words));
+    const row = el('div', 'np-idle-actions');
+    const rm = el('button', 'small', 'Remove'); rm.type = 'button'; rm.dataset.part = 'np-idle-remove';
+    const keep = el('button', 'ghost small', 'Keep'); keep.type = 'button'; keep.dataset.part = 'np-idle-keep';
+    rm.onclick = async e => { e.stopPropagation(); t.remove(); await say('remove'); refresh(); };
+    keep.onclick = e => { e.stopPropagation(); t.remove(); say('keep'); };
+    row.append(rm, keep); tb.append(row);
+    const x = el('button', 'icon ghost x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss');
+    x.onclick = e => { e.stopPropagation(); t.remove(); };
+    t.append(tb, x);
+    box.append(toastLife(t, 60000));
+    if (typeof announce === 'function') announce(words);
+  }
+}
+// While an agent of the group chat speaks, the chat box sends again as soon as something is typed:
+// the person goes first (index.html updateComposer).
+document.addEventListener('input', e => {
+  if (!e.target || e.target.id !== 'input' || typeof plannerHere !== 'function' || !plannerHere()) return;
+  const v = agentViews.get(view.id) || {};
+  if (v.speaking && v.floor && v.floor.busy && typeof updateComposer === 'function') updateComposer();
+});
+
 // #planner/<id>: one conversation, drawn from GET /api/agents/c/<id>, read again while a turn runs.
 async function renderAgentConversation(cid){
   const mine = renderSeq;
@@ -617,6 +724,11 @@ async function renderAgentConversation(cid){
     // report is in (the server takes it from its run when it ends).
     else if (!following && (v.answers || []).some(a => a.status === 'researching')) {
       following = true; setTimeout(() => { following = false; refresh(); }, NP_POLL_MS * 5); }
+    // Agents in the chat: read again now and then, for an agent joining in on a step that
+    // finished and for one not used in a while (the corner notification).
+    else if (!following && ((v.here || {}).agents || []).length) {
+      following = true; setTimeout(() => { following = false; refresh(); }, NP_IDLE_POLL_MS); }
+    npIdleToasts(cid, v, refresh);
   };
   npRefresh = () => { if (mine === renderSeq) setTimeout(refresh, 200); };
   const body = el('div', 'np-page');
@@ -648,9 +760,13 @@ async function renderAgentConversation(cid){
       const a = el('a', null, v.continues.title || 'the earlier conversation'); a.href = '#session/' + v.continues.session;
       a.onclick = e => { e.preventDefault(); open('session', v.continues.session); };
       p.append('Continues ', a, ', which Haskap read.'); body.append(p); }
+    // Who's here: the chips strip and who's on what, at the top (npHere).
+    const here = npHere(cid, v, refresh); if (here) body.append(here);
     const msgs = el('div', 'np-msgs'); msgs.dataset.part = 'np-messages';
     const all = v.messages || [];
+    const took = new Map();   // the topic each agent was last shown taking
     all.forEach((m, i) => {
+      if (m.who === 'guest' && m.topic && took.get(m.guest) !== m.topic) { took.set(m.guest, m.topic); m = {...m, takes: true}; }
       // A turn that did not finish is said once: by its card below, with its retry, not also as
       // Haskap's last message.
       if (v.stop && !v.speaking && m.who === 'haskap' && m.stop && i === all.length - 1) return;
