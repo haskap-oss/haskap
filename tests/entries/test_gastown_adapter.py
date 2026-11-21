@@ -331,6 +331,36 @@ def test_the_meter_counts_each_request_once(tmp_path):
         assert svc.total()["requests"] == 2
 
 
+def test_its_merge_queues_test_command_cannot_read_the_runs_grant(tmp_path, monkeypatch):
+    from adapters._shared import grant_env
+    from adapters._shared.injail import confine
+    from tests.support import grant_probe
+
+    if confine.abi() < confine.MIN_ABI:
+        pytest.skip("this kernel cannot confine a command with Landlock")
+    collab = _shim("haskap_gastown_collaborate")
+    token = "hx-" + "t" * 32
+    # Gas Town's Refinery runs its merge queue's test command as `sh -c <it>`, from a process
+    # holding the grant (as every program of the town does, HASKAP_HOST_GRANT): the command
+    # Haskap gives it runs through the tool shell.
+    env = {"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": token,
+           **grant_env.kept("HASKAP_HOST_GRANT")}
+    monkeypatch.setenv("HASKAP_SHARED", env["HASKAP_SHARED"])
+    line = collab.confined_line(grant_probe.command(token))
+    assert "tool_shell.py" in line and " -c " in line
+    out = subprocess.run(["/bin/sh", "-c", line], env=env, capture_output=True, text=True,
+                         timeout=120, check=False, cwd=tmp_path)
+    # Neither in its environment nor in the process that started it, nor this test's.
+    assert grant_probe.found(out.stdout) == "none", out.stdout + out.stderr
+    # As Gas Town ran it before (the command line itself): it found the grant.
+    bare = subprocess.run(["/bin/sh", "-c", grant_probe.command(token)], env=env,
+                          capture_output=True, text=True, timeout=120, check=False)
+    assert grant_probe.found(bare.stdout) not in (None, "none"), bare.stdout + bare.stderr
+    # The rig's merge queue is given that command, not the person's line itself.
+    assert "test_command=confined_line(tests)" in (SHIM / "haskap_gastown_collaborate.py"
+                                                   ).read_text()
+
+
 def test_its_launch_puts_the_controlled_claude_first(tmp_path, plan):
     from adapters.gastown_adapter import runner
 

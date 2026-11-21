@@ -77,6 +77,13 @@
 #     approval (its own approval prompts off, as no person is there to answer them; its
 #     hard-coded blocklist still applies). Programs a script starts are inside the jail, which
 #     reaches only Haskap's proxy, the browser relay and the public web through its way out;
+#   * the run's grant kept from all of them: the bash its terminal runs (the first on its PATH,
+#     pm/shell.py, and its SHELL for background processes) is Haskap's confined shell, sealed
+#     read-only, which runs each command without the grant in a Landlock domain of its own;
+#     and Haskap's start-up guard, first on its PYTHONPATH (startup/sitecustomize.py), makes
+#     each of its processes holding the grant (its chat, gateway and workers) start every
+#     program given no grant (its code execution's kernel, its browser code's harness, an MCP
+#     server) in a domain of its own too, so none can read a holder's /proc environ or memory;
 #   * its passive update checks, model-catalogue download and plugin update checks off, its
 #     shared-metrics telemetry off (as by default), NVIDIA NeMo Relay given an empty plugins
 #     file; the Python backends it would install on first use into its own (here read-only)
@@ -100,7 +107,7 @@ from pathlib import Path
 
 import yaml
 
-from adapters._shared import model_env
+from adapters._shared import grant_env, model_env
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -140,6 +147,11 @@ INPUT_TOOLS = {"process_manage": "data"}
 CODE_TOOLS = {"execute_code": "code", "browser_exec": "code"}
 # The time its hook may take to answer (Haskap's check waits up to 90 seconds).
 HOOK_TIMEOUT = 120
+# The folder of its scratch holding the bash its terminal runs (Haskap's confined shell).
+CONFINED_SHELL_DIR = "confined-shell"
+# Haskap's start-up guard for its processes holding the grant (startup/sitecustomize.py), first
+# on its PYTHONPATH, in this adapter's folder (read-only in its jail).
+STARTUP = HERE / "startup"
 
 
 # Returns: The transport it speaks to the proxy for ``ctx`` (its api_mode): Anthropic Messages
@@ -449,6 +461,13 @@ class _Runner:
             fh.write(dotenv_text(ctx))
         relay = s / "relay-plugins.toml"
         relay.write_text("", encoding="utf-8")
+        # The bash its terminal runs every command with (it takes the first bash on its PATH,
+        # pm/shell.py; its background processes its SHELL, tools/environments/local.py
+        # _find_shell): Haskap's confined shell, in a folder sealed read-only, so no command
+        # can read its environment or memory, nor its gateway's, through /proc.
+        from adapters._shared import host_agents
+
+        shell = host_agents.write_confined_shell(s / CONFINED_SHELL_DIR)
         layer, pip_bin, extras_env = extras_layer(ctx, python, s)
         if point == EXTRAS_POINT:
             # Its extras entry point: the extra Setup asked for, installed (and built from its
@@ -469,19 +488,21 @@ class _Runner:
         build_bin, build_env = build_toolchain(ctx, s, kept)
         env = {
             "HOME": str(home), "TMPDIR": str(tmp), "LANG": "C.UTF-8", "TERM": "dumb",
-            "NO_COLOR": "1", "SHELL": "/bin/bash",
-            # Its pinned tools (computer use's desktop driver) first.
+            "NO_COLOR": "1", "SHELL": str(shell),
+            # Haskap's confined shell first: the bash its terminal finds (see above).
             # Its pip (installing its Python extras from its uv.lock) and the scripts its
-            # extras brought first.
+            # extras brought next; its pinned tools (computer use's desktop driver).
             # Then the pinned build toolchain (its cc and c++ are Zig's; CMake and Ninja).
-            "PATH": ":".join([str(pip_bin), str(layer.parent / "bin"), *(str(t) for t in tools),
-                              *build_bin, "/usr/bin", "/bin"]),
+            "PATH": ":".join([str(shell.parent), str(pip_bin), str(layer.parent / "bin"),
+                              *(str(t) for t in tools), *build_bin, "/usr/bin", "/bin"]),
             # Computer use's desktop driver: the pinned one (its documented override).
             **({"HERMES_CUA_DRIVER_CMD": str(toolchains.pinned_tool_home("cua_driver")
                                              / "cua-driver")}
                if "cua_driver" in ctx.entry.manifest.install.toolchains else {}),
-            # Its source, then its Python extras' layer (over its read-only environment).
-            "PYTHONPATH": f"{src}:{layer}", "PYTHONDONTWRITEBYTECODE": "1",
+            # Haskap's start-up guard first (STARTUP: every program a process of its holding
+            # the grant starts without it is confined), then its source, then its Python
+            # extras' layer (over its read-only environment).
+            "PYTHONPATH": f"{STARTUP}:{src}:{layer}", "PYTHONDONTWRITEBYTECODE": "1",
             "HERMES_HOME": str(hermes), "HERMES_ACCEPT_HOOKS": "1",
             # Its package manager's store, kept across runs in the home Haskap keeps for it: what
             # it installs on first use (each artifact checked against its own lock's sha256).
@@ -490,8 +511,11 @@ class _Runner:
             "BROWSER_CDP_URL": cdp_url(),
             **({"SEARXNG_URL": searx} if searx else {}),
             "HASKAP_STREAM": str(s / EVENTS),
-            # The grant token, named only in its configuration's key_env (never a key).
+            # The grant token, named only in its configuration's key_env (never a key); its
+            # confined shell leaves it out of every command (HASKAP_CLIENT_ONLY), as its own
+            # scrubbing does.
             "HASKAP_GRANT": ctx.proxy_token,
+            **grant_env.kept("HASKAP_GRANT"),
             # Read by its hook (which inherits its environment).
             "HASKAP_SHELL_TOOLS": json.dumps(list(SHELL_TOOLS)),
             "HASKAP_INPUT_TOOLS": json.dumps(INPUT_TOOLS),
@@ -515,7 +539,7 @@ class _Runner:
                               *((Path(task),) if task else ()),
                               *tools, *((interpreter,) if interpreter else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, s, kept),
-                          sealed=(conf, allow, dotenv),
+                          sealed=(conf, allow, dotenv, shell.parent),
                           # Its extras run builds with the pinned toolchain alone: the
                           # computer's own compilers are hidden from its jail.
                           system_build_tools=point != EXTRAS_POINT)

@@ -25,7 +25,7 @@ import pytest
 from harness.entries import broker, install, registry, remote
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
-from harness.runtime import proxy
+from harness.runtime import jail, proxy
 from tests.entries.test_run_entry import _bwrap_works
 from tests.support.unlisted import list_for_test
 
@@ -245,7 +245,12 @@ def test_it_runs_on_a_saved_machine_and_its_outputs_are_checked_here(machine, tm
         # Haskap's launch, and its own command: on the machine its program is the shipped
         # copy, so it is checked like any program rather than taken as the one trusted here.
         assert rows and all(r["decision"] == "allow" for r in rows), json.dumps(rows)
-        assert {Path(r["argv"][0]).name for r in rows} <= {"bwrap", "python"}, json.dumps(rows)
+        # (And env_exec, which starts it there with its environment read from a descriptor,
+        # as on this computer: harness.runtime.env_exec.)
+        assert {Path(r["argv"][0]).name for r in rows} <= {"bwrap", "python", "python3"}, \
+            json.dumps(rows)
+        assert all(r["argv"][2] == jail.ENV_EXEC_INSIDE for r in rows
+                   if Path(r["argv"][0]).name == "python3"), json.dumps(rows)
         assert (ws / ".specify" / "integration.json").is_file()
 
 

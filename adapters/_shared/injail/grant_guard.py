@@ -16,10 +16,14 @@
 #   * with ``forked=True``, a child made by fork alone (multiprocessing's fork start method,
 #     os.fork) that runs code of the model's is confined the same way and forgets them.
 #   install() returns what applied, for the shim's record.
+#   confine_others(), for a program whose own processes hand the grant to one another (Hermes
+#   Agent's chat, gateway and workers): every program one of them starts without the grant is
+#   confined the same way; one started with it (its own next process) is not.
 # Used by: the shims of entries whose program runs in Haskap's Python process (adapters/
 #   <id>_adapter/shim/*.py: mini-swe-agent, OpenHands, AIDE, BambooAI, browser-use,
 #   ShinkaEvolve, GPT Researcher, MoneyPrinterTurbo, Podcastfy, Pynguin, VideoLingo, and
-#   others), with adapters/_shared/injail on their sys.path. Standard library only.
+#   others), with adapters/_shared/injail on their sys.path; confine_others() by
+#   adapters/hermes_agent_adapter/startup/sitecustomize.py. Standard library only.
 
 from __future__ import annotations
 
@@ -83,6 +87,42 @@ def install(*, forked: bool = False) -> dict:
         os.register_at_fork(after_in_child=confine.dumpable_again)
     version = 0 if getattr(child, "unconfined", False) else confine.abi()
     _INSTALLED.update(dumpable=dumpable_off, held=sorted(held), landlock=version)
+    return dict(_INSTALLED)
+
+
+# For a program whose own processes start one another with the grant (Hermes Agent's chat, its
+# gateway and its workers, each reading it from its own environment): installs, once per
+# process, a subprocess.Popen that starts every program given an environment without the
+# variables HASKAP_CLIENT_ONLY names (those running a command, code of its model's, a server
+# of Haskap's) in a Landlock domain of its own (confine.prepared), while one given them (the
+# program's own next process) starts as it would. So no process holding the grant is in a
+# domain below one that does not: none of those can read a holder's /proc environ or memory,
+# and the program's own processes keep reading one another's as they do.
+# Returns: {"landlock": ABI or 0, "held": [names]}.
+def confine_others() -> dict:
+    if _INSTALLED:
+        return dict(_INSTALLED)
+    names = frozenset(confine.client_only())
+    child = confine.prepared()
+    init = subprocess.Popen.__init__
+
+    def guarded_init(self, *args, **kw):
+        env = args[10] if len(args) > 10 else kw.get("env")
+        given = os.environ if env is None else env
+        if len(args) < 7 and not any(n in given for n in names):
+            own = kw.get("preexec_fn")
+            if own is None:
+                kw["preexec_fn"] = child
+            else:
+                def both():
+                    child()
+                    own()
+                kw["preexec_fn"] = both
+        init(self, *args, **kw)
+
+    subprocess.Popen.__init__ = guarded_init
+    version = 0 if getattr(child, "unconfined", False) else confine.abi()
+    _INSTALLED.update(landlock=version, held=sorted(names))
     return dict(_INSTALLED)
 
 

@@ -6,7 +6,10 @@
 #   that give each the controls its own adapter gives it (adapters/_shared/host_agents.py):
 #   Claude Code on the Claude plan (its own sign-in, through the allow-list gate), Codex on
 #   the ChatGPT plan (relayed by Haskap's proxy), and on any other connection whichever
-#   speaks the run's model's protocol, through Haskap's proxy on the run's grant. Bernstein's
+#   speaks the run's model's protocol, through Haskap's proxy on the run's grant. What the
+#   program starts itself on its agents' work (the person's test command, git, Bernstein's
+#   task server) runs through Haskap's tool shell, in a Landlock domain of its own and without
+#   the grant (HASKAP_CLIENT_ONLY: host_agents.orchestrator_commands_env). Bernstein's
 #   own telemetry, update checks and network policy have nothing to reach: its jail's only
 #   way out is the run's.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
@@ -60,8 +63,11 @@ class _Runner:
             argv += ["--tests", str(tests)]
         shared = HERE.parent / "_shared" / "injail"
         env = {
-            # The grant token its agents' wrappers read (never written into them).
+            # The grant token its agents' wrappers read (never written into them), and kept out
+            # of what its program starts through Haskap's tool shell: the person's test
+            # command, git, Bernstein's task server (shim: confined).
             **hosted.orchestrator_env,
+            **host_agents.orchestrator_commands_env(ctx),
             "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUNBUFFERED": "1", "PYTHONPATH": str(HERE / "shim"),

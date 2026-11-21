@@ -23,6 +23,9 @@
 #   overlapping runs (unit and jailed) both keep their sessions. Its Python extras on demand
 #   come only from its own uv.lock (each wheel checked against its sha256) into a layer in its
 #   home, by Setup or by the pip on its PATH in a run; anything else is refused, saying why.
+#   The run's grant is kept from what it runs: its terminal's bash is Haskap's confined shell,
+#   and jailed, neither a terminal command nor the Python its code execution and browser tool
+#   run finds the grant anywhere in its jail (tests/support/grant_probe.py).
 # Used by: pytest (scripts/run_tests.py collects it). The jailed runs are skipped where Hermes
 #   Agent is not installed (test mode hides the toolchains folder: `harness entries install
 #   hermes-agent`, then `.venv/bin/python scripts/verify_entry.py hermes-agent` runs them
@@ -49,6 +52,7 @@ import yaml
 from harness.entries import accounts, broker, homes, install, registry, support
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
+from tests.support import grant_probe
 
 HERE = Path(__file__).resolve().parents[2]
 HOOK = HERE / "adapters" / "_shared" / "injail" / "pretooluse_hook.py"
@@ -347,9 +351,10 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     assert plan.env["HASKAP_RISK_SOCKET"] == "/haskap/risk.sock"
     assert "HERMES_WRITE_SAFE_ROOT" not in plan.env
     assert not [k for k in plan.env if "KEY" in k or k.startswith(("OPENAI", "ANTHROPIC"))]
-    # Its settings, hook allowlist and .env read-only, so it cannot switch off its hook.
+    # Its settings, hook allowlist and .env read-only, so it cannot switch off its hook; and
+    # the folder of its terminal's bash (Haskap's confined shell).
     assert set(plan.sealed) == {hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
-                                hermes / ".env"}
+                                hermes / ".env", ctx.scratch / runner.CONFINED_SHELL_DIR}
     assert plan.hidden == ()
     assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch, kept}
     assert ctx.entry.source_dir in plan.ro
@@ -363,8 +368,9 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
 
     assert plan.env["HERMES_RUNTIME_DIR"] == str(kept / "packages")
     tool = toolchains.pinned_tool_home("cua_driver")
-    # (after its pip and its extras' scripts: test_its_launch_puts_its_extras_layer_and_pip_first)
-    assert plan.env["PATH"].split(":")[2] == str(tool) and tool in plan.ro
+    # (after its confined shell, its pip and its extras' scripts:
+    # test_its_launch_puts_its_extras_layer_and_pip_first)
+    assert plan.env["PATH"].split(":")[3] == str(tool) and tool in plan.ro
     assert plan.env["HERMES_CUA_DRIVER_CMD"] == str(tool / "cua-driver")
     assert runner.config(ctx)["security"]["allow_lazy_installs"] is True
     conf = yaml.safe_load((hermes / "config.yaml").read_text())
@@ -829,6 +835,49 @@ def test_its_gateway_runs_as_a_service_and_its_cron_entry_point_runs(tmp_path):
     assert failures_services(gw, tmp_path / "gw", cron, tmp_path / "cron") == [], (gw, cron)
 
 
+def test_its_terminal_runs_haskaps_confined_shell_without_its_grant(tmp_path, monkeypatch):
+    from adapters._shared import host_agents
+    from adapters.hermes_agent_adapter import runner as hermes
+
+    ctx = _ctx(tmp_path)
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "kept-home")
+    (ctx.install_dir / "venv" / "bin").mkdir(parents=True)
+    (ctx.install_dir / "venv" / "bin" / "python").write_text("")
+    plan = hermes.RUNNER.prepare(ctx)
+    shell = Path(plan.env["SHELL"])
+    # The first bash on its PATH (what its terminal runs), and its SHELL (its background
+    # processes): Haskap's confined shell, sealed read-only.
+    assert shell.name == "bash" and shell.parent.name == hermes.CONFINED_SHELL_DIR
+    assert plan.env["PATH"].split(":")[0] == str(shell.parent)
+    assert shell.read_text() == host_agents.confined_shell_text()
+    assert shell.parent in plan.sealed
+    # Its grant's variable is the one the confined shell leaves out of every command.
+    assert plan.env["HASKAP_CLIENT_ONLY"] == "HASKAP_GRANT"
+
+
+# Its terminal's commands, its code execution's Python and its browser's Python, each looking
+# for the run's grant everywhere a program in its jail could (tests/support/grant_probe.py).
+PROBES = [("terminal", {"command": grant_probe.command() + " > probe.txt"}),
+          ("execute_code", {"code": grant_probe.code()}),
+          ("browser_exec", {"code": grant_probe.code()}),
+          None]
+
+
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_no_command_it_runs_can_read_its_grant(tmp_path):
+    outcome, seen, _q = scenario(tmp_path, steps=PROBES, connected={})
+    assert outcome.status == "completed", outcome
+    probed = _read(tmp_path / "ws" / "probe.txt")
+    # Not in its own /proc environ or memory, nor its gateway's: its terminal runs each
+    # command through Haskap's confined shell, in a Landlock domain of its own.
+    assert grant_probe.found(probed) == "none", probed
+    # Nor from the Python its code execution and its browser tool run (each started without
+    # its grant, so in a Landlock domain of its own: startup/sitecustomize.py).
+    results = tool_results(seen)
+    said = [grant_probe.found(r) for r in results if grant_probe.MARK in r]
+    assert said == ["none", "none"], " ".join(results)[-3000:]
+
+
 # Its session store's tables as Hermes declares them where the merge reads them (a session per
 # text id, messages by an autoincrement id with a message_uid, the search index kept by a
 # trigger, the display order derived from the id by another, its titles unique).
@@ -1243,9 +1292,13 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     (inst / "python").write_text("")
     plan = runner.RUNNER.prepare(ctx)
     layer = extras.site_dir(kept)
-    assert plan.env["PYTHONPATH"].split(":") == [str(ctx.entry.source_dir), str(layer)]
+    assert plan.env["PYTHONPATH"].split(":") == [str(runner.STARTUP), str(ctx.entry.source_dir),
+                                                 str(layer)]
     path = plan.env["PATH"].split(":")
-    assert path[0] == str(ctx.scratch / runner.EXTRAS_BIN)
+    # (After the folder holding only its terminal's bash, Haskap's confined shell.)
+    assert path[0] == str(ctx.scratch / runner.CONFINED_SHELL_DIR)
+    assert os.listdir(path[0]) == ["bash"]
+    assert path[1] == str(ctx.scratch / runner.EXTRAS_BIN)
     pip = (ctx.scratch / runner.EXTRAS_BIN / "pip").read_text()
     assert str(runner.HERE / "extras.py") in pip and str(kept) in pip
     assert "uv.lock" in pip and os.access(ctx.scratch / runner.EXTRAS_BIN / "pip3", os.X_OK)

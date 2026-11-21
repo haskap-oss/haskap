@@ -96,7 +96,7 @@ controls:
 risk:
   tier: R1
   reasons:
-    - runs the person's test command in each attempt's worktree, after Haskap's check
+    - runs the person's test command in each attempt's worktree, after Haskap's check, in a Landlock domain of its own and without the run's grant
 tests:
   offline: [tests/entries/test_bernstein_adapter.py]
   live: [claude_sub, chatgpt_sub]

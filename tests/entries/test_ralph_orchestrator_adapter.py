@@ -282,6 +282,8 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
     log.mkdir()
     env = {"PATH": f"{bin_dir}:{inst}:/usr/bin:/bin", "HOME": str(work / "home"),
            "TMPDIR": str(work), "RALPH_NO_UPDATE_CHECK": "1", "NO_COLOR": "1",
+           # The grant token the wrappers read, as the runner gives Ralph's launch.
+           **{k: v for h, _m in hosted for k, v in h.orchestrator_env.items()},
            "HASKAP_RISK_SOCKET": broker.RISK_INSIDE, "STANDIN_LOG": str(log),
            "STANDIN_STEPS": json.dumps({h: [c for c in steps(h) if "blocked" not in c
                                             and "probe" not in c]

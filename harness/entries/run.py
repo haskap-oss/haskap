@@ -1321,14 +1321,22 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 "event": "refused", "reason": "the entry broker did not start it"}
         prot = first.get("protections")
         if isinstance(prot, dict):
-            # Which protections kept the grant token from its commands, recorded with the run.
+            # Which protections kept the grant token from its commands, recorded with the run
+            # (on a machine, its own: harness.entries.remote_agent).
             abi = int(prot.get("landlock") or 0)
+            where = "the machine's" if first.get("machine") else "this computer's"
+            start = ("start environment by descriptor"
+                     if prot.get("start_env") == "descriptor"
+                     else "start environment inherited: the agent's environment is in its "
+                          "jail's start environment")
             emit({"event": "adapter_control", "control": "grant_isolation",
-                  "reason": ("start environment by descriptor; "
+                  "reason": (start + "; "
                              + (f"each command in a Landlock domain of its own (ABI {abi})"
-                                if abi else "this computer's kernel cannot confine commands "
+                                if abi else f"{where} kernel cannot confine commands "
                                             "with Landlock: a command could read the agent's "
-                                            "start environment")),
+                                            "start environment")
+                             + ("; on the machine" if first.get("machine") else "")),
+                  **({"machine": True} if first.get("machine") else {}),
                   "grant_id": grant_id})
         for ev in first.get("stack_events") or []:
             # Its skill pack's server stack: each step up, and the stack's memory limit.

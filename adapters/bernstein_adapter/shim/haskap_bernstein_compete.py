@@ -16,7 +16,9 @@
 #     default review rubric, and its command evaluator for the tests
 #     (core.tournament.evaluators.command_status_output).
 #   The test command comes from the person, so Haskap's safety check sees it before it runs
-#   (adapters/_shared/injail/risk_client.py), like every command an agent runs.
+#   (adapters/_shared/injail/risk_client.py), like every command an agent runs; it, git and
+#   Bernstein's task server run through Haskap's tool shell (confined): in a Landlock domain
+#   of their own, without the run's grant.
 # Used by: adapters/bernstein_adapter/runner.py (run inside the entry's jail on its
 #   installed environment: python -m haskap_bernstein_compete ...).
 #
@@ -44,9 +46,22 @@ GIT_ID = ("-c", "user.name=Haskap", "-c", "user.email=haskap@localhost",
           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
 
 
+# Returns: ``argv`` started through Haskap's tool shell (HASKAP_INJAIL/tool_shell.py): in a
+#   Landlock domain of its own and without the run's grant (the variables HASKAP_CLIENT_ONLY
+#   names), so a program this starts on what its agents wrote (the person's test command,
+#   git in their worktrees, which a repository's own configuration could make run a command
+#   of theirs, Bernstein's task server) can neither be given the grant nor read it from this
+#   process or another's. Outside a jail of Haskap's (no HASKAP_INJAIL), ``argv`` itself.
+def confined(argv: list[str]) -> list[str]:
+    shared = os.environ.get("HASKAP_INJAIL", "")
+    if not shared:
+        return list(argv)
+    return ["/usr/bin/python3", "-I", os.path.join(shared, "tool_shell.py"), *argv]
+
+
 def _git(*args: str, cwd: Path, check: bool = True) -> str:
-    out = subprocess.run(["git", *GIT_ID, *args], cwd=cwd, capture_output=True, text=True,
-                         check=False)
+    out = subprocess.run(confined(["git", *GIT_ID, *args]), cwd=cwd, capture_output=True,
+                         text=True, check=False)
     if check and out.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {out.stderr.strip()[:500]}")
     return out.stdout
@@ -92,7 +107,9 @@ class Server:
         self.proc = subprocess.Popen(
             # Its console script names the interpreter of the folder it was installed in, so
             # it is started as its module (bernstein/__main__.py).
-            [sys.executable, "-m", "bernstein", "serve", "--port", str(SERVER_PORT), "--log-level", "warning"],
+            # Through Haskap's tool shell (confined): it needs no grant.
+            confined([sys.executable, "-m", "bernstein", "serve", "--port", str(SERVER_PORT),
+                      "--log-level", "warning"]),
             cwd=base, env={**env, "BERNSTEIN_AUTH_DISABLED": "1"}, stdout=self.log,
             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         deadline = time.monotonic() + 90
@@ -309,7 +326,9 @@ def main(argv: list[str] | None = None) -> int:
             if test_cmd:
                 ok, why = checked(test_cmd, at["worktree"])
                 if ok:
-                    got = command_status_output(name="tests", command=["/bin/sh", "-c", test_cmd],
+                    # Through Haskap's tool shell: confined, without the run's grant.
+                    got = command_status_output(name="tests",
+                                                command=confined(["/bin/sh", "-c", test_cmd]),
                                                 cwd=at["worktree"], timeout=600.0)
                     passed = got.value >= 1.0
                     at["tests"] = got.detail[-2000:] if isinstance(got.detail, str) else ""
