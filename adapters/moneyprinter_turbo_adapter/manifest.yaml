@@ -7,8 +7,9 @@ name: MoneyPrinterTurbo
 summary: >-
   Makes a short narrated video about a topic: its model writes the script, the script is
   read aloud by Kokoro TTS on this computer, and the images and clips you give are cut to
-  the narration (with a slow zoom on images) and subtitled; with your own accounts it uses
-  Pexels or Pixabay stock footage and posts the video to TikTok, Instagram or YouTube.
+  the narration (with a slow zoom on images), subtitled and set to one of its own songs;
+  with your own accounts it uses Pexels or Pixabay stock footage and posts the video to
+  TikTok, Instagram or YouTube.
 outcome: Make a short video about a topic
 kind: own-client
 shelf: content
@@ -21,10 +22,10 @@ upstream:
   licence_files: [LICENSE]
   authors: harry0703 and the MoneyPrinterTurbo contributors
 source:
-  # Only what its command line runs and its licence (app/, cli.py, pyproject.toml, uv.lock,
-  # config.example.toml, LICENSE, README-en.md) and its two Be Vietnam Pro fonts (OFL-1.1);
-  # its WebUI, tests, songs (no stated licence) and other fonts (Microsoft YaHei and STHeiti
-  # are not free fonts) are left out.
+  # What its command line runs and its licence (app/, cli.py, pyproject.toml, uv.lock,
+  # config.example.toml, LICENSE, README-en.md), its two Be Vietnam Pro fonts (OFL-1.1) and
+  # its background songs (resource/songs, under the repository's MIT licence); its WebUI,
+  # tests and other fonts (Microsoft YaHei and STHeiti are not free fonts) are left out.
   path: catalog_upstream/moneyprinter-turbo
 install:
   method: pip-venv
@@ -133,8 +134,8 @@ usage:
 # generate_script, up to 5 tries), its Kokoro voice (app/services/voice.py: kokoro_tts, no word
 # timings, so the full-text subtitle maker) and its video steps (app/services/video.py:
 # preprocess_video, combine_videos, generate_video), as this adapter sets them (runner.py:
-# local materials in order, one video, no background music, subtitles on). One program; its
-# model writes only the script.
+# local materials in order, one video, its own songs as background music, subtitles on). One
+# program; its model writes only the script.
 graph:
   rows:
     - id: script
@@ -187,8 +188,8 @@ graph:
           label: Compose
           note: MoviePy and FFmpeg
           does: >-
-            Lays the narration under the joined clips, draws the subtitles on them and writes
-            the MP4.
+            Lays the narration and one of its own songs under the joined clips, draws the
+            subtitles on them and writes the MP4.
   edges:
     - {from: script, to: voice}
     - {from: voice, to: subtitles}

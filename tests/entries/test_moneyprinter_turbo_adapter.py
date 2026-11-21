@@ -155,7 +155,10 @@ def test_its_upstream_copy_is_the_pinned_commit_unchanged_and_partial():
     assert 'version = "1.3.10"' in (src / "pyproject.toml").read_text()
     fonts = sorted(p.name for p in (src / "resource" / "fonts").iterdir())
     assert fonts == ["BeVietnamPro-Bold.ttf", "BeVietnamPro-Medium.ttf"]
-    assert not (src / "resource" / "songs").exists() and not (src / "webui").exists()
+    # Its background songs are kept (its music); its WebUI is not.
+    songs = sorted(p.name for p in (src / "resource" / "songs").iterdir())
+    assert len(songs) >= 10 and all(s.endswith(".mp3") for s in songs)
+    assert not (src / "webui").exists()
     record = json.loads((src / ".haskap-upstream.json").read_text())
     assert "app" in record["paths"] and "cli.py" in record["paths"]
 
@@ -199,15 +202,29 @@ def test_a_task_names_its_topic_after_its_settings():
                               "Why haskap\nberries are blue\n")
     assert topic == "Why haskap berries are blue"
     assert s == {"aspect": "16:9", "voice": "am_michael", "prompt": "one sentence",
-                 "language": "en-US", "footage": "local", "post": ""}
+                 "language": "en-US", "footage": "local", "post": "", "music": "random"}
     _t, s = mod.parse_task("footage: Pexels\npost: tiktok, youtube, tiktok\nX")
     assert (s["footage"], s["post"]) == ("pexels", "tiktok,youtube")
     assert mod.parse_task("language: fr-fr\nLes baies")[1]["voice"] == "ff_siwis"
     for bad, why in (("aspect: 4:3\nX", "aspect"), ("language: de-DE\nX", "language"),
                      ("voice: Heart\nX", "not a Kokoro voice"), ("voice: af_heart\n", "topic"),
-                     ("footage: getty\nX", "footage"), ("post: myspace\nX", "post")):
+                     ("footage: getty\nX", "footage"), ("post: myspace\nX", "post"),
+                     ("music: ../x.mp3\nX", "music"), ("music: song.exe\nX", "music")):
         with pytest.raises(ValueError, match=why):
             mod.parse_task(bad)
+
+
+# Its background music: one of its own songs at random, none, or the one named.
+def test_its_music_is_one_of_its_own_songs():
+    from adapters.moneyprinter_turbo_adapter import runner as mod
+
+    songs = _entry().source_dir / "resource" / "songs"
+    assert mod.music_args(mod.parse_task("X")[1]["music"], songs) == ["--bgm-type", "random"]
+    assert mod.music_args("none", songs) == ["--bgm-type", "none"]
+    assert mod.music_args("output003.mp3", songs) == ["--bgm-type", "custom", "--bgm-file",
+                                                      "output003.mp3"]
+    with pytest.raises(ValueError, match="not one of its songs"):
+        mod.music_args("output999.mp3", songs)
 
 
 def test_it_refuses_without_materials_rather_than_download_stock_footage(tmp_path):
@@ -267,7 +284,8 @@ def test_its_config_points_its_model_at_the_proxy_and_its_voice_inside_the_jail(
     argv = list(plan.argv)
     assert argv[argv.index("--video-source") + 1] == "local"
     assert argv[argv.index("--voice-name") + 1] == "kokoro:af_heart"
-    assert argv[argv.index("--bgm-type") + 1] == "none"
+    # Its own songs, one at random, as it does by default.
+    assert argv[argv.index("--bgm-type") + 1] == "random"
     assert plan.env["MPT_HOME"] == str(ctx.scratch / "mpt-home")
     # No key in its environment; the grant token is only in its config.
     assert "hx-grant-token" not in json.dumps(plan.env)

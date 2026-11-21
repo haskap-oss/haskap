@@ -1,6 +1,6 @@
 # adapters/codex_adapter/system_skills.py
 # Purpose: Puts the pinned Codex's own bundled ("system") skills in place for a run, read-only,
-#   exactly as Codex installs them itself. Codex 0.160.0 embeds them (codex-rs/skills/src/
+#   exactly as Codex installs them itself. Codex 0.171.0 embeds them (codex-rs/skills/src/
 #   lib.rs, SYSTEM_SKILLS_DIR: codex-rs/skills/src/assets/samples) and, at every start,
 #   writes them into $CODEX_HOME/skills/.system unless the marker file there holds the
 #   fingerprint of the embedded set (install_system_skills). Haskap binds $CODEX_HOME/skills
