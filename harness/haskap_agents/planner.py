@@ -34,7 +34,11 @@
 # for the conversation (set_memory). The earlier planner's code is kept, unused by the
 # conversation box, until it is retired (ROADMAP M13). A run started from the plan lives in the
 # same conversation: Haskap answers questions about it from the ledger, shows its deliverables
-# in the chat and proposes changes to it as cards (harness.haskap_agents.run_tools).
+# in the chat and proposes changes to it as cards (harness.haskap_agents.run_tools). Each
+# conversation also has Haskap's own workspace (harness.haskap_agents.workspace and
+# workspace_tools): a folder in Haskap's data where it extracts, reads, writes and runs
+# commands under the same controls as every command, and from which it hands files to the
+# next run through the Library.
 
 from __future__ import annotations
 
@@ -261,8 +265,15 @@ class Planner(Conversation):
         # A run of its plan lives in this conversation: show its deliverables, propose changes
         # as cards, pass the person's notes to a step (harness.haskap_agents.run_tools).
         out += run_tools.specs(self)
-        if self.doc.get("files"):
-            out += tools.file_tools(self.files_place())
+        # Its readers over the files attached to the conversation and over its own workspace
+        # (@attachments/..., @workspace/...), and its workspace's own tools (harness.
+        # haskap_agents.workspace_tools). The folder of attached files is named even before it
+        # has any: one attached later (an upload, a Library item) is read by the open session.
+        from harness.haskap_agents import workspace, workspace_tools
+
+        out += tools.file_tools(self.files_place(),
+                                workspace=workspace.Workspace(self.id, self.root))
+        out += workspace_tools.specs(self)
         # Finding something in the person's Library for the next run (harness.record.
         # library_inputs).
         out.append(tools.library_tool(self.find_library))
@@ -290,7 +301,8 @@ class Planner(Conversation):
 
     # Adds Library items ``items`` (as library_inputs.brief gives them) to what this
     #   conversation gives its next run, said in the conversation as a notice ("Added from your
-    #   Library: report.pdf"; by Haskap: "Haskap added from your Library: ..."); an item already
+    #   Library: report.pdf"; by Haskap: "Haskap added from your Library: ..."; ``lead``: other
+    #   words before the names, as for files Haskap gave from its workspace); an item already
     #   held is not added again. Each one Haskap's document readers read is also copied
     #   read-only beside the conversation's attached files (library_inputs.copy_for_reading,
     #   under an attached file's limits) and recorded as one of them, so read_document and
@@ -298,7 +310,7 @@ class Planner(Conversation):
     #   Haskap's next turn when its readers are not offered yet.
     # Returns: The items added.
     # Errors: AgentError past library_inputs.MAX_ITEMS.
-    def attach_library(self, items: list[dict], by: str = "person") -> list[dict]:
+    def attach_library(self, items: list[dict], by: str = "person", lead: str = "") -> list[dict]:
         from harness.record import library_inputs
 
         readable, unread = library_inputs.copy_for_reading(
@@ -317,8 +329,8 @@ class Planner(Conversation):
             held += [{**x, "by": "haskap" if by == "haskap" else "person", "at": at}
                      for x in new]
             names = ", ".join(x["name"] for x in new)
-            self.add("system", ("Haskap added from your Library: " if by == "haskap" else
-                                "Added from your Library: ") + names, library=[
+            self.add("system", (lead or ("Haskap added from your Library: " if by == "haskap"
+                                         else "Added from your Library: ")) + names, library=[
                                     x["id"] for x in new])
             # Recorded as attached files, as an upload is: Haskap reads them with its readers.
             files = self.doc.setdefault("files", [])

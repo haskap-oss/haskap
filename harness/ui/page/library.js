@@ -1,6 +1,7 @@
 // harness/ui/page/library.js
-// Purpose: The unified Library of run outputs, uploads and downloads, with storage management, and
-//   each item's Use in a conversation (page/library_picker.js).
+// Purpose: The unified Library of run outputs, uploads and downloads, with storage management
+//   (Haskap's workspaces on a line of their own), and each item's Use in a conversation
+//   (page/library_picker.js).
 // Used by: index.html navigation and renderLibrary.
 const LIBRARY_CSS = `
 .lib-page{width:100%}.lib-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:nowrap}.lib-head h2{margin:0}.lib-tools{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:nowrap;flex-shrink:0}.lib-tools input[type=search]{width:220px;min-width:0}.lib-segment{display:inline-flex;border:1px solid var(--line);border-radius:var(--r-ctl);overflow:hidden;background:var(--raised)}.lib-segment button{border:0;border-radius:0;min-height:34px;padding:5px 10px;background:transparent}.lib-segment button[aria-pressed=true]{background:var(--panel);color:var(--link)}.lib-segment button+button{border-left:1px solid var(--line)}
@@ -100,6 +101,8 @@ function libraryStorage(storage){
     bar.setAttribute('aria-label', 'Library storage used');
     fill.style.width = Math.min(100, used / (limit * 1024 ** 3) * 100) + '%'; bar.append(fill); box.append(bar);
   }
+  // Haskap's own workspaces (one per conversation) have their own line.
+  if (storage.haskap_workspaces) box.append(el('span', 'lib-other', 'Haskap’s workspaces ' + libraryBytes(storage.haskap_workspaces)));
   box.append(el('span', 'lib-other', 'Other Haskap data ' + libraryBytes(storage.other_haskap_data)));
   return box;
 }

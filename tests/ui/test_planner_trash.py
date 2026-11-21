@@ -52,7 +52,9 @@ def test_a_conversation_with_haskap_goes_to_trash_and_back_and_is_deleted(ui):
     assert status == 409, r
     post(ui, f"/api/session/{cid}/trash", {})
     status, r = post(ui, f"/api/session/{cid}/purge", {"confirm": True})
-    assert status == 200 and r["deleted"] and r["removed"] == {"conversation": True}, r
+    # (It had no workspace of Haskap's: harness.haskap_agents.workspace.)
+    assert status == 200 and r["deleted"] and r["removed"] == {"conversation": True,
+                                                               "workspace": False}, r
     assert not (conversation.store() / f"{cid}.json").exists()
 
 

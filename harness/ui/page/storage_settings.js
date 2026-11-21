@@ -1,6 +1,7 @@
 // harness/ui/page/storage_settings.js
-// Purpose: Settings, System, Storage: the Library's use (and Haskap's other data) and its
-//   optional limit in GB, saved when the field changes.
+// Purpose: Settings, System, Storage: the Library's use (with Haskap's workspaces and its other
+//   data) and its optional limit in GB, saved when the field changes; and "Ask when a file with
+//   the same name is uploaded" (harness.ui.uploads), on by default.
 // Used by: page/system_settings.js drawSystemSettings.
 
 async function drawStorageSettings(page){
@@ -9,13 +10,16 @@ async function drawStorageSettings(page){
   page.append(card);
   if (data.error) { card.append(setRow(null, null, el('p', 'problem', 'Could not load storage use: ' + data.error))); return; }
   const summary = el('span'); summary.id = 'storage-summary';
+  const spaces = el('span'); spaces.id = 'storage-workspaces';
   const other = el('span'); other.id = 'storage-other';
   const open = el('a', null, 'Open Library'); open.href = '#library';
-  const desc = el('span'); desc.append(summary, ' · ', other, ' · ', open);
+  const desc = el('span'); desc.append(summary, ' · ', spaces, ' · ', other, ' · ', open);
   const paint = () => {
     const limit = Number(data.limit_gb || 0);
     summary.textContent = limit ? `${libraryBytes(data.used)} used of ${libraryBytes(limit * 1024 ** 3)}`
       : `${libraryBytes(data.used)} used · no limit`;
+    spaces.textContent = `Haskap’s workspaces ${libraryBytes(data.haskap_workspaces || 0)}`;
+    spaces.title = 'The files Haskap keeps for its own work, one folder per conversation. They count toward the limit when Haskap writes there.';
     other.textContent = `Haskap’s other data ${libraryBytes(data.other_haskap_data)}`;
   };
   paint();
@@ -37,4 +41,18 @@ async function drawStorageSettings(page){
   row.dataset.part = 'storage-row';
   row.title = data.note || 'Haskap checks at write and hand-off boundaries; one large command write can briefly overshoot.';
   card.append(row);
+  // Uploads whose name is already in the Library (harness.ui.uploads): asked about, or kept under
+  // the next free number and said in the corner notification.
+  const up = await api('/api/uploads/settings').catch(() => ({ask_same_name: true}));
+  const said = setStatus('same-name-status');
+  const sw = setSwitch(up.ask_same_name !== false, 'Ask when a file with the same name is uploaded', async on => {
+    said.textContent = 'Saving…';
+    const out = await post('/api/uploads/settings', {ask_same_name: on}).catch(e => ({error: String(e)}));
+    if (out.error) { said.textContent = 'Not saved: ' + out.error; return false; }
+    said.textContent = on ? 'Haskap asks before keeping both or replacing.' : 'Haskap keeps both, numbering the new one, and tells you in the corner.';
+    return true;
+  }, 'same-name-switch');
+  const upRow = setRow('Files with the same name', 'When an upload’s name is already in your Library: ask whether to keep both or replace, or always keep both as “name (1)”.', sw, said);
+  upRow.dataset.part = 'same-name-row';
+  card.append(upRow);
 }

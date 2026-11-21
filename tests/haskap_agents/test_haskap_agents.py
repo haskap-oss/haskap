@@ -136,7 +136,14 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
                               "propose_agent", "invite_guest", "ask_researcher",
                               "remember_request", "forget_request", "search_memory",
                               "show_deliverable", "propose_change", "tell_step",
-                              "find_library"}
+                              "find_library",
+                              # Its own workspace, and the readers that take its files
+                              # (harness.haskap_agents.workspace_tools).
+                              "read_document", "query_data", "inspect_archive",
+                              "workspace_list", "workspace_read", "workspace_search",
+                              "workspace_write", "workspace_edit", "workspace_delete",
+                              "workspace_copy_in", "workspace_extract", "workspace_run",
+                              "workspace_give"}
     assert "Fix my login bug" in s.texts[0] and "typed" in s.texts[0]
     assert view["host"]["entry"]["entry"] == "claude-code"
     assert view["host"]["family"] == "anthropic"

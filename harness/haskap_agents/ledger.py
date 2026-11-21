@@ -9,7 +9,8 @@
 # Used by: harness.haskap_agents.conversation (sync on every save, the text at every turn),
 #   harness.haskap_agents.planner and standing (standing requests, decisions, plan reasons),
 #   harness.haskap_agents.recall (the archive of run records), harness.ui.host_runs (a run's
-#   events, sync_run), tests/haskap_agents/test_ledger.py and test_memory_restart.py.
+#   events, sync_run), harness.haskap_agents.workspace (its workspace section, kept current by
+#   Haskap's workspace tools), tests/haskap_agents/test_ledger.py and test_memory_restart.py.
 #
 # API (each takes ``root``, the conversations' folder; None is Haskap's own):
 #   of(cid)               the ledger, a copy (an empty one before anything happened)
@@ -46,7 +47,9 @@
 #    seen: {connection, memory},
 #    library: [{id, name, words, by: person|haskap, read, said}]   (the Library items held for the
 #                                    next run),
-#    inputs: [{run_id, node, step, entry, item, name, item_kind, port, at, said}]}
+#    inputs: [{run_id, node, step, entry, item, name, item_kind, port, at, said}],
+#    workspace: {files, bytes, lines: [...]} | null   (what is in Haskap's own workspace,
+#                                    harness.haskap_agents.workspace.Workspace.summary)}
 #
 # Events, each a dict with "kind" (and "at", epoch seconds, defaulting to now):
 #   task {task}; plan {task_version, steps, setup, connection}; decision {text, key?, by?,
@@ -60,7 +63,8 @@
 #   claim {agent, topic} (an agent claiming a topic in the group chat: Workstream 6);
 #   library {items: [{id, name, words, by, at}]} (the Library items held for the next run);
 #   input {run_id, node, step, entry, item, name, item_kind, port} (a Library item given to a
-#   step of a run, as an input of that step).
+#   step of a run, as an input of that step);
+#   workspace {summary} (what Haskap's workspace holds now, kept current by its tools).
 # Applying an event already applied (the same key, the same state) changes nothing.
 
 from __future__ import annotations
@@ -116,7 +120,8 @@ def blank(cid: str) -> dict:
     return {"version": VERSION, "cid": cid, "created": _now(), "updated": _now(), "events": 0,
             "task": None, "decisions": [], "standing": [], "proposed": [], "plan": None,
             "runs": [], "deliverables": [], "pull_request": None, "approvals": [],
-            "questions": [], "chat": [], "seen": {}, "library": [], "inputs": []}
+            "questions": [], "chat": [], "seen": {}, "library": [], "inputs": [],
+            "workspace": None}
 
 
 def _read(cid: str, root: Path | None) -> dict:
@@ -558,6 +563,18 @@ def _input(led: dict, ev: dict, at: float) -> bool:
     return True
 
 
+# What Haskap's workspace holds now (harness.haskap_agents.workspace.Workspace.summary), capped.
+def _workspace(led: dict, ev: dict, at: float) -> bool:
+    s = ev.get("summary") if isinstance(ev.get("summary"), dict) else {}
+    lines = [" ".join(str(x).split())[:300] for x in s.get("lines") or []][:12]
+    new = ({"files": int(s.get("files") or 0), "bytes": int(s.get("bytes") or 0),
+            "lines": lines} if s.get("files") or lines else None)
+    if new == led.get("workspace"):
+        return False
+    led["workspace"] = new
+    return True
+
+
 def _seen(led: dict, ev: dict, at: float) -> bool:
     key, value = str(ev.get("key") or ""), ev.get("value")
     if not key or led["seen"].get(key) == value:
@@ -571,7 +588,7 @@ _APPLY = {"task": _task, "decision": _decision, "standing": _standing, "forget":
           "plan": _plan, "run": _run, "deliverable": _deliverable, "approval": _approval,
           "pull_request": _pull_request, "agent_joined": _joined, "agent_left": _left,
           "roster": _roster, "claim": _claim, "seen": _seen, "library": _library,
-          "input": _input}
+          "input": _input, "workspace": _workspace}
 
 
 # ----------------------------------------------------------------- from the conversation
@@ -816,7 +833,7 @@ def _empty(led: dict) -> bool:
         or led["runs"] or led["deliverables"] or led.get("pull_request")
         or any(q["state"] == "open" for q in led["questions"])
         or any(a["id"] != "haskap" and not a.get("left") for a in led["chat"])
-        or led.get("library") or led.get("inputs"))
+        or led.get("library") or led.get("inputs") or led.get("workspace"))
 
 
 # The lines of the ledger, with the finished items whose keys are in ``brief`` said in one line
@@ -872,6 +889,15 @@ def _lines(led: dict, brief: set, hidden: set, old_decisions: int) -> list[str]:
         out += [f"  {r['run_id']}, " + (f"step {r['step']} " if r.get("step") else "")
                 + f"({r['entry'] or r['node']}): {r['name']} as its {r['port']} input"
                 for r in led["inputs"]]
+    ws = led.get("workspace")
+    if ws:
+        from harness.record.library_inputs import size_words
+
+        out.append(f"Your workspace ({ws['files']} files, {size_words(ws['bytes'])}; keep what you "
+                   "find in files there and reopen them with workspace_read rather than repeating "
+                   "their contents; read_document, query_data and inspect_archive take "
+                   "@workspace/<path>):")
+        out += [f"  {x}" for x in ws.get("lines") or []]
     shown_runs = [r for r in led["runs"] if f"run:{r['run_id']}" not in hidden]
     if shown_runs:
         out.append("Runs:")

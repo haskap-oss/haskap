@@ -1,5 +1,6 @@
 # harness/ui/library_view.py
-# Purpose: Builds Library items, storage summaries, deletion and storage-limit retry responses.
+# Purpose: Builds Library items, storage summaries (with Haskap's workspaces as their own line),
+#   deletion and storage-limit retry responses.
 # Used by: harness.ui.server.
 
 from __future__ import annotations
@@ -31,10 +32,20 @@ def _other_bytes(used: int) -> int:
     return max(0, total - used)
 
 
+# Returns: The Storage figures: the Library's use and limit, Haskap's own workspaces (one per
+#   conversation, harness.haskap_agents.workspace: counted toward the limit when Haskap writes
+#   there), and the rest of Haskap's data.
 def summary(state) -> dict:
+    from harness.haskap_agents import workspace
+
     used = sum(row["size"] for row in library.index(_roots(state), state.tickets_root))
-    return {"used": used, "limit_gb": storage.limit_gb(),
-            "other_haskap_data": _other_bytes(used), "note": storage.biggest_note()}
+    try:
+        spaces = workspace.total_bytes()
+    except Exception:  # noqa: BLE001 - a figure, never a reason the page fails
+        spaces = 0
+    return {"used": used, "limit_gb": storage.limit_gb(), "haskap_workspaces": spaces,
+            "other_haskap_data": max(0, _other_bytes(used) - spaces),
+            "note": storage.biggest_note()}
 
 
 def answer(state, *, search: str = "", sort: str = "recent") -> dict:

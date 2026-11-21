@@ -1690,30 +1690,12 @@ class UIState:
     # request stream and starts it as an attachment (attachments.start, which stores it
     # under the tickets root). The size is checked from Content-Length before anything is read.
     # Returns: (202, the record); (400, ...) when empty or unreadable; (413, ...) over the
-    #   size limit; (415, ...) when the attachment module refuses it.
+    #   size limit; (415, ...) when the attachment module refuses it; and for a name or the
+    #   bytes already in the Library, harness.ui.uploads' answers (200 the same file, 409 asked).
     def upload_attachment(self, length: int, stream) -> tuple[int, dict]:
-        import base64
-        import binascii
+        from harness.ui import uploads
 
-        from harness.decide import attachments
-
-        limits = self.config.attachments.limits()
-        if length <= 0:
-            return 400, {"error": "The file is empty.", "kind": "attachment"}
-        if length > limits.max_bytes * 4 // 3 + 4096:
-            return 413, {"error": "The file is too large to attach: "
-                                  + attachments.supported_sentence(limits), "kind": "attachment"}
-        try:
-            body = json.loads(stream.read(length))
-            name = str(body.get("name") or "")
-            data = base64.b64decode(str(body.get("data") or ""), validate=True)
-        except (ValueError, binascii.Error, AttributeError):
-            return 400, {"error": "The upload could not be read.", "kind": "attachment"}
-        try:
-            rec = attachments.start(self.tickets_root, name, data, limits)
-        except attachments.AttachmentError as exc:
-            return 415, {"error": str(exc), "kind": "attachment"}
-        return 202, rec
+        return uploads.answer(self, length, stream)
 
     # Returns (200, an attachment's record with its pages), or (404, error) when unknown.
     def attachment_view(self, att_id: str) -> tuple[int, dict]:
@@ -3854,9 +3836,10 @@ class Handler(BaseHTTPRequestHandler):
 
         # The catalog pages, Settings > Approval and a run's Results (harness.ui.entries_routes);
         # Haskap, Designer and group chat (harness.ui.agents_routes).
-        from harness.ui import agents_routes, entries_routes
+        from harness.ui import agents_routes, entries_routes, workspace_routes
 
-        if entries_routes.get(self, path, query) or agents_routes.get(self, path, query):
+        if entries_routes.get(self, path, query) or workspace_routes.get(self, path, query) \
+                or agents_routes.get(self, path, query):
             return None
 
         if path == "/api/voice/status":
@@ -4003,6 +3986,10 @@ class Handler(BaseHTTPRequestHandler):
                 {key: values[0] for key, values in query.items() if values}))
         if path == "/api/library/storage":
             return self._json(200, self.state.library_storage())
+        if path == "/api/uploads/settings":
+            from harness.ui import uploads
+
+            return self._json(*uploads.settings_view())
         if path == "/api/risk-checker":
             from harness.runtime import download_scope
 
@@ -4302,9 +4289,10 @@ class Handler(BaseHTTPRequestHandler):
 
         # Settings > Approval and a result's frame (harness.ui.entries_routes); the new Task
         # Planner, Designer and group chat (harness.ui.agents_routes).
-        from harness.ui import agents_routes, entries_routes
+        from harness.ui import agents_routes, entries_routes, workspace_routes
 
-        if entries_routes.post(self, path, body) or agents_routes.post(self, path, body):
+        if entries_routes.post(self, path, body) or workspace_routes.post(self, path, body) \
+                or agents_routes.post(self, path, body):
             return None
 
         if path.startswith("/api/attachments/") and path.endswith("/remove"):
@@ -4357,6 +4345,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, self.state.library_storage(body))
             except ValueError as exc:
                 return self._json(400, {"ok": False, "error": str(exc)})
+        if path == "/api/uploads/settings":
+            from harness.ui import uploads
+
+            return self._json(*uploads.save_settings(body))
+        if path == "/api/attachments/same-names":
+            from harness.ui import uploads
+
+            return self._json(*uploads.same_names(self.state, body))
         if path == "/api/risk-checker":
             from harness.runtime import download_scope
 

@@ -4,7 +4,8 @@
 //   each slide (Haskap's preview) with its download, a glTF
 //   3D model in a sandboxed 3D viewer (other 3D formats downloaded), a PDF in a sandboxed PDF
 //   viewer, a web or game build in a sandboxed frame).
-// Used by: page/entry_run.js (the host run page); reads GET /api/run/<id>/results and
+// Used by: page/entry_run.js (the host run page), page/workspace_panel.js (a file of Haskap's
+//   workspace in the same viewers, fetched from its own address: resultGet); reads GET /api/run/<id>/results and
 //   /api/run/<id>/result?n=<i>, and POST /api/run/<id>/result-frame {n} for a build's frame
 //   (harness.ui.entries_routes, harness.ui.result_view).
 //
@@ -38,12 +39,21 @@ async function resultFetch(runId, n){
   return r;
 }
 
+// Fetches the file a viewer shows: x.src when it names its own address (a file of Haskap's
+// workspace, page/workspace_panel.js), else result x.n of run runId.
+async function resultGet(runId, x){
+  if (!x.src) return resultFetch(runId, x.n);
+  const r = await apiRaw(x.src);
+  if (!r.ok) { let why = 'This file could not be read.'; try { why = (await r.json()).error || why; } catch (e) { /* not JSON */ } throw new Error(why); }
+  return r;
+}
+
 // A Download button for result x of run runId (saved under its own file name).
 function resultDownload(runId, x, label){
   const b = el('button', 'ghost small', label || 'Download'); b.type = 'button'; b.dataset.part = 'result-download';
   b.onclick = async () => {
     try {
-      const url = URL.createObjectURL(await (await resultFetch(runId, x.n)).blob());
+      const url = URL.createObjectURL(await (await resultGet(runId, x)).blob());
       const a = el('a'); a.href = url; a.download = x.file || 'result'; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     } catch (e) { if (e.message !== 'locked') b.replaceWith(el('span', 'res-problem', e.message)); }
@@ -108,7 +118,7 @@ async function resultViewer(runId, x, body){
     body.append(el('p', 'dim', words), resultDownload(runId, x)); return;
   }
   let r;
-  try { r = await resultFetch(runId, x.n); }
+  try { r = await resultGet(runId, x); }
   catch (e) { if (e.message !== 'locked') body.append(el('p', 'res-problem', e.message)); return; }
   if (v === 'image' || v === 'audio' || v === 'video') {
     const m = el(v === 'image' ? 'img' : v); m.src = URL.createObjectURL(await r.blob());
@@ -151,7 +161,7 @@ function resultModel3d(runId, x, body){
     const m = e.data || {};
     if (m.type === 'hello') {
       let bytes;
-      try { bytes = await (await resultFetch(runId, x.n)).arrayBuffer(); }
+      try { bytes = await (await resultGet(runId, x)).arrayBuffer(); }
       catch (err) { if (err.message !== 'locked') said.textContent = err.message; return; }
       f.contentWindow.postMessage({type: 'load', name: x.file || '', bytes}, '*', [bytes]);
     } else if (m.type === 'ready') {
@@ -212,7 +222,7 @@ function resultPdf(runId, x, body){
     const m = e.data || {};
     if (m.type === 'hello') {
       let bytes;
-      try { bytes = await (await resultFetch(runId, x.n)).arrayBuffer(); }
+      try { bytes = await (await resultGet(runId, x)).arrayBuffer(); }
       catch (err) { if (err.message !== 'locked') said.textContent = err.message; return; }
       f.contentWindow.postMessage({type: 'load', name: x.file || '', bytes}, '*', [bytes]);
     } else if (m.type === 'ready') {

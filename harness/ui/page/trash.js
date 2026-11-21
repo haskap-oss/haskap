@@ -1,6 +1,7 @@
 // harness/ui/page/trash.js
 // Purpose: The sidebar conversations' ⋯ menu, deleting a conversation (its confirmation, Undo and
-//   the refusal of unfinished work), Pin, Trash, and the conversation settings in Settings, System, Appearance.
+//   the refusal of unfinished work), Pin, Trash (with the size of Haskap's workspace that goes with
+//   a conversation), and the conversation settings in Settings, System, Appearance.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html rowFor (convMenuFor),
 //   paintSidebar (paintTrashLink), drawSession (trashNote, goneConversation), runHeader (runHoldNote),
 //   conversationMenu (convMenuExtra) and drawAppearance (convSettingsCard, drawTrash); page/myagents.js
@@ -332,6 +333,8 @@ async function drawTrash(page){
     const who = it.by === 'automatic cleanup' ? 'by automatic cleanup' : '';
     info.append(el('div', 'tm', ['Moved to Trash ' + trashDay(it.trashed_at) + (who ? ' ' + who : ''),
       it.project_name ? 'Project ' + it.project_name : '',
+      // Haskap's workspace stays with its conversation, and goes with it (harness.ui.conversation_care).
+      it.workspace_bytes ? 'Haskap’s workspace ' + (typeof libraryBytes === 'function' ? libraryBytes(it.workspace_bytes) : it.workspace_bytes + ' B') : '',
       it.days_left <= 0 ? 'Deleted permanently soon' : 'Deleted permanently in ' + it.days_left + (it.days_left === 1 ? ' day' : ' days')]
       .filter(Boolean).join(' · ')));
     const acts = el('div', 'ta');

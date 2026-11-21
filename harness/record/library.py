@@ -1,6 +1,8 @@
 # harness/record/library.py
-# Purpose: Indexes Library files from run, attachment and download records, deduplicated by SHA-256.
-# Used by: harness.ui.library_view, storage limits, deletion and tombstone rendering.
+# Purpose: Indexes Library files from run, attachment and download records, deduplicated by SHA-256,
+#   leaving out an entry replaced by an upload of the same name (replace).
+# Used by: harness.ui.library_view, harness.ui.server (uploads of a name already in the Library),
+#   storage limits, deletion and tombstone rendering.
 
 from __future__ import annotations
 
@@ -15,6 +17,8 @@ from harness.record import artifacts, downloads, jsonl
 from harness.runtime import private_json
 
 TOMBSTONES = "library-tombstones.jsonl"
+# Library entries replaced by an upload of the same name (replace, replaced).
+REPLACED = "library-replaced.jsonl"
 
 
 def _regular(path: Path) -> bool:
@@ -102,12 +106,19 @@ def index(runs_roots: list[Path], tickets_root: Path) -> list[dict]:
             except (OSError, ValueError):
                 continue
             session = str(record.get("session_id") or "")
+            origin = record.get("origin") if isinstance(record.get("origin"), dict) else {}
+            if origin.get("from") == "workspace":
+                # A file of Haskap's workspace handed to a run (attachments.index_file).
+                use = {"kind": "conversation", "conversation_id": session,
+                       "title": f"From Haskap's workspace · {origin.get('path') or ''}".rstrip(" ·"),
+                       "path": f"#planner/{session}" if session else "", "origin": "workspace"}
+            else:
+                use = {"kind": "conversation", "conversation_id": session,
+                       "title": f"Uploaded to {session}" if session else "Uploaded",
+                       "path": f"#conversation/{session}" if session else ""}
             _merge(items, _item(directory / "original", name=str(record.get("name") or directory.name),
                                 kind="upload", sha256=str(record.get("sha256") or ""),
-                                date=str(record.get("uploaded") or ""),
-                                use={"kind": "conversation", "conversation_id": session,
-                                     "title": f"Uploaded to {session}" if session else "Uploaded",
-                                     "path": f"#conversation/{session}" if session else ""}))
+                                date=str(record.get("uploaded") or ""), use=use))
     from harness.sources import library as sources
 
     for mount in sources.mounts():
@@ -118,7 +129,47 @@ def index(runs_roots: list[Path], tickets_root: Path) -> list[dict]:
     for row in items.values():
         row["uses"].sort(key=lambda use: (use.get("kind") or "", use.get("run_id") or "",
                                           use.get("conversation_id") or ""))
-    return sorted(items.values(), key=lambda row: (row["date"], row["id"]), reverse=True)
+    # An entry replaced by an upload of the same name (replace) is no longer listed; what used
+    # its file keeps its own copy.
+    gone = replaced()
+    return sorted((row for row in items.values() if row["id"] not in gone),
+                  key=lambda row: (row["date"], row["id"]), reverse=True)
+
+
+# Returns: The sha256 of every Library entry replaced by an upload of the same name, and not
+#   brought back since (the same bytes uploaded again bring it back).
+def replaced() -> set[str]:
+    path = private_json.config_dir() / REPLACED
+    out: set[str] = set()
+    if not path.is_file():
+        return out
+    for row in jsonl.read_jsonl(path):
+        sha = str(row.get("sha256") or "")
+        if row.get("event") == "library_replaced":
+            out.add(sha)
+        elif row.get("event") == "library_restored":
+            out.discard(sha)
+    return out
+
+
+# Records that Library entry ``row`` was replaced by the upload ``by`` (an attachment record)
+#   of the same name: it is no longer listed. Nothing is deleted: a run or a conversation that
+#   used its file keeps its own copy, so history never changes.
+def replace(row: dict, by: dict) -> dict:
+    line = {"event": "library_replaced", "sha256": str(row.get("sha256") or row.get("id")),
+            "name": str(row.get("name") or ""), "by": str(by.get("id") or ""),
+            "by_sha256": str(by.get("sha256") or ""),
+            "at": datetime.now(UTC).isoformat(timespec="seconds")}
+    jsonl.append(private_json.config_dir() / REPLACED, line)
+    return line
+
+
+# Brings back a replaced entry whose bytes (``sha256``) were uploaded again.
+def unreplace(sha256: str) -> None:
+    if sha256 in replaced():
+        jsonl.append(private_json.config_dir() / REPLACED,
+                     {"event": "library_restored", "sha256": sha256,
+                      "at": datetime.now(UTC).isoformat(timespec="seconds")})
 
 
 def used_bytes() -> int:
