@@ -1,5 +1,5 @@
 # harness/voice/call_route.py
-# Purpose: Answers the page's voice call requests: start, follow and leave a conversation's call, the microphone's pieces (barge-in), typing during it, muting, inviting and removing members, the shared stage, the person's answer to an action a member asked for, each clip to play; and Haskap's voice (the setting voice.haskap_voice, with a sample to listen to).
+# Purpose: Answers the page's voice call requests: start, follow and leave a conversation's call, the microphone's pieces (barge-in), typing during it, muting, inviting and removing members, the shared stage, the person's answer to an action a member asked for or to an action they said (Yes or No on the stage), each clip to play; and Haskap's voice (the setting voice.haskap_voice, with a sample to listen to).
 # Used by: harness.ui.server (do_GET and _do_post hand these paths here after the Host check, the
 #   same-site rule and the owner's session, like every other read and write); page/voice_call.js,
 #   tests/voice/.
@@ -25,6 +25,8 @@
 #   ink          {key, elements, png}: the ink layer key as the page draws it now (Haskap's
 #                ink laid out on its anchors, and the person's own), kept for the chat
 #   decide       {request, approve}: the person's answer to an action a member asked for
+#   confirm      {id, yes}: Yes or No pressed for the action the person said, which Haskap
+#                said back (harness.voice.call_actions); answered as if said (202)
 # POST /api/voice/voices {op: "haskap_voice", voice, source ("local")} saves Haskap's voice;
 #                       {op: "member_voice", member, voice, source} a guest's;
 #                       {op: "listen", voice} -> {"audio": a WAV, base64} (202 {"speech"} while
@@ -256,4 +258,8 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         return 200, {"ok": True}
     if op == "decide":
         return c.decide(str(body.get("request") or ""), body.get("approve") is True, state)
+    if op == "confirm":
+        if not c.confirm(str(body.get("id") or ""), body.get("yes") is True):
+            return 409, {"error": "That was answered already."}
+        return 202, {"accepted": True}
     return 400, {"error": "Unknown request."}
