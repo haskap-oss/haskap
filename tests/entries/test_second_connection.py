@@ -390,7 +390,7 @@ def test_ralph_gives_each_connection_its_own_agent_and_controls(tmp_path, monkey
     assert "HTTPS_PROXY" in claude.env and "pretooluse_hook.py" in " ".join(claude.flags)
     assert signin in claude.rw and signin not in codex.rw and signin not in plan.rw
     assert "--permission-mode" in claude.flags and second not in json.dumps(claude.env)
-    assert codex.env["OPENAI_API_KEY"] == second and "pretooluse_hook.py" in " ".join(codex.flags)
+    assert codex.env["HASKAP_CODEX_GRANT"] == second and "pretooluse_hook.py" in " ".join(codex.flags)
     assert "HTTPS_PROXY" not in codex.env and "hx-first-" not in json.dumps(codex.env)
     assert any("web_search=" in f for f in codex.flags)
     assert "--dangerously-bypass-hook-trust" in codex.flags

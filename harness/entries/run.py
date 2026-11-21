@@ -324,7 +324,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if routes_of and tool_tokens:
             # Its tools' routes: the run's proxy as each one's address, the run's grant on that
             # provider as its key (the tool's own documented variables), unless set already.
-            plan = with_routes(m.name, plan, routes_of, tool_tokens)
+            plan = with_routes(m.name, plan, routes_of, tool_tokens,
+                               client_env=getattr(runner, "client_env", None)
+                               or getattr(load_runner(entry), "client_env", ()))
         if pack is not None and pack.manifest.pack is not None \
                 and "codex" in pack.manifest.pack.clients:
             # Its scripts' nested Codex (pack.clients codex, harness.entries.broker): how the
@@ -757,17 +759,28 @@ def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
 #   that the host's runner sets to something else (its own grant or address) would hide the
 #   route's, so its tools would reach their provider on the host's grant, not their own: that
 #   is refused, never run so (host runners keep their own grant under a name of their own:
-#   adapters/codex_adapter/runner.KEY_ENV).
+#   adapters/codex_adapter/runner.KEY_ENV, Claude Code's ANTHROPIC_AUTH_TOKEN).
+#   A route's variable the host's own client reads too (``client_env``, the host runner's
+#   ``client_env``: Claude Code's ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL) is given as
+#   TOOL_PREFIX + its name instead, so the host never takes it for its own, and the host's
+#   shell gives it to each command under its own name (adapters/_shared/injail/tool_shell.py).
 # Errors: EntryRefused naming each such variable (``name`` is the entry's).
-def with_routes(name: str, plan, routes, tokens: dict):
+def with_routes(name: str, plan, routes, tokens: dict, client_env=()):
     from dataclasses import replace
 
     routed = route_env(routes, tokens)
+    tools_only = {TOOL_PREFIX + k: v for k, v in routed.items() if k in client_env}
+    routed = {k: v for k, v in routed.items() if k not in client_env}
     clash = sorted(k for k, v in routed.items() if k in plan.env and plan.env[k] != v)
     if clash:
         raise EntryRefused(f"{name} cannot run this: its host sets {', '.join(clash)} itself, "
                            "which its tools read as their own route to their provider")
-    return replace(plan, env={**routed, **dict(plan.env)})
+    return replace(plan, env={**routed, **dict(plan.env), **tools_only})
+
+
+# The prefix a tool route's variable has in a host's environment when the host's own client
+# reads that variable too (with_routes; adapters/_shared/injail/tool_shell.py takes it off).
+TOOL_PREFIX = "HASKAP_TOOL__"
 
 
 # Returns: The variables each tool route is given: its base-URL variable the run's proxy in
