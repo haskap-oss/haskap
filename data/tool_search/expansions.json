@@ -208,6 +208,15 @@
     "People ask for this when creating a new spreadsheet from scratch or converting between tabular file formats."
    ]
   },
+  "burp-suite/burpsuite-project-parser": {
+   "pinned": "daccdcaafb47025eb9c6c6d61f7700e95059a719",
+   "lines": [
+    "People ask for this when they have a Burp Suite project file from a web test and want its findings or traffic searched without opening Burp.",
+    "People ask for this when they need every request and response in a Burp project that mentions a parameter, header or piece of text.",
+    "People ask for this when they want the security issues Burp Suite recorded in a project listed and summarised in a report.",
+    "People ask for this when they want secrets, tokens or personal data found in the traffic saved in a Burp project file."
+   ]
+  },
   "claude-seo/seo-audit": {
    "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
    "lines": [

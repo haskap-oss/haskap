@@ -71,6 +71,11 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
     "LicenseRef-Unity-Terms": (("Used with your own Unity account: free with Unity Personal "
                                 "below Unity's revenue and funding limit, otherwise a paid Unity "
                                 "plan; it may not be copied or changed"), "own-plan"),
+    # PortSwigger's Burp Suite (its Professional Licence Agreement): Community free,
+    # Professional on the person's own paid licence.
+    "LicenseRef-PortSwigger-Burp-Terms": (("Used under PortSwigger's terms: Community is free, "
+                                           "Professional needs your own paid licence; it may "
+                                           "not be copied or changed"), "own-plan"),
 }
 # A non-free licence this table does not know: Haskap cannot say what it allows, so it asks.
 UNKNOWN = ("Not an open-source licence Haskap knows; its licence text says what it allows",
@@ -85,6 +90,7 @@ SHOWN = {
     "PolyForm-Noncommercial-1.0.0": "PolyForm Noncommercial 1.0.0",
     "LicenseRef-GitHub-CodeQL-Terms": "GitHub CodeQL Terms",
     "LicenseRef-Unity-Terms": "Unity Terms",
+    "LicenseRef-PortSwigger-Burp-Terms": "PortSwigger Burp Terms",
 }
 
 # The plans whose sessions run on a program of the catalog: an entry reached on that plan

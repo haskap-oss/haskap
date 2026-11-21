@@ -43,7 +43,10 @@ NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0",
                             "codeql": "LicenseRef-GitHub-CodeQL-Terms",
                             # Unity's editor, under Unity's terms on the person's own account,
                             # with Game Dev Skills' unity-* skills (2026-11-21).
-                            "unity": "LicenseRef-Unity-Terms"}
+                            "unity": "LicenseRef-Unity-Terms",
+                            # Burp Suite, under PortSwigger's terms, with Trail of Bits Skills'
+                            # burpsuite-project-parser skill (2026-11-21).
+                            "burp-suite": "LicenseRef-PortSwigger-Burp-Terms"}
 # Where a pack's own repository may be.
 FORGES = ("https://github.com/", "https://codeberg.org/")
 

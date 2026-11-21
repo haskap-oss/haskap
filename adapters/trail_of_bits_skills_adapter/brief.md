@@ -38,7 +38,8 @@ PATH:
   `afl-system-config`, and does not need to: AFL++'s own CPU-frequency and crash-handler checks
   are switched off for you.
 - **Not here:** Docker and kind (no container daemon in this sandbox), ProVerif (published as
-  source only), Burp Suite, and CodeQL (its licence is not open source: it is the catalog's own CodeQL entry, in
+  source only), Burp Suite (the catalog's own Burp Suite entry, in its non-free area, runs the
+  Burp skill with it), and CodeQL (its licence is not open source: it is the catalog's own CodeQL entry, in
   its non-free area). Say which steps you could not run and why, and do the rest.
 - Write findings and reports where the task asks; put files the task wants returned in
   `{outputs}`.

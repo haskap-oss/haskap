@@ -64,7 +64,8 @@ def test_every_licence_the_catalog_uses_is_known():
     used = {m.upstream.licence for m in ALL.values()}
     assert {x for x in used if not areas.is_free(x)} == {"proprietary", "CC-BY-NC-4.0",
                                                          "LicenseRef-GitHub-CodeQL-Terms",
-                                                         "LicenseRef-Unity-Terms"}
+                                                         "LicenseRef-Unity-Terms",
+                                                         "LicenseRef-PortSwigger-Burp-Terms"}
     assert all(x in areas.NON_FREE_TERMS for x in used if not areas.is_free(x))
 
 
@@ -100,6 +101,9 @@ NOT_MAIN = {
     # Unity's terms, on the person's own Unity account; it runs on Claude Code, Codex or
     # OpenCode, so it needs nothing non-free besides.
     "unity": ("non-free", ()),
+    # PortSwigger's terms (Community free, Professional on the person's licence); it runs on
+    # Claude Code, Codex or OpenCode.
+    "burp-suite": ("non-free", ()),
 }
 
 

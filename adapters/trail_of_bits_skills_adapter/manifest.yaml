@@ -37,7 +37,9 @@
 #   poorly (no LLVM build of the pack's for Intel Macs, no persistent-mode shared memory).
 #   Docker and kind: a run has no container daemon.
 # * ProVerif: published only as OCaml source.
-# * Burp Suite: proprietary, downloaded and licensed by the person from PortSwigger.
+# * Burp Suite: PortSwigger's own program, on the person's own licence, so it is the catalog's
+#   Burp Suite entry, in the non-free area (adapters/burp_suite_adapter), which gives this pack's
+#   burpsuite-project-parser skill with it.
 # * Its plugins' slash commands, sub-agents and Workflow scripts (Claude Code's Workflow tool),
 #   and second-opinion's Codex or Antigravity sign-ins: its host does those steps itself.
 schema: 1
@@ -670,8 +672,8 @@ pack:
       path: plugins/burpsuite-project-parser/skills/burpsuite-project-parser
       risk: R1
       note: >-
-        It needs Burp Suite with its project-file parser extension: Burp Suite is proprietary,
-        downloaded and licensed by you from PortSwigger, and not installed by Haskap.
+        Burp Suite itself is the catalog's Burp Suite entry (non-free: PortSwigger's terms, on
+        your own licence), which runs this skill with it; here it has no Burp Suite.
     - name: c-review
       path: plugins/c-review/skills/c-review
       risk: R1

@@ -4176,6 +4176,17 @@
    "area": "non-free",
    "skills": []
   },
+  "burp-suite": {
+   "pinned": "daccdcaafb47025eb9c6c6d61f7700e95059a719",
+   "area": "non-free",
+   "skills": [
+    {
+     "name": "burpsuite-project-parser",
+     "description": "Searches and explores Burp Suite project files (.burp) from the command line. Use when searching response headers or bodies with regex patterns, extracting security audit findings, dumping proxy history or site map data, or analyzing HTTP traffic captured in a Burp project.",
+     "path": "catalog_upstream/trail-of-bits-skills/plugins/burpsuite-project-parser/skills/burpsuite-project-parser/SKILL.md"
+    }
+   ]
+  },
   "rea": {
    "pinned": "d74549e495c58eb4a560279fd9f05508401ea0a0",
    "area": "main",

@@ -60,6 +60,12 @@
    "repo": "browser-use/browser-use",
    "stars": 121555
   },
+  "burp-suite": {
+   "forge": "github",
+   "read": "2026-11-21",
+   "repo": "PortSwigger/burp-extensions-montoya-api",
+   "stars": 210
+  },
   "claude-code": {
    "forge": "github",
    "read": "2026-11-20",
@@ -474,6 +480,12 @@
    "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
    "stars": 151924
   },
+  "unity": {
+   "forge": "github",
+   "read": "2026-11-21",
+   "repo": "Unity-Technologies/UnityCsReference",
+   "stars": 13075
+  },
   "vale": {
    "forge": "github",
    "read": "2026-11-20",
@@ -504,12 +516,6 @@
    "repo": "zaproxy/zaproxy",
    "stars": 16234
   }
- },
- "unity": {
-  "forge": "github",
-  "read": "2026-11-21",
-  "repo": "Unity-Technologies/UnityCsReference",
-  "stars": 13075
  },
  "format": 1,
  "note": "Each catalog entry's star count on its repository's forge (GitHub unless it says otherwise), read from the forge's public API without a token on the day it says. Written by scripts/entry_stars.py; read by harness.entries.stars (the Catalog's order within a group, and which entries setup installs by default).",
