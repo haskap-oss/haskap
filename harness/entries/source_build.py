@@ -55,8 +55,11 @@ def _fill(value: str, dest: Path, source: Path) -> str:
 
 
 # Returns: (the folders for its PATH from its pinned tools, the variables naming them, the
-#   folders to bind read-only), for build ``b``; each tool installed first when missing.
-def _tools(b, scratch: Path) -> tuple[list[str], dict[str, str], list[Path]]:
+#   folders to bind read-only), for build ``b`` with ``shared`` the scratch every build of the
+#   installation shares (Zig's programs are made there once, at one path, so a compiler a build
+#   records, such as OCaml's, is still there for the next build); each tool installed first
+#   when missing.
+def _tools(b, shared: Path) -> tuple[list[str], dict[str, str], list[Path]]:
     from harness.runtime.toolchain_install import install_pinned_tool
 
     folders: list[str] = []
@@ -67,7 +70,7 @@ def _tools(b, scratch: Path) -> tuple[list[str], dict[str, str], list[Path]]:
         program = install_pinned_tool(name)
         ro.append(toolchains.pinned_tool_home(name, decl.get(name) or {}))
         if name == "zig":
-            bin_dir = scratch / "zig-bin"
+            bin_dir = shared / "zig-bin"
             bin_dir.mkdir(parents=True, exist_ok=True)
             for prog, sub in ZIG_PROGRAMS.items():
                 f = bin_dir / prog
@@ -75,10 +78,12 @@ def _tools(b, scratch: Path) -> tuple[list[str], dict[str, str], list[Path]]:
                              encoding="utf-8")
                 f.chmod(0o755)
             folders.append(str(bin_dir))
+            ro.append(bin_dir)
+            (shared / "zig-cache").mkdir(exist_ok=True)
             env.update(CC=str(bin_dir / "cc"), CXX=str(bin_dir / "c++"),
                        AR=str(bin_dir / "ar"), RANLIB=str(bin_dir / "ranlib"),
-                       ZIG_GLOBAL_CACHE_DIR=str(scratch / "zig-cache"),
-                       ZIG_LOCAL_CACHE_DIR=str(scratch / "zig-cache"))
+                       ZIG_GLOBAL_CACHE_DIR=str(shared / "zig-cache"),
+                       ZIG_LOCAL_CACHE_DIR=str(shared / "zig-cache"))
         else:
             folders.append(str(program.parent))
             if name == "ninja":
@@ -111,6 +116,7 @@ def build(entry, b, work: Path, dest: Path, scratch: Path,
     if not source_rel.is_dir():
         raise InstallError(f"refused: {entry.manifest.name}'s build of {b.name} has no source "
                            f"at {b.source}")
+    shared = scratch
     scratch = scratch / ("build-" + re.sub(r"[^a-z0-9]+", "-", b.name.lower()).strip("-"))
     home, tmp = scratch / "home", scratch / "tmp"
     for d in (home, tmp):
@@ -119,7 +125,7 @@ def build(entry, b, work: Path, dest: Path, scratch: Path,
     empty.write_text("")
     empty.chmod(0o444)
     source = dest / b.source
-    folders, tool_env, ro = _tools(b, scratch)
+    folders, tool_env, ro = _tools(b, shared)
     path = [str(dest / p) for p in b.path] + folders + ["/usr/bin", "/bin"]
     env = {**tool_env, **{k: _fill(v, dest, source) for k, v in b.env.items()},
            "PATH": ":".join(path), "HOME": str(home), "TMPDIR": str(tmp),
@@ -128,6 +134,9 @@ def build(entry, b, work: Path, dest: Path, scratch: Path,
     mounts: list[tuple[str, ...]] = [("--unshare-net",), ("--bind", str(work), str(dest)),
                                      ("--bind", str(scratch), str(scratch))]
     mounts += [("--ro-bind", str(p), str(p)) for p in (*ro, *extra_ro)]
+    if "zig" in b.toolchains:
+        # Zig's cache, shared by the installation's builds (its libc built once).
+        mounts.append(("--bind", str(shared / "zig-cache"), str(shared / "zig-cache")))
     mounts += _hide_compilers(empty)
     mounts += [("--clearenv",)] + [jail.setenv(k, v) for k, v in sorted(env.items())]
     layout = jail.JailSpec(chdir=source, mounts=tuple(mounts))

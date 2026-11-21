@@ -29,7 +29,7 @@ EVERYWHERE = ("uv-", "rustc-1.99.1", "rust-std-1.99.1", "cargo-1.99.1", "go1.27.
               "cmake-4.4.4", "ninja-")
 # What is still not given, as the manifest says (and the skills' notes): no build, no daemon,
 # not open source.
-STILL_MISSING = ("CodeQL", "ProVerif", "Burp Suite", "Docker")
+STILL_MISSING = ("CodeQL", "Burp Suite", "Docker")
 
 
 def _pack() -> registry.Entry:
@@ -184,3 +184,17 @@ def test_the_jail_fuzzes_with_afl_built_from_source(tmp_path):
     assert "afl_version" in proc.stdout and "5.03c" in proc.stdout
     done = [ln for ln in proc.stdout.splitlines() if ln.startswith("execs_done")]
     assert done and int(done[0].split(":")[1]) > 0
+
+
+# The real jail, offline: ProVerif (built from its pinned source with OCaml at install) proves a
+# tiny protocol leaks its secret.
+@pytest.mark.skipif(not _jail_ready() or not install.platform_key().startswith("linux"),
+                    reason="trail-of-bits-skills or bubblewrap is not installed")
+def test_the_jail_runs_proverif_built_from_source(tmp_path):
+    ws = tmp_path / "run" / "ws"
+    ws.mkdir(parents=True)
+    (ws / "p.pv").write_text("free c: channel.\nfree s: bitstring [private].\n"
+                             "query attacker(s).\nprocess out(c, s)\n")
+    proc = _jailed(tmp_path, "set -e; proverif p.pv | grep RESULT")
+    assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
+    assert "RESULT not attacker(s[]) is false." in proc.stdout

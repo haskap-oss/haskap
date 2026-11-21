@@ -37,8 +37,9 @@ PATH:
   binary-only modes (QEMU, Unicorn, Frida) are not built. The sandbox cannot run
   `afl-system-config`, and does not need to: AFL++'s own CPU-frequency and crash-handler checks
   are switched off for you.
-- **Not here:** Docker and kind (no container daemon in this sandbox), ProVerif (published as
-  source only), Burp Suite (the catalog's own Burp Suite entry, in its non-free area, runs the
+- **ProVerif 2.05** (on Linux): `proverif` and `proveriftotex`, built from its source with
+  OCaml when this pack was installed (its GTK simulator, `proverif_interact`, is not built).
+- **Not here:** Docker and kind (no container daemon in this sandbox), Burp Suite (the catalog's own Burp Suite entry, in its non-free area, runs the
   Burp skill with it), and CodeQL (its licence is not open source: it is the catalog's own CodeQL entry, in
   its non-free area). Say which steps you could not run and why, and do the rest.
 - Write findings and reports where the task asks; put files the task wants returned in

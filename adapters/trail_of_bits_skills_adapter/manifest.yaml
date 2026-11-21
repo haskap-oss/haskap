@@ -23,7 +23,10 @@
 # (AGPL-3.0); Lean 4.36.0 (Apache-2.0); YARA-X 1.24.0 (BSD-3-Clause); GitHub CLI 2.105.0
 # (MIT); apktool 3.0.3 (Apache-2.0); CMake 4.4.4 and Ninja 1.13.2; and on Linux Valgrind 3.26.0
 # (GPL-2.0) and GNU Make 4.4.1 (GPL-3.0) from Ubuntu 26.04's packages; and on Linux AFL++ 5.03c
-# (AGPL-3.0-or-later), built here from its pinned source on the pack's own LLVM (install.builds).
+# (AGPL-3.0-or-later), built here from its pinned source on the pack's own LLVM, and ProVerif 2.05
+# (GPL-2.0), built here with OCaml 5.5.2 (LGPL-2.1 with the OCaml linking exception), itself built
+# from its source on the pinned Zig (install.builds); ProVerif's GTK simulator (proverif_interact)
+# is not built, as it needs GTK's libraries.
 # What a skill fetches when it runs (PyPI packages through uv, crates, npm and Go modules,
 # Maven Central, Solidity compilers, Semgrep's rule registry, Lean's Mathlib cache, a target
 # app's Firebase endpoints) comes through the public-web way out (network.web), each
@@ -36,7 +39,6 @@
 # * AFL++ on macOS: its source builds run in a Linux sandbox; AFL++ itself supports macOS
 #   poorly (no LLVM build of the pack's for Intel Macs, no persistent-mode shared memory).
 #   Docker and kind: a run has no container daemon.
-# * ProVerif: published only as OCaml source.
 # * Burp Suite: PortSwigger's own program, on the person's own licence, so it is the catalog's
 #   Burp Suite entry, in the non-free area (adapters/burp_suite_adapter), which gives this pack's
 #   burpsuite-project-parser skill with it.
@@ -135,6 +137,27 @@ install:
           - aflplusplus/bin/afl-cmin
           - aflplusplus/bin/afl-tmin
           - aflplusplus/lib/afl/afl-compiler-rt.o
+      # OCaml 5.5.2 from its source on the pinned Zig (its C compiler, which OCaml records and
+      # its native-code compiler uses to link), with this pack's GNU Make, installed into
+      # ocaml/; then ProVerif 2.05 with that OCaml (its own build script, without its GTK
+      # interactive simulator, proverif_interact, which needs GTK's libraries): proverif and
+      # proveriftotex in its folder.
+      - name: OCaml 5.5.2
+        source: ocaml-src
+        path: [sysroot/usr/bin]
+        toolchains: [zig]
+        steps:
+          - [sh, ./configure, "--prefix={install}/ocaml", --disable-ocamltest]
+          - [make, -j2]
+          - [make, install]
+        makes: [ocaml/bin/ocamlopt, ocaml/bin/ocamllex, ocaml/bin/ocamlyacc]
+      - name: ProVerif 2.05
+        source: proverif-src
+        path: [ocaml/bin, sysroot/usr/bin]
+        toolchains: [zig]
+        steps:
+          - [sh, ./build, -nointeract]
+        makes: [proverif-src/proverif, proverif-src/proveriftotex]
     linux-arm64: *afl
   extra:
     linux-x64:
@@ -268,6 +291,23 @@ install:
         unpack: tar.gz
         to: aflplusplus-src
         strip: 1
+      # ProVerif 2.05 (GPL-2.0; mermaid-to-proverif), published only as OCaml source, and
+      # OCaml 5.5.2 (LGPL-2.1 with the OCaml linking exception) to build it: OCaml's release
+      # archive by GitHub's sha256 of the asset, ProVerif's by the sha256 of its archive as
+      # downloaded from its site on 2026-11-21 (it publishes none). Both built here
+      # (install.builds below).
+      - url: https://github.com/ocaml/ocaml/releases/download/5.5.2/ocaml-5.5.2.tar.gz
+        sha256: bb3ffef5e4fce4f04915b9f254f570663311e1f227fd669aa87a5ef7de9a1523
+        size: 5016844
+        unpack: tar.gz
+        to: ocaml-src
+        strip: 1
+      - url: https://bblanche.gitlabpages.inria.fr/proverif/proverif2.05.tar.gz
+        sha256: 4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
+        size: 980879
+        unpack: tar.gz
+        to: proverif-src
+        strip: 1
     linux-arm64:
       # Rust 1.99.1 (cargo-fuzz, the Rust and smart-contract scanners): by the sha256 in
       # channel-rust-1.99.1.toml.
@@ -399,6 +439,23 @@ install:
         size: 3461864
         unpack: tar.gz
         to: aflplusplus-src
+        strip: 1
+      # ProVerif 2.05 (GPL-2.0; mermaid-to-proverif), published only as OCaml source, and
+      # OCaml 5.5.2 (LGPL-2.1 with the OCaml linking exception) to build it: OCaml's release
+      # archive by GitHub's sha256 of the asset, ProVerif's by the sha256 of its archive as
+      # downloaded from its site on 2026-11-21 (it publishes none). Both built here
+      # (install.builds below).
+      - url: https://github.com/ocaml/ocaml/releases/download/5.5.2/ocaml-5.5.2.tar.gz
+        sha256: bb3ffef5e4fce4f04915b9f254f570663311e1f227fd669aa87a5ef7de9a1523
+        size: 5016844
+        unpack: tar.gz
+        to: ocaml-src
+        strip: 1
+      - url: https://bblanche.gitlabpages.inria.fr/proverif/proverif2.05.tar.gz
+        sha256: 4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
+        size: 980879
+        unpack: tar.gz
+        to: proverif-src
         strip: 1
     darwin-x64:
       # Rust 1.99.1 (cargo-fuzz, the Rust and smart-contract scanners): by the sha256 in
@@ -910,6 +967,9 @@ pack:
       # Ubuntu's valgrind is a script that starts valgrind.bin beside itself; the program itself.
       valgrind: sysroot/usr/bin/valgrind.bin
       make: sysroot/usr/bin/make
+      # ProVerif, built here from its pinned source with OCaml (install.builds).
+      proverif: proverif-src/proverif
+      proveriftotex: proverif-src/proveriftotex
       # AFL++, built here from its pinned source (install.builds).
       afl-fuzz: aflplusplus/bin/afl-fuzz
       afl-cc: aflplusplus/bin/afl-cc

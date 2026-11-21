@@ -149,3 +149,43 @@ def test_the_sandbox_builds_afl_from_its_pinned_source(tmp_path):
     # It records its own place as the installation's (where afl-cc finds its runtime).
     assert str(dest / "aflplusplus") in (work / "aflplusplus/bin/afl-cc").read_bytes().decode(
         "latin-1")
+
+
+# The real sandbox, offline: OCaml 5.5.2 from its source on the pinned Zig, then ProVerif 2.05
+# with it, which proves a tiny protocol's secrecy query.
+@pytest.mark.skipif(shutil.which("bwrap") is None or install.platform_key() != "linux-x64"
+                    or _installed_tob() is None,
+                    reason="Trail of Bits Skills (with Make) or bubblewrap is not installed")
+def test_the_sandbox_builds_ocaml_and_proverif_from_their_pinned_sources(tmp_path):
+    have = _installed_tob()
+    m = _tob().manifest
+    work, dest = tmp_path / "work", tmp_path / "dest"
+    work.mkdir()
+    for to in ("ocaml-src", "proverif-src"):
+        d = next(x for x in m.install.extra["linux-x64"] if x.to == to)
+        try:
+            got = install._stored(d, tmp_path, "")
+        except Exception as exc:  # noqa: BLE001 - no network here: nothing to build from
+            pytest.skip(f"{to}'s archive could not be fetched: {exc}")
+        install._place(d, got, work)
+    (work / "sysroot").symlink_to(have / "sysroot")
+    ocaml, proverif = m.install.builds["linux-x64"][1:3]
+    for b in (ocaml, proverif):
+        source_build.build(_tob(), b, work, dest, tmp_path / "scratch", extra_ro=(have,))
+        for made in b.makes:
+            assert (work / made).exists(), made
+    pv = work / "proverif-src" / "proverif"
+    (tmp_path / "p.pv").write_text(
+        "free c: channel.\nfree s: bitstring [private].\nquery attacker(s).\n"
+        "process out(c, s)\n")
+    from harness.runtime import jail
+
+    dest.mkdir()
+    cmd = jail.argv(jail.JailSpec(chdir=tmp_path, mounts=(
+        ("--unshare-net",), ("--ro-bind", str(tmp_path), str(tmp_path)),
+        ("--ro-bind", str(work), str(dest)))),
+        [str(dest / "proverif-src" / "proverif"), str(tmp_path / "p.pv")],
+        missing=RuntimeError("bwrap"))
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
+    assert pv.is_file() and "RESULT not attacker(s[]) is false." in out.stdout, (
+        out.stdout[-2000:], out.stderr[-2000:])
