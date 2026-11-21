@@ -18,6 +18,7 @@ another.
 | GLM (Z.ai) | GLM Coding Plan | `ZAI_CODING_API_KEY` | Claude Code 2.1.296 | Experimental |
 | GLM (Z.ai) | GLM API (pay per use; International (z.ai) or China (bigmodel.cn)) | `ZAI_API_KEY` | Haskap's egress proxy | Experimental, no real request made yet |
 | Qwen (Alibaba Cloud) | Qwen API (Model Studio, pay per use; International (Singapore) or China (Beijing)) | `DASHSCOPE_API_KEY` | Haskap's egress proxy | Experimental, no real request made yet |
+| Gemini (Google) | Gemini API (AI Studio key, pay per use) | `GEMINI_API_KEY` | Haskap's egress proxy (chat through Google's OpenAI-compatible endpoint; an entry's own Gemini client through Haskap's Gemini route) | Experimental, no real request made yet |
 
 The Qwen API's models are the Qwen models Model Studio's own list gives for the key's
 region (`GET /api/v1/models?providers=qwen`), each with its window and its price from that

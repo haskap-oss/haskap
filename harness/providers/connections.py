@@ -51,6 +51,8 @@ WARNINGS: dict[str, str] = {
     "kimi-code": ("If Extra Usage is on in your Kimi account, use past the membership limit is "
                   "charged to its Extra Usage balance, up to any monthly cap."),
     "glm": "Billed per token to your Z.ai balance.",
+    "gemini": ("Billed per token to the Google Cloud project the key belongs to; Google Search "
+               "grounding is billed per search past the free allowance."),
     "qwen": ("Billed per token to your Alibaba Cloud account, in the key's region; once "
              "Singapore's free quota for new accounts is used up, billing goes on unless Free "
              "Quota Only is on."),
@@ -65,6 +67,13 @@ WARNINGS: dict[str, str] = {
 # whose words the server gives (the page keeps its own for the others): "what" it is, and the
 # "steps". Cost, billing past the limit, region and web search come from the entry itself.
 CONNECT: dict[str, dict] = {
+    "gemini": {
+        "what": ("A pay-per-use key for Google's Gemini models, from Google AI Studio. Every "
+                 "request is billed to the key's Google Cloud project, within your spending "
+                 "cap."),
+        "steps": ["Open aistudio.google.com, then Get API key, then Create API key.",
+                  "Turn on billing for its project (the paid tier), then paste the key below.",
+                  "Haskap checks it and reads its Gemini models."]},
     "qwen": {
         "what": ("A pay-per-use key from Alibaba Cloud Model Studio, for Qwen models. Every "
                  "request is billed to your Alibaba Cloud account, within your spending cap."),

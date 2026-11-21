@@ -41,6 +41,7 @@ sources:
   openai: "https://developers.openai.com/api/docs/pricing"
   kimi: "https://platform.kimi.ai/docs/pricing/chat"
   zai: "https://docs.z.ai/guides/overview/pricing"
+  gemini: "https://aistudio.google.com/docs/pricing (2026-11-20)"
 models:
   # Anthropic, checked 2026-10-10. Cache hits are 0.025x input on Fable 5.1
   # and 0.05x on Opus 5.5 and Sonnet 5.5 ("Cache hits and refreshes on Claude
@@ -200,3 +201,13 @@ models:
     cache_read: 6.0
     cache_write_5m: 6.0
     cache_write_1h: 6.0
+  # Google's Gemini API, paid tier, Standard, checked 2026-11-20
+  # (https://aistudio.google.com/docs/pricing): output includes thinking; cache_read is
+  # context caching (its hourly storage is not modelled: Haskap never stores a cache). The
+  # models a run may pick on the Gemini API connection; every other Gemini model an entry's
+  # own client names is priced in config/gemini-prices.yaml. Scheduled rises (Gemini 4 Carbon
+  # and Argon from 2026-12-01) move these when the table is next checked.
+  gemini/gemini-4-carbon: {input: 2.00, cache_read: 0.10, output: 10.00}
+  gemini/gemini-4-argon: {input: 2.00, cache_read: 0.10, output: 10.00}
+  gemini/gemini-4-neon: {input: 3.00, cache_read: 0.15, output: 15.00}
+  gemini/gemini-4-hydrogen: {input: 1.50, cache_read: 0.075, output: 7.50}
