@@ -19,7 +19,11 @@
 #   On a Claude plan it uses its own sign-in (Claude Code's configuration folder, bound in by
 #   the broker; Haskap never reads it) and reaches only Anthropic through the run's allow-list
 #   gate, as a proxy (HTTPS_PROXY): its TLS session is its own. On an API key it reaches
-#   Haskap's model proxy with the run's grant token as its key.
+#   Haskap's model proxy with the run's grant token as its key (ANTHROPIC_AUTH_TOKEN, which it
+#   reads before an API key). A skill pack's tool route that sets what its own client reads
+#   (ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL) reaches only the commands its shell runs, through
+#   Haskap's shell prefix (CLAUDE_CODE_SHELL_PREFIX: adapters/_shared/injail/tool_shell.py),
+#   which leaves its own grant out of them (harness.entries.run.with_routes).
 #   Skills: inline shell in a skill (`!` commands, run without its Bash tool) is off, so every
 #   command passes the hook. For a skill pack (harness.entries.packs) the pack's skills are
 #   its only skills: a plugin folder of links to them is given by --plugin-dir (the pinned
@@ -100,9 +104,23 @@ PACK_PLUGINS = "pack-plugins"
 WORKFLOW_TOOL = "Workflow"
 # The folder in its scratch holding project notes from Haskap's memory (CLAUDE.md).
 NOTES = "haskap-notes"
+# The variable its own grant is in on a key connection (its manifest's models.env.key): Claude
+# Code reads ANTHROPIC_AUTH_TOKEN before ANTHROPIC_API_KEY, with ANTHROPIC_BASE_URL, so a skill
+# pack's tools keep ANTHROPIC_API_KEY for their own grant.
+OWN_KEY = "ANTHROPIC_AUTH_TOKEN"
+# What its own client reads that a pack's tool route may set (_Runner.client_env).
+CLIENT_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")
+# Haskap's command prefix for its shell (CLAUDE_CODE_SHELL_PREFIX), in the injail folder.
+TOOL_SHELL = "tool_shell.py"
 
 
 class _Runner:
+
+    # The variables its own client reads that a skill pack's tool route may set too (scientific-
+    # skills' ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL): the run gives a route's only to the
+    # commands its shell runs (harness.entries.run.with_routes, TOOL_SHELL), never to it, so it
+    # keeps its own grant (ANTHROPIC_AUTH_TOKEN) or, on the Claude plan, its own sign-in.
+    client_env = CLIENT_ENV
 
     def prepare(self, ctx):
         from harness.subscription import claude_code as cc
@@ -211,6 +229,10 @@ class _Runner:
                # "false loads all tools upfront" (code.claude.com/docs/en/env-vars, read
                # 2026-11-18; 2.1.328 defers them when it is unset).
                "ENABLE_TOOL_SEARCH": "false",
+               # Each command its shell runs starts through Haskap's tool shell: a pack's own
+               # routes given to it, its own grant (ANTHROPIC_AUTH_TOKEN) not.
+               "CLAUDE_CODE_SHELL_PREFIX": str(shared / TOOL_SHELL),
+               "HASKAP_CLIENT_ONLY": OWN_KEY,
                **({"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"} if ctx.skills else {}),
                **({"HASKAP_CODE_TOOLS": json.dumps(code_tools), "MCP_TIMEOUT": "90000"}
                   if mcp_args else {}),
