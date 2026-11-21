@@ -1649,8 +1649,8 @@ def _pack_tool_mounts(req: dict, base: Path | None):
             and not pack.manifest.pack.mcp:
         # Its own Python environment, first on its host's PATH: the interpreter it was made
         # from, read-only where its python links to.
-        interpreter = install.interpreter_root(root.resolve())
-        if interpreter is not None:
+        # (and each of its other environments', install.environments).
+        for interpreter in install.interpreter_roots(root.resolve()):
             out.append(("--ro-bind", str(interpreter.resolve()), str(interpreter)))
     if pack.manifest.pack is not None and pack.manifest.pack.mcp:
         # Its MCP servers run from its installation (its own Python environment, whose
