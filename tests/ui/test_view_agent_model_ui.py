@@ -107,9 +107,10 @@ def test_haskap_s_change_is_the_composer_s_picker(plan, tmp_path, width, height)
         page.click("#agent-change-model")
         got = page.js(MENU)
         assert "cmp-models" in got["cls"] and got["inSheet"] and got["expanded"] == "true", got
-        assert got["search"] == "Search models" and got["focus"], got
+        assert got["search"] == "Search every model" and got["focus"], got
         assert got["plans"] == ["Claude Ultra"] and got["def"], got
-        assert got["rows"] == ["opus", "zephyr", "sonnet", "haiku"] and got["on"] == ["haiku"], got
+        # (The model in use first, then the client's own order.)
+        assert got["rows"] == ["haiku", "opus", "zephyr", "sonnet"] and got["on"] == ["haiku"], got
         assert got["left"] >= 7 and got["right"] >= 7 and got["top"] >= 7 and got["bottom"] >= 7, got
         assert got["overflow"] <= 1, got
         for scheme in ("light", "dark"):
