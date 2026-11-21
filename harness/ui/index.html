@@ -2812,7 +2812,7 @@ function plannerItem(r){
     st: r.speaking ? 'running' : asking ? 'waiting' : runSt,
     meta: own || !runWord ? [word, whenText(iso(r.created))].filter(Boolean).join(' · ') : runWord,
     runs: []};
-  if (runWord) item.runState = at;
+  if (runWord && !own) item.runState = at;
   return item;
 }
 // What the sidebar was last drawn from (loadSidebar): the answers, what is open and the day.
@@ -2990,7 +2990,8 @@ function finishSeen(kind, id){
 function toast(it){
   const t = el('div', 'toast'); t.setAttribute('role', 'status');
   const body = el('div', 'tb');
-  const word = 'Haskap answered';
+  // A conversation whose run moved on says where the run is now ("Finished").
+  const word = it.runState ? String(it.meta || '').split(' · ')[0] : 'Haskap answered';
   // A run of a conversation is named with its conversation.
   const said = it.parent ? it.parent.label + ' · ' + it.label : it.label;
   const name = el('div', 'ts2', said); name.title = said || '';
