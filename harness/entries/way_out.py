@@ -136,6 +136,12 @@ class HostsGate(zai_gate.Gate):
             if self.web and len(parts) == 3 and parts[0] == "RESOLVE":
                 # A name the jail's resolver asks for (harness.runtime.netjail_forward).
                 return self._resolve(conn, parts[1])
+            if len(parts) == 3 and parts[0] == "RESOLVE" \
+                    and parts[1].lower().rstrip(".") in self.entry_hosts:
+                # A transparent jail on hosts alone (a service stack's egress): its own hosts'
+                # names, and nothing else, are looked up for it (each look-up recorded).
+                self._note(f"{parts[1].lower().rstrip('.')}:dns", True)
+                return self._resolve(conn, parts[1].rstrip("."))
             if self.web and len(parts) == 3 and parts[1].lower().startswith("http://"):
                 # A plain request for a public page (absolute form, as to a proxy); the model
                 # client's own requests name only a path.
@@ -165,6 +171,21 @@ class HostsGate(zai_gate.Gate):
             return self._target_open(conn, host, int(port), rest)
         if self.web and not (host in self.hosts and port == "443"):
             return self._web_open(conn, host, port, rest, None, name)
+        named = name.lower().rpartition(":")[0] if name.count(":") == 1 else name.lower()
+        named = named.rstrip(".")
+        if host not in self.hosts and named in self.entry_hosts and port == "443" \
+                and self._resolves_to(named, host):
+            # A transparent jail's connection to an address of one of its own hosts, named
+            # by the client (its TLS server name): allowed as that host, to that address.
+            shown = f"{named}:{port}"
+            try:
+                up = socket.create_connection(self.resolve(host, 443), timeout=CONNECT_TIMEOUT)
+            except OSError as exc:
+                self._note(shown, False, f"unreachable: {type(exc).__name__}")
+                conn.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                return conn.close()
+            self._note(shown, True)
+            return self._tunnel(conn, up, rest, b"HTTP/1.1 200 Connection established\r\n\r\n")
         if host not in self.hosts or port != "443":
             self._note(shown, False, "not on the allow-list")
             conn.sendall(_FORBIDDEN)
@@ -316,6 +337,14 @@ class HostsGate(zai_gate.Gate):
             return conn.close()
         self._note(shown, True, app_target=True)
         self._tunnel(conn, up, first, b"")
+
+    # Returns: Whether ``address`` is one of the public addresses ``name`` resolves to now (the
+    #   rules a RESOLVE answer follows), so a connection to it is one to that host.
+    def _resolves_to(self, name: str, address: str) -> bool:
+        from harness.runtime import browser_gate
+
+        addresses, why = browser_gate.vetted(name, 443, local=self.local)
+        return not why and any(str(a[0]) == address for _fam, a in addresses)
 
     # Answers a RESOLVE of ``name`` from the jail's resolver: its addresses (IPv4) as a JSON
     # list when every address it has is public (browser_gate.vetted, as a connection to it
