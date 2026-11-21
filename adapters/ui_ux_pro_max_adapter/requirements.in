@@ -1,0 +1,12 @@
+# adapters/ui_ux_pro_max_adapter/requirements.in
+# Purpose: What its design skill's generation scripts import (design/scripts/logo, icon and
+#   cip: google-genai for Gemini's image models, Pillow for the pictures they write),
+#   compiled into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#     requirements.in -o requirements.lock
+#   Each the newest release on PyPI two weeks before it was pinned; wheels only. Its other
+#   scripts use Python's standard library alone.
+# Used by: maintainers, when the pin moves.
+google-genai
+pillow
