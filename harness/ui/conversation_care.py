@@ -160,12 +160,74 @@ def _session(state, sid: str):
         return None, path.exists()
 
 
+# Returns: Whether sid is a conversation with Haskap (harness.haskap_agents: "planner-<id>")
+#   whose record is saved. These sit in the sidebar beside sessions and go to Trash, are
+#   restored, pinned and deleted the same way; their record is their one file.
+def planner_conv(sid: str) -> bool:
+    if not isinstance(sid, str) or not sid.startswith("planner-"):
+        return False
+    from harness.haskap_agents import conversation
+
+    try:
+        return (conversation.store() / f"{sid}.json").is_file()
+    except Exception:  # noqa: BLE001 - an unreadable store holds no such conversation
+        return False
+
+
+# Returns: The saved record of conversation with Haskap sid ({} when unreadable).
+def _planner_doc(sid: str) -> dict:
+    import json
+
+    from harness.haskap_agents import conversation
+
+    try:
+        doc = json.loads((conversation.store() / f"{sid}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+# Returns: The runs started from conversation with Haskap sid's plan (their ids).
+def _planner_runs(sid: str) -> list[str]:
+    return [str(r.get("run_id") or "") for r in _planner_doc(sid).get("runs") or []
+            if isinstance(r, dict) and r.get("run_id")]
+
+
+# Returns: Each reason conversation with Haskap sid cannot go to Trash or be deleted now
+#   (conversation_trash.blockers' shape): Haskap answering in it, or a run of its plan still
+#   going (starting, running, waiting for you, paused).
+def _planner_blockers(state, sid: str) -> list[dict]:
+    from harness.haskap_agents import conversation
+
+    out = ct.blockers([], turn_running=conversation._lock(sid).locked())
+    mine = set(_planner_runs(sid))
+    if not mine:
+        return out
+    try:
+        from harness.ui import host_runs
+
+        listed = host_runs.listing(state).get("runs") or []
+    except Exception:  # noqa: BLE001 - its runs are then taken as finished
+        listed = []
+    for r in listed:
+        if r.get("run_id") in mine and r.get("state") in ("starting", "running", "waiting",
+                                                            "paused"):
+            out.append({"state": "running", "run_id": r["run_id"],
+                        "words": "A run started from this conversation is still going.",
+                        "todo": "Stop it, or let it finish."})
+    return out
+
+
 # Returns: The conversation's title for Trash and messages, as the sidebar titles it
 #   (harness.ui.run_naming.conversation_title: a person's own title, "Changes to ..." for a
 #   clarification, else a concise one from its request or its run's task).
 def _title(state, sid: str) -> str:
     from harness.ui import run_naming
 
+    if planner_conv(sid):
+        doc = _planner_doc(sid)
+        return ((doc.get("task") or {}).get("title") or (doc.get("workflow") or {}).get("name")
+                or str(doc.get("request") or "")[:80] or "Conversation with Haskap")
     try:
         return run_naming.conversation_title(state, sid)
     except Exception:  # noqa: BLE001 - a title, never a reason an action fails
@@ -278,7 +340,8 @@ def trash(state, sid: str, *, by: str = ct.BY_YOU, dont_ask=None, now=None,
     if sid in ct.deleted_ids(root):
         return 404, {"error": "This conversation was deleted permanently.", "kind": "missing"}
     session, exists = _session(state, sid)
-    kind = "session" if exists else "run" if loose_run(state, sid) else ""
+    kind = ("session" if exists else "planner" if planner_conv(sid)
+            else "run" if loose_run(state, sid) else "")
     if not kind:
         return 404, {"error": f"No conversation {sid}.", "kind": "missing"}
     rec = conversations.get(root, sid)
@@ -291,14 +354,16 @@ def trash(state, sid: str, *, by: str = ct.BY_YOU, dont_ask=None, now=None,
                               f"{type(exc).__name__}.", "kind": "state"}
     with state._conv_lock:
         session, _exists = _session(state, sid)
-        every = blockers_of(state, sid, session, rows)
+        every = (_planner_blockers(state, sid) if kind == "planner"
+                 else blockers_of(state, sid, session, rows))
         found = ct.blocking(every, automatic=by == ct.BY_CLEANUP)
         if found:
             return 409, {"error": f"This {'run' if kind == 'run' else 'conversation'} cannot be "
                                   "deleted now. " + ct.blocked_words(found),
                          "kind": "blocked", "blockers": found}
         rec = conversations.update(root, sid, kind=kind, trashed_at=ct.stamp(now))
-        mine = [r.get("run_id") for r in rows_of(sid, rows, getattr(session, "run_ids", ()))]
+        mine = (_planner_runs(sid) if kind == "planner" else
+                [r.get("run_id") for r in rows_of(sid, rows, getattr(session, "run_ids", ()))])
         ct.record(root, "trashed", sid, at=now, by=by, runs=[r for r in mine if r])
     if dont_ask is True:
         save_settings(state, {"ask_before_delete": False})
@@ -334,7 +399,7 @@ def restore(state, sid: str, *, now=None) -> tuple[int, dict]:
                               "restored.", "kind": "missing"}
     _session_obj, exists = _session(state, sid)
     kind = conversations.get(root, sid).get("kind") or "session"
-    if not exists and not (kind == "run" and loose_run(state, sid)):
+    if not exists and not (kind == "run" and loose_run(state, sid)) and not planner_conv(sid):
         return 404, {"error": f"No conversation {sid}.", "kind": "missing"}
     with state._conv_lock:
         rec = conversations.get(root, sid)
@@ -366,7 +431,8 @@ def purge(state, sid: str, *, confirm=False, by: str = ct.BY_YOU, now=None,
     session, exists = _session(state, sid)
     run_entry = not exists and conversations.get(root, sid).get("kind") == "run" \
         and loose_run(state, sid)
-    if not exists and not run_entry:
+    planner = not exists and planner_conv(sid)
+    if not exists and not run_entry and not planner:
         return 404, {"error": f"No conversation {sid}.", "kind": "missing"}
     not_in_trash = (409, {"error": "Only a conversation in Trash can be deleted permanently. "
                                    "Move it to Trash first.", "kind": "state"})
@@ -381,21 +447,38 @@ def purge(state, sid: str, *, confirm=False, by: str = ct.BY_YOU, now=None,
         if not conversations.get(root, sid).get("trashed_at"):
             return not_in_trash
         session, _exists = _session(state, sid)
-        every = blockers_of(state, sid, session, rows)
+        every = (_planner_blockers(state, sid) if planner
+                 else blockers_of(state, sid, session, rows))
         found = ct.blocking(every, automatic=False)
         if found:
             return 409, {"error": "This conversation cannot be deleted permanently now. "
                                   + ct.blocked_words(found),
                          "kind": "blocked", "blockers": found}
-        kept = [r.get("run_id") for r in rows_of(sid, rows, getattr(session, "run_ids", ()))]
+        kept = (_planner_runs(sid) if planner else
+                [r.get("run_id") for r in rows_of(sid, rows, getattr(session, "run_ids", ()))])
         kept = [r for r in kept if r]
         # A run's own entry has no conversation files: its run folder is kept like any run's.
-        removed = {} if run_entry else ct.remove_files(root, sid)
+        # A conversation with Haskap is its one record file (its runs are kept).
+        removed = ({} if run_entry else _remove_planner(sid) if planner
+                   else ct.remove_files(root, sid))
         conversations.forget(root, sid)
         ct.record(root, "deleted", sid, at=now, by=by, runs=kept)
     _forget_context(root, sid, kept)
     return 200, {"deleted": True, "id": sid, "already": False, "removed": removed,
                  "kept_runs": kept, "unapproved": _unapproved(every)}
+
+
+# Deletes conversation with Haskap sid's record file (permanent deletion, from Trash).
+# Returns: {"conversation": whether its file was removed}.
+def _remove_planner(sid: str) -> dict:
+    from harness.haskap_agents import conversation
+
+    path = conversation.store() / f"{sid}.json"
+    try:
+        path.unlink()
+        return {"conversation": True}
+    except FileNotFoundError:
+        return {"conversation": False}
 
 
 # Drops what project context holds of conversation sid, deleted permanently: its rows in the
@@ -434,10 +517,11 @@ def pin(state, sid: str, pinned, *, now=None) -> tuple[int, dict]:
     if not isinstance(pinned, bool):
         return 400, {"error": "pinned must be true or false.", "kind": "input"}
     _s, exists = _session(state, sid)
-    if not exists or sid in ct.deleted_ids(state.tickets_root):
+    planner = not exists and planner_conv(sid)
+    if not (exists or planner) or sid in ct.deleted_ids(state.tickets_root):
         return 404, {"error": f"No conversation {sid}.", "kind": "missing"}
-    conversations.update(state.tickets_root, sid, pinned=pinned,
-                         last_activity=ct.stamp(now or ct.now_utc()))
+    conversations.update(state.tickets_root, sid, kind="planner" if planner else "session",
+                         pinned=pinned, last_activity=ct.stamp(now or ct.now_utc()))
     return 200, {"id": sid, "pinned": pinned}
 
 

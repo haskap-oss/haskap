@@ -86,8 +86,8 @@
 .cmp-mm-seg{display:inline-flex;max-width:100%;overflow-x:auto;padding:2px;border-radius:min(9px,var(--r-cap));background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-soft)}
 .cmp-mm-seg button{flex:none;min-height:26px;margin:0;padding:0 9px;border:0;border-radius:min(7px,var(--r-cap));background:transparent;color:var(--dim);
   font:inherit;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;transition:none}
-.cmp-models .cmp-mm-seg button:hover:not(:disabled){color:var(--ink);background:transparent}
-.cmp-models .cmp-mm-seg button[aria-pressed=true]:not(:disabled){background:color-mix(in srgb,var(--accent) 18%,var(--raised));color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
+.cmp-models .cmp-mm-seg button:not([aria-pressed=true]):hover:not(:disabled){color:var(--ink);background:transparent}
+.cmp-models .cmp-mm-seg button[aria-pressed=true]:not(:disabled),.cmp-models .cmp-mm-seg button[aria-pressed=true]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 18%,var(--raised));color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
 .cmp-mm-seg button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .cmp-mm-help{font-size:12px;color:var(--dim)}
 .cmp-mm-help summary{cursor:pointer;width:max-content;max-width:100%}

@@ -768,6 +768,17 @@ SEG_PICK = """await until(() => document.querySelector('[data-part=catalog-filte
   const on = document.querySelector('[data-part=catalog-filter] [aria-pressed=true]');
   const off = document.querySelector('[data-part=catalog-filter] [aria-pressed=false]');
   return {on: blend(on), off: blend(off), ring: getComputedStyle(on).boxShadow, ink: getComputedStyle(on).color};"""
+# The chosen one under the pointer: the same fill as at rest (hovering never takes the choice away).
+SEG_HOVER = """const on = document.querySelector('[data-part=catalog-filter] [aria-pressed=true]');
+  return getComputedStyle(on).backgroundColor;"""
+
+
+# Moves the pointer over the middle of the first element matching selector (a real hover).
+def _point(page, selector: str) -> None:
+    r = page.js(f"const b = document.querySelector({json.dumps(selector)}).getBoundingClientRect();"
+                " return [b.x + b.width / 2, b.y + b.height / 2]")
+    page.call("Input.dispatchMouseEvent", type="mouseMoved", x=r[0], y=r[1])
+    page.js("await new Promise(r => setTimeout(r, 60)); return 1")
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -778,6 +789,10 @@ def test_the_catalog_filter_shows_its_choice_in_every_theme(served, tmp_path, sc
         for theme in BUILTIN:
             page.js(f"HaskapAppearance.choose({json.dumps(theme)}); await new Promise(r => setTimeout(r, 150)); return 1")
             got[theme] = page.js(SEG_PICK)
+            rest = page.js(SEG_HOVER)
+            _point(page, "[data-part=catalog-filter] [aria-pressed=true]")
+            got[theme]["hover_same"] = page.js(SEG_HOVER) == rest
+            page.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         assert page.errors == [], page.errors
     finally:
         page.close()
@@ -785,3 +800,4 @@ def test_the_catalog_filter_shows_its_choice_in_every_theme(served, tmp_path, sc
         assert _contrast(g["on"], g["off"]) >= 1.15 or "inset" in g["ring"], (theme, scheme, g)
         assert "inset" in g["ring"], (theme, scheme, g)
         assert _contrast(g["ink"], g["on"]) >= 4.5, (theme, scheme, g)
+        assert g["hover_same"], (theme, scheme, "hovering the chosen one changed it")

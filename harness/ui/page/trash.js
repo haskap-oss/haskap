@@ -78,7 +78,8 @@ const convRec = cid => projMeta.byId.get(cid) || {};
 // conversation (page/projects.js projMenuItems), and Delete conversation; a run started from a terminal (no
 // conversation: its own entry) has Delete run, by the same rules. Each {id, label, run, danger, title, aria}.
 function convMenuItems(it){
-  const cid = it.cid || it.id, session = it.kind === 'session', own = it.kind === 'run' && !it.parent && cid === it.id;
+  // A conversation with Haskap (kind 'planner') is pinned and deleted like any conversation.
+  const cid = it.cid || it.id, session = it.kind === 'session' || it.kind === 'planner', own = it.kind === 'run' && !it.parent && cid === it.id;
   const items = [];
   for (const x of projMenuItems(cid)) items.push({...x, id: 'cm-' + x.id.replace(/^menu-/, '')});
   if (session) {
