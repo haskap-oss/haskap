@@ -40,8 +40,9 @@
 #   itself on first run (nothing to pin), and uploading needs the person's Steam sign-in with
 #   Steam Guard.
 # * The router: it routes to every skill, including those above.
-# The Roblox skills' Studio checks (the Studio MCP server) need Roblox Studio, which runs only on
-# Windows and macOS with the person's Roblox account; their Lune and Rojo checks run here.
+# Platform facts, said in the skills' notes: Roblox Studio is published for Windows and macOS only,
+# so the Roblox skills' Studio checks (the Studio MCP server, with the person's Roblox account) need
+# a Mac; on Linux their Lune, Rojo, selene and luau-lsp checks run here.
 schema: 1
 id: gamedev-skills
 name: Game Dev Skills
@@ -980,7 +981,7 @@ pack:
         code without running `love`.
     - {name: defold-core, path: skills/other-engines/defold-core, risk: R1}
     - {name: pygame-core, path: skills/other-engines/pygame-core, risk: R1}
-    - {name: roblox-luau, path: skills/other-engines/roblox-luau, risk: R1, note: &studio "Its checks in Roblox Studio need Studio (Windows or macOS, with your Roblox account), which a run does not have; its Lune and Rojo checks run here."}
+    - {name: roblox-luau, path: skills/other-engines/roblox-luau, risk: R1, note: &studio "Roblox Studio runs only on Windows and macOS, so its Studio checks (the Studio MCP server, with your Roblox account) need a Mac; on Linux its Lune, Rojo, selene and luau-lsp checks run here."}
     - {name: roblox-characters, path: skills/other-engines/roblox-characters, risk: R1, note: *studio}
     - {name: roblox-datastores, path: skills/other-engines/roblox-datastores, risk: R1, note: *studio}
     - {name: roblox-networking, path: skills/other-engines/roblox-networking, risk: R1, note: *studio}
