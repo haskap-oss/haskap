@@ -104,19 +104,36 @@ cases:
 
   - id: retries
     summary: A server error (resent by the transport), a failed stream, a rate limit, a cut
-      stream, an incomplete answer, each retried, then the answer.
+      stream, an answer stopped by the content filter (guidance added to the history), each
+      retried, then the answer.
     task: Survive a flaky model.
     script:
       - {status: 500}
       - {fail: {code: server_error, message: boom}}
       - {fail: {code: rate_limit_exceeded, message: "slow down, try again in 0.01s"}}
       - {say: partial, fault: cut}
-      - {say: partial, incomplete: max_output_tokens}
+      - {say: partial, incomplete: content_filter}
       - say: Done.
     expect: {exit_status: completed, last_message: Done.,
              arms: ["model.reply:retry:http_5xx", "model.reply:retry:failed_retryable",
                     "model.reply:retry:failed_rate_limit", "model.reply:retry:closed_early",
-                    "model.reply:retry:incomplete_other"]}
+                    "model.reply:retry:incomplete_content_filter"]}
+
+  - id: incomplete
+    summary: An answer incomplete for any reason but an interruption or the content filter
+      (here its output budget) is never retried; the turn fails.
+    task: Run out of output.
+    script:
+      - {say: partial, incomplete: max_output_tokens}
+    expect: {exit_status: failed, arms: ["model.reply:stop:incomplete_other"]}
+
+  - id: content-filter-exhausted
+    summary: The content filter stops every attempt; retried five times, then the turn fails.
+    task: Meet a strict filter.
+    script: [{incomplete: content_filter}, {incomplete: content_filter},
+             {incomplete: content_filter}, {incomplete: content_filter},
+             {incomplete: content_filter}, {incomplete: content_filter}]
+    expect: {exit_status: failed, arms: ["model.reply:stop:incomplete_content_filter"]}
 
   - id: cut-after-call
     summary: The stream is cut after a call; the call still runs, and the request is retried.
@@ -175,6 +192,13 @@ cases:
       - {fail: {code: insufficient_quota, message: no quota}}
     expect: {exit_status: failed, arms: ["model.reply:stop:failed_fatal"]}
 
+  - id: hook-denied
+    summary: HTTP 403 inference_hook_denied is never retried; the turn fails.
+    task: Meet a workspace hook.
+    script:
+      - {status: 403, error: {code: inference_hook_denied, message: denied}}
+    expect: {exit_status: failed, arms: ["model.reply:stop:http_fatal"]}
+
   - id: status-exhausted
     summary: HTTP 401 six times, retried five times by the stream policy; then the turn fails.
     task: Meet a refusing server.
@@ -190,17 +214,28 @@ cases:
 
   - id: compaction
     summary: A response reports a nearly full context window after a call; the history is
-      compacted (the compaction request is retried once) and the turn goes on.
+      compacted (the compaction request is retried once, and once more with its oldest item
+      left out after it overflows the context window) and the turn goes on.
     task: Work long.
     script:
       - exec: ["echo a"]
         usage: {input_tokens: 250000, output_tokens: 10}
-      - {status: 400, error: {message: compaction hiccup}}
+      - {fail: {code: server_error, message: compaction hiccup}}
+      - {fail: {code: context_length_exceeded, message: too long}}
       - say: SUMMARY OF WORK
       - say: Done after compaction.
     expect: {exit_status: completed, last_message: Done after compaction.,
              arms: ["context.check:compact", "context.compaction:retry",
-                    "context.compaction:summarised"]}
+                    "context.compaction:trimmed", "context.compaction:summarised"]}
+
+  - id: compaction-fails
+    summary: A compaction request answered with an error that is never retried ends the turn.
+    task: Work long, then fail.
+    script:
+      - exec: ["echo a"]
+        usage: {input_tokens: 250000, output_tokens: 10}
+      - {status: 400, error: {message: compaction refused}}
+    expect: {exit_status: failed, arms: ["context.check:compact", "context.compaction:failed"]}
 
   - id: not-offered
     summary: An output item it never offered (a local shell call) is kept, not run; the turn
@@ -276,15 +311,17 @@ cases:
                     "code_mode.wait:missing", "code_mode.script:terminated",
                     "tool.dispatch:code_mode_wait"]}
 
-  - id: code-mode-ask
-    summary: A code-mode model asks the person a question; headless, it is accepted and never
-      answered.
-    task: Ask something.
-    model: gpt-6.1-sol
+  - id: code-mode-message
+    summary: A code-mode model that may message the person mid-turn does so (accepted at once,
+      the turn going on), then sends an empty message and one with a field it does not take.
+    task: Tell me something.
+    model: gpt-6.2-sol
     script:
-      - calls: [{name: request_user_input_async, arguments: {questions: [{title: "Which one?"}]}}]
+      - calls: [{name: send_message_to_user_async, arguments: {message: "**Heads up:** a finding."}}]
+      - calls: [{name: send_message_to_user_async, arguments: {message: "  "}}]
+      - calls: [{name: send_message_to_user_async, arguments: {message: hi, urgent: true}}]
       - say: Done.
-    expect: {exit_status: completed, arms: ["tool.dispatch:user_input_async"]}
+    expect: {exit_status: completed, arms: ["tool.dispatch:send_message_async"]}
 
   - id: server-errors-exhausted
     summary: HTTP 502 on every attempt - each resent four times by the transport, the stream
@@ -305,7 +342,7 @@ cases:
     model: gpt-6.1-sol
     script:
       - custom: [{name: exec, input: "text(\"x\")"}]
-        usage: {input_tokens: 250000, output_tokens: 10}
+        usage: {input_tokens: 460000, output_tokens: 10}
       - say: SUMMARY OF WORK
       - say: Done.
     expect: {exit_status: completed, arms: ["context.check:compact"]}

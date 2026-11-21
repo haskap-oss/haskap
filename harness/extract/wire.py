@@ -2,7 +2,9 @@
 # Purpose: Extraction through the wire, for an entry whose instrumented clone cannot be built
 #   here (Codex CLI is Rust; its release build needs a musl cross toolchain, OpenSSL and
 #   D-Bus headers this machine lacks): runs the original, unmodified, in its own jail
-#   against the Responses stand-in and keeps every request it sends with the stand-in's
+#   (without what an extracted agent has no part of: Haskap's web tools and ask tool, both
+#   MCP servers, and its own sub-agents) against the Responses stand-in and keeps every
+#   request it sends with the stand-in's
 #   reply; captures the first request of each model class (the exact instructions, input
 #   items, tools and settings it sends); puts two runs' traffic in a comparable form
 #   (client-made ids, times, chunk ids, session ids and run folders replaced by stable
@@ -157,14 +159,32 @@ def compared_state():
 
 # Returns: The runner the original ``entry_id`` is run with to be compared with its extracted
 #   agent: its adapter's own, with the entry's own sub-agents off where the adapter can turn
-#   them off (``without_subagents``: Codex's), since an extracted agent has none.
+#   them off (``without_subagents``: Codex's), and Haskap's ask tool not offered
+#   (_WithoutAsking), since an extracted agent has neither (no MCP server, as with the web
+#   tools: compared_state).
 def original_runner(entry_id: str):
     from harness.entries import registry
     from harness.entries import run as entry_run
 
     runner = entry_run.load_runner(registry.get(entry_id))
     off = getattr(runner, "without_subagents", None)
-    return off() if callable(off) else runner
+    return _WithoutAsking(off() if callable(off) else runner)
+
+
+class _WithoutAsking:
+    """A runner whose run is not offered Haskap's ask tool (RunContext.asks false: no
+    haskap-ask MCP server, adapters/_shared/ask_tool.py); everything else its own."""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    def prepare(self, ctx):
+        import dataclasses
+
+        return self.inner.prepare(dataclasses.replace(ctx, asks=False))
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
 
 
 def run_original(entry_id: str, entry_point: str, model: str, script: list, task: str,
@@ -469,7 +489,12 @@ def arms_from_traffic(doc: dict, requests: list, exit_code: int) -> Counter:
         cls, then = reply_class(doc, r)
         compaction = _is_compaction(doc, req["body"])
         if compaction:
-            arms[("context.compaction", "summarised" if cls == "completed" else "retry")] += 1
+            trim = meta["compaction"].get("trim_codes") or ()
+            code = str(((r.failed if r.failed is not None else r.error if r.status == 400
+                         else None) or {}).get("code") or "")
+            arms[("context.compaction",
+                  "summarised" if cls == "completed" else "failed" if nxt is None
+                  else "trimmed" if code and code in trim else "retry")] += 1
             continue
         if cls == "completed":
             arms[("model.reply", "completed")] += 1
