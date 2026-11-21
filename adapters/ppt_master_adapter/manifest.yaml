@@ -17,7 +17,9 @@
 # Everything of it is in its environment: its narration (edge-tts, Microsoft's free voices;
 # ElevenLabs and MiniMax on the person's own accounts), its AI pictures (its OpenAI backend at
 # Haskap's image route, network.images, paid by the person's OpenAI API key or OpenRouter key;
-# its Gemini and OpenRouter backends at Haskap's Gemini and OpenRouter routes, pack.tool_routes;
+# its Gemini and OpenRouter backends at Haskap's Gemini and OpenRouter routes, and its Zhipu
+# and Qwen backends (and Qwen-TTS and CosyVoice narration) on the GLM and Qwen API keys at the
+# proxy, pack.tool_routes;
 # its fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax,
 # ModelScope, Tencent and Volcengine backends on the person's own accounts, connected on its page, their keys in its
 # run's own ~/.ppt-master/.env, pack.accounts_env), its picture search (Openverse and
@@ -67,6 +69,13 @@ pack:
   tool_routes:
     - {provider: gemini, base_url_env: GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
     - {provider: openrouter, base_url_env: OPENROUTER_BASE_URL, key_env: OPENROUTER_API_KEY}
+    # Its Zhipu picture backend (Z.ai's image generation) on the GLM API key, and its Qwen
+    # picture, Qwen-TTS and CosyVoice backends (DashScope's own API) on the Qwen API key, at the
+    # proxy (harness.runtime.native_media), priced and charged inside the run's spending limit.
+    - {provider: glm, base_url_env: ZHIPU_BASE_URL, key_env: ZHIPU_API_KEY}
+    - {provider: qwen, base_url_env: QWEN_BASE_URL, key_env: QWEN_API_KEY}
+    - {provider: qwen, base_url_env: QWEN_TTS_BASE_URL, key_env: DASHSCOPE_API_KEY}
+    - {provider: qwen, base_url_env: COSYVOICE_TTS_BASE_URL, key_env: COSYVOICE_API_KEY}
   # The keys of its picture and voice services' accounts the person connected, where its
   # scripts read them (config.py: ~/.ppt-master/.env), for the run only.
   accounts_env: .ppt-master/.env
@@ -123,7 +132,7 @@ risk:
   reasons:
     - Its host runs ppt-master's Python scripts on the slides it writes, inside the sandbox; each command is checked before it runs.
     - "It reaches the public web through Haskap's way out: its narration sends each slide's notes to Microsoft's free speech service, and its picture search and page fetching read public sites; every connection is recorded."
-    - "Its AI pictures are made with OpenAI's image models (paid by your OpenAI API key, or your OpenRouter key without one), Gemini's (your Gemini API key) or OpenRouter's (your OpenRouter key), each reserved and charged inside the run's spending limit."
+    - "Its AI pictures are made with OpenAI's image models (paid by your OpenAI API key, or your OpenRouter key without one), Gemini's (your Gemini API key), OpenRouter's (your OpenRouter key), Z.ai's (your GLM API key) or Alibaba's Qwen (your Qwen API key, which also pays for its Qwen-TTS and CosyVoice narration), each reserved and charged inside the run's spending limit."
     - "With your own fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax, ModelScope, Tencent Cloud TokenHub, Volcengine or ElevenLabs account connected on its page, it makes pictures or narration there: those services bill your account directly, outside Haskap's spending limit, and their keys are in its host's sandbox for the run, where its agent can read them."
 tests:
   offline: [tests/entries/test_ppt_master_pack.py]

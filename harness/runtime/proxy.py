@@ -1358,8 +1358,14 @@ class _Handler(BaseHTTPRequestHandler):
             # key, whatever the run's own connection is.
             return self._gemini(grant, route, got)
         from harness.runtime import cloud_tts as cloud_tts_mod
+        from harness.runtime import native_media
         from harness.runtime import speech as speech_mod
 
+        media = native_media.kind_of(grant.adapter, route) if grant is not None else ""
+        if media:
+            # Pictures and speech on a provider's own API, on its key (harness.runtime
+            # .native_media): Z.ai's on the GLM API key, DashScope's on the Qwen API key.
+            return self._native_media(grant, route, media)
         if cloud_tts_mod.PATH.match(route):
             # Google Cloud Text-to-Speech (harness.runtime.cloud_tts), from an entry's
             # intercepted texttospeech.googleapis.com: paid by the Gemini API key.
@@ -1898,6 +1904,111 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
                                           else None) or "application/octet-stream")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    # Answers a picture or speech request on a provider's own API (harness.runtime.native_media:
+    # Z.ai's image generation on a GLM API grant, DashScope's multimodal generation and CosyVoice
+    # on a Qwen API grant), paid by that grant's provider key in its saved region: read and
+    # priced, refused unsent without a pinned price, counted against the run's request limit,
+    # reserved at its worst case inside the run's spending limit and the day's cap on keys, sent
+    # to the provider's own endpoint (its server-sent events too), charged from its answer, and
+    # recorded.
+    def _native_media(self, grant: Grant, route: str, kind: str) -> None:
+        from harness.runtime import dispatch_gate, key_spend_cap, switchgate
+        from harness.runtime import native_media as nm
+        from harness.subscription import request_limit
+
+        provider = grant.adapter
+        call = CallRecord(grant_id=grant.grant_id, role=grant.role, builder_id=grant.builder_id,
+                          provider=provider, route=route, status=0)
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        refusal = self.state.cap_refusal(grant)
+        if refusal:
+            return self._reject(400, refusal, call)
+        a = providers.adapter(provider)
+        try:
+            decision = dispatch_gate.decide(provider, purpose=dispatch_gate.MODEL,
+                                            auth=grant.auth, mode="client")
+        except switchgate.Unknown as exc:
+            return self._reject(503, f"{exc}; not sent", call)
+        if not decision.ok:
+            return self._refused(a, grant, call, decision)
+        key = self.state.upstream_key(provider)
+        if not key or provider in self.state.dropped:
+            return self._reject(502, f"no upstream key for {provider}", call)
+        call.billing = "api"
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        region = str(self.state.settings_of(provider, key).get("region") or "")
+        try:
+            req = nm.read(provider, kind, raw, region)
+        except nm.MediaError as exc:
+            return self._reject(400, f"{exc}; not sent", call)
+        call.model = f"{provider}/{req.model}"
+        call.call_id = grant.call_id
+        call.request_id = "req-" + secrets.token_hex(6)
+        refusal = request_limit.take_one(call.request_id, note=grant.note)
+        if refusal:
+            return self._reject(400, refusal, call)
+        refusal = key_spend_cap.refusal(req.worst)
+        reserved = None
+        ledger = self.state.ledger
+        if not refusal and ledger is not None:
+            _limit, reserved, refusal, _waited = ledger.reserve_request(
+                call_id=grant.call_id, request_id=call.request_id, input_usd=req.worst,
+                output_rate=0.0, requested=1, minimum=1)
+        self.state.record_sent({
+            "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
+            "role": grant.role, "provider": provider, "model": call.model, "kind": req.kind,
+            "images_asked": req.images, "characters": req.chars,
+            "bound_usd": round(reserved if reserved is not None else req.worst, 6),
+            "refused": refusal})
+        call.reserved_usd = round(reserved, 6) if reserved is not None else None
+        if refusal:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.refuse(grant.call_id, refusal)
+            return self._reject(400, refusal, call)
+        try:
+            status, out, headers = self._forward(
+                provider, key, raw, stream=False, auth=grant.auth, strip_base=nm.STRIP[provider],
+                extra_headers=nm.HEADERS.get(provider, ()))
+        except (switchgate.Refused, switchgate.Unknown) as exc:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, 0.0)
+            return self._reject(503 if isinstance(exc, switchgate.Unknown) else 403,
+                                f"{exc}; not sent", call)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, None)
+            key_spend_cap.add(req.worst)
+            return self._reject(502, f"upstream unreachable: {exc}", call)
+        if not isinstance(out, bytes):
+            try:
+                out = out.read()
+            finally:
+                with contextlib.suppress(Exception):
+                    out.close()
+        call.status = status
+        spent = nm.cost(req, status, out)
+        call.usage = {"prompt": req.chars, "cache_read": 0, "cache_write": 0, "output": 0}
+        call.calculated_usd = round(spent, 6)
+        call.exceeded = bool(reserved is not None and spent > reserved + 1e-9)
+        if ledger is not None:
+            ledger.request_done(grant.call_id, call.request_id, spent, grant.role, call.model)
+        key_spend_cap.add(spent)
+        self.state.record(call)
+        self.send_response(status)
+        self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
+                                          else None) or "application/json")
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)
@@ -2995,7 +3106,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _forward(self, provider: str, key: str, body: bytes,
                  stream: bool = False, auth=None,
                  content_type: str = "application/json", strip_base: str = "",
-                 key_header: str = "", base_url: str = "") -> tuple[int, Any, Any]:
+                 key_header: str = "", base_url: str = "",
+                 extra_headers: tuple[str, ...] = ()) -> tuple[int, Any, Any]:
         a = providers.adapter(provider)
         from harness.paths import is_loopback, local_only
 
@@ -3044,7 +3156,8 @@ class _Handler(BaseHTTPRequestHandler):
         req = urllib.request.Request(url, data=body, method="POST")
         req.add_header("Content-Type", content_type)
         client = getattr(self, "headers", None)
-        for name in (a.client_headers if a is not None and client is not None else ()):
+        for name in ((*a.client_headers, *extra_headers) if a is not None and client is not None
+                     else ()):
             # The few client headers the route documents for a request's
             # features (Anthropic's ``anthropic-beta``); nothing else the
             # client sent is passed on.

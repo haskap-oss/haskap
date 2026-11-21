@@ -268,7 +268,10 @@ def test_its_picture_backends_and_accounts_are_wired(tmp_path, monkeypatch):
     m = _entry().manifest
     assert [(r.provider, r.base_url_env, r.key_env) for r in m.pack.tool_routes] == [
         ("gemini", "GEMINI_BASE_URL", "GEMINI_API_KEY"),
-        ("openrouter", "OPENROUTER_BASE_URL", "OPENROUTER_API_KEY")]
+        ("openrouter", "OPENROUTER_BASE_URL", "OPENROUTER_API_KEY"),
+        ("glm", "ZHIPU_BASE_URL", "ZHIPU_API_KEY"), ("qwen", "QWEN_BASE_URL", "QWEN_API_KEY"),
+        ("qwen", "QWEN_TTS_BASE_URL", "DASHSCOPE_API_KEY"),
+        ("qwen", "COSYVOICE_TTS_BASE_URL", "COSYVOICE_API_KEY")]
     assert m.network.gemini and m.pack.accounts_env == ".ppt-master/.env"
     assert {"fal", "bfl", "ideogram", "stability", "replicate", "tencent", "volcengine",
             "elevenlabs"} <= set(m.accounts)

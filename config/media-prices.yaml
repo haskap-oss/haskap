@@ -1,0 +1,49 @@
+# config/media-prices.yaml
+# Purpose: The pinned prices of the pictures and speech an entry's own tools make on a provider's
+#   native API through Haskap's proxy, on that provider's key (harness.runtime.native_media):
+#   Z.ai's GLM-Image on the GLM API key, and Alibaba Cloud Model Studio's (DashScope's) Qwen-Image,
+#   Qwen-TTS and CosyVoice on the Qwen API key, each by region where the price differs.
+# Used by: harness.runtime.native_media.
+pinned: "2026-11-20"
+glm:
+  # Z.ai's pricing page (docs.z.ai/guides/overview/pricing, read 2026-11-20), US dollars an
+  # image. BigModel's (China) page could not be read: a China key is priced at these too.
+  source: https://docs.z.ai/guides/overview/pricing
+  per_image:
+    glm-image: 0.015
+    cogview-4: 0.01
+    cogview-4-250304: 0.01
+qwen:
+  # Alibaba Cloud Model Studio's pricing page (alibabacloud.com/help/en/model-studio/
+  # model-pricing, read 2026-11-20), US dollars: pictures an image made (and an image given, for
+  # Qwen-Image 3.0, its output at its 2K price), speech per 10,000 characters of input (a Chinese,
+  # Japanese or Korean ideograph counts as 2, everything else as 1; SSML tags are not counted).
+  # "global" is International (Singapore), "cn" China (Beijing).
+  source: https://www.alibabacloud.com/help/en/model-studio/model-pricing
+  per_image:
+    global:
+      qwen-image-2.0-pro: 0.075
+      qwen-image-2.0: 0.035
+      qwen-image-3.0-pro: 0.075
+      qwen-image-3.0: 0.03
+    cn:
+      qwen-image-2.0-pro: 0.071676
+      qwen-image-2.0: 0.028671
+      qwen-image-3.0-pro: 0.068761
+      qwen-image-3.0: 0.024754
+  per_input_image:
+    global: {qwen-image-3.0-pro: 0.003, qwen-image-3.0: 0.003}
+    cn: {qwen-image-3.0-pro: 0.00275, qwen-image-3.0: 0.00275}
+  per_10k_chars:
+    global:
+      qwen3-tts-flash: 0.10
+      cosyvoice-v3-flash: 0.13
+      cosyvoice-v3-plus: 0.26
+    cn:
+      qwen3-tts-flash: 0.114682
+      cosyvoice-v3-flash: 0.14335
+      cosyvoice-v3-plus: 0.286706
+  # The most pictures one request may ask for, and the most characters one speech request may
+  # carry (its API's own bounds), for the worst case reserved.
+  max_images: 6
+  max_chars: 20000
