@@ -1,7 +1,8 @@
 // harness/ui/page/plan.js
 // Purpose: The Proposed plan card. In a conversation with Haskap (#planner/<id>, the plan flow:
 //   harness.haskap_agents, harness.ui.plan_runs), the plan Haskap proposed, made of catalog
-//   entries, as one document: Goal, Steps (each entry with its credit), the Workflow and its
+//   entries, as one document: Goal, Steps (each entry with its credit), the items it is given from
+//   the person's Library (which steps take each; Remove), the Workflow and its
 //   graph (page/graph.js, harness.ui.plan_graph; the same in words, to download), one line of
 //   how it runs (model and connection, where, what it works on, the limit: from Haskap's
 //   questions), the modifiers for this run, and Start run (on the LangGraph host, opening the
@@ -39,6 +40,7 @@ const PLAN_CSS = `
 .plan-card ol.plan-steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:3px}
 .plan-card ol.plan-steps .when{color:var(--dim)}
 .plan-card .plan-checks{color:var(--dim);font-size:13px;margin-top:4px}
+.plan-card ul.plan-library{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13.5px}
 .plan-card .plan-res{display:flex;flex-direction:column;gap:2px}
 .plan-card .plan-res .request-limit{margin:0}
 .plan-card .plan-shown:empty{display:none}
@@ -202,6 +204,7 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     ol.append(li);
   }
   stepsDd.append(ol, el('div', 'plan-checks', 'Then Haskap checks what they made, and your decision.'));
+  if ((f.library || []).length) facts.append(...hostPlanLibrary(f, cid, () => hostPlanRefill(v, node, {say, scope, picture}), picture));
   node.append(facts);
   // The workflow that runs the plan, inside the card: its graph (each catalog entry a card that
   // opens into its own steps), then the same in words; Haskap's own workflow is chosen when it
@@ -347,6 +350,37 @@ function hostPlanInstallSaid(f, st, job, why){
     : job.state === 'failed' ? sentence(job.error || st.name + ' could not be installed') + ' Try again on its step.'
     : f.blockers[at];
   why.textContent = f.blockers.join(' '); why.hidden = !f.blockers.length;
+}
+
+// The plan's "From your Library" fact: each item the conversation holds for its run (form f's
+// library), with the steps that take it ("Given to step 1") or, when none does, that nothing in the
+// plan takes it (Start waits, the card's reasons say it plainly); each with Remove (POST
+// /api/agents/c/<id>/library-remove), after which the card is read again (refill). No Remove on a
+// picture of the card. Returns [dt, dd].
+function hostPlanLibrary(f, cid, refill, picture){
+  const dt = el('dt', null, 'From your Library'), dd = el('dd'); dd.dataset.part = 'plan-library';
+  const ul = el('ul', 'plan-library');
+  for (const it of f.library) {
+    const li = el('li'); li.dataset.item = it.id; li.dataset.part = 'plan-library-item';
+    const steps = it.steps || [];
+    li.append(el('b', null, it.name), ' ', el('span', 'dim', '(' + (it.kind_name || 'File') + ')'), ' ');
+    const said = el('span', it.taken ? 'dim' : 'warn-note', it.taken
+      ? 'Given to ' + (steps.length === 1 ? 'step ' : 'steps ') + steps.join(', ') + ' as a read-only copy'
+      : 'No step takes ' + (it.words || 'it'));
+    said.dataset.part = it.taken ? 'plan-library-given' : 'plan-library-refused';
+    li.append(said);
+    if (!picture) {
+      const rm = el('button', 'link small', 'Remove'); rm.type = 'button'; rm.dataset.part = 'plan-library-remove';
+      rm.setAttribute('aria-label', 'Remove ' + it.name + ' from this conversation');
+      rm.onclick = async () => { rm.disabled = true;
+        const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/library-remove', {item: it.id}).catch(e => reachError(e));
+        if (!r || r.error) { rm.disabled = false; li.append(el('span', 'warn-note', ' ' + ((r && r.error) || 'It could not be removed.'))); return; }
+        announce(it.name + ' removed.'); refill(); };
+      li.append(' ', rm);
+    }
+    ul.append(li);
+  }
+  dd.append(ul); return [dt, dd];
 }
 
 // Draws card node of conversation v again from its start form (an entry it uses is installed now,

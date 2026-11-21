@@ -36,6 +36,9 @@
 //                                   shown only when more than one connection is connected),
 //   }
 //   handle: {refresh(), setBusy(bool), focus(), value(), clear(), endVoice(), destroy()}
+//   attachMenu(button, choices)    the attach menu above Attach: [{label, part, icon, run()}]
+//                                  (the page's own: Upload files and From Library,
+//                                  page/library_picker.js)
 // Talking puts the words in the box at the cursor (page/voice.js, on this computer); nothing is
 // ever sent by itself. Until the chosen speech model is downloaded and checked, the round button
 // and the call button say "Getting voice ready…" (with none downloaded, they point to Settings).
@@ -119,6 +122,12 @@
 .cmp-apm-said{margin:2px 10px 4px;font-size:12px;color:var(--dim)}.cmp-apm-said:empty{display:none}
 .cmp-apm-note{margin:4px 10px 6px;padding-top:8px;border-top:1px solid var(--line-soft);font-size:12px;line-height:1.45;color:var(--dim)}
 .cmp-approval-menu .problem{margin:2px 10px}
+/* The attach menu above Attach: Upload files, From Library. */
+.cmp-attach-menu{min-width:200px;padding:4px;gap:2px}
+.cmp-attach-opt{display:flex;align-items:center;gap:10px;min-height:34px;padding:0 10px;border:0;border-radius:min(8px,var(--r-cap));background:transparent;
+  color:var(--ink);font:inherit;font-size:13.5px;font-weight:400;text-align:left;justify-content:flex-start;cursor:pointer}
+.cmp-attach-opt:hover,.cmp-attach-opt:focus-visible{background:var(--accent-soft)}
+.cmp-attach-opt svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 `;
   function addStyle() {
     if (document.getElementById('composer-css')) return;
@@ -507,5 +516,47 @@
     return {...h, el: outer};
   }
 
-  window.HaskapComposer = {attach, create, handleOf};
+  // The attach menu: a small pop-up above Attach (button) with its choices ([{label, part,
+  // icon ("upload" | "library"), run()}]), opening on the left like the model's; a choice, a
+  // second press, Escape or a click elsewhere closes it, and focus goes back to Attach.
+  const ATTACH_ICONS = {upload: ['M12 16V4', 'M7 9l5-5 5 5', 'M5 20h14'],
+    library: ['M4 5h4v14H4z', 'M10 5h4v14h-4z', 'M16 6l3.5-1 3 13.5-3.5 1z']};
+  let attachOpen = null;
+  function closeAttachMenu(focus) {
+    if (!attachOpen) return;
+    const {menu, button, off} = attachOpen; attachOpen = null;
+    document.removeEventListener('mousedown', off, true);
+    button.setAttribute('aria-expanded', 'false');
+    if (typeof uiMenuClose === 'function') uiMenuClose(menu); else menu.remove();
+    if (focus) button.focus();
+  }
+  function attachMenu(button, choices) {
+    if (attachOpen) { closeAttachMenu(true); return; }
+    addStyle();
+    const holder = (button.closest('.box') || button).parentElement;
+    holder.classList.add('cmp-inner');
+    const menu = make('div', 'cmp-model-menu cmp-attach-menu'); menu.dataset.part = 'attach-menu';
+    menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Attach');
+    for (const c of choices) {
+      const b = make('button', 'cmp-attach-opt'); b.type = 'button'; b.setAttribute('role', 'menuitem');
+      if (c.part) b.dataset.part = c.part;
+      if (ATTACH_ICONS[c.icon]) b.append(icon(ATTACH_ICONS[c.icon]));
+      b.append(make('span', null, c.label));
+      b.onclick = () => { closeAttachMenu(false); c.run(); };
+      menu.append(b);
+    }
+    menu.addEventListener('keydown', e => {
+      const opts = [...menu.querySelectorAll('.cmp-attach-opt')], i = opts.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); closeAttachMenu(true); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); opts[(i + (e.key === 'ArrowDown' ? 1 : opts.length - 1)) % opts.length].focus(); }
+    });
+    const off = e => { if (!(e.target.closest && (e.target.closest('.cmp-attach-menu') || e.target === button || button.contains(e.target)))) closeAttachMenu(false); };
+    document.addEventListener('mousedown', off, true);
+    holder.append(menu); button.setAttribute('aria-expanded', 'true'); button.setAttribute('aria-haspopup', 'menu');
+    attachOpen = {menu, button, off};
+    if (typeof uiMenuOpen === 'function') uiMenuOpen(menu, button, {from: 'bottom', side: 'left'});
+    const first = menu.querySelector('.cmp-attach-opt'); if (first) first.focus();
+  }
+
+  window.HaskapComposer = {attach, create, handleOf, attachMenu};
 })();

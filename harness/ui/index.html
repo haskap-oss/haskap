@@ -6974,7 +6974,9 @@ $('#input').addEventListener('input', e => {
   e.target.style.height = 'auto';
   e.target.style.height = Math.min(200, e.target.scrollHeight) + 'px';
   const where = whereNow(), d = drafts.get(where) || {};
-  if (e.target.value) drafts.set(where, {...d, text: e.target.value}); else drafts.clear(where);
+  // (Emptied, a draft still carrying files or Library items keeps them.)
+  if (e.target.value || (d.files || []).length || (d.library || []).length) drafts.set(where, {...d, text: e.target.value});
+  else drafts.clear(where);
   if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) window.HaskapNativeMac.mainInput(e.target.value);
 });
 $('#input').addEventListener('keydown', e => {
@@ -6991,7 +6993,7 @@ function draftFiles(where){ const d = drafts.get(where) || {}; return {files: d.
 // Saves the draft's attachments and acknowledgements (only of files still attached); clears an empty draft.
 function setDraftFiles(where, files, ack){
   const d = drafts.get(where) || {};
-  if (!files.length && !d.text) { drafts.clear(where); return; }
+  if (!files.length && !d.text && !(d.library || []).length) { drafts.clear(where); return; }
   drafts.set(where, {...d, files, ack: (ack || []).filter(a => files.includes(a))});
 }
 // An attachment's state as [tone, words]: uploading, reading, failed, a picture's size, or pages with
@@ -7049,7 +7051,9 @@ async function watchFile(id){
 // acknowledged.
 function drawFiles(){
   const box = $('#files'), where = whereNow(), {files, ack} = draftFiles(where);
-  box.textContent = ''; box.hidden = !files.length;
+  // (The draft's items from the Library are chips here too: page/library_picker.js.)
+  const fromLibrary = typeof draftLibrary === 'function' ? draftLibrary(where) : [];
+  box.textContent = ''; box.hidden = !files.length && !fromLibrary.length;
   for (const id of files) {
     const r = fileRecs.get(id), [tone, word] = fileState(r);
     const row = el('div', 'file' + (tone ? ' ' + tone : '')); row.id = 'file-' + id; row.dataset.part = 'attachment'; row.dataset.state = r ? r.state : 'uploading';
@@ -7077,6 +7081,7 @@ function drawFiles(){
     }
     box.append(row);
   }
+  if (fromLibrary.length) drawLibraryChips(box, where);
 }
 // What may be attached (GET /api/attachments/kinds, read once): the sentence, the size limit and the
 // suffixes, which also fill the file picker's accept list.
@@ -7118,7 +7123,11 @@ async function addFiles(list){
     drawFiles(); updateComposer(); watchFile(r.id);
   }
 }
-$('#attach').onclick = () => { $('#file').click(); kindsOfFiles(); };
+// Attach opens its menu (page/composer.js): Upload files (the file picker), or From Library (the
+// Library picker: page/library_picker.js), whose items ride with the draft as chips.
+$('#attach').onclick = () => window.HaskapComposer.attachMenu($('#attach'), [
+  {label: 'Upload files', part: 'attach-upload', icon: 'upload', run: () => { $('#file').click(); kindsOfFiles(); }},
+  {label: 'From Library', part: 'attach-library', icon: 'library', run: () => libraryPickForDraft()}]);
 $('#file').onchange = () => { const list = [...$('#file').files]; $('#file').value = ''; addFiles(list); };
 // Files dropped on the composer are attached the same way.
 $('#box').addEventListener('dragover', e => { e.preventDefault(); });
@@ -7153,8 +7162,10 @@ $('#send').onclick = async () => {
   const focused = document.activeElement === $('#send');
   const d = drafts.get(where) || {};
   const {files, ack} = draftFiles(where);
+  // Its items from the Library (their ids), sent with it: held for the conversation's next run.
+  const library = draftLibrary(where).map(x => x.id);
   // The same text and files resent is the same request; a change is a new one.
-  const sentKey = text + '\u0000' + files.join(',');
+  const sentKey = text + '\u0000' + files.join(',') + '\u0000' + library.join(',');
   const rid = d.rid && d.sentText === sentKey ? d.rid : requestId();
   drafts.set(where, {...d, text: inp.value, rid, sentText: sentKey, files, ack});
   if (plannerHere()) {
@@ -7162,13 +7173,13 @@ $('#send').onclick = async () => {
     // own rules (/invite, @mentions, the planner). Accepted: the draft is cleared (text typed
     // meanwhile is kept) and the conversation followed; refused: the text stays, with why.
     sending = true; updateComposer();
-    const r = await post('/api/agents/c/' + where + '/say', {text, attachments: files, acknowledge_partial: ack})
+    const r = await post('/api/agents/c/' + where + '/say', {text, attachments: files, acknowledge_partial: ack, library})
       .catch(() => ({error: 'Could not reach Haskap.'}));
     sending = false;
     if (r.accepted) {
       if (typeof npAdjusting !== 'undefined') npAdjusting.delete(where);
       if (whereNow() === where && inp.value.trim() === text) { drafts.clear(where); inp.value = ''; inp.style.height = 'auto'; }
-      else { const cur = draftFiles(where); setDraftFiles(where, cur.files.filter(x => !files.includes(x)), cur.ack); }
+      else { const cur = draftFiles(where); setDraftFiles(where, cur.files.filter(x => !files.includes(x)), cur.ack); clearDraftLibrary(where, library); }
       for (const id of files) fileRecs.delete(id);
       drawFiles();
       announce('Sent. Haskap is reading it.');
@@ -7201,7 +7212,7 @@ $('#send').onclick = async () => {
       ? {error: sentence(catalog.why || 'Haskap has no model yet.'), kind: 'no_planner',
          recovery: 'Your text is still in the box. Choose Haskap’s model in Agents and workflows, then send it again.'}
       : await post('/api/agents/planner', {request: text, connection: catalogConn, request_id: rid,
-          attachments: files, acknowledge_partial: ack,
+          attachments: files, acknowledge_partial: ack, library,
           workflow: where === 'new' && typeof wfNewInId === 'function' ? wfNewInId() : '',
           intent: where === 'new' && typeof npNewIntent !== 'undefined' ? npNewIntent : '',
           // Edit with Haskap: the agent of the person's the conversation starts from.
@@ -7227,7 +7238,7 @@ $('#send').onclick = async () => {
     if (where === 'new' && typeof wfNewInDone === 'function') wfNewInDone();
     if (whereNow() === where && inp.value.trim() === text) { drafts.clear(where); inp.value = ''; inp.style.height = 'auto'; }
     // The files went with it: the conversation holds them now.
-    else { const cur = draftFiles(where); setDraftFiles(where, cur.files.filter(x => !files.includes(x)), cur.ack); }
+    else { const cur = draftFiles(where); setDraftFiles(where, cur.files.filter(x => !files.includes(x)), cur.ack); clearDraftLibrary(where, library); }
     for (const id of files) fileRecs.delete(id);
     drawFiles();
     // Its first turn runs at once: the composer is its Stop until the conversation is read, and

@@ -19,7 +19,7 @@
 # GET  /api/agents                          conversations, connections, guests
 # POST /api/agents/planner {request, connection, spoken, request_id, attachments,
 #                           acknowledge_partial, workflow, from_session, edit_of, intent,
-#                           effort}
+#                           effort, library}
 #                                           start (202 {job, id}: the conversation is made at
 #                                           once, its first turn runs in the background); the
 #                                           files attached (checked as the earlier planner
@@ -46,9 +46,12 @@
 # GET  /api/agents/job/<job>                {state: running|done|failed, id, error}
 # GET  /api/agents/c/<id>                   the view (+ roster, + error, + the
 #                                           plan's limit now when its stop is a plan_limit)
-# POST /api/agents/c/<id>/say {text, spoken, attachments, acknowledge_partial}
+# POST /api/agents/c/<id>/say {text, spoken, attachments, acknowledge_partial, library}
 #                                           chat box (202); files go to Haskap, checked
-#                                           as a first message's are
+#                                           as a first message's are; Library items (their
+#                                           ids) are held for the next run
+# POST /api/agents/c/<id>/library-remove {item}                  remove a Library item from
+#                                           the next run (200 view)
 # POST /api/agents/c/<id>/answer {choice, note}                  answer the question (202)
 # POST /api/agents/c/<id>/survey {answers: [{choice} | {other}]}  answer Haskap's questions (202)
 # POST /api/agents/c/<id>/survey-reject                          reject them (202)
@@ -225,6 +228,19 @@ def memory_state(v: dict) -> dict:
     return {"available": bool(path) and memory_settings.is_on(path),
             "on": v.get("memory") is not False, "given": len(v.get("memory_given") or []),
             "project": str(p.get("name") or "")}
+
+
+# Returns: (items, error) for the Library items a message is sent with (body "library": their
+#   ids): each as harness.record.library_inputs.brief gives it, or error (status, answer) for
+#   ids that are not items, or items that are gone; nothing is changed then.
+def library_from(body: dict):
+    from harness.record import library_inputs
+
+    ids = body.get("library") or []
+    try:
+        return library_inputs.lookup(ids), None
+    except ValueError as exc:
+        return [], (422, {"error": str(exc), "kind": "library"})
 
 
 # Returns: (files, workflow, continues, error) for a start request's body: what the new
@@ -546,6 +562,12 @@ def post(handler, path: str, body: dict) -> bool:
             if refused:
                 handler._json(409, {"error": refused, "kind": "agent"})
                 return True
+            library, err = library_from(body)
+            if err is not None:
+                handler._json(*err)
+                return True
+            if library:
+                planner.add_library(going, library)
             status, out = _job(lambda: groupchat.post(going, req, spoken=spoken), cid=going)
             out.update(id=going, said=True)
             with _MU:
@@ -555,6 +577,10 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(status, out)
             return True
         files, workflow, continues, err = start_from(handler.state, body)
+        if err is not None:
+            handler._json(*err)
+            return True
+        library, err = library_from(body)
         if err is not None:
             handler._json(*err)
             return True
@@ -587,6 +613,9 @@ def post(handler, path: str, body: dict) -> bool:
             # Sent once: the files are this conversation's now.
             attachments.bind(handler.state.tickets_root, files["recs"], conv.id,
                              str(conv.doc["messages"][-1]["at"]))
+        if library:
+            # Items from the person's Library: held for the conversation's next run.
+            conv.attach_library(library, by="person")
         with _MU:
             _STARTING.add(conv.id)
         # Its first turn, then the guests it invited (they speak, leave, and it replies).
@@ -617,12 +646,20 @@ def post(handler, path: str, body: dict) -> bool:
         handler._json(200, {"ok": True, "roster": spread.roster_view(m.group(1))})
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
-                 r"retry-guest|save-agent|survey|survey-reject)$", path)
+                 r"retry-guest|save-agent|survey|survey-reject|library-remove)$", path)
     if not m:
         return False
     cid, action = m.groups()
     if not _ID.match(cid):
         handler._json(404, {"error": "no such conversation"})
+        return True
+    if action == "library-remove":
+        # A Library item the person removes from the conversation's next run (allowed while
+        # Haskap answers: it changes only what the next run is given).
+        try:
+            handler._json(200, planner.remove_library(cid, text("item")))
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            handler._json(*_error(exc))
         return True
     if action == "stop":
         from harness.haskap_agents import conversation
@@ -679,15 +716,26 @@ def post(handler, path: str, body: dict) -> bool:
         if err is not None:
             handler._json(*err)
             return True
+        library, err = library_from(body)
+        if err is not None:
+            handler._json(*err)
+            return True
+        refused = removed_guest_in(said)
+        if refused:
+            handler._json(409, {"error": refused, "kind": "agent"})
+            return True
         if files:
             from harness.documents import attachments
 
             # Sent once: the files are this conversation's now.
             attachments.bind(handler.state.tickets_root, files["recs"], cid, str(time.time()))
-        refused = removed_guest_in(said)
-        if refused:
-            handler._json(409, {"error": refused, "kind": "agent"})
-            return True
+        if library:
+            # Items from the person's Library: held for the conversation's next run.
+            try:
+                planner.add_library(cid, library)
+            except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+                handler._json(*_error(exc))
+                return True
         _background(lambda: groupchat.post(cid, said, spoken=spoken, files=files), cid=cid)
         handler._json(202, {"accepted": True})
         return True

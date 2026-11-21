@@ -43,7 +43,10 @@
 #    approvals: [{key, run_id, what, decision, note, at, said}],
 #    questions: [{key, text, state: open|answered, answer, at}],
 #    chat: [{id, name, model, connection, joined, left, claim: {topic, at}}],
-#    seen: {connection, memory}}
+#    seen: {connection, memory},
+#    library: [{id, name, words, by: person|haskap, said}]   (the Library items held for the
+#                                    next run),
+#    inputs: [{run_id, node, step, entry, item, name, item_kind, port, at, said}]}
 #
 # Events, each a dict with "kind" (and "at", epoch seconds, defaulting to now):
 #   task {task}; plan {task_version, steps, setup, connection}; decision {text, key?, by?,
@@ -54,7 +57,10 @@
 #   approval {key, run_id, what, decision, note}; pull_request {...};
 #   agent_joined {id, name, model, connection}; agent_left {id};
 #   roster {agents: [{id, name, model, connection}]} (joins and leaves to match);
-#   claim {agent, topic} (an agent claiming a topic in the group chat: Workstream 6).
+#   claim {agent, topic} (an agent claiming a topic in the group chat: Workstream 6);
+#   library {items: [{id, name, words, by, at}]} (the Library items held for the next run);
+#   input {run_id, node, step, entry, item, name, item_kind, port} (a Library item given to a
+#   step of a run, as an input of that step).
 # Applying an event already applied (the same key, the same state) changes nothing.
 
 from __future__ import annotations
@@ -110,7 +116,7 @@ def blank(cid: str) -> dict:
     return {"version": VERSION, "cid": cid, "created": _now(), "updated": _now(), "events": 0,
             "task": None, "decisions": [], "standing": [], "proposed": [], "plan": None,
             "runs": [], "deliverables": [], "pull_request": None, "approvals": [],
-            "questions": [], "chat": [], "seen": {}}
+            "questions": [], "chat": [], "seen": {}, "library": [], "inputs": []}
 
 
 def _read(cid: str, root: Path | None) -> dict:
@@ -519,6 +525,33 @@ def _claim(led: dict, ev: dict, at: float) -> bool:
     return True
 
 
+# The Library items the conversation holds for its next run, as its record has them now.
+def _library(led: dict, ev: dict, at: float) -> bool:
+    rows = [{"id": str(x.get("id") or ""), "name": str(x.get("name") or ""),
+             "words": str(x.get("words") or ""), "by": str(x.get("by") or "person"),
+             "said": said(x["at"]) if isinstance(x.get("at"), int | float) else ""}
+            for x in ev.get("items") or [] if isinstance(x, dict) and x.get("id")]
+    if rows == led["library"]:
+        return False
+    led["library"] = rows
+    return True
+
+
+# A Library item given to a step of a run, as an input of that step.
+def _input(led: dict, ev: dict, at: float) -> bool:
+    row = {"run_id": str(ev.get("run_id") or ""), "node": str(ev.get("node") or ""),
+           "step": ev.get("step") if isinstance(ev.get("step"), int) else None,
+           "entry": str(ev.get("entry") or ""), "item": str(ev.get("item") or ""),
+           "name": str(ev.get("name") or ""), "item_kind": str(ev.get("item_kind") or ""),
+           "port": str(ev.get("port") or "")}
+    if not row["run_id"] or not row["item"] or any(
+            (r["run_id"], r["node"], r["item"]) == (row["run_id"], row["node"], row["item"])
+            for r in led["inputs"]):
+        return False
+    led["inputs"].append({**row, "at": at, "said": said(at)})
+    return True
+
+
 def _seen(led: dict, ev: dict, at: float) -> bool:
     key, value = str(ev.get("key") or ""), ev.get("value")
     if not key or led["seen"].get(key) == value:
@@ -531,7 +564,8 @@ _APPLY = {"task": _task, "decision": _decision, "standing": _standing, "forget":
           "proposed": _proposed, "proposed_clear": _proposed_clear, "question": _question,
           "plan": _plan, "run": _run, "deliverable": _deliverable, "approval": _approval,
           "pull_request": _pull_request, "agent_joined": _joined, "agent_left": _left,
-          "roster": _roster, "claim": _claim, "seen": _seen}
+          "roster": _roster, "claim": _claim, "seen": _seen, "library": _library,
+          "input": _input}
 
 
 # ----------------------------------------------------------------- from the conversation
@@ -545,7 +579,7 @@ def sync(conv) -> None:
     with conv.mu:
         d = copy.deepcopy({k: conv.doc.get(k) for k in (
             "task", "plan", "surveys", "questions", "guests", "connection", "setup", "memory",
-            "intent")})
+            "intent", "library")})
     cid = conv.id
     events: list[dict] = []
     conn = str(d.get("connection") or "")
@@ -585,6 +619,8 @@ def sync(conv) -> None:
         # (After the answers, whose dates say why a step's model and machine were chosen.)
         events.append({"kind": "plan", "task_version": (d.get("task") or {}).get("version"),
                        "steps": d["plan"], "setup": d.get("setup") or {}, "connection": conn})
+    if isinstance(d.get("library"), list):
+        events.append({"kind": "library", "items": d["library"]})
     agents = [{"id": "haskap", "name": "Haskap", "model": conn,
                "connection": conn.split("/", 1)[0]}]
     agents += [{"id": str(g.get("id")), "name": str(g.get("name") or g.get("id")),
@@ -754,7 +790,8 @@ def _empty(led: dict) -> bool:
         r.get("status") == "active" for r in led["standing"]) or led.get("plan")
         or led["runs"] or led["deliverables"] or led.get("pull_request")
         or any(q["state"] == "open" for q in led["questions"])
-        or any(a["id"] != "haskap" and not a.get("left") for a in led["chat"]))
+        or any(a["id"] != "haskap" and not a.get("left") for a in led["chat"])
+        or led.get("library") or led.get("inputs"))
 
 
 # The lines of the ledger, with the finished items whose keys are in ``brief`` said in one line
@@ -798,6 +835,16 @@ def _lines(led: dict, brief: set, hidden: set, old_decisions: int) -> list[str]:
             out.append(f"  {s['n']}. {s['agent']}: {s['does']}")
             out.append(f"     model {s['model'] or 'not chosen yet'} ({why.get('model', '')}); "
                        f"on {s['machine']} ({why.get('machine', '')}); {', '.join(facts)}")
+    if led.get("library"):
+        out.append("From the person's Library, for the next run (each step whose entry takes its "
+                   "kind is given a read-only copy):")
+        out += [f"  {x['name']} ({x['words']}), added by {'you' if x['by'] == 'haskap' else 'the person'}"
+                + (f" on {x['said']}" if x.get("said") else "") for x in led["library"]]
+    if led.get("inputs"):
+        out.append("Inputs from the Library:")
+        out += [f"  {r['run_id']}, " + (f"step {r['step']} " if r.get("step") else "")
+                + f"({r['entry'] or r['node']}): {r['name']} as its {r['port']} input"
+                for r in led["inputs"]]
     shown_runs = [r for r in led["runs"] if f"run:{r['run_id']}" not in hidden]
     if shown_runs:
         out.append("Runs:")

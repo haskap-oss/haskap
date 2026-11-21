@@ -52,9 +52,15 @@ def answer(state, *, search: str = "", sort: str = "recent") -> dict:
         rows.sort(key=lambda row: (row["size"], row["date"], row["id"]), reverse=True)
     elif sort != "recent":
         raise ValueError("Sort must be Recent or Biggest")
+    from harness.record import library_inputs
+
     for row in rows:
         row["active_run"] = library.active_uses(_roots(state), row)
         row["deleted"] = bool(library.tombstone(row["sha256"]))
+        # What its file is for a run (the Library picker's kind filter, and the matching of a
+        # plan's steps): its kind id ("" for none) and its short name.
+        row["input_kind"] = library_inputs.kind_of(row)
+        row["input_kind_name"] = library_inputs.kind_name(row)
     return {"items": rows, "storage": summary(state)}
 
 
