@@ -648,11 +648,13 @@ function catalogAccount(dd, a){
   dd.append(state);
   const cmd = a.signed_in ? a.signout : a.signin;
   if (!cmd) { if (!a.signed_in) dd.append(el('p', 'cat-risk-about', 'Install it first; then its sign-in command is shown here.')); return; }
-  dd.append(el('p', 'cat-risk-about', a.signed_in ? 'To sign out, run this in your own terminal:' : 'To sign in, run this in your own terminal (it opens your browser):'));
+  dd.append(el('p', 'cat-risk-about', a.signed_in ? 'To sign out, run this in your own terminal:' : 'To sign in, run this in your own terminal and answer its own questions there (some open your browser, some ask for a code such as Steam Guard’s):'));
   const code = el('code', 'mono', cmd); code.dataset.part = 'catalog-account-command';
   const copy = el('button', 'ghost small', 'Copy'); copy.type = 'button';
   copy.addEventListener('click', () => { try { navigator.clipboard.writeText(cmd); copy.textContent = 'Copied'; } catch (_) {} });
   dd.append(code, copy);
+  // A program that updates itself (SteamCMD): the version it last updated itself to.
+  if (a.updated_to) { const u = el('p', 'cat-risk-about', 'It updated itself to version ' + a.updated_to + (a.updated_at ? ' (recorded ' + String(a.updated_at).replace('T', ' ').replace('+00:00', ' UTC') + ')' : '') + '.'); u.dataset.part = 'catalog-account-updated'; dd.append(u); }
 }
 
 // A skill pack's Use it (into box), in its View workflow: Ask Haskap to use it (a new conversation

@@ -57,7 +57,10 @@ NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0",
                             "burp-suite": "LicenseRef-PortSwigger-Burp-Terms",
                             # Google's Android SDK, under its licence agreement, accepted in its
                             # Setup before it is installed (2026-11-21).
-                            "android-sdk": "LicenseRef-Android-SDK-License"}
+                            "android-sdk": "LicenseRef-Android-SDK-License",
+                            # SteamCMD, under Valve's Steam Subscriber Agreement, with Game Dev
+                            # Skills' steam-publish skill (2026-11-21).
+                            "steamcmd": "LicenseRef-Steam-Subscriber-Agreement"}
 # Where a pack's own repository may be.
 FORGES = ("https://github.com/", "https://codeberg.org/")
 
@@ -87,7 +90,8 @@ def test_every_listed_pack_is_sound(pack_id):
     # gives its host an engine's programs or its own Python installs them: its own tests).
     assert e.source_refusal() == ""
     if not (m.pack.tools or m.pack.mcp or m.pack.python
-            or any(t.mounts for t in m.pack.container_tools.values())):
+            or any(t.mounts for t in m.pack.container_tools.values())
+            or (m.pack.account is not None and m.pack.account.seed)):
         assert install.installed(e) == e.source_dir
     # A permissive licence (or one named above), its files in the pinned copy.
     assert m.upstream.licence in PERMISSIVE or m.upstream.licence in (

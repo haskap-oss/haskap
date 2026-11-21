@@ -571,6 +571,19 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                   "limit_mb": int(memory.get("limit_mb") or 0),
                   "peak_mb": int(memory.get("peak_mb") or 0),
                   "exceeded": bool(memory.get("oom")), "grant_id": grant_id})
+        updated = exited.get("self_update") or {}
+        if updated:
+            # What its self-updating program (SteamCMD) updated itself to in this run, in the
+            # run's record (harness.entries.vendor_signins.record_update).
+            emit({"event": "adapter_control", "control": "self_update",
+                  "reason": (f"it updated itself to version {updated.get('version')}"
+                             if updated.get("changed") else "it is at version "
+                             f"{updated.get('version')}") if updated.get("version") else
+                  "it left no version record",
+                  "version": str(updated.get("version") or ""),
+                  "changed": bool(updated.get("changed")),
+                  "files": {str(k): str(v) for k, v in (updated.get("files") or {}).items()},
+                  "grant_id": grant_id})
         if browser is not None:
             # What its browser downloaded, handed on into its outputs folder (checked by kind
             # when it is collected), however it ended; an approval it waited for is withdrawn.

@@ -66,7 +66,8 @@ def test_every_licence_the_catalog_uses_is_known():
                                                          "LicenseRef-GitHub-CodeQL-Terms",
                                                          "LicenseRef-Unity-Terms",
                                                          "LicenseRef-PortSwigger-Burp-Terms",
-                                                         "LicenseRef-Android-SDK-License"}
+                                                         "LicenseRef-Android-SDK-License",
+                                                         "LicenseRef-Steam-Subscriber-Agreement"}
     assert all(x in areas.NON_FREE_TERMS for x in used if not areas.is_free(x))
 
 
@@ -109,6 +110,9 @@ NOT_MAIN = {
     # installed); it runs on Claude Code, Codex or OpenCode. Game Dev Skills uses it where it
     # is installed and never needs it, so stays in main.
     "android-sdk": ("non-free", ()),
+    # Valve's Steam Subscriber Agreement, with the person's own Steam account; it runs on Claude
+    # Code, Codex or OpenCode.
+    "steamcmd": ("non-free", ()),
 }
 
 

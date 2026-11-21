@@ -2141,6 +2141,17 @@
    "area": "non-free",
    "skills": []
   },
+  "steamcmd": {
+   "pinned": "",
+   "area": "non-free",
+   "skills": [
+    {
+     "name": "steam-publish",
+     "description": "Publishes or updates a game on Steam with Steamworks and SteamPipe: depots, app_build .vdf scripts, steamcmd uploads, beta branches, SetLive, store review and Coming Soon. Use for steamcmd, ContentBuilder, \"Failed to get application info\", Steam Deck Verified or \"ship it on Steam\". Not for itch.io (`itch-publish`) or Steamworks SDK calls in game code.",
+     "path": "catalog_upstream/gamedev-skills/skills/workflows/steam-publish/SKILL.md"
+    }
+   ]
+  },
   "blender-mcp": {
    "pinned": "8f40787fbde8e6d8fe51c5a3553e5635fff40d2b",
    "area": "main",

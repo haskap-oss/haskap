@@ -35,12 +35,13 @@
 # * unity-* (9): the Unity editor is not open source and runs on the person's own Unity licence,
 #   so these skills are the catalog's Unity entry (adapters/unity_adapter, non-free: Unity's
 #   terms), which gives them from this pack's pinned source with the editor and Unity Hub.
+# * steam-publish: SteamCMD is Valve's own program under the Steam Subscriber Agreement, so this
+#   skill is the catalog's SteamCMD entry (adapters/steamcmd_adapter, non-free), which gives it
+#   from this pack's pinned source with SteamCMD's pinned bootstrapper (it updates itself in a
+#   folder of its own, its version recorded on each run) and the person's own Steam sign-in.
 # Not offered here (each the reason):
 # * unreal-* (6): Unreal Engine is downloadable only after signing in with an Epic Games account
 #   linked to GitHub, under a licence that forbids redistributing it.
-# * steam-publish: Valve publishes SteamCMD only as an unversioned bootstrapper that updates
-#   itself on first run (nothing to pin), and uploading needs the person's Steam sign-in with
-#   Steam Guard.
 # * The router: it routes to every skill, including those above.
 # Platform facts, said in the skills' notes: Roblox Studio is published for Windows and macOS only,
 # so the Roblox skills' Studio checks (the Studio MCP server, with the person's Roblox account) need

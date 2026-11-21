@@ -34,7 +34,7 @@ NOT_OFFERED = {
     # Unreal Engine: downloadable only with an Epic Games account, never redistributable.
     "unreal-behavior-trees", "unreal-blueprints", "unreal-cpp-gameplay",
     "unreal-enhanced-input", "unreal-niagara", "unreal-packaging",
-    # SteamCMD: an unversioned self-updating bootstrapper and a Steam Guard sign-in.
+    # SteamCMD: Valve's own program, so the catalog's SteamCMD entry gives it (non-free).
     "steam-publish",
 }
 # The programs every computer's installation gives, and those that differ by computer.

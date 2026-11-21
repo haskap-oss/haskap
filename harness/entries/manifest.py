@@ -1374,9 +1374,28 @@ class PackAccount(_Strict):
     #   licence file; Haskap never reads it).
     state_file: str
     state_key: str = "signed_in"
+    # A program that updates itself in its own folder (SteamCMD, published only as a bootstrapper
+    #   that fetches the rest on its first run): {folder in the account folder: folder of its
+    #   installation}, copied from the pinned installation once, when it is not there yet, and
+    #   from then on the program's own, read-write (harness.entries.vendor_signins.seed).
+    seed: dict[str, str] = Field(default_factory=dict)
+    # Programs in the account folder its host runs by name (a seeded program's own launcher,
+    #   which finds its folder from its own path): each started through a one-line launcher
+    #   Haskap writes in the account folder, on its host's PATH.
+    tools: dict[str, str] = Field(default_factory=dict)
+    # Globs in the account folder for what a self-updating program's update leaves (SteamCMD's
+    #   package manifests and its programs): after each run, the version they name and each
+    #   file's sha256 are recorded, outside the folder the run can write
+    #   (vendor_signins.record_update).
+    version_files: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _sound(self) -> PackAccount:
+        for rel in (*self.seed, *self.seed.values(), *self.tools.values(), *self.version_files):
+            _inside(rel, "pack.account seed, tools and version_files")
+        bad_tools = [n for n in self.tools if not _TOOL_NAME.match(n)]
+        if bad_tools:
+            raise ValueError(f"pack.account tools: {bad_tools} are not command names")
         bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
                or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)]
         if bad or not (self.env or self.home):
@@ -1879,6 +1898,10 @@ class EntryManifest(_Strict):
                              "(install.method pip-venv, or a release with a lockfile)")
         self._pack_containers_coherent()
         mounted = [rel for t in self.pack.container_tools.values() for rel in t.mounts.values()]
+        # A self-updating program's bootstrapper, seeded into its account folder (pack.account
+        # seed: SteamCMD), is a tool of its installation too.
+        if self.pack.account is not None:
+            mounted += list(self.pack.account.seed.values())
         if self.pack.tools or self.pack.mcp or self.pack.python or mounted:
             # Its tools and servers are its own installation's programs, installed as
             # pinned: a release (an engine, and the environment its MCP server runs in), or,
@@ -1893,7 +1916,8 @@ class EntryManifest(_Strict):
                     and not any(Path(rel) in Path(self.install.program).parents
                                 for rel in mounted):
                 raise ValueError("a skill pack's install.program must be one of its tools "
-                                 "(or a file of a folder its container tools mount)")
+                                 "(or a file of a folder its container tools mount, or of the "
+                                 "bootstrapper its account seeds)")
         elif self.install.method != "none":
             raise ValueError("a skill pack installs nothing (install.method: none) unless it "
                              "gives its host tools")
