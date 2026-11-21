@@ -125,12 +125,20 @@ def test_its_sign_in_is_unity_hubs_own_in_the_persons_terminal(tmp_path, monkeyp
     where = accounts.folder("unity")
     assert card["name"] == "Unity account" and card["signed_in"] is False
     assert card["signin"] == f"HOME={where}/home {tmp_path}/inst/hub/usr/lib/unityhub/unityhub"
-    # Signed in when Unity's licence file is there; it is never read.
-    lic = tmp_path / "acct" / "home/.local/share/unity3d/Unity/licenses"
+    # Signed in when Unity's named-user licence is where Unity 6 keeps it on Linux
+    # (~/.config/unity3d/Unity/licenses/, its activation FAQ); it is never read. A file of the
+    # same name in the old place is not taken for it.
+    old = tmp_path / "acct" / "home/.local/share/unity3d/Unity/licenses"
+    old.mkdir(parents=True)
+    (old / "UnityEntitlementLicense.xml").write_bytes(b"\x00stand-in")
+    assert not accounts.signed_in(a, tmp_path / "acct")
+    lic = tmp_path / "acct" / "home/.config/unity3d/Unity/licenses"
     lic.mkdir(parents=True)
     assert not accounts.signed_in(a, tmp_path / "acct")
     (lic / "UnityEntitlementLicense.xml").write_bytes(b"\x00not read")
     assert accounts.signed_in(a, tmp_path / "acct")
+    # The folder it is in is the one bound at ~/.config/unity3d in its host's jail.
+    assert ".config/unity3d" in a.home
 
 
 def test_the_editors_licence_folders_are_bound_in_its_hosts_jail_home(tmp_path, monkeypatch):
