@@ -123,8 +123,8 @@ def test_haskap_extracts_a_zip_and_the_workspace_panel_lists_opens_and_deletes(w
                 " await until(() => document.querySelectorAll('[data-part=ws-file]').length === 5, 20000); return 1")
         p = page.js(PANEL)
         assert p["facts"].startswith("5 files · "), p
-        assert set(p["files"]) == {"budget.zip", "budget/budget/totals.csv", "budget/budget/notes.md",
-                                   "budget/budget/readme.txt", "notes/totals.md"}, p["files"]
+        assert set(p["files"]) == {"budget.zip", "budget/totals.csv", "budget/notes.md",
+                                   "budget/readme.txt", "notes/totals.md"}, p["files"]
         assert any(m.startswith("Data · ") and "ago" in m or "just now" in m for m in p["metas"]), p
         # Open: the CSV as a table, in the page's own viewer.
         table = page.js("""const row = [...document.querySelectorAll('[data-part=ws-file]')].find(r => r.dataset.path.endsWith('totals.csv'));
@@ -149,13 +149,13 @@ def test_haskap_extracts_a_zip_and_the_workspace_panel_lists_opens_and_deletes(w
         page.size(1280, 860)
         # Delete: asked first, then gone from the list, and said in the chat.
         left = page.js("""window.confirm = () => true;
-            const row = [...document.querySelectorAll('[data-part=ws-file]')].find(r => r.dataset.path === 'budget/budget/readme.txt');
+            const row = [...document.querySelectorAll('[data-part=ws-file]')].find(r => r.dataset.path === 'budget/readme.txt');
             row.querySelector('[data-part=ws-file-delete]').click();
             await until(() => document.querySelectorAll('[data-part=ws-file]').length === 4, 15000);
             await until(() => [...document.querySelectorAll('[data-part=ws-note]')].some(n => /You deleted/.test(n.innerText)), 15000);
             return [...document.querySelectorAll('[data-part=ws-file]')].map(r => r.dataset.path)""")
-        assert "budget/budget/readme.txt" not in left and len(left) == 4, left
-        assert page.js(NOTES)[-1] == "You deleted budget/budget/readme.txt from Haskap's workspace"
+        assert "budget/readme.txt" not in left and len(left) == 4, left
+        assert page.js(NOTES)[-1] == "You deleted budget/readme.txt from Haskap's workspace"
         _shot(page, "after-delete-1280-light.png")
         # The panel closes with Close, and the chat is whole again.
         page.js("document.querySelector('[data-part=ws-close]').click(); return 1")

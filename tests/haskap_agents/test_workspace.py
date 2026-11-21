@@ -125,7 +125,7 @@ def test_a_zip_is_extracted_with_escapes_and_links_left_out_and_said(space):
     assert {s["name"] for s in got["skipped"]} == {"../evil.txt", "/abs.txt", "budget/link"}
     assert any("link" in s["why"] for s in got["skipped"])
     assert not (space.dir.parent / "evil.txt").exists() and not Path("/abs.txt").exists()
-    assert not os.path.lexists(space.dir / "budget" / "budget" / "link")
+    assert not os.path.lexists(space.dir / "budget" / "link")
     assert "2 spreadsheets" in got["kinds"]
     # Extracted again: the folder is numbered, never mixed with the first.
     again = space.extract("budget.zip")
@@ -141,9 +141,9 @@ def test_tar_archives_are_extracted_without_escapes_or_links(space, mode, name):
                                         escape="../../up.txt"))
     got = space.extract(name)
     assert got["into"] == "data" and got["files"] == 2
-    assert (space.dir / "data" / "data" / "a.csv").read_bytes() == b"x\n1\n"
+    assert (space.dir / "data" / "a.csv").read_bytes() == b"x\n1\n"
     assert {s["name"] for s in got["skipped"]} == {"data/pw", "../../up.txt"}
-    assert not os.path.lexists(space.dir / "data" / "data" / "pw")
+    assert not os.path.lexists(space.dir / "data" / "pw")
 
 
 def test_a_zip_bomb_too_many_files_or_too_many_bytes_are_refused_with_nothing_kept(
@@ -265,7 +265,7 @@ def test_haskap_copies_an_attachment_in_extracts_it_and_the_chat_shows_quiet_not
                         ("call", "workspace_copy_in", {"attachment": f"@attachments/{att}/budget.zip"}),
                         ("call", "workspace_extract", {"path": "budget.zip"}),
                         ("call", "workspace_list", {}),
-                        ("call", "read_document", {"path": "@workspace/budget/budget/readme.txt"}),
+                        ("call", "read_document", {"path": "@workspace/budget/readme.txt"}),
                         ("call", "inspect_archive", {"command": "list", "path": "@workspace/budget.zip"}),
                         ("call", "workspace_write", {"path": "notes/totals.md", "text": "q1 1",
                                                      "about": "totals"}),

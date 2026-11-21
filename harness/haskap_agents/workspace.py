@@ -689,7 +689,15 @@ class Workspace:
                 shutil.rmtree(staging, ignore_errors=True)
                 why = res.get("refused") or res.get("error") or "it could not be extracted"
                 raise WorkspaceError(f"{rel} was not extracted: {why}. Nothing of it was kept.")
-            os.rename(staging, self.path(target_rel))
+            # An archive holding only a folder of its own name (budget.zip → budget/…) becomes
+            # budget/…, not budget/budget/…; any other content keeps the archive's folder.
+            inside = list(staging.iterdir())
+            if (not into and len(inside) == 1 and inside[0].is_dir()
+                    and not inside[0].is_symlink() and inside[0].name.lower() == stem.lower()):
+                os.rename(inside[0], self.path(target_rel))
+                staging.rmdir()
+            else:
+                os.rename(staging, self.path(target_rel))
             doc = self.meta()
             doc["groups"] = [g for g in doc["groups"] if g.get("into") != target_rel]
             doc["groups"].append({"kind": "extract", "from": rel, "into": target_rel,
