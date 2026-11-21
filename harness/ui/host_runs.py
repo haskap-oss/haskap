@@ -1815,16 +1815,19 @@ def answer_proposal(state, run_id: str, body: dict) -> tuple[int, dict]:
         return exc.status, {"error": str(exc)}
     plan = _plan_of(_read(_ui_dir(state, run_id) / "started.json"))
     if rec.get("status") == "approved" and plan:
-        try:
+        import contextlib
+
+        # (The ledger is Haskap's notes, never a reason the change fails.)
+        with contextlib.suppress(Exception):
             from harness.haskap_agents import ledger
 
             ledger.update(plan["conversation"], {
                 "kind": "decision", "key": f"change:{run_id}:{rec['id']}", "by": "person",
                 "source": "change",
                 "text": f"Applied to run {run_id}: {run_changes.title(rec)}"})
-        except Exception:  # noqa: BLE001 - the ledger is Haskap's notes, never the change's
-            pass
     return 200, {"proposal": rec}
+
+
 # Returns: (status, GET /api/entry-runs/<id>/live): the run's live signals since cursor
 #   ``after`` (harness.entries.signals.stream), with its state.
 def live(state, run_id: str, after: str = "") -> tuple[int, dict]:

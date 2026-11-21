@@ -32,8 +32,8 @@ def _started(tmp_path, folder, *turns):
 # and its steps, so Haskap answers from it.
 def test_a_progress_question_is_answered_from_the_ledger(tmp_path):
     run = _waiting(tmp_path / "host-runs", "host-20261121-100000-111111")
-    cid, op, made = _started(tmp_path, run, [("text", "Well: 1 of 1 steps done, waiting for "
-                                                      "you.")])
+    cid, op, made = _started(tmp_path, run, [("text", ("Well: 1 of 1 steps done, waiting for "
+                                                       "you."))])
     v = planner.say(cid, "How's it going?", root=tmp_path, opener=op)
     prompt = made[0].texts[-1]
     assert "[Ledger:" in prompt and "Runs:" in prompt, prompt
