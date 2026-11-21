@@ -78,9 +78,10 @@ def test_each_engine_is_pinned_for_every_computer_its_vendor_publishes_for():
                      "node-v24.21.0"):
             assert any(part in n for n in names), (plat, part)
         assert EVERYWHERE <= set(m.pack.platform_tools[plat]), plat
-        # LÖVE and selene publish no Linux build for ARM.
-        for tool in ("love", "selene"):
-            assert (tool in m.pack.platform_tools[plat]) == (plat != "linux-arm64"), (plat, tool)
+        # LÖVE publishes no Linux build for ARM; selene neither, so there it is built from its
+        # pinned source (install.builds, tests/entries/test_source_build.py).
+        assert ("love" in m.pack.platform_tools[plat]) == (plat != "linux-arm64"), plat
+        assert "selene" in m.pack.platform_tools[plat], plat
         # The libraries Bevy and Ebitengine build against, for each Linux.
         debs = [d for d in m.install.extra[plat] if d.unpack == "deb"]
         assert bool(debs) == plat.startswith("linux"), plat

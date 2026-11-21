@@ -7,7 +7,10 @@
 #   compilers and gives only the build's own settings; and, where Trail of Bits Skills is
 #   installed, the real sandbox builds AFL++ 5.03c from its pinned source on the pack's own
 #   LLVM, its own build check (an afl-cc program's instrumentation seen by afl-showmap)
-#   passing, and installs afl-fuzz and afl-clang-fast.
+#   passing, and installs afl-fuzz and afl-clang-fast; and Game Dev Skills' selene for Linux ARM
+#   is built offline from its pinned source and the 176 crates of its Cargo.lock with the
+#   pack's Rust and the pinned Zig (the same recipe run here on x86-64, the selene it makes
+#   linting a Lua file).
 # Used by: pytest (scripts/run_tests.py collects it). The real build runs where the pack is
 #   installed (`harness entries install trail-of-bits-skills`), a sandbox can start and
 #   AFL++'s source archive can be fetched.
@@ -189,3 +192,65 @@ def test_the_sandbox_builds_ocaml_and_proverif_from_their_pinned_sources(tmp_pat
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
     assert pv.is_file() and "RESULT not attacker(s[]) is false." in out.stdout, (
         out.stdout[-2000:], out.stderr[-2000:])
+
+
+def _gamedev() -> registry.Entry:
+    e = registry.get("gamedev-skills")
+    assert e is not None
+    return e
+
+
+# selene on Linux ARM: its source and every crate of its Cargo.lock pinned (each by the checksum
+# the lock records), built offline with the pack's Rust and the pinned Zig.
+def test_game_dev_skills_builds_selene_on_linux_arm_from_its_locked_crates():
+    m = _gamedev().manifest
+    (b,) = m.install.builds["linux-arm64"]
+    assert b.name == "selene 0.32.0" and b.makes == ("selene/selene",)
+    assert b.toolchains == ("zig",) and b.path == ("rust/bin",)
+    assert ["cargo", "build", "--release", "--locked", "--offline", "-p", "selene"] == list(
+        b.steps[1])
+    arm = m.install.extra["linux-arm64"]
+    src = [d for d in arm if d.to == "selene-src"]
+    assert len(src) == 1 and src[0].url.endswith("/selene/archive/refs/tags/0.32.0.tar.gz")
+    crates = [d for d in arm if d.to == "selene-vendor"]
+    assert len(crates) == 176 and all(
+        d.url.startswith("https://static.crates.io/crates/") and d.unpack == "tar.gz"
+        for d in crates)
+    assert m.pack.platform_tools["linux-arm64"]["selene"] == "selene/selene"
+    assert "linux-x64" not in m.install.builds
+
+
+def _installed_gamedev() -> Path | None:
+    root = install.install_dir(_gamedev()).parent
+    if not root.is_dir():
+        return None
+    return next((d for d in sorted(root.iterdir()) if (d / "rust/bin/cargo").is_file()), None)
+
+
+# The real sandbox, offline, runs selene's Linux ARM build on this computer (x86-64) with the
+# pack's Rust for it, from the same pinned source and crates: what it builds lints a Lua file.
+@pytest.mark.skipif(shutil.which("bwrap") is None or install.platform_key() != "linux-x64"
+                    or _installed_gamedev() is None,
+                    reason="Game Dev Skills (with Rust) or bubblewrap is not installed")
+def test_the_sandbox_builds_selene_from_its_pinned_source_and_crates(tmp_path):
+    have = _installed_gamedev()
+    m = _gamedev().manifest
+    work, dest = tmp_path / "work", tmp_path / "dest"
+    work.mkdir()
+    for d in (x for x in m.install.extra["linux-arm64"] if x.to in ("selene-src",
+                                                                    "selene-vendor")):
+        try:
+            got = install._stored(d, tmp_path, "")
+        except Exception as exc:  # noqa: BLE001 - no network here: nothing to build from
+            pytest.skip(f"{d.url} could not be fetched: {exc}")
+        install._place(d, got, work)
+    (work / "rust").symlink_to(have / "rust")
+    (b,) = m.install.builds["linux-arm64"]
+    source_build.build(_gamedev(), b, work, dest, tmp_path / "scratch", extra_ro=(have,))
+    selene = work / "selene" / "selene"
+    assert selene.is_file()
+    (tmp_path / "lint").mkdir()
+    (tmp_path / "lint" / "a.lua").write_text("local unused = 1\nprint(undefined_global)\n")
+    out = subprocess.run([str(selene), "a.lua"], cwd=tmp_path / "lint", capture_output=True,
+                         text=True, timeout=60, check=False)
+    assert "unused_variable" in out.stdout and "undefined_variable" in out.stdout, out.stdout

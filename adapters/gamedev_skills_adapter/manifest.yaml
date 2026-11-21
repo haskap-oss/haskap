@@ -22,7 +22,8 @@
 # * pygame-ce 2.5.8 (LGPL-2.1) and Pillow (MIT-CMU) in its own Python (pack.python): pygame-core
 #   and create-game-assets' scripts;
 # * Lune 0.11.1 and Rojo 7.7.1 (MPL-2.0), selene 0.32.0 (MPL-2.0) and luau-lsp 1.70.1 (MIT): the
-#   roblox-* skills (selene publishes no Linux build for ARM);
+#   roblox-* skills (selene publishes no Linux build for ARM, so there it is built here from its
+#   pinned source and crates with its Rust, install.builds);
 # * Node.js 24.21.0 (MIT): the web-engine skills;
 # * butler 15.32.0 (MIT): itch-publish, with the person's itch.io account (accounts: itch-io).
 # What a project asks for at build time (Bevy's crates, Go modules, npm packages, NuGet
@@ -94,6 +95,39 @@ install:
       to: godot
   # Lune, the same path on every computer (its zip holds the one program).
   program: lune/lune
+  # selene 0.32.0 on Linux ARM, where its project publishes no build: built in a sandbox of its
+  # own with no network (harness.entries.source_build) from its pinned source and crates (its
+  # downloads below), with the pack's Rust 1.99.1 and the pinned Zig as the C compiler and
+  # linker (ring, one of its crates, compiles C). Each crate folder is given the checksum its
+  # Cargo.lock records (Cargo's own .cargo-checksum.json, which it checks against the lock), and
+  # Cargo reads that folder as its only source of crates (--locked --offline).
+  builds:
+    linux-arm64:
+      - name: selene 0.32.0
+        source: selene-src
+        path: [rust/bin]
+        toolchains: [zig]
+        env:
+          CARGO_HOME: "{source}/.cargo-home"
+          CARGO_TARGET_DIR: "{source}/target"
+          CARGO_BUILD_JOBS: "2"
+          CARGO_NET_OFFLINE: "true"
+          CARGO_TERM_COLOR: never
+        steps:
+          - - sh
+            - -c
+            - |-
+              set -e
+              awk -v dir="{install}/selene-vendor" '/^name = /{n=$3} /^version = /{v=$3}
+                /^checksum = /{c=$3; gsub(/"/,"",n); gsub(/"/,"",v); gsub(/"/,"",c);
+                  f=dir "/" n "-" v "/.cargo-checksum.json";
+                  printf "{\"files\":{},\"package\":\"%s\"}", c > f; close(f)}' Cargo.lock
+              for d in "{install}"/selene-vendor/*/; do test -f "$d.cargo-checksum.json"; done
+              mkdir -p .cargo
+              printf '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "%s"\n' "{install}/selene-vendor" > .cargo/config.toml
+          - [cargo, build, --release, --locked, --offline, -p, selene]
+          - [sh, -c, "mkdir -p '{install}/selene' && cp target/release/selene '{install}/selene/selene'"]
+        makes: [selene/selene]
   extra:
     linux-x64:
       # Godot C#: its .NET build (GodotSharp/ beside its program), and the .NET 9 SDK
@@ -167,7 +201,7 @@ install:
         unpack: zip
         to: rojo
       # selene 0.32.0 and luau-lsp 1.70.1 (roblox-luau's checks): by GitHub's sha256 of
-      # each release asset (selene publishes no Linux build for ARM).
+      # each release asset (selene publishes no Linux build for ARM: built there, install.builds).
       - url: https://github.com/Kampfkarren/selene/releases/download/0.32.0/selene-0.32.0-linux.zip
         sha256: d3773393578580074386e69337d35b7acddfbaa9fc38964c07fa3e28436ade9b
         size: 3610315
@@ -465,7 +499,7 @@ install:
         unpack: zip
         to: rojo
       # selene 0.32.0 and luau-lsp 1.70.1 (roblox-luau's checks): by GitHub's sha256 of
-      # each release asset (selene publishes no Linux build for ARM).
+      # each release asset (selene publishes no Linux build for ARM: built there, install.builds).
       - url: https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.70.1/luau-lsp-linux-arm64.zip
         sha256: 6062345b95124ca937b8c324b74bc3fddb1d6919ba133c58f8b17945ce1acbc2
         size: 4216137
@@ -692,6 +726,897 @@ install:
         size: 66196
         unpack: deb
         to: sysroot
+      # selene 0.32.0 (roblox-luau's checks), which publishes no Linux build for ARM: built here
+      # (install.builds below) from GitHub's archive of its tag (pinned by its sha256 as
+      # downloaded on 2026-11-21), with every crate its Cargo.lock names, each crates.io's own
+      # .crate file pinned by the checksum that Cargo.lock records for it (176), unpacked into
+      # one folder Cargo reads as its vendored source, with the pack's Rust 1.99.1 above.
+      - url: https://github.com/Kampfkarren/selene/archive/refs/tags/0.32.0.tar.gz
+        sha256: cd208a4b3bae38decc9c7bb797c19615caaecf67606b3e593ca60b64d3416cd5
+        size: 258388
+        unpack: tar.gz
+        to: selene-src
+        strip: 1
+      - url: https://static.crates.io/crates/addr2line/addr2line-0.19.0.crate
+        sha256: a76fd60b23679b7d19bd066031410fb7e458ccc5e958eb5c325888ce4baedc97
+        size: 33210
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/adler/adler-1.0.2.crate
+        sha256: f26201604c87b1e01bd3d98f8d5d9a8fcbb815e8cedb41ffccbeb4bf593a35fe
+        size: 12778
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/aho-corasick/aho-corasick-0.7.20.crate
+        sha256: cc936419f96fa211c1b9166887b38e5e40b19958e5b895be7c1f93adec7071ac
+        size: 111440
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/android_system_properties/android_system_properties-0.1.5.crate
+        sha256: 819e7219dbd41043ac279b19830f2efc897156490d7fd6ea916720117ee66311
+        size: 5243
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/ansi_term/ansi_term-0.12.1.crate
+        sha256: d52a9bb7ec0cf484c551830a7ce27bd20d67eac647e1befb56b0be4ee39a55d2
+        size: 24838
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/atty/atty-0.2.14.crate
+        sha256: d9b39be18770d11421cdb1b9947a45dd3f37e93092cbf377614828a319d5fee8
+        size: 5470
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/autocfg/autocfg-1.1.0.crate
+        sha256: d468802bab17cbc0cc575e9b053f41e72aa36bfa6b7f55e3529ffa43161b97fa
+        size: 13272
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/backtrace/backtrace-0.3.67.crate
+        sha256: 233d376d6d185f2a3093e58f283f60f880315b6c60075b01f36b3b85154564ca
+        size: 78564
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/base64/base64-0.21.7.crate
+        sha256: 9d297deb1925b89f2ccc13d7635fa0714f12c87adce1c75356b39ca9b7178567
+        size: 82576
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/bitflags/bitflags-1.3.2.crate
+        sha256: bef38d45163c2f1dde094a7dfd33ccf595c92905c8f8f4fdc18d06fb1037718a
+        size: 23021
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/borsh/borsh-1.5.1.crate
+        sha256: a6362ed55def622cddc70a4746a68554d7b687713770de539e59a739b249f8ed
+        size: 60666
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/bstr/bstr-1.1.0.crate
+        sha256: b45ea9b00a7b3f2988e9a65ad3917e62123c38dba709b666506207be96d1790b
+        size: 340878
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/bumpalo/bumpalo-3.12.0.crate
+        sha256: 0d261e256854913907f67ed06efbc3338dfe6179796deefc1ff763fc1aee5535
+        size: 81604
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/bytecount/bytecount-0.6.3.crate
+        sha256: 2c676a478f63e9fa2dd5368a42f28bba0d6c560b775f38583c8bbaa7fcd67c9c
+        size: 12416
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/cc/cc-1.0.78.crate
+        sha256: a20104e2335ce8a659d6dd92a51a767a0c062599c73b343fd152cb401e828c3d
+        size: 61375
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/cfg-if/cfg-if-1.0.0.crate
+        sha256: baf1de4339761588bc0619e3cbc0120ee582ebb74b53b4efbf79117bd2da40fd
+        size: 7934
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/cfg_aliases/cfg_aliases-0.2.1.crate
+        sha256: 613afe47fcd5fac7ccf1db93babcb082c5994d996f20b8b159f2ad1658eb5724
+        size: 6355
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/chrono/chrono-0.4.23.crate
+        sha256: 16b0a3d9ed01224b22057780a37bb8c5dbfe1be8ba48678e7bf57ec4b385411f
+        size: 187259
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/clap/clap-2.34.0.crate
+        sha256: a0610544180c38b88101fecf2dd634b174a62eef6946f84dfc6a7127512b381c
+        size: 202210
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/codespan/codespan-0.11.1.crate
+        sha256: 3362992a0d9f1dd7c3d0e89e0ab2bb540b7a95fea8cd798090e758fda2899b5e
+        size: 8895
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/codespan-reporting/codespan-reporting-0.11.1.crate
+        sha256: 3538270d33cc669650c4b093848450d380def10c331d38c768e34cac80576e6e
+        size: 48963
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/color-eyre/color-eyre-0.6.2.crate
+        sha256: 5a667583cca8c4f8436db8de46ea8233c42a7d9ae424a82d338f2e4675229204
+        size: 635042
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/color-spantrace/color-spantrace-0.2.0.crate
+        sha256: 1ba75b3d9449ecdccb27ecbc479fdc0b87fa2dd43d2f8298f9bf0e59aacc8dce
+        size: 185098
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/core-foundation-sys/core-foundation-sys-0.8.3.crate
+        sha256: 5827cebf4670468b8772dd191856768aedcb1b0278a04f989f7766351917b9dc
+        size: 17519
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/crc32fast/crc32fast-1.3.2.crate
+        sha256: b540bd8bc810d3885c6ea91e2018302f68baba2129ab3e88f32389ee9370880d
+        size: 38661
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/ctor/ctor-0.1.26.crate
+        sha256: 6d2301688392eb071b0bf1a37be05c469d3cc4dbbd95df672fe28ab021e6a096
+        size: 10803
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/cxx/cxx-1.0.86.crate
+        sha256: 51d1075c37807dcf850c379432f0df05ba52cc30f279c5cfc43cc221ce7f8579
+        size: 589122
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/cxx-build/cxx-build-1.0.86.crate
+        sha256: 5044281f61b27bc598f2f6647d480aed48d2bf52d6eb0b627d84c0361b17aa70
+        size: 84425
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/cxxbridge-flags/cxxbridge-flags-1.0.86.crate
+        sha256: 61b50bc93ba22c27b0d31128d2d130a0a6b3d267ae27ef7e4fae2167dfe8781c
+        size: 5251
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/cxxbridge-macro/cxxbridge-macro-1.0.86.crate
+        sha256: 39e61fda7e62115119469c7b3591fd913ecca96fb766cfd3f2e2502ab7bc87a5
+        size: 59474
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/derive_more/derive_more-1.0.0.crate
+        sha256: 4a9b99b9cbbe49445b21764dc0625032a89b145a2642e67603e1c936f5458d05
+        size: 64854
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/derive_more-impl/derive_more-impl-1.0.0.crate
+        sha256: cb7330aeadfbe296029522e6c40f315320aba36fc43a5b3632f3795348f3bd22
+        size: 76182
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/diff/diff-0.1.13.crate
+        sha256: 56254986775e3233ffa9c4d7d3faaf6d36a2c09d30b20687e9f88bc8bafc16c8
+        size: 46216
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/dirs/dirs-4.0.0.crate
+        sha256: ca3aa72a6f96ea37bbc5aa912f6788242832f75369bdfdadcb0e38423f100059
+        size: 12503
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/dirs-sys/dirs-sys-0.3.7.crate
+        sha256: 1b1d1d91c932ef41c0f2663aa8b0ca0342d444d842c06914aa0a7e352d0bada6
+        size: 10597
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/eyre/eyre-0.6.8.crate
+        sha256: 4c2b6b5a29c02cdc822728b7d7b8ae1bab3e3b05d44522770ddd49722eeac7eb
+        size: 41587
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/flate2/flate2-1.0.25.crate
+        sha256: a8a2db397cb1c8772f31494cb8917e48cd1e64f0fa7efac59fbd741a0a8ce841
+        size: 70210
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/fnv/fnv-1.0.7.crate
+        sha256: 3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1
+        size: 11266
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/form_urlencoded/form_urlencoded-1.1.0.crate
+        sha256: a9c384f161156f5260c24a097c56119f9be8c798586aecc13afbcbe7b7e26bf8
+        size: 8734
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/full_moon/full_moon-3.0.0.crate
+        sha256: 5bc70b300f9b09c409fa0a68a9f0c3e6b43573e47680d16932a0f8dade11a193
+        size: 465627
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/full_moon_derive/full_moon_derive-0.11.0.crate
+        sha256: 99b4bd12ce56927d1dc5478d21528ea8c4b93ca85ff8f8043b6a5351a2a3c6f7
+        size: 5356
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/generator/generator-0.7.2.crate
+        sha256: d266041a359dfa931b370ef684cceb84b166beb14f7f0421f4a6a3d0c446d12e
+        size: 29804
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/getrandom/getrandom-0.2.8.crate
+        sha256: c05aeb6a22b8f62540c194aac980f2115af067bfe15a0734d7277a768d396b31
+        size: 30553
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/gimli/gimli-0.27.0.crate
+        sha256: dec7af912d60cdbd3677c1af9352ebae6fb8394d165568a2234df0fa00f87793
+        size: 720457
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/glob/glob-0.3.1.crate
+        sha256: d2fabcfbdc87f4758337ca535fb41a6d701b65693ce38287d856d1674551ec9b
+        size: 18880
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/globset/globset-0.4.10.crate
+        sha256: 029d74589adefde59de1a0c4f4732695c32805624aec7b68d91503d4dba79afc
+        size: 22923
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/hashbrown/hashbrown-0.12.3.crate
+        sha256: 8a9ee70c43aaf417c914396645a0fa852624801b24ebb7ae78fe8272889ac888
+        size: 102968
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/heck/heck-0.3.3.crate
+        sha256: 6d621efb26863f0e9924c6ac577e8275e5e6b77455db64ffa6c65c904e9e132c
+        size: 10260
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/hermit-abi/hermit-abi-0.1.19.crate
+        sha256: 62b467343b94ba476dcb2500d242dadbb39557df889310ac77c5d99100aaac33
+        size: 9979
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/hermit-abi/hermit-abi-0.2.6.crate
+        sha256: ee512640fe35acbfb4bb779db6f0d80704c2cacfa2e39b601ef3e3f47d1ae4c7
+        size: 13027
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/iana-time-zone/iana-time-zone-0.1.53.crate
+        sha256: 64c122667b287044802d6ce17ee2ddf13207ed924c712de9a66a5814d5b64765
+        size: 20176
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/iana-time-zone-haiku/iana-time-zone-haiku-0.1.1.crate
+        sha256: 0703ae284fc167426161c2e3f1da3ea71d94b21bedbcc9494e92b28e334e3dca
+        size: 7200
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/id-arena/id-arena-2.2.1.crate
+        sha256: 25a2bc672d1148e28034f176e01fffebb08b35768468cc954630da77a1449005
+        size: 12203
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/idna/idna-0.3.0.crate
+        sha256: e14ddfc70884202db2244c223200c204c2bda1bc6e0998d11b5e024d657209e6
+        size: 271128
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/if_chain/if_chain-1.0.2.crate
+        sha256: cb56e1aa765b4b4f3aadfab769793b7087bb03a4ea4920644a6d238e2df5b9ed
+        size: 8062
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/indenter/indenter-0.3.3.crate
+        sha256: ce23b50ad8242c51a442f3ff322d56b02f08852c77e4c0b4d3fd684abc89c683
+        size: 6587
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/indexmap/indexmap-1.9.2.crate
+        sha256: 1885e79c1fc4b10f0e172c475f458b7f7b93061064d98c3293e98c5ba0c8b399
+        size: 54627
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/itoa/itoa-1.0.5.crate
+        sha256: fad582f4b9e86b6caa621cabeb0963332d92eea04729ab12892c2533951e6440
+        size: 10622
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/js-sys/js-sys-0.3.60.crate
+        sha256: 49409df3e3bf0856b916e2ceaca09ee28e6871cf7d9ce97a692cacfdb2a25a47
+        size: 79257
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/lazy_static/lazy_static-1.4.0.crate
+        sha256: e2abad23fbc42b3700f2f279844dc832adb2b2eb069b2df918f455c4e18cc646
+        size: 10443
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/libc/libc-0.2.139.crate
+        sha256: 201de327520df007757c1f0adce6e827fe8562fbc28bfd9c15571c66ca1f5f79
+        size: 638983
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/link-cplusplus/link-cplusplus-1.0.8.crate
+        sha256: ecd207c9c713c34f95a097a5b029ac2ce6010530c7b49d7fea24d977dede04f5
+        size: 7674
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/log/log-0.4.17.crate
+        sha256: abb12e687cfb44aa40f41fc3978ef76448f9b6038cad6aef4259d3c095a2382e
+        size: 38028
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/loom/loom-0.5.6.crate
+        sha256: ff50ecb28bb86013e935fb6683ab1f6d3a20016f123c76fd4c27470076ac30f5
+        size: 72186
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/matchers/matchers-0.1.0.crate
+        sha256: 8263075bb86c5a1b1427b5ae862e8889656f126e9f77c484496e8b47cf5c5558
+        size: 6948
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/memchr/memchr-2.5.0.crate
+        sha256: 2dffe52ecf27772e601905b7522cb4ef790d2cc203488bbd0e2fe85fcb74566d
+        size: 65812
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/miniz_oxide/miniz_oxide-0.6.2.crate
+        sha256: b275950c28b37e794e8c55d88aeb5e139d0ce23fdbbeda68f8d7174abdf9e8fa
+        size: 54536
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/nom8/nom8-0.2.0.crate
+        sha256: ae01545c9c7fc4486ab7debaf2aad7003ac19431791868fb2e8066df97fad2f8
+        size: 162020
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/nu-ansi-term/nu-ansi-term-0.46.0.crate
+        sha256: 77a8165726e8236064dbb45459242600304b42a5ea24ee2948e18e023bf7ba84
+        size: 24311
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/num-integer/num-integer-0.1.45.crate
+        sha256: 225d3389fb3509a24c93f5c29eb6bde2586b98d9f016636dff58d7c6f7569cd9
+        size: 22529
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/num-traits/num-traits-0.2.15.crate
+        sha256: 578ede34cf02f8924ab9447f50c28075b4d3e5b269972345e7e0372b38c6cdcd
+        size: 49262
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/num_cpus/num_cpus-1.15.0.crate
+        sha256: 0fac9e2da13b5eb447a6ce3d392f23a29d8694bff781bf03a16cd9ac8697593b
+        size: 15680
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/object/object-0.30.2.crate
+        sha256: 2b8c786513eb403643f2a88c244c2aaa270ef2153f55094587d0c48a3cf22a83
+        size: 258743
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/once_cell/once_cell-1.17.0.crate
+        sha256: 6f61fba1741ea2b3d6a1e3178721804bb716a68a6aeba1149b5d52e3d464ea66
+        size: 32736
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/output_vt100/output_vt100-0.1.3.crate
+        sha256: 628223faebab4e3e40667ee0b2336d34a5b960ff60ea743ddfdbcf7770bcfb66
+        size: 4473
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/overload/overload-0.1.1.crate
+        sha256: b15813163c1d831bf4a13c3610c05c0d03b39feb07f7e09fa234dac9b15aaf39
+        size: 24439
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/owo-colors/owo-colors-3.5.0.crate
+        sha256: c1b04fb49957986fdce4d6ee7a65027d55d4b6d2265e5848bbb507b58ccfdb6f
+        size: 30310
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/paste/paste-1.0.11.crate
+        sha256: d01a5bd0424d00070b0098dd17ebca6f961a959dead1dbcbbbc1d1cd8d3deeba
+        size: 18349
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/percent-encoding/percent-encoding-2.2.0.crate
+        sha256: 478c572c3d73181ff3c2539045f6eb99e5491218eae919370993b890cdbdd98e
+        size: 10075
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.9.crate
+        sha256: e0a7ae3ac2f1173085d398531c705756c94a4c56843785df85a60c1a0afac116
+        size: 27713
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/pretty_assertions/pretty_assertions-1.3.0.crate
+        sha256: a25e9bcb20aa780fd0bb16b72403a9064d6b3f22f026946029acb941a50af755
+        size: 79441
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/proc-macro-error/proc-macro-error-1.0.4.crate
+        sha256: da25490ff9892aab3fcf7c36f08cfb902dd3e71ca0f9f9517bea02a73a5ce38c
+        size: 25293
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/proc-macro-error-attr/proc-macro-error-attr-1.0.4.crate
+        sha256: a1be40180e52ecc98ad80b184934baf3d0d29f979574e439af5a55274b35f869
+        size: 7971
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/proc-macro2/proc-macro2-1.0.87.crate
+        sha256: b3e4daa0dcf6feba26f985457cdf104d4b4256fc5a09547140f3631bb076b19a
+        size: 49121
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/profiling/profiling-1.0.7.crate
+        sha256: 74605f360ce573babfe43964cbe520294dcb081afbf8c108fc6e23036b4da2df
+        size: 29551
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/profiling-procmacros/profiling-procmacros-1.0.7.crate
+        sha256: 7a1e2417ef905b8ad94215f8a607bd2d0f5d13d416d18dca4a530811e8a0674c
+        size: 4957
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/quote/quote-1.0.37.crate
+        sha256: b5b9d34b8991d19d98081b46eacdd8eb58c6f2b201139f7c5f643cc155a633af
+        size: 28558
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/redox_syscall/redox_syscall-0.2.16.crate
+        sha256: fb5a58c1855b4b6819d59012155603f0b22ad30cad752600aadfcb695265519a
+        size: 24012
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/redox_users/redox_users-0.4.3.crate
+        sha256: b033d837a7cf162d7993aded9304e30a83213c648b6e389db233191f891e5c2b
+        size: 15353
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/regex/regex-1.7.1.crate
+        sha256: 48aaa5748ba571fb95cd2c85c09f629215d3a6ece942baa100950af03a34f733
+        size: 239648
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/regex-automata/regex-automata-0.1.10.crate
+        sha256: 6c230d73fb8d8c1b9c0b3135c5142a8acee3a0558fb8db5cf1cb65f8d7862132
+        size: 114533
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/regex-syntax/regex-syntax-0.6.28.crate
+        sha256: 456c603be3e8d448b072f410900c09faf164fbce2d480456f50eea6e25f9c848
+        size: 299288
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/ring/ring-0.17.3.crate
+        sha256: 9babe80d5c16becf6594aa32ad2be8fe08498e7ae60b77de8df700e67f191d7e
+        size: 4146357
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/rustc-demangle/rustc-demangle-0.1.21.crate
+        sha256: 7ef03e0a2b150c7a90d01faf6254c9c48a41e95fb2a8c2ac1c6f0d2b9aefc342
+        size: 27920
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/rustls/rustls-0.21.10.crate
+        sha256: f9d5a6813c0759e4609cd494e8e725babae6a2ca7b62a5536a13daaec6fcb7ba
+        size: 284920
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/rustls-webpki/rustls-webpki-0.101.7.crate
+        sha256: 8b6275d1ee7a1cd780b64aca7726599a1dbc893b1e64144529e55c3c2f745765
+        size: 168808
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/rustversion/rustversion-1.0.11.crate
+        sha256: 5583e89e108996506031660fe09baa5011b9dd0341b89029313006d1fb508d70
+        size: 17485
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/ryu/ryu-1.0.12.crate
+        sha256: 7b4b9743ed687d4b4bcedf9ff5eaa7398495ae14e61cba0a295704edbc7decde
+        size: 47070
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/scoped-tls/scoped-tls-1.0.1.crate
+        sha256: e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294
+        size: 8202
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/scratch/scratch-1.0.3.crate
+        sha256: ddccb15bcce173023b3fedd9436f882a0739b8dfb45e4f6b6002bee5929f61b2
+        size: 8198
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/sct/sct-0.7.1.crate
+        sha256: da046153aa2352493d6cb7da4b6e5c0c057d8a1d0a9aa8560baffdd945acd414
+        size: 27501
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/serde/serde-1.0.152.crate
+        sha256: bb7d1f0d3021d347a83e556fc4683dea2ea09d87bccdf88ff5c12545d89d5efb
+        size: 77091
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/serde_derive/serde_derive-1.0.152.crate
+        sha256: af487d118eecd09402d70a5d72551860e788df87b464af30e5ea6a38c75c541e
+        size: 55586
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/serde_json/serde_json-1.0.99.crate
+        sha256: 46266871c240a00b8f503b877622fe33430b3c7d963bdc0f2adc511e54a1eae3
+        size: 145102
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/serde_spanned/serde_spanned-0.6.1.crate
+        sha256: 0efd8caf556a6cebd3b285caf480045fcc1ac04f6bd786b09a6f11af30c4fcf4
+        size: 7828
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/serde_yaml/serde_yaml-0.9.16.crate
+        sha256: 92b5b431e8907b50339b51223b97d102db8d987ced36f6e4d03621db9316c834
+        size: 63845
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/sharded-slab/sharded-slab-0.1.4.crate
+        sha256: 900fba806f70c630b0a382d0d825e17a0f19fcd059a2ade1ff237bcddf446b31
+        size: 52479
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/smallvec/smallvec-1.10.0.crate
+        sha256: a507befe795404456341dfab10cef66ead4c041f62b8b11bbb92bffe5d0953e0
+        size: 31564
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/smol_str/smol_str-0.3.1.crate
+        sha256: 66eaf762c5af19db3108300515c8aa7a50efc90ff745f4c62288052ebf9fdd25
+        size: 17114
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/spin/spin-0.9.8.crate
+        sha256: 6980e8d7511241f8acf4aebddbb1ff938df5eebe98691418c4468d0b72a96a67
+        size: 38958
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/strsim/strsim-0.8.0.crate
+        sha256: 8ea5119cdb4c55b55d432abb513a0429384878c15dde60cc77b1c99de1a95a6a
+        size: 9309
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/structopt/structopt-0.3.26.crate
+        sha256: 0c6b5c64445ba8094a6ab0c3cd2ad323e07171012d9c98b0b15651daf1787a10
+        size: 53798
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/structopt-derive/structopt-derive-0.4.18.crate
+        sha256: dcb5ae327f9cc13b68763b5749770cb9e048a99bd9dfdfa58d0cf05d5f64afe0
+        size: 20996
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/syn/syn-1.0.107.crate
+        sha256: 1f4064b5b16e03ae50984a5a8ed5d4f8803e6bc1fd170a3cda91a1be4b18e3f5
+        size: 237539
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/syn/syn-2.0.79.crate
+        sha256: 89132cd0bf050864e1d38dc3bbc07a0eb8e7530af26344d3d2bbbef83499f590
+        size: 268981
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/termcolor/termcolor-1.2.0.crate
+        sha256: be55cf8942feac5c765c2c993422806843c9a9a45d4d5c407ad6dd2ea95eb9b6
+        size: 17917
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/textwrap/textwrap-0.11.0.crate
+        sha256: d326610f408c7a4eb6f51c37c330e496b08506c9457c9d34287ecc38809fb060
+        size: 17322
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/thiserror/thiserror-1.0.38.crate
+        sha256: 6a9cd18aa97d5c45c6603caea1da6628790b37f7a34b6ca89522331c5180fed0
+        size: 18947
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/thiserror-impl/thiserror-impl-1.0.38.crate
+        sha256: 1fb327af4685e4d03fa8cbcf1716380da910eeb2bb8be417e7f9fd3fb164f36f
+        size: 15429
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/thread_local/thread_local-1.1.4.crate
+        sha256: 5516c27b78311c50bf42c071425c560ac799b11c30b31f87e3081965fe5e0180
+        size: 13106
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/threadpool/threadpool-1.8.1.crate
+        sha256: d050e60b33d41c19108b32cea32164033a9013fe3b46cbd4457559bfbf77afaa
+        size: 14408
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/time/time-0.1.45.crate
+        sha256: 1b797afad3f312d1c66a56d11d0316f916356d11bd158fbc6ca6389ff6bf805a
+        size: 28911
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/tinyvec/tinyvec-1.6.0.crate
+        sha256: 87cc5ceb3875bb20c2890005a4e226a4651264a5c75edb2421b52861a0a0cb50
+        size: 45991
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/tinyvec_macros/tinyvec_macros-0.1.0.crate
+        sha256: cda74da7e1a664f795bb1f8a87ec406fb89a02522cf6e50620d016add6dbbf5c
+        size: 1817
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/toml/toml-0.7.2.crate
+        sha256: f7afcae9e3f0fe2c370fd4657108972cbb2fa9db1b9f84849cefd80741b01cb6
+        size: 47107
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/toml_datetime/toml_datetime-0.6.1.crate
+        sha256: 3ab8ed2edee10b50132aed5f331333428b011c99402b5a534154ed15746f9622
+        size: 10765
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/toml_edit/toml_edit-0.19.3.crate
+        sha256: 5e6a7712b49e1775fb9a7b998de6635b299237f48b404dde71704f2e0e7f37e5
+        size: 93962
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/tracing/tracing-0.1.37.crate
+        sha256: 8ce8c33a8d48bd45d624a6e523445fd21ec13d3653cd51f681abf67418f54eb8
+        size: 73888
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/tracing-attributes/tracing-attributes-0.1.23.crate
+        sha256: 4017f8f45139870ca7e672686113917c71c7a6e02d4924eda67186083c03081a
+        size: 30450
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/tracing-core/tracing-core-0.1.30.crate
+        sha256: 24eb03ba0eab1fd845050058ce5e616558e8f8d8fca633e6b163fe25c797213a
+        size: 60351
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/tracing-error/tracing-error-0.2.0.crate
+        sha256: d686ec1c0f384b1277f097b2f279a2ecc11afe8c133c1aabf036a27cb4cd206e
+        size: 13938
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/tracing-log/tracing-log-0.1.3.crate
+        sha256: 78ddad33d2d10b1ed7eb9d1f518a5674713876e97e5bb9b7345a7984fbb4f922
+        size: 20549
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/tracing-subscriber/tracing-subscriber-0.3.16.crate
+        sha256: a6176eae26dd70d0c919749377897b54a9276bd7061339665dd68777926b5a70
+        size: 193572
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/tracy-client/tracy-client-0.14.2.crate
+        sha256: 8b3b9ab635a5b91dd66b7a1591a89f7d52423e6a9143b230bb4c503f41296c0c
+        size: 14961
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/tracy-client-sys/tracy-client-sys-0.19.0.crate
+        sha256: 7fcbdba03a3cfc5f757469fd5b6d795fc461484c97e47e94b0fc7db93261d9c5
+        size: 290764
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/unicode-bidi/unicode-bidi-0.3.8.crate
+        sha256: 099b7128301d285f79ddd55b9a83d5e6b9e97c92e0ea0daebee7263e932de992
+        size: 36575
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/unicode-ident/unicode-ident-1.0.6.crate
+        sha256: 84a22b9f218b40614adcb3f4ff08b703773ad44fa9423e4e0d346d5db86e4ebc
+        size: 42158
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/unicode-normalization/unicode-normalization-0.1.22.crate
+        sha256: 5c5713f0fc4b5db668a2ac63cdb7bb4469d8c9fed047b1d0292cc7b0ce2ba921
+        size: 122604
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/unicode-segmentation/unicode-segmentation-1.10.0.crate
+        sha256: 0fdbf052a0783de01e944a6ce7a8cb939e295b1e7be835a1112c3b9a7f047a5a
+        size: 93893
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/unicode-width/unicode-width-0.1.10.crate
+        sha256: c0edd1e5b14653f783770bce4a4dabb4a5108a5370a5f5d8cfe8710c361f6c8b
+        size: 18968
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/unicode-xid/unicode-xid-0.2.6.crate
+        sha256: ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853
+        size: 15744
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/unsafe-libyaml/unsafe-libyaml-0.2.5.crate
+        sha256: bc7ed8ba44ca06be78ea1ad2c3682a43349126c8818054231ee6f4748012aed2
+        size: 61185
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/untrusted/untrusted-0.9.0.crate
+        sha256: 8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1
+        size: 14447
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/ureq/ureq-2.9.1.crate
+        sha256: f8cdd25c339e200129fe4de81451814e5228c9b771d57378817d6117cc2b3f97
+        size: 114348
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/url/url-2.3.1.crate
+        sha256: 0d68c799ae75762b8c3fe375feb6600ef5602c883c5d21eb51c09f22b83c4643
+        size: 72777
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/valuable/valuable-0.1.0.crate
+        sha256: 830b7e5d4d90034032940e4ace0d9a9a057e7a45cd94e6c007832e39edb82f6d
+        size: 27718
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/vec_map/vec_map-0.8.2.crate
+        sha256: f1bddf1187be692e79c5ffeab891132dfb0f236ed36a43c7ed39f1165ee20191
+        size: 14466
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/version_check/version_check-0.9.4.crate
+        sha256: 49874b5167b65d7193b8aba1567f5c7d93d001cafc34600cee003eda787e483f
+        size: 14895
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/wasi/wasi-0.10.0+wasi-snapshot-preview1.crate
+        sha256: 1a143597ca7c7793eff794def352d41792a93c481eb1042423ff7ff72ba2c31f
+        size: 26964
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/wasi/wasi-0.11.0+wasi-snapshot-preview1.crate
+        sha256: 9c8d87e72b64a3b4db28d11ce29237c246188f4f51057d65a7eab63b7987e423
+        size: 28131
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/wasm-bindgen/wasm-bindgen-0.2.83.crate
+        sha256: eaf9f5aceeec8be17c128b2e93e031fb8a4d469bb9c4ae2d7dc1888b26887268
+        size: 169618
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/wasm-bindgen-backend/wasm-bindgen-backend-0.2.83.crate
+        sha256: 4c8ffb332579b0557b52d268b91feab8df3615f265d5270fec2a8c95b17c1142
+        size: 25620
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/wasm-bindgen-macro/wasm-bindgen-macro-0.2.83.crate
+        sha256: 052be0f94026e6cbc75cdefc9bae13fd6052cdcaf532fa6c45e7ae33a1e6c810
+        size: 12075
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/wasm-bindgen-macro-support/wasm-bindgen-macro-support-0.2.83.crate
+        sha256: 07bc0c051dc5f23e307b13285f9d75df86bfdf816c5721e573dec1f9b8aa193c
+        size: 18530
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/wasm-bindgen-shared/wasm-bindgen-shared-0.2.83.crate
+        sha256: 1c38c045535d93ec4f0b4defec448e4291638ee608530863b1e2ba115d4fff7f
+        size: 7194
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/webpki-roots/webpki-roots-0.25.3.crate
+        sha256: 1778a42e8b3b90bff8d0f5032bf22250792889a5cdc752aa0020c84abe3aaf10
+        size: 251565
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/winapi/winapi-0.3.9.crate
+        sha256: 5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419
+        size: 1200382
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/winapi-i686-pc-windows-gnu/winapi-i686-pc-windows-gnu-0.4.0.crate
+        sha256: ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6
+        size: 2918815
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/winapi-util/winapi-util-0.1.5.crate
+        sha256: 70ec6ce85bb158151cae5e5c87f95a8e97d2c0c4b001223f33a334e3ce5de178
+        size: 10164
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/winapi-x86_64-pc-windows-gnu/winapi-x86_64-pc-windows-gnu-0.4.0.crate
+        sha256: 712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f
+        size: 2947998
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows/windows-0.39.0.crate
+        sha256: f1c4bd0a50ac6020f65184721f758dba47bb9fbc2133df715ec74a237b26794a
+        size: 12776691
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows-sys/windows-sys-0.48.0.crate
+        sha256: 677d2418bec65e3338edb076e806bc1ec15693c5d0104683f2efe857f61056a9
+        size: 2628884
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows-targets/windows-targets-0.48.5.crate
+        sha256: 9a2fa6e2155d7247be68c096456083145c183cbbbc2764150dda45a87197940c
+        size: 6904
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_aarch64_gnullvm/windows_aarch64_gnullvm-0.48.5.crate
+        sha256: 2b38e32f0abccf9987a4e3079dfb67dcd799fb61361e53e2882c3cbaf0d905d8
+        size: 418492
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_aarch64_msvc/windows_aarch64_msvc-0.39.0.crate
+        sha256: ec7711666096bd4096ffa835238905bb33fb87267910e154b18b44eaabb340f2
+        size: 661960
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_aarch64_msvc/windows_aarch64_msvc-0.48.5.crate
+        sha256: dc35310971f3b2dbbf3f0690a219f40e2d9afcf64f9ab7cc1be722937c26b4bc
+        size: 798483
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_i686_gnu/windows_i686_gnu-0.39.0.crate
+        sha256: 763fc57100a5f7042e3057e7e8d9bdd7860d330070251a73d003563a3bb49e1b
+        size: 818115
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_i686_gnu/windows_i686_gnu-0.48.5.crate
+        sha256: a75915e7def60c94dcef72200b9a8e58e5091744960da64ec734a6c6e9b3743e
+        size: 844891
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_i686_msvc/windows_i686_msvc-0.39.0.crate
+        sha256: 7bc7cbfe58828921e10a9f446fcaaf649204dcfe6c1ddd712c5eebae6bda1106
+        size: 724575
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_i686_msvc/windows_i686_msvc-0.48.5.crate
+        sha256: 8f55c233f70c4b27f66c523580f78f1004e8b5a8b659e05a4eb49d4166cca406
+        size: 864300
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_x86_64_gnu/windows_x86_64_gnu-0.39.0.crate
+        sha256: 6868c165637d653ae1e8dc4d82c25d4f97dd6605eaa8d784b5c6e0ab2a252b65
+        size: 790933
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_x86_64_gnu/windows_x86_64_gnu-0.48.5.crate
+        sha256: 53d40abd2583d23e4718fddf1ebec84dbff8381c07cae67ff7768bbf19c6718e
+        size: 801619
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_x86_64_gnullvm/windows_x86_64_gnullvm-0.48.5.crate
+        sha256: 0b7b52767868a23d5bab768e390dc5f5c55825b6d30b86c844ff2dc7414044cc
+        size: 418486
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_x86_64_msvc/windows_x86_64_msvc-0.39.0.crate
+        sha256: 5e4d40883ae9cae962787ca76ba76390ffa29214667a111db9e0a1ad8377e809
+        size: 662005
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/windows_x86_64_msvc/windows_x86_64_msvc-0.48.5.crate
+        sha256: ed94fce61571a4006852b7389a063ab983c02eb1bb37b47f8272ce92d06d9538
+        size: 798412
+        unpack: tar.gz
+        to: selene-vendor
+      - url: https://static.crates.io/crates/yansi/yansi-0.5.1.crate
+        sha256: 09041cd90cf85f7f8b2df60c646f853b7f535ce68f85244eb6731cf89fa498ec
+        size: 16525
+        unpack: tar.gz
+        to: selene-vendor
     darwin-x64:
       # Godot C#: its .NET build (GodotSharp/ beside its program), and the .NET 9 SDK
       # 9.0.319 (its sha512 in Microsoft's 9.0/releases.json checked when pinned).
@@ -764,7 +1689,7 @@ install:
         unpack: zip
         to: rojo
       # selene 0.32.0 and luau-lsp 1.70.1 (roblox-luau's checks): by GitHub's sha256 of
-      # each release asset (selene publishes no Linux build for ARM).
+      # each release asset (selene publishes no Linux build for ARM: built there, install.builds).
       - url: https://github.com/Kampfkarren/selene/releases/download/0.32.0/selene-0.32.0-macos.zip
         sha256: d8aa4701530a81334836f9c5e3bf38b91f633d9ad88f4d15cf29f63fe8589dc0
         size: 3274406
@@ -860,7 +1785,7 @@ install:
         unpack: zip
         to: rojo
       # selene 0.32.0 and luau-lsp 1.70.1 (roblox-luau's checks): by GitHub's sha256 of
-      # each release asset (selene publishes no Linux build for ARM).
+      # each release asset (selene publishes no Linux build for ARM: built there, install.builds).
       - url: https://github.com/Kampfkarren/selene/releases/download/0.32.0/selene-0.32.0-macos.zip
         sha256: d8aa4701530a81334836f9c5e3bf38b91f633d9ad88f4d15cf29f63fe8589dc0
         size: 3274406
@@ -1024,6 +1949,8 @@ pack:
       java: jdk/bin/java
       javac: jdk/bin/javac
       jar: jdk/bin/jar
+      # Built here from its pinned source (install.builds).
+      selene: selene/selene
     darwin-x64: &mac
       godot: godot/Godot.app/Contents/MacOS/Godot
       godot-mono: mono/Godot_mono.app/Contents/MacOS/Godot
