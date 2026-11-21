@@ -36,6 +36,11 @@ pytestmark = [pytest.mark.browser,
 SHOTS = shots_folder("library-inputs")
 PDF = b"%PDF-1.4\n% the weekly report\n%%EOF\n"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
+# A plan whose one step is a scanner of the working copy: it reads no file it is given (a
+# coding agent, a host agent and their skill packs take any Library file).
+SCAN_ONLY = {**TASK, "title": "Check for secrets", "goal": "No secrets in the code",
+             "plan": [{"entry": "gitleaks", "entry_point": "scan", "does": "check for secrets"}],
+             "alternatives": []}
 TRANSLATE = {**TASK, "title": "Translate the report", "goal": "The report in French",
              "plan": [{"entry": "pdf-math-translate", "entry_point": "translate",
                        "does": "translate the report into French"},
@@ -319,7 +324,7 @@ def test_an_unaccepted_kind_is_refused_plainly_before_the_run(lw, tmp_path):
     try:
         signin.open_signed_in(page, lw, "/")
         page.js("await until(() => document.getElementById('attach'), 30000); return 1")
-        cid = _planned(page, lw, TASK, ["budget.xlsx"])
+        cid = _planned(page, lw, SCAN_ONLY, ["budget.xlsx"])
         page.js(f"location.hash = '#planner/{cid}'; return 1")
         page.js(CARD, timeout=90)
         seen = page.js("""return {blocked: document.getElementById('plan-blocked').hidden ? '' : document.getElementById('plan-blocked').innerText,

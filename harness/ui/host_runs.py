@@ -162,9 +162,12 @@ def _code(p) -> bool:
     return any(o.kind in ("files", "candidate") for o in p.outputs)
 
 
-# Returns: The name of entry point p's input of documents (a files input), or "".
+# Returns: The name of entry point p's input of documents (a files input other than its input
+#   of files from the person's Library, manifest.LIBRARY_INPUT), or "".
 def _documents_input(p) -> str:
-    return next((i.name for i in p.inputs if i.kind == "files"), "")
+    from harness.entries.manifest import LIBRARY_INPUT
+
+    return next((i.name for i in p.inputs if i.kind == "files" and i.name != LIBRARY_INPUT), "")
 
 
 # Returns: Every connected model entry e works on here: [{"ref" ("route/model"), "route",

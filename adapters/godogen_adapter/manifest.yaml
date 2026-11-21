@@ -222,6 +222,10 @@ entry_points:
     uses: change
     inputs:
       - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: game, kind: files}
       - {name: build, kind: game-build, glob: web/index.html}
@@ -235,6 +239,10 @@ entry_points:
     brief: brief-csharp.md
     inputs:
       - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: game, kind: files}
       - {name: screenshot, kind: image, glob: screenshot.png}
@@ -247,6 +255,10 @@ entry_points:
     brief: brief-bevy.md
     inputs:
       - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: game, kind: files}
       - {name: screenshot, kind: image, glob: screenshot.png}
@@ -259,6 +271,10 @@ entry_points:
     brief: brief-threejs.md
     inputs:
       - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: game, kind: files}
       - {name: build, kind: game-build, glob: web/index.html}
@@ -272,6 +288,10 @@ entry_points:
     brief: brief-babylon.md
     inputs:
       - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: game, kind: files}
       - {name: build, kind: game-build, glob: web/index.html}

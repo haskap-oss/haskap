@@ -38,7 +38,7 @@ def test_its_manifest_is_a_skill_pack_on_claude_code_and_codex():
     p = m.entry_points[0]
     assert p.id == "analyse"
     assert p.uses == "change"
-    assert [i.name for i in p.inputs] == ["target"]
+    assert [i.name for i in p.inputs] == ["target", "library"]
     assert [o.glob for o in p.outputs] == ["analysis.md"]
 
 

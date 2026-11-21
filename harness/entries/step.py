@@ -127,8 +127,10 @@ def inputs_for(engine: Any, st: Any, point) -> dict[str, Path]:
 # Errors: ValueError when no input, or more than one, could take it.
 def input_name(point, kind: str, wanted: str = "") -> str:
     from harness.entries import kinds as artifacts
+    from harness.entries.manifest import LIBRARY_INPUT
 
-    ports = [p for p in point.inputs if p.kind != "task"]
+    # (Never its input of files from the person's Library: only Library items go there.)
+    ports = [p for p in point.inputs if p.kind != "task" and p.name != LIBRARY_INPUT]
     if wanted:
         if not any(p.name == wanted for p in ports):
             raise ValueError(f"{point.id} has no input {wanted!r}")
