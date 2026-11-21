@@ -4,7 +4,8 @@
 #   refused), and the file is up to date; the pieces the reference executor reproduces
 #   exactly (serde_json's argument errors, an unknown field refused, Codex's output
 #   truncation, the plan-guidance filter, the -o file a failed turn leaves empty, the
-#   history an overflowing compaction trims); the Responses stand-in and the comparable form
+#   history an overflowing compaction trims, the server's Retry-After read and waited for,
+#   deciding a server-directed error); the Responses stand-in and the comparable form
 #   of traffic; branch arms read
 #   from traffic; the executor's turn outside any jail; and, for real, the whole fidelity
 #   suite (the original in its jail against the extracted spec, every request compared)
@@ -171,6 +172,50 @@ def test_the_stand_in_answers_with_ids_both_sides_share():
     model = responses_standin.ScriptedResponses([{"say": "a"}])
     model.request({"input": []})
     assert model.request({"input": []}).status == responses_standin.EXHAUSTED_STATUS
+
+
+def test_the_servers_retry_after_is_read_as_codex_reads_it(doc):
+    rs = responses_standin
+    assert rs.retry_after(rs.reply({"status": 429, "headers": {"Retry-After": "3"}}, 1)) == 3.0
+    assert rs.retry_after(rs.reply({"status": 503, "headers": {
+        "retry-after": "Wed, 21 Oct 2015 07:28:00 GMT"}}, 1)) == 0.0
+    assert rs.retry_after(rs.reply({"status": 429, "headers": {"retry-after": "soon"}}, 1)) \
+        is None
+    assert rs.retry_after(rs.reply({"status": 429}, 1)) is None
+    failed = rs.reply({"fail": {"code": "server_is_overloaded",
+                                "headers": {"retry-after": "2"}}}, 1)
+    assert rs.retry_after(failed) == 2.0
+    # The verdict a server-directed error takes: retried with advice, the turn ended without;
+    # a usage limit ends it whatever the advice.
+    errs = doc["metadata"]["haskap"]["retry"]["errors"]
+
+    def verdict(entry):
+        rule = responses_agent.error_rule(errs, rs.reply(entry, 1))
+        return rule["then"], rule["kind"]
+
+    ra = {"retry-after": "0"}
+    assert verdict({"status": 429}) == ("fatal", "http_429")
+    assert verdict({"status": 429, "headers": ra}) == ("retry", "http_429")
+    assert verdict({"status": 429, "headers": ra,
+                    "error": {"type": "usage_limit_reached"}}) == ("fatal", "http_429")
+    assert verdict({"status": 503, "headers": ra, "error": {"code": "server_is_overloaded"}}) \
+        == ("retry", "http_503_overloaded")
+    assert verdict({"fail": {"code": "server_is_overloaded"}}) == ("fatal", "failed_overloaded")
+    assert verdict({"fail": {"code": "server_is_overloaded", "headers": ra}}) == \
+        ("retry", "failed_overloaded")
+    assert verdict({"status": 400, "headers": ra}) == ("fatal", "http_400")
+
+
+def test_a_retry_waits_as_long_as_the_server_says(doc, tmp_path):
+    waits: list[float] = []
+    model = responses_standin.ScriptedResponses([
+        {"status": 429, "headers": {"retry-after": "7"}}, {"status": 500}, {"say": "Done."}])
+    r = responses_agent.run(doc, model, {"task": "Wait."}, sleep=waits.append,
+                            settings={"model": "gpt-5.5", "cwd": str(tmp_path),
+                                      "codex_home": str(tmp_path / "home"), "hooks": []})
+    assert r.exit_status == "completed" and len(model.requests) == 3
+    # The 429's own advice, then the transport's backoff for the 500.
+    assert waits == [7.0, 0.2]
 
 
 def test_the_comparable_form_of_traffic():

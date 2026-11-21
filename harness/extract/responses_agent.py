@@ -2,7 +2,8 @@
 # Purpose: The reference executor for an extracted agent that speaks OpenAI's Responses API
 #   (Codex CLI's turn): the ops of its flow (build the first input items from the profile
 #   of the chosen model, take a model turn with the transport and stream retry policies of
-#   the spec, an error rule's item (the content filter's guidance) added to the history
+#   the spec, the server's Retry-After deciding a server-directed error and how long a retry
+#   waits, an error rule's item (the content filter's guidance) added to the history
 #   before its retry, route on what the model sent, run the tool calls in order through the
 #   spec's hooks and tools, check the context window and compact it (a compaction error
 #   retried, ended or, overflowing, retried with the oldest history item left out), end; the
@@ -37,7 +38,7 @@ from jinja2 import StrictUndefined, Template
 
 from harness.extract import agentspec
 from harness.extract.executor import Executor, Result, SpecError, _Failed
-from harness.extract.responses_standin import Reply
+from harness.extract.responses_standin import Reply, retry_after
 
 BYTES_PER_TOKEN = 4
 # Where a hook command's {adapters} points: this checkout's adapters folder.
@@ -575,40 +576,24 @@ class ResponsesExecutor(Executor):
             attempt += 1
             kind = self._classify(r)[1]
             self._record([(bp, "retry" if bp != "model.reply" else f"retry:{kind}")])
-            self.sleep(policy["base_delay_ms"] * 2 ** (attempt - 1) / 1000)
+            self.sleep(self._delay(r, policy, attempt))
+
+    # Returns: how long to wait before retry number ``attempt`` after Reply ``r``: the
+    #   server's Retry-After when it gave one, else ``policy``'s backoff.
+    def _delay(self, r: Reply, policy: dict, attempt: int) -> float:
+        advised = retry_after(r)
+        if advised is not None:
+            return advised
+        return policy["base_delay_ms"] * 2 ** (attempt - 1) / 1000
 
     # Returns: ("ok"|"retry"|"fatal", the error kind) for Reply ``r``.
     def _classify(self, r: Reply) -> tuple[str, str]:
         rule = self._rule(r)
         return rule["then"], rule["kind"]
 
-    # Returns: the spec's rule (metadata.haskap.retry.errors) Reply ``r`` falls under
-    #   ({"then": "ok", "kind": "completed"} for a completed answer).
+    # Returns: the spec's rule Reply ``r`` falls under (error_rule).
     def _rule(self, r: Reply) -> dict:
-        errs = self.meta["retry"]["errors"]
-        if r.status != 200:
-            code = str((r.error or {}).get("code") or "")
-            typ = str((r.error or {}).get("type") or "")
-            for rule in errs["http"]:
-                if rule.get("status") not in (None, r.status):
-                    continue
-                if rule.get("status_at_least") and r.status < rule["status_at_least"]:
-                    continue
-                if "codes" in rule and code not in rule["codes"] and typ not in rule["codes"]:
-                    continue
-                return rule
-            return errs["http_otherwise"]
-        if r.failed is not None:
-            code = str(r.failed.get("code") or "")
-            for rule in errs["failed"]:
-                if code in rule["codes"]:
-                    return rule
-            return errs["failed_otherwise"]
-        if r.incomplete:
-            return errs["incomplete"].get(r.incomplete, errs["incomplete"]["*"])
-        if not r.completed:
-            return errs["closed_early"]
-        return {"then": "ok", "kind": "completed"}
+        return error_rule(self.meta["retry"]["errors"], r)
 
     # Returns: whether Reply ``r`` overflowed the context window by one of ``codes`` (on a
     #   failed response or an HTTP 400).
@@ -693,7 +678,7 @@ class ResponsesExecutor(Executor):
                 raise _Failed(kind, kind)
             self._record([("model.reply", f"retry:{kind}")])
             self.state["stream_error"] = kind
-            self.sleep(policy["base_delay_ms"] * 2 ** (self.state["stream_retries"] - 1) / 1000)
+            self.sleep(self._delay(r, policy, self.state["stream_retries"]))
             return
         self._record([("model.reply", "completed" if kind == "completed"
                        else f"follow_up:{kind}")])
@@ -757,7 +742,7 @@ class ResponsesExecutor(Executor):
                 raise _Failed(kind, "compaction failed")
             self._record([("context.compaction", "retry")])
             tries += 1
-            self.sleep(self.meta["retry"]["stream"]["base_delay_ms"] * 2 ** (tries - 1) / 1000)
+            self.sleep(self._delay(r, self.meta["retry"]["stream"], tries))
         self._record([("context.compaction", "summarised")])
         summary = ""
         for item in r.items:
@@ -1069,6 +1054,43 @@ class ResponsesExecutor(Executor):
 
 class _ToolFailed(Exception):
     """A tool call failed with the text the model is shown."""
+
+
+# Returns: The rule of a spec's error rules ``errs`` (metadata.haskap.retry.errors) Reply ``r``
+#   falls under ({"then": "ok", "kind": "completed"} for a completed answer). A rule the
+#   server's advice changes (``with_retry_after``: Codex's server-directed errors, retried
+#   only when the server says when) takes that verdict when ``r`` carries a Retry-After.
+def error_rule(errs: dict, r: Reply) -> dict:
+    rule = _matched_rule(errs, r)
+    if rule.get("with_retry_after") and retry_after(r) is not None:
+        return {**rule, "then": rule["with_retry_after"]}
+    return rule
+
+
+def _matched_rule(errs: dict, r: Reply) -> dict:
+    if r.status != 200:
+        code = str((r.error or {}).get("code") or "")
+        typ = str((r.error or {}).get("type") or "")
+        for rule in errs["http"]:
+            if rule.get("status") not in (None, r.status):
+                continue
+            if rule.get("status_at_least") and r.status < rule["status_at_least"]:
+                continue
+            if "codes" in rule and code not in rule["codes"] and typ not in rule["codes"]:
+                continue
+            return rule
+        return errs["http_otherwise"]
+    if r.failed is not None:
+        code = str(r.failed.get("code") or "")
+        for rule in errs["failed"]:
+            if code in rule["codes"]:
+                return rule
+        return errs["failed_otherwise"]
+    if r.incomplete:
+        return errs["incomplete"].get(r.incomplete, errs["incomplete"]["*"])
+    if not r.completed:
+        return errs["closed_early"]
+    return {"then": "ok", "kind": "completed"}
 
 
 # Returns: ``env`` as the spec's shell environment ``policy`` passes it to a command (Codex's

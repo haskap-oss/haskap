@@ -6,7 +6,8 @@
 #   token only in the variable the entry's key is read from); the commands' environment as
 #   Codex's default policy passes it (never the token); and the in-jail streaming client,
 #   which must read every kind of answer the Responses stand-in streams exactly as the
-#   in-process stand-in gives it. For real (bubblewrap, the pinned Codex installed): a host
+#   in-process stand-in gives it (the server's Retry-After too); and that no command Codex
+#   runs, original or extracted, sees its grant token. For real (bubblewrap, the pinned Codex installed): a host
 #   workflow's extracted node runs it in Codex's own jail under the run's controls (a grant
 #   minted for Codex and revoked at the end, Haskap's real risk check refusing a risky
 #   command that never runs and whose refusal the model is told, the change made in the
@@ -193,6 +194,9 @@ def test_the_in_jail_client_reads_every_answer_as_the_stand_in_gives_it():
         {"incomplete": "max_output_tokens"},
         {"status": 500, "error": {"message": "boom", "type": "server_error"}},
         {"status": 429, "error": {"code": "rate_limit_exceeded"}},
+        # The server's advice: a Retry-After header, and a failed stream's error.headers.
+        {"status": 429, "headers": {"retry-after": "5"}, "error": {"message": "wait"}},
+        {"fail": {"code": "server_is_overloaded", "headers": {"retry-after": "2"}}},
     ]
     body = {"model": "gpt-5.5", "input": [], "stream": True}
     headers = {"accept": "text/event-stream", "content-type": "application/json",
@@ -211,6 +215,7 @@ def test_the_in_jail_client_reads_every_answer_as_the_stand_in_gives_it():
                     ref.usage
             if ref.status != 200:
                 assert got.error == ref.error
+            assert responses_standin.retry_after(got) == responses_standin.retry_after(ref)
         sent = stand.requests
     assert [r["body"] for r in sent] == [body] * len(script)
     assert all(r["headers"][k] == v for r in sent for k, v in headers.items())

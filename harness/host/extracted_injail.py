@@ -181,7 +181,8 @@ class ResponsesClient:
     run's proxy per request, with the profile's headers and the grant token as the bearer,
     read as Codex reads the stream (each output item as it is done, then completed, failed
     or incomplete; a stream that ends or goes silent before is cut), into the executor's
-    Reply. An HTTP error is a Reply with its status and error; no answer at all, NO_ANSWER.
+    Reply. An HTTP error is a Reply with its status, error and response headers (a
+    Retry-After among them); no answer at all, NO_ANSWER.
     The model each response names is kept (``models``)."""
 
     # ``reply``: the executor's Reply class.
@@ -213,7 +214,10 @@ class ResponsesClient:
                     err = None
                 if not isinstance(err, dict):
                     err = {"message": raw.decode("utf-8", "replace")[:2000]}
-                return self.Reply(status=resp.status, error=err)
+                # With the server's advice (Retry-After), which decides whether some errors
+                # are tried again.
+                return self.Reply(status=resp.status, error=err,
+                                  headers={k.lower(): v for k, v in resp.getheaders()})
             return self._stream(resp)
         finally:
             conn.close()

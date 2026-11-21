@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "branch_coverage": "66/66",
+  "branch_coverage": "69/69",
   "missing": [],
   "forbidden": [],
   "undeclared": [],
@@ -249,6 +249,43 @@
         "model.profile:direct",
         "model.reply:retry:http_503_overloaded",
         "model.reply:stop:http_503_overloaded",
+        "turn.end:failed"
+      ]
+    },
+    {
+      "case": "told-when-to-retry",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:completed",
+        "model.reply:retry:http_429",
+        "model.reply:retry:http_503_overloaded",
+        "turn.end:completed",
+        "turn.next:final"
+      ]
+    },
+    {
+      "case": "quota-whatever-the-advice",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:stop:http_429",
+        "turn.end:failed"
+      ]
+    },
+    {
+      "case": "failed-overloaded",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:retry:failed_overloaded",
+        "model.reply:stop:failed_overloaded",
         "turn.end:failed"
       ]
     },
