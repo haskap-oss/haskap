@@ -204,6 +204,9 @@ class Grant:
     # API routes (harness.runtime.images.ROUTES) are sent, paid by the connection that makes
     # images, and the provider's own image tool may be asked for.
     images: bool = False
+    # Whether its entry uses Gemini itself (manifest network.gemini): its requests on Gemini's
+    # native API (harness.runtime.gemini.PATH) are sent, paid by the Gemini API key.
+    gemini: bool = False
 
 
 # How long a request on a held grant waits before it is refused unsent (its entry stays
@@ -522,7 +525,7 @@ class ProxyState:
              call_id: str = "", adapter: str = "", auth=None,
              note: dict | None = None, entry_id: str = "", ttl: float | None = None,
              hosted_tools: frozenset[str] | None = None, rehost: str = "",
-             images: bool = False) -> tuple[str, str]:
+             images: bool = False, gemini: bool = False) -> tuple[str, str]:
         token = "hx-" + secrets.token_urlsafe(24)
         grant_id = "grant-" + secrets.token_hex(6)
         if entry_id and hosted_tools is None:
@@ -533,7 +536,7 @@ class ProxyState:
                 adapter=adapter, auth=auth, note=note, entry_id=entry_id,
                 expires_at=(time.time() + ttl) if ttl is not None else None,
                 hosted_tools=hosted_tools, rehost=rehost if entry_id else "",
-                images=bool(images and entry_id),
+                images=bool(images and entry_id), gemini=bool(gemini and entry_id),
             )
         return token, grant_id
 
@@ -1259,8 +1262,14 @@ class _Handler(BaseHTTPRequestHandler):
         token = self._presented_token()
         grant = self.state.grant_for(token) if token else None
         route = self.path.split("?", 1)[0]
+        from harness.runtime import gemini as gemini_mod
         from harness.runtime import images as images_mod
 
+        got = gemini_mod.parse_path(route)
+        if got is not None:
+            # An entry's own Gemini client (harness.runtime.gemini): paid by the Gemini API
+            # key, whatever the run's own connection is.
+            return self._gemini(grant, route, got)
         if route in images_mod.ROUTES:
             # An entry's images (harness.runtime.images): paid by the connection that makes
             # them, whatever the run's own connection is.
@@ -1667,6 +1676,186 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)
+
+    # Answers a request on Gemini's native API (harness.runtime.gemini) on an entry grant that
+    # uses Gemini (or a grant on the Gemini connection itself): paid by the Gemini API key;
+    # refused unsent without one (saying what to connect) or without a pinned price; its
+    # Google searches counted against the run's search limit and recorded; counted against the
+    # run's request limit; reserved at its worst case inside the run's spending limit and the
+    # day's cap on keys, its output limit set to what that covers; sent with the key in
+    # x-goog-api-key; charged from its usageMetadata (and the searches it ran); recorded. A
+    # streamed answer (streamGenerateContent) is passed on as it arrives.
+    def _gemini(self, grant: Grant | None, route: str, got) -> None:
+        from harness.entries import search_service
+        from harness.record import prices
+        from harness.runtime import dispatch_gate, key_spend_cap, switchgate
+        from harness.runtime import gemini as gm
+        from harness.subscription import request_limit
+
+        _version, model, _method, streamed = got
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider=gm.PAYER, route=route, status=0)
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        refusal = self.state.cap_refusal(grant)
+        if refusal:
+            return self._reject(400, refusal, call)
+        if not (grant.gemini or grant.adapter == gm.PAYER):
+            return self._reject(403, "this entry does not use Gemini itself (its manifest's "
+                                     "network.gemini); not sent", call)
+        key = self.state.upstream_key(gm.PAYER)
+        decision = None
+        if key and gm.PAYER not in self.state.dropped:
+            try:
+                decision = dispatch_gate.decide(gm.PAYER, purpose=dispatch_gate.MODEL,
+                                                auth=grant.auth, mode="client")
+            except switchgate.Unknown:
+                decision = None
+        if not key or decision is None or not decision.ok:
+            why = decision.reason.rstrip(".") if decision is not None and not decision.ok \
+                else ""
+            return self._reject(403, gm.CONNECT + (f" ({why})" if why else ""), call)
+        call.billing = "api"
+        call.model = f"{gm.PAYER}/{model}"
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        try:
+            req = gm.read(model, raw)
+        except gm.GeminiError as exc:
+            return self._reject(400, f"the request could not be read: {exc}", call)
+        price = gm.price_of(model)
+        if price is None:
+            return self._reject(400, f"no price is pinned for the Gemini model {model}, so "
+                                     "its cost cannot be bounded; not sent", call)
+        tokens, rate_in, rate_out, search_usd, searches = gm.bounds(price, req)
+        hosted = None
+        if searches:
+            counter = search_service.counter_of(self.state)
+            left = counter.left
+            n = searches if left is None else min(left, searches)
+            if n <= 0 or not counter.take(n):
+                return self._reject(400, "this run's web searches are used up; not sent", call)
+            hosted = {"taken": n, "protocol": gm.PROTOCOL, "sent": False, "price": search_usd}
+            searches = n
+        self._hosted_search = hosted
+        call.call_id = grant.call_id
+        call.request_id = "req-" + secrets.token_hex(6)
+        refusal = request_limit.take_one(call.request_id, note=grant.note)
+        if refusal:
+            return self._reject(400, refusal, call)
+        requested = req.max_output or int(gm.extras().get("default_max_output") or 65536)
+        input_usd = tokens * rate_in + searches * search_usd
+        refusal = key_spend_cap.refusal(input_usd + requested * rate_out)
+        ledger = self.state.ledger
+        limit, reserved = requested, None
+        if not refusal and ledger is not None:
+            limit, reserved, refusal, _w = ledger.reserve_request(
+                call_id=grant.call_id, request_id=call.request_id, input_usd=input_usd,
+                output_rate=rate_out, requested=requested, minimum=prices.MIN_OUTPUT)
+        self.state.record_sent({
+            "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
+            "role": grant.role, "provider": gm.PAYER, "model": call.model, "kind": "gemini",
+            "input_tokens_bound": tokens, "forwarded_output": limit if not refusal else 0,
+            "searches_reserved": searches,
+            "bound_usd": round(reserved, 6) if reserved is not None else None,
+            "refused": refusal})
+        call.reserved_usd = round(reserved, 6) if reserved is not None else None
+        call.forwarded_output = limit if not refusal else 0
+        if refusal:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.refuse(grant.call_id, refusal)
+            return self._reject(400, refusal, call)
+        body = gm.with_output_limit(req, limit)
+        if "?" in self.path:
+            # Its query without a key= the client sent (the grant's, never passed on).
+            bare, query = self.path.split("?", 1)
+            kept = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(
+                query, keep_blank_values=True) if k != "key"])
+            self.path = bare + (f"?{kept}" if kept else "")
+        if hosted:
+            hosted["sent"] = True
+        try:
+            status, out, _headers = self._forward(gm.PAYER, key, body, stream=streamed,
+                                                 auth=grant.auth, strip_base="/v1beta/openai",
+                                                 key_header="x-goog-api-key")
+        except (switchgate.Refused, switchgate.Unknown) as exc:
+            if hosted:
+                hosted["sent"] = False
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, 0.0)
+            return self._reject(503 if isinstance(exc, switchgate.Unknown) else 403,
+                                f"{exc}; not sent", call)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, None)
+            key_spend_cap.add(reserved or input_usd + requested * rate_out)
+            return self._reject(502, f"upstream unreachable: {exc}", call)
+        call.status = status
+        if isinstance(out, bytes):
+            try:
+                doc = json.loads(out)
+            except (ValueError, TypeError):
+                doc = None
+            whole = out
+        else:
+            read = gm.StreamRead()
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                while True:
+                    data = out.read1(65536)
+                    if not data:
+                        break
+                    read.feed(data)
+                    with contextlib.suppress(OSError):
+                        self.wfile.write(data)
+                        self.wfile.flush()
+            finally:
+                with contextlib.suppress(Exception):
+                    out.close()
+            doc = read.answer()
+            whole = None
+        usage = gm.usage_of(doc)
+        if usage:
+            spent = gm.cost(price, model, usage)
+            call.usage = {"prompt": int(usage.get("promptTokenCount") or 0),
+                          "cache_read": int(usage.get("cachedContentTokenCount") or 0),
+                          "cache_write": 0,
+                          "output": int(usage.get("candidatesTokenCount") or 0)
+                          + int(usage.get("thoughtsTokenCount") or 0)}
+        else:
+            spent = 0.0 if status in NOT_PROCESSED else (reserved or input_usd
+                                                         + requested * rate_out)
+        if hosted:
+            if isinstance(doc, dict) and model and not doc.get("modelVersion"):
+                doc = {**doc, "modelVersion": model}
+            search_service.settle_hosted(self.state, hosted, call,
+                                         json.dumps(doc).encode() if doc is not None else b"")
+            spent += call.searches * search_usd
+        call.calculated_usd = round(spent, 6)
+        call.exceeded = bool(reserved is not None and spent > reserved + 1e-9)
+        if ledger is not None:
+            ledger.request_done(grant.call_id, call.request_id, spent, grant.role, call.model)
+        key_spend_cap.add(spent)
+        self.state.record(call)
+        if whole is not None:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(whole)))
+            self.end_headers()
+            self.wfile.write(whole)
 
     def _refused(self, a, grant: Grant, call: CallRecord, decision) -> None:
         if decision.state != "on":
@@ -2199,12 +2388,20 @@ class _Handler(BaseHTTPRequestHandler):
 
     # Returns: The hx- token from Authorization: Bearer or x-api-key, or None.
     def _presented_token(self) -> str | None:
-        for header, prefix in (("authorization", "bearer "), ("x-api-key", "")):
+        # (Gemini's own clients send their key as x-goog-api-key, or as a key= query.)
+        for header, prefix in (("authorization", "bearer "), ("x-api-key", ""),
+                               ("x-goog-api-key", "")):
             raw = self.headers.get(header)
             if not raw:
                 continue
             value = raw[len(prefix):] if prefix and raw.lower().startswith(prefix) else raw
             if value.startswith("hx-"):
+                return value
+        if "?" in self.path:
+            query = urllib.parse.parse_qs(self.path.split("?", 1)[1])
+            value = (query.get("key") or [""])[0]
+            if value.startswith("hx-"):
+                # Never sent on: the query is rewritten without it before the request leaves.
                 return value
         return None
 
@@ -2224,7 +2421,8 @@ class _Handler(BaseHTTPRequestHandler):
     # nothing else the client sent, so the agent's token never goes upstream.
     def _forward(self, provider: str, key: str, body: bytes,
                  stream: bool = False, auth=None,
-                 content_type: str = "application/json") -> tuple[int, Any, Any]:
+                 content_type: str = "application/json", strip_base: str = "",
+                 key_header: str = "") -> tuple[int, Any, Any]:
         a = providers.adapter(provider)
         from harness.paths import is_loopback, local_only
 
@@ -2257,6 +2455,10 @@ class _Handler(BaseHTTPRequestHandler):
             local = _override_base(slot)
             if local and a is not None:
                 base = local + urlsplit(official).path.rstrip("/")
+        if strip_base:
+            # A route's other API on the same host (Gemini's native API beside its
+            # OpenAI-compatible endpoint): the root without that endpoint's own path.
+            base = base.removesuffix(strip_base)
         url = base + self.path
 
         if local_only() and not is_loopback(url):
@@ -2274,9 +2476,13 @@ class _Handler(BaseHTTPRequestHandler):
             value = client.get(name)
             if value and "\n" not in value and "\r" not in value:
                 req.add_header(name, value)
-        for name, value in (a.headers(key, saved_with) if a is not None else
-                            {"Authorization": f"Bearer {key}",
-                             "User-Agent": wire.user_agent()}).items():
+        sent = (a.headers(key, saved_with) if a is not None else
+                {"Authorization": f"Bearer {key}", "User-Agent": wire.user_agent()})
+        if key_header and key:
+            # The key in the header that API documents (Gemini's native x-goog-api-key).
+            sent = {k: v for k, v in sent.items() if k != "Authorization"}
+            sent[key_header] = key
+        for name, value in sent.items():
             req.add_header(name, value)
         from harness.runtime import egress_guard
 

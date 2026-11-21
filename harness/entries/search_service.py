@@ -643,6 +643,11 @@ def hosted_used(protocol: str, doc) -> tuple[int | None, list[dict]]:
 
     if not isinstance(doc, dict):
         return None, []
+    if protocol == "gemini":
+        # Google Search grounding on Haskap's Gemini route (harness.runtime.gemini).
+        from harness.runtime import gemini
+
+        return gemini.searches_of(doc, str(doc.get("modelVersion") or ""))
     if protocol == wire.ANTHROPIC:
         usage = doc.get("usage") if isinstance(doc.get("usage"), dict) else None
         if usage is None:

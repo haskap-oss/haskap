@@ -567,6 +567,13 @@ class Network(_Strict):
     # provider's own image tool, charged the same way. For a skill pack, its host is given the
     # proxy as OpenAI's address for its tools (OPENAI_BASE_URL, OPENAI_API_KEY: the grant).
     images: bool = False
+    # Whether its own tools use Gemini's native API themselves (google-genai and the like:
+    # generateContent, Google Search grounding, pictures and audio as material, speech, image
+    # output): through Haskap's Gemini route on its grant, paid by the Gemini API key whatever
+    # the run's text model is, reserved and charged inside the run's spending limit, its
+    # searches counted and recorded (harness.runtime.gemini). Its tools find it at the proxy
+    # (a tool route to "gemini", or its intercepted host).
+    gemini: bool = False
     # The hosts the entry must reach itself (a vulnerability database, a package registry),
     # each on port 443 only, through the same single way out of its jail as the model proxy
     # (harness.entries.way_out): an allow-list of exactly these names.
