@@ -10,6 +10,12 @@
 #     and must exit 0;
 #   * serves each relay: a Unix socket Haskap named, each connection to it carried to one
 #     loopback port of the stack (the only way into the stack, for Haskap's own side);
+#   * with "egress" (manifest sandbox.stack.egress), gives the namespace one way out: every
+#     TCP connection to ports 80 and 443 of an address outside loopback, and every DNS query,
+#     is redirected (nftables, as harness.runtime.netjail does for a jail) to the in-namespace
+#     relay (harness.runtime.netjail_forward, run here in threads of its own), which asks the
+#     run's gate over its one Unix socket: the gate looks up and connects only the hosts the
+#     manifest names, recording each connection; anything else reaches nowhere;
 #   * on {"op": "end"} runs the stack's end jobs, then tears everything down; on its stdin's
 #     end, a SIGTERM or a step's failure, tears down at once: every step's bubblewrap is ended
 #     (each dies with this process too, --die-with-parent, and takes its whole container with
@@ -21,7 +27,8 @@
 #
 #   python3 -I stack_holder.py SPEC.json
 #
-# SPEC: {"steps": [STEP...], "end": [STEP...], "relays": [{"socket", "port"}], "state": dir}
+# SPEC: {"steps": [STEP...], "end": [STEP...], "relays": [{"socket", "port"}], "state": dir,
+#        "egress": {"socket", "forwarder", "port", "tcp", "dns"} (optional)}
 # STEP: {"name", "argv", "job", "port", "ready_file", "timeout_s", "log"}
 # Its stdout is one JSON object per line: {"event": "up"|"done"|"failed"|"ready"|"exited"|
 # "ended", ...}; its stdin, one per line: {"op": "end"}.
@@ -204,6 +211,48 @@ def _teardown(relays) -> None:
     _say(event="ended")
 
 
+# The nftables rules of a stack with egress: those of harness.runtime.netjail.
+_EGRESS_RULES = """table ip haskap {{
+ chain out {{
+  type nat hook output priority -100;
+  ip daddr != 127.0.0.0/8 tcp dport {{ 80, 443 }} redirect to :{tcp};
+  udp dport 53 redirect to :{dns};
+  tcp dport 53 redirect to :{dns};
+ }}
+ chain refuse {{
+  type filter hook output priority 0;
+  ip daddr != 127.0.0.0/8 meta l4proto tcp reject with tcp reset;
+  ip daddr != 127.0.0.0/8 reject;
+ }}
+}}
+"""
+
+
+# Gives the namespace its one way out (SPEC "egress"): every address routed to loopback, the
+# web and DNS redirected to the relay, the relay (netjail_forward's own serving code, loaded
+# from its file) started in threads of this process, so it ends with the stack.
+def _egress(spec: dict) -> None:
+    import importlib.util
+
+    tcp, dns = int(spec["tcp"]), int(spec["dns"])
+    env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
+    for argv, text in ((["/usr/sbin/ip", "route", "add", "default", "dev", "lo", "src",
+                         "127.0.0.1"], None),
+                       (["/usr/sbin/nft", "-f", "-"], _EGRESS_RULES.format(tcp=tcp, dns=dns))):
+        got = subprocess.run(argv, input=text, text=True, capture_output=True, env=env,
+                             check=False)
+        if got.returncode != 0:
+            _fail(f"its way out could not be made: {(got.stderr or got.stdout).strip()[:300]}")
+    found = importlib.util.spec_from_file_location("haskap_stack_forward", spec["forwarder"])
+    mod = importlib.util.module_from_spec(found)
+    found.loader.exec_module(mod)
+    r, w = os.pipe()
+    threading.Thread(target=mod._serve, args=(int(spec["port"]), tcp, dns, str(spec["socket"]),
+                                              w), daemon=True).start()
+    os.read(r, 1)
+    os.close(r)
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         _fail("usage: stack_holder.py SPEC.json")
@@ -211,6 +260,8 @@ def main() -> None:
         plan = json.load(f)
     state = str(plan.get("state") or "")
     _namespaces()
+    if plan.get("egress"):
+        _egress(plan["egress"])
     relays = []
     signal.signal(signal.SIGTERM, lambda *_a: (_teardown(relays), os._exit(0)))
     for step in plan.get("steps") or []:

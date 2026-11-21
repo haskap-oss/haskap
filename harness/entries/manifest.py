@@ -816,6 +816,11 @@ class ServiceStack(_Strict):
     steps: tuple[StackStep, ...]
     end: tuple[StackStep, ...] = ()
     mcp: StackMcp | None = None
+    # Whether its services reach the hosts its manifest names (network.hosts) on port 443,
+    # through the run's one way out (a gate that looks up and connects only those, recording
+    # each connection: harness.runtime.service_stack, harness.entries.way_out); False: its
+    # network reaches nowhere.
+    egress: bool = False
 
     @model_validator(mode="after")
     def _sound(self) -> ServiceStack:
@@ -1695,6 +1700,10 @@ class EntryManifest(_Strict):
         if _TIER_ORDER.index(self.risk.tier) < _TIER_ORDER.index(self.pack.tier):
             raise ValueError(f"risk.tier {self.risk.tier} is below its riskiest skill's "
                              f"({self.pack.tier})")
+        if self.sandbox.stack is not None and self.sandbox.stack.egress \
+                and not self.network.hosts:
+            raise ValueError("a service stack with egress names the hosts it reaches "
+                             "(network.hosts)")
         if self.sandbox.stack is not None and self.risk.tier == "R0":
             # Its host drives the stack's programs (code its MCP server runs among them).
             raise ValueError("a skill pack with a service stack is at least risk.tier R1")

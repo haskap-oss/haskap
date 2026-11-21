@@ -3,8 +3,9 @@
 #   real Penpot 2.19.2 (MPL-2.0) of its own for the run, started from Penpot's official images
 #   (and its compose's PostgreSQL and Valkey) pinned by digest as a service stack on a private
 #   network, driven through Penpot's own MCP server behind Haskap's gate:
-#   * its pin, its images and their compose, its stack's settings (offline: air-gapped, no
-#     telemetry; every address the stack's own), the setup and export steps reaching only the
+#   * its pin, its images and their compose, its stack's settings (Google Fonts and its
+#     templates its only way out, through the run's gate; no telemetry; every address the
+#     stack's own), the setup and export steps reaching only the
 #     stack's own loopback, and the MCP tools it offers being exactly those Penpot's server
 #     offers in its multi-user mode (none of which reads or writes a file);
 #   * its brief and its graph;
@@ -74,14 +75,23 @@ def test_its_stack_is_its_composes_services():
     assert [s.name for s in st.end] == ["export"]
 
 
-def test_its_stack_is_offline_and_its_own():
-    st = _entry().manifest.sandbox.stack
+def test_its_stack_reaches_its_fonts_and_templates_alone():
+    m = _entry().manifest
+    st = m.sandbox.stack
     steps = {s.name: s for s in (*st.steps, *st.end)}
+    # Its one way out: the hosts its frontend's own proxy fetches from (its nginx external
+    # locations), through the run's gate, every connection recorded.
+    assert st.egress and m.network.hosts == ("fonts.googleapis.com", "fonts.gstatic.com",
+                                             "raw.githubusercontent.com")
+    locations = (_entry().source_dir / "docker/images/files/nginx-external-locations.conf")
+    assert set(re.findall(r"proxy_pass https://([a-z.]+)", locations.read_text())) == set(
+        m.network.hosts)
     for name in ("backend", "exporter", "frontend"):
         flags = steps[name].env["PENPOT_FLAGS"].split()
-        # Penpot's own offline configuration: nothing it would fetch from the internet.
-        assert {"enable-air-gapped-conf", "disable-google-fonts-provider",
-                "disable-dashboard-templates-section", "enable-mcp"} <= set(flags)
+        # Every feature on: its Google Fonts catalogue and its dashboard's templates.
+        assert "enable-mcp" in flags and not {
+            "enable-air-gapped-conf", "disable-google-fonts-provider",
+            "disable-dashboard-templates-section"} & set(flags)
         assert steps[name].env["PENPOT_PUBLIC_URI"] == "http://localhost:8080"
     assert steps["backend"].env["PENPOT_TELEMETRY_ENABLED"] == "false"
     assert steps["backend"].env["PENPOT_SECRET_KEY"] == "{secret}"
@@ -165,12 +175,20 @@ return b.name;"""
 
 @pytest.mark.skipif(not _ready(), reason="Penpot's images, Codex, bubblewrap or a memory "
                                          "limit is missing")
-def test_codex_designs_in_its_own_penpot_and_penpot_exports_it(tmp_path):
+def test_codex_designs_in_its_own_penpot_and_penpot_exports_it(tmp_path, monkeypatch):
+    import socket
+
     from harness.entries import run as entry_run
-    from harness.runtime import proxy
+    from harness.runtime import browser_gate, proxy
     from harness.workflow import artifacts
     from tests.support.standin_responses import Responses, call, text
 
+    # Its way out's names, answered offline (TEST-NET-3 addresses), and any other refused:
+    # its frontend looks its upstreams up when it starts.
+    hosts = _entry().manifest.network.hosts
+    monkeypatch.setattr(browser_gate, "vetted", lambda name, port, local=False: (
+        ([(socket.AF_INET, ("203.0.113.9", port))], "") if name in hosts
+        else ([], "not one of its hosts")))
     out = tmp_path / "out"
     steps = [call("execute_code", {"code": BUILD}, namespace="mcp__penpot"),
              call("execute_code", {"code": "return 'forbidden';"}, namespace="mcp__penpot"),
@@ -213,5 +231,7 @@ def test_codex_designs_in_its_own_penpot_and_penpot_exports_it(tmp_path):
     controls = [e.get("control") for e in events if e.get("event") == "adapter_control"]
     assert "stack_started" in controls and "stack_stopped" in controls
     assert "stack_code_refused" in controls
+    # Its frontend looked its upstreams up through its gate when it started.
+    assert any(e.get("control") == "stack_egress" for e in events), controls
     # Torn down: no folder of it left in the run's places.
     assert not any((tmp_path / "service-stack").glob("penpot-*"))
