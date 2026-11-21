@@ -24,8 +24,9 @@ PAYER = "gemini"
 CONNECT = ("Google's voices are made with a Gemini API key (a Google API key whose Google Cloud "
            "project has Cloud Text-to-Speech turned on), and none is connected: connect one in "
            "Settings, Model providers.")
-# The encodings whose audio length can be measured, as speech.seconds_of names them.
-_MEASURED = {"LINEAR16": "wav", "MP3": "mp3"}
+# The encodings whose audio length can be measured, as speech.seconds_of names them: by name,
+# or by number as google-api-core's REST transport sends them (enum-encoding=int).
+_MEASURED = {"LINEAR16": "wav", "MP3": "mp3", "1": "wav", "2": "mp3"}
 
 
 class TTSError(ValueError):

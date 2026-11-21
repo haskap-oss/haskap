@@ -48,6 +48,11 @@ def test_requests_are_read_and_priced_by_voice_family():
         "audioConfig": {"audioEncoding": "LINEAR16"}}).encode())
     out = json.dumps({"audioContent": base64.b64encode(_wav(2.0)).decode()}).encode()
     assert ct.cost(gem, out) == pytest.approx((8 * 0.5 + 2.0 * 25 * 10.0) / 1e6)
+    # google-api-core's REST transport sends enums as numbers (LINEAR16 is 1).
+    numbered = ct.read(json.dumps({"input": {"text": "hi there"}, "voice": {
+        "name": "Kore", "modelName": "gemini-2.5-flash-tts"},
+        "audioConfig": {"audioEncoding": 1}}).encode())
+    assert ct.cost(numbered, out) == ct.cost(gem, out)
     with pytest.raises(ct.TTSError):
         ct.read(b'{"input": {}}')
 
