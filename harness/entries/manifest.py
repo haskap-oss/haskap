@@ -1328,6 +1328,20 @@ class Pack(_Strict):
     #   header: an own-client entry's ``models.tool_routes`` and ``models.intercept``).
     tool_routes: tuple[ToolRoute, ...] = ()
     intercept: tuple[str, ...] = ()
+    # Where its tools read their own keys from a .env file, as a path under its host's home
+    #   (".ppt-master/.env"): written for each run with the saved fields of the accounts its
+    #   manifest declares (``accounts``, harness.entries.accounts) that the person connected,
+    #   mode 0600 in the run's private scratch, and removed when the run ends; never in an
+    #   environment, never logged. "" for a pack whose tools take none.
+    accounts_env: str = ""
+
+    @field_validator("accounts_env")
+    @classmethod
+    def _accounts_env(cls, v: str) -> str:
+        p = Path(v)
+        if v and (p.is_absolute() or ".." in p.parts or v.endswith("/")):
+            raise ValueError("pack.accounts_env is a file under its host's home")
+        return v
 
     @model_validator(mode="after")
     def _sound(self) -> Pack:
@@ -1652,6 +1666,9 @@ class EntryManifest(_Strict):
         if not searches and self.controls["search"] != "blocked" and not (
                 self.kind == "skill-pack" and self.controls["search"] == "recorded"):
             raise ValueError("an entry without search delivers search as blocked")
+        if self.pack is not None and self.pack.accounts_env and not self.accounts:
+            raise ValueError("pack.accounts_env holds the keys of the accounts it declares "
+                             "(accounts), and it declares none")
         if self.network.hosted_search and (self.models is None or self.models.protocol not in (
                 "anthropic-messages", "openai-responses")):
             raise ValueError("network.hosted_search is for an entry whose requests speak "

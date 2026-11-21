@@ -287,6 +287,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     risky = m.controls["risky_commands"] in ("environment-shim", "hooks", "execve-audit")
     used = [connection, *(c.connection for c in more)] if calls_model else []
     ran = False
+    account_env = None
     try:
         ctx = RunContext(
             entry=entry, entry_point=point, install_dir=installed, workspace=workspace,
@@ -306,6 +307,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             plan = _replace_routes(plan, env={**route_env(routes_of, tool_tokens),
                                               **dict(plan.env)})
+        if pack is not None and pack.manifest.pack is not None \
+                and pack.manifest.pack.accounts_env:
+            # Its tools' own keys (the accounts it declares that the person connected): in a
+            # .env file under its host's home, in the run's private scratch, removed when the
+            # run ends (pack.accounts_env).
+            account_env = _write_accounts_env(pack.manifest, plan, scratch)
         if pack is not None and makes_images and token:
             # A skill pack that makes images: its tools find OpenAI's Images API at the proxy,
             # on the run's grant (harness.runtime.images), unless its host set them itself.
@@ -514,6 +521,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                              *((g, "tool_route") for g in tool_grants),
                                              (search_grant, "search"))
                    if gid and (r := proxy_state.revoke_grant(gid)) is not None]
+        if account_env is not None:
+            # Its tools' keys are not left behind (pack.accounts_env).
+            with contextlib.suppress(OSError):
+                account_env.unlink(missing_ok=True)
         if not ran:
             with contextlib.suppress(Exception):
                 _grants_ended(revoked, (pack or entry).id, "failed", emit)
@@ -646,6 +657,32 @@ def _tool_routes(m, pack) -> tuple[tuple, tuple]:
         routes += tuple(pack.manifest.pack.tool_routes)
         hosts += tuple(pack.manifest.pack.intercept)
     return routes, tuple(dict.fromkeys(hosts))
+
+
+# Writes the keys of the accounts pack manifest ``m`` declares that the person connected
+#   (harness.entries.accounts.env_for) into its tools' .env file (m.pack.accounts_env, under
+#   ``plan``'s HOME, which is in the run's private ``scratch``), mode 0600 in a 0700 folder.
+#   Nothing is logged.
+# Returns: The file written, or None when no account of it is connected.
+# Errors: EntryRefused when its home is not in the run's scratch, or a value is not one line.
+def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
+    from harness.entries import accounts
+
+    keys = accounts.env_for(m)
+    if not keys:
+        return None
+    home = Path(dict(plan.env).get("HOME") or scratch).resolve()
+    target = (home / m.pack.accounts_env).resolve()
+    if Path(scratch).resolve() not in target.parents:
+        raise EntryRefused(f"{m.name}'s keys would be written outside the run's own folder")
+    if any("\n" in v or "\r" in v for v in keys.values()):
+        raise EntryRefused(f"a saved key of {m.name}'s accounts is not one line; connect it "
+                           "again on its page")
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("".join(f"{k}={v}\n" for k, v in sorted(keys.items())))
+    return target
 
 
 # Returns: The variables each tool route is given: its base-URL variable the run's proxy in

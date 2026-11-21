@@ -47,7 +47,9 @@ def test_ppt_master_is_a_sound_pack_on_claude_code_or_codex():
     assert packs.problems(e) == []
     for host in m.pack.hosts:
         assert m.controls == registry.get(host).manifest.controls
-    assert m.risk.tier == "R1" == m.pack.tier and m.network.models == "proxy-only"
+    # Its skill runs its scripts (R1); with the person's own picture and voice accounts it uses
+    # keys and services billed outside Haskap's spending limit, so the pack is R2.
+    assert m.risk.tier == "R2" and m.pack.tier == "R1" and m.network.models == "proxy-only"
     assert m.pack.python == "venv" and m.pack.tools == {} and m.pack.mcp == {}
     outputs = {o.name: (o.kind, o.glob) for o in m.entry_points[0].outputs}
     assert outputs == {"change": ("files", ""), "deck": ("deck", "deck.pptx")}
@@ -251,3 +253,36 @@ def test_codex_jailed_makes_a_deck_with_ppt_masters_own_scripts(tmp_path):
     assert got["ok"] and got["slides"][0]["text"] == "Haskap berries"
     assert any("svg_to_pptx.py" in c for c in Checker.asked)
     assert _entry().source_refusal() == "", "the jail wrote into the pinned source"
+
+
+# Its Gemini and OpenRouter picture backends reach Haskap's routes on the run's grants (their
+# own base-URL and key variables); the keys of its picture and voice services' accounts the
+# person connected are written for the run only into its ~/.ppt-master/.env (0600, in the
+# run's scratch) and removed when the run ends, never into its environment.
+def test_its_picture_backends_and_accounts_are_wired(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.entries import accounts
+    from harness.entries import run as entry_run
+
+    m = _entry().manifest
+    assert [(r.provider, r.base_url_env, r.key_env) for r in m.pack.tool_routes] == [
+        ("gemini", "GEMINI_BASE_URL", "GEMINI_API_KEY"),
+        ("openrouter", "OPENROUTER_BASE_URL", "OPENROUTER_API_KEY")]
+    assert m.network.gemini and m.pack.accounts_env == ".ppt-master/.env"
+    assert {"fal", "bfl", "ideogram", "stability", "replicate", "elevenlabs"} <= set(m.accounts)
+    env = entry_run.route_env(m.pack.tool_routes, {"gemini": "hx-g", "openrouter": "hx-o"})
+    assert env["GEMINI_API_KEY"] == "hx-g" and env["OPENROUTER_API_KEY"] == "hx-o"
+    scratch = tmp_path / "scratch"
+    plan = SimpleNamespace(env={"HOME": str(scratch / "home")})
+    monkeypatch.setattr(accounts, "env_for", lambda _m: {})
+    assert entry_run._write_accounts_env(m, plan, scratch) is None
+    monkeypatch.setattr(accounts, "env_for", lambda _m: {"BFL_API_KEY": "bfl-standin",
+                                                         "FAL_KEY": "fal-standin"})
+    got = entry_run._write_accounts_env(m, plan, scratch)
+    assert got == scratch / "home" / ".ppt-master" / ".env"
+    assert got.read_text() == "BFL_API_KEY=bfl-standin\nFAL_KEY=fal-standin\n"
+    assert got.stat().st_mode & 0o777 == 0o600
+    outside = SimpleNamespace(env={"HOME": str(tmp_path / "elsewhere")})
+    with pytest.raises(entry_run.EntryRefused, match="outside the run's own folder"):
+        entry_run._write_accounts_env(m, outside, scratch)
