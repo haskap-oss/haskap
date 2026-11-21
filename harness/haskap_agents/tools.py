@@ -331,8 +331,8 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
              "entries the plan names. It is checked (shape, bounds, catalog names); fix what "
              "it says and call again.", WORKFLOW_SCHEMA, conv.propose_workflow),
         Spec("invite_guest", "Invite a guest (such as the Critic) to check the plan: it joins "
-             "after this turn, reads the task and plan cold, gives its verdict and leaves; then "
-             "you reply to its critique.", GUEST_SCHEMA, conv.invite_guest),
+             "after this turn, reads the task and plan cold, gives its verdict and stays in the "
+             "chat; then you reply to its critique.", GUEST_SCHEMA, conv.invite_guest),
         Spec("ask_researcher", "Hand a question to the Researcher, which answers from the web "
              "like Perplexity: after this turn it searches (each search recorded) and gives a "
              "short answer with numbered citations as a Sources card in the chat, or with depth "

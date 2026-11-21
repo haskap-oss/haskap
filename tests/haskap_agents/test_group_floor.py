@@ -165,6 +165,31 @@ def test_the_persons_message_stops_a_reply_being_written(tmp_path):
     assert notice["who"] == "system" and notice["floor"] == "stopped"
 
 
+# Stop (the composer's control while an agent speaks) stops that agent: no reply of Haskap's
+# follows, and the Stop is spent (Haskap's next turn runs).
+def test_stop_on_an_agent_stops_it_and_not_haskaps_next_turn(tmp_path):
+    from harness.haskap_agents import conversation
+
+    cid, op, made = _world(tmp_path, [[("wait",)]])
+    groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
+    t = threading.Thread(target=groupchat.post, args=(cid, "@critic what could fail?"),
+                         kwargs={"root": tmp_path, "opener": op}, daemon=True)
+    t.start()
+    for _ in range(200):
+        if floor.of(cid).speaker == "critic" and len(made) == 2:
+            break
+        time.sleep(0.01)
+    assert conversation.request_stop(cid)
+    t.join(10)
+    assert not t.is_alive()
+    said = _said(tmp_path, cid)
+    assert said[-1] == ("system", "You stopped Critic")
+    assert len(made[0].texts) == 1                       # Haskap did not reply
+    _haskap(made, "Here I am.")
+    v = planner.say(cid, "Haskap, go on.", root=tmp_path, opener=op)
+    assert v["messages"][-1]["text"] == "Here I am." and not v.get("stop")
+
+
 # ----------------------------------------------------------------- claims
 
 def test_claims_are_in_the_other_agents_briefs_and_a_repeat_is_refused(tmp_path):

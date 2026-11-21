@@ -553,6 +553,18 @@ def _stop_asked(cid: str) -> bool:
     return bool(ev is not None and ev.is_set())
 
 
+# Returns: Whether a round of ``cid`` started for the person's message ``epoch`` is to end before
+#   Haskap answers: the person sent another message since, or pressed Stop (that Stop is then
+#   spent, so it never stops Haskap's next turn).
+def _held_back(cid: str, epoch: int) -> bool:
+    if _stop_asked(cid):
+        from harness.haskap_agents import conversation
+
+        conversation.drop_stop(cid)
+        return True
+    return floor.of(cid).epoch != epoch
+
+
 # Applies ``fn(conv)`` to conversation ``cid`` and saves it, while no turn writes it (waiting up
 #   to ``wait`` seconds). Returns: whether it was applied.
 def _edit(cid: str, root: Path | None, fn, *, wait: float = floor.STOP_WAIT) -> bool:
@@ -705,7 +717,7 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None,
     ids = floor.order(named, [*back, *near], more=more)
     spoke = _turns(cid, [(a, "" if a in named else keyed[a]) for a in ids], text, opener,
                    root=root, epoch=epoch, more=more, events=events)
-    if fl.epoch != epoch:
+    if _held_back(cid, epoch):
         return _load_conv(Planner, cid, root).view()
     # The person asked the Researcher: its Sources card is the answer, and Haskap need not
     # reply to it.
@@ -807,7 +819,7 @@ def follow_invites(cid: str, view: dict | None = None, *, root: Path | None = No
             break
         if not card.get("failed") or g.kind == "researcher":
             names.append(g.name)
-    if fl.epoch != epoch:
+    if _held_back(cid, epoch):
         return _load_conv(Planner, cid, root).view()
     return reply_to_guests(cid, names, root=root, opener=opener)
 
@@ -885,7 +897,7 @@ def _join_in(cid: str, text: str, said_at, before: tuple, carried, epoch: int, *
     spoke = _turns(cid, [(a, k) for a, k in plan if a in keep], text, opener, root=root,
                    epoch=epoch, more=more, events=events)
     worried = [c["name"] for c in spoke if c.get("verdict") in ("concerns", "disagree")]
-    if worried and floor.of(cid).epoch == epoch:
+    if worried and not _held_back(cid, epoch):
         return reply_to_guests(cid, worried, root=root, opener=opener, joined=True)
     return _load_conv(Planner, cid, root).view()
 
@@ -987,7 +999,7 @@ def on_event(cid: str, key: str, text: str, *, root: Path | None = None,
         spoke = _turns(cid, [(a, key) for a in floor.order([], ids)], text, opener, root=root,
                        epoch=epoch, events={key: (EVENT_LABEL, text)})
         worried = [c["name"] for c in spoke if c.get("verdict") in ("concerns", "disagree")]
-        if worried and fl.epoch == epoch:
+        if worried and not _held_back(cid, epoch):
             return reply_to_guests(cid, worried, root=root, opener=opener, joined=True)
         return _load_conv(Planner, cid, root).view()
     finally:

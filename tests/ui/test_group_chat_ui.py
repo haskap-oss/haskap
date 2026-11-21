@@ -178,6 +178,58 @@ def test_three_agents_the_strip_who_is_on_what_and_the_quiet_lines(chat, tmp_pat
         page.close()
 
 
+HAND = """
+await until(() => document.querySelector('.vcall .vc-tile[data-member=critic]'), 20000);
+await until(() => document.querySelector('.vcall .vc-tile[data-member=critic][data-state=hand]'), 20000);
+const t = document.querySelector('.vcall .vc-tile[data-member=critic]');
+const tiles = [...document.querySelectorAll('.vcall .vc-tile')];
+const box = r => { const b = r.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; };
+return {state: t.querySelector('.vc-state').innerText.trim(), label: t.getAttribute('aria-label'),
+  icon: !!t.querySelector('.vc-state .vc-hand-ico'), others: tiles.filter(x => x !== t).map(x => x.dataset.state || ''),
+  sizes: tiles.map(box), side: document.documentElement.scrollWidth > innerWidth + 1}
+"""
+
+
+# On a call the agent raises a hand instead of speaking: only its tile says so ("Hand raised",
+# with a small hand); every tile keeps its size and place.
+@pytest.mark.parametrize("width,height", SIZES)
+def test_a_raised_hand_shows_on_the_agents_tile_on_a_call(chat, tmp_path, monkeypatch,
+                                                          width, height):
+    from harness.voice import call, call_route, speech, stage
+    from tests.voice.test_voice_call_ui import Engine, _tone
+
+    monkeypatch.setattr(call_route, "ready", lambda: None)
+    monkeypatch.setattr(speech, "sample", lambda v: (16000, _tone(0.5)))
+    monkeypatch.setattr(stage, "start_install", stage.state)
+    monkeypatch.setattr(call, "make_engine", Engine)
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height, extra_args=(
+        "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+        "--autoplay-policy=no-user-gesture-required"))
+    try:
+        cid = _open(page, chat)
+        groupchat.invite(cid, "critic", available=BOTH)
+        page.js("window.HaskapCall.start('" + cid + "'); await until(() => document.querySelectorAll('.vcall .vc-tile').length === 3, 30000); return 1")
+        before = page.js("await new Promise(r => setTimeout(r, 400));"
+                         " return {sizes: [...document.querySelectorAll('.vcall .vc-tile')].map(x => {"
+                         " const b = x.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; })}")
+        c = call.get(cid)
+        assert c is not None
+        c.raise_hand("critic")
+        got = page.js(HAND)
+        assert got["state"] == "Hand raised" and got["icon"], got
+        assert got["label"] == "Critic, hand raised" and got["others"] == ["", ""], got
+        assert got["sizes"] == before["sizes"] and not got["side"], (got, before)
+        _shots(page, "call-hand", width)
+        c._lower_hand("critic")
+        page.js("await until(() => !document.querySelector('.vcall .vc-tile[data-state=hand]'), 20000); return 1")
+        assert not page.errors, page.errors
+    finally:
+        for x in list(call.CALLS.values()):
+            x.ended = True
+        call.CALLS.clear()
+        page.close()
+
+
 TOAST = """if (typeof npRefresh === 'function') npRefresh();
 await until(() => document.querySelector('[data-part=np-idle-toast][data-agent=%s]'), 20000);
 const t = document.querySelector('[data-part=np-idle-toast][data-agent=%s]');
