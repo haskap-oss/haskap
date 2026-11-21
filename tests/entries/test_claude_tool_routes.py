@@ -4,7 +4,8 @@
 #   Claude Code keeps its own: Claude Code's grant is ANTHROPIC_AUTH_TOKEN (read before an API
 #   key), a route's variable its own client reads is given only to the commands its shell runs
 #   (harness.entries.run.with_routes, adapters/_shared/injail/tool_shell.py through
-#   CLAUDE_CODE_SHELL_PREFIX), never to it, and its own grant never to them. Over OpenRouter
+#   CLAUDE_CODE_SHELL_PREFIX), never to it, and its own grant (or an orchestrator's) never to
+#   them, also when started as a shell (`-c line`). Over OpenRouter
 #   (re-hosted) each gets its own grant; on an Anthropic key the two are the same grant; on the
 #   Claude plan Claude Code keeps its own sign-in, the route's address and key never reaching it.
 #   With the pinned Claude Code, against a stand-in: its requests carry its own grant, and a
@@ -94,6 +95,19 @@ def test_the_tool_shell_gives_routes_and_keeps_the_hosts_grant_out(tmp_path):
                          env={**env, "PATH": "/usr/bin:/bin"}, capture_output=True, text=True,
                          timeout=30, check=True).stdout
     assert out.strip() == TOOL
+    # A shell's own form (`-c line`, as goose starts its GOOSE_SHELL), the grant left out too.
+    out = subprocess.run([str(SHELL), "-c", 'echo "[${ANTHROPIC_AUTH_TOKEN:-none}]"'],
+                         env={**env, "PATH": "/usr/bin:/bin"}, capture_output=True, text=True,
+                         timeout=30, check=True).stdout
+    assert out.strip() == "[none]"
+    # A grant left out first: a route of the same name (an orchestrator's ANTHROPIC_API_KEY
+    # beside a pack's route) still reaches the command as the tool's own.
+    both = {"ANTHROPIC_API_KEY": HOST, "HASKAP_CLIENT_ONLY": "ANTHROPIC_AUTH_TOKEN,"
+            "ANTHROPIC_API_KEY", "HASKAP_TOOL__ANTHROPIC_API_KEY": TOOL}
+    assert _shell(both, "env").get("ANTHROPIC_API_KEY") == TOOL
+    # With no such route, the orchestrator's grant does not reach it.
+    alone = {k: v for k, v in both.items() if not k.startswith("HASKAP_TOOL__")}
+    assert "ANTHROPIC_API_KEY" not in _shell(alone, "env")
 
 
 # Over OpenRouter (Claude Code re-hosted on the run's OpenRouter grant), scientific-skills'

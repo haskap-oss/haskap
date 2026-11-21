@@ -19,9 +19,11 @@
 #   {think: true}                    a reasoning item first
 #   {usage: {input_tokens, output_tokens}}   what response.completed reports
 #   {fault: cut}                     the stream ends after the items, before it completes
-#   {fail: {code, message}}          the stream ends in response.failed
+#   {fail: {code, message}}          the stream ends in response.failed (a "headers" object
+#                                    in it is sent too: the server's advice, e.g. retry-after)
 #   {incomplete: reason}             the stream ends in response.incomplete
 #   {status: 500, error: {...}}      an HTTP error instead of a stream
+#   {status: 429, headers: {retry-after: "1"}}   ... with these response headers
 # Several kinds combine in one answer (say, then calls). "$session" as an argument value is
 # replaced by the last "session ID <n>" the request's input shows (the session a command
 # left running on that side), "$cell" by the last "cell ID <id>" (a code-mode script left
@@ -57,6 +59,38 @@ class Reply:
     incomplete: str = ""
     usage: dict = field(default_factory=lambda: dict(DEFAULT_USAGE))
     response_id: str = ""
+    # An HTTP error's response headers (lower-cased names), as the server sent them.
+    headers: dict = field(default_factory=dict)
+
+
+# Returns: The seconds the server says to wait before trying again, as Codex reads its advice
+#   (codex-rs/http-client/src/retry_after.rs): the Retry-After of an HTTP error's headers, or
+#   of a failed response's error.headers; whole seconds, or an HTTP date (0 once it is past);
+#   None when there is none, or it cannot be read.
+def retry_after(r: Reply) -> float | None:
+    if r.status != 200:
+        headers = r.headers or {}
+    elif r.failed is not None and isinstance(r.failed.get("headers"), dict):
+        headers = r.failed["headers"]
+    else:
+        return None
+    value = next((str(v) for k, v in headers.items() if str(k).lower() == "retry-after"), None)
+    if value is None:
+        return None
+    value = value.strip()
+    if value and value.isascii() and value.isdigit():
+        return float(int(value))
+    from email.utils import parsedate_to_datetime
+
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if when is None or when.tzinfo is None:
+        return None
+    import datetime
+
+    return max(0.0, (when - datetime.datetime.now(datetime.timezone.utc)).total_seconds())
 
 
 # Returns: every session id a request's input shows, in order.
@@ -81,7 +115,9 @@ def _fill(value, session: str | None, cell: str | None = None):
 #   body was ``body``.
 def reply(entry: dict, n: int, body: dict | None = None) -> Reply:
     if "status" in entry:
-        return Reply(status=int(entry["status"]), error=dict(entry.get("error") or {}))
+        return Reply(status=int(entry["status"]), error=dict(entry.get("error") or {}),
+                     headers={str(k).lower(): str(v)
+                              for k, v in (entry.get("headers") or {}).items()})
     found = _sessions(body or {})
     cells = _CELL_RE.findall(json.dumps((body or {}).get("input") or []))
     entry = _fill(entry, found[-1] if found else None, cells[-1] if cells else None)
@@ -192,8 +228,10 @@ class ResponsesStandIn:
                 pass
 
             # Sends a whole JSON answer with ``status``.
-            def _send(self, status: int, data: bytes) -> None:
+            def _send(self, status: int, data: bytes, headers: dict | None = None) -> None:
                 self.send_response(status)
+                for k, v in (headers or {}).items():
+                    self.send_header(k, v)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
@@ -226,7 +264,7 @@ class ResponsesStandIn:
                 with outer._lock:
                     r = outer.model.request(body, headers)
                 if r.status != 200:
-                    self._send(r.status, json.dumps({"error": r.error}).encode())
+                    self._send(r.status, json.dumps({"error": r.error}).encode(), r.headers)
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")

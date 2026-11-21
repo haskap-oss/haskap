@@ -372,6 +372,9 @@ def build(entry) -> dict:
         "retry_kinds": _require(src, "protocol/src/error.rs", "RetryPolicy::ServerDirected",
                                 "CodexErrorDetails::ResponseIncomplete(_)",
                                 "fn is_runtime_auth_denial("),
+        "retry_after": _require(src, "http-client/src/retry_after.rs",
+                                "pub fn from_header(value: &str)",
+                                "httpdate::parse_http_date(value)"),
         "content_filter": _require(src, "core/src/responses_retry.rs",
                                    "CodexErrorDetails::ContentFilter",
                                    "ContentFilterGuidance {"),
@@ -427,9 +430,26 @@ def build(entry) -> dict:
     # Its sub-agents are off in the original it is compared with (runner.py's
     # without_subagents: agents.enabled=false, as an orchestrator's agent runs it).
     for needed in ('"^Bash$"', "HOOK_TIMEOUT = 120", "danger-full-access",
-                   "approval_policy=\"never\"", "def without_subagents"):
+                   "approval_policy=\"never\"", "def without_subagents",
+                   "command_env_exclude(),"):
         if needed not in runner_text:
             raise SpecBuildError(f"runner.py no longer sets {needed}")
+    # The commands' environment as Codex builds it under the adapter's settings
+    # (codex-rs/protocol/src/shell_environment.rs create_env): every variable the process has
+    # (inherit "all"), its default *KEY*/*SECRET*/*TOKEN* exclusion not applied (the policy's
+    # ignore_default_excludes defaults to true: config/src/shell_environment_policy.rs), and
+    # the adapter's exclude (runner.py COMMAND_ENV_EXCLUDE: the grant's variable) left out.
+    from adapters.codex_adapter import runner as codex_runner
+
+    env_policy = {"inherit": "all", "ignore_default_excludes": True,
+                  "default_excludes": ["*KEY*", "*SECRET*", "*TOKEN*"],
+                  "exclude": list(codex_runner.COMMAND_ENV_EXCLUDE),
+                  "sources": [_require(src, "config/src/shell_environment_policy.rs",
+                                       "toml.ignore_default_excludes.unwrap_or(true)",
+                                       "EnvironmentVariablePattern::new_case_insensitive"),
+                              _require(src, "protocol/src/shell_environment.rs",
+                                       'new_case_insensitive("*KEY*")',
+                                       "Step 3 - Apply custom excludes.")]}
     hook = {"event": "PreToolUse", "matcher": "^Bash$",
             "hooks": [{"type": "command", "timeout": 120,
                        "command": f"/usr/bin/python3 -I {shared}/pretooluse_hook.py {shared}"}]}
@@ -454,7 +474,8 @@ def build(entry) -> dict:
         "code_mode_host_program": {"type": "string", "default": "",
                                    "set_by": "the pinned codex-code-mode-host"},
         "command_env": {"type": "object", "default": {},
-                        "set_by": "the jail's environment the commands inherit"},
+                        "set_by": "the jail's environment the commands inherit (the "
+                                  "executor applies tools_runtime.unified_exec.env_policy)"},
     }
     state = {
         "history": {"type": "array", "initial": [],
@@ -488,11 +509,21 @@ def build(entry) -> dict:
             # takes an HTTP error (codex-api/src/api_bridge.rs, then protocol/src/error.rs
             # retry_policy): 400 (any body) and 429 never again; 503 overloaded or out of
             # policy capacity, and 429, are server-directed (again only when the server says
-            # when: a Retry-After, which the stand-in never sends); a 401 or 403 runtime
+            # when: a Retry-After, ``with_retry_after``); a 401 or 403 runtime
             # denial, the 403 codes that end a turn and 404 model_not_found never again;
             # any other status again.
             "http": [
                 {"status": 400, "then": "fatal", "kind": "http_400"},
+                # A 429 for a usage limit or quota (or flex capacity) is never tried again,
+                # whatever the server advises; any other is the transport's retry limit,
+                # server-directed.
+                {"status": 429, "codes": ["usage_limit_reached", "usage_not_included",
+                                          "insufficient_quota", "credit_balance_exhausted",
+                                          "organization_spend_limit_exceeded",
+                                          "project_spend_limit_exceeded",
+                                          "organization_usage_limit_exceeded",
+                                          "flex_unavailable"],
+                 "then": "fatal", "kind": "http_429"},
                 {"status": 429, "then": "fatal", "kind": "http_429",
                  "with_retry_after": "retry"},
                 {"status": 503, "codes": ["server_is_overloaded", "policy_capacity_unavailable"],
@@ -531,7 +562,7 @@ def build(entry) -> dict:
                            "bio_policy", "misalignment_policy_violation", "invalid_prompt"],
                  "then": "fatal", "kind": "failed_fatal"},
                 {"codes": ["server_is_overloaded", "policy_capacity_unavailable"],
-                 "then": "fatal", "kind": "failed_fatal", "with_retry_after": "retry"},
+                 "then": "fatal", "kind": "failed_overloaded", "with_retry_after": "retry"},
                 {"codes": ["rate_limit_exceeded", "slow_down"], "then": "retry",
                  "kind": "failed_rate_limit"},
             ],
@@ -550,9 +581,12 @@ def build(entry) -> dict:
                                "source": where["content_filter"]},
                            "*": {"then": "fatal", "kind": "incomplete_other"}},
             "closed_early": {"then": "retry", "kind": "closed_early"},
-            "with_retry_after": ("a server-directed error is retried only when the server gave "
-                                 "a Retry-After; the extracted agent's model client reads no "
-                                 "headers, so it takes the verdict without one"),
+            "with_retry_after": ("a server-directed error (a rule's with_retry_after) is tried "
+                                 "again only when the server gave a Retry-After (an HTTP "
+                                 "error's header, or a failed response's error.headers: "
+                                 "seconds or an HTTP date), else it ends the turn; any retry "
+                                 "waits as long as a Retry-After says, else its backoff"),
+            "retry_after_source": where["retry_after"],
             "sources": [where["errors"], where["failed"], where["terminal"], where["sse"],
                         where["retry_kinds"]],
         },
@@ -568,7 +602,8 @@ def build(entry) -> dict:
     }
     tools_runtime = {
         "unified_exec": {
-            "env": exec_env, "login_by_default": True, "min_yield_ms": 250,
+            "env": exec_env, "env_policy": env_policy,
+            "login_by_default": True, "min_yield_ms": 250,
             "max_yield_ms": 30000, "min_empty_yield_ms": 5000, "max_background_ms": 300000,
             "default_max_output_tokens": 10000, "session_ids": "random in 1000..100000",
             "format": {"chunk": "Chunk ID: {chunk_id}", "wall_time": "Wall time: {seconds} seconds",
@@ -701,6 +736,8 @@ def build(entry) -> dict:
             ("every feature off but hooks, shell_tool, unified_exec, unified_exec_tty, "
             "shell_snapshot, write_stdin_approval, code_mode, code_mode_only, code_mode_host"),
             "hooks.PreToolUse: ^Bash$ -> Haskap's command check",
+            ("shell_environment_policy.exclude=" + json.dumps(env_policy["exclude"])
+             + " (the grant token never reaches a command)"),
             "model provider 'haskap': Responses API at Haskap's proxy, no websockets"],
     }
     agent = spec.component(
@@ -801,6 +838,7 @@ def build(entry) -> dict:
         _arm("stop:failed_fatal"), _arm("retry:closed_early"),
         _arm("stop:incomplete_other"), _arm("retry:incomplete_content_filter"),
         _arm("stop:incomplete_content_filter"), _arm("stop:http_fatal"),
+        _arm("retry:http_429"), _arm("retry:failed_overloaded"), _arm("stop:failed_overloaded"),
         _arm("follow_up:incomplete_interrupted")]
     offered_impls = {t["metadata"]["haskap"]["implementation"] for t in tools}
     no_model = "no model of the pinned catalogue is offered {}"

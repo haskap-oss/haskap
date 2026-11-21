@@ -1,7 +1,8 @@
 # tests/entries/test_opencode_adapter.py
 # Purpose: Runs the real, pinned OpenCode through its adapter in its own bubblewrap jail,
 #   against a scripted Chat Completions model reached only through Haskap's relay with the
-#   run's grant token: it makes a change in its workspace with its shell, and a command
+#   run's grant token: it makes a change in its workspace with its shell, a command it runs
+#   never sees that token (Haskap's plugin's shell hook), and a command
 #   Haskap's safety check refuses is rejected by Haskap's OpenCode plugin before it runs,
 #   OpenCode being told why. Also: its manifest, routes and pinned install; the configuration
 #   the adapter gives it (one provider at Haskap's proxy, every other refused, nothing that
@@ -35,6 +36,9 @@ HERE = Path(__file__).resolve().parents[2]
 PLUGIN = HERE / "adapters" / "opencode_adapter" / "plugin" / "index.js"
 STEPS = [("shell", {"command": "printf 'hello from opencode\\n' > hello.txt",
                     "description": "Write hello.txt"}),
+         # What a command sees of the grant's variable: nothing (Haskap's plugin's shell hook).
+         ("shell", {"command": 'echo "[${HASKAP_GRANT:-none}]" > grant.txt',
+                    "description": "Show the grant"}),
          ("shell", {"command": "touch blocked.txt", "description": "Touch blocked.txt"}),
          None]
 
@@ -274,6 +278,8 @@ def test_it_runs_jailed_and_haskaps_plugin_blocks_what_haskap_refuses(tmp_path):
     outcome, seen = scenario(tmp_path)
     assert outcome.status == "completed", outcome
     assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from opencode\n"
+    # The run's grant token never reached a command it ran.
+    assert (tmp_path / "ws" / "grant.txt").read_text() == "[none]\n"
     assert not (tmp_path / "ws" / "blocked.txt").exists()
     assert "Haskap's safety check did not allow" in " ".join(tool_results(seen))
     assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)

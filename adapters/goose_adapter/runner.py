@@ -6,8 +6,9 @@
 #   profile), approving its own tool calls (GOOSE_MODE auto: Haskap's check is the approval,
 #   at the kernel: every program its tree starts is checked by the execve-audit delivery
 #   before it runs), its turn limit, its model through its OpenAI or Anthropic provider at
-#   Haskap's proxy with the run's grant token (never a key), telemetry off, no keyring, and
-#   its configuration, data and state folders in the run's scratch.
+#   Haskap's proxy with the run's grant token (never a key) and its shell Haskap's tool shell,
+#   so no command it runs sees that token, telemetry off, no keyring, and its configuration,
+#   data and state folders in the run's scratch.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -19,6 +20,11 @@ from harness.entries.contract import LaunchPlan, Outcome
 
 # The most turns one run of it may take unless the run says otherwise.
 MAX_TURNS = 60
+# Haskap's in-jail helpers, and the shell it is given (adapters/_shared/injail/tool_shell.py).
+SHARED = Path(__file__).resolve().parent.parent / "_shared" / "injail"
+TOOL_SHELL = "tool_shell.py"
+# The variables its providers read the run's grant token from: never a command's.
+GRANT_ENV = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY")
 
 
 def _provider(model: str) -> str:
@@ -62,9 +68,14 @@ class _Runner:
             # The proxy's own paths (/chat/completions, /responses), without "v1/".
             "OPENAI_BASE_PATH": "chat/completions",
             "ANTHROPIC_HOST": base, "ANTHROPIC_API_KEY": ctx.proxy_token,
+            # Its shell (GOOSE_SHELL, documented) is Haskap's tool shell, which starts bash as
+            # goose asks with the grant's variables left out: the token is its provider's
+            # alone, never a command's.
+            "GOOSE_SHELL": str(SHARED / TOOL_SHELL),
+            "HASKAP_CLIENT_ONLY": ",".join(GRANT_ENV),
         }
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir,),
+                          ro=(ctx.install_dir, SHARED),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
 
     def interpret(self, ctx, returncode, outputs, problems):

@@ -6,7 +6,9 @@
 #   its model through a provider pointed at Haskap's proxy with the run's grant token, its
 #   own sandbox off because Haskap's jail confines it, its own web search, update checks and
 #   analytics off, and every shell command checked by Haskap through its PreToolUse hook.
-#   Its sub-agents (its multi-agent tools, spawn_agent, wait_agent...: agents.enabled and
+#   The grant token is its model client's alone: its shell environment policy excludes the
+#   variable holding it (COMMAND_ENV_EXCLUDE) from every command and hook it runs, whatever
+#   the variable is named. Its sub-agents (its multi-agent tools, spawn_agent, wait_agent...: agents.enabled and
 #   features.multi_agent, the first version, in the namespace multi_agent_v1) are on, under
 #   exactly its own controls: each is a thread of the same process, so in the same jail, and
 #   its configuration is a copy of its parent's (codex-rs/core/src/agent/child_config.rs): the
@@ -88,6 +90,10 @@ KEPT_ON = ("hooks", "shell_tool", "unified_exec", "unified_exec_tty", "shell_sna
 # models.env.key): a name of its own, never OPENAI_API_KEY, which a skill pack's tools may read
 # as their own (a tool route of the pack's, on its own grant: harness.entries.run).
 KEY_ENV = "HASKAP_CODEX_GRANT"
+# The variables no command it runs may see, whatever their names (its shell environment
+# policy's exclude, applied after its default *KEY*/*SECRET*/*TOKEN* one: the grant token is
+# its client's alone, never a command's).
+COMMAND_ENV_EXCLUDE = (KEY_ENV,)
 # The most sub-agents it may run at once (agents.max_threads), one level deep.
 MAX_AGENTS = 4
 # Its model catalogue, written in its scratch (models_catalogue).
@@ -181,6 +187,12 @@ def _nested_codex_home(ctx) -> list[str]:
     return [f"shell_environment_policy.set.CODEX_HOME={_toml(packs.NESTED_CODEX_HOME)}"]
 
 
+# Returns: The `-c` setting that keeps COMMAND_ENV_EXCLUDE out of every command's environment
+#   (shell_environment_policy.exclude, codex-rs/protocol/src/shell_environment.rs).
+def command_env_exclude() -> str:
+    return "shell_environment_policy.exclude=" + _toml_list(COMMAND_ENV_EXCLUDE)
+
+
 class _Runner:
 
     def prepare(self, ctx):
@@ -242,6 +254,8 @@ class _Runner:
             # folder it works in).
             *(["skills.bundled.enabled=false"] if ctx.skills else []),
             "project_root_markers=[]",
+            # The grant token never reaches a command (or a hook) it runs.
+            command_env_exclude(),
             *mcp_over,
             *_nested_codex_home(ctx),
         ]
@@ -346,6 +360,8 @@ def nested_settings(base_url: str, key_env: str, hook: str) -> dict[str, list[st
         "hooks.PreToolUse=[{matcher=" + _toml("^Bash$") + ", hooks=[{type=\"command\", "
         f"command={_toml(hook)}, timeout={HOOK_TIMEOUT}}}]}}]",
         'shell_environment_policy.set.HASKAP_NESTED_DEPTH="1"',
+        # Its key, like its caller's, never reaches a command it runs.
+        f"shell_environment_policy.exclude=[{_toml(key_env)}]",
     ]
     return {"before": ['web_search="disabled"'], "after": after}
 

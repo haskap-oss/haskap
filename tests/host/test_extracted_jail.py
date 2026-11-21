@@ -4,7 +4,8 @@
 #   entry's own jail under the run's controls: its model requests go out through the run's
 #   relay (to the scripted stand-in) with its extracted prompts and tool unmodified, its
 #   refused command is stopped by Haskap's real risk check (recorded, not run, the model
-#   told why), its change is made in the run's working copy, its trajectory is collected as
+#   told why), no command it runs sees the grant token's variables, its change is made in
+#   the run's working copy, its trajectory is collected as
 #   a typed output, its provenance is recorded (host_extracted) before its adapter_*
 #   events, and its messages are exactly those of the reference executor given the same
 #   script.
@@ -33,8 +34,13 @@ AGENT = "mini-swe-agent.solve"
 # A risky form that goes to the safety model on the run's connection, which refuses it.
 # (A download fed to a shell never reaches the model: it is refused by rule.)
 REFUSED_COMMAND = "pip install http://example.invalid/tool.whl"
+# Whether a command sees the variables the model client reads the grant token from (only
+# whether: nothing of a value is printed).
+GRANT_PROBE = ('for v in OPENAI_API_KEY ANTHROPIC_API_KEY; do '
+               'eval "test -n \\"\\${$v+x}\\"" && echo "$v present" || echo "$v absent"; done')
 SCRIPT = [
     {"bash": ["cat app.py"]},
+    {"bash": [GRANT_PROBE]},
     {"bash": [REFUSED_COMMAND]},
     {"bash": ["sed -i \"s/'hello'/'hello, world'/\" app.py && cat app.py"]},
     {"bash": ["printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ngreet fixed\\n'"]},
@@ -74,6 +80,9 @@ def test_the_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(tmp
                                                                              monkeypatch):
     from harness.runtime import proxy as proxy_mod
 
+    # (The reference executor below runs here: its probe must see what the jail's does.)
+    for v in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(v, raising=False)
     root = Path(tempfile.mkdtemp(prefix="hxe-", dir=tmp_path))
     run_dir = root / "host-extracted"
     ws = run_dir / graph.HOST_DIR / "workspace"
@@ -142,7 +151,10 @@ def test_the_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(tmp
     assert blocked == [REFUSED_COMMAND], checks
     assert {c["agent"] for c in checks} == {"mini-swe-agent"}
     assert len(checks) == len(SCRIPT), checks
-    told = requests[2]["messages"][-1]
+    # The grant token reached no command it ran.
+    probed = requests[2]["messages"][-1]["content"]
+    assert "OPENAI_API_KEY absent" in probed and "ANTHROPIC_API_KEY absent" in probed, probed
+    told = requests[3]["messages"][-1]
     assert told["role"] == "tool" and "did not allow this command" in told["content"]
     # Typed outputs, credit and provenance.
     assert result["agent_outputs"] == {"exit_status": "Submitted",
