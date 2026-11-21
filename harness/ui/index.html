@@ -6791,7 +6791,26 @@ const changingTask = new Set();
 // its draft, placeholder, Send or Stop, Haskap's line (with Try again on a limit with no
 // reset time), attached files, the Change task note, a finished conversation's next step, and what
 // blocks sending. Reads GET /api/planner again when its reading is stale.
+// Attach or Send kept their focus across a redraw: a redraw that disables one for a moment (the
+// start page's lock while GitHub and the repository are read again) loses the browser's focus,
+// so the control that had it is remembered (composerFocus, its id) and given it back once it is
+// usable again (within a few seconds), unless the person has moved on meanwhile: a click
+// anywhere, or focus somewhere else.
+let composerFocus = '', composerFocusAt = 0;
+document.addEventListener('pointerdown', () => { composerFocus = ''; }, true);
 function updateComposer(){
+  const was = document.activeElement;
+  if (was && (was.id === 'attach' || was.id === 'send')) { composerFocus = was.id; composerFocusAt = Date.now(); }
+  try { return updateComposerNow(); } finally { composerRefocus(); }
+}
+function composerRefocus(){
+  if (!composerFocus) return;
+  const now = document.activeElement, b = document.getElementById(composerFocus);
+  if ((now && now !== document.body) || Date.now() - composerFocusAt > 3000) { composerFocus = ''; return; }
+  if (!b || b.disabled || !b.getClientRects().length || b.closest('[hidden], [inert]')) return;
+  composerFocus = ''; b.focus({preventScroll: true});
+}
+function updateComposerNow(){
   // New agent's intent (page/new_planner.js npNewIntent) lasts only while a new conversation is open.
   if (view.kind !== 'none' && typeof npNewIntent !== 'undefined') { npNewIntent = ''; npNewAgent = {id: '', name: ''}; npNewPack = ''; }
   // Why a voice call from the fresh chat could not start (page/composer_voice.js) lasts only there.
@@ -6918,7 +6937,9 @@ function updateComposer(){
     // startSteps), nothing can be typed or said here: the box is read-only, the round button
     // (so voice mode and its call) and Attach are disabled, and the box says what to do first.
     // Making an agent works on no repository, so New agent and Edit with Haskap are not held.
-    const first = agentIntent ? '' : startStepsFirst();
+    // Only once both steps are known (the account and the chosen repository both read): one
+    // read before the other would lock the box for a moment and take the focus from Attach.
+    const first = agentIntent || !(ghLoaded && metaLoaded) ? '' : startStepsFirst();
     if (first) {
       inp.readOnly = true; $('#attach').disabled = true; $('#file').disabled = true;
       // The round button reads the box as read-only: no voice mode.
