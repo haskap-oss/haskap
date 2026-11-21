@@ -47,7 +47,10 @@
 # GET  /api/agents/c/<id>                   the view (+ roster, + error, + the
 #                                           plan's limit now when its stop is a plan_limit,
 #                                           + here: the chips strip, who's on what, idle
-#                                           agents; + floor: who speaks, who waits)
+#                                           agents; + floor: who speaks, who waits;
+#                                           + workspace: {exists, files} of Haskap's own
+#                                           workspace, whose panel harness.ui.
+#                                           workspace_routes serves)
 # POST /api/agents/c/<id>/say {text, spoken, attachments, acknowledge_partial, library}
 #                                           chat box (202); files go to Haskap, checked
 #                                           as a first message's are; Library items (their
@@ -216,6 +219,12 @@ def view(cid: str) -> tuple[int, dict]:
         if out["floor"]["busy"]:
             out["speaking"] = True
         out["memory_state"] = memory_state(out)
+        # Haskap's own workspace, for its button (harness.ui.workspace_routes has the files).
+        from harness.haskap_agents import workspace
+
+        space = workspace.Workspace(cid)
+        out["workspace"] = {"exists": space.exists(),
+                            "files": space.listing("", limit=0)["files"] if space.exists() else 0}
         from harness.haskap_agents import hosting
 
         if (out.get("stop") or {}).get("kind") == "plan_limit":

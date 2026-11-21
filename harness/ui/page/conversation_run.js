@@ -16,7 +16,8 @@
 //   page/entry_run.js (renderEntryRun: crRun, crNotes, crStrip), page/plan.js (Start run, Open
 //   the run: crOpenPanel); reads GET /api/entry-runs/<id> and its live, deliverables, change,
 //   graph and proposal (harness.ui.host_runs), and POSTs its pause, resume, stop, answer and
-//   proposal; the card's presses go through page/run_cards.js.
+//   proposal; the card's presses go through page/run_cards.js. Opening a run's panel closes
+//   Haskap's workspace panel (page/workspace_panel.js wsClose): one panel beside the chat.
 
 const CONV_RUN_CSS = `
 .cr-strip{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:9px 12px;margin:0 0 14px;
@@ -292,6 +293,8 @@ function crRun(rid, hooks){
   // Opens panel name beside the chat (with deliverable dv chosen in Deliverables).
   me.open = (name, dv) => {
     if (!panels[name]) return;
+    // One panel beside the chat at a time: Haskap's workspace closes (page/workspace_panel.js).
+    if (typeof wsClose === 'function') wsClose(true);
     if (!side.isConnected) { const main = document.querySelector('.main'); if (main) main.append(side); }
     me.panel = name; side.hidden = false;
     const main = document.querySelector('.main'); if (main) main.classList.add('cr-open');

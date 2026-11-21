@@ -24,7 +24,10 @@
 # rename, move and pin are its explicit activity (touch). The records and rules are
 # harness.decide.conversation_trash; the store is harness.decide.conversations.
 # A permanent deletion also drops the conversation's rows from the project context index and
-# the person's knowledge overrides of it (_forget_context).
+# the person's knowledge overrides of it (_forget_context). A conversation with Haskap's
+# workspace (harness.haskap_agents.workspace) stays with it in Trash (listed with its size; the
+# person cannot delete its files there, nor can Haskap write to it), comes back on Restore, and
+# is deleted with it permanently.
 # Sweeper runs sweep() when the server starts and every SWEEP_SECONDS (or when woken after
 # the settings change): it deletes what has been in Trash for the retention, then, when
 # automatic cleanup is on, moves the inactive conversations to Trash. It reads records only
@@ -468,17 +471,36 @@ def purge(state, sid: str, *, confirm=False, by: str = ct.BY_YOU, now=None,
                  "kept_runs": kept, "unapproved": _unapproved(every)}
 
 
-# Deletes conversation with Haskap sid's record file (permanent deletion, from Trash).
-# Returns: {"conversation": whether its file was removed}.
+# Deletes conversation with Haskap sid's record file and its workspace (Haskap's own folder
+#   of files, harness.haskap_agents.workspace, with what is kept of it) (permanent deletion,
+#   from Trash).
+# Returns: {"conversation": whether its file was removed, "workspace": whether it had one}.
 def _remove_planner(sid: str) -> dict:
-    from harness.haskap_agents import conversation
+    from harness.haskap_agents import conversation, workspace
 
+    try:
+        had = workspace.remove(sid)
+    except (OSError, ValueError):
+        had = False
     path = conversation.store() / f"{sid}.json"
     try:
         path.unlink()
-        return {"conversation": True}
+        return {"conversation": True, "workspace": had}
     except FileNotFoundError:
-        return {"conversation": False}
+        return {"conversation": False, "workspace": had}
+
+
+# Returns: The bytes of conversation with Haskap sid's workspace (0 for none, or another kind
+#   of conversation): it stays with the conversation in Trash and comes back on Restore.
+def _workspace_bytes(sid: str) -> int:
+    if not str(sid).startswith("planner-"):
+        return 0
+    try:
+        from harness.haskap_agents import workspace
+
+        return workspace.Workspace(sid).size()
+    except (OSError, ValueError):
+        return 0
 
 
 # Drops what project context holds of conversation sid, deleted permanently: its rows in the
@@ -676,7 +698,8 @@ def trash_view(state, *, now=None) -> tuple[int, dict]:
                       "trashed_at": rec["trashed_at"],
                       "purge_at": ct.stamp(due) if due else "", "days_left": left,
                       "by": by.get(sid, ""), "project_id": rec.get("project_id", ""),
-                      "project_name": project.get("name", ""), "runs": runs.get(sid, 0)})
+                      "project_name": project.get("name", ""), "runs": runs.get(sid, 0),
+                      "workspace_bytes": _workspace_bytes(sid)})
     items.sort(key=lambda x: (x["trashed_at"], order.get(x["id"], -1)), reverse=True)
     return 200, {"items": items, "retention_days": ct.RETENTION_DAYS,
                  "settings": settings_view(state)}

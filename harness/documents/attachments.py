@@ -2,13 +2,17 @@
 # Purpose: Stores files attached to a conversation with Haskap, reads them in a confined worker, and renders them for agents.
 # Used by: harness.agents.{roles,spec}, harness.config, harness.decide.image_inspection,
 #   harness.runtime.record_scope, harness.record.library, harness.ui.server.
-#   Also harness.ui.host_runs, harness.ui.agents_routes, harness.haskap_agents (through those).
+#   Also harness.ui.host_runs, harness.ui.agents_routes, harness.haskap_agents (through those),
+#   harness.ui.uploads (an upload whose name or bytes are already in the Library),
+#   harness.haskap_agents.workspace_tools (index_file: a workspace file handed to a run).
 #   Moved from harness.decide.attachments, kept there as a re-export of this module for the old
 #   system until it is deleted.
 # What may be attached (kind_of, by the file's first bytes and its name): pictures (PNG,
 # JPEG, GIF, WebP), PDF, plain text (Markdown, JSON, YAML, XML, logs, CSV/TSV, source code),
-# Word and OpenDocument text, Excel and OpenDocument spreadsheets, SQLite databases and ZIP
-# archives. Anything else is refused at upload with one sentence (supported_sentence) that
+# Word and OpenDocument text, Excel and OpenDocument spreadsheets, SQLite databases, and ZIP and
+# tar archives (.tar, .tar.gz/.tgz, .tar.xz/.txz, .tar.bz2/.tbz2: Haskap extracts them in its
+# workspace, harness.haskap_agents.workspace). Anything else is refused at upload with one
+# sentence (supported_sentence) that
 # lists what is supported and the size limits, and, when the document readers are not
 # installed, which kinds need ./setup.sh. An attachment is kept as uploaded with its SHA-256.
 # A PDF or text file is read page by page by a confined worker (harness.decide.attach_worker,
@@ -18,13 +22,16 @@
 # only bytes a model is ever sent, as an image, to Haskap (whose models all read
 # images). Documents, databases and archives are not opened here: Haskap reads them
 # with its read-only tools (read_document, query_data, inspect_archive), confined, from a
-# folder of copies of the conversation's files (view_folder) it names as @attachments/...;
+# folder of copies of the conversation's files (view_folder) it names as @attachments/..., or
+# copies into its own workspace to extract and work on (harness.haskap_agents.workspace);
 # a long PDF or text file is read the same way instead of being pasted whole (PASTE_CHARS).
 # Everything reaches the agent as reference material labelled as data, not instructions.
 # Nothing unread is sent as if read: a file still being read or failed cannot be sent, a
 # partly read file only once the person acknowledges its unread pages, and pasted text over
 # the per-message limit is refused, not cut. Layout under the tickets root:
-# attachments/<id>/{original, record.json, text.json, normalised.png}.
+# attachments/<id>/{original, record.json, text.json, normalised.png}. A file of Haskap's
+# workspace handed to a run is kept the same way (index_file: kind "workspace", with its origin)
+# so it shows in the Library like an upload.
 
 from __future__ import annotations
 
@@ -61,6 +68,11 @@ DOCUMENTS = {".docx": ("docx", "Word document"), ".odt": ("odt", "OpenDocument t
              ".ods": ("ods", "OpenDocument spreadsheet")}
 SQLITE_MAGIC = b"SQLite format 3\x00"
 ZIP_MAGIC = b"PK\x03\x04"
+# Tar archives that may be attached: each compression's first bytes and the names it goes by
+# (a plain tar is told by "ustar" at byte 257).
+TAR_KINDS = ((b"\x1f\x8b", (".tar.gz", ".tgz")), (b"BZh", (".tar.bz2", ".tbz2")),
+             (b"\xfd7zXZ\x00", (".tar.xz", ".txz")))
+TAR_SUFFIXES = (".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")
 # A PDF or text file longer than this is not pasted into the agent's message: it is read with
 # the document tools, part by part (when they are installed).
 PASTE_CHARS = 20_000
@@ -143,8 +155,9 @@ def readers_ready() -> bool:
 def supported_sentence(limits: Limits, *, ready: bool | None = None) -> str:
     ready = readers_ready() if ready is None else ready
     return ("Haskap reads pictures (.png, .jpg, .webp, .gif), PDF, Word and OpenDocument text "
-            "(.docx, .odt), spreadsheets (.xlsx, .ods, .csv, .tsv), SQLite databases, ZIP "
-            "archives, and plain text, Markdown, JSON, YAML, XML, logs and source code, up to "
+            "(.docx, .odt), spreadsheets (.xlsx, .ods, .csv, .tsv), SQLite databases, archives "
+            "(.zip, .tar, .tar.gz, .tar.xz, .tar.bz2), and plain text, Markdown, JSON, YAML, XML, "
+            "logs and source code, up to "
             f"{limits.max_bytes / MB:.0f} MB a file and {limits.max_files_per_message} files a "
             "message" + ("" if ready else
                          "; Word, OpenDocument and Excel files need the document readers, "
@@ -158,7 +171,7 @@ def kinds_view(limits: Limits) -> dict:
     return {"sentence": supported_sentence(limits, ready=ready), "max_bytes": limits.max_bytes,
             "max_files": limits.max_files_per_message, "readers_ready": ready,
             "accept": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", *DOCUMENTS, ".db",
-                       ".sqlite", ".sqlite3", ".db3", ".zip", *TEXT_SUFFIXES],
+                       ".sqlite", ".sqlite3", ".db3", ".zip", *TAR_SUFFIXES, *TEXT_SUFFIXES],
             "needs_readers": [] if ready else list(DOCUMENTS)}
 
 
@@ -183,6 +196,8 @@ def kind_of(name: str, data: bytes, limits: Limits | None = None) -> str:
         return "document"
     if data.startswith(ZIP_MAGIC) and suffix == ".zip":
         return "archive"
+    if is_tar(low, data):
+        return "archive"
     if (low.endswith(TEXT_SUFFIXES) or low in TEXT_NAMES) and b"\x00" not in data[:65536]:
         try:
             data[:65536].decode("utf-8")
@@ -193,6 +208,20 @@ def kind_of(name: str, data: bytes, limits: Limits | None = None) -> str:
                 return "text"
     raise AttachmentError(f"{_clean_name(name)} cannot be attached: "
                           + supported_sentence(limits or Limits()))
+
+
+# Returns: Whether a file named ``low`` (lower case) with these first bytes is a tar archive
+#   that may be attached: a plain .tar, or a .tar.gz/.tgz, .tar.xz/.txz or .tar.bz2/.tbz2 whose
+#   bytes start as that compression does.
+def is_tar(low: str, data: bytes) -> bool:
+    if low.endswith(".tar") and data[257:262] == b"ustar":
+        return True
+    return any(data.startswith(magic) and low.endswith(names) for magic, names in TAR_KINDS)
+
+
+# Returns: What an archive is called, by its name: "ZIP archive" or "tar archive".
+def archive_words(name: str) -> str:
+    return "tar archive" if str(name or "").lower().endswith(TAR_SUFFIXES) else "ZIP archive"
 
 
 # Returns: a display label and broad viewer family from the file's bytes and name. Unlike kind_of,
@@ -397,6 +426,43 @@ def start(tickets_root: Path, name: str, data: bytes, limits: Limits) -> dict:
     return rec
 
 
+# Keeps a file of Haskap's workspace that is handed to a run as a record of kind "workspace"
+#   (ready, bound to its conversation, so it is never sent again or discarded), so it shows in
+#   the Library like an upload with where it came from: ``origin`` {"from": "workspace",
+#   "conversation", "path"}. Its bytes are copied, never linked, and never through a link.
+# Returns: The record.
+# Errors: AttachmentError for an empty file or one past the storage limit (in words).
+def index_file(tickets_root: Path, name: str, src: Path, origin: dict) -> dict:
+    import os
+
+    from harness.record import storage
+
+    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        if not size:
+            raise AttachmentError(f"{_clean_name(name)} is empty.")
+        try:
+            storage.check(tickets_root, size, agent="upload", interrupts="")
+        except storage.StorageLimitReached as exc:
+            raise AttachmentError(str(exc)) from None
+        att_id = "att-" + secrets.token_hex(8)
+        d = root_of(tickets_root) / att_id
+        d.mkdir(parents=True, exist_ok=False)
+        digest = hashlib.sha256()
+        with open(d / "original", "xb") as out:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                digest.update(chunk)
+                out.write(chunk)
+    rec = {"id": att_id, "name": _clean_name(name), "kind": "workspace", "bytes": size,
+           "sha256": digest.hexdigest(), "uploaded": _now(), "state": "ready",
+           "session_id": str(origin.get("conversation") or ""), "turn_ts": "", "error": "",
+           "page_count": 0, "read_pages": 0, "ocr_pages": 0, "unreadable": [],
+           "ocr_available": None, "chars": 0, "origin": dict(origin)}
+    _save(tickets_root, rec)
+    return rec
+
+
 # Deletes an attachment's folder; only before it is sent (a sent attachment is part of the record).
 # Errors: AttachmentError for a sent attachment or through load.
 def discard(tickets_root: Path, att_id: str) -> None:
@@ -529,9 +595,14 @@ def _tool_words(r: dict) -> str:
     if r["kind"] == "sqlite":
         return (f"Query it with query_data, source path \"{where}\" (empty sql gives the "
                 "tables and their columns).")
+    if r["kind"] == "archive" and archive_words(r["name"]) == "tar archive":
+        return (f"To read what it holds, copy it into your workspace (workspace_copy_in, "
+                f"attachment \"{where}\") and extract it there (workspace_extract); nothing in it "
+                "is run.")
     if r["kind"] == "archive":
-        return (f"List and read its entries with inspect_archive, path \"{where}\"; nothing "
-                "in it is extracted or run.")
+        return (f"List and read its entries with inspect_archive, path \"{where}\", or copy it "
+                "into your workspace (workspace_copy_in) and extract it there (workspace_extract); "
+                "nothing in it is run.")
     if r.get("format") in ("xlsx", "ods") or r["name"].lower().endswith((".csv", ".tsv", ".tab")):
         return (f"Read its sheets and cells with read_document, path \"{where}\", or query "
                 "its rows with query_data" + (" (CSV and TSV files)." if r["kind"] == "text"
@@ -563,7 +634,8 @@ def for_agent(tickets_root: Path, att_ids: list[str], *, pictures: dict | None =
         if r.get("kind") not in ("pdf", "text"):
             label = (DOCUMENTS.get(Path(r["name"].lower()).suffix, ("", "document"))[1]
                      if r["kind"] == "document" else
-                     {"sqlite": "SQLite database", "archive": "ZIP archive"}.get(r["kind"], "file"))
+                     {"sqlite": "SQLite database", "archive": archive_words(r["name"])}.get(
+                         r["kind"], "file"))
             blocks.append(f"ATTACHMENT {n} of {len(att_ids)}: \"{r['name']}\" ({label}, "
                           f"{r['bytes']:,} bytes, sha256 {r['sha256'][:16]}). {data} "
                           + (_tool_words(r) if tools and (readers or r["kind"] != "document")

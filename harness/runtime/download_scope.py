@@ -1,6 +1,7 @@
 # harness/runtime/download_scope.py
 # Purpose: Builds one agent call's download approval and risky-action checking hooks.
-# Used by: harness.agents.roles, harness.agents.sdk_stages and harness.agents.confined_terminal.
+# Used by: harness.agents.roles, harness.agents.sdk_stages and harness.agents.confined_terminal;
+#   harness.haskap_agents.workspace (check_command before each command in Haskap's workspace).
 
 from __future__ import annotations
 

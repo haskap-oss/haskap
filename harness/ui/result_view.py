@@ -3,7 +3,8 @@
 #   recorded, the viewer that shows it (report, diff, image, audio, video, findings table, JSON,
 #   slide deck or 3D model download, a web or game build in a sandboxed frame), and its bytes.
 # Used by: harness.ui.entries_routes (GET /api/run/<id>/results, /api/run/<id>/result, POST
-#   /api/run/<id>/result-frame) and harness.ui.server (GET /result-frame/<token>/<path>).
+#   /api/run/<id>/result-frame) and harness.ui.server (GET /result-frame/<token>/<path>);
+#   harness.ui.workspace_routes (the viewer and content type of a file of Haskap's workspace).
 #
 # Read only. The outputs are the ones the run recorded in its audit log (adapter_finished:
 # name, artifact kind, path inside the run folder, sha256); nothing in a request names a file
