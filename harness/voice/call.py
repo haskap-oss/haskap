@@ -23,6 +23,14 @@
 # transcribed (voice input's model) when they stop, and goes into the queue. Words heard that are
 # only the member's own last sentences (its voice from the speakers) are left out.
 #
+# The group's floor (harness.haskap_agents.floor), as in the chat: the person first, then the
+# guests they named, then the guests whose claimed topic it is about, which raise a hand (their
+# tile says "Hand raised") instead of speaking and wait until Haskap gives them the floor, at most
+# two guest replies per thing the person says unless they ask for more. The person's voice cuts
+# off a guest writing its reply as well as one speaking, and a raised hand keeps waiting while
+# they talk. Guests already in the conversation stay when the call ends; the ones that joined for
+# the call leave with it ("Critic left · the call ended").
+#
 # The stage (see "the stage" below): Haskap is its only presenter. It shows one thing at a time
 # (an item as the chat shows it, a slide deck, the blank board) and draws over it by anchors,
 # with cue marks in its speech that move the stage as it talks; the person can page, stop,
@@ -149,26 +157,31 @@ class Agents:
             if "already here" not in str(exc):
                 raise
 
-    def dismiss(self, cid: str, gid: str) -> None:
+    # Guest gid leaves the conversation (why: groupchat.LEFT, said on its quiet line).
+    def dismiss(self, cid: str, gid: str, why: str = "removed") -> None:
         import contextlib
 
         from harness.haskap_agents import groupchat
         from harness.haskap_agents.conversation import AgentError
 
         with contextlib.suppress(AgentError):
-            groupchat.dismiss(cid, gid, root=self.root)
+            groupchat.dismiss(cid, gid, why=why, root=self.root)
 
-    # Guest gid speaks once on text (a cold start, as a mention's: the task, its plan and the
-    #   facts the guest-memory setting gives guests). person: the person said text to it (it is
-    #   recorded as their message). Returns: the guest's card.
+    # Guest gid speaks once on text (a new session, as a mention's: the task, its plan, who is on
+    #   what, and the facts the guest-memory setting gives guests). person: the person said text
+    #   to it (it is recorded as their message); joined: it raised its hand (text landed in its
+    #   area) and was given the floor. Its reply is written with the floor's stop
+    #   (harness.haskap_agents.floor): the person's voice cuts it off.
+    # Returns: the guest's card ({"stopped": True, ...} when it was cut off).
     def guest_speak(self, cid: str, gid: str, text: str, *, person: bool = False,
-                    spoken: bool = False) -> dict:
-        from harness.haskap_agents import groupchat
+                    spoken: bool = False, joined: bool = False) -> dict:
+        from harness.haskap_agents import floor, groupchat
         from harness.haskap_agents.conversation import Busy, _lock
 
         lock = _lock(cid)
         if not lock.acquire(timeout=BUSY_WAIT):
             raise Busy("Someone is speaking in this conversation; wait for them to finish.")
+        fl = floor.of(cid)
         try:
             conv = self.conv(cid)
             row = next((x for x in conv.doc.get("guests") or [] if x["id"] == gid), None)
@@ -176,12 +189,24 @@ class Agents:
                 raise Busy(f"{gid} is not in the conversation")
             if person:
                 conv.add("person", text, to=[gid], **({"spoken": True} if spoken else {}))
+            cancel = fl.begin(gid)
             card = groupchat._speak(conv, row, text, self.opener,
-                                    asked="person" if person else "haskap")
+                                    asked="person" if person else "haskap",
+                                    cancelled=cancel.is_set, joined=joined,
+                                    label=groupchat.JOIN_LABEL if joined else "")
             conv.save()
             return card
         finally:
+            fl.end(gid)
             lock.release()
+
+    # Returns: The guests of ``ids`` whose claimed topic ``text`` is about (in the order they
+    #   joined): the ones that raise a hand.
+    def in_area(self, cid: str, text: str, ids) -> list[str]:
+        from harness.haskap_agents import floor
+
+        conv = self.conv(cid)
+        return [a for a in floor.area(conv, text, f"call:{secrets.token_hex(6)}") if a in ids]
 
     # Applies fn(conv) to the conversation and saves it, waiting up to wait seconds for a turn
     #   running in it; past that, it is applied anyway when force, else not at all.
@@ -239,6 +264,12 @@ class Call:
         self.title = ""
         self.untitled = False
         self.guests_for_call: set[str] = set()
+        # The floor on the call (harness.haskap_agents.floor): guests with a hand raised, in the
+        #   order they raised it (they speak when Haskap gives them the floor), how many times the
+        #   person's voice cut someone off, and each guest's last card.
+        self.hands: list[str] = []
+        self.cuts = 0
+        self.cards: dict[str, dict] = {}
         # The speakers of voice sources other than the engine's local voices, opened once each
         #   (harness.voice.speech.VoiceSource).
         self.speakers: dict[str, object] = {}
@@ -340,8 +371,10 @@ class Call:
             with contextlib.suppress(Exception):
                 sp.close()
         for m in list(self.members):
-            if m.kind == "guest":
-                self.agents.dismiss(self.cid, m.id)
+            # The guests who joined for the call leave with it; the ones already in the
+            # conversation stay (agents stay until they leave).
+            if m.kind == "guest" and m.id in self.guests_for_call:
+                self.agents.dismiss(self.cid, m.id, "call")
         minutes = max(1, round((time.time() - self.started) / 60))
 
         def note(c) -> None:
@@ -410,18 +443,43 @@ class Call:
             self._put(("heard", seg))
         return {"speech": bool(got.get("speech")), "barge": barge}
 
-    # Stops the member speaking now, because the person started talking.
+    # Stops the member speaking now, because the person started talking: its words not yet
+    #   played, and a guest's reply still being written (the floor's stop,
+    #   harness.haskap_agents.floor). Raised hands stay up and wait for the floor.
     # Returns: Whether one was stopped.
     def barge(self) -> bool:
+        if self.muted:
+            return False
+        writing = self._cut_writing()
         with self.mu:
             talk = self.talk
-            if talk is None or talk["cancel"].is_set() or self.muted:
-                return False
+            if talk is None or talk["cancel"].is_set():
+                if writing:
+                    self.cuts += 1
+                return writing
+            self.cuts += 1
             talk["cancel"].set()
             m = self.member(talk["member"])
             name = m.name if m else "they"
             drop = list(talk["clips"])
         self.emit("barge", member=talk["member"], name=name, utterance=talk["id"], clips=drop,
+                  text=f"You started talking, so {name} stopped")
+        return True
+
+    # A guest writing its reply now (it has the floor, not yet speaking) stops: the person
+    #   started talking. Returns: whether one was stopped.
+    def _cut_writing(self) -> bool:
+        from harness.haskap_agents import floor
+
+        fl = floor.of(self.cid)
+        with fl.mu:
+            gid = fl.speaker
+            if not gid or gid == floor.HASKAP or fl.cancel.is_set():
+                return False
+            fl.cancel.set()
+        m = self.member(gid)
+        name = m.name if m else gid
+        self.emit("barge", member=gid, name=name, utterance="", clips=[],
                   text=f"You started talking, so {name} stopped")
         return True
 
@@ -497,9 +555,17 @@ class Call:
                 out.append(m.id)
         return out
 
-    # What the person said or typed: invites and removals it asks for, else a guest it speaks to
-    #   (then Haskap replies to the guest), else Haskap's turn.
+    # What the person said or typed: invites and removals it asks for, else the guests it speaks
+    #   to, else Haskap's turn. Haskap's floor control holds as in the chat
+    #   (harness.haskap_agents.floor): the person, then the guests they named, then the guests
+    #   whose topic it is about, which raise a hand instead of speaking and wait until Haskap gives
+    #   them the floor (at most REPLY_CAP guest replies in all unless the person asks for more);
+    #   Haskap then replies to them. The person's voice cuts anyone off (barge), and a raised hand
+    #   keeps waiting while they speak.
     def route(self, text: str, spoken: bool) -> None:
+        from harness.haskap_agents import floor
+
+        cuts = self.cuts
         if self.untitled:
             self.untitled = False
             self.title = text[:120]
@@ -511,7 +577,7 @@ class Call:
                 "person", text, **({"spoken": True} if spoken else {})))
             self.emit("chat")
             for gid in remove:
-                self.remove(gid)
+                self.remove(gid, "told")
             spoke = []
             for gid in invite:
                 if self.invite(gid) and self.guest_turn(gid, text):
@@ -520,15 +586,69 @@ class Call:
                 self.haskap_replies(spoke)
             return
         to = self.addressed(text)
+        on = [m.id for m in self.members if m.kind == "guest" and m.id not in to]
+        for gid in self.agents.in_area(self.cid, text, on):
+            self.raise_hand(gid)
+        more = floor.asks_for_more(text, len(to))
+        room = None if more else max(0, floor.REPLY_CAP - len(to))
         if to:
             spoke = []
             for i, gid in enumerate(to):
                 if self.guest_turn(gid, text, person=i == 0, spoken=spoken):
                     spoke.append(self.member(gid).name)
-            if spoke:
+            if self.cuts == cuts:
+                spoke += [n for n in self.give_floor(text, cuts, room) if n not in spoke]
+            if spoke and self.cuts == cuts:
                 self.haskap_replies(spoke)
             return
         self.haskap_turn(text, spoken)
+        worried = self.give_floor(text, cuts, room)
+        if worried and self.cuts == cuts:
+            self.haskap_replies(worried)
+
+    # Guest gid raises a hand (its tile says so); it waits for the floor.
+    def raise_hand(self, gid: str) -> None:
+        from harness.haskap_agents import floor
+
+        m = self.member(gid)
+        if m is None or gid in self.hands:
+            return
+        self.hands.append(gid)
+        floor.of(self.cid).raise_hand(gid)
+        self._set_state(m, "hand")
+
+    def _lower_hand(self, gid: str) -> None:
+        from harness.haskap_agents import floor
+
+        if gid in self.hands:
+            self.hands.remove(gid)
+        floor.of(self.cid).lower_hand(gid)
+        m = self.member(gid)
+        if m is not None and m.state == "hand":
+            self._set_state(m, "waiting")
+
+    # Haskap gives the floor to the raised hands in order, at most ``room`` of them (None: all),
+    #   on what the person said (``text``); none while the person has spoken again since
+    #   (``cuts``: they cut someone off, or said more that waits in the queue): the hands stay up.
+    # Returns: The names of the ones that spoke with concerns (Haskap answers them).
+    def give_floor(self, text: str, cuts: int, room: int | None) -> list[str]:
+        worried = []
+        given = 0
+        for gid in list(self.hands):
+            if self.ended or self.cuts != cuts or self.jobs:
+                break
+            if room is not None and given >= room:
+                self._lower_hand(gid)          # its point waits for the next turn of the talk
+                continue
+            self._lower_hand(gid)
+            m = self.member(gid)
+            if m is None:
+                continue
+            given += 1
+            if self.guest_turn(gid, text, joined=True) and \
+                    self.cards.get(gid, {}).get("verdict") in ("concerns", "disagree"):
+                worried.append(m.name)
+        return worried
 
     # Haskap's turn on text, said aloud; then the guests it invited join and speak.
     def haskap_turn(self, text: str, spoken: bool) -> None:
@@ -556,18 +676,24 @@ class Call:
         self._say_new(m, before, "planner")
         self.follow_invites()
 
-    # Guest gid speaks once on text, said aloud. Returns: whether it answered.
+    # Guest gid speaks once on text, said aloud (joined: it had raised its hand and was given
+    #   the floor). The person's voice cuts it off, while it writes or while it speaks.
+    # Returns: whether it answered.
     def guest_turn(self, gid: str, text: str, *, person: bool = False,
-                   spoken: bool = False) -> bool:
+                   spoken: bool = False, joined: bool = False) -> bool:
         m = self.member(gid)
         if m is None:
             return False
         before = self._count()
         self._set_state(m, "thinking")
         try:
-            card = self.agents.guest_speak(self.cid, gid, text, person=person, spoken=spoken)
+            card = self.agents.guest_speak(self.cid, gid, text, person=person, spoken=spoken,
+                                           joined=joined)
         finally:
             self._set_state(m, "waiting")
+        self.cards[gid] = card
+        if card.get("stopped"):
+            return False                   # cut off while it wrote: nothing of it is said
         if not self._say_new(m, before, "guest", guest=gid):
             # It gave a verdict and no words: its summary is said.
             self.speak(m, str(card.get("summary") or ""))
@@ -764,7 +890,9 @@ class Call:
         return True
 
     # Guest gid leaves the call (and the conversation). Returns: whether it was on the call.
-    def remove(self, gid: str) -> bool:
+    #   why: how its quiet line says it left (groupchat.LEFT: "removed" by the page's Remove,
+    #   "told" when the person said so).
+    def remove(self, gid: str, why: str = "removed") -> bool:
         m = self.member(gid)
         if m is None or m.kind != "guest":
             return False
@@ -772,7 +900,9 @@ class Call:
             if self.talk is not None and self.talk["member"] == gid:
                 self.talk["cancel"].set()
             self.members = [x for x in self.members if x.id != gid]
-        self.agents.dismiss(self.cid, gid)
+        if gid in self.hands:
+            self.hands.remove(gid)
+        self.agents.dismiss(self.cid, gid, why)
         self._members_changed()
         self.emit("left", member=gid, name=m.name)
         self.emit("chat")

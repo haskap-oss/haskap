@@ -216,7 +216,7 @@ def test_saying_invite_the_reviewer_brings_it_in_with_its_own_voice(tmp_path):
     # "Remove the Reviewer" lets it go.
     c.route("Remove the Reviewer, thanks.", spoken=True)
     assert c.member("reviewer") is None
-    assert ("system", "Reviewer left the conversation") in [
+    assert ("system", "Reviewer left · you said it can go") in [
         (m["who"], m["text"]) for m in _messages(tmp_path, cid)]
 
 
@@ -284,7 +284,7 @@ def test_leaving_ends_the_call_and_the_conversation_goes_on_as_chat(tmp_path):
     said = [(m["who"], m["text"]) for m in v["messages"]]
     assert said[-1][0] == "system" and said[-1][1].startswith("Voice call ended · ")
     assert ("planner", "On the call.") in said and v["guests"] == []
-    assert ("system", "Critic left the conversation") in said
+    assert ("system", "Critic left · the call ended") in said
     assert v["call"]["live"] is False
     # The next message is plain chat: no call note, no call tools.
     v = planner.say(cid, "Now I type.", root=tmp_path, opener=op)
