@@ -194,7 +194,10 @@ def program(entry: Entry, installed_dir: Path) -> Path:
 # Returns: The folder this pin of ``entry`` installs into.
 def install_dir(entry: Entry) -> Path:
     lock = lock_sha256(entry)
-    name = entry.manifest.upstream.commit[:12] + (f"-{lock[:12]}" if lock else "")
+    # A vendor terms source (no commit) is named by its terms' date.
+    up = entry.manifest.upstream
+    name = (up.commit[:12] or f"terms{up.tag.replace('-', '')}") + (
+        f"-{lock[:12]}" if lock else "")
     return toolchains.install_root() / "entries" / entry.id / name
 
 

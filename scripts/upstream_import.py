@@ -12,6 +12,18 @@
 #
 #   .venv/bin/python scripts/upstream_import.py ID REPO_URL COMMIT --licence SPDX [--tag TAG]
 #       [--keep PATH ...] [--system | --non-free] [--replace]
+#   .venv/bin/python scripts/upstream_import.py ID TERMS_URL --vendor-terms --non-free
+#       --licence LICENSEREF --extract JSON --date YYYY-MM-DD [--sha256 HEX] [--replace]
+#
+# --vendor-terms is for a vendor with no licensed repository at all (a program published only as
+# downloads under the vendor's own terms: Valve's SteamCMD under the Steam Subscriber Agreement,
+# Google's Android SDK under its licence agreement): instead of a commit, the record pins the
+# terms' URL, how their text is taken from that page (--extract: '{"whole": true}', '{"xml_element":
+# "license", "id": "android-sdk-license"}' or '{"html_id": "ssa_body"}'), the sha256 of that text
+# and the date the vendor gives the terms (--date, as the text states it). The folder holds the
+# text alone (TERMS.txt or TERMS.html), restored by harness.entries.upstream only while the
+# vendor serves the same text. --sha256, when given, must be what is fetched (the text read and
+# pinned beforehand). Only in nonfree_upstream/: terms that are a vendor's own are not free.
 #
 # Which folder a licence goes in is not the importer's choice (harness.entries.areas): a licence
 # that is not free is imported only with --non-free, and --non-free takes only a licence that
@@ -51,12 +63,78 @@ def _licensed(d: Path) -> bool:
                for p in d.iterdir())
 
 
+# Imports a vendor terms record (--vendor-terms, see the header) for ``args``.
+# Returns: The exit code.
+def _vendor_terms(ap: argparse.ArgumentParser, args) -> int:
+    import json
+
+    if args.commit or args.keep or args.tag or args.system:
+        ap.error("--vendor-terms takes no COMMIT, --keep, --tag or --system: its terms are its pin")
+    if not args.non_free or areas.is_free(args.licence):
+        ap.error("--vendor-terms is for a vendor's own terms: a licence that is not free, "
+                 "with --non-free")
+    if not args.repo.startswith("https://"):
+        ap.error("TERMS_URL must be an https URL")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.date):
+        ap.error("--date is the date the vendor gives the terms, YYYY-MM-DD")
+    try:
+        extract = json.loads(args.extract)
+    except ValueError:
+        ap.error("--extract is JSON (see the header)")
+    if not isinstance(extract, dict):
+        ap.error("--extract is a JSON object")
+    dest = ROOT / upstream.NONFREE / args.id
+    for other in (f for f in upstream.FOLDERS if f != upstream.NONFREE):
+        if (ROOT / other / args.id).exists():
+            ap.error(f"{args.id} is already in {other}/; one id names one pinned source")
+    if dest.exists() and not args.replace:
+        print(f"{upstream.NONFREE}/{args.id} is already imported; pass --replace to move its "
+              "pin", file=sys.stderr)
+        return 1
+    try:
+        text = upstream.fetch_terms(args.repo, extract)
+    except (ValueError, OSError) as exc:
+        print(f"the terms could not be taken from {args.repo}: {exc}", file=sys.stderr)
+        return 1
+    with tempfile.TemporaryDirectory(prefix="upstream-import-") as tmp:
+        work = Path(tmp) / "src"
+        work.mkdir()
+        name, digest = upstream.place_terms(work, extract, text)
+        if args.sha256 and digest != args.sha256:
+            print(f"the terms fetched have sha256 {digest}, not the {args.sha256} given",
+                  file=sys.stderr)
+            return 1
+        record = upstream.write_terms_record(
+            work, terms={"url": args.repo, "extract": extract, "file": name, "sha256": digest,
+                         "date": args.date},
+            licence=args.licence, imported=dt.datetime.now(dt.UTC).strftime("%Y-%m-%d"))
+        staged = dest.with_name(dest.name + ".importing")
+        shutil.rmtree(staged, ignore_errors=True)
+        shutil.copytree(work, staged, symlinks=True)
+        shutil.rmtree(dest, ignore_errors=True)
+        staged.rename(dest)
+    print(f"{upstream.NONFREE}/{args.id}: the terms at {args.repo} of {args.date} ({name}, "
+          f"sha256 {digest}; tree {record['tree_sha256'][:12]}); track its record with "
+          f"git add -f {upstream.NONFREE}/{args.id}/{upstream.RECORD}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("id")
     ap.add_argument("repo")
-    ap.add_argument("commit")
+    ap.add_argument("commit", nargs="?", default="")
     ap.add_argument("--licence", required=True)
+    ap.add_argument("--vendor-terms", dest="vendor_terms", action="store_true",
+                    help="pin a vendor's terms page (no repository): REPO_URL is the terms' "
+                         "URL, with --extract and --date; only with --non-free")
+    ap.add_argument("--extract", default="",
+                    help="with --vendor-terms: how the terms' text is taken from the page, as "
+                         "JSON")
+    ap.add_argument("--date", default="",
+                    help="with --vendor-terms: the date the vendor gives the terms (YYYY-MM-DD)")
+    ap.add_argument("--sha256", default="",
+                    help="with --vendor-terms: the sha256 the terms' text must have")
     ap.add_argument("--tag", default="")
     ap.add_argument("--keep", action="append", default=[],
                     help="import only this path of the repository (repeatable)")
@@ -75,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     keep = tuple(k.strip("/") for k in args.keep)
     if any(not k or ".." in Path(k).parts for k in keep):
         ap.error("--keep takes paths inside the repository")
+    if args.vendor_terms:
+        return _vendor_terms(ap, args)
     if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
         ap.error("COMMIT must be a full 40-character commit id")
     if not args.repo.startswith("https://"):

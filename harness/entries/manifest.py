@@ -102,6 +102,10 @@ class Upstream(_Strict):
     licence: str
     licence_files: tuple[str, ...] = ("LICENSE",)
     authors: str = ""
+    # "git" (a repository at a commit) or "vendor-terms": a vendor with no licensed repository
+    # (a program published only as downloads), whose source record pins its terms instead
+    # (harness.entries.upstream: repo is the terms' URL, no commit, tag the terms' date).
+    kind: Literal["git", "vendor-terms"] = "git"
 
     @field_validator("repo")
     @classmethod
@@ -1774,7 +1778,17 @@ class EntryManifest(_Strict):
                 why = "" if folder == "catalog_upstream" else (
                     f" ({areas.shown(self.upstream.licence)} is not a free licence)")
                 raise ValueError(f"source.path must be {folder}/{self.id}{why}")
-            if not self.upstream.commit:
+            if self.upstream.kind == "vendor-terms":
+                # A vendor's terms are its pin: no commit, the terms' date as its tag, and only
+                # for terms that are not free.
+                if self.upstream.commit or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",
+                                                            self.upstream.tag):
+                    raise ValueError("a vendor terms source has no upstream.commit and its "
+                                     "terms' date (YYYY-MM-DD) as upstream.tag")
+                if folder != "nonfree_upstream":
+                    raise ValueError("a vendor terms source is under the vendor's own terms, "
+                                     "which are not free")
+            elif not self.upstream.commit:
                 raise ValueError("upstream.commit is required with a source copy")
         ids = [e.id for e in self.entry_points]
         if len(ids) != len(set(ids)):

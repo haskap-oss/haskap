@@ -328,6 +328,15 @@ def collect(base: Path | None = None, only: tuple[str, ...] = ()) -> tuple[
                             authors=m.upstream.authors, paths=[], status="refused",
                             reason=f"{m.name} is proprietary and has no source here: its "
                                    "pinned binary runs as published, never copied"))
+        elif m.upstream.kind == "vendor-terms":
+            # A vendor's terms page, pinned by its text's sha256: there is no repository to
+            # mirror, and the terms are the vendor's to serve.
+            pins.append(Pin(entry=e.id, repo=m.upstream.repo, commit="",
+                            upstream_tag=m.upstream.tag, licence=m.upstream.licence,
+                            licence_files=list(m.upstream.licence_files),
+                            authors=m.upstream.authors, paths=[], status="refused",
+                            reason=f"{m.name}'s source record is its vendor's terms, which "
+                                   "only the vendor serves"))
         else:
             record = upstream.read_record(e.source_dir)
             pin = Pin(entry=e.id, repo=record["repo"], commit=record["commit"],

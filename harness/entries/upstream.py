@@ -17,6 +17,16 @@
 # mirror is set (harness.runtime.mirror), the same commit is fetched from the mirror, and
 # accepted by the same tree hash.
 #
+# A vendor with no licensed repository at all (Valve's SteamCMD, Google's Android SDK: programs
+# published only as downloads, under the vendor's own terms) has a "vendor terms" record instead
+# (VENDOR_TERMS, only in nonfree_upstream/): the terms' URL, how the terms' text is taken from
+# that page (``extract``: the page whole, the text of one XML element, or one HTML element by its
+# id), the sha256 of that text and the date the vendor gives it, and no commit. Its folder holds
+# that text alone (TERMS.txt, or TERMS.html for an HTML element), fetched from the URL by
+# ``restore`` and kept only when its sha256 is the record's: the terms an entry is used under are
+# the ones pinned, and a vendor who changes them is found (the restore is refused), never
+# followed. scripts/upstream_import.py --vendor-terms writes one.
+#
 # The tree hash covers every regular file and symlink under the folder except the record
 # (sorted relative path, file mode's executable bit, and the sha256 of the content or the
 # link target), so it does not depend on the order files were written or on timestamps.
@@ -42,6 +52,12 @@ SYSTEM = "system_upstream"
 NONFREE = "nonfree_upstream"
 FOLDERS = (CATALOG, SYSTEM, NONFREE)
 FIELDS = ("repo", "commit", "tag", "licence", "imported", "tree_sha256")
+# The kind of a vendor terms record (see the header) and the fields of its "terms".
+VENDOR_TERMS = "vendor-terms"
+TERMS_FIELDS = ("url", "extract", "file", "sha256", "date")
+# The most a terms page may be (a licence page is tens of kilobytes; Google's
+# repository2-3.xml under a megabyte).
+MAX_TERMS_PAGE = 16 << 20
 
 
 # Returns: The sha256 of the tree under ``root`` as described above.
@@ -86,10 +102,105 @@ def read_record(root: Path) -> dict:
         raise ValueError(f"{path}: no readable upstream record ({exc})") from exc
     if not isinstance(data, dict):
         raise ValueError(f"{path}: the upstream record is not a JSON object")  # noqa: TRY004
-    missing = [f for f in FIELDS if not data.get(f) and f != "tag"]
+    terms = data.get("kind") == VENDOR_TERMS
+    # A vendor terms record has no commit (there is no repository): its terms are its pin.
+    missing = [f for f in FIELDS if not data.get(f) and f != "tag"
+               and not (terms and f == "commit")]
+    if terms:
+        t = data.get("terms") if isinstance(data.get("terms"), dict) else {}
+        missing += [f"terms.{f}" for f in TERMS_FIELDS if not t.get(f)]
+        if data.get("commit"):
+            missing.append("no commit (a vendor terms record has none)")
+    elif data.get("kind"):
+        raise ValueError(f"{path}: no such kind of upstream record: {data.get('kind')!r}")
     if missing:
         raise ValueError(f"{path}: upstream record lacks {', '.join(missing)}")
     return data
+
+
+# Writes the vendor terms record for ``root``, which already holds the terms' text (written by
+#   ``place_terms``), with its tree hash computed now. ``terms``: {"url", "extract", "file",
+#   "sha256", "date"}.
+# Returns: The record written.
+def write_terms_record(root: Path, *, terms: dict, licence: str, imported: str) -> dict:
+    record = {"kind": VENDOR_TERMS, "repo": terms["url"], "commit": "", "tag": terms["date"],
+              "licence": licence, "imported": imported,
+              "terms": {k: terms[k] for k in TERMS_FIELDS},
+              "tree_sha256": tree_sha256(root)}
+    (Path(root) / RECORD).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return record
+
+
+# Returns: The text ``extract`` takes from page ``page`` (bytes), as bytes: the page whole
+#   ({"whole": true}); the text of the one XML element of tag "xml_element" whose id attribute
+#   is "id" (Google's <license id="android-sdk-license"> in repository2-3.xml); or the inner HTML
+#   of the one element whose id is "html_id" (Valve's <div id="ssa_body">), as the page has it.
+# Errors: ValueError when the extract is not one of those, or does not find exactly one.
+def extract_terms(page: bytes, extract: dict) -> bytes:
+    import re
+
+    if extract == {"whole": True}:
+        return page
+    if set(extract) == {"xml_element", "id"}:
+        import xml.etree.ElementTree as ET
+
+        try:
+            root = ET.fromstring(page)
+        except ET.ParseError as exc:
+            raise ValueError(f"the terms page is not XML: {exc}") from exc
+        found = [el for el in root.iter(str(extract["xml_element"]))
+                 if el.get("id") == str(extract["id"])]
+        if len(found) != 1:
+            raise ValueError(f"the terms page has {len(found)} <{extract['xml_element']} "
+                             f"id={extract['id']!r}> elements, not one")
+        return (found[0].text or "").encode("utf-8")
+    if set(extract) == {"html_id"}:
+        text = page.decode("utf-8")
+        want = str(extract["html_id"])
+        opened = list(re.finditer(rf'<(\w+)\b[^>]*\bid="{re.escape(want)}"[^>]*>', text))
+        if len(opened) != 1:
+            raise ValueError(f"the terms page has {len(opened)} elements with id {want!r}, "
+                             "not one")
+        tag, start = opened[0].group(1), opened[0].end()
+        depth = 1
+        for m in re.finditer(rf"<(/?){tag}\b[^>]*>", text[start:], re.IGNORECASE):
+            depth += -1 if m.group(1) else 1
+            if depth == 0:
+                return text[start:start + m.start()].encode("utf-8")
+        raise ValueError(f"the element with id {want!r} is not closed")
+    raise ValueError(f"no such terms extract: {extract!r} (whole; xml_element and id; or "
+                     "html_id)")
+
+
+# Returns: The terms text's file name for ``extract``: TERMS.html for an HTML element, else
+#   TERMS.txt.
+def terms_file(extract: dict) -> str:
+    return "TERMS.html" if "html_id" in extract else "TERMS.txt"
+
+
+# Fetches ``url`` (https only, at most MAX_TERMS_PAGE) and takes its terms text (extract_terms).
+# Returns: The text, as bytes.
+# Errors: ValueError for a URL that is not https, a page too big, or an extract that does not
+#   find its text; OSError (urllib's URLError) when it cannot be fetched.
+def fetch_terms(url: str, extract: dict) -> bytes:
+    import urllib.request
+
+    if not url.startswith("https://"):
+        raise ValueError(f"a terms URL is https: {url}")
+    req = urllib.request.Request(url, headers={"User-Agent": "Haskap-installer"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        page = resp.read(MAX_TERMS_PAGE + 1)
+    if len(page) > MAX_TERMS_PAGE:
+        raise ValueError(f"the terms page at {url} is larger than {MAX_TERMS_PAGE} bytes")
+    return extract_terms(page, extract)
+
+
+# Writes terms text ``text`` into folder ``work`` as its terms file (terms_file).
+# Returns: (the file's name, the text's sha256).
+def place_terms(work: Path, extract: dict, text: bytes) -> tuple[str, str]:
+    name = terms_file(extract)
+    (Path(work) / name).write_bytes(text)
+    return name, hashlib.sha256(text).hexdigest()
 
 
 # Writes the record for ``root`` with its tree hash computed now. ``paths``: for a copy of
@@ -225,13 +336,25 @@ def restore(root: Path) -> str:
 def restore_from(root: Path) -> tuple[str, str]:
     root = Path(root)
     record = read_record(root)
+    pin = record["commit"][:12] or f"its terms of {record.get('tag') or '?'}"
     if refusal(root, record["commit"]) == "":
-        return f"{root.name}: unchanged at {record['commit'][:12]}", ""
+        return f"{root.name}: unchanged at {pin}", ""
     with tempfile.TemporaryDirectory(prefix="upstream-restore-") as tmp:
         work = Path(tmp) / "src"
         work.mkdir()
-        source = fetch(record["repo"], record["commit"], work,
-                       tuple(record.get("paths") or ()))
+        if record.get("kind") == VENDOR_TERMS:
+            # A vendor's terms: fetched from its page and kept only when the text is the pinned
+            # text (terms the vendor has changed are refused here, never followed).
+            t = record["terms"]
+            name, digest = place_terms(work, t["extract"], fetch_terms(t["url"], t["extract"]))
+            if name != t["file"] or digest != t["sha256"]:
+                raise ValueError(f"{root.name}: the terms at {t['url']} are not the pinned "
+                                 f"text (sha256 {digest[:12]}, pinned {t['sha256'][:12]}): "
+                                 "the vendor may have changed them")
+            source = "upstream"
+        else:
+            source = fetch(record["repo"], record["commit"], work,
+                           tuple(record.get("paths") or ()))
         got = tree_sha256(work)
         if got != record["tree_sha256"]:
             raise ValueError(f"{root.name}: what {record['repo']} serves at "
@@ -246,7 +369,7 @@ def restore_from(root: Path) -> tuple[str, str]:
         root.rename(old)
         staged.rename(root)
         shutil.rmtree(old, ignore_errors=True)
-    line = f"{root.name}: restored at {record['commit'][:12]} (tree {record['tree_sha256'][:12]})"
+    line = f"{root.name}: restored at {pin} (tree {record['tree_sha256'][:12]})"
     if source == "mirror":
         line += f", from Haskap's mirror: {record['repo']} could not serve it"
     return line, source

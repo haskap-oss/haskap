@@ -98,6 +98,9 @@ def load_one(entry_id: str, base: Path | None = None) -> Entry:
         record = upstream.read_record(source_dir)
     except ValueError as exc:
         raise ValueError(f"entry {entry_id!r}: {exc}") from exc
+    if (record.get("kind") or "git") != m.upstream.kind:
+        raise ValueError(f"entry {entry_id!r}: {source_dir} holds a {record.get('kind') or 'git'}"
+                         f" record, the manifest's upstream is {m.upstream.kind}")
     if record["commit"] != m.upstream.commit:
         raise ValueError(f"entry {entry_id!r}: {source_dir} holds commit "
                          f"{record['commit'][:12]}, the manifest pins "

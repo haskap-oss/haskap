@@ -76,6 +76,17 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
     "LicenseRef-PortSwigger-Burp-Terms": (("Used under PortSwigger's terms: Community is free, "
                                            "Professional needs your own paid licence; it may "
                                            "not be copied or changed"), "own-plan"),
+    # Valve's Steam Subscriber Agreement, which SteamCMD is used under with the person's own
+    # Steam account (publishing a game also needs their Steamworks partner account).
+    "LicenseRef-Steam-Subscriber-Agreement": (("Used with your own Steam account under Valve's "
+                                               "Steam Subscriber Agreement; it may not be "
+                                               "copied or changed"), "own-plan"),
+    # Google's Android Software Development Kit License Agreement: the SDK may be used only to
+    # develop apps for compatible implementations of Android, and the person accepts it in the
+    # entry's Setup before it is installed (harness.entries.licence_accept).
+    "LicenseRef-Android-SDK-License": (("Free from Google, only for making apps for Android, "
+                                        "once you accept Google's licence agreement; it may not "
+                                        "be copied or changed"), "android-apps"),
 }
 # A non-free licence this table does not know: Haskap cannot say what it allows, so it asks.
 UNKNOWN = ("Not an open-source licence Haskap knows; its licence text says what it allows",
@@ -91,6 +102,8 @@ SHOWN = {
     "LicenseRef-GitHub-CodeQL-Terms": "GitHub CodeQL Terms",
     "LicenseRef-Unity-Terms": "Unity Terms",
     "LicenseRef-PortSwigger-Burp-Terms": "PortSwigger Burp Terms",
+    "LicenseRef-Steam-Subscriber-Agreement": "Steam Subscriber Agreement",
+    "LicenseRef-Android-SDK-License": "Android SDK License",
 }
 
 # The plans whose sessions run on a program of the catalog: an entry reached on that plan
@@ -361,6 +374,9 @@ def question(m) -> str:
     if limit == "own-plan":
         return (f"{m.id} is used under its maker's terms with your own account, and what you "
                 "may do with it depends on your plan with them. Does your plan cover this work?")
+    if limit == "android-apps":
+        return (f"{m.id} may be used only to make apps for Android, under Google's licence "
+                "agreement. Is this work an Android app?")
     if limit == "unknown":
         return (f"{m.id} is under {shown(m.upstream.licence)}, a licence that is not open "
                 "source and that Haskap does not know. Does its licence allow this work?")

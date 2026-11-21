@@ -177,3 +177,102 @@ def test_every_entry_s_licence_files_are_in_its_upstream_folder():
             continue  # not fetched here; test_the_checkout_index_loads needs it fetched
         for f in m.upstream.licence_files:
             assert (src / f).is_file() and (src / f).stat().st_size > 0, f"{m.id}: {f}"
+
+
+# ---- a vendor's terms, for a vendor with no licensed repository (SteamCMD, the Android SDK)
+
+TERMS_URL = "https://vendor.example/terms"
+XML = (b'<?xml version="1.0"?><repo><license id="other" type="text">no</license>'
+       b'<license id="sdk-license" type="text">Terms and Conditions\n\n1. Use it.\n</license>'
+       b'</repo>')
+HTML = (b'<html><body><div id="menu">x</div><div id="terms_body">\n<h3>TERMS</h3>'
+        b'<div class="s"><p>One.</p></div><p>Two.</p></div><div>footer</div></body></html>')
+
+
+def test_a_terms_extract_takes_one_element_or_the_page_whole():
+    assert upstream.extract_terms(XML, {"xml_element": "license", "id": "sdk-license"}) == \
+        b"Terms and Conditions\n\n1. Use it.\n"
+    assert upstream.extract_terms(HTML, {"html_id": "terms_body"}) == \
+        b'\n<h3>TERMS</h3><div class="s"><p>One.</p></div><p>Two.</p>'
+    assert upstream.extract_terms(b"abc", {"whole": True}) == b"abc"
+    for page, extract in ((XML, {"xml_element": "license", "id": "missing"}),
+                          (HTML, {"html_id": "nowhere"}), (XML, {"css": "x"})):
+        with pytest.raises(ValueError):
+            upstream.extract_terms(page, extract)
+    assert upstream.terms_file({"html_id": "x"}) == "TERMS.html"
+    assert upstream.terms_file({"whole": True}) == "TERMS.txt"
+
+
+@pytest.fixture
+def terms_page(monkeypatch):
+    page = {"body": XML}
+
+    def fetch_terms(url, extract):
+        assert url == TERMS_URL
+        return upstream.extract_terms(page["body"], extract)
+
+    monkeypatch.setattr(upstream, "fetch_terms", fetch_terms)
+    return page
+
+
+def _terms_args(*more: str) -> list[str]:
+    return ["sdk", TERMS_URL, "--vendor-terms", "--non-free", "--licence",
+            "LicenseRef-Android-SDK-License", "--extract",
+            '{"xml_element": "license", "id": "sdk-license"}', "--date", "2019-01-16", *more]
+
+
+def test_a_vendor_terms_record_pins_the_text_its_date_and_no_commit(tmp_path, importer,
+                                                                    terms_page):
+    import hashlib
+
+    text = b"Terms and Conditions\n\n1. Use it.\n"
+    digest = hashlib.sha256(text).hexdigest()
+    assert importer.main(_terms_args("--sha256", digest)) == 0
+    dest = tmp_path / upstream.NONFREE / "sdk"
+    rec = upstream.read_record(dest)
+    assert rec["kind"] == upstream.VENDOR_TERMS and rec["commit"] == ""
+    assert rec["tag"] == "2019-01-16" and rec["repo"] == TERMS_URL
+    assert rec["terms"] == {"url": TERMS_URL, "file": "TERMS.txt", "sha256": digest,
+                            "date": "2019-01-16",
+                            "extract": {"xml_element": "license", "id": "sdk-license"}}
+    assert (dest / "TERMS.txt").read_bytes() == text
+    assert upstream.refusal(dest, "") == ""
+    # Restored from the record alone while the vendor serves the same text...
+    (dest / "TERMS.txt").unlink()
+    assert "not fetched yet" in upstream.refusal(dest, "")
+    assert "restored at its terms of 2019-01-16" in upstream.restore(dest)
+    assert (dest / "TERMS.txt").read_bytes() == text
+    # ...and refused once the vendor has changed them: never followed.
+    (dest / "TERMS.txt").unlink()
+    terms_page["body"] = XML.replace(b"1. Use it.", b"1. Use it less.")
+    with pytest.raises(ValueError, match="not the pinned text"):
+        upstream.restore(dest)
+    assert upstream.missing_source(dest)
+
+
+def test_vendor_terms_are_for_a_vendor_s_own_terms_only(tmp_path, importer, terms_page, capsys):
+    assert importer.main(_terms_args("--sha256", "0" * 64)) == 1
+    assert "not the" in capsys.readouterr().err
+    for args in (_terms_args()[:-2] + ["--date", "January 2019"],
+                 [a for a in _terms_args() if a != "--non-free"],
+                 [*_terms_args(), "--keep", "x"]):
+        with pytest.raises(SystemExit):
+            importer.main(args)
+    with pytest.raises(SystemExit):
+        importer.main(["sdk", TERMS_URL, "--vendor-terms", "--non-free", "--licence", "MIT",
+                       "--extract", '{"whole": true}', "--date", "2019-01-16"])
+    assert not (tmp_path / upstream.NONFREE / "sdk").exists()
+
+
+def test_a_manifest_with_vendor_terms_has_no_commit_and_the_terms_date():
+    data = _manifest_data("LicenseRef-Android-SDK-License", "nonfree_upstream/nc-skills")
+    data["upstream"].update(kind="vendor-terms", commit="", tag="2019-01-16", repo=TERMS_URL)
+    ok = manifest.EntryManifest.model_validate(data)
+    assert ok.upstream.kind == "vendor-terms" and ok.pin == "2019-01-16"
+    for change in ({"commit": COMMIT}, {"tag": ""}):
+        bad = {**data, "upstream": {**data["upstream"], **change}}
+        with pytest.raises(ValueError, match="vendor terms"):
+            manifest.EntryManifest.model_validate(bad)
+    git = {**data, "upstream": {**data["upstream"], "kind": "git"}}
+    with pytest.raises(ValueError, match="upstream.commit is required"):
+        manifest.EntryManifest.model_validate(git)
