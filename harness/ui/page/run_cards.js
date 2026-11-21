@@ -269,7 +269,7 @@ function rcBudget(v, b, ctx){
   const row = el('div', 'rc-acts');
   const usd = el('input'); usd.type = 'number'; usd.min = '0.5'; usd.step = '0.5'; usd.value = String(b.raise_to);
   usd.setAttribute('aria-label', 'New spending limit (US dollars)'); usd.dataset.part = 'entry-run-usd';
-  const other = el('div', 'rc-ask rc-acts'); other.hidden = true;
+  const other = el('div', 'rc-acts'); other.hidden = true;
   const raise = to => entryRunAct(v, 'resume', {max_usd: String(to)}, ctx.say, ctx.again);
   row.append(rcButton('Raise to $' + b.raise_to + ' and go on', 'primary small', x => { x.disabled = true; raise(b.raise_to); }, {control: 'resume', part: 'rc-raise'}),
     rcButton('Another amount', 'ghost small', () => { other.hidden = false; usd.focus(); usd.select(); }, {part: 'rc-another'}),

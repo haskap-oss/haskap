@@ -310,6 +310,13 @@ def _answer(decision: str, seen: dict):
             time.sleep(0.1)
         assert waiting is not None, "no approval was asked for"
         time.sleep(1.0)
+        # What the page shows while it waits is pictured beside the record (Watch its screen).
+        screen = record / browser_relay.SCREENS / f"{waiting['id']}.png"
+        for _ in range(100):
+            if screen.is_file() and screen.stat().st_size:
+                break
+            time.sleep(0.1)
+        seen["screen"] = screen.read_bytes() if screen.is_file() else b""
         seen["waiting"] = waiting
         seen["posts_before"] = list(Site.posts)
         seen["held"] = [e.get("control") for e in events if e.get("event") == "adapter_control"]
@@ -331,6 +338,7 @@ def test_a_login_form_stops_the_run_for_approval(tmp_path, site, decision):
     assert outcome.status == "completed", outcome
     # Asked before anything was sent, with the entry held (its way out and its processes).
     assert seen["waiting"]["action"] == "login" and seen["waiting"]["url"] == site + "/login"
+    assert seen["screen"][:8] == b"\x89PNG\r\n\x1a\n", seen["screen"][:40]
     assert seen["posts_before"] == []
     assert seen["held"][:2] == ["browser_approval", "pause"]
     asked = [r for r in rows if r["kind"] == "approval"]

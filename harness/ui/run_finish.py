@@ -186,7 +186,7 @@ def decision_of(v: dict) -> dict | None:
     after = [s for s in flow[at + 1:] if s.get("type") in ("entry", "agent", "extracted")] \
         if at >= 0 else []
     if after:
-        return {"kind": "step", "next": str(after[0].get("entry") or after[0].get("label")
+        return {"kind": "step", "next": str(after[0].get("label") or after[0].get("entry")
                                             or after[0].get("id"))}
     return {"kind": "finish"}
 
@@ -488,6 +488,8 @@ def failure_of(folder: Path, v: dict) -> dict | None:
     node = str((bad or {}).get("node") or "")
     name = _step_name(v, node) if node else ""
     reason = why[0] if why else _first((bad or {}).get("detail") or v.get("detail") or "", 300)
+    # (The title names the step already: "step build failed: X" says X.)
+    reason = re.sub(r"^step \S+ (failed|stopped|blocked): ", "", reason)
     title = (f"{_cap(name)} failed" if name and name != "Haskap's checks"
              else "Haskap's checks did not pass" if name else "It stopped before it finished")
     return {"step": name, "node": node, "reason": _cap(reason.rstrip(".")) + "." if reason

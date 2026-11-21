@@ -505,7 +505,7 @@ def test_a_failed_step_is_said_plainly(tmp_path):
          "needs_you": {"why": ["step build failed: the build needs libxml2's headers"]}}
     f = run_finish.failure_of(d, v)
     assert f["title"] == "Build failed" and f["node"] == "build", f
-    assert f["reason"] == "Step build failed: the build needs libxml2's headers.", f
+    assert f["reason"] == "The build needs libxml2's headers.", f
     rejected = _folder(tmp_path / "r", [{"event": "host_step", "node": "approve",
                                          "node_type": "person", "outcome": "reject"}])
     assert run_finish.failure_of(rejected, v) is None
@@ -529,3 +529,14 @@ def test_the_finish_settings_route_and_the_merge_cue():
     assert run_finish.MERGE_GREEN.search("merge it once the checks pass")
     assert not run_finish.MERGE_GREEN.search("always run the tests")
     assert Path(run_finish.__file__).name == "run_finish.py"
+
+
+def test_a_non_free_tools_licence_asks_confirm_or_the_free_alternative():
+    from harness.haskap_agents import planner
+
+    q, why = planner.licence_question("codeql")
+    assert why == "", why
+    labels = [o["label"] for o in q["options"]]
+    assert labels[0] == "Yes, use CodeQL" and q["options"][0]["value"] == "allowed", labels
+    alt = q["options"][-1]
+    assert alt["value"].startswith("use:") and alt["label"].endswith(" instead"), alt
