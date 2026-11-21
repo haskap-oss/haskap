@@ -997,7 +997,7 @@ def fix(state, rid: str) -> tuple[int, dict]:
         return 409, {"error": "A round to fix it is already under way."}
     full, n = str(pr["repo"]), int(pr["number"])
     try:
-        client, _token = _github(state)
+        client, token = _github(state)
         read = read_pr(client, full, n)
         fb = feedback.read(client, full, read["raw"], read["raw_checks"], read["raw_statuses"])
         reviews = client.reviews(full, n)
@@ -1012,10 +1012,20 @@ def fix(state, rid: str) -> tuple[int, dict]:
     extra = "\n".join(f"Review by @{x['who']} asking for changes: {x['body']}"
                       for x in asked if x["body"])
     conflict = any(i["kind"] == "conflicts" for i in fb["items"])
+    merge_base = ""
     if conflict:
+        # The base as GitHub has it now, brought into the round's working copy merged with the
+        # pull request's head, the conflicts marked in the files (harness.host.cli).
+        try:
+            merge_base = _fetch_base(state, folder, full, str(read["pr"].get("base") or ""),
+                                     token)
+        except GitHubError as exc:
+            return 409, {"error": str(exc), "recovery": exc.recovery}
         extra = (extra + "\n" if extra else "") + (
-            f"GitHub says this pull request conflicts with {read['pr'].get('base')}. Change the "
-            "files the base also changed so the two fit together, keeping what each meant.")
+            f"GitHub says this pull request conflicts with {read['pr'].get('base')}. Its newest "
+            "commits are merged into your copy: the files with conflict markers (<<<<<<<, "
+            "=======, >>>>>>>) hold both versions. Resolve each so both changes fit together, "
+            "keeping what each meant, and remove the markers.")
     if not items and not extra:
         return 409, {"error": f"GitHub shows nothing to fix on #{n} now."}
     note = feedback.words(n, head, items, note=extra, cap=MAX_FIX_NOTE) if items else (
@@ -1023,7 +1033,8 @@ def fix(state, rid: str) -> tuple[int, dict]:
         + extra)
     applied = _read(folder / "host" / "applied.json") or {}
     follow = {"run_id": rid, "repo": full, "branch": pr.get("branch"), "number": n,
-              "url": pr.get("url"), "head_sha": head, "base_branch": read["pr"].get("base")}
+              "url": pr.get("url"), "head_sha": head, "base_branch": read["pr"].get("base"),
+              **({"merge_base": merge_base} if merge_base else {})}
     what = (items[0].get("name") if items and items[0].get("name") else
             f"{asked[0]['who']}'s review" if asked else "the conflict")
     code, out = relaunch(state, rid, note=note, follow=follow,
@@ -1034,6 +1045,35 @@ def fix(state, rid: str) -> tuple[int, dict]:
         _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
         _note_ledger(state, rid, watch)
     return code, out
+
+
+# Fetches pull request base ``base`` of repository ``full`` as GitHub has it now into the commit
+# store of run folder (refs/haskap/base/<its commit>), on the connected account: a read of
+# GitHub, nothing is sent to it.
+# Returns: The base's head commit.  Errors: GitHubError when it cannot be fetched.
+def _fetch_base(state, folder: Path, full: str, base: str, token: str) -> str:
+    from harness.github import branches
+    from harness.github.auth import git_auth_env, redact
+    from harness.github.client import GitHubError
+    from harness.github.remote import git_url
+    from harness.host import publish
+    from harness.runtime import host_git
+
+    if not base or branches.problem(base):
+        raise GitHubError(f"the pull request's base {base!r} cannot be read", kind="input")
+    store = publish.commit_store(folder)
+    got = host_git.run(store, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                       git_url(full, base=_git_base(state)),
+                       f"refs/heads/{base}:refs/haskap/bases/{base}",
+                       extra_env=git_auth_env(token) if token else None)
+    sha = host_git.run(store, "rev-parse", "--verify", "--quiet",
+                       f"refs/haskap/bases/{base}^{{commit}}").stdout.strip()
+    if got.returncode or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise GitHubError(f"could not read {base} from GitHub: "
+                          f"{redact(got.stderr.strip(), token)[:200]}", kind="network",
+                          recovery="check the connection to GitHub, then try again")
+    host_git.run(store, "update-ref", f"refs/haskap/base/{sha}", sha)
+    return sha
 
 
 # Finish it on another connection now (a plan at its usage limit): a run that can resume has

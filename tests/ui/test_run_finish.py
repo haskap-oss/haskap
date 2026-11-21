@@ -237,6 +237,10 @@ def _second_round(w, g, argv, tmp_path):
     host_cli.working_copy(w.repo, r.workspace)
     assert host_git.run(r.workspace, "checkout", "-q", "--detach", start).returncode == 0
     r.base = host_git.out(r.workspace, "rev-parse", "HEAD").strip()
+    if follow.get("merge_base"):
+        # (As `harness host run` lays it: the base merged in, the conflicts marked.)
+        assert host_cli._merge_base_in(r.workspace, w.root, follow)
+        assert "<<<<<<<" in (r.workspace / "app.py").read_text()
     task = json.loads((host_runs._ui_dir(g["state"], rid) / "workflow.json").read_text())
     r.wf = _wf()
     r.wf["nodes"][0]["task"] = next(n["task"] for n in task["nodes"] if n["id"] == "code")
@@ -365,7 +369,25 @@ def test_a_review_asking_for_changes_and_a_merge_conflict(tmp_path, monkeypatch)
     code, out = run_finish.fix(g2["state"], w2.run_id)
     assert code == 202, out
     task = (host_runs._ui_dir(g2["state"], out["run_id"]) / "workflow.json").read_text()
-    assert "conflicts with main" in task
+    assert "conflicts with main" in task and "conflict markers" in task
+    argv = g2["seen"][-1]
+    follow = json.loads(argv[argv.index("--follow-up") + 1])
+    main = _git(g2["bare"], "rev-parse", "refs/heads/main")
+    assert follow["merge_base"] == main, follow
+    # The second round starts from the head with main merged in, the conflict marked; resolved
+    # and approved, its fix is a merge of main pushed to the same pull request.
+    r, _ = _second_round(w2, g2, argv, tmp_path / "two")
+    host_runs._write(host_runs._ui_dir(g2["state"], r.run_id) / "started.json",
+                     {"run_id": r.run_id, "works_on": "project"})
+    assert run_finish.approve(g2["state"], r.run_id)[0] == 202
+    run_finish.advance(g2["state"], r.run_id)
+    new = _git(g2["bare"], "rev-parse", "refs/heads/haskap/host-test")
+    parents = _git(g2["bare"], "rev-list", "--parents", "-n", "1", new).split()[1:]
+    old = publish.journal(w2.run_dir)[-1]["head_sha"]
+    assert parents == [old, main], parents
+    assert len(g2["fake"].pulls) == 1
+    watch = run_finish.poll(g2["state"], r.run_id, now=time.time())
+    assert watch["phase"] != "conflict" and watch["mergeable"] is True, watch
 
 
 @needs_sandbox
