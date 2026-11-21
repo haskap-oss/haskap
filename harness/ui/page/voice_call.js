@@ -1369,8 +1369,10 @@
       const node = mk('div', 'vc-shown'); holder.append(node);
       node.addEventListener('click', e => {
         if (!e.target.closest || !e.target.closest('a,button,[role=button],[role=menuitem]')) return;
-        const was = this.chatPlace();
-        setTimeout(() => { if (!this.closed && !this.root.hidden && this.chatPlace() !== was) this.minimize(true); }, 250);
+        // (Only when nothing showed or restored the call since the press: a press that minimized
+        // it itself, then Back to the call, leaves it whole.)
+        const was = this.chatPlace(), seq = this.miniSeq;
+        setTimeout(() => { if (!this.closed && seq === this.miniSeq && !this.root.hidden && this.chatPlace() !== was) this.minimize(true); }, 250);
       }, true);
       this.render(node, st, this.contentKey);
     }
@@ -1642,6 +1644,7 @@
     }
     // Shows the call small in a corner (true) or whole again (false); it goes on either way.
     minimize(on) {
+      this.miniSeq = (this.miniSeq || 0) + 1;     // each time it is shown small or whole again
       this.root.hidden = !!on;
       if (on && !this.mini) {
         const m = this.mini = mk('div', 'vc-mini'); m.dataset.part = 'vc-mini'; m.setAttribute('role', 'region'); m.setAttribute('aria-label', 'Voice call');
