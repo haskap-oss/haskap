@@ -1,13 +1,38 @@
 # adapters/anthropic_skills_adapter/requirements.in
-# Purpose: What canvas-design's host needs to draw its .png and .pdf pieces offline (the skill
-#   writes its own drawing code; it names no package), compiled into requirements.lock:
+# Purpose: The Python its skills' scripts import, and the packages its skills say are
+#   preinstalled, compiled into requirements.lock:
 #   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
-#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-05 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
 #     requirements.in -o requirements.lock
-#   Each the newest release on PyPI two weeks before it was pinned; wheels only. Pillow draws
-#   .png pages with the skill's own fonts (canvas-fonts/), reportlab .pdf pages, numpy the
-#   patterns and fields both draw from.
+#   Each the newest release on PyPI two weeks before it was pinned; wheels only.
 # Used by: maintainers, when the pin moves.
+#
+# canvas-design draws .png pages with the skill's own fonts and .pdf pages; slack-gif-creator
+# makes GIFs; pdf's own forms and images.
 Pillow
 reportlab
 numpy
+imageio
+# docx, pptx, xlsx: their Office XML scripts (unpack, validate, pack, comments, themes).
+defusedxml
+lxml
+python-pptx
+# xlsx: openpyxl and pandas for the workbook, markitdown (with the Office and PDF formats) to
+# read one back.
+openpyxl
+pandas
+markitdown[docx,pptx,xlsx,xls,pdf]
+# pdf: reading, splitting, filling forms, page images and OCR (Tesseract's own program is
+# pinned beside it).
+pypdf
+pdfplumber
+pypdfium2
+pdf2image
+pytesseract
+# webapp-testing: Playwright for Python (its browser build is pinned beside it).
+playwright
+# mcp-builder: its evaluation harness (scripts/requirements.txt: anthropic, mcp).
+anthropic
+mcp
+# skill-creator: its scripts read skills' front matter.
+pyyaml

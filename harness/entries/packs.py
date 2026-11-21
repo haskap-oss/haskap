@@ -298,7 +298,7 @@ TOOLS_INSIDE = "/run/haskap-pack-tools"
 #   inside it.
 def tools(pack: registry.Entry) -> tuple[Path | None, tuple[tuple[str, Path], ...]]:
     m = pack.manifest
-    if m.pack is None or not (m.pack.tools or m.pack.python
+    if m.pack is None or not (m.pack.tools or m.pack.platform_tools or m.pack.python
                               or (m.pack.workdir and m.pack.workdir.links)):
         return None, ()
     from harness.entries import install
@@ -309,7 +309,9 @@ def tools(pack: registry.Entry) -> tuple[Path | None, tuple[tuple[str, Path], ..
                          f"install {pack.id})")
     root = found.resolve()
     out = []
-    for name, rel in sorted(m.pack.tools.items()):
+    # Its tools everywhere, and those of this platform alone (pack.platform_tools).
+    here = {**m.pack.tools, **m.pack.platform_tools.get(install.platform_key(), {})}
+    for name, rel in sorted(here.items()):
         real = (root / rel).resolve()
         if root not in real.parents or not real.is_file():
             raise ValueError(f"{m.name}: tool {name} ({rel}) is not a program in its "

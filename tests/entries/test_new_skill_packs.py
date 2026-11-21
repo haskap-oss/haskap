@@ -24,7 +24,7 @@ from tests.entries.test_skill_packs import _codex_ready
 PACKS = {
     "anthropic-skills": ("https://github.com/anthropics/skills",
                          "e4bb5d960d87126ff3b3a8af1a104b7db67560ba", "Apache-2.0",
-                         "content", "design-copy", "R1", 5),
+                         "content", "design-copy", "R2", 18),
     "humanizer": ("https://github.com/blader/humanizer",
                   "a32f24407364c74c812b43c15926d638bee1e072", "MIT",
                   "content", "design-copy", "R0", 1),
@@ -44,9 +44,8 @@ PACKS = {
 # Skills each pack leaves out, by the reasons its manifest gives: never imported (absent from
 # its pinned copy), or imported and kept but not offered.
 NOT_IMPORTED = {
-    "anthropic-skills": {"docx", "xlsx", "pptx", "pdf", "skill-creator", "web-artifacts-builder",
-                         "webapp-testing", "slack-gif-creator", "brand-guidelines",
-                         "doc-coauthoring", "claude-api", "mcp-builder"},
+    # Its folder carries no licence file.
+    "anthropic-skills": {"doc-coauthoring"},
 }
 KEPT_NOT_OFFERED = {
     # Fixtures of code-improver's own tests, not skills of the pack.
@@ -54,7 +53,9 @@ KEPT_NOT_OFFERED = {
 }
 # A pack with its own Python: what its lockfile must pin (by hash).
 PYTHON = {
-    "anthropic-skills": {"pillow", "reportlab", "numpy"},
+    "anthropic-skills": {"pillow", "reportlab", "numpy", "openpyxl", "pandas", "markitdown",
+                         "python-pptx", "pypdf", "pdfplumber", "pytesseract", "playwright",
+                         "anthropic", "mcp"},
     "knowledge-work-data": {"pandas", "numpy", "scipy", "statsmodels", "matplotlib", "seaborn",
                             "plotly", "duckdb", "openpyxl", "pyarrow"},
 }
@@ -114,8 +115,11 @@ def test_its_python_is_hash_locked_with_what_its_skills_need(pack_id):
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
     pinned = {r.split("==")[0].strip().lower() for r in reqs}
     assert PYTHON[pack_id] <= pinned
-    # Nothing that reaches a hosted service or starts a browser.
-    assert not pinned & {"requests", "httpx", "kaleido", "openai", "anthropic"}
+    # Nothing that reaches a hosted service or starts a browser, but for Anthropic Skills,
+    # whose webapp-testing drives its pinned headless browser and whose mcp-builder's
+    # evaluation asks Anthropic's API through the run's own proxy.
+    if pack_id != "anthropic-skills":
+        assert not pinned & {"requests", "httpx", "kaleido", "openai", "anthropic"}
 
 
 # The data plugin's connectors (remote MCP servers, each on the person's own account) are in

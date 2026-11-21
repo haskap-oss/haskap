@@ -131,12 +131,15 @@ def lock_sha256(entry: Entry) -> str:
             # Its Node packages: the project's own lock in its pinned source.
             pinned["node_lockfile_sha256"] = hashlib.sha256(
                 (entry.source_dir / m.node_lockfile).read_bytes()).hexdigest()
+        if m.node_packages:
+            pinned["node_packages_sha256"] = _node_packages_sha256(entry)
         return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
     if not m.lockfile:
         return ""
     lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
     interpreter = _pinned_interpreter(m.python)
-    if not m.data and not m.build and not interpreter and not m.extra and not m.record_source:
+    if not m.data and not m.build and not interpreter and not m.extra and not m.record_source \
+            and not m.node_packages:
         # (Unchanged for an environment without data files, a build or a pinned interpreter,
         # so no existing pin moves.)
         return lock
@@ -155,6 +158,9 @@ def lock_sha256(entry: Entry) -> str:
     if m.record_source:
         # Its environment records the upstream folder as its install of the project.
         pinned["record_source"] = True
+    if m.node_packages:
+        # Its Node packages: the adapter's lock (and package.json) pin them.
+        pinned["node_packages_sha256"] = _node_packages_sha256(entry)
     if m.build:
         # The build scripts selected change what the installation holds, so they pin it too
         # (the scripts' own code is in the pinned source commit).
@@ -392,6 +398,9 @@ def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         _venv_into(entry, uv, work, Path(tmp), index_url)
         fetched: dict[str, str] = {}
         _fetch_data(entry, work, Path(tmp), data_url, fetched)
+        if entry.manifest.install.node_packages:
+            _say("Installing its Node packages")
+            _adapter_node_packages(entry, work, Path(tmp))
         _write_marker(entry, work, fetched)
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)
@@ -733,6 +742,9 @@ def _place(d, got: Path, work: Path) -> None:
                 tar.extractall(target, filter=_tar_filter(d.strip, d.only))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
+    elif getattr(d, "debs", False):
+        target.mkdir(parents=True, exist_ok=True)
+        _untar_debs(got, d, target)
     else:
         target.mkdir(parents=True, exist_ok=True)
         try:
@@ -767,6 +779,33 @@ def _untar_member(got: Path, d, target: Path) -> None:
                 tar.extractall(target, filter=_tar_filter(d.strip, d.only))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {name}'s {d.member} could not be unpacked: {exc}")
+
+
+# Unpacks each Debian package in the checked tar archive ``got`` (download ``d`` with ``debs``)
+#   into ``target``, as a "deb" download is: only its data archive, through _tar_filter with
+#   ``d.strip`` and ``d.only`` naming the packages' own paths. Each package is read from the
+#   archive into a temporary file beside ``target``, removed afterwards.
+# Errors: InstallError when the archive holds no package or one cannot be unpacked.
+def _untar_debs(got: Path, d, target: Path) -> None:
+    name = Path(d.url).name
+    done = 0
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        try:
+            with tarfile.open(got, "r:xz" if d.unpack == "tar.xz" else "r:gz") as outer:
+                for member in outer:
+                    if not member.isfile() or not member.name.endswith(".deb"):
+                        continue
+                    inner = Path(tmp) / "package.deb"
+                    with outer.extractfile(member) as src, inner.open("wb") as out:
+                        shutil.copyfileobj(src, out)
+                    with _deb_data(inner) as tar:
+                        tar.extractall(target, filter=_tar_filter(d.strip, d.only))
+                    inner.unlink()
+                    done += 1
+        except (tarfile.TarError, OSError) as exc:
+            _refuse(f"refused: {name} could not be unpacked: {exc}")
+    if not done:
+        _refuse(f"refused: {name} holds no Debian package")
 
 
 # The largest data archive of a Debian package unpacked (decompressed, for zstd).
@@ -991,13 +1030,17 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
         # Each program it gives its host as a pack tool too: a helper published as a bare
         # program (VHS's ttyd) is kept as a plain file, which could not be run.
         pack = entry.manifest.pack
-        for rel in (pack.tools.values() if pack is not None else ()):
+        for rel in ([*pack.tools.values(), *pack.platform_tools.get(here, {}).values()]
+                    if pack is not None else ()):
             tool = work / rel
             if tool.is_file() and not tool.is_symlink():
                 tool.chmod(tool.stat().st_mode | 0o555)
         if m.node_lockfile:
             _say("Installing its Node packages")
             _node_packages(entry, work / "node", Path(tmp))
+        if m.node_packages:
+            _say("Installing its Node packages")
+            _adapter_node_packages(entry, work, Path(tmp))
         if m.lockfile:
             # Its own Python environment beside the downloads (its python links to the
             # interpreter it was made from; the broker lets the jail read that).
@@ -1037,6 +1080,48 @@ def _node_packages(entry: Entry, dest: Path, tmp: Path) -> None:
     if proc.returncode != 0:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}'s Node packages: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+
+
+# Returns: The sha256 of ``entry``'s Node packages' pin (install.node_packages): its lock and
+#   the package.json beside it, in the adapter folder.
+def _node_packages_sha256(entry: Entry) -> str:
+    lock = entry.adapter_dir / entry.manifest.install.node_packages
+    h = hashlib.sha256()
+    for f in (lock.with_name("package.json"), lock):
+        h.update(hashlib.sha256(f.read_bytes()).digest())
+    return h.hexdigest()
+
+
+# Where an installation keeps the Node packages of its adapter's lock (install.node_packages),
+# and the link in its own Node's prefix that leads there (Node's global folder, $PREFIX/lib/node).
+NODE_PACKAGES = "node-packages"
+NODE_GLOBAL = Path("node") / "lib" / "node"
+
+
+# Installs ``entry``'s Node packages (install.node_packages) into ``work``/node-packages: the
+# adapter's package.json and package-lock.json, installed by npm ci on the pinned Node
+# (integrity hashes checked, no install scripts, this platform's optional packages). Where
+# ``work`` holds its own Node (node/bin/node, one of its downloads), node/lib/node is made a
+# link to the packages, so its scripts' require() finds them wherever the script is.
+# Errors: InstallError when the pinned Node is missing or npm ci fails.
+def _adapter_node_packages(entry: Entry, work: Path, tmp: Path) -> None:
+    node = toolchains.node()
+    if node is None:
+        _refuse(f"refused: {entry.manifest.name}'s Node packages install on the pinned Node, "
+                "which is not installed")
+    lock = entry.adapter_dir / entry.manifest.install.node_packages
+    dest = work / NODE_PACKAGES
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(lock.with_name("package.json"), dest / "package.json")
+    shutil.copyfile(lock, dest / "package-lock.json")
+    proc = npm_ci(dest, Path(node["bin"]), tmp, optional=True)
+    if proc.returncode != 0:
+        _refuse(f"refused: npm ci did not install {entry.manifest.name}'s Node packages: "
+                + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+    link = work / NODE_GLOBAL
+    if (work / "node" / "bin" / "node").is_file() and not link.exists():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(Path("..", "..", NODE_PACKAGES, "node_modules"))
 
 
 METHODS = {"pip-venv": _pip_venv, "npm-ci": _npm_ci, "binary": _binary, "release": _release,
