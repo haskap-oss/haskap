@@ -3968,6 +3968,14 @@
     "People ask for this when a lookup must be cited and repeatable."
    ]
   },
+  "scientific-skills/datalad": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to version a large dataset with git without putting the data in git.",
+    "People ask for this when they need to get, update or publish a DataLad dataset and its files.",
+    "People ask for this when they want a reproducible record of which data and code produced a result."
+   ]
+  },
   "scientific-skills/datamol": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -5000,6 +5008,14 @@
     "People ask for this when they want to simulate a biochemical reaction network over time.",
     "People ask for this when they have an SBML or Antimony model and want to run it or change its parameters.",
     "People ask for this when they need a reproducible simulation archive with SED-ML."
+   ]
+  },
+  "scientific-skills/timesfm-forecasting": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to forecast a time series with a pretrained model.",
+    "People ask for this when they need forecasts with uncertainty ranges for sales, demand or sensor data.",
+    "People ask for this when they want to add covariates to a time-series forecast without training a model."
    ]
   },
   "scientific-skills/torch-geometric": {

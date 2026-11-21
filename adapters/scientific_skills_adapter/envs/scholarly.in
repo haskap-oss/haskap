@@ -7,3 +7,4 @@
 #   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
 # Used by: maintainers, when a pin moves.
 scholarly
+bibtexparser<2

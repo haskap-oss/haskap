@@ -2326,6 +2326,10 @@ setuptools==84.2.1 \
     # via
     #   tensorboard
     #   torch
+six==1.17.0 \
+    --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274 \
+    --hash=sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81
+    # via -r scvi.in
 sparse==0.19.3 \
     --hash=sha256:0159d6c8c6c99a63ea6ce441044d472b3f1215f89af0e4ed4c6428d5fb17bebb \
     --hash=sha256:789516f55278b15d27c502e3f16b0d2d35a541af58567c34be54f00c48207288

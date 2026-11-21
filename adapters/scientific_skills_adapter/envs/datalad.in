@@ -1,0 +1,12 @@
+# adapters/scientific_skills_adapter/envs/datalad.in
+# Purpose: datalad: DataLad 1.6.5 and datalad-container 1.2.6 as its SKILL.md pins them, with
+#   git-annex from its PyPI wheel (the static build the DataLad team publishes there, which
+#   needs glibc 2.34): an environment of its own (install.environments "datalad"). Compiled
+#   into datalad.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_34 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       datalad.in -o datalad.lock
+# Used by: maintainers, when a pin moves.
+datalad==1.6.5
+datalad-container==1.2.6
+git-annex

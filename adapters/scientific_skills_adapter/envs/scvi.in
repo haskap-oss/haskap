@@ -6,4 +6,5 @@ torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-ma
 scvi-tools==1.5.1
 scanpy==1.12.4
 igraph
+six
 docrep

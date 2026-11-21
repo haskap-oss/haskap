@@ -1,6 +1,6 @@
 # tests/entries/test_scientific_skills.py
 # Purpose: Checks the Scientific Skills pack (K-Dense's scientific-agent-skills, all 177 kept):
-#   153 offered (its OpenRouter, OpenAI and Anthropic calls through the proxy, its services on
+#   155 offered (its OpenRouter, OpenAI and Anthropic calls through the proxy, its services on
 #   the person's connected accounts), each left out for its stated reason (a licence that is
 #   not open source, a tool outside Python, a package published only as source, a web app or
 #   a desktop app), every offered skill's licence open; its scientific Python hash-locked from wheels with PyTorch the CPU-only build and no
@@ -60,7 +60,8 @@ SERVICE_ENVS = {"adaptyv": ("adaptyv", "adaptyv"), "alphagenome": ("alphagenome"
                 "phylogenetics": ("phylo", "ete3"), "pyhealth": ("pyhealth", "pyhealth"),
                 "pytdc": ("pytdc", "tdc"), "scvelo": ("velocity", "scvelo"),
                 "scvi-tools": ("scvi", "scvi"), "tellurium": ("tellurium", "tellurium"),
-                "torchdrug": ("torchdrug", "torchdrug"), "vaex": ("vaex", "vaex")}
+                "torchdrug": ("torchdrug", "torchdrug"), "vaex": ("vaex", "vaex"),
+                "datalad": ("datalad", "datalad"), "timesfm-forecasting": ("timesfm", "timesfm")}
 # Its layer of optional plugins over the main environment, and modules the main python3 then
 # imports from it.
 EXTRAS = ("qiskit_ibm_runtime", "qiskit_algorithms", "qiskit_machine_learning", "qiskit_nature",
@@ -85,7 +86,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     offered = {s.name for s in m.pack.skills}
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
     # Every skill is kept; those not offered are each named in its manifest with the reason.
-    assert len(kept) == 177 and len(offered) == 153 and offered <= kept
+    assert len(kept) == 177 and len(offered) == 155 and offered <= kept
     header = (e.adapter_dir / "manifest.yaml").read_text()
     for name in kept - offered:
         assert f"# * {name}:" in header or f" {name}," in header or f", {name}:" in header, name
@@ -353,11 +354,11 @@ def test_a_connected_account_and_its_service_environments_reach_its_jail(tmp_pat
             f"for name, mod in {pairs!r}:\n"
             f"    py = '{inst}/envs/' + name + '/bin/python'\n"
             "    r = subprocess.run([py, '-c', 'import ' + mod], capture_output=True, text=True)\n"
-            "    print(name, 'ok' if r.returncode == 0 else 'bad ' + r.stderr[-300:])\n"
+            "    print(name, 'ok' if r.returncode == 0 else 'bad ' + r.stderr[-1500:].replace(chr(10), ' | '))\n"
             f"for mod in {EXTRAS!r}:\n"
             "    r = subprocess.run(['python3', '-c', 'import ' + mod], capture_output=True,\n"
             "                       text=True)\n"
-            "    print('extra', mod, 'ok' if r.returncode == 0 else 'bad ' + r.stderr[-300:])\n")
+            "    print('extra', mod, 'ok' if r.returncode == 0 else 'bad ' + r.stderr[-1500:].replace(chr(10), ' | '))\n")
     proc = _jailed_python(tmp_path, code)
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert "key=bk-test-key" in proc.stdout and "uv 0.12.23" in proc.stdout
