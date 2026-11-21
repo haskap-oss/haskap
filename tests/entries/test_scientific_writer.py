@@ -28,7 +28,8 @@ OFFERED = {"scientific-writing", "research-grants", "literature-review", "venue-
            "peer-review", "scientific-critical-thinking", "hypothesis-generation",
            "latex-posters", "scientific-slides", "citation-management", "markitdown",
            "clinical-decision-support", "clinical-reports", "treatment-plans",
-           "research-lookup", "generate-image", "scientific-schematics"}
+           "research-lookup", "generate-image", "scientific-schematics",
+           "scholar-evaluation"}
 HOSTS = ("doi.org", "api.crossref.org", "data.crossref.org", "api.datacite.org",
          "data.datacite.org", "eutils.ncbi.nlm.nih.gov", "export.arxiv.org", "arxiv.org",
          "scholar.google.com")
@@ -41,12 +42,25 @@ def test_its_release_and_the_skills_it_offers():
     assert (m.upstream.tag, m.upstream.commit, m.upstream.licence) == (
         "v2.9.1", "a2cbb1cc004014493dfe3dcd043f8f3a18134f86", "MIT")
     assert {s.name for s in m.pack.skills} == OFFERED
-    # Kept but not offered, each for the reason its manifest gives: scholar-evaluation's
-    # SKILL.md names no skill; paper-2-web runs Paper2All, a project of its own not imported.
+    # Kept but not offered, for the reason its manifest gives: paper-2-web runs Paper2All, a
+    # project of its own not imported.
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
-    assert kept - OFFERED == {"scholar-evaluation", "paper-2-web"}
+    assert kept - OFFERED == {"paper-2-web"}
     text = (e.adapter_dir / "manifest.yaml").read_text()
-    assert "* scholar-evaluation:" in text and "* paper-2-web:" in text
+    assert "* paper-2-web:" in text
+    # scholar-evaluation's SKILL.md has no front matter: its host is given Haskap's copy of the
+    # folder with the name and description derived from its first heading and paragraph,
+    # outside the pinned source, which is unchanged.
+    given = dict(packs.skills(e))["scholar-evaluation"]
+    original = e.source_dir / "skills" / "scholar-evaluation"
+    assert e.source_dir.resolve() not in given.parents
+    fm = packs.frontmatter(given / "SKILL.md")
+    assert fm["name"] == "scholar-evaluation"
+    assert fm["description"].startswith("Apply the ScholarEval framework")
+    assert packs.frontmatter(original / "SKILL.md") == {}
+    assert (given / "SKILL.md").read_text().endswith((original / "SKILL.md").read_text())
+    assert (given / "scripts" / "calculate_scores.py").read_bytes() == (
+        original / "scripts" / "calculate_scores.py").read_bytes()
     # Never imported: Anthropic's proprietary document skills.
     assert not (e.source_dir / "skills" / "document-skills").exists()
     # Its scripts' OpenRouter requests (openrouter.ai written into them) go through Haskap's
@@ -162,7 +176,7 @@ def test_codex_jailed_writes_a_draft_from_the_packs_skills(tmp_path):
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
     first = json.dumps(stand.responses()[0]["body"])
-    assert all(s in first for s in OFFERED) and "scholar-evaluation" not in first
+    assert all(s in first for s in OFFERED)
     outputs = [str(i.get("output")) for r in stand.responses()
                for i in (r["body"].get("input") or [])
                if isinstance(i, dict) and i.get("type") == "function_call_output"]
