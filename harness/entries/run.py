@@ -226,6 +226,24 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         more = (Connection(connection=second_connection, model=second[1],
                            proxy_token=token2),)
         second_grants = [grant2]
+    # Its tools' own model calls (manifest tool_routes and intercept, its own or its pack's):
+    # a grant of the run on each provider they reach, on the same admitted call (the run's
+    # own grant where it is that provider's), so they are metered under the run's spending
+    # cap and recorded like its client's (harness.entries.manifest's header).
+    routes_of, hosts_of = _tool_routes(m, pack)
+    tool_tokens, tool_grants = {}, []
+    if calls_model:
+        from harness.entries.manifest import INTERCEPT_HOSTS
+
+        for prov in sorted({r.provider for r in routes_of}
+                           | {INTERCEPT_HOSTS[h][0] for h in hosts_of}):
+            if prov == provider and token:
+                tool_tokens[prov] = token
+                continue
+            tok, gid = _model_grant(m, proxy_state, entry.id, prov, "api_key", call_id,
+                                    images=makes_images)
+            tool_tokens[prov] = tok
+            tool_grants.append(gid)
     # A grant of its own for Haskap's search service, for an entry that needs web search
     # (harness.entries.search_service); none when no search connection can be used. A skill
     # pack's need is its host's run's (its host is given the service as a tool), and an
@@ -269,6 +287,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             plan = runner.prepare(ctx)
         except ValueError as exc:
             raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
+        if routes_of and tool_tokens:
+            # Its tools' routes: the run's proxy as each one's address, the run's grant on that
+            # provider as its key (the tool's own documented variables), unless set already.
+            from dataclasses import replace as _replace_routes
+
+            plan = _replace_routes(plan, env={**route_env(routes_of, tool_tokens),
+                                              **dict(plan.env)})
         if pack is not None and makes_images and token:
             # A skill pack that makes images: its tools find OpenAI's Images API at the proxy,
             # on the run's grant (harness.runtime.images), unless its host set them itself.
@@ -328,7 +353,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # requests do not pass the proxy, its notes are given by its inside point's hook.
         from harness.entries import injection
 
-        model_grants = [g for g in (grant_id, *second_grants) if g]
+        model_grants = [g for g in (grant_id, *second_grants, *tool_grants) if g]
         delivery = injection.running_delivery(m, connection)[0] if calls_model else ""
         steers = hasattr(proxy_state, "steer") and hasattr(proxy_state, "cap")
         if steering is not None and delivery == "proxy" and steers:
@@ -413,6 +438,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # an entry whose browser runs in a jail of its own (the broker starts it).
                 **({"browser": browser.request} if browser is not None else {}),
                 **({"meter_socket": _as_tmp(meter.path, tmp)} if meter is not None else {}),
+                # Its tools' hard-coded model hosts, stood in for in its jail (manifest
+                # intercept): the run's own authority and routes (harness.entries.intercept).
+                **({"intercept_dir": _as_tmp(_intercept_dir(tmp, hosts_of, tool_tokens), tmp)}
+                   if hosts_of and tool_tokens else {}),
                 # Its live preview's folder (manifest sandbox.preview, its own or its pack's):
                 # the bridge's socket and the ports listening in its jail (harness.ui.previews).
                 **({"preview_dir": str(scratch / PREVIEW_DIR)}
@@ -440,12 +469,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                   **({"host": entry.id, "host_commit": m.pin} if pack else {})})
             searching = [search_grant] if search_grant else []
             exited = _launch_and_wait(request, broker_path,
-                                      _KeepAlive(proxy_state, [*second_grants, *searching]),
+                                      _KeepAlive(proxy_state,
+                                                 [*second_grants, *tool_grants, *searching]),
                                       grant_id or next(iter(searching), ""),
                                       controls, min(point.timeout_s, int(timeout_s))
                                       if timeout_s else point.timeout_s, emit, also=agents,
                                       hold=_holder(proxy_state,
-                                                   [grant_id, *second_grants, *searching],
+                                                   [grant_id, *second_grants, *tool_grants,
+                                                    *searching],
                                                    gates),
                                       browser=browser,
                                       # Its public-web limit, reached, stops it; so does the
@@ -468,6 +499,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # carried: here, as failed, when the run did not get as far as an ending.
         revoked = [(r, use) for gid, use in ((grant_id, "model"),
                                              *((g, "second_connection") for g in second_grants),
+                                             *((g, "tool_route") for g in tool_grants),
                                              (search_grant, "search"))
                    if gid and (r := proxy_state.revoke_grant(gid)) is not None]
         if not ran:
@@ -592,6 +624,41 @@ def _through_gate(m, connection: str) -> bool:
 # on provider route ``provider``, on the admitted call ``call_id``: it expires unless kept
 # alive, and on a plan the entry is re-hosted on, it is re-hosted.
 # Returns: (token, grant id).
+# Returns: (its tools' routes, the model hosts its tools hard-code) from manifest ``m`` (its
+#   models block) and its skill pack's (its pack block).
+def _tool_routes(m, pack) -> tuple[tuple, tuple]:
+    models = getattr(m, "models", None)
+    routes = tuple(getattr(models, "tool_routes", ()) or ())
+    hosts = tuple(getattr(models, "intercept", ()) or ())
+    if pack is not None and pack.manifest.pack is not None:
+        routes += tuple(pack.manifest.pack.tool_routes)
+        hosts += tuple(pack.manifest.pack.intercept)
+    return routes, tuple(dict.fromkeys(hosts))
+
+
+# Returns: The variables each tool route is given: its base-URL variable the run's proxy in
+#   the jail, its key variable the run's grant token on its provider (``tokens``); a route
+#   whose provider has no grant is given nothing.
+def route_env(routes, tokens: dict) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for r in routes:
+        if tokens.get(r.provider):
+            out[r.base_url_env] = f"http://127.0.0.1:{broker.PROXY_PORT}"
+            out[r.key_env] = tokens[r.provider]
+    return out
+
+
+# Returns: The run's interception folder in its private ``tmp`` for ``hosts`` (a fresh one:
+#   harness.entries.intercept.prepare, its authority's key dropped once signed).
+def _intercept_dir(tmp: Path, hosts, tokens: dict) -> Path:
+    import secrets as _secrets
+
+    from harness.entries import intercept
+
+    return intercept.prepare(Path(tmp) / f"haskap-intercept-{_secrets.token_hex(6)}", hosts,
+                             tokens)
+
+
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                  call_id: str, images: bool = False) -> tuple[str, str]:
     rehosted = m.models.connections.get(connection) == "rehost"

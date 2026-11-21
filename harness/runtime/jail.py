@@ -70,6 +70,10 @@ class Forward:
     script_inside: str = "/run/haskap-forward.py"
     ca: Path | None = None
     transparent: bool = False
+    # A transparent way out's interception folder (harness.entries.intercept), bound
+    # read-only at ``intercept_inside`` and given to the forwarder; None for none.
+    intercept: Path | None = None
+    intercept_inside: str = "/run/haskap-intercept"
 
     # Returns: The bwrap arguments for the way out (in the order the forwarder needs).
     def mounts(self) -> tuple[str, ...]:
@@ -87,13 +91,16 @@ class Forward:
                    "--ro-bind", str(self.forwarder), self.script_inside)
         if self.ca is not None:
             out += ro(self.ca)
+        if self.transparent and self.intercept is not None:
+            out += ("--ro-bind", str(self.intercept), self.intercept_inside)
         return out
 
     # Returns: ``inner`` started behind the forwarder.
     def wrap(self, inner: Sequence[str]) -> list[str]:
         if self.transparent:
+            more = ["--intercept", self.intercept_inside] if self.intercept is not None else []
             return [self.python, "-I", self.script_inside, str(self.port), str(WEB_TCP_PORT),
-                    str(WEB_DNS_PORT), self.inside, "--", *inner]
+                    str(WEB_DNS_PORT), self.inside, *more, "--", *inner]
         return [self.python, "-I", self.script_inside, str(self.port), self.inside,
                 "--", *inner]
 

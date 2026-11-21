@@ -10,6 +10,29 @@
 # The controls are the same for every entry (CONTROLS): a manifest that does not say how
 # it delivers one of them is refused, so no entry can be listed with a control missing.
 # Adapters differ only in the mechanism (DELIVERY), never in what is delivered.
+#
+# Model calls an entry's own tools make beside its model client (a skill's script that calls
+# OpenRouter for Perplexity or an image model, a library with its own vendor client), declared
+# so they reach the provider only through Haskap's proxy, on the run's grant, metered under the
+# run's spending cap and recorded; never with a vendor key in the jail:
+# * ``tool_routes`` (ToolRoute: {provider, base_url_env, key_env}): for a tool that honours a
+#   base-URL variable. Haskap sets ``base_url_env`` to the run's proxy address for that
+#   provider and ``key_env`` to a grant token of the run on that provider (minted for the run,
+#   on the same admitted call, so the same budget and bounds), as ``models.env`` does for the
+#   entry's own client. ``provider`` is a key connection the proxy serves (TOOL_PROVIDERS).
+# * ``intercept`` (hosts, each one of MODEL_HOSTS that INTERCEPT_HOSTS maps to a connection):
+#   for a tool that hard-codes the vendor's address. In the jail those names resolve to the
+#   in-jail forwarder (the jail's network made transparent, harness.runtime.netjail), which
+#   presents a certificate from a per-run Haskap certificate authority, trusted only inside
+#   that jail (SSL_CERT_FILE, REQUESTS_CA_BUNDLE, CURL_CA_BUNDLE, NODE_EXTRA_CA_CERTS,
+#   GRPC_DEFAULT_SSL_ROOTS_FILE_PATH) and never installed on the computer; it ends TLS and
+#   hands the request to the proxy with the run's grant token for that provider in place of
+#   whatever key the tool sent; the proxy adds the vendor's key. The authority's private key
+#   lives only in Haskap's supervisor while the run starts and is dropped once the hosts'
+#   certificates are signed (harness.entries.intercept). A request the proxy cannot attribute
+#   to a grant of the run is refused.
+# An own-client entry declares them under ``models``; a skill pack, which has no ``models`` of
+# its own (its host's are its), under ``pack``, and they apply to its host's jail.
 
 from __future__ import annotations
 
@@ -423,15 +446,81 @@ class ModelEnv(_Strict):
     model: str = ""
 
 
+# The key connections a tool route or an interception may reach (the proxy serves each), and
+# the vendor host each intercepted name stands for: its connection and the part of the path
+# before the proxy's own (openrouter.ai's /api/v1/chat/completions is the proxy's
+# /chat/completions on an OpenRouter grant).
+TOOL_PROVIDERS = frozenset({"openrouter", "openai", "anthropic", "gemini", "kimi", "qwen"})
+INTERCEPT_HOSTS: dict[str, tuple[str, str]] = {
+    "openrouter.ai": ("openrouter", "/api/v1"),
+    "api.openai.com": ("openai", "/v1"),
+    "api.anthropic.com": ("anthropic", ""),
+    "generativelanguage.googleapis.com": ("gemini", ""),
+    "api.moonshot.ai": ("kimi", "/v1"),
+}
+_ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+# What a tool route's variables may never be: where programs, libraries and settings come
+# from, Haskap's own, a way out.
+_TOOL_ENV_REFUSED = frozenset({"PATH", "HOME", "TMPDIR", "SHELL", "LD_PRELOAD",
+                               "LD_LIBRARY_PATH", "PYTHONPATH", "NODE_OPTIONS"})
+
+
+# One tool route: a tool that reads the provider's address from ``base_url_env`` and its key
+# from ``key_env``, given the run's proxy address and a grant token of the run on
+# ``provider`` (the header of this module).
+class ToolRoute(_Strict):
+    provider: str
+    base_url_env: str
+    key_env: str
+
+    @model_validator(mode="after")
+    def _sound(self) -> ToolRoute:
+        if self.provider not in TOOL_PROVIDERS:
+            raise ValueError(f"a tool route's provider must be one the proxy serves "
+                             f"({', '.join(sorted(TOOL_PROVIDERS))}), not {self.provider!r}")
+        for name in (self.base_url_env, self.key_env):
+            if not _ENV_NAME.match(name) or name in _TOOL_ENV_REFUSED \
+                    or name.startswith(("HASKAP_", "LD_")):
+                raise ValueError(f"a tool route's variable {name!r} is not one it may set")
+        if self.base_url_env == self.key_env:
+            raise ValueError("a tool route names two variables")
+        return self
+
+
+# Returns: ``routes`` and ``hosts`` when each is sound: no variable set twice, each host one
+#   of MODEL_HOSTS that INTERCEPT_HOSTS maps, each once. Errors: ValueError.
+def _model_tools(routes: tuple[ToolRoute, ...], hosts: tuple[str, ...]) -> None:
+    names = [n for r in routes for n in (r.base_url_env, r.key_env)]
+    if len(set(names)) != len(names):
+        raise ValueError("tool_routes set a variable twice")
+    if len(set(hosts)) != len(hosts):
+        raise ValueError("intercept names a host twice")
+    bad = sorted(h for h in hosts if h not in MODEL_HOSTS or h not in INTERCEPT_HOSTS)
+    if bad:
+        raise ValueError(f"intercept names hosts that are not model providers' Haskap can "
+                         f"stand in for ({', '.join(sorted(INTERCEPT_HOSTS))}): {bad}")
+
+
 class Models(_Strict):
     protocol: Literal["openai-chat", "openai-responses", "anthropic-messages", "litellm",
                       "none"]
     env: ModelEnv = ModelEnv()
     connections: dict[str, Route]
+    # Its tools' own model calls, through the proxy on the run's grant (this module's header).
+    tool_routes: tuple[ToolRoute, ...] = ()
+    intercept: tuple[str, ...] = ()
     # How many connections one run of it may hold: 2 for an orchestrator whose agents may
     # come from two model families (each connection on a grant of its own, both on the run's
     # one budget: harness.entries.run); 1 for every other entry.
     max_connections: Literal[1, 2] = 1
+
+    @model_validator(mode="after")
+    def _tools(self) -> Models:
+        _model_tools(self.tool_routes, self.intercept)
+        if self.protocol == "none" and (self.tool_routes or self.intercept):
+            raise ValueError("an entry that calls no model has no tool routes or interception "
+                             "(they ride on the run's grant)")
+        return self
 
     @field_validator("connections")
     @classmethod
@@ -1183,6 +1272,10 @@ class Pack(_Strict):
     # Its own account with its vendor, kept for the person by Haskap (PackAccount); None for
     #   a pack with none.
     account: PackAccount | None = None
+    # Its tools' own model calls, through the proxy on its host's run's grant (this module's
+    #   header: an own-client entry's ``models.tool_routes`` and ``models.intercept``).
+    tool_routes: tuple[ToolRoute, ...] = ()
+    intercept: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _sound(self) -> Pack:
@@ -1227,6 +1320,7 @@ class Pack(_Strict):
         if bad:
             raise ValueError(f"pack.env may not set {sorted(bad)}: only its tools' own "
                              "settings, never Haskap's, a path, a proxy, a key or a token")
+        _model_tools(self.tool_routes, self.intercept)
         return self
 
     # The highest risk tier of the skills it offers; a pack whose host runs its tools is R1

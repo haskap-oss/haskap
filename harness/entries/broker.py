@@ -743,11 +743,34 @@ class Broker:
                           "only to an entry on this computer's system places so far")
         from harness.runtime import netjail_forward
 
+        # Its tools' hard-coded model hosts (manifest intercept, its own or its pack's), stood
+        # in for by the in-jail forwarder through the run's interception folder (in the run's
+        # private /tmp, made by harness.entries.intercept): only the hosts its manifest names,
+        # with the jail's network made transparent so their connections reach the forwarder.
+        intercept_dir = None
+        declared = set(_intercepted(entry.manifest)) | (set(_intercepted(pack_m))
+                                                        if pack_m is not None else set())
+        if req.get("intercept_dir") and proxy_sock is not None and not remote:
+            from harness.entries import intercept as intercept_mod
+
+            intercept_dir = self._tmp_path(str(req["intercept_dir"]))
+            stray = sorted(set(intercept_mod.hosts_in(intercept_dir)) - declared)
+            if stray or not declared:
+                raise Refused(f"{entry.manifest.name} may not stand in for {stray or 'hosts'}: "
+                              "its manifest does not name them")
+            if root is not None:
+                raise Refused(f"{entry.manifest.name}'s tools reach a model provider's own "
+                              "address, which Haskap stands in for only on this computer's "
+                              "system places so far")
+            inside = jail.Forward.intercept_inside
+            for k, v in intercept_mod.ca_env(Path(inside)).items():
+                env[k] = v
+        transparent = reads_web or intercept_dir is not None
         forward = None if proxy_sock is None else jail.Forward(
             socket=proxy_sock,
-            forwarder=Path(netjail_forward.__file__) if reads_web else FORWARDER,
+            forwarder=Path(netjail_forward.__file__) if transparent else FORWARDER,
             port=PROXY_PORT, python=_system_python(), inside=PROXY_INSIDE,
-            transparent=reads_web)
+            transparent=transparent, intercept=intercept_dir)
         if forward is None:
             mounts.append(("--unshare-net",))
         # Its covers, after every other bind: folders it must see empty and cannot write
@@ -1655,6 +1678,17 @@ def _library_paths(pack, env: dict) -> dict[str, str]:
 # Returns: The sandbox needs manifest ``m`` names (none for a manifest without them).
 def _needs(m) -> tuple[str, ...]:
     return tuple(getattr(getattr(m, "sandbox", None), "needs", ()) or ())
+
+
+# Returns: The model hosts manifest ``m`` has Haskap stand in for (models.intercept, or a
+#   pack's pack.intercept); () for none.
+def _intercepted(m) -> tuple[str, ...]:
+    if m is None:
+        return ()
+    models = getattr(m, "models", None)
+    pack = getattr(m, "pack", None)
+    return tuple(getattr(models, "intercept", ()) or ()) + tuple(
+        getattr(pack, "intercept", ()) or ())
 
 
 # Returns: The hosts of its own manifest ``m`` names in network.hosts (none without them).
