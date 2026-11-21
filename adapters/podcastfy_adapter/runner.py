@@ -16,7 +16,11 @@
 #     connected on its page; its key only in the run's own .env); or, with ``voices: openai``
 #     (optionally two of OpenAI's voices and its model), OpenAI's own voices: the same "openai"
 #     provider at Haskap's speech route (harness.runtime.speech) with the run's grant token as
-#     its key, paid by an OpenAI API key per character;
+#     its key, paid by an OpenAI API key per character; or, with ``voices: google``
+#     (optionally two of its voice names) or ``voices: google-multi``, Google Cloud
+#     Text-to-Speech's voices (its "gemini" and "geminimulti" providers), their client on its
+#     REST transport through the interception of texttospeech.googleapis.com to Haskap's route
+#     for it (harness.runtime.cloud_tts), paid by the Gemini API key per character;
 #   * its two LangChain Hub prompts are served on loopback from pinned copies
 #     (LANGSMITH_ENDPOINT), never pulled from LangChain Hub;
 #   * the pages the task names are read through Haskap's fetch; its documents are the
@@ -81,6 +85,13 @@ OPENAI_VOICES = frozenset({"alloy", "ash", "ballad", "coral", "echo", "fable", "
                            "sage", "shimmer", "verse", "marin", "cedar"})
 OPENAI_DEFAULT_VOICES = ("echo", "shimmer")
 OPENAI_MODELS = ("tts-1-hd", "tts-1", "gpt-4o-mini-tts")
+# Google Cloud Text-to-Speech's voices (its "gemini" provider: en-US-Journey-D and the like),
+# its two by default (its own config's); and its multi-speaker Studio voice's two speakers (its
+# "geminimulti" provider).
+_GOOGLE_VOICE = re.compile(r"^[a-z]{2,3}-[A-Z]{2,4}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$")
+GOOGLE_VOICES = ("en-US-Journey-D", "en-US-Journey-O")
+GOOGLE_MULTI = ("R", "S")
+GOOGLE_MULTI_MODEL = "en-US-Studio-MultiSpeaker"
 # The links its own YouTube transcriber reads (its config's youtube_url_patterns).
 _YOUTUBE = re.compile(r"^https?://(www\.|m\.)?(youtube\.com/(watch|shorts|live)|youtu\.be/)")
 
@@ -119,7 +130,19 @@ def parse_task(text: str) -> dict:
         raise ValueError("transcript-only: must be yes or no")
     tts, openai_model = "openai", ""
     said = settings.get("voices", "").strip()
-    if said.lower().startswith("openai"):
+    if said.lower().startswith("google-multi"):
+        # Google's multi-speaker Studio voice, through Haskap's Cloud Text-to-Speech route.
+        tts, voices = "geminimulti", GOOGLE_MULTI
+    elif said.lower().startswith("google"):
+        # Google Cloud Text-to-Speech's voices, through Haskap's route for it on the Gemini key.
+        tts = "gemini"
+        names = tuple(v.strip() for v in said[6:].split(",") if v.strip())
+        voices = names or GOOGLE_VOICES
+        if len(voices) != 2 or not all(_GOOGLE_VOICE.match(v) for v in voices):
+            raise ValueError("voices: google names two of Google's voices after it, such as "
+                             "google en-GB-Studio-B, en-GB-Studio-C (or none, for its own), or "
+                             "voices: google-multi for its two-speaker Studio voice")
+    elif said.lower().startswith("openai"):
         # OpenAI's own voices, through Haskap's speech route on an OpenAI API key.
         names = [v.strip() for v in said[6:].split(",") if v.strip()]
         openai_model = next((n for n in names if n in OPENAI_MODELS), OPENAI_MODELS[0])
@@ -206,8 +229,10 @@ def conversation(req: dict) -> dict:
                "temp_audio_dir": "data/audio/tmp/",
                "audio_format": "mp3",
                **({req["tts"]: {"default_voices": {"question": req["voices"][0],
-                                                   "answer": req["voices"][1]}}}
-                  if req.get("tts") in ("edge", "elevenlabs") else
+                                                   "answer": req["voices"][1]},
+                                **({"model": GOOGLE_MULTI_MODEL}
+                                   if req["tts"] == "geminimulti" else {})}}
+                  if req.get("tts") in ("edge", "elevenlabs", "gemini", "geminimulti") else
                   {"openai": {"default_voices": {"question": req["voices"][0],
                                                  "answer": req["voices"][1]},
                               "model": req.get("openai_model") or "kokoro"}})}}

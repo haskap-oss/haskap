@@ -479,6 +479,8 @@ INTERCEPT_HOSTS: dict[str, tuple[str, str]] = {
     "api.openai.com": ("openai", "/v1"),
     "api.anthropic.com": ("anthropic", ""),
     "generativelanguage.googleapis.com": ("gemini", ""),
+    # Google Cloud Text-to-Speech, on the Gemini API key (harness.runtime.cloud_tts).
+    "texttospeech.googleapis.com": ("gemini", ""),
     "api.moonshot.ai": ("kimi", "/v1"),
 }
 _ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
@@ -563,8 +565,8 @@ MODEL_HOSTS = frozenset({
     "api.openai.com", "chatgpt.com", "api.anthropic.com", "claude.ai", "platform.claude.com",
     "console.anthropic.com", "openrouter.ai", "api.moonshot.ai", "api.moonshot.cn",
     "api.kimi.com", "api.kimi.ai", "api.z.ai", "open.bigmodel.cn",
-    "generativelanguage.googleapis.com", "api.mistral.ai", "api.deepseek.com", "api.x.ai",
-    "api.groq.com", "api.together.xyz"})
+    "generativelanguage.googleapis.com", "texttospeech.googleapis.com", "api.mistral.ai",
+    "api.deepseek.com", "api.x.ai", "api.groq.com", "api.together.xyz"})
 # The most hosts one entry may reach besides the model proxy.
 MAX_HOSTS = 32
 

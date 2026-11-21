@@ -109,8 +109,9 @@ models:
     copilot_sub: rehost
   # Its topic search's own google-genai client hard-codes Google's address: stood in for in
   # its jail and sent to Haskap's Gemini route on the run's grant (the manifest module's
-  # header), paid by the Gemini API key.
-  intercept: [generativelanguage.googleapis.com]
+  # header), paid by the Gemini API key; so is its Google voices' Cloud Text-to-Speech client
+  # (texttospeech.googleapis.com, Haskap's route for it, charged per character).
+  intercept: [generativelanguage.googleapis.com, texttospeech.googleapis.com]
 network:
   models: proxy-only
   search: none
@@ -156,6 +157,7 @@ risk:
     - Sends the material it is given to the run's model, through Haskap's proxy, and reads the pages a task names through Haskap's fetch; reads its speech on this computer by default.
     - "Reaches the public web through Haskap's way out for a YouTube link's transcript and, when asked for Edge voices, sends the script to Microsoft's read-aloud service; every connection is recorded, and it posts nothing."
     - "When asked for OpenAI's voices, sends the script to OpenAI's speech API through Haskap's proxy, paid by your OpenAI API key within the run's spending limit."
+    - "When asked for Google's voices, sends the script to Google Cloud Text-to-Speech through Haskap's proxy, paid by your Gemini API key (its Google Cloud project needs Cloud Text-to-Speech turned on) within the run's spending limit."
 tests:
   offline: [tests/entries/test_podcastfy_adapter.py]
   live: [claude_sub, chatgpt_sub]
