@@ -68,7 +68,7 @@ def test_the_needs_you_card_explain_this_and_the_estimate(journey, tmp_path, mon
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#entryrun/host-help1';"
-                " await until(() => document.querySelector('[data-part=entry-run-chat] [data-part=entry-run-state] [data-part=needs-you]'), 20000); return 1")
+                " await until(() => document.querySelector('[data-part=run-state-card] [data-part=entry-run-state] [data-part=needs-you]'), 20000); return 1")
         got = page.js("""const c = document.querySelector('[data-part=entry-run-state]');
             return {text: c.innerText, why: c.querySelector('[data-part=needs-you]').innerText,
               buttons: [...c.querySelectorAll('button')].map(b => b.innerText),

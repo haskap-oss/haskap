@@ -2695,10 +2695,10 @@ let theme = THEMES.includes(store.get('theme', 'system')) ? store.get('theme', '
 applyTheme(theme);
 
 // ------------------------------------------------------------------ sidebar
-// Conversations, with every run each led to beneath it (also one that waits for you, is running,
-// failed or refused to start); runs started without a conversation (from a terminal) on their own.
-// Runs are named by the server (harness.ui.run_naming): "Run 2 · Revision 1" under their
-// conversation. What needs your attention (a decision of yours: an approval, an answer, a budget)
+// Conversations, one row each. A run lives in the conversation it was started from: its state is
+// on the conversation's row ("Running · step 2 of 4"), never a row of its own. An older
+// conversation's runs are still named by the server (harness.ui.run_naming): "Run 2 · Revision 1"
+// under it. What needs your attention (a decision of yours: an approval, an answer, a budget)
 // and what is running have shortcuts in the boxes above the history: the same records, opened
 // the same way, with the same menu.
 //
@@ -2788,21 +2788,31 @@ function plannerItem(r){
   const asking = r.state === 'asking' && !r.speaking && !r.stop;
   const word = r.speaking ? 'Haskap is answering' : r.stop ? 'Stopped: retry when ready'
     : asking ? 'Waiting for your answer' : r.state === 'proposed' ? 'Plan proposed' : 'Open';
-  // A run of its plan: its task's title, then where the run is now ("A small metroidvania ·
-  // running"), and when it started.
-  const runs = (r.runs || []).map(x => {
-    const er = entryRunRows[x.run_id] || {}, at = er.state;
-    const said = at && typeof entryRunStateWords === 'function' ? entryRunStateWords(at, er.outcome) : '';
-    const dot = at === 'running' || at === 'starting' ? 'run' : at === 'waiting' || at === 'paused' ? 'warn'
-      : at === 'ended' ? (er.outcome === 'completed' ? 'ok' : 'err') : at === 'interrupted' || at === 'not_started' ? 'err' : '';
-    return {kind: 'entryrun', id: x.run_id, label: er.goal || r.title || 'Run', labelState: said.toLowerCase(), ts: iso(x.at),
-      meta: 'Started ' + whenText(iso(x.at)), dot, st: '', runs: []}; });
+  // Its run lives in it (page/conversation_run.js): no row of its own; the latest run's state is
+  // on the conversation's row ("Running · step 2 of 4", "Finished · 21 Nov 10:04").
+  const last = (r.runs || []).slice(-1)[0];
+  const er = last ? entryRunRows[last.run_id] || {} : {}, at = er.state;
+  let runWord = '', runDot = '', runSt = '', runNeeds = false, runLive = false;
+  if (at) {
+    const step = er.step && er.step.n && er.step.of ? ' · step ' + er.step.n + ' of ' + er.step.of : '';
+    runNeeds = at === 'waiting' || at === 'paused' || (at === 'running' && er.asking > 0);
+    runLive = at === 'running' || at === 'starting';
+    runWord = (at === 'running' && er.asking > 0 ? 'Waiting for your answer'
+      : typeof entryRunStateWords === 'function' ? entryRunStateWords(at, er.outcome) : at)
+      + (['running', 'waiting', 'paused'].includes(at) ? step : ' · ' + whenText(iso(last.at)));
+    runDot = runNeeds ? 'warn' : runLive ? 'run' : at === 'ended' ? (er.outcome === 'completed' ? 'ok' : 'err')
+      : at === 'interrupted' || at === 'not_started' || at === 'stopped' ? 'err' : '';
+    runSt = runNeeds ? 'waiting' : runLive ? 'running' : '';
+  }
+  // (Haskap answering, or its questions waiting, come first: they are about now.)
+  const own = r.speaking || asking || r.stop;
   const item = {kind: 'planner', id: r.id, label: r.title || 'Conversation with Haskap', ts: iso(r.updated || r.created),
-    needs: asking, running: !!r.speaking, dot: r.speaking ? 'run' : r.stop ? 'err' : asking ? 'warn' : r.state === 'proposed' ? 'ok' : '',
-    st: r.speaking ? 'running' : asking ? 'waiting' : '', meta: [word, whenText(iso(r.created))].filter(Boolean).join(' · '),
-    runs: runs.reverse()};
-  // Each run listed under it acts on it from its ⋯ menu (index.html's row drawing).
-  for (const x of item.runs) x.parent = item;
+    needs: asking || (!own && runNeeds), running: !!r.speaking || (!own && runLive),
+    dot: r.speaking ? 'run' : r.stop ? 'err' : asking ? 'warn' : runDot || (r.state === 'proposed' ? 'ok' : ''),
+    st: r.speaking ? 'running' : asking ? 'waiting' : runSt,
+    meta: own || !runWord ? [word, whenText(iso(r.created))].filter(Boolean).join(' · ') : runWord,
+    runs: []};
+  if (runWord && !own) item.runState = at;
   return item;
 }
 // What the sidebar was last drawn from (loadSidebar): the answers, what is open and the day.
@@ -2833,7 +2843,8 @@ async function loadSidebar(quiet){
   // when this one failed.
   if (agents && Array.isArray(agents.planner)) plannerRows = agents.planner;
   if (hostRuns && Array.isArray(hostRuns.runs))
-    entryRunRows = Object.fromEntries(hostRuns.runs.map(x => [x.run_id, {state: x.state, outcome: x.outcome, goal: x.goal || ''}]));
+    entryRunRows = Object.fromEntries(hostRuns.runs.map(x => [x.run_id, {state: x.state, outcome: x.outcome, goal: x.goal || '',
+      step: x.step || null, asking: x.asking || 0}]));
   const k = JSON.stringify([sessions, convs, plannerRows, entryRunRows, view.kind, view.id, new Date().toDateString()]);
   if (quiet && k === sidebarKey) return;
   sidebarKey = k;
@@ -2979,7 +2990,8 @@ function finishSeen(kind, id){
 function toast(it){
   const t = el('div', 'toast'); t.setAttribute('role', 'status');
   const body = el('div', 'tb');
-  const word = 'Haskap answered';
+  // A conversation whose run moved on says where the run is now ("Finished").
+  const word = it.runState ? String(it.meta || '').split(' · ')[0] : 'Haskap answered';
   // A run of a conversation is named with its conversation.
   const said = it.parent ? it.parent.label + ' · ' + it.label : it.label;
   const name = el('div', 'ts2', said); name.title = said || '';
@@ -3374,7 +3386,8 @@ function hashOf(v){
   if (v.kind === 'help') return '#help' + (v.id ? '/' + v.id : '');
   if (v.kind === 'library') return '#library' + (v.id ? '/' + v.id : '');
   if (v.kind === 'catalog') return '#catalog' + (v.id ? '/' + v.id + (v.tab === 'graph' ? '/graph' : '') : '');
-  if (v.kind === 'planner') return '#planner' + (v.id ? '/' + v.id : '');
+  // A conversation with Haskap, with its run's panel open beside the chat when one is.
+  if (v.kind === 'planner') return '#planner' + (v.id ? '/' + v.id + (v.tab ? '/' + v.tab : '') : '');
   if (v.kind === 'entryrun') return '#entryrun/' + v.id;
   if (v.kind === 'notfound') return v.id;
   return '#' + v.kind + '/' + v.id + (v.tab ? '/' + v.tab : '');
@@ -3405,9 +3418,11 @@ function fromHash(){
   const cat = /^#catalog(?:\/([a-z0-9][a-z0-9-]{1,62})(\/graph)?)?$/.exec(location.hash || '');
   if (cat) return {kind: 'catalog', id: cat[1] || '', tab: cat[2] ? 'graph' : ''};
   // Conversations with Haskap (page/new_planner.js).
-  const np = /^#planner(?:\/(planner-[0-9a-f]{16}))?$/.exec(location.hash || '');
-  if (np) return {kind: 'planner', id: np[1] || '', tab: ''};
-  // A run of a catalog entry started from its page (page/entry_run.js).
+  // Its run's panel beside the chat: #planner/<id>/workflow, /deliverables or /activity.
+  const np = /^#planner(?:\/(planner-[0-9a-f]{16})(?:\/(workflow|deliverables|activity))?)?$/.exec(location.hash || '');
+  if (np) return {kind: 'planner', id: np[1] || '', tab: np[2] || ''};
+  // A run (page/entry_run.js): a plan's opens its conversation with the run's panel; one started
+  // from an entry's page, with no conversation, has its own page.
   const er = /^#entryrun\/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/.exec(location.hash || '');
   if (er) return {kind: 'entryrun', id: er[1], tab: ''};
   if (location.hash === '#settings') return {kind: 'settings', id: 'models', tab: ''};
@@ -3567,6 +3582,9 @@ async function render(){
   // last drew: a render that finds its own key unchanged would leave it blank
   // (the first render of a page already navigated away from would).
   lastLiveKey = ''; sessionDrawn = '';
+  // A run's panel beside the chat (page/conversation_run.js) belongs to the page it opened on.
+  for (const x of document.querySelectorAll('.main > [data-part=run-side]')) x.remove();
+  $('.main').classList.remove('cr-open');
   const th = $('#thread'); th.textContent = ''; th.classList.remove('wide');
   const bar = $('#actionbar'); bar.textContent = ''; bar.hidden = true;
   $('#hdrright').textContent = '';
@@ -5113,6 +5131,7 @@ const HELP = [
     'A **project** groups conversations in the sidebar. Choose **＋** beside Projects to make one. A conversation’s **⋯** menu renames it or moves it to a project. A project’s **⋯** menu starts a new conversation in it, opens its **Project context**, renames it or deletes it. Deleting a project moves its conversations to **Ungrouped**. No conversation is deleted, and Haskap does not make the project again for its repository or folder. To group them again, move one of them into a project you made: later conversations of that repository then go there too.',
     '**Automatic grouping.** Haskap puts a conversation in a project only on a clear sign: the same GitHub repository (all its clones count as one), the same local folder, or a revision or clarification of a conversation in the project. A conversation you moved or took out stays where you put it. With no clear sign, it stays in Ungrouped. When you move a conversation into a project you made, that project takes its repository or folder, unless another project you made has it, and later conversations of it go there. A project Haskap made is removed when it has no conversations left. Turn automatic grouping off in Settings, System, Conversations.',
     '**Titles and search.** A title comes from your first request: its first sentence, made short. Point at a row to see the whole title and state. If there is no request, it comes from the task. Rename a conversation to give it your own title; Haskap never replaces it. The search box finds projects by name, conversations by title or project, and runs by their number and state ("Run 2", "ready for review"), in sections, the best match first. Choose a project to show it in the list; choose a conversation or a run to open it. Up and Down choose a result, Enter opens it and Escape ends the search. **By date** shows the whole list by day.',
+    '**A run lives in its conversation.** When you start a plan in a conversation with Haskap, the run stays in that conversation: a strip at the top says where it is, each step that ends is a short line in the chat, and **Workflow**, **Deliverables** and **Activity** open beside the chat. The conversation’s row in the list shows the run’s state; the run has no row of its own. Asking for changes, or running the plan again, adds **Round 2** to the same conversation.',
     '**Runs.** Each run is listed under its conversation, also when it failed or did not start. Runs are numbered in the order they started: **Run 1**, **Run 2**. The name says how a run relates to the earlier runs: **Revision 1** (the first revision you asked for with Request changes), **Continued from Run 2** (a new run that continues earlier work) or **New attempt** (the task started again). A run taken over again after a restart is the same run and keeps its name. A run whose work continues in a later run shows **Continued in Run 4** and waits for nothing; a run you asked to change shows **Revised in Run 3**. A run started from a terminal shows its task and date. A clarification is listed under the conversation it is about. A damaged record stays under its conversation; records an unsupported version made, and damaged records from a terminal, are in their own group at the end. At the top of a run page, choose the conversation title to open the conversation, or the project name to show the project in the list.',
     '**Needs your attention** and **running.** Above the list are shortcuts to the conversations and runs that wait for a decision of yours (a change to approve, a question to answer, or a budget or request limit to allow) and to the runs that are running. A shortcut shows the conversation title, then the run and its state, for example **Run 3 · Revision 2 · Ready for review**. It opens the same record as its row in the list, and has the same menu. One that only waits to be tried again is not listed there. When you decide, it leaves this box.',
     'A revision says which run it revises (**Revision 1 of Run 1**). A clarification shows **Related to** with a link to the work it came from. That work links back.',
@@ -6782,7 +6801,9 @@ function updateComposer(){
   const talking = view.kind === 'none' || view.kind === 'session' || plannerHere();
   $('#composer').hidden = !talking;
   // Haskap's questions belong to their conversation's box only.
-  if (!plannerHere()) { const sv = document.getElementById('np-survey'); if (sv) sv.remove(); if (typeof npSurveyKeys !== 'undefined') npSurveyKeys = null; }
+  // (A run's own page keeps its questions above its own chat box: page/entry_run.js.)
+  if (!plannerHere()) { const sv = document.getElementById('np-survey');
+    if (sv && sv.closest('#composer')) { sv.remove(); if (typeof npSurveyKeys !== 'undefined') npSurveyKeys = null; } }
   if (!talking) return;
   sendMode('send');
   const where = whereNow();

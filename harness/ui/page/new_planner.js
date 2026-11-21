@@ -2,10 +2,13 @@
 // Purpose: Conversations with Haskap and their group chat (harness.haskap_agents), the
 //   conversation box's plan flow: #planner lists the conversations and starts one; #planner/<id>
 //   is one conversation: its messages, with system lines for who joins and leaves, Haskap's
-//   invitations and a rejected survey; Haskap's questions before a plan in a panel above the
-//   chat box (npSurvey: numbered answers and a typed Other on every question, ‹ n of N ›, ×
-//   to reject, no skipping; Send and voice off while it is open; the answers posted as your
-//   message), the Proposed plan card (page/plan.js hostPlanCard: one document of the goal, the
+//   invitations and a rejected survey; every question for you in one panel above the chat box
+//   (npAskPanel: Haskap's before a plan, and those its run's entries and agents ask, each page
+//   tagged with who asks and the step; numbered answers and a typed Other on every question,
+//   ‹ n of N ›, × to reject Haskap's, no skipping; Send and voice off while it is open; Haskap's
+//   answers posted together as your message, an entry's at once to it), the run of its plan,
+//   which lives here (page/conversation_run.js: its strip, panels, quiet notes, what Haskap
+//   showed and proposed), the Proposed plan card (page/plan.js hostPlanCard: one document of the goal, the
 //   steps, the workflow and its graph, one line of how it runs from your answers, the modifiers
 //   for this run and Start run), agents brought in by @mention or Haskap and their replies (they
 //   stay: the "In this chat" strip at the top has a chip for Haskap and each agent with its model
@@ -99,6 +102,9 @@ const NEWPLAN_CSS = `
 .np-survey-other:hover,.np-survey-other:focus-within{background:var(--accent-soft)}
 .np-survey .np-survey-other input{flex:1;min-width:0;border:0;border-radius:0;background:transparent;height:40px;padding:0;font-size:14px;color:var(--ink);box-shadow:none;outline:none}
 .np-survey-keys{color:var(--faint);font-size:11.5px;padding:6px 4px 0;text-align:center}
+/* Who asks, and for which step: a tag at the top of each page of the panel. */
+.np-ask-who{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:2px 4px 4px;font-size:12.5px;color:var(--dim)}
+.np-ask-tag{padding:2px 8px;border-radius:min(999px,var(--r-cap));background:var(--accent-soft);color:var(--link);font-weight:600}
 @media (max-width:640px){.np-agent dl{grid-template-columns:1fr}}
 /* Haskap's opening of New agent and New workflow: its first message in an ordinary conversation
    (no heading, logo or suggestion cards), at the top of the page as a conversation's first
@@ -523,74 +529,149 @@ function npStop(cid, v, refresh){
   return m;
 }
 
-// Haskap's open questions before a plan (v.surveys' last, neither answered nor rejected), by
-// conversation: {n (the survey), i (the question shown), answers}.
-const npSurveys = new Map();
+// The question panel's place in each list of pages, by its key (a conversation's id, or a run's
+// page): {i (the page shown), answers (Haskap's answers so far, by page key), done (pages of a
+// run answered here, by key), sig (the pages it was drawn for)}.
+const npAsks = new Map();
+// Each conversation's refresh (renderAgentConversation), for the panel drawn from a run's read.
+const npAskRefresh = new Map();
 
-// Returns: Whether conversation cid's questions are open now (the chat box's Send and voice are off).
-function npSurveyOpen(cid){
-  const v = agentViews.get(cid) || {}, s = (v.surveys || []).slice(-1)[0];
-  return !!(s && s.answers == null && !s.rejected && !v.speaking);
+// Haskap's open questions before a plan (v.surveys' last, neither answered nor rejected) as
+// question-panel pages: tagged "Haskap asks"; answered together (the last answer posts them all,
+// POST /api/agents/c/<id>/survey, which Haskap reads as your message); × rejects them (POST
+// .../survey-reject: a system line, then Haskap asks what was wrong).
+function npSurveyPages(cid, v){
+  const s = (v.surveys || []).slice(-1)[0];
+  if (!s || s.answers != null || s.rejected || v.speaking) return [];
+  return (s.questions || []).map((q, k) => ({key: 'survey:' + s.n + ':' + k, group: 'survey:' + s.n, tag: 'Haskap asks', sub: '',
+    question: q.question, options: q.options || [], other: true, reject: true, k}));
 }
 
-// The panel of Haskap's questions above the chat box (#composer .inner), drawn for view v, or
-// removed when none is open: one question at a time with "‹ n of N ›" and × (reject them); its
-// numbered answers and, on every question, a typed Other (1 to N+1 choose, ← → move); no skip.
-// Each answer moves on; the last posts them all (POST /api/agents/c/<id>/survey), which Haskap
-// reads as your message. × posts the rejection (POST .../survey-reject): a system line, then Haskap
-// asks what was wrong. While it is open, Send and voice are off.
-function npSurvey(cid, v, refresh){
-  const inner = document.querySelector('#composer .inner');
+// Returns: Whether conversation cid's question panel is open now (the chat box's Send and voice
+// are off): Haskap's questions, or a question its run's entry or agent asked.
+function npSurveyOpen(cid){
+  const v = agentViews.get(cid) || {};
+  return npSurveyPages(cid, v).length > 0 || (typeof crAskPages === 'function' && crAskPages(cid).length > 0);
+}
+
+// Draws conversation cid's question panel above its chat box from its last view and its run.
+function npAskDraw(cid){
+  if (typeof view === 'undefined' || view.kind !== 'planner' || view.id !== cid) return;
+  const v = agentViews.get(cid) || {};
+  const pages = [...npSurveyPages(cid, v), ...(typeof crAskPages === 'function' ? crAskPages(cid) : [])];
+  const refresh = npAskRefresh.get(cid) || (() => {});
+  const survey = pages.filter(p => p.group);
+  npAskPanel(document.querySelector('#composer .inner'), pages, {key: cid,
+    // Haskap's questions are answered together: the last one posts them all.
+    send: async (path, body) => {
+      const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/' + path, body).catch(e => reachError(e));
+      if (!r || !r.accepted) return {ok: false, error: (r && r.error) || 'Not sent.'};
+      setTimeout(refresh, 200); return {ok: true};
+    }, survey});
+}
+
+// Kept for callers of the earlier name: draws conversation cid's question panel (view v).
+function npSurvey(cid, v, refresh){ agentViews.set(cid, v); npAskRefresh.set(cid, refresh); npAskDraw(cid); }
+
+// The question panel above a chat box (holder: #composer .inner, or a run page's own dock): every
+// question for you in one place, each page tagged with who asks ("Haskap asks", "gitleaks asks")
+// and the step it is for; several at once are pages of one panel ("‹ 1 of 2 ›"), answered in
+// any order, each answer going back to whoever asked (a run's question at once, POST
+// .../answer; Haskap's together, once each of them has its answer). Numbered answers and, on
+// every page, a typed Other (1 to N+1 choose, ← → move between pages); × rejects Haskap's
+// questions; no skipping. While it is open, the chat box's Send and voice are off. Removed when
+// no page is left. opts: {key (where its place is kept), send(path, body) (Haskap's answers or
+// rejection), survey (Haskap's pages)}.
+function npAskPanel(holder, pages, opts){
   const old = document.getElementById('np-survey');
-  const s = (v.surveys || []).slice(-1)[0];
   const voice = document.querySelector('[data-part=composer-voice]');
-  // Send and voice are off while it is open: the shared composer (page/composer.js) is busy, so
-  // its round button is not voice, and index.html updateComposer (npSurveyOpen) greys out Send.
   const setOff = on => {
     if (voice) for (const b of voice.querySelectorAll('button')) b.disabled = on;
     const box = document.getElementById('box'), h = box && box.haskapComposer;
     if (typeof updateComposer === 'function') updateComposer();
     if (h) { if (on) h.endVoice && h.endVoice(); h.setBusy(on); }
   };
-  if (!inner || !s || s.answers != null || s.rejected || v.speaking) {
-    if (old) { old.remove(); setOff(false); }
+  let st = npAsks.get(opts.key);
+  if (!st) { st = {i: 0, answers: {}, done: {}, sig: ''}; npAsks.set(opts.key, st); }
+  // (A page answered here stays answered until the read that no longer has it.)
+  const qs = pages.filter(p => !st.done[p.key]);
+  for (const k of Object.keys(st.done)) if (!pages.some(p => p.key === k)) delete st.done[k];
+  if (!holder || !qs.length) {
+    if (old) { old.remove(); npSurveyKeys = null; setOff(false); }
     return;
   }
-  let st = npSurveys.get(cid);
-  if (!st || st.n !== s.n) { st = {n: s.n, i: 0, answers: []}; npSurveys.set(cid, st); }
+  const sig = qs.map(p => p.key).join('|');
+  if (old && st.sig === sig && old.parentElement === holder) return;
+  // Where it was: the same page when it is still there.
+  const was = st.want || (st.sig ? st.sig.split('|')[st.i] : '');
+  delete st.want;
+  st.sig = sig; st.i = Math.max(0, qs.findIndex(p => p.key === was));
   const panel = old || el('div', 'np-survey');
   panel.id = 'np-survey'; panel.dataset.part = 'np-survey'; panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Questions from Haskap');
-  if (!old) inner.prepend(panel);
-  const qs = s.questions || [];
-  const send = async (path, body) => {
-    for (const b of panel.querySelectorAll('button,input')) b.disabled = true;
-    const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/' + path, body).catch(e => reachError(e));
-    if (!r || !r.accepted) { for (const b of panel.querySelectorAll('button,input')) b.disabled = false;
-      panel.append(el('p', 'np-problem', (r && r.error) || 'Not sent.')); return; }
-    npSurveys.delete(cid); panel.remove(); setOff(false); setTimeout(refresh, 200);
-  };
-  const pick = a => {
-    st.answers[st.i] = a;
-    const next = qs.findIndex((_q, k) => st.answers[k] == null);
-    if (next === -1) { send('survey', {answers: st.answers}); return; }
-    st.i = next > st.i || st.i >= qs.length - 1 ? next : st.i + 1; draw('next');
+  panel.setAttribute('aria-label', 'Questions for you');
+  if (panel.parentElement !== holder) holder.prepend(panel);
+  const survey = qs.filter(p => p.group);
+  const lock = on => { for (const b of panel.querySelectorAll('button,input')) b.disabled = on; };
+  const problem = why => { const p = panel.querySelector('.np-problem') || el('p', 'np-problem'); p.textContent = why; panel.append(p); };
+  // Haskap's answers in its questions' order, once each has one; else null.
+  const together = () => survey.every(p => st.answers[p.key]) ? survey.map(p => st.answers[p.key]) : null;
+  const next = () => qs.findIndex(p => p.group ? !st.answers[p.key] : !st.done[p.key]);
+  const pick = async a => {
+    const q = qs[st.i];
+    if (q.group) {
+      st.answers[q.key] = a;
+      const all = together();
+      if (all) {
+        lock(true);
+        const r = await opts.send('survey', {answers: all});
+        if (!r.ok) { lock(false); problem(r.error); return; }
+        for (const p of survey) delete st.answers[p.key];
+        npAsks.delete(opts.key); panel.remove(); npSurveyKeys = null; setOff(false); return;
+      }
+    } else {
+      lock(true);
+      const r = await q.answer(a);
+      if (!r.ok) { lock(false); problem(r.error); return; }
+      st.done[q.key] = true;
+      const left = qs.filter(p => !st.done[p.key]);
+      if (!left.length) { panel.remove(); npSurveyKeys = null; setOff(false); return; }
+      // The pages left, counted again ("1 of 1"), on the next one still to answer.
+      st.want = (left.find(p => p.group ? !st.answers[p.key] : true) || left[0]).key;
+      st.sig = '';
+      npAskPanel(holder, left, opts);
+      return;
+    }
+    const n = next();
+    st.i = n === -1 ? Math.min(st.i + 1, qs.length - 1) : n;
+    draw('next');
   };
   const draw = dir => {
-    const q = qs[st.i]; panel.textContent = '';
+    let q = qs[st.i];
+    if (!q.group && st.done[q.key]) { const n = next(); if (n >= 0) { st.i = n; q = qs[n]; } }
+    panel.textContent = '';
+    const tag = el('div', 'np-ask-who'); tag.dataset.part = 'np-ask-who';
+    const pill = el('span', 'np-ask-tag', q.tag || 'Haskap asks'); pill.dataset.part = 'np-ask-tag';
+    tag.append(pill); if (q.sub) tag.append(el('span', null, q.sub));
     const head = el('div', 'np-survey-head'); head.append(el('b', null, q.question));
     const nav = el('span', 'np-survey-nav');
     const prev = el('button', 'ghost small', '‹'); prev.type = 'button'; prev.disabled = st.i === 0;
     prev.setAttribute('aria-label', 'Previous question'); prev.onclick = () => { st.i--; draw('prev'); };
     const nx = el('button', 'ghost small', '›'); nx.type = 'button'; nx.disabled = st.i === qs.length - 1;
     nx.setAttribute('aria-label', 'Next question'); nx.onclick = () => { st.i++; draw('next'); };
-    const x = el('button', 'ghost small', '×'); x.type = 'button'; x.dataset.part = 'np-survey-reject';
-    x.setAttribute('aria-label', 'Reject these questions'); x.title = 'Reject these questions';
-    x.onclick = () => send('survey-reject', {});
     const count = el('span', null, (st.i + 1) + ' of ' + qs.length); count.dataset.part = 'np-survey-count';
-    nav.append(prev, count, nx, x); head.append(nav); panel.append(head);
+    nav.append(prev, count, nx);
+    if (q.reject) {
+      const x = el('button', 'ghost small', '×'); x.type = 'button'; x.dataset.part = 'np-survey-reject';
+      x.setAttribute('aria-label', 'Reject Haskap’s questions'); x.title = 'Reject Haskap’s questions';
+      x.onclick = async () => { lock(true); const r = await opts.send('survey-reject', {});
+        if (!r.ok) { lock(false); problem(r.error); return; }
+        for (const p of survey) delete st.answers[p.key];
+        panel.remove(); npSurveyKeys = null; setOff(false); };
+      nav.append(x);
+    }
+    head.append(nav); panel.append(tag, head);
     const body = el('div', 'np-survey-body'); if (dir) body.dataset.dir = dir;
-    const given = st.answers[st.i];
+    const given = q.group ? st.answers[q.key] : null;
     (q.options || []).forEach((o, k) => {
       const b = el('button', 'np-survey-opt'); b.type = 'button'; b.dataset.n = String(k + 1);
       b.setAttribute('aria-pressed', String(!!given && given.choice === k));
@@ -604,7 +685,11 @@ function npSurvey(cid, v, refresh){
     if (given && given.other) f.value = given.other;
     f.onkeydown = e => { if (e.key === 'Enter' && f.value.trim()) { e.preventDefault(); pick({other: f.value.trim()}); } };
     other.append(el('span', 'np-survey-num', String((q.options || []).length + 1)), f); body.append(other);
-    panel.append(body, el('div', 'np-survey-keys', '1–' + ((q.options || []).length + 1) + ' to choose · ← → to move'));
+    const n = (q.options || []).length + 1;
+    const after = qs[st.i + 1];
+    const keys = el('div', 'np-survey-keys', (after ? 'Next: ' + after.tag + ': “' + after.question + '” · ' : '')
+      + '1–' + n + ' to choose · ← → to move' + (q.wait ? ' · ' + q.wait : ''));
+    panel.append(body, keys);
   };
   // Keys work wherever focus is, but in a text box (the Other answer, the chat box).
   panel.keys = e => {
@@ -620,7 +705,7 @@ function npSurvey(cid, v, refresh){
   draw();
   setOff(true);
 }
-// The open panel's keys (npSurvey), on the whole page.
+// The open panel's keys (npAskPanel), on the whole page.
 let npSurveyKeys = null;
 document.addEventListener('keydown', e => { if (npSurveyKeys) npSurveyKeys(e); });
 
@@ -778,10 +863,15 @@ async function renderAgentConversation(cid){
         if (replied && !c.failed) return;
         const d = npMessage(m); d.dataset.part = c.failed ? 'np-guest-failed' : 'np-guest-said';
         if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
-        msgs.append(d); return;
+        d.dataset.at = String(m.at || 0); msgs.append(d); return;
       }
-      if (m.who === 'sources') { msgs.append(npSources(m, v)); return; }
-      msgs.append(npMessage(m));
+      const d = m.who === 'sources' ? npSources(m, v) : npMessage(m);
+      // What Haskap showed of its run (a deliverable in its viewer) and proposed (a change to the
+      // running plan, as a card), beneath its reply (page/conversation_run.js).
+      if (m.who === 'planner' && typeof crShown === 'function') d.append(...crShown(cid, m), ...crProposals(cid, m));
+      // (Each message's time, so the run's quiet notes go between them.)
+      d.dataset.at = String(m.at || 0);
+      msgs.append(d);
     });
     body.append(msgs);
     if (v.speaking) { const w = uiWorkingLine('p', 'Working…'); w.dataset.part = 'np-working'; body.append(w); }
@@ -796,14 +886,24 @@ async function renderAgentConversation(cid){
     // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
     // it, to start on the host.
     if (v.task && typeof hostPlanCard === 'function') {
-      body.append(hostPlanCard(v, {
+      const card = hostPlanCard(v, {
         say: async text => { const r = await post('/api/agents/c/' + cid + '/say', {text}).catch(e => reachError(e));
-          if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }}));
+          if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }});
+      // Once this version of the plan was started, its card stays where it was started, above
+      // the run's divider; the conversation (and the run) go on below it.
+      const started = (v.runs || []).filter(r => r && r.run_id && r.task_version === (v.task || {}).version);
+      if (started.length) {
+        card.dataset.at = String(Number(started[0].at || 0) - 0.01);
+        const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(card.dataset.at));
+        if (after) msgs.insertBefore(card, after); else msgs.append(card);
+      } else body.append(card);
     } else if (v.task) body.append(npTask(v));
     if (v.agent && v.agent.fields) body.append(npAgent(cid, v, refresh));
     // (Project memory and guests are asked in Haskap's questions and by @mention, not here.)
     send.disabled = !!v.speaking;
     stop.hidden = !v.speaking; stop.disabled = false; stop.textContent = 'Stop';
+    // The run of its plan lives here: its strip, its notes and Haskap's card for it.
+    if (typeof crDraw === 'function') crDraw(cid, v, page, msgs);
   };
   await refresh();
 }

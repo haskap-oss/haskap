@@ -1,26 +1,26 @@
 // harness/ui/page/entry_run.js
-// Purpose: The page of a run on the LangGraph host (#entryrun/<id>), of a plan started from its
-//   conversation with Haskap or of a catalog entry: its title in the page's left gutter
-//   (page/title_gutter.js), for a plan the way back to its conversation, one status line (where
-//   it is, what it runs, its model, how long, its requests, what it spent of its limit, Pause and
-//   Stop), then its tabs: Chat (Haskap's updates as its messages; your notes to a step through
-//   the shared composer; Haskap's proposals to put one of your agents in, with Approve and Not
-//   now; last, where the run is with what you can do: the decision it waits for, a browser's
-//   login to approve, a question its entry asks you (a question card, the run held until you
-//   answer: POST .../answer), why it stopped, what it needs connected with Connect in place
-//   (its entry's account or a connection in Model providers) and Run it again, Resume on a
-//   new limit or another machine, Look at what it
-//   made, Explain this), Workflow (its live graph), Deliverables (by entry, sets with their
-//   progress, search and one Show menu, one viewer, Open in a pop-up, Download; its results in
-//   their viewers, Haskap's checks of them, and publishing an approved change to GitHub: push
-//   the branch, open the pull request, mark it ready and merge it, each only when you press it)
-//   and Activity (every signal of the run, newest first: harness.entries.signals; its totals and
-//   the estimate against what it used; what happened step by step; what it printed).
-// Used by: index.html render (view kind "entryrun"), page/catalog.js (opened after Start and from
-//   the entry's runs), page/plan.js (opened after a plan's Start run and from its runs); reads GET
-//   /api/entry-runs/<id> and POSTs its decide, pause, resume, stop and again (harness.ui.host_runs);
-//   publishing reads GET /api/entry-runs/<id>/publish and POSTs one step to it; results come from
-//   /api/run/<id>/results (page/results.js resultCard).
+// Purpose: A run on the LangGraph host (#entryrun/<id>). A plan's run lives in the conversation it
+//   was started from, so its address opens that conversation with the run's panel beside the chat
+//   (page/conversation_run.js). A run started from a catalog entry's page has no conversation: its
+//   page is its title in the page's left gutter (page/title_gutter.js) and the same parts as a
+//   conversation's run: the status strip, its quiet notes, your notes to a step through the
+//   composer and Haskap's proposals to put one of your agents in (Apply, Not now), its questions
+//   in the question panel, and last, Haskap's card for where the run is and what you can do (the
+//   decision it waits for, a browser's login to approve, why it stopped, what it needs connected
+//   with Connect in place (its entry's account or a connection in Model providers) and Run it
+//   again, Resume on a new limit or another machine, Look at what it made, Explain this). Here
+//   too are the panels both kinds of run open beside the chat: Workflow (its live graph),
+//   Deliverables (by entry, sets with their progress, search and one Show menu, one viewer, Open
+//   in a pop-up, Download; its results in their viewers, Haskap's checks of them, and publishing
+//   an approved change to GitHub: push the branch, open the pull request, mark it ready and merge
+//   it, each only when you press it) and Activity (every signal of the run, newest first:
+//   harness.entries.signals; its totals and the estimate against what it used; what happened step
+//   by step; what it printed).
+// Used by: index.html render (view kind "entryrun"), page/catalog.js and page/entry_setup.js
+//   (opened after Start and from the entry's runs), page/conversation_run.js (the panels and
+//   Haskap's card); reads GET /api/entry-runs/<id> and POSTs its decide, pause, resume, stop and
+//   again (harness.ui.host_runs); publishing reads GET /api/entry-runs/<id>/publish and POSTs one
+//   step to it; results come from /api/run/<id>/results (page/results.js resultCard).
 
 const ENTRY_RUN_CSS = `
 .er-page{display:grid;gap:16px;width:100%}.er-page h2{margin:0}
@@ -51,7 +51,7 @@ const ENTRY_RUN_CSS = `
 .er-dot[data-state=completed]{background:var(--st-completed)}.er-dot[data-state=failed]{background:var(--st-failed)}
 @keyframes erPulse{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){.er-dot{animation:none!important}}
 /* The status line in a card of its own, and the tabs as the Catalog's (the mockup's run page). */
-.er-status{padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised)}
+.er-status{padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised)}.cr-strip.er-status{position:static;margin:0}
 .er-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:5px;border:1px solid var(--line);border-radius:min(14px,var(--r-cap));background:var(--panel);max-width:100%;box-sizing:border-box}
 .er-tab{border:0;border-radius:min(10px,var(--r-cap));background:transparent;padding:0 15px;min-height:36px;color:var(--dim);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
 .er-tab[aria-selected=true]{background:var(--raised);color:var(--ink);box-shadow:var(--shadow-sm);font-weight:600}
@@ -95,16 +95,12 @@ const ENTRY_RUN_CSS = `
 .er-row[data-kind=person]{justify-content:flex-end}
 .er-row[data-kind=person] > .er-msg{background:var(--bubble-me);border-color:transparent;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(4px,var(--r-cap)) min(16px,var(--r-cap))}
 .er-row[data-kind=haskap] > .er-msg{background:var(--raised);border:1px solid var(--line);border-style:solid;color:var(--ink);font-size:inherit;border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
-.er-av{flex:none;width:30px;height:30px;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;margin-top:2px;background:var(--accent-fill);color:var(--on-accent)}
 .er-decide{display:grid;gap:8px}.er-decide textarea{min-height:0;width:100%;box-sizing:border-box;font:inherit;font-size:13.5px}
-/* A question its entry asked you: the planner's question card (page/new_planner.js npQuestion). */
-.er-q{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
-.er-q h3{margin:0;font-size:15px;overflow-wrap:anywhere}.er-q p{margin:0}
-.er-opt{display:grid;text-align:left;gap:2px;padding:8px 10px}.er-opt small{color:var(--dim)}
-.er-q textarea{min-height:0;width:100%;box-sizing:border-box;font:inherit;font-size:13.5px}
 .er-note{display:grid;gap:2px;margin-top:8px;padding:8px 10px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;font-size:13px;overflow-wrap:anywhere}
 .er-note b{font-size:13.5px}.er-note > span{color:var(--dim)}.er-note .er-actions{margin-top:6px;gap:6px}
-.er-panel > .composer.cmp-own{position:sticky;bottom:0}
+/* A run's own page: its chat box at the foot, the question panel just above it. */
+.er-page > .composer.cmp-own{position:sticky;bottom:0}
+.er-page > .er-dock:empty{display:none}
 .er-graph{height:min(640px,72vh);min-height:360px;display:flex;flex-direction:column;min-width:0}
 .er-dv-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.er-dv-bar input[type=search]{flex:1 1 220px;min-width:0}
 .er-dd{position:relative}.er-dd > summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:var(--r-ctl);padding:5px 10px;white-space:nowrap}
@@ -142,111 +138,66 @@ function entryRunStateWords(state, outcome){
 
 // How often the page reads the run again while something is under way, in milliseconds.
 const ENTRY_RUN_POLL = 2000;
-// The tabs of the run page, in order.
-const ER_TABS = [['chat', 'Chat'], ['workflow', 'Workflow'], ['deliverables', 'Deliverables'], ['activity', 'Activity']];
 
-// Draws the run page for run id: the status line, then its tabs (Chat, Workflow, Deliverables,
-// Activity), then reads it again while it runs, redrawing what changed.
+// #entryrun/<id>. A run lives in the conversation it was started from: a plan's run opens that
+// conversation with the run's panel beside the chat (the one chosen for it last, else Workflow;
+// page/conversation_run.js). A run started from an entry's page has no conversation, so its page
+// is made of the same parts: its title, the status strip, its quiet notes and Haskap's card for
+// where it is and what you can do, your notes to a step and Haskap's proposals (from the chat
+// box: a note goes to the step working now, an @mention proposes putting that agent in), the
+// question panel above the chat box, and Workflow, Deliverables and Activity beside it.
 async function renderEntryRun(id){
   const mine = renderSeq;
   $('#title').textContent = 'Run';
+  let v;
+  try { v = await api('/api/entry-runs/' + encodeURIComponent(id)); }
+  catch (err) { if (err.message !== 'locked' && mine === renderSeq) $('#thread').append(el('div', 'problem', 'Could not read this run: ' + err.message)); return; }
+  if (mine !== renderSeq) return;
+  if (v && v.plan && v.plan.conversation) {
+    let panel = 'workflow';
+    try { panel = sessionStorage.getItem('er-tab:' + id) || 'workflow'; } catch (e) { /* private window */ }
+    if (!CR_PANELS.some(([k]) => k === panel)) panel = 'workflow';
+    const k = crConvs.get(v.plan.conversation) || {};
+    k.want = {panel, run: id}; if (!crConvs.has(v.plan.conversation)) crConvs.set(v.plan.conversation, k);
+    view = {kind: 'planner', id: v.plan.conversation, tab: panel, task: ''};
+    history.replaceState(null, '', hashOf(view));
+    render(); loadSidebar();
+    return;
+  }
   const page = el('div', 'er-page'); page.dataset.part = 'entry-run'; page.dataset.run = id;
   $('#thread').append(page);
-  // A run of a plan: the way back to its conversation, as a breadcrumb.
-  const crumbs = el('nav', 'er-crumbs'); crumbs.setAttribute('aria-label', 'Breadcrumb'); crumbs.dataset.part = 'entry-run-crumbs'; crumbs.hidden = true;
-  // Its title: the plan's task title, else the entry's name (as the page's title in the gutter).
+  // Its title: the entry's name (as the page's title in the gutter).
   const head = el('h2', 'er-title'); head.dataset.part = 'entry-run-title';
-  const results = el('section'), happened = el('section'), output = el('section');
-  const status = el('div', 'er-status'); status.dataset.part = 'entry-run-status';
-  // What the last choice said: the chat's buttons' under them (kept across redraws), Pause's and
-  // Stop's at the end of the status line.
-  const say = el('p', 'dim er-said'); say.dataset.part = 'entry-run-said'; say.setAttribute('role', 'status');
-  const statusSay = el('span', 'dim er-said'); statusSay.dataset.part = 'entry-run-status-said'; statusSay.setAttribute('role', 'status');
-  const checksBox = el('section', 'er-checks'); checksBox.dataset.part = 'entry-run-checks'; checksBox.hidden = true;
-  const publishBox = el('section', 'er-publish'); publishBox.dataset.part = 'entry-run-publish'; publishBox.hidden = true;
-  const estimate = el('p', 'dim er-totals'); estimate.dataset.part = 'estimate-actual'; estimate.hidden = true;
-  results.dataset.part = 'entry-run-results'; happened.dataset.part = 'entry-run-events';
-  output.dataset.part = 'entry-run-output';
-  // The tabs and their panels; the one chosen is kept for this run while the page is open.
-  const tabs = el('div', 'er-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Run'); tabs.dataset.part = 'entry-run-tabs';
-  const panels = {};
-  let chosen = 'chat';
-  try { chosen = sessionStorage.getItem('er-tab:' + id) || 'chat'; } catch (e) { /* private window */ }
-  const select = t => {
-    chosen = t;
-    try { sessionStorage.setItem('er-tab:' + id, t); } catch (e) { /* private window */ }
-    for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.tab === t));
-    for (const [k, p] of Object.entries(panels)) p.hidden = k !== t;
-    if (t === 'workflow') erGraph(panels.workflow, id);
-  };
-  for (const [k, words] of ER_TABS) {
-    const b = el('button', 'er-tab', words); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.tab = k;
-    b.id = 'er-tab-' + k; b.onclick = () => select(k);
-    tabs.append(b);
-    const p = el('section', 'er-panel'); p.setAttribute('role', 'tabpanel'); p.setAttribute('aria-labelledby', b.id);
-    p.dataset.part = 'entry-run-' + k; panels[k] = p;
-  }
-  tabs.onkeydown = e => { if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return;
-    const k = ER_TABS.findIndex(([t]) => t === chosen), n = ER_TABS[(k + (e.key === 'ArrowRight' ? 1 : ER_TABS.length - 1)) % ER_TABS.length][0];
-    select(n); document.getElementById('er-tab-' + n).focus(); e.preventDefault(); };
-  let note = '';
-  const again = () => { lastKey = ''; setTimeout(tick, 300); };
-  const chat = erChat(panels.chat, id, v => entryRunStateMsg(v, () => note, n => { note = n; }, say, again, select));
-  const delivered = el('div'); delivered.dataset.part = 'entry-run-deliverable-list';
-  panels.deliverables.append(delivered, publishBox, checksBox, results);
-  const activity = erActivity(panels.activity, id);
-  panels.activity.querySelector('[data-part=entry-run-activity-totals]').after(estimate);
-  panels.activity.append(happened, output);
-  page.append(crumbs, head, status, tabs, ...Object.values(panels));
-  select(ER_TABS.some(([t]) => t === chosen) ? chosen : 'chat');
-  let lastKey = '', resultsKey = null, liveKey = '', dvKey = '';
-  // Reads the run and redraws the parts whose content changed; schedules the next read while it
-  // is under way (running, starting, or a process of this window still at work).
-  const tick = async () => {
-    if (mine !== renderSeq) return;
-    let v;
-    try { v = await api('/api/entry-runs/' + encodeURIComponent(id)); }
-    catch (err) { if (err.message !== 'locked' && mine === renderSeq) { statusSay.textContent = 'Could not read this run: ' + err.message; if (!status.contains(statusSay)) status.append(statusSay); setTimeout(tick, ENTRY_RUN_POLL * 3); } return; }
-    if (mine !== renderSeq) return;
-    if (v.error) { statusSay.textContent = v.error; if (!status.contains(statusSay)) status.append(statusSay); return; }
-    // Its live signals (GET .../live), for the chat's updates, the Activity feed and the status line.
-    const live = await activity.read().catch(() => null);
-    if (mine !== renderSeq) return;
-    const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish, (v.searches || []).length, (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you, (v.explanations || []).length, (v.estimate || {}).actual, (v.connect || []).map(n => n.id || n.account.id), v.can_again]);
-    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && live.notes.length, v.previews, v.images]);
-    if (key !== lastKey) {
-      lastKey = key;
-      $('#title').textContent = head.textContent = (v.plan && v.plan.title) || (v.entry || {}).name || 'Run';
-      crumbs.textContent = ''; crumbs.hidden = !(v.plan && v.plan.conversation);
-      if (!crumbs.hidden) {
-        const a = el('a', null, 'Conversation'); a.href = '#planner/' + encodeURIComponent(v.plan.conversation);
-        a.onclick = e => { e.preventDefault(); open('planner', v.plan.conversation); };
-        crumbs.append(a, el('span', null, '/'), el('span', null, 'Run'));
-        crumbs.lastChild.setAttribute('aria-current', 'page'); crumbs.children[1].setAttribute('aria-hidden', 'true');
-      }
-      entryRunEvents(happened, v);
-      entryRunChecks(checksBox, v);
-      entryRunEstimate(estimate, v);
-      entryRunPublish(publishBox, v, again);
-      output.textContent = '';
-      if (v.output) output.append(el('h3', null, 'What it printed'), el('pre', 'er-output', v.output));
-    }
-    if (lk !== liveKey || key !== chat.key) { liveKey = lk; chat.key = key; erStatus(status, v, activity, statusSay, again); chat.draw(v, activity); }
-    const dk = JSON.stringify([live && live.files, live && live.count, v.state]);
-    if (dk !== dvKey) { dvKey = dk; erDeliverables(delivered, id); }
-    const finished = v.events.filter(x => x.event === 'adapter_finished').length;
-    if (finished !== resultsKey) {
-      resultsKey = finished; results.textContent = '';
-      // Every result each viewer shows, as before (the Deliverables above are the same files).
-      const more = el('details', 'er-more'); more.append(el('summary', null, 'Every result in its viewer'));
-      if (finished) resultsPanel({run_id: id}, more);
-      else more.append(el('p', 'dim', 'Nothing yet.'));
-      results.append(more);
-    }
-    // (Also while it waits for something to be connected: its Connect is done in a pop-up.)
-    if (['running', 'starting', 'waiting', 'paused'].includes(v.state) || v.busy || (v.connect || []).length) setTimeout(tick, ENTRY_RUN_POLL);
-  };
-  await tick();
+  const strip = el('div', 'cr-strip'); strip.hidden = true;
+  const list = el('div', 'er-chat np-msgs'); list.dataset.part = 'entry-run-chat'; list.setAttribute('aria-live', 'polite');
+  const state = el('div'); state.dataset.part = 'run-state-holder';
+  const dock = el('div', 'er-dock'); dock.dataset.part = 'run-ask-dock';
+  page.append(head, strip, list, state, dock);
+  let ctl = null, card = null;
+  const chat = erChat(page, id, dock, () => ctl);
+  ctl = crRun(id, {strip, alive: () => page.isConnected && mine === renderSeq,
+    stateInto: c => { card = c; state.textContent = ''; if (c) state.append(erHaskapMsg([c], 'run-state-card')); },
+    changed: me => { strip.hidden = false;
+      $('#title').textContent = head.textContent = (me.v.plan && me.v.plan.title) || (me.v.entry || {}).name || 'Run';
+      chat.draw(me); },
+    onPanel: name => { if (name) try { sessionStorage.setItem('er-tab:' + id, name); } catch (e) { /* private window */ } }});
+  void card;
+}
+
+// The run's status in one line on a voice call's stage (page/voice_call.js): the status strip
+// (page/conversation_run.js crStrip) without the panels' buttons.
+function erStatus(box, v, activity, say, again){
+  crStrip(box, v, activity, {panel: '', dvReady: 0, said: say, again, open: () => {}, close: () => {}});
+  for (const b of box.querySelectorAll('[data-panel]')) b.remove();
+  box.classList.add('er-status');
+}
+
+// One message of Haskap's on a run's own page: its logo, "Haskap", then body (elements).
+function erHaskapMsg(body, part){
+  const d = el('div', 'np-msg'); d.dataset.who = 'planner'; d.dataset.mark = ''; d.dataset.logo = '';
+  if (part) d.dataset.part = part;
+  d.append(el('div', 'np-who', 'Haskap'), ...body);
+  const m = el('div', 'np-msgs'); m.append(d); return m;
 }
 
 // The estimate against what the run used (GET /api/entry-runs/<id>'s "estimate"), under the
@@ -262,70 +213,18 @@ function entryRunEstimate(p, v){
     + (a.haskap ? ' (Haskap’s own: ' + a.haskap + ')' : '') + (a.usd != null ? ', ' + money(a.usd) : '') + '.';
 }
 
-// The status line, the one line above the tabs: a dot and where the run is in words, then what it
-// runs, its model, how many steps work now, how long it has run, its model requests and what it
-// spent of its limit (from its live signals); Pause and Stop while it can be.
-function erStatus(box, v, activity, say, again){
-  box.textContent = '';
-  const steps = Object.values(activity.steps || {}), working = steps.filter(s => s.state === 'working').length;
-  const evs = activity.all || [];
-  const requests = evs.filter(e => e.kind === 'model' && !e.safety).length;
-  const first = (evs[0] || {}).at || v.started, last = v.state === 'running' ? new Date().toISOString() : ((evs[evs.length - 1] || {}).at || first);
-  const mins = first ? Math.max(0, Math.round((new Date(last) - new Date(first)) / 60000)) : null;
-  const names = (v.steps || []).length > 1 ? v.steps.map(x => x.name) : [(v.entry || {}).name].filter(Boolean);
-  const runs = names.length > 3 ? names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more' : names.join(', ');
-  const model = v.calls_model === false ? 'no model' : (v.model || '').split('/').pop();
-  const parts = [runs, model, working ? working + (working === 1 ? ' step working' : ' steps working') : '',
-    mins != null ? mins + ' min' : '', requests ? requests + (requests === 1 ? ' request' : ' requests') : '',
-    v.spent_usd != null ? money(v.spent_usd) + (v.max_usd != null ? ' of ' + money(v.max_usd) : '')
-      : v.max_usd != null ? 'up to ' + money(v.max_usd) : '',
-    // Its images: how many, what they cost and which connection paid (within the run's limit).
-    v.images ? v.images.count + (v.images.count === 1 ? ' image ' : ' images ') + money(v.images.usd) + ', ' + v.images.paid_by : ''].filter(Boolean);
-  const dot = el('span', 'er-dot'); dot.setAttribute('aria-hidden', 'true');
-  dot.dataset.state = v.state === 'running' || v.state === 'starting' ? 'working' : v.state === 'waiting' || v.state === 'paused' ? 'waiting'
-    : v.state === 'ended' && v.outcome === 'completed' ? 'completed' : v.state === 'ended' ? 'failed' : 'planned';
-  const words = el('b', null, entryRunStateWords(v.state, v.outcome)); words.dataset.part = 'entry-run-state-words';
-  box.append(dot, words);
-  if (parts.length) box.append(el('span', 'er-status-facts', parts.join(' · ')));
-  const acts = el('span', 'er-status-acts'); acts.dataset.part = 'entry-run-controls';
-  if (v.can && v.can.pause) { const b = el('button', 'ghost small', 'Pause'); b.type = 'button'; b.dataset.control = 'pause';
-    b.title = v.pause_asked ? 'It pauses when the step running now ends.' : 'Pauses it when the step running now ends.';
-    b.disabled = !!v.pause_asked; b.onclick = () => { b.disabled = true; entryRunAct(v, 'pause', {}, say, again); }; acts.append(b); }
-  if (v.can && v.can.stop) { const b = el('button', 'ghost small danger', 'Stop'); b.type = 'button'; b.dataset.control = 'stop';
-    b.title = 'Ends it now, with its whole sandbox. Its records stay.';
-    b.onclick = () => { if (!confirm('Stop this run now? Its sandbox is ended; what it recorded stays, and you can resume it later.')) return;
-      b.disabled = true; entryRunAct(v, 'stop', {}, say, again); }; acts.append(b); }
-  // Its live previews (harness.ui.previews): each server listening in its jail now, opened on
-  // the same port of this computer for this browser in a new tab.
-  for (const pv of v.previews || []) {
-    const b = el('button', 'ghost small', 'Open live preview (port ' + pv.port + ')'); b.type = 'button';
-    b.dataset.control = 'preview'; b.dataset.port = String(pv.port);
-    b.title = 'Opens what it serves on port ' + pv.port + ' in its sandbox, in a new tab, while it runs.';
-    b.onclick = async () => {
-      const tab = window.open('', '_blank');
-      const out = await post('/api/run/' + encodeURIComponent(v.run_id) + '/preview', {step: pv.step, port: pv.port}).catch(err => reachError(err));
-      if (out.url && tab) tab.location = out.url; else { if (tab) tab.close(); say.textContent = out.error || ''; }
-    };
-    acts.append(b);
-  }
-  if (acts.childElementCount) box.append(acts);
-  box.append(say);
-}
-
-// The Chat tab: Haskap's updates on the run as its messages (each step starting and ending,
-// Haskap's checks, a step held; updates that follow one another are one message), your notes to a
-// step (each a card that says it goes into the step's next model request, and then which request
-// carried it), Haskap's proposals to put one of your agents in after a step (Approve, Not now),
-// last where the run is now with what you can do (stateOf(v): the decision it waits for, why it
-// stopped, Resume), and the composer (page/composer.js: voice, @ for an agent, the model). A
-// message goes to the step working now as a note (POST .../steer); one that @mentions an agent
-// asks Haskap to put it in (POST .../propose). Returns {draw(v, activity), key}.
-function erChat(panel, id, stateOf){
-  const list = el('div', 'er-chat'); list.dataset.part = 'entry-run-chat'; list.setAttribute('aria-live', 'polite');
-  const said = el('p', 'dim'); said.setAttribute('role', 'status');
-  panel.append(list, said);
-  let v = {}, act = {}, proposals = [];
-  const working = () => Object.entries(act.steps || {}).filter(([, s]) => s.state === 'working').map(([k]) => k)[0] || '';
+// The chat of a run started from an entry's page (it has no conversation with Haskap): its quiet
+// notes (page/conversation_run.js crNotes), your notes to a step (each a card that says it goes
+// into the step's next model request), Haskap's proposals to put one of your agents in after a
+// step (Apply, Not now), and the composer (page/composer.js: voice, @ for an agent). A message
+// goes to the step working now as a note (POST .../steer); one that @mentions an agent asks
+// Haskap to put it in (POST .../propose). The run's questions are pages of the question panel in
+// dock, above the composer. ctlOf() is the run's crRun. Returns {draw(ctl)}.
+function erChat(page, id, dock, ctlOf){
+  const list = page.querySelector('[data-part=entry-run-chat]');
+  const said = el('p', 'dim'); said.setAttribute('role', 'status'); said.dataset.part = 'entry-run-said';
+  page.append(said);
+  const working = () => { const c = ctlOf(); return Object.entries((c && c.act.steps) || {}).filter(([, s]) => s.state === 'working').map(([k]) => k)[0] || ''; };
   const send = async text => {
     text = String(text || '').trim(); if (!text) return;
     const m = /(^|\s)@([\w-]+)/.exec(text);
@@ -333,112 +232,46 @@ function erChat(panel, id, stateOf){
       : await post('/api/entry-runs/' + encodeURIComponent(id) + '/steer', {text, step: working()}).catch(e => reachError(e));
     if (!r || r.error) { said.textContent = (r && r.error) || 'Not sent.'; return; }
     said.textContent = ''; cmp.clear();
-    await act.read(); draw(v, act);
+    const c = ctlOf(); if (c) c.again();
   };
   const cmp = window.HaskapComposer ? window.HaskapComposer.create({
     placeholder: 'Tell a step something, or @ one of your agents', label: 'Message for this run', onSend: send,
-    model: {label: () => v.calls_model === false ? '' : (v.model || '').split('/').pop(), title: () => 'This run’s model: ' + (v.model || ''),
-      menu: holder => { holder.append(el('p', 'dim', 'This run uses ' + (v.model || 'no model') + '. Its model was set when it started; a step you put in with @ runs on its own model.')); }}}) : null;
-  if (cmp) { cmp.el.dataset.part = 'entry-run-composer'; panel.append(cmp.el); }
-  // One message: Haskap's (its mark, its name and time) or yours (on the right).
-  const msg = (who, at, body) => {
-    const row = el('div', 'er-row'); row.dataset.kind = who;
-    const d = el('div', 'np-msg er-msg'); d.dataset.who = who;
-    if (who === 'haskap') { const av = el('span', 'er-av', 'H'); av.setAttribute('aria-hidden', 'true'); row.append(av);
-      d.append(el('div', 'np-who', 'Haskap' + (at ? ' · ' + whenText(at).split(' ').pop() : ''))); }
-    d.append(...body); row.append(d); return row;
-  };
-  const draw = async (view, activity) => {
-    v = view || v; act = activity || act;
-    try { proposals = (await api('/api/entry-runs/' + encodeURIComponent(id) + '/proposal')).proposals || []; } catch (e) { proposals = []; }
-    // rows: [time, who, kind (text: an update that may join the one before; card), element]
-    const rows = [];
-    const steps = new Map((v.steps || []).map(s => [s.id || s.node, s]));
-    // (Haskap's own check steps, such as check-security-review, by what they are.)
-    const own = node => /^check-/.test(node || '');
-    const name = node => ((steps.get(node) || {}).name)
-      || (own(node) ? 'Haskap’s ' + node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ') : node);
-    for (const e of act.all || []) {
-      if (e.kind === 'step') rows.push([e.at, 'haskap', 'text', e.state === 'working' ? (own(e.node) ? name(e.node) + ' started.' : name(e.node) + ' started in its sandbox.')
-        : name(e.node) + (e.state === 'completed' ? ' finished.' : ' ended ' + e.state + '.')]);
-      else if (e.kind === 'check' && e.check === 'checks') rows.push([e.at, 'haskap', 'text', e.text + '.']);
-      else if (e.kind === 'control' && ['step_boundary', 'spending_cap', 'stop'].includes(e.control)) rows.push([e.at, 'haskap', 'text', sentence(e.text)]);
-      // A step its model declined (its safety rules), moved to another family's provider or stopped: its own message.
-      else if (e.kind === 'control' && e.control === 'model_moved') rows.push([e.at, 'haskap', 'card', el('div', null, e.text)]);
-      // A question its entry asked you (its card is in the last message while it waits), your
-      // answer in your own words, or that none came.
-      else if (e.kind === 'control' && e.control === 'question') {
-        if (e.status === 'asked') rows.push([e.at, 'haskap', 'card', el('div', null, name(e.node) + ' asked you: “' + e.question + '”' + ((e.choices || []).length ? ' (' + e.choices.join(' · ') + ')' : ''))]);
-        else if (e.status === 'answered') rows.push([e.at, 'person', 'card', el('div', null, e.answer || '')]);
-        else rows.push([e.at, 'haskap', 'text', sentence(e.text)]);
-      }
-      else if (e.kind === 'note') {
-        // (The person's own words first, when the note was theirs and is no longer waiting.)
-        if (e.by === 'person' && !(act.notes || []).some(n => n.id === e.note_id)) rows.push([e.posted || e.at, 'person', 'card', el('div', null, e.note || '')]);
-        rows.push([e.at, 'haskap', 'card', erNoteCard(name(e.node), e.note || '', (e.via === 'proxy' ? 'added to its model request ' + e.request_id
-          : e.via === 'session' ? 'given as a message in its own session' : 'given before its next command') + ' · recorded')]);
-      }
-    }
+    model: {label: () => { const v = (ctlOf() || {}).v || {}; return v.calls_model === false ? '' : crModel(v.model); },
+      title: () => 'This run’s model: ' + (((ctlOf() || {}).v || {}).model || ''),
+      menu: holder => { holder.append(el('p', 'dim', 'This run uses ' + (((ctlOf() || {}).v || {}).model || 'no model') + '. Its model was set when it started; a step you put in with @ runs on its own model.')); }}}) : null;
+  if (cmp) { cmp.el.dataset.part = 'entry-run-composer'; page.append(cmp.el); }
+  const draw = ctl => {
+    const v = ctl.v, act = ctl.act;
+    const rows = crNotes(v, act.all, ctl.proposals, true);
+    // Your notes still waiting for their step, each with where it goes.
     for (const n of act.notes || []) {
-      rows.push([n.posted, 'person', 'card', el('div', null, n.text)]);
-      const d = el('div'); d.append(el('div', null, n.step ? 'Done. Haskap will add your note to ' + name(n.step) + '’s next model request:'
-        : 'Done. Haskap will give your note to the step that runs next, with its next model request:'),
-        erNoteCard(n.step ? name(n.step) : 'the next step', n.text, 'goes into its next request · recorded'));
-      rows.push([n.posted, 'haskap', 'card', d]);
+      const d = el('div', 'np-msg'); d.dataset.who = 'person'; d.append(el('div', null, n.text));
+      rows.push({at: crSecs(n.posted), el: d});
+      rows.push({at: crSecs(n.posted) + 0.001, el: erHaskapMsg([erNoteCard(n.step ? crStepName(v, n.step) : 'the next step', n.text, 'goes into its next request · recorded')])});
     }
-    for (const p of proposals) {
-      const at = new Date((p.at || 0) * 1000).toISOString();
-      rows.push([at, 'person', 'card', el('div', null, p.text || '@' + p.handle)]);
-      const d = el('div'); d.append(el('div', null, 'I can put ' + p.name + ' after ' + p.after_name + '. It looks at what that step made and passes it on, or sends it back with what to change, at most twice.'),
-        erProposal(id, p, () => draw(v, act)));
-      rows.push([at, 'haskap', 'card', d]);
+    // Haskap's proposals (from an @mention), each a card.
+    for (const p of ctl.proposals) {
+      const card = crPropCache.get(id + ':' + p.id) || (() => { const c = el('div', 'cr-prop'); c.dataset.part = 'run-proposal';
+        c.dataset.id = p.id; c.dataset.run = id; crPropCache.set(id + ':' + p.id, c); return c; })();
+      crPropFill(card, p);
+      if (p.text) { const d = el('div', 'np-msg'); d.dataset.who = 'person'; d.append(el('div', null, p.text)); rows.push({at: crSecs(p.at), el: d}); }
+      rows.push({at: crSecs(p.at) + 0.001, el: erHaskapMsg([card])});
     }
-    rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    rows.push(...crRounds([{at: crSecs(v.started) || 0}], v.rounds || []));
     list.textContent = '';
-    // Updates that follow one another, within a few minutes, are one message.
-    let last = null;
-    for (const [at, who, kind, body] of rows) {
-      if (kind === 'text' && last && last.kind === 'text' && Math.abs(new Date(at) - new Date(last.at)) < 5 * 60000) {
-        last.p.textContent += ' ' + body; continue;
-      }
-      const b = kind === 'text' ? el('div', null, body) : body;
-      list.append(msg(who, at, [b]));
-      last = kind === 'text' ? {kind, at, p: b} : null;
-    }
-    // Where the run is now, and what you can do.
-    const now = stateOf(v);
-    if (now) list.append(msg('haskap', '', [now]));
+    for (const r of rows.sort((a, b) => a.at - b.at)) list.append(r.el);
     if (!list.childElementCount) list.append(el('p', 'dim', 'Nothing yet.'));
+    // Its questions: pages of the question panel above the chat box.
+    npAskPanel(dock, v.state === 'running' ? crRunAskPages(v, ctl) : [], {key: 'run:' + id, send: async () => ({ok: false})});
     if (cmp) cmp.refresh();
   };
-  return {draw, key: ''};
+  return {draw};
 }
 
 // A note card: "Note for <step>", its words, and where it goes.
 function erNoteCard(step, text, where){
   const c = el('div', 'er-note'); c.dataset.part = 'entry-run-note-card';
   c.append(el('b', null, 'Note for ' + step), el('span', null, '“' + text + '” · ' + where));
-  return c;
-}
-
-// Haskap's proposal p to put an agent in after a step: what, then Approve and Not now while it is
-// open (POST .../proposal), else how it was answered. again() redraws.
-function erProposal(id, p, again){
-  const c = el('div', 'er-note er-proposal'); c.dataset.part = 'entry-run-proposal'; c.dataset.status = p.status;
-  c.append(el('b', null, 'Put ' + p.name + ' after ' + p.after_name), el('span', 'dim', p.does || ''));
-  if (p.status === 'open') {
-    const row = el('div', 'er-actions'), out = el('span', 'dim');
-    for (const [dec, words, cls] of [['approve', 'Approve', 'primary small'], ['not_now', 'Not now', 'ghost small']]) {
-      const b = el('button', cls, words); b.type = 'button'; b.dataset.decision = dec;
-      b.onclick = async () => { for (const x of row.querySelectorAll('button')) x.disabled = true;
-        const r = await post('/api/entry-runs/' + encodeURIComponent(id) + '/proposal', {id: p.id, decision: dec}).catch(e => reachError(e));
-        if (!r || r.error) { out.textContent = (r && r.error) || 'Not done.'; for (const x of row.querySelectorAll('button')) x.disabled = false; return; }
-        again(); };
-      row.append(b);
-    }
-    row.append(out); c.append(row);
-  } else c.append(el('span', p.status === 'approved' ? null : 'dim', {approved: 'Approved: it goes in after ' + p.after_name + '.',
-    not_now: 'Not now.', refused: 'Not put in: ' + sentence(p.why)}[p.status] || p.status));
   return c;
 }
 
@@ -498,7 +331,7 @@ function erShowMenu(choices, switches, onChange, part){
 const erDvState = new Map();
 async function erDeliverables(box, id){
   let out;
-  try { out = await api('/api/entry-runs/' + encodeURIComponent(id) + '/deliverables'); } catch (e) { return; }
+  try { out = await api('/api/entry-runs/' + encodeURIComponent(id) + '/deliverables'); } catch (e) { return null; }
   const st = erDvState.get(id) || {q: '', kind: 'all', come: true, sel: ''}; erDvState.set(id, st);
   box.textContent = '';
   const bar = el('div', 'er-dv-bar');
@@ -562,6 +395,7 @@ async function erDeliverables(box, id){
   const first = all.find(([d]) => d.id === st.sel) || all.find(([d]) => !d.pending) || all[0];
   if (first) show(first[0], first[1]);
   else view.append(el('p', 'dim', 'Nothing yet.'));
+  return out;
 }
 
 // Opens deliverable d (result n of run id) in a centred pop-up, in its viewer (page/results.js).
@@ -720,6 +554,8 @@ async function entryRunAct(v, action, body, say, again){
 // paused or stopped: why, a new spending limit when it ran out, where the rest runs, Resume; ended:
 // how, with Look at what it made and, for a plan, Start it again with changes. Haskap's "needs you"
 // reasons (harness.host.needs_you) and Explain this (its level chosen on the card) go with it.
+// The questions its entry asks are not here: they are pages of the question panel above the chat
+// box (page/new_planner.js npAskPanel). select(panel) opens one of the run's panels.
 // Returns: the message's body (data-part entry-run-state), or null while nothing is to be said.
 function entryRunStateMsg(v, getNote, setNote, say, again, select){
   const box = el('div', 'er-state'); box.dataset.part = 'entry-run-state'; box.dataset.state = v.state;
@@ -732,7 +568,7 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
   else if (v.state === 'interrupted') lead.textContent = 'It stopped without reaching a safe point. Resuming runs the step it was on again.';
   else if (v.state === 'stopped') lead.textContent = 'You stopped it, with its whole sandbox. Resuming runs the step it was on again.';
   else if (v.state === 'not_started') { lead.className = 'problem'; lead.textContent = 'It did not start. What it printed is in Activity.'; }
-  else if (v.state === 'running' && (v.asking || []).length) lead.textContent = (v.asking.length === 1 ? 'It asks you a question.' : 'It asks you ' + v.asking.length + ' questions.') + ' The run is held until you answer' + (v.pause_asked ? ', and stays paused after that until you resume it.' : '.');
+  else if (v.state === 'running' && (v.asking || []).length && v.pause_asked) lead.textContent = 'After you answer, it stays paused until you resume it.';
   else if (v.state === 'running' && v.pause_asked) lead.textContent = 'It pauses when the step running now ends.';
   else if (v.state === 'starting') lead.append(uiWorkingLine('span', 'Starting…'));
   else if (v.state === 'waiting' && v.can.decide) lead.textContent = sentence(v.question || 'Approve this work?');
@@ -760,8 +596,6 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
     }
     d.append(row); box.append(d);
   }
-  // Each question its entry asked you (harness.entries.ask_person), as a question card.
-  for (const q of v.asking || []) box.append(erQuestion(v, q, say, again));
   if (v.can.decide) {
     const d = el('div', 'er-decide'); d.dataset.part = 'entry-run-decide';
     const am = v.approval_mode || {};
@@ -818,12 +652,15 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
     row.append(b);
   }
   if (v.state === 'ended' && v.outcome !== 'completed' && v.plan && v.plan.conversation) {
+    // In its conversation: say what to change to Haskap, in the chat box below.
     const b = el('button', 'ghost small', 'Start it again with changes'); b.type = 'button'; b.dataset.part = 'entry-run-restart';
-    b.onclick = () => open('planner', v.plan.conversation); row.append(b);
+    b.onclick = () => { if (view.kind === 'planner' && view.id === v.plan.conversation) { const i = $('#input'); if (i) { i.focus(); i.placeholder = 'Say what to change, and Haskap plans the next round'; } }
+      else open('planner', v.plan.conversation); };
+    row.append(b);
   }
   if (v.state === 'ended' || (c && (c.options || []).some(o => o.id === 'results'))) {
     const b = el('button', 'ghost small', 'Look at what it made'); b.type = 'button'; b.dataset.part = 'entry-run-look';
-    b.onclick = () => { select('deliverables'); document.getElementById('er-tab-deliverables').focus(); }; row.append(b);
+    b.onclick = () => select('deliverables'); row.append(b);
   }
   const ex = v.explain || {};
   if (c && ex.enabled) {
@@ -878,44 +715,6 @@ function entryRunConnect(v, again){
   }
   box.append(el('p', 'dim', v.can.resume ? 'Connect it, then Resume.' : v.can_again ? 'Connect it, then run it again.' : 'Connect it, then start it again.'));
   return box;
-}
-
-// A question the run's entry asked you while it runs (v.asking, harness.entries.ask_person), in
-// the planner's question-card style (page/new_planner.js npQuestion): the question, each
-// choice as a button, and a box for your own answer (or, with choices only, a note sent with
-// the choice). Sending posts .../answer {id, choice, answer}; the run is held until then.
-// Returns: the card (data-part entry-run-question).
-const ER_ANSWER_DRAFTS = new Map();
-function erQuestion(v, q, say, again){
-  const sec = el('section', 'er-q'); sec.dataset.part = 'entry-run-question'; sec.dataset.question = q.id;
-  sec.append(el('h3', null, 'Question: ' + q.question));
-  const choices = q.choices || [];
-  const box = el('textarea'); box.rows = 2; box.maxLength = 4000; box.dataset.part = 'entry-run-answer';
-  // What you have typed is kept while the page redraws.
-  box.value = ER_ANSWER_DRAFTS.get(q.id) || ''; box.oninput = () => ER_ANSWER_DRAFTS.set(q.id, box.value);
-  const words = choices.length ? (q.other ? 'Or write your own answer (with a choice, it goes with it as a note)' : 'Add a note (optional)') : 'Your answer';
-  box.placeholder = words; box.setAttribute('aria-label', words);
-  const lock = () => { for (const x of sec.querySelectorAll('button, textarea')) x.disabled = true; };
-  choices.forEach((o, i) => {
-    const b = el('button', 'ghost er-opt'); b.type = 'button'; b.dataset.choice = String(i);
-    b.append(el('b', null, o.label));
-    if (o.detail) b.append(el('small', null, o.detail));
-    b.onclick = () => { lock(); entryRunAct(v, 'answer', {id: q.id, choice: i, answer: box.value}, say, again); };
-    sec.append(b);
-  });
-  sec.append(box);
-  if (q.other || !choices.length) {
-    const row = el('div', 'er-actions');
-    const send = el('button', choices.length ? 'ghost small' : 'primary small', 'Send answer'); send.type = 'button'; send.dataset.part = 'entry-run-answer-send';
-    send.onclick = () => {
-      if (!box.value.trim()) { say.textContent = choices.length ? 'Choose an answer above, or write your own first.' : 'Write your answer first.'; box.focus(); return; }
-      lock(); entryRunAct(v, 'answer', {id: q.id, choice: null, answer: box.value}, say, again);
-    };
-    row.append(send); sec.append(row);
-  }
-  sec.append(el('p', 'dim', 'From ' + (q.entry_id || 'the entry') + '. The run is held until you answer'
-    + (q.max_s ? '; with no answer in ' + Math.round(q.max_s / 60) + ' minutes it is told none came.' : '.')));
-  return sec;
 }
 
 // Haskap's checks of its results: each check (the review by another model family, quotations,

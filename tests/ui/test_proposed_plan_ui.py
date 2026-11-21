@@ -3,8 +3,8 @@
 #   phone sizes: the plan flow on Haskap of the catalog (a new conversation's request
 #   goes to it when Haskap's model is on a plan; its card is one document: the goal, the
 #   catalog entries with their credit, the workflow and its graph, one line of how it runs from
-#   Haskap's questions, Start run, and no form, Adjust plan or estimate; Start run opens the run's
-#   page on the LangGraph host, which goes back to the plan), and the card of a conversation
+#   Haskap's questions, Start run, and no form, Adjust plan or estimate; Start run keeps the
+#   conversation, the run on the LangGraph host living in it), and the card of a conversation
 #   started with today's Task Planner (below).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
@@ -168,14 +168,15 @@ def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monk
         phone = page.js("return [document.documentElement.scrollWidth, innerWidth]")
         page.size(1280, 900)
         page.js("document.getElementById('plan-start').click();"
-                " await until(() => location.hash.startsWith('#entryrun/host-')"
-                " && /Superpowers/.test((document.querySelector('[data-part=entry-run-status]') || {}).innerText || ''), 30000); return 1")
-        run = page.js("""return {status: document.querySelector('[data-part=entry-run-status]').innerText,
-            title: document.getElementById('title').textContent,
-            back: document.querySelector('[data-part=entry-run-crumbs]').innerText}""")
-        page.js("document.querySelector('[data-part=entry-run-crumbs] a').click();"
-                " await until(() => document.querySelector('#plan-card [data-part=plan-started]'), 30000); return 1")
+                " await until(() => document.querySelector('[data-part=run-strip]:not([hidden])')"
+                " && document.querySelector('#plan-card [data-part=plan-started]'), 30000); return 1")
+        run = page.js("""return {hash: location.hash, strip: document.querySelector('[data-part=run-strip]').innerText,
+            title: document.getElementById('title').textContent}""")
         record = page.js("return document.querySelector('#plan-card [data-part=plan-runs]').innerText")
+        # Open the run: its Workflow beside the chat, in the same conversation.
+        page.js("document.querySelector('#plan-card [data-part=plan-started-open]').click();"
+                " await until(() => document.querySelector('[data-part=run-side]:not([hidden]) [data-part=entry-run-workflow]:not([hidden])'), 20000); return 1")
+        opened = page.js("return location.hash")
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -195,7 +196,7 @@ def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monk
     assert any("github.com" in h for h in card["links"]) and card["intro"] == []
     assert phone[0] <= phone[1] + 1, phone
     assert len(started) == 1 and started[0][started[0].index("--model") + 1] == ref
-    # Its run page: the plan's title, its steps' entries on its status line, the way back to it.
-    assert run["title"] == "Fix the login bug" and "Superpowers, gitleaks" in run["status"], run
-    assert " ".join(run["back"].split()) == "Conversation / Run"
+    # The run lives in the conversation: its strip at the top, the plan's record of it.
+    assert run["hash"].startswith("#planner/planner-") and run["strip"], run
     assert "Started host-" in record and "Open the run" in record
+    assert opened.endswith("/workflow"), opened

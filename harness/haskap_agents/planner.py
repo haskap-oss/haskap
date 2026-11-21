@@ -32,7 +32,9 @@
 # Haskap adds their text to that step's task (harness.ui.plan_runs). Its remember tool keeps
 # what the person asks to remember, only in their own words. The person can turn memory off
 # for the conversation (set_memory). The earlier planner's code is kept, unused by the
-# conversation box, until it is retired (ROADMAP M13).
+# conversation box, until it is retired (ROADMAP M13). A run started from the plan lives in the
+# same conversation: Haskap answers questions about it from the ledger, shows its deliverables
+# in the chat and proposes changes to it as cards (harness.haskap_agents.run_tools).
 
 from __future__ import annotations
 
@@ -46,6 +48,7 @@ from harness.haskap_agents import (
     conversation,
     ledger,
     recall,
+    run_tools,
     standing,
     tools,
 )
@@ -254,6 +257,9 @@ class Planner(Conversation):
         # (harness.haskap_agents.standing, recall).
         out += standing.specs(self)
         out.append(recall.search_spec(self))
+        # A run of its plan lives in this conversation: show its deliverables, propose changes
+        # as cards, pass the person's notes to a step (harness.haskap_agents.run_tools).
+        out += run_tools.specs(self)
         if self.doc.get("files"):
             out += tools.file_tools(self.files_place())
         from harness.voice import call_tools
@@ -740,7 +746,14 @@ class Planner(Conversation):
     # Appends a message ``who`` said (Conversation.add). In a conversation started by a voice
     #   call (``create_for_call``), the first thing the person says is its request, and so its
     #   title, as a first message is in any other.
+    #   Haskap's reply carries what its run tools showed and proposed this turn (run_tools):
+    #   "shows" (deliverables drawn in their viewers beneath it) and "proposals" (cards).
     def add(self, who: str, text: str, **extra) -> dict:
+        turn = getattr(self, "_this_turn", None)
+        if who == self.AGENT and not extra.get("stop") and isinstance(turn, dict):
+            for key in ("shows", "proposals"):
+                if turn.get(key):
+                    extra[key] = turn.pop(key)
         msg = super().add(who, text, **extra)
         if who == "person":
             with self.mu:
