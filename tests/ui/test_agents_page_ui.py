@@ -103,7 +103,8 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
         assert doc["does"].startswith("Assumes the plan already failed"), doc
         assert doc["runs"].startswith("Premortem") and "its premortem skill · MIT" in doc["runs"], doc
         assert doc["link"].startswith("https://github.com/") and doc["mark"], doc
-        assert doc["model"] == "Another model family than Haskap's, chosen when you invite it", doc
+        # No plan or local model is connected in this world: its default list is empty, said so.
+        assert doc["model"] == agents_page.GUEST_NONE == "No plan or local model connected yet", doc
         assert doc["by"] == "@haskap-oss" and doc["joins"] == "Type @critic in any conversation", doc
         assert doc["byLink"] == "https://github.com/haskap-oss", doc
         assert doc["acts"] == ["Delete"] and not doc["change"] and not doc["gone"] and doc["foot"] == 0, doc

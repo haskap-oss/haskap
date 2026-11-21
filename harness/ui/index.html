@@ -7281,6 +7281,9 @@ $('#send').onclick = async () => {
           opening: where === 'new' && typeof npOpeningShown === 'function' ? npOpeningShown() : false,
           // The effort chosen in the model picker before the conversation existed (page/composer_models.js).
           effort: where === 'new' && window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : '',
+          // The Spread models pill as set on the home, for this conversation only (null: it
+          // follows the general switch on Agents and workflows).
+          spread: where === 'new' && window.HaskapModelPicker && window.HaskapModelPicker.takeHomeSpread ? window.HaskapModelPicker.takeHomeSpread() : null,
           from_session: where === 'new' ? '' : where})
           .then(x => x.id ? {planner_id: x.id} : {error: x.error || 'Not sent.', kind: x.kind || '',
             recovery: x.recovery || 'Your text and files are still in the box. Send it again.'});

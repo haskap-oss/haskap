@@ -113,8 +113,16 @@ def install_blocker(name: str, job: dict | None, size: dict) -> str:
 
 
 # Returns: Whether the Spread models pill chose plan step ``s``'s model: {"spread", "model_name"
-#   (what its model is called), "model_why" (Spread's reason)}.
-def _spread_of(s: dict) -> dict:
+#   (what its model is called), "model_why" (Spread's reason), "spread_off" (Spread is on but
+#   its agent's own pill keeps it out: "model_why" says so, "model_name" is the run's model,
+#   ``run_model``)}.
+def _spread_of(s: dict, run_model: str = "") -> dict:
+    if s.get("spread_off"):
+        from harness.ui import step_details
+
+        return {"spread": False, "spread_off": True,
+                "model_name": step_details.model_name(run_model) if run_model else "",
+                "model_why": str(s.get("model_why") or "")}
     if not s.get("spread"):
         return {"spread": False, "model_name": "", "model_why": ""}
     name = ""
@@ -131,7 +139,7 @@ def _spread_of(s: dict) -> dict:
 #   "install" (its install's job when one is queued, under way or failed:
 #   harness.entries.install_queue), "needs_model", "code", "documents", "machine",
 #   "machine_label", "needs", "needs_words", "asked" ([{"text", "said"}]: the standing requests
-#   it follows), "spread", "model_name", "model_why"}], "needs_model",
+#   it follows), "spread", "model_name", "model_why", "spread_off"?}], "needs_model",
 #   "connections": [{"ref", "route", "route_name", "model", "connection_name", "works",
 #   "why"}] (works: every step that calls a model works on it), "second_connection" (whether a
 #   step's entry takes a second connection), "second_connections" (the refs offered as the
@@ -188,7 +196,7 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                       # model the Spread models pill chose for it, with why (said quietly).
                       "asked": [{"text": str(a.get("text") or ""), "said": str(a.get("said") or "")}
                                 for a in s.get("asked") or [] if isinstance(a, dict)],
-                      **_spread_of(s)})
+                      **_spread_of(s, str(v.get("connection") or ""))})
         if not card["installed"] and m.id not in installing:
             # Never a silent failure: Start waits, and the step offers its install (the
             # Catalog's: harness.entries.install_queue), with its progress or its error.

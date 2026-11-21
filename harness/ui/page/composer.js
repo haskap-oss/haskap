@@ -32,8 +32,10 @@
 //                                   fresh chat, page/voice_call.js), shown when available,
 //     approval: bool (default true) the approval mode chip by the round button,
 //     spread: {shown() -> bool, on() -> bool, toggle(on) -> Promise<{ok, error}>} | null
-//                                   the Spread models pill right after the model (a toggle,
-//                                   shown only when more than one connection is connected),
+//                                   the Spread models pill right after the model (a toggle for
+//                                   this conversation only, its tooltip pointing to the general
+//                                   switch on Agents and workflows; shown only when more than one
+//                                   connection is connected),
 //   }
 //   handle: {refresh(), setBusy(bool), focus(), value(), clear(), endVoice(), destroy()}
 //   attachMenu(button, choices)    the attach menu above Attach: [{label, part, icon, run()}]
@@ -417,8 +419,10 @@
       pill.hidden = !opts.spread.shown();
       pill.setAttribute('aria-pressed', String(on));
       pill.setAttribute('aria-label', 'Spread models');
-      pill.title = on ? 'Spread models is on: each agent here takes a model of a different family, where one is connected. Click to turn it off'
-        : 'Spread models: give each agent here a model of a different family, where one is connected';
+      // This conversation only: the general setting is the switch on Agents and workflows.
+      pill.title = (on ? 'Spread models is on: each agent here takes a model of a different family, where one is connected. '
+        : 'Spread models is off: each agent here uses the first available model on its list. ')
+        + 'This conversation only. Your general setting is on Agents and workflows';
     }
 
     // The owner's approval mode, a chip by the round button (page/approval_modes.js).

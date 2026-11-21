@@ -1,23 +1,30 @@
 # harness/haskap_agents/spread.py
-# Purpose: Every agent's roster of models and the composer's "Spread models" pill. A roster is an
+# Purpose: Every agent's roster of models, the general Spread models switch, each agent's own
+#   Spread pill and the composer's per-conversation "Spread models" pill. A roster is an
 #   agent's ordered list of models ({"route", "model"}, the composer picker's rows): Haskap's is
 #   its agent profile's chain ("spec"), a custom agent's is its own profile's chain, and a
-#   built-in guest's (groupchat.GUESTS) is kept with the person's settings
-#   (agent_profiles.guest_roster). Without Spread an agent uses the first model of its roster
-#   that is available (an empty roster: what Haskap did before, harness.haskap_agents.hosting.
-#   choose_guest for a guest, the run's model for a plan's step). With Spread on (per
-#   conversation, ``doc["spread"]``, defaulting to the person's last choice) each agent working
-#   in the conversation takes the first model of its roster, then of the other connected plans
-#   and local models, whose model family differs from the families already in use: Haskap's
-#   own first, then the guests in the order they joined, then the plan's steps in order. A
-#   pay-per-use model is picked only when it is in that agent's roster. When no different family
-#   is available the agent stays on its first model and a quiet system line says so. Each choice
-#   is recorded with its reason where the agent's model is recorded (a guest's row, a plan step's
-#   "model" and "model_why"), and everyone picks again when Haskap's model changes or the pill is
-#   switched.
+#   built-in guest's (groupchat.GUESTS) is its default (default_roster: built from the connected
+#   plans and local models as Haskap's default chain is, ordered for its job, never a
+#   pay-per-use model) until the person edits it, then theirs, kept with the person's settings
+#   (agent_profiles.guest_roster_saved). Without Spread an agent uses the first model of its
+#   roster that is available (an empty roster: what Haskap did before, harness.haskap_agents.
+#   hosting.choose_guest for a guest, the run's model for a plan's step). Spread is on in a
+#   conversation by its own composer pill (``doc["spread"]``, set only there), else by the
+#   person's general switch (Agents and workflows, agent_profiles.spread_choice). An agent takes
+#   part only when Spread is on there and its own pill is on (agent_profiles.spread_agent,
+#   default on; a plan's steps follow Haskap's). Then each such agent takes the first model of
+#   its roster, then of the other connected plans and local models, whose model family differs
+#   from the families already in use: Haskap's own first, then the guests in the order they
+#   joined, then the plan's steps in order. A pay-per-use model is picked only when it is in that
+#   agent's roster. When no different family is available the agent stays on its first model and
+#   a quiet system line says so. Each choice is recorded with its reason where the agent's model
+#   is recorded (a guest's row, a plan step's "model" and "model_why"; "Spread off for this
+#   agent" and "spread_off" when its pill keeps it out), and everyone picks again when Haskap's
+#   model changes or the pill is switched.
 # Used by: harness.haskap_agents.groupchat (invite), harness.haskap_agents.planner (create,
-#   set_model, propose_task, modifiers_of), harness.ui.agents_page (rosters on Agents and
-#   workflows), harness.ui.model_picker (the pill's state), tests/haskap_agents/test_spread.py.
+#   set_model, propose_task, modifiers_of), harness.ui.agents_page (rosters and pills on Agents
+#   and workflows), harness.ui.agents_routes (the pills' and rosters' saves), harness.ui.
+#   model_picker (the composer pill's state), tests/haskap_agents/test_spread.py.
 #
 # The earlier planner's hidden "spread reviewers" question (setup["spread_reviewers"]) is read
 # as the pill's state for a conversation saved before the pill (no "spread" in its record).
@@ -32,6 +39,15 @@ from harness import providers
 HASKAP = "haskap"
 PROFILE = "spec"
 UNKNOWN = "unknown"
+# What a step or a guest records when its own Spread pill keeps it out (said where Spread's
+# reasons are said: a plan card, a step's details).
+OFF_FOR_AGENT = "Spread off for this agent"
+# The agent profile whose ORDERS kind ranks a built-in guest's default roster (the hints the code
+# already has for its job: profile_defaults.ROLE_ORDER); Haskap's needs are a guest's, since it
+# runs as one of Haskap's agents.
+GUEST_WORK = {"critic": "lead-reviewer", "red-team": "reviewer-security",
+              "assumptions": "reviewer-architecture", "reviewer": "evaluator",
+              "explainer": "documentation", "researcher": "research"}
 
 
 # A roster that cannot be saved (said in plain words).
@@ -107,8 +123,89 @@ def _profile(agent_id: str) -> str:
     return agent_id
 
 
-# Returns: ``agent_id``'s roster in order: [{"route", "model"}] ([] when none is saved).
-def roster(agent_id: str) -> list[dict]:
+# Returns: The models a built-in guest's default roster is built from: the options Haskap's own
+#   profile has now (harness.runtime.recommend.option_list, local records only), as Haskap's
+#   default chain is built from them. [] when they cannot be read.
+def default_options(rts=None) -> list:
+    try:
+        from harness.providers import accounts
+        from harness.runtime import recommend as rc
+
+        return rc.option_list(PROFILE, accounts.routes() if rts is None else rts)
+    except Exception:  # noqa: BLE001 - unreadable connections: no default
+        return []
+
+
+# Returns: ``rows`` reordered for a guest: first the first model of a family other than
+#   ``avoid`` (Haskap's: the cross-family preference of hosting.choose_guest), then the first of
+#   each other family in order, then the rest in order (spread over several families).
+def _for_guest(rows: list[dict], avoid: str) -> list[dict]:
+    fams = [family(ref_of(r)) for r in rows]
+    lead = next((i for i, f in enumerate(fams) if f and f != avoid), None)
+    order = ([lead] if lead is not None else []) + [i for i in range(len(rows)) if i != lead]
+    seen, first, rest = set(), [], []
+    for i in order:
+        (rest if fams[i] in seen else first).append(rows[i])
+        seen.add(fams[i])
+    return first + rest
+
+
+# Returns: Built-in guest ``agent_id``'s default roster, as Haskap's default chain is built
+#   (harness.runtime.profile_defaults.propose over the connected plans, ranked by the ORDERS kind
+#   of the profile its job is like, GUEST_WORK; never a paid API), then the local models
+#   connected, each one Haskap's agents can run on, reordered for a guest (_for_guest: a family
+#   other than Haskap's ``planner`` first, else Haskap's first model's; then the other
+#   families). At most agent_profiles.POSITIONS; [] when no plan or local model is connected.
+# Inputs: ``options`` the recommend.Option list (None: default_options()).
+def default_roster(agent_id: str, planner: str = "", options=None) -> list[dict]:
+    from harness.haskap_agents import hosting
+    from harness.runtime import agent_profiles as ap
+    from harness.runtime import profile_defaults as pd
+    from harness.runtime.recommend import Seat
+
+    if not _guest(agent_id):
+        return []
+    opts = default_options() if options is None else list(options)
+    if not opts:
+        return []
+    spec = ap.BY_ID.get(PROFILE)
+    needs = spec.needs if spec is not None else ("tool_calls",)
+    seat = Seat(id=agent_id, profile=PROFILE, name=agent_id, side="other", needs=needs,
+                kind=pd.kind_of(GUEST_WORK.get(agent_id, "lead-reviewer")))
+    try:
+        got = pd.propose([seat], {PROFILE: opts}, allow_api=False, evidence=None)
+        chain = list((got.get("agents") or [{}])[0].get("proposed") or [])
+    except Exception:  # noqa: BLE001 - no proposal: the local models only
+        chain = []
+    rows = [{"route": str(c["route"]), "model": str(c["model"])} for c in chain
+            if isinstance(c, dict) and c.get("route") and c.get("model")]
+    rows += [{"route": o.route, "model": o.model} for o in opts
+             if o.route == "local" and o.available]
+    out, keys = [], set()
+    for r in rows:
+        ref = ref_of(r)
+        if not ref or (r["route"], r["model"]) in keys or is_paid(ref) or hosting.refusal(ref):
+            continue
+        keys.add((r["route"], r["model"]))
+        out.append(r)
+    if not planner:
+        cfg = ap.get(PROFILE)
+        planner = ref_of(cfg.primary) if cfg else ""
+    return _for_guest(out, family(planner))[:ap.POSITIONS]
+
+
+# Returns: Whether ``agent_id``'s roster is its default, following what is connected (a built-in
+#   guest whose list the person never changed).
+def follows_default(agent_id: str) -> bool:
+    from harness.runtime import agent_profiles as ap
+
+    return _guest(agent_id) and ap.guest_roster_saved(agent_id) is None
+
+
+# Returns: ``agent_id``'s roster in order: [{"route", "model"}] ([] when there is none). A built-in
+#   guest's is the person's own once they changed it, else its default (default_roster, for
+#   Haskap on ``planner`` when given; ``options`` as there).
+def roster(agent_id: str, planner: str = "", options=None) -> list[dict]:
     from harness.runtime import agent_profiles as ap
 
     try:
@@ -116,20 +213,25 @@ def roster(agent_id: str) -> list[dict]:
     except RosterRefused:
         return []
     if not prof:
-        return ap.guest_roster(agent_id)
+        saved = ap.guest_roster_saved(agent_id)
+        return saved if saved is not None else default_roster(agent_id, planner, options)
     cfg = ap.get(prof)
     return cfg.chain() if cfg else []
 
 
 # Saves ``agent_id``'s roster (``rows`` in order; [] empties it, except Haskap's, which needs a
-#   model to run on). A model new to the roster must be one Haskap can use now (as a profile's
-#   chain is checked, agent_profiles.validate).
+#   model to run on; for a built-in guest None goes back to its default, which follows what is
+#   connected). A model new to the roster must be one Haskap can use now (as a profile's chain is
+#   checked, agent_profiles.validate). A guest's saved list is kept as the person left it.
 # Returns: The saved roster.  Errors: RosterRefused in plain words (nothing is written).
 def save_roster(agent_id: str, rows, rts=None) -> list[dict]:
     from harness.providers import availability
     from harness.runtime import agent_profiles as ap
 
     prof = _profile(agent_id)
+    if rows is None and not prof:
+        ap.set_guest_roster(agent_id, None)
+        return roster(agent_id)
     if not isinstance(rows, list):
         raise RosterRefused("the models could not be read")
     clean = [ap.normalise(r) if isinstance(r, dict) else None for r in rows]
@@ -151,7 +253,8 @@ def save_roster(agent_id: str, rows, rts=None) -> list[dict]:
         except ap.SelectionRefused as exc:
             raise RosterRefused(str(exc)) from None
         return cfg.chain()
-    had = {(r["route"], r["model"]) for r in ap.guest_roster(agent_id)}
+    # A model already on its list (its default's, before the first change) needs no check.
+    had = {(r["route"], r["model"]) for r in roster(agent_id)}
     for r in clean:
         if (r["route"], r["model"]) in had:
             continue
@@ -165,10 +268,10 @@ def save_roster(agent_id: str, rows, rts=None) -> list[dict]:
 
 # Returns: ``agent_id``'s roster as Agents and workflows shows it: one {"route", "model", "ref",
 #   "name" ("Opus 5.5"), "plan" (its connection's plan name, "Claude Max"), "paid" (paid per
-#   use)} per model, in order.
-def roster_view(agent_id: str) -> list[dict]:
+#   use)} per model, in order. ``options`` as default_roster's (read once for a whole page).
+def roster_view(agent_id: str, options=None) -> list[dict]:
     out = []
-    for r in roster(agent_id):
+    for r in roster(agent_id, options=options):
         ref = ref_of(r)
         try:
             from harness.providers import plan_names
@@ -181,11 +284,11 @@ def roster_view(agent_id: str) -> list[dict]:
     return out
 
 
-# ----------------------------------------------------------------- the pill
+# ----------------------------------------------------------------- the switches
 
-# Returns: Whether Spread models is on for conversation record ``doc``: its own choice, else
-#   (saved before the pill) its plan's earlier "spread reviewers" answer, else the person's
-#   last choice.
+# Returns: Whether Spread models is on for conversation record ``doc``: its own composer pill
+#   (this conversation only), else (saved before the pill) its plan's earlier "spread
+#   reviewers" answer, else the person's general switch.
 def is_on(doc: dict | None) -> bool:
     doc = doc or {}
     if isinstance(doc.get("spread"), bool):
@@ -193,11 +296,12 @@ def is_on(doc: dict | None) -> bool:
     setup = doc.get("setup") or {}
     if isinstance(setup, dict) and isinstance(setup.get("spread_reviewers"), bool):
         return setup["spread_reviewers"]
-    return last_choice()
+    return general()
 
 
-# Returns: The person's last choice of the pill (a new conversation starts with it).
-def last_choice() -> bool:
+# Returns: The person's general Spread models switch (Agents and workflows): every conversation
+#   follows it unless its own composer pill was set there.
+def general() -> bool:
     from harness.runtime import agent_profiles as ap
 
     try:
@@ -206,14 +310,42 @@ def last_choice() -> bool:
         return False
 
 
-# Keeps the person's last choice of the pill (never fails the caller).
-def keep_choice(on: bool) -> None:
-    import contextlib
-
+# Saves the person's general switch. Errors: OSError (said by the caller).
+def set_general(on: bool) -> None:
     from harness.runtime import agent_profiles as ap
 
-    with contextlib.suppress(OSError):
-        ap.set_spread_choice(bool(on))
+    ap.set_spread_choice(bool(on))
+
+
+# Returns: Whether agent ``agent_id``'s own Spread pill is on (default on; "spec" is Haskap's).
+def takes_part(agent_id: str) -> bool:
+    from harness.runtime import agent_profiles as ap
+
+    try:
+        return ap.spread_agent(HASKAP if agent_id == PROFILE else agent_id)
+    except Exception:  # noqa: BLE001 - an unreadable settings file: on, the default
+        return True
+
+
+# Saves agent ``agent_id``'s own Spread pill (Haskap, a built-in guest, an agent of the
+#   person's). Errors: RosterRefused for an agent that is not one; OSError.
+def set_takes_part(agent_id: str, on: bool) -> None:
+    from harness.runtime import agent_profiles as ap
+
+    _profile(agent_id)
+    ap.set_spread_agent(HASKAP if agent_id == PROFILE else agent_id, bool(on))
+
+
+# Returns: The general switch and every agent's pill: {"general", "agents": {id: bool}} (an
+#   agent not listed is on).
+def state() -> dict:
+    from harness.runtime import agent_profiles as ap
+
+    try:
+        agents = ap.spread_agents()
+    except Exception:  # noqa: BLE001 - an unreadable settings file: every pill on
+        agents = {}
+    return {"general": general(), "agents": agents}
 
 
 # ----------------------------------------------------------------- the rule
@@ -309,8 +441,10 @@ def stays_line(name: str, row: dict) -> str:
 
 # Picks guest ``gid``'s model as it joins conversation record ``doc``.
 # Inputs: ``available`` the usable references (None: the connected ones); ``asked`` a model the
-#   person chose for it (used as it is).
-# Returns: {"connection", "family", "cross_family", "note", "why", "spread", "stays"}.
+#   person chose for it (used as it is). With Spread on here but the guest's own pill off, it
+#   takes its first available model and says so ("why" begins OFF_FOR_AGENT, "spread_off").
+# Returns: {"connection", "family", "cross_family", "note", "why", "spread", "stays"} (and
+#   "spread_off": True when its pill kept it out).
 def choose_guest(doc: dict, gid: str, available: list[str] | None = None,
                  asked: str = "") -> dict:
     from harness.haskap_agents import hosting
@@ -321,10 +455,16 @@ def choose_guest(doc: dict, gid: str, available: list[str] | None = None,
         out = hosting.choose_guest(planner, available, asked)
         return {**out, "why": "you chose it", "spread": False, "stays": False}
     usable, avail = _usable(planner, available)
-    on = is_on(doc)
-    got = pick(roster(gid), _used_before(doc, gid), usable=usable, extra=avail, spread=on)
+    # Spread is on here and this guest's own pill keeps it in; with the pill off it is said.
+    off = is_on(doc) and not takes_part(gid)
+    on = is_on(doc) and not off
+    extra = {"spread_off": True} if off else {}
+    got = pick(roster(gid, planner), _used_before(doc, gid), usable=usable, extra=avail,
+               spread=on)
     if got is None:
         out = hosting.choose_guest(planner, available)
+        if off:
+            return {**out, "why": OFF_FOR_AGENT, "spread": False, "stays": False, **extra}
         if not on:
             return {**out, "why": "another model family than Haskap's, as before rosters",
                     "spread": False, "stays": False}
@@ -336,7 +476,8 @@ def choose_guest(doc: dict, gid: str, available: list[str] | None = None,
             "note": "" if got.family != mine else (
                 "It runs on Haskap's own model family, so its advice is not independent of "
                 "Haskap's."),
-            "why": got.why, "spread": got.spread, "stays": got.stays}
+            "why": f"{OFF_FOR_AGENT}: {got.why}" if off else got.why, "spread": got.spread,
+            "stays": got.stays, **extra}
 
 
 # Returns: Whether plan step ``step`` calls a model, and whether it works on ``ref`` (its
@@ -369,20 +510,27 @@ def _step_calls_model(step: dict) -> bool:
 
 # Records on each step of ``doc``'s plan the model Spread picks for it (its "model",
 # "model_why" and "spread": True; a step with no other family left stays on the run's own model:
-# no "model", "stays": True and why) when the pill is on, else takes back the ones Spread
-# recorded (the run's model is then every step's, as before). A step's roster is the run's
-# model (Haskap's), then the other connected plans its entry works on; the families in use are
+# no "model", "stays": True and why) when Spread is on here and Haskap's own pill is on (a plan's
+# steps are Haskap's), else takes back the ones Spread recorded (the run's model is then every
+# step's, as before); with Spread on but Haskap's pill off, each step that calls a model says so
+# ("spread_off": True, "model_why": OFF_FOR_AGENT). A step's roster is the run's model
+# (Haskap's), then the other connected plans its entry works on; the families in use are
 # Haskap's, the guests' here, then the earlier steps'.
 # Inputs: ``available`` as choose_guest; ``works(step, ref)`` and ``calls(step)`` for tests.
 def assign_steps(doc: dict, available: list[str] | None = None, *,
                  works: Callable[[dict, str], bool] = _step_works,
                  calls: Callable[[dict], bool] = _step_calls_model) -> None:
     plan = [s for s in doc.get("plan") or [] if isinstance(s, dict)]
-    if not is_on(doc):
+    off = is_on(doc) and not takes_part(HASKAP)
+    if not is_on(doc) or off:
         for s in plan:
             if s.pop("spread", None):
                 for k in ("model", "model_why", "stays"):
                     s.pop(k, None)
+            if s.pop("spread_off", None):
+                s.pop("model_why", None)
+            if off and not (s.get("model") and not s.get("spread")) and calls(s):
+                s.update(spread_off=True, model_why=OFF_FOR_AGENT)
         return
     planner = str(doc.get("connection") or "")
     usable, avail = _usable(planner, available)
@@ -393,6 +541,8 @@ def assign_steps(doc: dict, available: list[str] | None = None, *,
             # A model the plan set itself stays.
             used.append((f"step {s.get('n')}", family(str(s["model"]))))
             continue
+        if s.pop("spread_off", None):
+            s.pop("model_why", None)
         if not calls(s):
             continue
         got = pick(rows, used, usable=lambda r, s=s: usable(r) and works(s, r), extra=avail,
@@ -425,7 +575,7 @@ def repick(conv, available: list[str] | None = None) -> list[str]:
                 doc["guests"].append(row)
                 continue
             got = choose_guest(doc, str(row.get("id")), available)
-            new = {**row, **got}
+            new = {**{k: v for k, v in row.items() if k != "spread_off"}, **got}
             doc["guests"].append(new)
             said = stays_line(str(row.get("name") or row.get("id")), new)
             if said and not row.get("stays"):
@@ -434,12 +584,12 @@ def repick(conv, available: list[str] | None = None) -> list[str]:
     return lines
 
 
-# Sets the pill for conversation ``conv`` (``on``), keeps it as the person's last choice, and
-# everyone picks again (repick), each quiet line added to the conversation. Saves it.
+# Sets the composer's pill for conversation ``conv`` (``on``: this conversation only; the
+# general switch is not changed), and everyone picks again (repick), each quiet line added to the
+# conversation. Saves it.
 def set_on(conv, on: bool, available: list[str] | None = None) -> None:
     with conv.mu:
         conv.doc["spread"] = bool(on)
-    keep_choice(on)
     for line in repick(conv, available):
         conv.add("system", line)
     conv.save()

@@ -1,7 +1,8 @@
 # harness/ui/agents_page.py
 # Purpose: What Agents and workflows shows that no other answer has: the agents that join
 #   conversations (each with its @ handle and its maker), for the composer's @ list; every agent
-#   and workflow as a card; Export all agents; and Export all workflows and Import a workflow,
+#   and workflow as a card, each agent with its roster and its own Spread pill, and the general
+#   Spread models switch; Export all agents; and Export all workflows and Import a workflow,
 #   whose imported workflows are kept in a small store of their own beside the custom agents'
 #   (<config dir>/imported-workflows, one JSON file each).
 # Used by: harness.ui.server (GET /api/agents/joiners, GET /api/agents/library, POST
@@ -71,29 +72,54 @@ def _model_line(v: dict | None) -> str:
     return rows[0] + (f"; then {more} backup" + ("s" if more > 1 else "") if more else "")
 
 
-# A guest's model, in words: it is chosen in the conversation it joins.
+# A guest's model, in words, when the person emptied its list: it is chosen in the conversation
+# it joins.
 GUEST_MODEL = "Another model family than Haskap's, chosen when you invite it"
+# A guest's model when its default list is empty: no plan or local model is connected.
+GUEST_NONE = "No plan or local model connected yet"
 
 
 # Returns: Agent ``aid``'s roster of models as View agent shows it
-#   (harness.haskap_agents.spread.roster_view); [] when it cannot be read.
-def _roster(aid: str) -> list[dict]:
+#   (harness.haskap_agents.spread.roster_view; ``options`` read once for the page); [] when it
+#   cannot be read.
+def _roster(aid: str, options=None) -> list[dict]:
     from harness.haskap_agents import spread
 
     try:
-        return spread.roster_view(aid)
+        return spread.roster_view(aid, options=options)
     except Exception:  # noqa: BLE001 - an unreadable roster: the agent is still listed
         return []
 
 
-# Returns: A guest's model line: its roster's first model and its plan ("; then N more" when it
-#   has more), else GUEST_MODEL.
-def _guest_model(gid: str) -> str:
-    rows = _roster(gid)
+# Returns: A guest's model line from its roster ``rows``: its first model and its plan ("; then
+#   N more" when it has more), else GUEST_NONE while its default follows what is connected
+#   (``default``), else GUEST_MODEL.
+def _guest_model(rows: list[dict], default: bool = False) -> str:
     if not rows:
-        return GUEST_MODEL
+        return GUEST_NONE if default else GUEST_MODEL
     more = len(rows) - 1
     return f"{rows[0]['name']} · {rows[0]['plan']}" + (f"; then {more} more" if more else "")
+
+
+# Returns: Whether ``aid``'s roster follows what is connected (spread.follows_default); False
+#   when it cannot be read.
+def _follows(aid: str) -> bool:
+    from harness.haskap_agents import spread
+
+    try:
+        return spread.follows_default(aid)
+    except Exception:  # noqa: BLE001 - unreadable: said as the person's own
+        return False
+
+
+# Returns: Agent ``aid``'s own Spread pill (spread.takes_part; on when it cannot be read).
+def _pill(aid: str) -> bool:
+    from harness.haskap_agents import spread
+
+    try:
+        return spread.takes_part(aid)
+    except Exception:  # noqa: BLE001 - unreadable: on, the default
+        return True
 
 
 # Returns: What guest ``g`` runs, as View agent's Runs row says it: [{"name", "repo",
@@ -158,10 +184,14 @@ YOU = "@you"
 #   View agent's Change sets: "spec" for Haskap, a custom agent's own id; "" for a guest, whose
 #   model is chosen when it is invited), "own" (a custom agent, which Duplicate and Export work
 #   on), "deletable" (every agent but Haskap: Delete moves it to Trash, agent_trash), "roster"
-#   (its models in order, which View agent edits: _roster)}. A deleted agent is not listed.
+#   (its models in order, which View agent edits: _roster), "follows_default" (a built-in
+#   guest's list is its default, following what is connected), "spread" (its own Spread pill,
+#   default on)}. A deleted agent is not listed. "spread": {"general", "agents"} is the general
+#   Spread models switch (harness.haskap_agents.spread.state).
 #   workflow: {"id", "name", "by", "does", "model", "steps": [{"name", "does"}], "checks":
 #   [str], "delivers": [str], "graph"}.
 def library(state) -> dict:
+    from harness.haskap_agents import spread
     from harness.runtime import agent_profiles
 
     views = {}
@@ -177,15 +207,20 @@ def library(state) -> dict:
         "model": _model_line(views.get("spec")),
         "runs": [{"text": "Plans with every catalog entry"}],
         "joins": False, "handle": "", "profile": "spec", "own": False,
-        "deletable": False, "roster": _roster("haskap")}]
+        "deletable": False, "roster": _roster("haskap"), "follows_default": False,
+        "spread": _pill("haskap")}]
     from harness.catalog import agent_trash
 
+    # The models the guests' default lists are built from, read once for the page.
+    options = spread.default_options()
     for g in agent_trash.guests():
+        rows, default = _roster(g.id, options), _follows(g.id)
         agents.append({
             "id": g.id, "name": g.name, "by": MAKER, "version": 0, "does": g.does,
-            "model": _guest_model(g.id), "runs": _guest_runs(g),
+            "model": _guest_model(rows, default), "runs": _guest_runs(g),
             "joins": True, "handle": handle_of(g), "profile": "", "own": False,
-            "deletable": True, "roster": _roster(g.id)})
+            "deletable": True, "roster": rows, "follows_default": default,
+            "spread": _pill(g.id)})
     you = YOU
     try:
         from harness.catalog import custom
@@ -199,8 +234,13 @@ def library(state) -> dict:
             "does": a.purpose or a.description, "model": _model_line(views.get(a.id)),
             "runs": _custom_runs(a), "skills": _custom_skills(a),
             "joins": False, "handle": "", "profile": a.id, "own": True,
-            "deletable": True, "roster": _roster(a.id)})
-    return {"agents": agents, "workflows": workflows(state, you)}
+            "deletable": True, "roster": _roster(a.id), "follows_default": False,
+            "spread": _pill(a.id)})
+    try:
+        switch = spread.state()
+    except Exception:  # noqa: BLE001 - unreadable settings: off for all, every pill on
+        switch = {"general": False, "agents": {}}
+    return {"agents": agents, "workflows": workflows(state, you), "spread": switch}
 
 
 # Returns: The workflows of Haskap's plans, one per conversation that has a plan (its current

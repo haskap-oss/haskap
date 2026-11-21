@@ -21,7 +21,8 @@
 #         Haskap's pinned one (client_models.pinned_list); and, where no plan is named and the
 #         card offers the choice, plan_choice: {label ("Which ChatGPT plan?"), href (the
 #         card)}}], "pins": [{route, model}] (the starred models, newest first), "several",
-#         "spread" (the Spread models pill: the conversation's, else the last choice)}
+#         "spread" (the Spread models pill: the conversation's, else the general switch),
+#         "spread_general" (the person's general switch, Agents and workflows)}
 #      With profile=<agent profile id> (View agent's Change, page/myagents.js), the same lists
 #        judged for that agent's needs, and "current" its saved primary (never a conversation's).
 # POST /api/composer/model {route, model, effort, conversation}
@@ -31,8 +32,10 @@
 #        runs.
 # POST /api/composer/spread {on, conversation}
 #        200 {"ok", "spread"}: the composer's Spread models pill (harness.haskap_agents.spread)
-#        for that conversation (everyone there picks again), or for new ones without one; kept
-#        as the person's last choice. 409 while that conversation's turn runs.
+#        for that conversation only (everyone there picks again; the general switch is not
+#        changed). Without a conversation nothing is saved: the home keeps the choice for the
+#        conversation it starts (POST /api/agents/planner's "spread"), and the answer says the
+#        general switch is on Agents and workflows. 409 while that conversation's turn runs.
 # POST /api/composer/pin {route, model, pinned}
 #        200 {"ok", "pins"}: the model starred (pinned true) or not; 400 {"error"} without one.
 #        Kept with the person's other model choices, in Haskap's state (PINS), not the browser.
@@ -451,13 +454,16 @@ def models(route: str = "", cid: str = "", refresh: bool = False, cached: bool =
     by = {p["route"]: p for p in plans}
     if cur in by:
         current = {**current, "plan": by[cur]["name"], "plan_short": by[cur]["short"]}
+    from harness.haskap_agents import spread
+
     return {"current": current, "plans": plans, "pins": pins(), "several": len(plans) > 1,
-            "spread": spread_state("" if profile != PROFILE else cid)}
+            "spread": spread_state("" if profile != PROFILE else cid),
+            "spread_general": spread.general()}
 
 
 # Returns: Whether the composer's Spread models pill is on: conversation ``cid``'s own state
-#   (harness.haskap_agents.spread.is_on), or on the home (no conversation) the person's last
-#   choice, which a new conversation starts with.
+#   (harness.haskap_agents.spread.is_on: its own pill, else the general switch), or on the home
+#   (no conversation) the person's general switch, which a new conversation follows.
 def spread_state(cid: str = "") -> bool:
     from harness.haskap_agents import spread
 
@@ -466,13 +472,14 @@ def spread_state(cid: str = "") -> bool:
 
         with contextlib.suppress(Exception):
             return spread.is_on(planner.get(cid))
-    return spread.last_choice()
+    return spread.general()
 
 
 # Returns: (status, POST /api/composer/spread's answer): the Spread models pill set ``on`` for
-#   conversation ``conversation`` (everyone there picks again) or, with none, for new
-#   conversations; either way kept as the person's last choice. 200 {"ok", "spread"}; 404 for a
-#   conversation that is not one; 409 while its turn runs; 400 without ``on``.
+#   conversation ``conversation`` only (everyone there picks again). With none nothing is saved
+#   (the home keeps it for the conversation it starts): {"ok", "spread": on, "general", "note"}.
+#   200 {"ok", "spread"}; 404 for a conversation that is not one; 409 while its turn runs; 400
+#   without ``on``.
 def spread_choose(body: dict) -> tuple[int, dict]:
     from harness.haskap_agents import spread
 
@@ -480,8 +487,9 @@ def spread_choose(body: dict) -> tuple[int, dict]:
     if not isinstance(on, bool):
         return 400, {"error": "Say whether to spread the models.", "kind": "picker"}
     if not cid:
-        spread.keep_choice(on)
-        return 200, {"ok": True, "spread": spread.last_choice()}
+        return 200, {"ok": True, "spread": on, "general": spread.general(),
+                     "note": "For the conversation you start next. Your general setting is on "
+                             "Agents and workflows."}
     from harness.haskap_agents import planner
     from harness.ui import agents_routes
 

@@ -441,8 +441,8 @@ def _write(profiles: dict, settings: dict | None = None) -> None:
 
 
 # Returns the person's global agent-profile settings object ({} when none). Holds
-# spread_reviewers (see spread_reviewers()), spread_models (spread_choice()) and the built-in
-# guests' rosters (guest_roster()).
+# spread_reviewers (see spread_reviewers()), spread_models (spread_choice()), each agent's
+# Spread pill (spread_agents, spread_agent()) and the built-in guests' rosters (guest_roster()).
 def settings() -> dict:
     s = _read().get("settings")
     return dict(s) if isinstance(s, dict) else {}
@@ -477,9 +477,10 @@ def set_spread_reviewers(on: bool) -> None:
         _write(profiles_raw(), s)
 
 
-# Returns the person's last choice of the composer's Spread models pill (default False): the
-# "spread_models" setting, else the earlier "spread_reviewers" switch's choice, which it replaced
-# (harness.haskap_agents.spread). A new conversation starts with it.
+# Returns the person's general Spread models setting, for every conversation (default False):
+# the "spread_models" setting (the switch at the top of Agents and workflows), else the earlier
+# "spread_reviewers" switch's choice, which it replaced (harness.haskap_agents.spread). A
+# conversation follows it unless the composer's pill was set in that conversation.
 def spread_choice() -> bool:
     s = settings()
     if "spread_models" in s:
@@ -487,8 +488,8 @@ def spread_choice() -> bool:
     return bool(s.get("spread_reviewers", False))
 
 
-# Keeps the person's last choice of the Spread models pill, preserving every profile and other
-# setting. Errors: OSError through _keep_damaged and _write.
+# Saves the person's general Spread models setting, preserving every profile and other setting.
+# Errors: OSError through _keep_damaged and _write.
 def set_spread_choice(on: bool) -> None:
     with _locked():
         _keep_damaged()
@@ -497,29 +498,64 @@ def set_spread_choice(on: bool) -> None:
         _write(profiles_raw(), s)
 
 
-# Returns a built-in guest's saved roster of models (harness.haskap_agents.groupchat.GUESTS),
-# in order: [{"route", "model"}] ([] when none is saved). Built-in agents keep theirs with the
-# person's settings, under "rosters"; Haskap's and a custom agent's are their profile's chain.
-def guest_roster(guest_id: str) -> list[dict]:
+# Returns whether agent ``agent_id`` ("haskap", a guest's or a custom agent's id) takes part in
+# Spread models: its own pill on Agents and workflows, kept under "spread_agents" (default True).
+def spread_agent(agent_id: str) -> bool:
+    raw = settings().get("spread_agents")
+    got = raw.get(agent_id) if isinstance(raw, dict) else None
+    return got if isinstance(got, bool) else True
+
+
+# Returns {agent id: its pill} for every agent whose pill was set (the others are on).
+def spread_agents() -> dict[str, bool]:
+    raw = settings().get("spread_agents")
+    return {str(k): v for k, v in raw.items() if isinstance(v, bool)} if isinstance(raw, dict) \
+        else {}
+
+
+# Saves agent ``agent_id``'s Spread pill, preserving every profile and other setting.
+# Errors: OSError through _keep_damaged and _write.
+def set_spread_agent(agent_id: str, on: bool) -> None:
+    with _locked():
+        _keep_damaged()
+        s = settings()
+        flags = dict(s["spread_agents"]) if isinstance(s.get("spread_agents"), dict) else {}
+        flags[str(agent_id)] = bool(on)
+        s["spread_agents"] = flags
+        _write(profiles_raw(), s)
+
+
+# Returns a built-in guest's roster of models as the person saved it (harness.haskap_agents.
+# groupchat.GUESTS), in order: [{"route", "model"}]; None when they never changed it (its
+# default then follows what is connected: harness.haskap_agents.spread.default_roster). [] is a
+# list they emptied themselves. Built-in agents keep theirs with the person's settings, under
+# "rosters"; Haskap's and a custom agent's are their profile's chain.
+def guest_roster_saved(guest_id: str) -> list[dict] | None:
     raw = settings().get("rosters")
     rows = raw.get(guest_id) if isinstance(raw, dict) else None
     if not isinstance(rows, list):
-        return []
+        return None
     return [r for r in (normalise(x) for x in rows) if r][:POSITIONS]
 
 
-# Saves a built-in guest's roster (``rows``, normalised, at most POSITIONS; [] removes it),
+# Returns a built-in guest's saved roster ([] when none is saved: guest_roster_saved).
+def guest_roster(guest_id: str) -> list[dict]:
+    return guest_roster_saved(guest_id) or []
+
+
+# Saves a built-in guest's roster (``rows``, normalised, at most POSITIONS; [] is kept as the
+# person's own empty list; None forgets it, so its default follows what is connected again),
 # preserving every profile and other setting. Errors: OSError through _keep_damaged and _write.
-def set_guest_roster(guest_id: str, rows: list[dict]) -> list[dict]:
+def set_guest_roster(guest_id: str, rows: list[dict] | None) -> list[dict]:
     clean = [r for r in (normalise(x) for x in rows or []) if r][:POSITIONS]
     with _locked():
         _keep_damaged()
         s = settings()
         rosters = dict(s.get("rosters") or {}) if isinstance(s.get("rosters"), dict) else {}
-        if clean:
-            rosters[guest_id] = clean
-        else:
+        if rows is None:
             rosters.pop(guest_id, None)
+        else:
+            rosters[guest_id] = clean
         if rosters:
             s["rosters"] = rosters
         else:

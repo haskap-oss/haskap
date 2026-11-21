@@ -2,7 +2,8 @@
 # Purpose: The composer's Spread models pill and every agent's roster on the real page
 #   (harness.haskap_agents.spread; page/composer.js, page/composer_models.js, page/myagents.js):
 #   the pill hidden with one connection and shown with two or more, beside the model chip; a
-#   toggle (aria-pressed) kept as the last choice on the home and per conversation in one; a
+#   toggle (aria-pressed) for one conversation only (set on the home, for the conversation it
+#   starts; the general switch untouched, its tooltip pointing to Agents and workflows); a
 #   roster edited in View agent (Add a model from the picker, the listed ones dimmed, reorder by
 #   arrows and by drag, remove), saved at once; the quiet system line in a conversation when a
 #   guest stays on its first model, and the join line when Spread picked; and the pill's chosen
@@ -47,7 +48,7 @@ const p = document.querySelector('#box [data-part=composer-spread]');
 const chip = document.querySelector('#box [data-part=composer-model]');
 const r = p.getBoundingClientRect(), c = chip.getBoundingClientRect();
 return {hidden: p.hidden || !p.getClientRects().length, pressed: p.getAttribute('aria-pressed'),
-  text: p.innerText.trim(), label: p.getAttribute('aria-label'), after: chip.nextElementSibling === p,
+  text: p.innerText.trim(), label: p.getAttribute('aria-label'), after: chip.nextElementSibling === p, title: p.title,
   besideChip: r.left >= c.right - 1 && Math.abs((r.top + r.bottom) / 2 - (c.top + c.bottom) / 2) < 6,
   side: document.documentElement.scrollWidth > innerWidth + 1}
 """
@@ -88,19 +89,22 @@ def test_the_pill_shows_with_two_connections_and_toggles(six, tmp_path, width, h
             _media(page, scheme)
             _shot(page, f"pill-off-{width}-{scheme}.png")
         _media(page, "light")
+        assert got["title"].endswith("This conversation only. Your general setting is on Agents and workflows"), got
         page.click("#box [data-part=composer-spread]")
         page.js("await until(() => document.querySelector('#box [data-part=composer-spread]').getAttribute('aria-pressed') === 'true', 15000); return 1")
-        assert ap.spread_choice() is True, "kept as the person's last choice"
+        assert ap.spread_choice() is False, "the home's pill is for the conversation it starts only"
         for scheme in ("light", "dark"):
             _media(page, scheme)
             _shot(page, f"pill-on-{width}-{scheme}.png")
         _media(page, "light")
-        # Read again after a reload: the home shows the last choice.
+        # Read again after a reload: the home shows the general switch (off).
         signin.open_signed_in(page, six, "/")
-        assert page.js(PILL)["pressed"] == "true"
-        page.click("#box [data-part=composer-spread]")
-        page.js("await until(() => document.querySelector('#box [data-part=composer-spread]').getAttribute('aria-pressed') === 'false', 15000); return 1")
-        assert ap.spread_choice() is False
+        assert page.js(PILL)["pressed"] == "false"
+        # The general switch on (Agents and workflows): the home follows it.
+        ap.set_spread_choice(True)
+        signin.open_signed_in(page, six, "/")
+        got = page.js(PILL)
+        assert got["pressed"] == "true" and "This conversation only" in got["title"], got
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -117,15 +121,29 @@ def test_the_pill_in_a_conversation_and_the_quiet_line(six, tmp_path, monkeypatc
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         _start(page, six)
+        # Set on the home, the pill is the conversation's it starts (sent with its first
+        # message); the general switch stays off.
+        page.js(PILL)
+        page.click("#box [data-part=composer-spread]")
+        page.js("await until(() => document.querySelector('#box [data-part=composer-spread]').getAttribute('aria-pressed') === 'true', 15000); return 1")
+        # (Sent as the page's Send sends a fresh chat's first message: this world has no
+        # repository chosen, so its box is held at the welcome's steps.)
         cid = page.js("const r = await post('/api/agents/planner', {request: 'Check for secrets', connection: '"
-                      + CLAUDE + "'}); location.hash = '#planner/' + r.id;"
+                      + CLAUDE + "', spread: window.HaskapModelPicker.takeHomeSpread()}); location.hash = '#planner/' + r.id;"
                       " await until(async () => !(await api('/api/agents/c/' + r.id)).speaking, 30000); return r.id")
+        assert page.js("return window.HaskapModelPicker.takeHomeSpread()") is None, "taken once"
+        v = page.js(f"return await api('/api/agents/c/{cid}')")
+        assert v["spread"] is True and ap.spread_choice() is False, v.get("spread")
         got = page.js(PILL)
-        assert not got["hidden"] and got["pressed"] == "false", got
+        assert not got["hidden"] and got["pressed"] == "true", got
+        # In the conversation the pill is its own: off and on again, the general switch untouched.
+        page.click("#box [data-part=composer-spread]")
+        page.js("await until(() => document.querySelector('#box [data-part=composer-spread]').getAttribute('aria-pressed') === 'false', 15000); return 1")
+        assert page.js(f"return (await api('/api/agents/c/{cid}')).spread") is False
         page.click("#box [data-part=composer-spread]")
         page.js("await until(() => document.querySelector('#box [data-part=composer-spread]').getAttribute('aria-pressed') === 'true', 15000); return 1")
         v = page.js(f"return await api('/api/agents/c/{cid}')")
-        assert v["spread"] is True, v.get("spread")
+        assert v["spread"] is True and ap.spread_choice() is False, v.get("spread")
         groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT])
         groupchat.invite(cid, "reviewer", available=[CLAUDE, CHATGPT])
         notices = page.js("""if (typeof npRefresh === 'function') npRefresh();
@@ -191,11 +209,12 @@ LISTED = """const m = document.querySelector('[data-part=agent-roster-menu]:not(
     b.querySelector('[data-part=composer-model-tag]').innerText])"""
 
 
-# View agent of the Critic: its empty roster says what it runs on; Add a model twice (the second
-# time the first is dimmed "On the list"), reorder with the arrows and by dragging, remove; each
-# change saved at once (the person's settings hold the guest's roster).
+# View agent of the Critic: its list emptied by the person says what it runs on; Add a model twice
+# (the second time the first is dimmed "On the list"), reorder with the arrows and by dragging,
+# remove; each change saved at once (the person's settings hold the guest's roster).
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
 def test_a_roster_is_edited_in_view_agent(six, tmp_path, width, height):  # noqa: F811
+    spread.save_roster("critic", [])
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         signin.open_signed_in(page, six, "/#agent-profiles")
@@ -203,7 +222,7 @@ def test_a_roster_is_edited_in_view_agent(six, tmp_path, width, height):  # noqa
         page.click("#agent-card-critic [data-part=view-agent]")
         got = page.js(ROSTER)
         assert got["rows"] == [] and "another model family than Haskap" in got["none"], got
-        assert got["head"] == "Its models, in order", got
+        assert got["head"] == "Critic’s models, in order", got
         _add(page, "chatgpt", "openai/gpt-6-astra")
         _wait_rows(page, 1)
         listed = _add(page, "claude-code", "anthropic/claude-opus-5-5", LISTED)

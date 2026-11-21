@@ -34,7 +34,7 @@
 #    proposed: [{text, said, at}]   (what the classifier flagged in the person's last message,
 #                                    for Haskap to confirm with remember_request this turn),
 #    plan: {task_version, steps: [{n, entry, agent, does, model, connection, machine,
-#            why: {model, machine}, asked: [{id, text, said}], spread, model_why, state,
+#            why: {model, machine}, asked: [{id, text, said}], spread, model_why, spread_off, state,
 #            spend_usd, requests, started, ended, minutes}]} | null,
 #    runs: [{run_id, state, outcome, model, spent_usd, max_usd, started, at, sig,
 #            steps: [{node, entry, state, requests, usd, started, ended}]}],
@@ -309,6 +309,9 @@ def _why(led: dict, s: dict, setup: dict) -> dict:
     if s.get("spread") and s.get("model_why"):
         # The Spread models pill picked it (harness.haskap_agents.spread.assign_steps).
         out["model"] = str(s["model_why"])
+    elif s.get("spread_off") and s.get("model_why"):
+        # Spread is on, but Haskap's own pill keeps its plan's steps out (spread.OFF_FOR_AGENT).
+        out["model"] = str(s["model_why"])
     elif s.get("model"):
         out["model"] = "the plan step names it"
     elif setup.get("model"):
@@ -355,6 +358,8 @@ def _plan(led: dict, ev: dict, at: float) -> bool:
                          for a in s.get("asked") or [] if isinstance(a, dict)],
                # Spread's pick and its reason, as the step records them (spread.assign_steps).
                "spread": bool(s.get("spread")), "model_why": str(s.get("model_why") or ""),
+               # Spread on, but kept out by its agent's own pill (spread.OFF_FOR_AGENT).
+               "spread_off": bool(s.get("spread_off")),
                "state": "planned", "spend_usd": None, "requests": None, "started": "",
                "ended": "", "minutes": None}
         row["why"] = _why(led, {**s, "asked": row["asked"]}, setup)
