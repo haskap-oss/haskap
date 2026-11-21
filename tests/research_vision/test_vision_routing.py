@@ -165,9 +165,9 @@ def test_start_refuses_an_image_role_whose_connection_is_gone_and_names_the_fix(
     fix = resolve.vision_recovery(gone)
     assert fix["state"] == "no_credentials" and fix["capability"] == "vision"
     # One link to each provider card that serves a model recorded as reading
-    # images, Kimi's and OpenRouter's included, and none to GLM.
+    # images, Kimi's, Gemini's and OpenRouter's included, and none to GLM.
     assert {link["label"] for link in fix["links"]} == {"Connect Anthropic", "Connect OpenAI", "Connect Kimi",
-                                                        "Connect OpenRouter"}
+                                                        "Connect Gemini (Google)", "Connect OpenRouter"}
     assert all(link["anchor"].startswith("#settings/models/") and not link["anchor"].endswith("/glm")
                for link in fix["links"])
     # The GLM roles are still fine: only the image role is named.
