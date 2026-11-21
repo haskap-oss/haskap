@@ -571,12 +571,17 @@ def pack_plugin_problems(pack: registry.Entry) -> list[str]:
 #   will run, then runs it unchanged with what Claude Code gives it); None for a plugin
 #   without hooks.
 def checked_hooks(p: PackPlugin, shared: Path) -> dict | None:
+    return None if p.hooks is None else checked_hooks_of(p.hooks, shared)
+
+
+# Returns: The hooks.json of hooks folder ``hooks`` (a pack plugin's, or a pack's own plugin's:
+#   pack.plugin) with every command hook's command run through Haskap's check first
+#   (checked_hooks).
+def checked_hooks_of(hooks: Path, shared: Path) -> dict:
     import json
     import shlex
 
-    if p.hooks is None:
-        return None
-    doc = json.loads((p.hooks / "hooks.json").read_text(encoding="utf-8"))
+    doc = json.loads((hooks / "hooks.json").read_text(encoding="utf-8"))
     check = f"/usr/bin/python3 -I {shared / 'hook_check.py'} {shared} --"
     for groups in doc.get("hooks", {}).values():
         for group in groups if isinstance(groups, list) else []:
