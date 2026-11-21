@@ -984,8 +984,10 @@ def _entry_node(wf) -> dict:
 #   "name", "credit"} or null), "task", "model", "max_usd", "spent_usd", "started", "applied",
 #   "question", "reason", "approval_mode", "events", "changes", "output" (what its process
 #   printed, when it did not start or was interrupted), "can": {"decide", "pause", "resume",
-#   "stop"}, "busy" (a process this window started for it still runs), "refused" (why the
-#   last action started here was refused, or ""), "steps" (its catalog steps: _steps_of),
+#   "stop"}, "can_again" (it can be started again as it was: again), "connect" (what it needs
+#   connected that is not: harness.ui.run_connect.needed), "busy" (a process this window
+#   started for it still runs), "refused" (why the last action started here was refused, or
+#   ""), "steps" (its catalog steps: _steps_of),
 #   "plan" (the plan it was started from: _plan_of, or null), "where" (the machine its
 #   entry steps run on, {"id", "name"}, or null for this computer), "compute" (where a resume
 #   may run its steps still to run: harness.ui.plan_runs.compute_of_plan, when it can resume),
@@ -1011,6 +1013,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
                    question="", reason="", approval_mode={}, changes=None,
                    steps=_steps_of(_read(_ui_dir(state, run_id) / "workflow.json")),
                    plan=_plan_of(started))
+        out["connect"] = _connect(None, started.get("entry"), [out["output"]])
+        out["can_again"] = _can_again(started, state_now)
         return 200, out
     status = desc.get("status") or {}
     wf = _read(folder / "host" / "workflow.json")
@@ -1070,7 +1074,88 @@ def view(state, run_id: str) -> tuple[int, dict]:
     # The "needs you" card, its explanations, and the estimate against what it used.
     out.update(run_help.view_parts(state, run_id, folder))
     out["publish"] = _publish_view(state, folder) if out["applied"] else None
+    # What it needs connected that is not, offered in place (harness.ui.run_connect), and
+    # whether it can be run again as it was started (once connected).
+    ended = st in ("ended", "interrupted", "stopped") and out["outcome"] != "completed"
+    out["connect"] = _connect(folder, (out.get("entry") or {}).get("id"),
+                              [out["detail"], out["output"]]) if ended or st == "paused" else []
+    out["can_again"] = _can_again(started, st) and out["outcome"] != "completed"
     return 200, out
+
+
+# Returns: What run ``folder`` of entry ``entry_id`` needs connected that is not
+#   (harness.ui.run_connect.needed); [] when that cannot be read.
+def _connect(folder, entry_id, texts) -> list[dict]:
+    from harness.ui import run_connect
+
+    try:
+        return run_connect.needed(folder, str(entry_id or ""), texts)
+    except Exception:  # noqa: BLE001 - what cannot be read offers nothing, never a crash
+        return []
+
+
+# Returns: Whether a run started from an entry's page (its started.json ``record``), now in
+#   state ``st``, can be started again as it was (again): one that ended, did not start, or
+#   was stopped, and was not started from a plan.
+def _can_again(record, st: str) -> bool:
+    return (isinstance(record, dict) and bool(record.get("entry_point"))
+            and record.get("prepared") is not False
+            and st in ("ended", "not_started", "interrupted", "stopped"))
+
+
+# Starts run ``run_id`` again as it was started from its entry's page (POST
+# /api/entry-runs/<id>/again): a new run of the same entry and way of working, task, model,
+# second connection, place, spending limit, web search and project or documents (the
+# documents it was given, copied again). For a run that stopped because something was not
+# connected, once it is.
+# Returns: (202, {"run_id"}) or (404 | 409 | 422 | 500, {"error"}).
+def again(state, run_id: str) -> tuple[int, dict]:
+    import shutil
+
+    code, v = view(state, run_id)
+    if code != 200:
+        return code, v
+    old = _ui_dir(state, run_id)
+    record = _read(old / "started.json")
+    if not v.get("can_again") or not isinstance(record, dict):
+        return 409, {"error": "This run cannot be started again from here."}
+    e, err = _entry(str(record.get("entry") or ""))
+    if e is None:
+        return err
+    wf = _read(old / "workflow.json")
+    if not isinstance(wf, dict):
+        return 422, {"error": "Its workflow could not be read."}
+    new = new_run_id()
+    ui = _ui_dir(state, new)
+    works = str(record.get("works_on") or "nothing")
+    repo = ""
+    try:
+        fresh = {k: record[k] for k in ("entry", "entry_point", "works_on", "model",
+                                         "second_model", "compute", "max_usd", "memory",
+                                         "search", "memory_notes", "test_command")
+                 if k in record}
+        fresh.update(run_id=new, request_id="", again_of=run_id)
+        _write(ui / "started.json", {**fresh, "at": time.time(), "prepared": False})
+        _write(ui / "workflow.json", wf)
+        if works == "documents":
+            shutil.copytree(old / "documents", ui / "documents", symlinks=False)
+            repo = str(ui / "documents")
+        elif works == "project":
+            _status, form = start_form(state, e.manifest.id)
+            repo = str(((form or {}).get("project") or {}).get("path") or "")
+            if not repo:
+                return 409, {"error": "Open the project it worked on, then start it again."}
+    except OSError as exc:
+        return 500, {"error": f"The run could not be prepared: {type(exc).__name__}."}
+    task = str(_entry_node(wf).get("task") or "")
+    goal = task.splitlines()[0][:200] if task else e.manifest.outcome
+    compute = str(record.get("compute") or "local")
+    return launch(state, new, fresh, model=str(record.get("model") or "") or NO_MODEL,
+                  usd=float(record.get("max_usd") or 0) or 1.0, goal=goal, repo=repo,
+                  second=str(record.get("second_model") or ""),
+                  machine="" if compute == "local" else compute,
+                  search=record.get("search") is not False,
+                  test_command=str(record.get("test_command") or ""))
 
 
 # Returns: The GitHub repository publishing reaches: a test's stand-in (UIState.github_git),
@@ -1402,7 +1487,7 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
 
 _START = re.compile(r"^/api/catalog/([a-z0-9][a-z0-9-]{1,62})/start$")
 _RUN = re.compile(r"^/api/entry-runs/([^/]+)(?:/(decide|pause|resume|stop|publish|"
-                  r"approve-action|live|deliverables|change|steer|hold|graph|propose|proposal))?$")
+                  r"approve-action|live|deliverables|change|steer|hold|graph|propose|proposal|again))?$")
 
 
 # What each node of a host workflow is called when it has run, by how it ended.
@@ -1740,6 +1825,8 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(*pause(handler.state, rid))
         elif act == "resume":
             handler._json(*resume(handler.state, rid, body))
+        elif act == "again":
+            handler._json(*again(handler.state, rid))
         elif act == "publish":
             handler._json(*publish_step(handler.state, rid, body))
         elif act == "approve-action":

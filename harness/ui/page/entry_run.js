@@ -6,7 +6,9 @@
 //   Stop), then its tabs: Chat (Haskap's updates as its messages; your notes to a step through
 //   the shared composer; Haskap's proposals to put one of your agents in, with Approve and Not
 //   now; last, where the run is with what you can do: the decision it waits for, a browser's
-//   login to approve, why it stopped, Resume on a new limit or another machine, Look at what it
+//   login to approve, why it stopped, what it needs connected with Connect in place (its entry's
+//   account or a connection in Model providers) and Run it again, Resume on a new limit or
+//   another machine, Look at what it
 //   made, Explain this), Workflow (its live graph), Deliverables (by entry, sets with their
 //   progress, search and one Show menu, one viewer, Open in a pop-up, Download; its results in
 //   their viewers, Haskap's checks of them, and publishing an approved change to GitHub: push
@@ -15,7 +17,7 @@
 //   the estimate against what it used; what happened step by step; what it printed).
 // Used by: index.html render (view kind "entryrun"), page/catalog.js (opened after Start and from
 //   the entry's runs), page/plan.js (opened after a plan's Start run and from its runs); reads GET
-//   /api/entry-runs/<id> and POSTs its decide, pause, resume and stop (harness.ui.host_runs);
+//   /api/entry-runs/<id> and POSTs its decide, pause, resume, stop and again (harness.ui.host_runs);
 //   publishing reads GET /api/entry-runs/<id>/publish and POSTs one step to it; results come from
 //   /api/run/<id>/results (page/results.js resultCard).
 
@@ -204,7 +206,7 @@ async function renderEntryRun(id){
     // Its live signals (GET .../live), for the chat's updates, the Activity feed and the status line.
     const live = await activity.read().catch(() => null);
     if (mine !== renderSeq) return;
-    const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish, (v.searches || []).length, (v.browser || []).length, v.browser_approval, (v.checks || []).map(c => c.check + c.status), v.needs_you, (v.explanations || []).length, (v.estimate || {}).actual]);
+    const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish, (v.searches || []).length, (v.browser || []).length, v.browser_approval, (v.checks || []).map(c => c.check + c.status), v.needs_you, (v.explanations || []).length, (v.estimate || {}).actual, (v.connect || []).map(n => n.id || n.account.id), v.can_again]);
     const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && live.notes.length, v.previews, v.images]);
     if (key !== lastKey) {
       lastKey = key;
@@ -235,7 +237,8 @@ async function renderEntryRun(id){
       else more.append(el('p', 'dim', 'Nothing yet.'));
       results.append(more);
     }
-    if (['running', 'starting', 'waiting', 'paused'].includes(v.state) || v.busy) setTimeout(tick, ENTRY_RUN_POLL);
+    // (Also while it waits for something to be connected: its Connect is done in a pop-up.)
+    if (['running', 'starting', 'waiting', 'paused'].includes(v.state) || v.busy || (v.connect || []).length) setTimeout(tick, ENTRY_RUN_POLL);
   };
   await tick();
 }
@@ -763,7 +766,20 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
     }
     d.append(row); box.append(d);
   }
+  // What it needs connected that is not, with Connect in place: its entry's own account (its
+  // Connect pop-up) or a connection in Model providers (its Connect pop-up); once connected,
+  // Resume or Run it again below goes on.
+  const needs = entryRunConnect(v, again);
+  if (needs) box.append(needs);
   const row = el('div', 'er-actions');
+  if (v.can_again && !(v.connect || []).length) {
+    const b = el('button', 'primary small', 'Run it again'); b.type = 'button'; b.dataset.part = 'entry-run-again';
+    b.onclick = async () => { b.disabled = true; say.textContent = 'Starting it again…';
+      const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/again', {}).catch(e => reachError(e));
+      if (out && out.run_id) { open('entryrun', out.run_id); return; }
+      say.textContent = (out && out.error) || 'It could not be started again.'; b.disabled = false; };
+    row.append(b);
+  }
   if (v.can.resume) {
     let usd = null;
     if (v.reason === 'budget') { usd = el('input'); usd.type = 'number'; usd.min = '0.01'; usd.step = '0.5'; usd.value = String((Number(v.max_usd) || 5) * 2);
@@ -819,6 +835,32 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
   }
   if (!box.childElementCount && !say.textContent) return null;
   box.append(say);
+  return box;
+}
+
+// Returns: run v's Connect in place (data-part entry-run-connect): one line per account or
+// connection it needs that is not connected, each with Connect; null when it needs none.
+// again() redraws the page after a change.
+function entryRunConnect(v, again){
+  const list = v.connect || [];
+  if (!list.length) return null;
+  const box = el('div'); box.dataset.part = 'entry-run-connect';
+  const who = (v.entry && v.entry.name) || 'This run';
+  for (const n of list) {
+    const r = el('div', 'es-inline'); r.dataset.part = 'entry-run-connect-row'; r.dataset.kind = n.kind;
+    const b = el('button', 'small primary', 'Connect'); b.type = 'button'; b.dataset.part = 'entry-run-connect-button';
+    if (n.kind === 'account') {
+      r.dataset.account = n.account.id;
+      r.append(el('span', null, who + ' needs your ' + n.account.name + ', which isn’t connected.'));
+      b.onclick = () => entryAccountPop(n.account, acc => { if (acc && acc.connected) again(); });
+    } else {
+      r.dataset.route = n.id;
+      r.append(el('span', null, who + ' needs ' + n.name + ', which isn’t connected.'));
+      b.onclick = async () => { await openConnect(n.id); };
+    }
+    r.append(b); box.append(r);
+  }
+  box.append(el('p', 'dim', v.can.resume ? 'Connect it, then Resume.' : v.can_again ? 'Connect it, then run it again.' : 'Connect it, then start it again.'));
   return box;
 }
 
