@@ -599,9 +599,11 @@ HOSTED_PER_REQUEST = 5
 #   (body bounded, {"taken", "price", "protocol"}) once its searches were counted on the run's
 #   count: Anthropic's web_search tools get max_uses, and a Responses request max_tool_calls,
 #   HOSTED_PER_REQUEST at most (so its cost can be reserved), or what is left of a limit the
-#   run was started with, each lowered and never raised; or (body, None, why) refused,
-#   nothing taken: a re-hosted entry (its plan's own client runs no provider tool for it), a
-#   protocol whose search cost cannot be bounded (Chat Completions' web_search_options), or a
+#   run was started with, each lowered and never raised; OpenRouter's searches as
+#   harness.providers.openrouter.plan_searches bounds them, at its pinned prices; or (body,
+#   None, why) refused, nothing taken: a re-hosted entry (its plan's own client runs no
+#   provider tool for it), a protocol whose search cost cannot be bounded (Chat Completions'
+#   web_search_options elsewhere than on OpenRouter), a search with no documented bound, or a
 #   limit the run was started with used up.
 def admit_hosted(state, grant, protocol: str, provider: str, body: bytes):
     from harness.providers import wire
@@ -609,6 +611,27 @@ def admit_hosted(state, grant, protocol: str, provider: str, body: bytes):
     if grant.rehost:
         return body, None, ("a provider's own web search does not reach a plan's own client; "
                             "this entry's searches go through Haskap's search service")
+    if provider == "openrouter" and protocol == wire.OPENAI_CHAT:
+        # OpenRouter's web searches (harness.providers.openrouter.plan_searches): one for its web
+        # plugin, a ":online" model, web_search_options or a model that searches by itself, and
+        # its openrouter:web_search tool held to what is left, each at its worst price.
+        from harness.providers import openrouter
+
+        try:
+            doc = json.loads(body or b"{}")
+        except ValueError:
+            return body, None, "the request is not JSON"
+        counter = counter_of(state)
+        left = counter.left
+        room = HOSTED_PER_REQUEST if left is None else min(left, HOSTED_PER_REQUEST)
+        doc, n, price, why = openrouter.plan_searches(doc, room)
+        if why:
+            return body, None, why
+        if n <= 0 or not counter.take(n):
+            return body, None, (f"this run's web searches are used up ({counter.limit} of "
+                                f"{counter.limit}); not sent")
+        return json.dumps(doc).encode("utf-8"), {
+            "taken": n, "protocol": "openrouter", "sent": False, "price": price}, ""
     if protocol not in (wire.ANTHROPIC, wire.OPENAI_RESPONSES):
         return body, None, ("this request's web search has no documented bound on its "
                             "searches, so its cost cannot be reserved under the run's spending "
@@ -643,6 +666,16 @@ def hosted_used(protocol: str, doc) -> tuple[int | None, list[dict]]:
 
     if not isinstance(doc, dict):
         return None, []
+    if protocol == "gemini":
+        # Google Search grounding on Haskap's Gemini route (harness.runtime.gemini).
+        from harness.runtime import gemini
+
+        return gemini.searches_of(doc, str(doc.get("modelVersion") or ""))
+    if protocol == "openrouter":
+        # OpenRouter's (harness.providers.openrouter): its usage's web_search_requests.
+        from harness.providers import openrouter
+
+        return openrouter.searches_of(doc)
     if protocol == wire.ANTHROPIC:
         usage = doc.get("usage") if isinstance(doc.get("usage"), dict) else None
         if usage is None:

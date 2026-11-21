@@ -330,17 +330,29 @@ def _from_provider_list(model: str) -> Price | None:
                            "read as US dollars")
 
 
+# Looks up `model` ("openrouter/<vendor>/<name>") in OpenRouter's whole published price list
+#   as Haskap pinned it (config/openrouter-prices.json, harness.providers.openrouter).
+# Returns: A Price labelled with the day it was pinned, or None for another route or a model
+#   the list has no price for.
+def _from_openrouter_list(model: str) -> Price | None:
+    if not (model or "").startswith("openrouter/"):
+        return None
+    from harness.providers import openrouter
+
+    return openrouter.price_of(model)
+
+
 # The price of a model on the person's own server (the Local model connection): nothing a
 # token. Never stored in a price table (a stored price is above $0); the proxy prices a
 # local model's requests with it.
 OWN_SERVER = Price(Rates(0.0, 0.0, 0.0, 0.0, 0.0), "your own server: no charge")
 
 
-# Returns: The price for a model from today's tables (configured first, then litellm, then the
-#   models.dev snapshot), or None when unknown. A run charges from its pinned Snapshot instead.
+# Returns: The price for a model from today's tables (configured first, then OpenRouter's pinned
+#   list, then litellm, then the models.dev snapshot), or None when unknown. A run charges from its pinned Snapshot instead.
 def price_of(model: str) -> Price | None:
-    return (configured().models.get(model) or _from_bundled(model) or _from_models_dev(model)
-            or _from_provider_list(model))
+    return (configured().models.get(model) or _from_openrouter_list(model)
+            or _from_bundled(model) or _from_models_dev(model) or _from_provider_list(model))
 
 
 # ------------------------------------------------------------------ the snapshot
@@ -414,13 +426,14 @@ class Snapshot:
                    dict(d.get("sources") or {}), models, tuple(d.get("unpriced") or ()))
 
 
-# Returns: Today's prices for `models`: the configured table first, then the installed
-#   litellm table, then the models.dev snapshot; a model in none is listed in `unpriced`.
+# Returns: Today's prices for `models`: the configured table first, then OpenRouter's pinned
+#   list, then the installed litellm table, then the models.dev snapshot; a model in none is listed in `unpriced`.
 def snapshot_for(models) -> Snapshot:
     t = configured()
     found, missing = {}, []
     for m in sorted(set(models)):
-        p = t.models.get(m) or _from_bundled(m) or _from_models_dev(m) or _from_provider_list(m)
+        p = (t.models.get(m) or _from_openrouter_list(m) or _from_bundled(m)
+             or _from_models_dev(m) or _from_provider_list(m))
         if p is None:
             missing.append(m)
         else:

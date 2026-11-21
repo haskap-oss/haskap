@@ -109,6 +109,15 @@ def fetch(url: str) -> tuple[str, str]:
         "read" if text.strip() else "the page has no text")
 
 
+# Returns: The picture at ``path`` as a data: URL.
+def inline_picture(path: Path) -> str:
+    import base64
+    import mimetypes
+
+    kind = mimetypes.guess_type(path.name)[0] or "image/png"
+    return f"data:{kind};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+
 # The links its own YouTube transcriber reads (as the runner's is_youtube).
 YOUTUBE = re.compile(r"^https?://(www\.|m\.)?(youtube\.com/(watch|shorts|live)|youtu\.be/)")
 
@@ -146,7 +155,11 @@ def main(argv: list[str] | None = None) -> int:
                      + Path(doc).read_text(encoding="utf-8", errors="replace")[:MAX_PAGE])
     text = "\n\n".join(parts)[:MAX_TEXT]
     pdfs = list(req.get("pdfs", []))
-    if not text.strip() and not pdfs and not videos:
+    # Its pictures, given to the run's model inline (a data: URL each), so any model that reads
+    # pictures takes them, as its multimodal prompt passes them on.
+    images = [inline_picture(Path(p)) for p in req.get("images", [])]
+    topic = str(req.get("topic") or "") or None
+    if not text.strip() and not pdfs and not videos and not images and not topic:
         summary["status"] = "nothing to read"
         (out / "podcast.json").write_text(json.dumps(summary, indent=2) + "\n")
         print("nothing could be read to make the podcast from", file=sys.stderr)
@@ -165,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
             urls=(pdfs + videos) or None, text=text or None,
             tts_model=req.get("tts", "openai"),
             transcript_only=req["transcript_only"],
+            image_paths=images or None, topic=topic,
             conversation_config=req["conversation"], llm_model_name=req["model"],
             api_key_label=req["key_label"], longform=req["longform"])
     except Exception as exc:  # noqa: BLE001 - its own failure, reported in the summary

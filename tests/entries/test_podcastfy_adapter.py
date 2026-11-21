@@ -131,6 +131,29 @@ def test_a_task_gives_its_pages_settings_and_notes():
     assert tts["openai"]["default_voices"] == {"question": "ef_dora", "answer": "em_alex"}
 
 
+# Its topic search (Gemini with Google Search grounding, through Haskap's Gemini route by the
+# interception of its hard-coded Google address) and its pictures (given inline to the run's
+# model) are its own.
+def test_its_topic_search_and_pictures_are_its_own(tmp_path):
+    import sys
+
+    m = _mod()
+    got = m.parse_task("topic: haskap berries in Canada\n")
+    assert got["topic"] == "haskap berries in Canada"
+    man = registry.load_one("podcastfy").manifest
+    assert man.models.intercept == ("generativelanguage.googleapis.com",)
+    assert man.network.gemini is True
+    shim_dir = str(m.HERE / "shim")
+    sys.path.insert(0, shim_dir)
+    try:
+        import haskap_podcastfy_run as shim
+    finally:
+        sys.path.remove(shim_dir)
+    pic = tmp_path / "berry.png"
+    pic.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    assert shim.inline_picture(pic).startswith("data:image/png;base64,iVBORw0KGg")
+
+
 # Edge voices (its own free default, Microsoft's read-aloud service), by default its own two or
 # the two named; a YouTube link is its own transcriber's, needing no Haskap fetch.
 def test_edge_voices_and_youtube_links_are_its_own():
