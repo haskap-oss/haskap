@@ -246,6 +246,12 @@ class PyEnvironment(_Strict):
     python: str = ""
     builds: str = ""
     build_requirements: str = ""
+    # Whether it is a layer over the main environment: the main one's packages are found
+    #   after its own (a .pth file in it naming the main one's site-packages, by a path
+    #   relative to it), so its lockfile holds only what the main one lacks, compiled with the
+    #   main lockfile as its constraints (a service's SDK beside the scientific stack). Its
+    #   Python is the main one's.
+    layered: bool = False
 
     @model_validator(mode="after")
     def _files(self) -> PyEnvironment:
@@ -255,6 +261,8 @@ class PyEnvironment(_Strict):
                 _inside(v, f"an environment's {what}")
         if self.build_requirements and not self.builds:
             raise ValueError("an environment's build_requirements are for its builds")
+        if self.layered and self.python:
+            raise ValueError("a layered environment runs on the main one's Python")
         if self.python and not re.fullmatch(r"3\.\d{1,2}", self.python):
             raise ValueError(f"an environment's python is a version such as 3.12: {self.python!r}")
         return self

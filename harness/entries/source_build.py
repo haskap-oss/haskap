@@ -15,6 +15,8 @@
 #
 # A builds file (a manifest's ``builds``) holds one source archive per line, in build order:
 #   <https URL of the archive> --hash=sha256:<64 hex>     # comments and blank lines are ignored
+# A line whose file is a wheel (its name ends .whl; a URL fragment names it where the address
+# does not) is a wheel its project publishes away from the package index: installed as it is.
 # Optional ` --env NAME=VALUE` items after the hash are settings that one build reads (a
 # project's documented switch, such as its own option to skip a GPU part); a variable that
 # would change where programs or libraries come from is refused.
@@ -54,9 +56,19 @@ class Archive:
     sha256: str
     env: dict[str, str] = field(default_factory=dict)
 
+    # Its file's name: the URL's fragment when it has one (a project that publishes its wheel
+    # at an address without its name, such as paperclip.gxl.ai/paperclip.whl), else the
+    # address's last part.
     @property
     def filename(self) -> str:
-        return self.url.rsplit("/", 1)[-1].split("#", 1)[0].split("?", 1)[0]
+        base, _, fragment = self.url.partition("#")
+        return fragment or base.rsplit("/", 1)[-1].split("?", 1)[0]
+
+    # Whether it is a wheel its project publishes away from the package index: installed as
+    # it is (checked against its sha256 like any archive), never built.
+    @property
+    def is_wheel(self) -> bool:
+        return self.filename.endswith(".whl")
 
 
 # Returns: The archives of builds file ``path``, in build order.
@@ -139,26 +151,36 @@ def tool_homes() -> dict[str, Path]:
 # Builds each of ``archives`` (already fetched into ``sources``, by filename) into a wheel and
 # installs it into the environment ``venv`` with the pinned ``uv``, in order. ``tmp`` holds the
 # build folder; ``interpreter`` is the prefix of the Python ``venv`` runs on (readable in the
-# jail). The archives are fetched and checked against their sha256 by the caller.
+# jail); ``readable`` more folders the build reads (the main environment a layered one is
+# over). The archives are fetched and checked against their sha256 by the caller; a wheel
+# among them is installed as it is.
 # Returns: The wheels built (in the build folder under ``tmp``), in order.
 # Errors: BuildError when a build fails (its last lines), or the jail cannot be made.
 def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
-               interpreter: Path | None, tmp: Path, say=None) -> list[Path]:
+               interpreter: Path | None, tmp: Path, say=None,
+               readable: tuple[Path, ...] = ()) -> list[Path]:
     from harness.runtime import sandbox
 
-    homes = tool_homes()
+    # The build tools only when something is built (a wheel is installed as it is).
+    homes = tool_homes() if any(not a.is_wheel for a in archives) else {}
     build = Path(tempfile.mkdtemp(prefix="build-", dir=tmp))
     out = build / "wheels"
     out.mkdir()
-    folders, tool_env = toolchain_env(build, homes)
+    folders, tool_env = toolchain_env(build, homes) if homes else ([], {})
     py = venv / "bin" / "python"
     built: list[Path] = []
     for n, a in enumerate(archives):
+        if a.is_wheel:
+            wheel = out / a.filename
+            shutil.copyfile(sources / a.filename, wheel)
+            _install(uv, py, wheel, build, a)
+            built.append(wheel)
+            continue
         if say is not None:
             say(f"Building {a.filename} from source", n, len(archives))
         binds = sandbox.Binds()
         binds.add_ro(Path(uv).resolve().parent, venv, sources, *homes.values(),
-                     CMAKE_TOOLCHAIN.parent, interpreter)
+                     CMAKE_TOOLCHAIN.parent, interpreter, *readable)
         binds.writable.append(build)
         private = Path(tempfile.mkdtemp(prefix="jail-tmp-", dir=build))
         env = {"PATH": os.pathsep.join([*folders, str(venv / "bin"), "/usr/bin", "/bin"]),
@@ -180,14 +202,21 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
             tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-6:]
             raise BuildError(f"building {a.filename} from source failed: " + " | ".join(tail)[-900:])
         wheel = out / made[0]
-        proc = subprocess.run([str(uv), "pip", "install", "--quiet", "--python", str(py),
-                               "--no-deps", "--no-index", "--offline", str(wheel)],
-                              env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
-                                   "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
-                                   "UV_PYTHON_DOWNLOADS": "never"},
-                              capture_output=True, text=True, timeout=600, check=False)
-        if proc.returncode != 0:
-            raise BuildError(f"installing the wheel built from {a.filename} failed: "
-                             + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+        _install(uv, py, wheel, build, a)
         built.append(wheel)
     return built
+
+
+# Installs ``wheel`` (built from, or being, archive ``a``) into the environment of ``py`` with
+# the pinned ``uv``, from the file alone (no index, no dependencies).
+# Errors: BuildError when uv refuses it.
+def _install(uv: Path, py: Path, wheel: Path, build: Path, a: Archive) -> None:
+    proc = subprocess.run([str(uv), "pip", "install", "--quiet", "--python", str(py),
+                           "--no-deps", "--no-index", "--offline", str(wheel)],
+                          env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
+                               "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
+                               "UV_PYTHON_DOWNLOADS": "never"},
+                          capture_output=True, text=True, timeout=600, check=False)
+    if proc.returncode != 0:
+        raise BuildError(f"installing the wheel of {a.filename} failed: "
+                         + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])

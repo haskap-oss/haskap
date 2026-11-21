@@ -189,6 +189,8 @@ def _environments_pin(entry: Entry) -> dict:
     for name, env in sorted(m.environments.items()):
         version = env.python or m.python
         one: dict = {"python": version, "interpreter": _pinned_interpreter(version)}
+        if env.layered:
+            one["layered"] = True
         for what in ("lockfile", "builds", "build_requirements"):
             rel = getattr(env, what)
             if rel:
@@ -532,8 +534,10 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
             _refuse(f"refused: installing {entry.manifest.name}'s {name} environment failed: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
 
-    def venv(name: str, where: Path, python: str, *locks: Path) -> None:
+    def venv(name: str, where: Path, python: str, *locks: Path, layered: bool = False) -> None:
         uv_run(name, "venv", "--quiet", "--relocatable", "--python", python, str(where))
+        if layered:
+            _layer_over(where, work / "venv")
         for lock in locks:
             uv_run(name, "pip", "install", "--quiet", "--python", str(where / "bin" / "python"),
                    "--require-hashes", "--no-deps", "--only-binary", ":all:", *index,
@@ -544,7 +548,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         python = python_for(env.python or m.python)
         dest = work / ENVS / name
         dest.parent.mkdir(parents=True, exist_ok=True)
-        venv(name, dest, python, entry.adapter_dir / env.lockfile)
+        venv(name, dest, python, entry.adapter_dir / env.lockfile, layered=env.layered)
         if not env.builds:
             continue
         try:
@@ -562,16 +566,30 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         locks = [entry.adapter_dir / env.lockfile]
         if env.build_requirements:
             locks.append(entry.adapter_dir / env.build_requirements)
-        venv(name, builder, python, *locks)
+        venv(name, builder, python, *locks, layered=env.layered)
         # The interpreter the copy runs on, read-only in the jail where its python links to.
         interpreter = _venv_home(builder)
         try:
-            wheels = source_build.build_into(builder, archives, sources, uv=Path(uv),
-                                             interpreter=interpreter, tmp=tmp, say=_say)
+            wheels = source_build.build_into(
+                builder, archives, sources, uv=Path(uv), interpreter=interpreter, tmp=tmp,
+                say=_say, readable=(work / "venv",) if env.layered else ())
         except (source_build.BuildError, OSError, subprocess.TimeoutExpired) as exc:
             _refuse(f"refused: {entry.manifest.name}'s {name} environment: {exc}")
         uv_run(name, "pip", "install", "--quiet", "--python", str(dest / "bin" / "python"),
                "--no-deps", "--no-index", "--offline", *map(str, wheels))
+
+
+# Makes environment ``env`` a layer over ``main``: a .pth file in its site-packages naming the
+# main one's site-packages by a path relative to it (Python joins a relative .pth line to the
+# folder the file is in), so the main one's packages are found after its own wherever the
+# installation is moved.
+def _layer_over(env: Path, main: Path) -> None:
+    sites = sorted(env.glob("lib/python3*/site-packages"))
+    mains = sorted(main.glob("lib/python3*/site-packages"))
+    if len(sites) != 1 or len(mains) != 1 or sites[0].parent.name != mains[0].parent.name:
+        _refuse(f"refused: a layered environment needs the main one's Python ({main})")
+    (sites[0] / "_haskap_main_environment.pth").write_text(
+        os.path.relpath(mains[0], sites[0]) + "\n", encoding="utf-8")
 
 
 # Records ``entry``'s upstream folder as environment ``venv``'s install of the project (its

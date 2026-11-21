@@ -195,3 +195,58 @@ def test_a_builds_file_refuses_what_is_not_a_pinned_archive(tmp_path):
                  + " --env FOO_BUILD=0  # a note\n")
     (a,) = source_build.read_builds(f)
     assert a.filename == "a.tar.gz" and a.env == {"FOO_BUILD": "0"}
+
+
+WHEEL_URL = "https://vendor.example/sdk.whl#vendorsdk-2.0-py3-none-any.whl"
+
+
+def _wheel() -> bytes:
+    import base64
+    import zipfile
+
+    files = {"vendorsdk/__init__.py": b"NAME = 'vendorsdk'\n",
+             "vendorsdk-2.0.dist-info/METADATA": b"Metadata-Version: 2.1\nName: vendorsdk\n"
+                                                 b"Version: 2.0\n",
+             "vendorsdk-2.0.dist-info/WHEEL": b"Wheel-Version: 1.0\nGenerator: t\n"
+                                              b"Root-Is-Purelib: true\nTag: py3-none-any\n"}
+    buf = io.BytesIO()
+    rec = []
+    with zipfile.ZipFile(buf, "w") as z:
+        for path, data in files.items():
+            z.writestr(path, data)
+            d = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+            rec.append(f"{path},sha256={d},{len(data)}")
+        rec.append("vendorsdk-2.0.dist-info/RECORD,,")
+        z.writestr("vendorsdk-2.0.dist-info/RECORD", "\n".join(rec) + "\n")
+    return buf.getvalue()
+
+
+# A layer over the main environment finds the main one's packages after its own, wherever the
+# installation is; a vendor's wheel published away from the index is installed as it is (no
+# build tools needed), by the name its URL's fragment gives it.
+def test_a_layered_environment_sees_the_main_one_and_takes_a_vendors_wheel(
+        entry_with_index, tmp_path):  # noqa: F811
+    entry, url, _, lock = entry_with_index
+    data = _wheel()
+    (entry.adapter_dir / "layer.lock").write_text(lock.read_text())
+    (entry.adapter_dir / "layer.builds").write_text(
+        f"{WHEEL_URL} --hash=sha256:{hashlib.sha256(data).hexdigest()}\n")
+    entry = _with_envs(entry, {"svc": {"lockfile": "layer.lock", "builds": "layer.builds",
+                                       "layered": True}})
+    with Releases(tmp_path / "vendor") as rel:
+        rel.put("/sdk.whl", data)
+        install.install(entry, index_url=url, data_url=rel.url)
+    dest = install.installed(entry)
+    assert dest is not None
+    pth = next((dest / install.ENVS / "svc").glob("lib/python3*/site-packages/"
+                                                     "_haskap_main_environment.pth"))
+    assert not pth.read_text().startswith("/")
+    paths = json.loads(_python(dest, "svc", "import json, sys, vendorsdk; "
+                                            "print(json.dumps(sys.path))"))
+    main = str(next((dest / "venv").glob("lib/python3*/site-packages")).resolve())
+    own = str(pth.parent.resolve())
+    resolved = [str(toolchains.Path(p).resolve()) for p in paths]
+    assert own in resolved and main in resolved
+    assert resolved.index(own) < resolved.index(main)
+    with pytest.raises(ValueError):
+        manifest.PyEnvironment(lockfile="a.lock", layered=True, python="3.11")
