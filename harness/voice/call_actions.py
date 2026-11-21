@@ -148,10 +148,14 @@ def _money(usd: float) -> str:
     return f"${usd:.0f}" if float(usd).is_integer() else f"${usd:.2f}"
 
 
-def _title(v: dict) -> str:
+# Returns: The name the person knows run v by: the title of the plan it was started from (as its
+#   start kept it), else the conversation's task (doc: its record), else its entry's name.
+def _title(v: dict, doc: dict | None = None) -> str:
     from harness.ui import run_finish
 
-    return run_finish._title(v) or "the run"
+    plan = str((v.get("plan") or {}).get("title") or "")
+    task = str(((doc or {}).get("task") or {}).get("title") or "")
+    return plan or task or run_finish._title(v) or "the run"
 
 
 # Returns: What a run's browser wants to do, in words ("sign in to github.com"), as its card
@@ -179,12 +183,15 @@ def _no(say: str) -> dict:
     return {"ok": False, "say": say, "do": None}
 
 
-def _ask(say: str, do: dict) -> dict:
-    return {"ok": True, "say": say + " Shall I?", "do": do}
+# Returns: plan()'s answer for action do, said as say then "Shall I?" (ask: say is already the
+#   question, as a decision before one step is: "Go on to “tests”?").
+def _ask(say: str, do: dict, ask: bool = True) -> dict:
+    return {"ok": True, "say": say + (" Shall I?" if ask else ""), "do": do}
 
 
 # Returns: What intent ({"action", ...}: parse's) means for the call's conversation now:
-#   {"ok": True, "say": the one sentence ending "Shall I?", "do": what execute() takes} or
+#   {"ok": True, "say": the one sentence ending "Shall I?" (or the card's own question, "Go on to
+#   “tests”?", for a decision before one step), "do": what execute() takes} or
 #   {"ok": False, "say": why it cannot be done now (said to the person), "do": None}. Reads only.
 def plan(call, intent: dict, doc: dict | None = None) -> dict:
     from harness.ui import host_runs, run_finish
@@ -205,6 +212,7 @@ def plan(call, intent: dict, doc: dict | None = None) -> dict:
             return _ask(say, {"route": "request", "request": r["id"]})
     if call.state is None:
         return _no("I can't reach the run from this call. Use the run's card in the chat.")
+    doc = doc if doc is not None else call.agents.conv(call.cid).doc
     run = _latest(call, doc)
     if run is None:
         return _no("There's no run in this conversation yet.")
@@ -212,7 +220,7 @@ def plan(call, intent: dict, doc: dict | None = None) -> dict:
     code, v = host_runs.view(call.state, rid)
     if code != 200:
         return _no("I can't read the run right now. Its card in the chat has what it needs.")
-    t, can, f = _title(v), v.get("can") or {}, v.get("finish") or {}
+    t, can, f = _title(v, doc), v.get("can") or {}, v.get("finish") or {}
     stage = str(f.get("stage") or "")
     pr = f.get("pr") or {}
     n = f"#{pr.get('number')}" if pr.get("number") else "the pull request"
@@ -233,19 +241,21 @@ def plan(call, intent: dict, doc: dict | None = None) -> dict:
                         {"route": "finish", "run_id": rid, "body": {"action": "approve"},
                          "title": t})
         if can.get("decide"):
-            say = (f"I'll let it go on to “{dec.get('next')}”." if step_go
-                   else f"I'll approve “{t}”.")
+            # (A decision before one step names that step, as its card does; the end of the run
+            #   names the run.)
+            say = f"Go on to “{dec.get('next')}”?" if step_go else f"I'll approve “{t}”."
             return _ask(say, {"route": "decide", "run_id": rid,
                               "body": {"decision": "approve", "note": ""},
-                              "next": dec.get("next") if step_go else "", "title": t})
+                              "next": dec.get("next") if step_go else "", "title": t},
+                        ask=not step_go)
         return _no("There's nothing waiting for your approval right now.")
 
     if action == "go_on":
         if step_go:
-            return _ask(f"I'll let it go on to “{dec.get('next')}”.",
+            return _ask(f"Go on to “{dec.get('next')}”?",
                         {"route": "decide", "run_id": rid,
                          "body": {"decision": "approve", "note": ""}, "next": dec.get("next"),
-                         "title": t})
+                         "title": t}, ask=False)
         b = v.get("budget")
         if b and can.get("resume"):
             usd = float(b.get("raise_to") or 0)
