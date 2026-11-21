@@ -188,7 +188,8 @@ def platform_key() -> str:
 
 # Returns: The program of a release installation ``installed_dir`` of ``entry``.
 def program(entry: Entry, installed_dir: Path) -> Path:
-    return Path(installed_dir) / entry.manifest.install.program
+    i = entry.manifest.install
+    return Path(installed_dir) / i.programs.get(platform_key(), i.program)
 
 
 # Returns: The folder this pin of ``entry`` installs into.
@@ -979,8 +980,10 @@ def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
 
 
 # Unpacks the checked zip ``archive`` into ``dest``, its first ``strip`` folders left out:
-#   only regular files and folders, each inside ``dest`` (no absolute path, no "..", no
-#   link), owner-writable, executable as recorded.
+#   only regular files and folders, each inside ``dest`` (no absolute path, no ".."),
+#   owner-writable, executable as recorded, and relative symbolic links that lead to a place
+#   inside what is unpacked (a macOS app's framework Versions/Current, as a Mac app's zip
+#   carries it), made last.
 #   With ``only``, just those members (and what is inside them) are unpacked.
 # Errors: InstallError naming the first member that is refused (nothing is written then).
 def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = ()) -> None:
@@ -988,13 +991,30 @@ def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = ()
         members = [i for i in z.infolist() if _wanted(i.filename, only)]
         if only and not members:
             _refuse(f"refused: {archive.name} holds none of {', '.join(only)}")
+        links: list[tuple[tuple[str, ...], str]] = []
         for info in members:
             p = Path(info.filename)
             kind = (info.external_attr >> 16) & 0o170000
+            if kind == 0o120000 and not (p.is_absolute() or ".." in p.parts):
+                parts = PurePosixPath(info.filename).parts[strip:]
+                target = z.read(info).decode("utf-8", "replace")
+                # How deep under what is unpacked it leads, step by step: never above it.
+                depth, out_of = len(parts) - 1, not parts
+                for step in target.split("/"):
+                    depth += -1 if step == ".." else 0 if step in ("", ".") else 1
+                    out_of = out_of or depth < 0
+                if not target or target.startswith("/") or out_of:
+                    _refuse(f"refused: {archive.name} holds {info.filename!r}, a link that "
+                            "leads out of it")
+                if parts:
+                    links.append((parts, target))
+                continue
             if p.is_absolute() or ".." in p.parts or kind not in (0, 0o100000, 0o040000):
                 _refuse(f"refused: {archive.name} holds {info.filename!r}, which is not a plain "
                         "file inside it")
         for info in members:
+            if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                continue
             parts = PurePosixPath(info.filename).parts[strip:]
             if not parts:
                 continue
@@ -1006,6 +1026,12 @@ def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = ()
             with z.open(info) as src, out.open("wb") as dst:
                 shutil.copyfileobj(src, dst)
             out.chmod(0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
+        for parts, target in links:
+            out = dest.joinpath(*parts)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            if out.is_symlink() or out.exists():
+                _refuse(f"refused: {archive.name} holds {'/'.join(parts)!r} twice")
+            os.symlink(target, out)
 
 
 # Returns: Whether archive member ``name`` is one of ``only`` or inside one (every member
@@ -1070,7 +1096,8 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             source_build.build(entry, b, work, dest, Path(tmp))
         prog = program(entry, work)
         if not prog.is_file() or prog.is_symlink():
-            _refuse(f"refused: {entry.manifest.name}'s download holds no {m.program}")
+            _refuse(f"refused: {entry.manifest.name}'s download holds no "
+                    f"{prog.relative_to(work)}")
         prog.chmod(0o755)
         # Each program it gives its host as a pack tool too: a helper published as a bare
         # program (VHS's ttyd) is kept as a plain file, which could not be run.

@@ -341,6 +341,10 @@ class Install(_Strict):
     #   program's path in the installation (the same on every platform).
     release: dict[str, Download] = Field(default_factory=dict)
     program: str = ""
+    # release: the program's path on a platform where its project lays it out otherwise (the
+    #   Unity editor is Unity.app/Contents/MacOS/Unity on a Mac), by platform; ``program``
+    #   everywhere else.
+    programs: dict[str, str] = Field(default_factory=dict)
     # release, pip-venv and npm-ci: pinned files it needs on every platform (a rule set, a
     #   database snapshot, a model's weights, fonts), each fetched by URL from a pinned
     #   revision and checked against its sha256 (and size) into the installation; part of
@@ -389,13 +393,18 @@ class Install(_Strict):
                 raise ValueError(f"unknown release platforms {unknown} (known: "
                                  f"{', '.join(PLATFORMS)})")
             _inside(self.program, "install.program")
+            unknown = [p for p in self.programs if p not in self.release]
+            if unknown:
+                raise ValueError(f"install.programs names platforms with no release: {unknown}")
+            for p in self.programs.values():
+                _inside(p, "install.programs")
             unknown = [p for p in self.extra if p not in self.release]
             if unknown:
                 raise ValueError(f"install.extra names platforms with no release: {unknown}")
             unknown = [p for p in self.builds if p not in self.release]
             if unknown:
                 raise ValueError(f"install.builds names platforms with no release: {unknown}")
-        elif self.release or self.program or self.node_lockfile or self.builds:
+        elif self.release or self.program or self.programs or self.node_lockfile or self.builds:
             raise ValueError("release, program, node_lockfile and builds are for "
                              "install.method release only")
         elif self.extra and self.method not in ("pip-venv", "npm-ci"):
@@ -1859,7 +1868,8 @@ class EntryManifest(_Strict):
                              "(install.method pip-venv, or a release with a lockfile)")
         self._pack_containers_coherent()
         mounted = [rel for t in self.pack.container_tools.values() for rel in t.mounts.values()]
-        if self.pack.tools or self.pack.mcp or self.pack.python or mounted:
+        if self.pack.tools or self.pack.platform_tools or self.pack.mcp or self.pack.python \
+                or mounted:
             # Its tools and servers are its own installation's programs, installed as
             # pinned: a release (an engine, and the environment its MCP server runs in), or,
             # for an engine that is Python alone, a hash-locked Python environment, or for one
@@ -1868,12 +1878,17 @@ class EntryManifest(_Strict):
                 raise ValueError("a skill pack with tools installs them as a release "
                                  "(install.method: release), a Python environment "
                                  "(pip-venv) or Node packages (npm-ci)")
-            if self.install.method == "release" and self.install.program not in (
-                    *self.pack.tools.values(), *(s.command for s in self.pack.mcp.values())) \
-                    and not any(Path(rel) in Path(self.install.program).parents
-                                for rel in mounted):
-                raise ValueError("a skill pack's install.program must be one of its tools "
-                                 "(or a file of a folder its container tools mount)")
+            for plat, prog in ({"": self.install.program, **self.install.programs}.items()
+                               if self.install.method == "release" else ()):
+                # Its program on each platform is one of its tools there.
+                given = (*self.pack.tools.values(), *(s.command for s in self.pack.mcp.values()),
+                         *(self.pack.platform_tools.get(plat, {}).values() if plat else
+                           (v for named in self.pack.platform_tools.values()
+                            for v in named.values())))
+                if prog not in given and not any(Path(rel) in Path(prog).parents
+                                                 for rel in mounted):
+                    raise ValueError("a skill pack's install.program must be one of its tools "
+                                     "(or a file of a folder its container tools mount)")
         elif self.install.method != "none":
             raise ValueError("a skill pack installs nothing (install.method: none) unless it "
                              "gives its host tools")

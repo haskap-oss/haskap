@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from harness.entries import areas, broker, install, packs, registry, shelves
 from harness.entries import vendor_signins as accounts
 from harness.haskap_agents import planner
@@ -58,7 +60,8 @@ def test_it_gives_game_dev_skills_unity_skills_from_that_packs_source():
 
 def test_every_download_is_pinned_and_the_build_support_is_complete():
     m = _entry().manifest
-    assert set(m.install.release) == {"linux-x64"} and m.compute.platforms == ("linux-x64",)
+    assert set(m.install.release) == {"linux-x64", "darwin-arm64", "darwin-x64"}
+    assert m.compute.platforms == ("linux-x64",)
     assert m.install.release["linux-x64"].url.endswith("/Unity-6000.3.29f1.tar.xz")
     downloads = [m.install.release["linux-x64"], *m.install.extra["linux-x64"]]
     assert all(d.url.startswith("https://") and len(d.sha256) == 64 and d.size for d in downloads)
@@ -70,7 +73,48 @@ def test_every_download_is_pinned_and_the_build_support_is_complete():
         assert part in names, part
     pkgs = [d for d in downloads if d.unpack == "pkg"]
     assert len(pkgs) == 5
-    assert m.pack.tools == {"Unity": "unity/Editor/Unity", "unity": "unity/Editor/Unity"}
+    assert m.pack.platform_tools["linux-x64"] == {"Unity": "unity/Editor/Unity",
+                                                  "unity": "unity/Editor/Unity"}
+    assert m.install.program == "unity/Editor/Unity"
+
+
+# On a Mac: the editor and its twelve modules as Unity Hub installs them for each Mac, every
+# download pinned (Unity's md5 checked when pinned), Unity Hub from its updater's zip and the NDK
+# from Google's zip (no disk image), the editor's program in Unity.app.
+@pytest.mark.parametrize("plat", ["darwin-arm64", "darwin-x64"])
+def test_a_macs_editor_and_modules_are_pinned_where_unity_hub_puts_them(plat):
+    m = _entry().manifest
+    editor = m.install.release[plat]
+    assert editor.unpack == "pkg" and editor.to == "unity" and editor.strip == 1
+    assert ("MacEditorInstallerArm64" if plat == "darwin-arm64" else "MacEditorInstaller/") \
+        in editor.url
+    extra = m.install.extra[plat]
+    assert all(d.url.startswith("https://") and len(d.sha256) == 64 and d.size
+               for d in (editor, *extra))
+    assert not [d for d in (editor, *extra) if d.url.endswith(".dmg")]
+    modules = {d.url.rsplit("/", 1)[1].split("-Support")[0].removeprefix("UnitySetup-"): d.to
+               for d in extra if d.unpack == "pkg"}
+    assert set(modules) == {"Linux-IL2CPP", "Linux-Mono", "Linux-Server", "Mac-IL2CPP",
+                            "Mac-Server", "Windows-Mono", "Windows-Server", "WebGL", "iOS",
+                            "AppleTV", "VisionOS", "Android"}
+    assert modules["iOS"] == "unity/PlaybackEngines"
+    assert modules["Mac-IL2CPP"] == "unity/Unity.app/Contents/PlaybackEngines/MacStandaloneSupport"
+    names = " ".join(d.url for d in extra)
+    for part in ("jdk17.0.21-9", "android-ndk-r27c-darwin.zip", "cmake-3.22.1-darwin.zip",
+                 "build-tools_r36_macosx.zip", "platform-tools_r3", "commandlinetools-mac",
+                 "platform-37.0_r02", "UnityHubSetup-4.0.1-"):
+        assert part in names, part
+    assert m.install.programs[plat] == "unity/Unity.app/Contents/MacOS/Unity"
+    assert m.pack.platform_tools[plat]["Unity"] == "unity/Unity.app/Contents/MacOS/Unity"
+    assert "Library/Unity" in m.pack.account.home
+
+
+def test_the_program_is_each_platforms_own(monkeypatch, tmp_path):
+    e = _entry()
+    monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
+    assert install.program(e, tmp_path) == tmp_path / "unity/Unity.app/Contents/MacOS/Unity"
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
+    assert install.program(e, tmp_path) == tmp_path / "unity/Editor/Unity"
 
 
 def test_its_sign_in_is_unity_hubs_own_in_the_persons_terminal(tmp_path, monkeypatch):
