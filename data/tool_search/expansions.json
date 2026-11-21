@@ -181,6 +181,249 @@
     "People ask for this when the request is purely technical SEO, not content strategy or backlinks."
    ]
   },
+  "devops-skills/accessibility-compliance": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when making an interface meet WCAG 2.2, including on mobile.",
+    "People ask for this when adding ARIA patterns and keyboard support.",
+    "People ask for this when building for screen readers and other assistive technology.",
+    "People ask for this when auditing a product so it works for people with disabilities."
+   ]
+  },
+  "devops-skills/ai-debt-detector": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when checking code an AI agent just wrote, because it works but feels fragile.",
+    "People ask for this when error handling looks thin, or cleanup is missing, or resources may be left behind.",
+    "People ask for this when the agent says it is done but hidden problems may remain.",
+    "People ask for this when reviewing AI-written modules for the kinds of mistakes machines make that humans usually do not."
+   ]
+  },
+  "devops-skills/airflow-dag-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building Apache Airflow DAGs for data pipelines or scheduled batch jobs.",
+    "People ask for this when choosing operators and sensors, and organising tasks well.",
+    "People ask for this when testing DAGs and deploying them to production.",
+    "People ask for this when asking how to orchestrate workflows in Airflow without them becoming fragile."
+   ]
+  },
+  "devops-skills/angular-migration": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when moving an AngularJS application to modern Angular.",
+    "People ask for this when running old and new code together in hybrid mode while rewriting components a step at a time.",
+    "People ask for this when planning a framework upgrade of a legacy front end, including routing and dependency injection changes.",
+    "People ask for this when asking how to modernise an old Angular codebase."
+   ]
+  },
+  "devops-skills/anti-reversing-techniques": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when analysing malware that hides itself with obfuscation, packing or anti-debugging tricks.",
+    "People ask for this when working on a CTF challenge that uses anti-debugging protections, or unpacking a packed binary during an authorised analysis.",
+    "People ask for this when building a security research tool that has to detect whether it is running in a virtual machine.",
+    "People ask for this when asking how software protects itself against being reverse engineered, and how analysts get around it."
+   ]
+  },
+  "devops-skills/api-design-principles": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing a new REST or GraphQL API and wanting it to be intuitive and easy to evolve.",
+    "People ask for this when reviewing an API specification for naming, resources, status codes and versioning problems.",
+    "People ask for this when setting design standards that every API in a team should follow.",
+    "People ask for this when asking whether to build REST or GraphQL and how to structure either."
+   ]
+  },
+  "devops-skills/architecture-decision-records": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing an Architecture Decision Record to capture why a technical choice was made.",
+    "People ask for this when looking back at past architectural decisions to understand them.",
+    "People ask for this when setting up a process for how a team records and reviews significant decisions.",
+    "People ask for this when asking how to document a decision with its context, options and consequences."
+   ]
+  },
+  "devops-skills/architecture-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing a clean architecture for a new microservice, with layers that do not depend on each other the wrong way.",
+    "People ask for this when breaking a monolith into bounded contexts, using ideas from domain-driven design.",
+    "People ask for this when applying hexagonal or onion architecture to a backend.",
+    "People ask for this when tracking down dependency cycles between layers of an application."
+   ]
+  },
+  "devops-skills/async-python-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing asynchronous Python with asyncio and async/await.",
+    "People ask for this when building an async API or an application with a lot of waiting on network or disk.",
+    "People ask for this when running many tasks at once without blocking.",
+    "People ask for this when asking how to structure concurrent Python code that performs well."
+   ]
+  },
+  "devops-skills/attack-tree-construction": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when drawing an attack tree to show the ways an attacker could reach a goal.",
+    "People ask for this when mapping attack scenarios and finding gaps in defences.",
+    "People ask for this when explaining security risks to executives or other non-specialists in a visual way.",
+    "People ask for this when breaking a threat into paths and steps for a threat model."
+   ]
+  },
+  "devops-skills/auth-implementation-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building login and access control with JWT, OAuth2, sessions or role-based permissions.",
+    "People ask for this when securing an API so only the right users can call it.",
+    "People ask for this when debugging a security problem in an authentication or authorisation flow.",
+    "People ask for this when choosing between token-based and session-based approaches."
+   ]
+  },
+  "devops-skills/avoid-ai-writing": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they want a draft to stop sounding machine-generated, with the AI-sounding phrases removed.",
+    "People ask for this when cleaning up a README, changelog, release note, pull request description or blog post that reads like it came from a chatbot.",
+    "People ask for this when asking for a check that only flags AI tells, or one that rewrites them in the author's voice.",
+    "People ask for this when editing text in place so it sounds more human."
+   ]
+  },
+  "devops-skills/backtesting-frameworks": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a system to test a trading strategy against historical data.",
+    "People ask for this when avoiding look-ahead bias and survivorship bias, and counting transaction costs.",
+    "People ask for this when validating a trading algorithm before using real money.",
+    "People ask for this when asking how to get reliable results from a backtest."
+   ]
+  },
+  "devops-skills/bash-defensive-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing shell scripts that will run in production and must not fail silently.",
+    "People ask for this when making a script safe with strict mode, error trapping, quoting and cleanup.",
+    "People ask for this when building CI/CD scripts or system utilities that tolerate faults.",
+    "People ask for this when asking how to avoid common mistakes in Bash."
+   ]
+  },
+  "devops-skills/bats-testing-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing automated tests for shell scripts with Bats.",
+    "People ask for this when setting up shell script tests in a CI pipeline.",
+    "People ask for this when practising test-driven development on shell utilities.",
+    "People ask for this when asking how to test a Bash script's output, exit codes and edge cases."
+   ]
+  },
+  "devops-skills/bazel-build-optimization": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up Bazel for a large monorepo.",
+    "People ask for this when configuring remote caching or remote execution to speed up builds.",
+    "People ask for this when Bazel builds are slow in an enterprise codebase and they want them faster.",
+    "People ask for this when asking how to structure targets and tune Bazel's performance."
+   ]
+  },
+  "devops-skills/before-you-build": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they are about to build a landing page, MVP, SaaS product, internal tool or big feature and want to check the idea first.",
+    "People ask for this when asking what could go wrong before spending time on it: demand, pricing, trust, distribution or adoption.",
+    "People ask for this when they want the riskiest assumption named and the smallest test that would check it.",
+    "People ask for this when a founder or product manager wants a short risk review before the first line of code."
+   ]
+  },
+  "devops-skills/billing-automation": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building automated billing with recurring payments and invoices.",
+    "People ask for this when handling the subscription lifecycle, proration and tax calculation.",
+    "People ask for this when chasing failed payments with dunning emails and retries.",
+    "People ask for this when asking how to automate invoicing for a subscription product."
+   ]
+  },
+  "devops-skills/binary-analysis-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when taking apart a compiled executable by disassembling or decompiling it.",
+    "People ask for this when following the control flow of a program with no source code.",
+    "People ask for this when recognising code patterns in assembly to understand what a binary does.",
+    "People ask for this when doing static analysis of a binary during security research or malware analysis."
+   ]
+  },
+  "devops-skills/block-no-verify-hook": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they want to stop AI agents from skipping git pre-commit hooks with --no-verify.",
+    "People ask for this when setting up a Claude Code hook that blocks flags which bypass commit checks or signing.",
+    "People ask for this when they need to enforce quality gates so every commit goes through the checks.",
+    "People ask for this when an agent keeps pushing commits past the linters and tests."
+   ]
+  },
+  "devops-skills/brand-landingpage": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they want a landing page or marketing homepage designed and have no colours, fonts or visual style yet.",
+    "People ask for this when they would like to be interviewed about their brand first, then see a polished page built from the answers.",
+    "People ask for this when a side project or product needs a deployable HTML landing page that feels designed rather than generic.",
+    "People ask for this when asking to iterate on a landing page until it looks right."
+   ]
+  },
+  "devops-skills/changelog-automation": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when generating a changelog from commits, pull requests and releases in Keep a Changelog format.",
+    "People ask for this when automating release notes and version bumps.",
+    "People ask for this when agreeing commit message conventions so changelogs can be written by tools.",
+    "People ask for this when setting up a release workflow that writes its own notes."
+   ]
+  },
+  "devops-skills/checkpoint-promotion": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when a fine-tuning run has produced a checkpoint and they must decide whether the tuned model is good enough to ship.",
+    "People ask for this when checking for drift, forgetting and regressions against the base model before release.",
+    "People ask for this when re-testing an already approved model against updated golden test sets.",
+    "People ask for this when asking for a go or no-go on a fine-tuned model."
+   ]
+  },
+  "devops-skills/code-review-excellence": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when reviewing a pull request and wanting to give useful, kind feedback that still catches bugs.",
+    "People ask for this when setting review standards or checklists for a team.",
+    "People ask for this when mentoring a developer through code review.",
+    "People ask for this when asking how to avoid reviews that feel like gatekeeping and make them a way to share knowledge."
+   ]
+  },
+  "devops-skills/competitive-landscape": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when analysing competitors and finding what makes a product different.",
+    "People ask for this when using Porter's Five Forces, Blue Ocean Strategy or a positioning map.",
+    "People ask for this when working out a lasting competitive advantage.",
+    "People ask for this when preparing a competitive analysis for a startup or an investor pitch."
+   ]
+  },
+  "devops-skills/connectivity-triage": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when a Mac has a network problem: an API or MCP service times out or disconnects.",
+    "People ask for this when DNS lookups fail or give inconsistent answers.",
+    "People ask for this when video calls show packet loss or lag and they need to find out whether the home network, DNS, the internet route or the remote service is at fault.",
+    "People ask for this when wanting to diagnose the problem with built-in tools that change nothing."
+   ]
+  },
+  "devops-skills/context-driven-development": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they want project context kept in files next to the code, such as product.md, tech-stack.md and workflow.md, so an AI assistant always knows what the project is.",
+    "People ask for this when setting up a new project's documents from scratch, or pulling that context out of a codebase they have just joined.",
+    "People ask for this when checking that these project documents agree with each other before work begins, and updating them as the project changes.",
+    "People ask for this when asking how to keep a team and an AI aligned on product goals, tech stack and workflow."
+   ]
+  },
   "devops-skills/cost-optimization": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -188,6 +431,87 @@
     "People ask for this when the cloud bill doubled and nobody knows which team or service is spending the money.",
     "People ask for this when rightsizing oversized instances, buying reserved instances or savings plans, using spot or preemptible machines, and moving old S3 data to cheaper tiers.",
     "People ask for this when setting up cost allocation tags, budget alerts and spending rules so costs stay under control."
+   ]
+  },
+  "devops-skills/cqrs-implementation": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when separating the read and write sides of an application into different models.",
+    "People ask for this when query performance is poor and they want read models tuned apart from writes.",
+    "People ask for this when building an event-sourced system with command and query responsibility segregation.",
+    "People ask for this when asking how to structure commands, queries and handlers."
+   ]
+  },
+  "devops-skills/data-quality-frameworks": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when adding data quality checks to a pipeline with Great Expectations or dbt tests.",
+    "People ask for this when writing validation rules and data contracts between teams.",
+    "People ask for this when they want bad data caught before it reaches dashboards or models.",
+    "People ask for this when setting up automated checks that alert when a table stops meeting expectations."
+   ]
+  },
+  "devops-skills/data-storytelling": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when turning analytics into a story that persuades stakeholders and leads to a decision.",
+    "People ask for this when preparing a data report or executive presentation where the numbers need context.",
+    "People ask for this when choosing which chart and which message to lead with.",
+    "People ask for this when asking how to present findings so a non-technical audience acts on them."
+   ]
+  },
+  "devops-skills/database-migration": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when changing a database schema or moving data, with Sequelize, TypeORM, Prisma or another ORM.",
+    "People ask for this when migrating without downtime, and being able to roll back if it goes wrong.",
+    "People ask for this when transforming data during a migration.",
+    "People ask for this when planning a safe change to a live production database."
+   ]
+  },
+  "devops-skills/dataset-curation": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when preparing data for fine-tuning a model: formatting, chat templates and sequence packing.",
+    "People ask for this when validating a training dataset, or generating synthetic training examples.",
+    "People ask for this when converting raw conversations or documents into training format.",
+    "People ask for this when writing a dataset card before starting a run."
+   ]
+  },
+  "devops-skills/dbt-transformation-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building data transformations with dbt, including how to lay out models.",
+    "People ask for this when setting up dbt tests and documentation, and incremental models for large tables.",
+    "People ask for this when following good practice for analytics engineering in a warehouse project.",
+    "People ask for this when asking how to organise staging, intermediate and mart layers."
+   ]
+  },
+  "devops-skills/debugging-strategies": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when tracking down a bug, a slow spot or odd behaviour in any language or stack.",
+    "People ask for this when they need a systematic approach rather than guessing, with profiling tools and root cause analysis.",
+    "People ask for this when stuck on a problem that only happens sometimes or in production.",
+    "People ask for this when asking how to narrow down where a bug comes from."
+   ]
+  },
+  "devops-skills/defi-protocol-templates": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a decentralised finance app such as a staking pool, automated market maker or governance system.",
+    "People ask for this when wanting starter smart contracts for flash loans or liquidity pools.",
+    "People ask for this when asking for production-style templates for common DeFi building blocks.",
+    "People ask for this when prototyping a new token economy on the blockchain."
+   ]
+  },
+  "devops-skills/dependency-upgrade": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when upgrading a framework or a major library version and expecting breaking changes.",
+    "People ask for this when they need a compatibility check and a staged rollout plan for updating dependencies, with tests along the way.",
+    "People ask for this when an old package has to be moved to a new major release without breaking the app.",
+    "People ask for this when asking how to plan and test a big dependency bump."
    ]
   },
   "devops-skills/deployment-pipeline-design": {
@@ -199,6 +523,15 @@
     "People ask for this when a canary never promotes, the production job never starts, or a rollback leaves database migrations applied to old code."
    ]
   },
+  "devops-skills/design-system-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up design tokens and theming, including switching between themes such as dark mode.",
+    "People ask for this when structuring a component library so it stays consistent as it grows.",
+    "People ask for this when laying the foundations of a design system for web and mobile.",
+    "People ask for this when asking how to organise tokens, themes and components."
+   ]
+  },
   "devops-skills/distributed-tracing": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -206,6 +539,123 @@
     "People ask for this when one API call is slow and it passes through ten services, so nobody knows where the time goes.",
     "People ask for this when instrumenting code with OpenTelemetry, propagating trace context, choosing sampling rates and linking trace IDs into logs.",
     "People ask for this when tracking down where an error started as it spreads across services."
+   ]
+  },
+  "devops-skills/dotnet-backend-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a C# or .NET backend: web APIs, MCP servers or enterprise applications.",
+    "People ask for this when using async and await, dependency injection, Entity Framework Core or Dapper well.",
+    "People ask for this when reviewing C# code, or designing how a .NET API is laid out.",
+    "People ask for this when setting up configuration, caching and xUnit tests in a .NET service."
+   ]
+  },
+  "devops-skills/e2e-testing-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing end-to-end tests with Playwright or Cypress.",
+    "People ask for this when fixing flaky browser tests that pass and fail at random.",
+    "People ask for this when setting testing standards so releases can be fast and safe.",
+    "People ask for this when asking how to organise and speed up an end-to-end test suite."
+   ]
+  },
+  "devops-skills/embedding-strategies": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when choosing an embedding model for semantic search or a RAG application.",
+    "People ask for this when deciding how to split documents into chunks before embedding them.",
+    "People ask for this when improving embedding quality for a specific field such as legal or medical text.",
+    "People ask for this when comparing embedding models on cost, speed and accuracy."
+   ]
+  },
+  "devops-skills/employment-contract-templates": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when drafting an employment contract or offer letter.",
+    "People ask for this when writing HR policies or staff handbook documents.",
+    "People ask for this when standardising the paperwork the company gives new hires.",
+    "People ask for this when asking for a template for employment terms that follows common legal practice."
+   ]
+  },
+  "devops-skills/error-handling-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when deciding how an application should deal with errors: exceptions, Result types or error codes.",
+    "People ask for this when designing an API's error responses and how failures travel up through the code.",
+    "People ask for this when making a service keep working in a reduced way when a dependency fails.",
+    "People ask for this when improving reliability and making failures easy to debug."
+   ]
+  },
+  "devops-skills/eval-harness-first": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when starting a fine-tuning project and wanting the tests in place before any training.",
+    "People ask for this when turning real conversation traces into an evaluation set.",
+    "People ask for this when calibrating an AI judge against human labels.",
+    "People ask for this when building golden test sets and graders, and measuring the base model first."
+   ]
+  },
+  "devops-skills/evaluation-methodology": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when understanding how PluginEval scores the quality of a skill or plugin on a scale of 0 to 100.",
+    "People ask for this when working out why a skill scored low on a particular dimension.",
+    "People ask for this when improving a skill's triggering accuracy or how well it fits into multi-step work.",
+    "People ask for this when setting score thresholds for a plugin marketplace, or explaining quality badges to partners."
+   ]
+  },
+  "devops-skills/event-store-design": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building the storage layer for an event-sourced application.",
+    "People ask for this when choosing an event store technology such as EventStoreDB, PostgreSQL, Kafka or DynamoDB.",
+    "People ask for this when working out how to persist events, handle streams, versions and snapshots.",
+    "People ask for this when asking how an event log should be laid out so it stays fast as it grows."
+   ]
+  },
+  "devops-skills/fastapi-templates": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when starting a new FastAPI project and wanting a sensible folder layout for production.",
+    "People ask for this when wanting async endpoints, dependency injection, middleware and error handling set up properly.",
+    "People ask for this when building a backend API in Python and asking what a well-structured service looks like.",
+    "People ask for this when turning a FastAPI prototype into something ready for real traffic."
+   ]
+  },
+  "devops-skills/file-conversion": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when converting a file on their own computer between image, audio, video, document or data formats.",
+    "People ask for this when changing a video to another format, a document to PDF or an image to a different type without uploading it anywhere.",
+    "People ask for this when keeping the original file and checking that the converted one is fine.",
+    "People ask for this when asking which installed tool can turn one format into another."
+   ]
+  },
+  "devops-skills/finetuning-method-selection": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when wondering whether to fine-tune a model at all, or whether prompting or RAG would be enough.",
+    "People ask for this when choosing between SFT, DPO, ORPO, KTO, GRPO or continued pretraining, and picking a base model.",
+    "People ask for this when starting a fine-tuning effort and needing to know the right first step.",
+    "People ask for this when asking which training method suits their data."
+   ]
+  },
+  "devops-skills/gdpr-data-handling": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a system that stores or processes personal data of people in the EU and needing it to comply with GDPR.",
+    "People ask for this when adding consent management, and handling requests to access, correct or erase data.",
+    "People ask for this when doing a GDPR compliance review of an app or database.",
+    "People ask for this when asking how to build privacy into a product from the start."
+   ]
+  },
+  "devops-skills/git-advanced-workflows": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when tidying git history with interactive rebase or squashing commits.",
+    "People ask for this when cherry-picking, bisecting to find the commit that broke something, or using worktrees.",
+    "People ask for this when recovering lost work or a bad reset using the reflog.",
+    "People ask for this when collaborating on feature branches and untangling a messy repository."
    ]
   },
   "devops-skills/github-actions-templates": {
@@ -235,6 +685,24 @@
     "People ask for this when handling secrets in GitOps with Sealed Secrets or External Secrets, or progressive delivery with Argo Rollouts."
    ]
   },
+  "devops-skills/go-concurrency-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing concurrent Go with goroutines, channels and sync primitives.",
+    "People ask for this when building worker pools or using context for cancellation.",
+    "People ask for this when hunting down race conditions in a Go program.",
+    "People ask for this when asking how to coordinate many goroutines safely."
+   ]
+  },
+  "devops-skills/godot-gdscript-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a game in Godot 4 and writing GDScript.",
+    "People ask for this when using signals, scenes and state machines well.",
+    "People ask for this when optimising a Godot game, or learning how to organise game systems in GDScript.",
+    "People ask for this when asking for good structure for characters, enemies or menus in Godot."
+   ]
+  },
   "devops-skills/grafana-dashboards": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -242,6 +710,33 @@
     "People ask for this when they have Prometheus data but the team cannot see at a glance whether production is healthy.",
     "People ask for this when laying out panels with the RED and USE methods, stat panels, time series, heatmaps and template variables.",
     "People ask for this when provisioning Grafana dashboards as code with JSON, Terraform or Ansible, or adding dashboard alerts."
+   ]
+  },
+  "devops-skills/grounded-vault": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when keeping a long-lived Markdown knowledge base that agents build from source material.",
+    "People ask for this when needing every number or quote in a wiki page to trace back to an unchanged source.",
+    "People ask for this when spotting when a documentation page has drifted out of date with the code it describes, without spending tokens.",
+    "People ask for this when asking how to lay out raw sources, compiled pages and an archive."
+   ]
+  },
+  "devops-skills/grpo-rlvr-training": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when training a model on tasks with answers a program can check, such as maths, code, tool calls or structured output.",
+    "People ask for this when designing reward functions for GRPO.",
+    "People ask for this when a GRPO run diverges or the model learns to cheat the reward.",
+    "People ask for this when asking how to teach reasoning with reinforcement learning from verifiable rewards."
+   ]
+  },
+  "devops-skills/hads": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing technical documentation that both people and AI models can read easily.",
+    "People ask for this when converting existing docs to the HADS format, or checking a document is valid HADS.",
+    "People ask for this when cutting the number of tokens an AI needs to read documentation.",
+    "People ask for this when asking how to structure docs so an AI finds the answer fast."
    ]
   },
   "devops-skills/helm-chart-scaffolding": {
@@ -253,6 +748,15 @@
     "People ask for this when helm install or upgrade fails on a template rendering error."
    ]
   },
+  "devops-skills/hermes-tweet": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they want a Hermes Agent plugin to research X (Twitter) accounts, read timelines and analyse tweets.",
+    "People ask for this when monitoring a product launch, investigating mentions or auditing a giveaway on X.",
+    "People ask for this when preparing posts or other X actions that need approval before anything is sent.",
+    "People ask for this when installing the Hermes Tweet plugin and setting its API key."
+   ]
+  },
   "devops-skills/hybrid-cloud-networking": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -260,6 +764,15 @@
     "People ask for this when moving to the cloud gradually and the old servers in the building still need to talk to the new ones safely.",
     "People ask for this when choosing between site-to-site VPN and dedicated links like Direct Connect, ExpressRoute, Cloud Interconnect or FastConnect.",
     "People ask for this when configuring BGP routing, dual VPN tunnels for failover, or a hub-and-spoke network between sites and clouds."
+   ]
+  },
+  "devops-skills/hybrid-search-implementation": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when combining vector search with keyword search to get better results.",
+    "People ask for this when a RAG system misses answers and neither search type alone finds enough.",
+    "People ask for this when building a search engine that handles both exact terms and meaning.",
+    "People ask for this when asking how to merge and rank results from two retrieval methods."
    ]
   },
   "devops-skills/incident-runbook-templates": {
@@ -271,6 +784,15 @@
     "People ask for this when writing database runbooks for connection pool exhaustion, replication lag or a full disk."
    ]
   },
+  "devops-skills/interaction-design": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when adding microinteractions, animation and transitions to a user interface.",
+    "People ask for this when designing loading states and feedback that tell users what is happening.",
+    "People ask for this when polishing the feel of an app so it is pleasant to use.",
+    "People ask for this when asking how motion should support usability instead of distracting."
+   ]
+  },
   "devops-skills/istio-traffic-management": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -278,6 +800,15 @@
     "People ask for this when they want to send 5 percent of users to a new version first, or stop one slow service from taking the whole system down.",
     "People ask for this when setting up canary splits, circuit breakers, retries and timeouts, traffic mirroring or fault injection in an Istio mesh.",
     "People ask for this when debugging why Istio routes are not taking effect, using istioctl to inspect effective routes and endpoints."
+   ]
+  },
+  "devops-skills/javascript-testing-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing tests for JavaScript or TypeScript with Jest, Vitest or Testing Library.",
+    "People ask for this when setting up test infrastructure with mocks and fixtures.",
+    "People ask for this when practising test-driven or behaviour-driven development.",
+    "People ask for this when asking how to structure unit, integration and end-to-end tests in a JS project."
    ]
   },
   "devops-skills/k8s-manifest-generator": {
@@ -298,6 +829,24 @@
     "People ask for this when securing a shared multi-tenant cluster or meeting the CIS Kubernetes Benchmark."
    ]
   },
+  "devops-skills/kpi-dashboard-design": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing a dashboard for key metrics such as MRR, churn and LTV/CAC.",
+    "People ask for this when building an operations dashboard that shows service health and request rates live.",
+    "People ask for this when picking which metrics matter and how to display them.",
+    "People ask for this when a dashboard's numbers disagree with each other and they need to find the inconsistent calculation."
+   ]
+  },
+  "devops-skills/langchain-architecture": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building an LLM application with LangChain 1.x or LangGraph.",
+    "People ask for this when designing agents with memory and tool use.",
+    "People ask for this when creating complex multi-step LLM workflows with state.",
+    "People ask for this when asking how to structure a LangChain project."
+   ]
+  },
   "devops-skills/linkerd-patterns": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -305,6 +854,105 @@
     "People ask for this when they want encrypted traffic between services and per-route metrics without the weight and complexity of Istio.",
     "People ask for this when injecting the Linkerd proxy into a namespace, writing ServiceProfiles with retries, TrafficSplit canaries or Server authorization policies.",
     "People ask for this when linking several clusters with Linkerd multi-cluster and checking live traffic with linkerd viz."
+   ]
+  },
+  "devops-skills/llm-evaluation": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when measuring how well an LLM application performs.",
+    "People ask for this when setting up automated metrics, human feedback and benchmarks.",
+    "People ask for this when comparing two prompts or models with A/B testing.",
+    "People ask for this when building an evaluation framework to track AI quality over time."
+   ]
+  },
+  "devops-skills/lora-qlora-recipes": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up a LoRA or QLoRA fine-tune and choosing rank, alpha and target modules.",
+    "People ask for this when reviewing a training configuration for good hyperparameters.",
+    "People ask for this when deciding between LoRA, QLoRA and full fine-tuning to fit in their GPU memory.",
+    "People ask for this when asking what settings to use for supervised fine-tuning."
+   ]
+  },
+  "devops-skills/market-sizing-analysis": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when calculating TAM, SAM and SOM for a business idea.",
+    "People ask for this when estimating how much revenue a market could offer, from the top down or the bottom up.",
+    "People ask for this when checking that a market is big enough for a new venture.",
+    "People ask for this when building a market analysis for an investor or a business plan."
+   ]
+  },
+  "devops-skills/memory-forensics": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when analysing a memory dump or RAM capture from a machine involved in an incident.",
+    "People ask for this when using Volatility to list processes, find injected code and extract artefacts.",
+    "People ask for this when investigating malware that only lives in memory.",
+    "People ask for this when asking how to acquire memory from a suspect computer."
+   ]
+  },
+  "devops-skills/memory-safety-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing systems code in Rust, C++ or C that avoids memory bugs.",
+    "People ask for this when using RAII, ownership and smart pointers to manage resources.",
+    "People ask for this when preventing leaks, dangling pointers and use-after-free errors.",
+    "People ask for this when asking how to manage resources safely across languages."
+   ]
+  },
+  "devops-skills/microservices-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing a microservices architecture and deciding where the service boundaries go.",
+    "People ask for this when splitting an existing monolith into services.",
+    "People ask for this when choosing how services talk to each other, through events or direct calls, and how they stay up when one fails.",
+    "People ask for this when asking about data ownership, circuit breakers and other resilience patterns across services."
+   ]
+  },
+  "devops-skills/ml-pipeline-workflow": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building an end-to-end machine learning pipeline, from data preparation to training, validation and deployment.",
+    "People ask for this when putting MLOps practices in place for a team.",
+    "People ask for this when automating model retraining and release.",
+    "People ask for this when asking how to take a model from a notebook to production in a repeatable way."
+   ]
+  },
+  "devops-skills/mobile-android-design": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing an Android app with Material Design 3.",
+    "People ask for this when building screens with Jetpack Compose.",
+    "People ask for this when following Google's guidelines for a native Android look and feel.",
+    "People ask for this when asking how to use Material You dynamic colour and adaptive layouts."
+   ]
+  },
+  "devops-skills/mobile-ios-design": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing an iOS app that follows Apple's Human Interface Guidelines.",
+    "People ask for this when building views with SwiftUI.",
+    "People ask for this when making an app feel native on iPhone and iPad.",
+    "People ask for this when asking how Apple expects navigation, controls and layout to work."
+   ]
+  },
+  "devops-skills/modern-javascript-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when refactoring older JavaScript into modern ES6+ style.",
+    "People ask for this when using async and await, destructuring, spread, modules, iterators and generators properly.",
+    "People ask for this when applying functional programming patterns to clean up code.",
+    "People ask for this when asking how to write cleaner and faster JavaScript."
+   ]
+  },
+  "devops-skills/monorepo-management": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up a monorepo with Turborepo, Nx or pnpm workspaces.",
+    "People ask for this when sharing code and dependencies across several packages and apps in one repository.",
+    "People ask for this when making builds in a multi-package repository faster and more consistent.",
+    "People ask for this when asking how to manage versions and tooling across many packages."
    ]
   },
   "devops-skills/mtls-configuration": {
@@ -325,6 +973,51 @@
     "People ask for this when planning disaster recovery in a second cloud or a phased migration between providers."
    ]
   },
+  "devops-skills/multi-reviewer-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when running several code reviews at once, each looking at a different quality such as security, performance or style, and merging the results.",
+    "People ask for this when duplicate findings from different reviewers need removing, with severity rated the same way across them.",
+    "People ask for this when they want one consolidated review report instead of a pile of separate ones.",
+    "People ask for this when asking how to organise a team of reviewers on a large change."
+   ]
+  },
+  "devops-skills/nextjs-app-router-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a Next.js 14 or newer app with the App Router.",
+    "People ask for this when using Server Components, streaming, parallel routes or advanced data fetching.",
+    "People ask for this when implementing server-side rendering or static generation, or tuning React Server Components.",
+    "People ask for this when asking how to structure routes, layouts and loading states in a Next.js app."
+   ]
+  },
+  "devops-skills/nft-standards": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when creating an NFT collection with ERC-721 or ERC-1155 contracts.",
+    "People ask for this when needing to decide how to store metadata, mint tokens and list them on marketplaces.",
+    "People ask for this when building an NFT marketplace or a system for digital assets such as game items.",
+    "People ask for this when asking how royalties and minting in batches work."
+   ]
+  },
+  "devops-skills/nodejs-backend-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a Node.js server or REST API with Express or Fastify.",
+    "People ask for this when adding middleware, error handling, authentication and database access.",
+    "People ask for this when creating a GraphQL backend or microservices in Node.",
+    "People ask for this when asking how to structure a production-ready Node.js service."
+   ]
+  },
+  "devops-skills/nx-workspace-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up a new Nx workspace or tidying an existing one.",
+    "People ask for this when defining project boundaries so teams cannot import what they should not.",
+    "People ask for this when speeding up CI by building and testing only what changed, with affected commands and caching.",
+    "People ask for this when asking how to tune Nx build caching."
+   ]
+  },
   "devops-skills/on-call-handoff-patterns": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -332,6 +1025,60 @@
     "People ask for this when things keep getting dropped between shifts and the incoming person does not know what is still broken.",
     "People ask for this when handing off in the middle of an active incident so a fresh incident commander can take over.",
     "People ask for this when summarizing open incidents, ongoing investigations, recent deploys and watch items at the end of a rotation."
+   ]
+  },
+  "devops-skills/openapi-spec-generation": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing an OpenAPI 3.1 specification for an API, from existing code or design-first.",
+    "People ask for this when creating API documentation or client SDKs from a spec.",
+    "People ask for this when validating that an API matches its contract.",
+    "People ask for this when keeping an API spec up to date as the code changes."
+   ]
+  },
+  "devops-skills/parallel-debugging": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when a bug could have several causes and they want to test competing explanations side by side.",
+    "People ask for this when they need a root cause analysis that collects evidence for and against each hypothesis before picking one.",
+    "People ask for this when debugging a hard problem by assigning separate investigators to different theories.",
+    "People ask for this when asking how to set up a parallel investigation of a production issue."
+   ]
+  },
+  "devops-skills/parallel-feature-development": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they want to split a large feature into pieces that several agents or developers build at the same time.",
+    "People ask for this when deciding who owns which files so parallel work does not end in merge conflicts.",
+    "People ask for this when agreeing interface contracts so two layers can be built before the other side is ready.",
+    "People ask for this when choosing between vertical slices and horizontal layers when dividing up the work."
+   ]
+  },
+  "devops-skills/paypal-integration": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when adding PayPal payments to a site, including Express Checkout.",
+    "People ask for this when handling subscriptions, refunds and IPN notifications from PayPal.",
+    "People ask for this when building an online checkout that takes PayPal.",
+    "People ask for this when asking how to process online transactions through PayPal."
+   ]
+  },
+  "devops-skills/pci-compliance": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when handling credit card data and needing to meet PCI DSS requirements.",
+    "People ask for this when securing a payment system and preparing for a PCI audit.",
+    "People ask for this when deciding how to store, transmit or avoid storing card numbers.",
+    "People ask for this when asking what a payment card security programme has to include."
+   ]
+  },
+  "devops-skills/postgresql-table-design": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing a new PostgreSQL schema, or reviewing one before it ships.",
+    "People ask for this when choosing column types, keys, constraints and indexes for Postgres.",
+    "People ask for this when they need performance habits and Postgres-specific features worked into a table design.",
+    "People ask for this when asking whether to use JSONB, arrays, partitions or particular index types."
    ]
   },
   "devops-skills/postmortem-writing": {
@@ -343,6 +1090,69 @@
     "People ask for this when facilitating a blameless postmortem meeting or writing a short postmortem for a minor incident."
    ]
   },
+  "devops-skills/pptx-deck-context": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when starting a new editable PowerPoint deck and wanting to settle the story, the sources and the look first.",
+    "People ask for this when gathering the business narrative and source material for a presentation before any slides are built.",
+    "People ask for this when locking in a design direction so every slide matches.",
+    "People ask for this when asking how to prepare a deck so its numbers can be traced back to sources."
+   ]
+  },
+  "devops-skills/pptx-quality-gates": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when checking a generated PowerPoint deck before it goes out: layout, accessibility and whether it is still editable.",
+    "People ask for this when repairing a deck whose shapes overlap, whose text overflows or whose file is damaged.",
+    "People ask for this when confirming that charts and text remain native PowerPoint objects.",
+    "People ask for this when asking whether a PPTX file is sound and traceable to its sources."
+   ]
+  },
+  "devops-skills/pptx-reference-deck-analysis": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when examining an existing PowerPoint deck for its structure, theme, fonts and layout rhythm without changing it.",
+    "People ask for this when building a template catalogue from a reference deck.",
+    "People ask for this when safely inspecting the inside of a PPTX file.",
+    "People ask for this when asking what design a sample presentation uses so a new deck can follow it."
+   ]
+  },
+  "devops-skills/pptx-slide-specification": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing the precise JSON layout for an editable PowerPoint deck, with every position and size set.",
+    "People ask for this when fixing a slide specification where items overlap or text does not fit.",
+    "People ask for this when they want slide placement decided up front, not by a renderer.",
+    "People ask for this when asking how to describe slides in exact coordinates before building the file."
+   ]
+  },
+  "devops-skills/pptx-visual-assets": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when choosing and placing icons, images, SVGs, diagrams or infographics in an editable PowerPoint deck.",
+    "People ask for this when adding visuals that support a slide's message while leaving the text editable.",
+    "People ask for this when asking which approved assets to use on a slide and where to put them.",
+    "People ask for this when making a deck look better without turning content into flat pictures."
+   ]
+  },
+  "devops-skills/preference-optimization": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when aligning a model with preference pairs or thumbs-up and thumbs-down feedback.",
+    "People ask for this when choosing between DPO, ORPO, KTO and SimPO.",
+    "People ask for this when a DPO run needs better hyperparameters or is misbehaving.",
+    "People ask for this when asking how to make a fine-tuned model prefer better answers."
+   ]
+  },
+  "devops-skills/projection-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building read models or materialised views from a stream of events.",
+    "People ask for this when implementing the read side of a CQRS system.",
+    "People ask for this when queries on an event-sourced system are slow and need a faster view of the data.",
+    "People ask for this when asking how to keep a projection up to date, and rebuild it when it is wrong."
+   ]
+  },
   "devops-skills/prometheus-configuration": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -350,6 +1160,294 @@
     "People ask for this when they find out about outages from users because nothing collects metrics or fires alerts.",
     "People ask for this when writing scrape configs, service discovery, recording rules and alerting rules in prometheus.yml.",
     "People ask for this when a target shows as down in Prometheus or queries are slow because of too many label combinations."
+   ]
+  },
+  "devops-skills/prompt-engineering-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when optimising a prompt or improving its performance.",
+    "People ask for this when designing a prompt template for a production LLM application.",
+    "People ask for this when using chain-of-thought, few-shot or structured prompting.",
+    "People ask for this when debugging a prompt that gives inconsistent or wrong answers."
+   ]
+  },
+  "devops-skills/protect-mcp-setup": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up Cedar policies that decide which Claude Code tool calls are allowed.",
+    "People ask for this when wanting every agent action recorded with a signed receipt, as tamper-evident proof.",
+    "People ask for this when a project needs a cryptographic audit trail or compliance evidence of what an AI agent did.",
+    "People ask for this when asking how to gate tool execution with policies."
+   ]
+  },
+  "devops-skills/protocol-reverse-engineering": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when working out how a proprietary network protocol works by looking at captured packets.",
+    "People ask for this when dissecting traffic in Wireshark and documenting a custom protocol.",
+    "People ask for this when debugging a network problem between two programs at the byte level.",
+    "People ask for this when building something that has to talk to a device or service whose protocol is undocumented."
+   ]
+  },
+  "devops-skills/python-anti-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when checking Python code against a list of common mistakes before calling it done.",
+    "People ask for this when reviewing a pull request for bad practices.",
+    "People ask for this when a bug might come from a known bad habit and they want a checklist.",
+    "People ask for this when asking what to avoid when writing Python."
+   ]
+  },
+  "devops-skills/python-background-jobs": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when moving slow or unreliable work out of a web request into a task queue and workers.",
+    "People ask for this when building job queues, long-running operations or event-driven processing in Python.",
+    "People ask for this when returning to the user immediately while the work continues in the background.",
+    "People ask for this when asking how to use Celery or similar tools well."
+   ]
+  },
+  "devops-skills/python-code-style": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up linting and formatting for a Python project.",
+    "People ask for this when agreeing naming conventions and docstring standards for a team.",
+    "People ask for this when reviewing Python code for style problems.",
+    "People ask for this when asking how to write consistent, readable and documented Python."
+   ]
+  },
+  "devops-skills/python-configuration": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when moving settings out of code into environment variables.",
+    "People ask for this when setting up pydantic-settings with typed configuration.",
+    "People ask for this when handling secrets, and settings that differ between development and production.",
+    "People ask for this when asking how to manage config in a Python application."
+   ]
+  },
+  "devops-skills/python-design-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing a new Python service and deciding how to divide responsibilities into layers.",
+    "People ask for this when breaking up a God class or a function that has grown too big.",
+    "People ask for this when choosing between inheritance and composition, or between adding an abstraction and tolerating some duplication.",
+    "People ask for this when a codebase is getting hard to change because of tight coupling."
+   ]
+  },
+  "devops-skills/python-error-handling": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when validating input and designing exception hierarchies in Python.",
+    "People ask for this when handling failures when a batch job has some items fail and others succeed.",
+    "People ask for this when building a robust API that returns clear errors.",
+    "People ask for this when asking how to raise, catch and report exceptions in Python the right way."
+   ]
+  },
+  "devops-skills/python-observability": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when adding structured logging, metrics and tracing to a Python application.",
+    "People ask for this when debugging a production system and needing to know what broke, where and why.",
+    "People ask for this when setting up distributed tracing across services.",
+    "People ask for this when asking how to instrument Python code so problems can be found quickly."
+   ]
+  },
+  "devops-skills/python-packaging": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when turning Python code into a package that others can install.",
+    "People ask for this when setting up pyproject.toml, project structure and publishing to PyPI.",
+    "People ask for this when creating a command line tool for distribution.",
+    "People ask for this when asking how to build and release a Python library."
+   ]
+  },
+  "devops-skills/python-performance-optimization": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when a Python program is slow and they want to find the bottleneck with cProfile or a memory profiler.",
+    "People ask for this when reducing memory use or CPU time in Python code.",
+    "People ask for this when improving application speed with measured changes rather than guesses.",
+    "People ask for this when asking how to profile and speed up Python."
+   ]
+  },
+  "devops-skills/python-project-structure": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up a new Python project and planning its folders and modules.",
+    "People ask for this when defining a clear public interface with __all__.",
+    "People ask for this when organising code so module boundaries are obvious.",
+    "People ask for this when asking how a Python project's directory layout should look."
+   ]
+  },
+  "devops-skills/python-resilience": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when adding retries, exponential backoff and timeouts to Python code that calls other services.",
+    "People ask for this when building a service that survives network glitches and outages.",
+    "People ask for this when writing decorators that make functions fault-tolerant.",
+    "People ask for this when handling transient failures without crashing."
+   ]
+  },
+  "devops-skills/python-resource-management": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when using context managers to close files, database connections and sockets reliably.",
+    "People ask for this when writing cleanup logic that always runs, even after an error.",
+    "People ask for this when building streaming responses that keep accumulated state.",
+    "People ask for this when fixing leaks of connections or file handles in Python."
+   ]
+  },
+  "devops-skills/python-testing-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing Python tests with pytest, fixtures and mocking.",
+    "People ask for this when setting up a test suite and practising test-driven development.",
+    "People ask for this when parametrising tests and keeping them fast and reliable.",
+    "People ask for this when asking how to test Python code well."
+   ]
+  },
+  "devops-skills/python-type-safety": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when adding type hints to Python code.",
+    "People ask for this when using generics and protocols to define interfaces.",
+    "People ask for this when configuring mypy or pyright for strict type checking.",
+    "People ask for this when catching errors before running the program, through static analysis."
+   ]
+  },
+  "devops-skills/quantized-export": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when exporting a fine-tuned model for deployment as merged safetensors, LoRA-only weights, GGUF or FP8.",
+    "People ask for this when picking a quantisation format for a particular device.",
+    "People ask for this when an exported model fails its smoke test.",
+    "People ask for this when getting an approved checkpoint ready to run on a laptop, server or phone."
+   ]
+  },
+  "devops-skills/rag-implementation": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a retrieval-augmented generation system, so an LLM answers from their own documents.",
+    "People ask for this when setting up a document question-and-answer tool with a vector database and semantic search.",
+    "People ask for this when connecting an LLM to an external knowledge base.",
+    "People ask for this when asking how to get grounded, accurate answers from a model."
+   ]
+  },
+  "devops-skills/react-modernization": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when updating a React application to the latest version.",
+    "People ask for this when converting class components to hooks.",
+    "People ask for this when adopting concurrent features, and using codemods to automate the changes.",
+    "People ask for this when modernising an old React codebase step by step."
+   ]
+  },
+  "devops-skills/react-native-architecture": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a mobile app with React Native and Expo.",
+    "People ask for this when setting up navigation, state management and native modules.",
+    "People ask for this when making an app work offline and sync later.",
+    "People ask for this when planning how to structure a cross-platform iOS and Android project."
+   ]
+  },
+  "devops-skills/react-native-design": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when styling a React Native app and setting up navigation.",
+    "People ask for this when adding smooth animations with Reanimated.",
+    "People ask for this when building cross-platform screens that perform well.",
+    "People ask for this when asking how to structure React Navigation in a mobile project."
+   ]
+  },
+  "devops-skills/react-state-management": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when choosing between Redux Toolkit, Zustand, Jotai and React Query.",
+    "People ask for this when setting up global state in a React app, or handling data fetched from a server.",
+    "People ask for this when a React app's state has become hard to follow and needs a cleaner approach.",
+    "People ask for this when asking when to use local state, a global store or a server-state library."
+   ]
+  },
+  "devops-skills/recsys-pipeline-architect": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing a recommendation system, ranking system or content feed.",
+    "People ask for this when building anything that picks the top results for a user, such as search ranking, a RAG reranker, notification triage, task prioritising or ad selection.",
+    "People ask for this when breaking a feed algorithm into stages for sourcing, filtering, scoring and selecting items.",
+    "People ask for this when asking how X's For You feed works and how to build something like it."
+   ]
+  },
+  "devops-skills/responsive-design": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when making a layout adapt to phones, tablets and large screens.",
+    "People ask for this when using container queries, CSS Grid and fluid typography.",
+    "People ask for this when taking a mobile-first approach to breakpoints.",
+    "People ask for this when making a single component respond to the space it is given."
+   ]
+  },
+  "devops-skills/review-agent-setup": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they want an AI agent that reviews pull requests to need a human's approval before posting a review, comment, merge or CI change.",
+    "People ask for this when setting up Cedar-enforced gates in Claude Code with an approval trail that can be checked later.",
+    "People ask for this when they need to limit what a review bot can do on its own.",
+    "People ask for this when asking how to get signed evidence of who approved each agent action."
+   ]
+  },
+  "devops-skills/risk-metrics-calculation": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when calculating portfolio risk numbers such as VaR, CVaR, Sharpe ratio, Sortino ratio and drawdown.",
+    "People ask for this when setting risk limits or building a risk monitoring system.",
+    "People ask for this when measuring how much a portfolio could lose.",
+    "People ask for this when asking how to compare strategies by risk-adjusted return."
+   ]
+  },
+  "devops-skills/rust-async-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing async Rust with Tokio.",
+    "People ask for this when using async traits, channels and streams, and handling errors in async code.",
+    "People ask for this when building a concurrent system in Rust.",
+    "People ask for this when debugging async code that hangs or behaves oddly."
+   ]
+  },
+  "devops-skills/saga-orchestration": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when running a business process across several services where one database transaction cannot cover it all.",
+    "People ask for this when designing compensating steps that undo earlier ones when an order, payment or booking fails midway.",
+    "People ask for this when building a saga coordinator that rolls back a hotel, flight and car rental together.",
+    "People ask for this when debugging sagas that get stuck in production because a compensation step never completes."
+   ]
+  },
+  "devops-skills/sast-configuration": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up static application security testing, such as Semgrep, CodeQL or SonarQube, in a repository.",
+    "People ask for this when adding automated vulnerability scanning to a CI pipeline as part of DevSecOps.",
+    "People ask for this when writing custom rules for a SAST tool.",
+    "People ask for this when tuning a scanner that gives too many false alarms."
+   ]
+  },
+  "devops-skills/scan": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they want project documentation such as project-doc.md and AGENTS.md generated by scanning the codebase.",
+    "People ask for this when bootstrapping a new repository for AI agents to work in.",
+    "People ask for this when refreshing the project documentation after the architecture changed, or checking it for drift.",
+    "People ask for this when asking for a quick delta scan that updates only what changed."
+   ]
+  },
+  "devops-skills/screen-reader-testing": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they want to check a website or web app with VoiceOver, NVDA or JAWS to see how it sounds to a blind user.",
+    "People ask for this when a screen reader skips, mislabels or reads a control wrongly and they need to find out why.",
+    "People ask for this when validating assistive technology support before a release or an accessibility review.",
+    "People ask for this when asking how to test a form, menu or dialog with a screen reader and what to listen for."
    ]
   },
   "devops-skills/secrets-management": {
@@ -361,6 +1459,15 @@
     "People ask for this when choosing between Vault, AWS Secrets Manager, Azure Key Vault and Google Secret Manager with least-privilege access."
    ]
   },
+  "devops-skills/security-requirement-extraction": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when turning a threat model into concrete security requirements.",
+    "People ask for this when writing security user stories from identified threats.",
+    "People ask for this when creating security test cases for a feature.",
+    "People ask for this when asking what a team has to build to answer the risks it found."
+   ]
+  },
   "devops-skills/service-mesh-observability": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -368,6 +1475,42 @@
     "People ask for this when calls between microservices are slow or failing and they cannot tell which hop is to blame.",
     "People ask for this when tracking golden signals like latency, traffic, errors and saturation per service, or drawing a service dependency map with Kiali.",
     "People ask for this when defining SLOs for service-to-service calls using mesh metrics."
+   ]
+  },
+  "devops-skills/session-guard": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when a long agent session where the AI starts ignoring rules it followed earlier.",
+    "People ask for this when output quality drops, or project conventions drift, after many tool calls.",
+    "People ask for this when instructions seem lost after the context was compacted.",
+    "People ask for this when starting a complex multi-step task and wanting protection against that kind of decay."
+   ]
+  },
+  "devops-skills/shellcheck-configuration": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up ShellCheck to lint shell scripts.",
+    "People ask for this when fixing warnings that ShellCheck reports.",
+    "People ask for this when making scripts portable across different shells.",
+    "People ask for this when running shell linting as part of a CI pipeline."
+   ]
+  },
+  "devops-skills/signed-audit-trails-recipe": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they want to understand how signed audit trails for Claude Code tool calls work before committing to them.",
+    "People ask for this when an explanation or demo of Cedar policies, Ed25519 receipts and offline verification.",
+    "People ask for this when evaluating tamper detection and how it fits with CI/CD and SLSA.",
+    "People ask for this when asking for a step-by-step walkthrough of recording what an AI agent did in a way that cannot be forged."
+   ]
+  },
+  "devops-skills/similarity-search-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building semantic search or nearest-neighbour queries with a vector database.",
+    "People ask for this when making similarity search fast enough for production.",
+    "People ask for this when choosing how to index and query embeddings.",
+    "People ask for this when finding items that are alike, such as related documents, products or images."
    ]
   },
   "devops-skills/slo-implementation": {
@@ -379,6 +1522,177 @@
     "People ask for this when working out an error budget policy or explaining the difference between an SLA, SLO and SLI."
    ]
   },
+  "devops-skills/social-evidence-research": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when researching how a product, event or topic is being discussed on social platforms and wanting a report with sources for every claim.",
+    "People ask for this when turning search results or exported social posts into a cited summary.",
+    "People ask for this when checking a social media research report for claims that stretch beyond the sample, reposts counted twice or comments pinned on the wrong person.",
+    "People ask for this when comparing how a topic is talked about across several platforms, and noting where access was limited."
+   ]
+  },
+  "devops-skills/social-publishing": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when scheduling and publishing social media posts to X, LinkedIn, Instagram, Facebook, TikTok, Discord, Telegram, YouTube, Reddit, Pinterest or WordPress from one place.",
+    "People ask for this when managing social content by program, through the SocialClaw service.",
+    "People ask for this when posting the same message to many platforms at once.",
+    "People ask for this when planning a calendar of posts ahead of time."
+   ]
+  },
+  "devops-skills/solidity-security": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing Solidity contracts and wanting to avoid known vulnerabilities such as reentrancy and overflow.",
+    "People ask for this when auditing an existing smart contract for security holes.",
+    "People ask for this when adding safeguards such as access control and pausing to a blockchain application.",
+    "People ask for this when asking which secure coding patterns Solidity developers should follow."
+   ]
+  },
+  "devops-skills/spark-environment-setup": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when installing PyTorch, Unsloth, TRL or vLLM on an NVIDIA DGX Spark.",
+    "People ask for this when hitting libcudart or wheel compatibility errors on aarch64 with CUDA 13.",
+    "People ask for this when choosing between NGC containers and plain pip installs for a GB10 machine.",
+    "People ask for this when getting a machine learning training or inference environment working on Spark hardware."
+   ]
+  },
+  "devops-skills/spark-memory-thermal-ops": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when planning how much memory a training run on a DGX Spark needs, given its shared CPU and GPU memory.",
+    "People ask for this when a job on GB10 runs out of memory even though the machine has plenty.",
+    "People ask for this when watching temperature and power during multi-hour training.",
+    "People ask for this when keeping a long machine learning run from overheating or being throttled."
+   ]
+  },
+  "devops-skills/spark-optimization": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when a Spark job is slow and they want to speed it up with better partitioning, caching or fewer shuffles.",
+    "People ask for this when tuning executor memory for a data processing pipeline that runs out of it.",
+    "People ask for this when scaling up a big data job without a matching rise in cost.",
+    "People ask for this when debugging why one stage of a Spark job takes forever."
+   ]
+  },
+  "devops-skills/spark-training-gotchas": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when a training run on a DGX Spark will not start, runs out of memory or slows down halfway.",
+    "People ask for this when wanting a pre-flight check before a multi-hour job on GB10.",
+    "People ask for this when diagnosing the known failure causes of ML training on Spark hardware.",
+    "People ask for this when asking why training that fit on paper keeps failing."
+   ]
+  },
+  "devops-skills/sql-optimization-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when a database query is slow and they want it faster.",
+    "People ask for this when reading EXPLAIN output and working out which index to add.",
+    "People ask for this when designing a schema or queries that perform well as data grows.",
+    "People ask for this when improving application speed by fixing the database side."
+   ]
+  },
+  "devops-skills/startup-financial-modeling": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a three to five year financial model for a startup.",
+    "People ask for this when working out burn rate and runway.",
+    "People ask for this when modelling fundraising scenarios and what happens to the numbers in each.",
+    "People ask for this when preparing financial projections for a seed or Series A raise."
+   ]
+  },
+  "devops-skills/startup-metrics-framework": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when deciding which metrics to track for a SaaS, marketplace, consumer or B2B startup.",
+    "People ask for this when calculating CAC, LTV and burn multiple.",
+    "People ask for this when benchmarking business health, or preparing a metrics dashboard for investors or the board.",
+    "People ask for this when asking what good unit economics look like at seed or Series A."
+   ]
+  },
+  "devops-skills/stride-analysis-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when running a threat modelling session using STRIDE: spoofing, tampering, repudiation, information disclosure, denial of service and elevation of privilege.",
+    "People ask for this when looking for security threats in a system's design.",
+    "People ask for this when writing up threat analysis as security documentation.",
+    "People ask for this when asking how to go through each part of a system methodically for threats."
+   ]
+  },
+  "devops-skills/stripe-integration": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when adding Stripe payments to an app, with checkout sessions, subscriptions and webhooks.",
+    "People ask for this when processing refunds and handling payment failures.",
+    "People ask for this when building a subscription system or a secure checkout flow on Stripe.",
+    "People ask for this when asking how to keep a Stripe integration PCI-compliant."
+   ]
+  },
+  "devops-skills/superself": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when a project keeps its state in Superself, so the assistant should read the project context at the start of a session.",
+    "People ask for this when attaching work to a work unit, reporting with evidence and recording decisions that were confirmed.",
+    "People ask for this when picking up exactly where the last session left off.",
+    "People ask for this when asking how to keep goals, decisions and reports under version control with the code."
+   ]
+  },
+  "devops-skills/tailwind-design-system": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a design system or component library with Tailwind CSS v4.",
+    "People ask for this when defining design tokens and component variants, with responsive layouts.",
+    "People ask for this when standardising the look of a UI across a team.",
+    "People ask for this when moving a project's styling to Tailwind v4's CSS-first setup."
+   ]
+  },
+  "devops-skills/task-coordination-strategies": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when breaking a big job into smaller tasks with dependencies between them for a team of agents.",
+    "People ask for this when writing task descriptions clear enough that each agent knows exactly what to do.",
+    "People ask for this when balancing the workload among agents and watching how the team is progressing.",
+    "People ask for this when asking how to order and hand out tasks so nothing blocks the rest."
+   ]
+  },
+  "devops-skills/team-communication-protocols": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up how agents in a team should message each other, and when to use a direct message or a broadcast.",
+    "People ask for this when a team lead needs to review and approve an implementer's plan before work starts.",
+    "People ask for this when shutting a team down cleanly once every task is finished.",
+    "People ask for this when teammates are not coordinating at the points where their work joins up and they want to find out why."
+   ]
+  },
+  "devops-skills/team-composition-analysis": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when planning who to hire next at an early-stage startup, and when.",
+    "People ask for this when setting salary and equity ranges for roles.",
+    "People ask for this when designing an org structure or a hiring budget tied to funding milestones.",
+    "People ask for this when working out headcount for a company between pre-seed and Series A."
+   ]
+  },
+  "devops-skills/team-composition-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when deciding how many agents to start for a task and what roles they should have.",
+    "People ask for this when choosing between a review team, a feature team and a debugging team.",
+    "People ask for this when picking the right agent type so each one has the tools it needs.",
+    "People ask for this when configuring how a team shows up, in tmux, iTerm2 or in-process, locally or in CI."
+   ]
+  },
+  "devops-skills/temporal-python-testing": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing tests for Temporal workflows in Python with pytest.",
+    "People ask for this when wanting time-skipping, mocks and replay tests so long workflows run in seconds.",
+    "People ask for this when setting up a local Temporal environment for development and integration tests.",
+    "People ask for this when a Temporal workflow test is failing and they need help working out why."
+   ]
+  },
   "devops-skills/terraform-module-library": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -386,6 +1700,150 @@
     "People ask for this when every team copies and pastes the same Terraform and they want one standard way to create cloud resources.",
     "People ask for this when laying out module inputs, outputs, variables and versions for AWS, Azure, GCP or OCI, and composing modules together.",
     "People ask for this when testing Terraform modules with Terratest or setting organization-wide infrastructure-as-code conventions."
+   ]
+  },
+  "devops-skills/threat-mitigation-mapping": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when matching each identified threat to a security control or fix.",
+    "People ask for this when deciding where to spend a security budget first.",
+    "People ask for this when building a remediation plan from a threat model.",
+    "People ask for this when checking whether existing controls really cover the risks."
+   ]
+  },
+  "devops-skills/trace-to-training-data": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they have graded traces, failure examples or production logs and want them turned into fine-tuning examples.",
+    "People ask for this when building preference pairs for DPO from runs that passed and runs that failed.",
+    "People ask for this when applying rejection sampling to a model's outputs to keep only the good ones.",
+    "People ask for this when asking how to turn real usage into training data for a model."
+   ]
+  },
+  "devops-skills/track-management": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when creating or finishing a Conductor track: one unit of work for a feature, bug fix or refactor.",
+    "People ask for this when writing the spec.md and plan.md for a track and moving it through its lifecycle.",
+    "People ask for this when they need to organise upcoming work into trackable pieces, from specification through planning to done.",
+    "People ask for this when asking how to archive, revert or close out a track."
+   ]
+  },
+  "devops-skills/turborepo-caching": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when configuring Turborepo to cache build and test results locally and remotely.",
+    "People ask for this when shortening a monorepo's build pipeline.",
+    "People ask for this when sharing cache between teammates and CI machines.",
+    "People ask for this when setting up Turborepo in a new project and defining its pipeline."
+   ]
+  },
+  "devops-skills/typescript-advanced-types": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing complex TypeScript types with generics, conditional types, mapped types or template literal types.",
+    "People ask for this when creating reusable type utilities.",
+    "People ask for this when making a codebase type-safe at compile time, so mistakes show up before running.",
+    "People ask for this when asking how to type something tricky in TypeScript."
+   ]
+  },
+  "devops-skills/unity-ecs-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building a Unity game with the Entity Component System, DOTS, the Job System and Burst.",
+    "People ask for this when handling very large numbers of entities with high performance.",
+    "People ask for this when rewriting object-oriented Unity code into a data-oriented style.",
+    "People ask for this when asking how to optimise a Unity game that struggles with many objects."
+   ]
+  },
+  "devops-skills/uv-package-manager": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when setting up a Python project with uv.",
+    "People ask for this when managing dependencies and virtual environments quickly with uv instead of pip.",
+    "People ask for this when moving a project to uv and its modern workflow.",
+    "People ask for this when asking how to speed up Python installs and lock dependencies."
+   ]
+  },
+  "devops-skills/vector-index-tuning": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when tuning HNSW settings to balance speed, recall and memory.",
+    "People ask for this when picking a quantisation approach to shrink a vector index.",
+    "People ask for this when a vector search is too slow or too big and they need to scale it.",
+    "People ask for this when asking how to tune a vector database for production."
+   ]
+  },
+  "devops-skills/vision-sft": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when fine-tuning a vision-language model on images paired with text.",
+    "People ask for this when adapting a VLM to a visual field such as medical scans, documents or product photos.",
+    "People ask for this when setting up LoRA with the vision part of the model frozen.",
+    "People ask for this when a VLM fine-tune trains without the model learning anything and they need to find out why."
+   ]
+  },
+  "devops-skills/visual-design-foundations": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when choosing typography, colour, spacing and icons for a cohesive look.",
+    "People ask for this when creating design tokens or a style guide.",
+    "People ask for this when improving visual hierarchy and consistency in an interface.",
+    "People ask for this when asking why a design feels messy and how to tidy it."
+   ]
+  },
+  "devops-skills/visual-edit-precision": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when making user interface changes after the person has picked elements on screen, drawn on a screenshot or pasted a picture.",
+    "People ask for this when editing a component where the layout or DOM reference matters as much as the written request.",
+    "People ask for this when they want small, targeted edits that match what was pointed at.",
+    "People ask for this when asking for a front-end tweak guided by annotations on a screenshot."
+   ]
+  },
+  "devops-skills/wcag-audit-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when they need a WCAG 2.2 accessibility audit of a website, combining automated tools with manual checks.",
+    "People ask for this when fixing accessibility violations flagged by a scanner or a customer complaint.",
+    "People ask for this when working out what to change so a page meets level A, AA or AAA.",
+    "People ask for this when a legal or procurement team asks for proof that a product is accessible."
+   ]
+  },
+  "devops-skills/web-component-design": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when building reusable UI components in React, Vue or Svelte.",
+    "People ask for this when designing a component's API, and choosing composition patterns and styling approaches such as CSS-in-JS.",
+    "People ask for this when making a component library for a front-end design system.",
+    "People ask for this when asking how to keep components flexible without making them complicated."
+   ]
+  },
+  "devops-skills/web3-testing": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when writing tests for smart contracts with Hardhat or Foundry.",
+    "People ask for this when wanting to run tests against a copy of mainnet to see how a contract behaves with real data.",
+    "People ask for this when building a test suite for a DeFi protocol or any Solidity project.",
+    "People ask for this when asking how to cover unit tests, integration tests and fuzz tests for contracts."
+   ]
+  },
+  "devops-skills/workflow-orchestration-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when designing long-running, durable processes with Temporal.",
+    "People ask for this when deciding what belongs in a workflow and what belongs in an activity.",
+    "People ask for this when handling state, retries and determinism rules in distributed workflows.",
+    "People ask for this when coordinating microservices with durable workflows or distributed transactions."
+   ]
+  },
+  "devops-skills/workflow-patterns": {
+   "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
+   "lines": [
+    "People ask for this when implementing tasks the Conductor way, with test-driven development and checkpoints at the end of each phase.",
+    "People ask for this when deciding when to commit during a task and how to record it in git.",
+    "People ask for this when they need the verification steps to run before a task or phase counts as done.",
+    "People ask for this when asking how the Conductor TDD workflow is meant to be followed step by step."
    ]
   },
   "explain-simply/explain-simply": {
