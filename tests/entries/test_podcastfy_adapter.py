@@ -141,7 +141,8 @@ def test_its_topic_search_and_pictures_are_its_own(tmp_path):
     got = m.parse_task("topic: haskap berries in Canada\n")
     assert got["topic"] == "haskap berries in Canada"
     man = registry.load_one("podcastfy").manifest
-    assert man.models.intercept == ("generativelanguage.googleapis.com",)
+    assert man.models.intercept == ("generativelanguage.googleapis.com",
+                                    "texttospeech.googleapis.com")
     assert man.network.gemini is True
     shim_dir = str(m.HERE / "shim")
     sys.path.insert(0, shim_dir)
@@ -175,6 +176,45 @@ def test_edge_voices_and_youtube_links_are_its_own():
     assert registry.load_one("podcastfy").manifest.accounts == ("elevenlabs",)
     assert m.is_youtube("https://youtu.be/abc") and m.is_youtube(
         "https://m.youtube.com/watch?v=x") and not m.is_youtube("https://example.org/watch")
+
+
+# OpenAI's own voices are its "openai" provider at Haskap's speech route (paid by an OpenAI API
+# key, harness.runtime.speech): its two voices and model by default, or the ones named.
+def test_openai_voices_are_its_openai_provider_at_the_speech_route():
+    m = _mod()
+    got = m.parse_task("voices: openai\nnotes\n")
+    assert (got["tts"], got["voices"], got["openai_model"]) == (
+        "openai", ["echo", "shimmer"], "tts-1-hd")
+    tts = m.conversation(got)["text_to_speech"]["openai"]
+    assert tts == {"default_voices": {"question": "echo", "answer": "shimmer"},
+                   "model": "tts-1-hd"}
+    named = m.parse_task("voices: openai alloy, nova, gpt-4o-mini-tts\nnotes\n")
+    assert (named["voices"], named["openai_model"]) == (["alloy", "nova"], "gpt-4o-mini-tts")
+    # Kokoro's voices keep Kokoro.
+    assert m.conversation(m.parse_task("notes\n"))["text_to_speech"]["openai"]["model"] == \
+        "kokoro"
+    net = registry.load_one("podcastfy").manifest.network
+    assert net.speech is True and net.gemini is True
+    with pytest.raises(ValueError, match="two of OpenAI's voices"):
+        m.parse_task("voices: openai af_heart, echo\nnotes\n")
+
+
+# Google's voices are its "gemini" and "geminimulti" providers (Google Cloud Text-to-Speech,
+# through Haskap's route for it on the Gemini key, harness.runtime.cloud_tts).
+def test_google_voices_are_its_cloud_text_to_speech_providers():
+    m = _mod()
+    got = m.parse_task("voices: google\nnotes\n")
+    tts = m.conversation(got)["text_to_speech"]
+    assert tts["default_tts_model"] == "gemini" and tts["gemini"] == {
+        "default_voices": {"question": "en-US-Journey-D", "answer": "en-US-Journey-O"}}
+    named = m.parse_task("voices: google en-GB-Studio-B, en-GB-Studio-C\nnotes\n")
+    assert named["voices"] == ["en-GB-Studio-B", "en-GB-Studio-C"]
+    multi = m.conversation(m.parse_task("voices: google-multi\nnotes\n"))["text_to_speech"]
+    assert multi["default_tts_model"] == "geminimulti" and multi["geminimulti"] == {
+        "default_voices": {"question": "R", "answer": "S"}, "model": "en-US-Studio-MultiSpeaker"}
+    assert "texttospeech.googleapis.com" in registry.load_one("podcastfy").manifest.models.intercept
+    with pytest.raises(ValueError, match="two of Google's voices"):
+        m.parse_task("voices: google echo\nnotes\n")
 
 
 @pytest.mark.parametrize("text, why", [

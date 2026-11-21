@@ -14,10 +14,13 @@
 #   integrity check, attribution_guard.py, passes on the unmodified copy);
 # * a brief (brief.md): the Quick route (no confirmation stops: nobody is there to confirm),
 #   its pictures, narration and pages, and where the deck goes.
-# Everything of it is in its environment: its narration (edge-tts, Microsoft's free voices,
-# and its other voice providers), its AI pictures (its OpenAI backend at Haskap's image route,
-# network.images, paid by the person's OpenAI API key; its other backends need the person's
-# own key with each, which Haskap cannot connect yet), its picture search (Openverse and
+# Everything of it is in its environment: its narration (edge-tts, Microsoft's free voices;
+# ElevenLabs and MiniMax on the person's own accounts), its AI pictures (its OpenAI backend at
+# Haskap's image route, network.images, paid by the person's OpenAI API key or OpenRouter key;
+# its Gemini and OpenRouter backends at Haskap's Gemini and OpenRouter routes, pack.tool_routes;
+# its fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax and
+# ModelScope backends on the person's own accounts, connected on its page, their keys in its
+# run's own ~/.ppt-master/.env, pack.accounts_env), its picture search (Openverse and
 # Wikimedia need no key) and page fetching through the public-web way out, and its local web
 # editor (flask), opened through the run's live preview. Its PDF and notebook converters are
 # in (PyMuPDF 1.x, AGPL-3.0, installed unchanged; nbconvert). Its deck is a `deck` result: checked to be a PowerPoint file, each slide drawn by Haskap's own
@@ -58,6 +61,15 @@ pack:
     - {name: ppt-master, path: skills/ppt-master, risk: R1}
   python: venv
   brief: brief.md
+  # Its Gemini and OpenRouter picture backends' own clients, at the proxy on the run's grants
+  # (their documented base-URL and key variables): paid by the Gemini API key and the
+  # OpenRouter key, reserved and charged inside the run's spending limit.
+  tool_routes:
+    - {provider: gemini, base_url_env: GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
+    - {provider: openrouter, base_url_env: OPENROUTER_BASE_URL, key_env: OPENROUTER_API_KEY}
+  # The keys of its picture and voice services' accounts the person connected, where its
+  # scripts read them (config.py: ~/.ppt-master/.env), for the run only.
+  accounts_env: .ppt-master/.env
 entry_points:
   - id: make-deck
     summary: >-
@@ -80,6 +92,12 @@ network:
   web: public
   # Its AI pictures: its OpenAI backend at Haskap's image route (harness.runtime.images).
   images: true
+  # Its Gemini picture backend (google-genai), at Haskap's Gemini route.
+  gemini: true
+# Its picture and voice services on the person's own accounts (harness.entries.accounts),
+# connected on its page's Setup: each billed to that account by its service.
+accounts: [fal, bfl, ideogram, stability, replicate, siliconflow, minimax, modelscope,
+           elevenlabs]
 sandbox:
   workspace: rw
   # Its local web editor (flask), opened by the person from the run's page while it runs.
@@ -101,11 +119,12 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R1
+  tier: R2
   reasons:
     - Its host runs ppt-master's Python scripts on the slides it writes, inside the sandbox; each command is checked before it runs.
     - "It reaches the public web through Haskap's way out: its narration sends each slide's notes to Microsoft's free speech service, and its picture search and page fetching read public sites; every connection is recorded."
-    - "Its AI pictures are made with OpenAI's image models, paid by your OpenAI API key inside the run's spending limit."
+    - "Its AI pictures are made with OpenAI's image models (paid by your OpenAI API key, or your OpenRouter key without one), Gemini's (your Gemini API key) or OpenRouter's (your OpenRouter key), each reserved and charged inside the run's spending limit."
+    - "With your own fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax, ModelScope or ElevenLabs account connected on its page, it makes pictures or narration there: those services bill your account directly, outside Haskap's spending limit, and their keys are in its host's sandbox for the run, where its agent can read them."
 tests:
   offline: [tests/entries/test_ppt_master_pack.py]
   live: [claude_sub, chatgpt_sub]

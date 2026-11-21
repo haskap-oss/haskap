@@ -1,0 +1,50 @@
+# config/speech-prices.yaml
+# Purpose: The pinned prices of speech an entry makes through Haskap's proxy (/audio/speech,
+#   harness.runtime.speech), and the bounds its worst case is reserved at.
+# Used by: harness.runtime.speech.
+#
+# OpenAI's speech models, as its pricing page gives them (read 2026-11-20): tts-1 and tts-1-hd
+# per million characters of input; gpt-4o-mini-tts per million text input tokens and audio
+# output tokens. Its speech API reads at most 4096 characters a request.
+pinned: "2026-11-20"
+sources:
+  openai: https://developers.openai.com/api/docs/pricing
+max_input_chars: 4096
+# Haskap's bound on how slowly speech reads at speed 1 (characters a second): a request's longest
+# audio is its characters at this rate, divided by its speed.
+slowest_chars_per_second: 8
+# gpt-4o-mini-tts's audio tokens a second: OpenAI's estimate of $0.015 a minute at $12 per
+# million audio tokens (1,250 a minute).
+audio_tokens_per_second: 20.84
+openai:
+  tts-1: {per_million_chars: 15.00}
+  tts-1-hd: {per_million_chars: 30.00}
+  gpt-4o-mini-tts: {text_input: 0.60, audio_output: 12.00}
+# Google Cloud Text-to-Speech (texttospeech.googleapis.com) on a Google API key (the Gemini API
+# key, harness.runtime.cloud_tts), as its pricing page gives them (read 2026-11-20): per million
+# characters of input, spaces, newlines and SSML tags included (all but <mark>), by voice family
+# (the family named in the voice's name). Journey voices are Chirp HD voices. A voice of a family
+# not listed here is charged at the highest listed rate (Studio's).
+google_cloud_tts:
+  source: https://cloud.google.com/text-to-speech/pricing
+  max_input_bytes: 5000
+  per_million_chars:
+    Standard: 4.00
+    Wavenet: 4.00
+    Neural2: 16.00
+    Polyglot: 16.00
+    Studio: 160.00
+    Chirp3-HD: 30.00
+    Chirp-HD: 30.00
+    Journey: 30.00
+    Instant-Custom: 60.00
+  # Gemini-TTS models (voice.modelName): per million text tokens in and audio tokens out, 25
+  # audio tokens a second of audio (through December 31, 2026).
+  gemini_tts:
+    gemini-3.8-flash-tts: {text_input: 0.50, audio_output: 9.00}
+    gemini-3.8-flash-lite-tts: {text_input: 0.50, audio_output: 6.00}
+    gemini-3.1-flash-tts: {text_input: 1.00, audio_output: 20.00}
+    gemini-2.5-flash-tts: {text_input: 0.50, audio_output: 10.00}
+    gemini-2.5-flash-lite-preview-tts: {text_input: 0.50, audio_output: 10.00}
+    gemini-2.5-pro-tts: {text_input: 1.00, audio_output: 20.00}
+  audio_tokens_per_second: 25

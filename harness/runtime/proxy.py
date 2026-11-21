@@ -57,6 +57,8 @@ from harness.providers import limits, wire
 # Where each adapter's requests go, from the provider registry. A dict so a
 # stand-in can point an adapter at a local listener (tests, the demo).
 UPSTREAM = {a.id: a.base_url for a in providers.registry().values() if a.protocols}
+# Google Cloud Text-to-Speech's address (harness.runtime.cloud_tts.BASE), on the Gemini API key.
+CLOUD_TTS_BASE = "https://texttospeech.googleapis.com"
 
 # A grant minted without an adapter is routed by its path to Anthropic or
 # OpenAI (classify_route). A grant with an
@@ -208,6 +210,10 @@ class Grant:
     # Whether its entry uses Gemini itself (manifest network.gemini): its requests on Gemini's
     # native API (harness.runtime.gemini.PATH) are sent, paid by the Gemini API key.
     gemini: bool = False
+    # Whether its entry makes speech with OpenAI's voices (manifest network.speech): its
+    # requests on the speech route (harness.runtime.speech.ROUTE) are sent, paid by an OpenAI
+    # API key.
+    speech: bool = False
 
 
 # How long a request on a held grant waits before it is refused unsent (its entry stays
@@ -537,7 +543,8 @@ class ProxyState:
              call_id: str = "", adapter: str = "", auth=None,
              note: dict | None = None, entry_id: str = "", ttl: float | None = None,
              hosted_tools: frozenset[str] | None = None, rehost: str = "",
-             images: bool = False, gemini: bool = False) -> tuple[str, str]:
+             images: bool = False, gemini: bool = False,
+             speech: bool = False) -> tuple[str, str]:
         token = "hx-" + secrets.token_urlsafe(24)
         grant_id = "grant-" + secrets.token_hex(6)
         if entry_id and hosted_tools is None:
@@ -549,6 +556,7 @@ class ProxyState:
                 expires_at=(time.time() + ttl) if ttl is not None else None,
                 hosted_tools=hosted_tools, rehost=rehost if entry_id else "",
                 images=bool(images and entry_id), gemini=bool(gemini and entry_id),
+                speech=bool(speech and entry_id),
             )
         return token, grant_id
 
@@ -1349,6 +1357,17 @@ class _Handler(BaseHTTPRequestHandler):
             # An entry's own Gemini client (harness.runtime.gemini): paid by the Gemini API
             # key, whatever the run's own connection is.
             return self._gemini(grant, route, got)
+        from harness.runtime import cloud_tts as cloud_tts_mod
+        from harness.runtime import speech as speech_mod
+
+        if cloud_tts_mod.PATH.match(route):
+            # Google Cloud Text-to-Speech (harness.runtime.cloud_tts), from an entry's
+            # intercepted texttospeech.googleapis.com: paid by the Gemini API key.
+            return self._cloud_tts(grant, route)
+        if route == speech_mod.ROUTE:
+            # An entry's speech with OpenAI's voices (harness.runtime.speech): paid by an OpenAI
+            # API key, whatever the run's own connection is.
+            return self._speech(grant, route)
         if route == "/images" and grant is not None and grant.adapter == "openrouter":
             # OpenRouter's own Image API, from a tool whose openrouter.ai is intercepted
             # (harness.runtime.openrouter_images).
@@ -1760,6 +1779,244 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
                                           else None) or ("text/event-stream" if req.stream
                                                          else "application/json"))
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    # Answers a speech request (harness.runtime.speech.ROUTE) on an entry grant that may make
+    # speech: paid by an OpenAI API key whatever the grant's own route; read for its model, text
+    # and speed, refused unsent without a pinned price, counted against the run's request limit,
+    # reserved at its worst case inside the run's spending limit and the day's cap on keys, sent
+    # with the key, charged per character (tts-1, tts-1-hd) or from its usage or its audio's
+    # length (gpt-4o-mini-tts; its worst case when neither can be told), and recorded. Without an
+    # OpenAI key, the client is told what to connect.
+    def _speech(self, grant: Grant | None, route: str) -> None:
+        from harness.runtime import key_spend_cap, switchgate
+        from harness.runtime import speech as speech_mod
+        from harness.subscription import request_limit
+
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider=speech_mod.PAYER, route=route, status=0)
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        refusal = self.state.cap_refusal(grant)
+        if refusal:
+            return self._reject(400, refusal, call)
+        if not grant.speech:
+            return self._reject(403, "this entry does not make speech with OpenAI's voices (its "
+                                     "manifest's network.speech); not sent", call)
+        refusal = self._picture_payer_refusal(grant, speech_mod.PAYER)
+        if refusal:
+            from harness.runtime import images as images_mod
+
+            return self._reject(403, speech_mod.CONNECT if refusal == images_mod.CONNECT
+                                else refusal, call)
+        call.billing = "api"
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        try:
+            req = speech_mod.read(raw)
+        except speech_mod.SpeechError as exc:
+            return self._reject(400, f"the request could not be read: {exc}", call)
+        price = speech_mod.price_of(req.model)
+        call.model = f"{speech_mod.PAYER}/{req.model}"
+        if price is None:
+            return self._reject(400, f"no price is pinned for the speech model {req.model}, so "
+                                     "its cost cannot be bounded; not sent", call)
+        worst = speech_mod.worst_usd(price, req)
+        call.call_id = grant.call_id
+        call.request_id = "req-" + secrets.token_hex(6)
+        refusal = request_limit.take_one(call.request_id, note=grant.note)
+        if refusal:
+            return self._reject(400, refusal, call)
+        refusal = key_spend_cap.refusal(worst)
+        reserved = None
+        ledger = self.state.ledger
+        if not refusal and ledger is not None:
+            _limit, reserved, refusal, _waited = ledger.reserve_request(
+                call_id=grant.call_id, request_id=call.request_id, input_usd=worst,
+                output_rate=0.0, requested=1, minimum=1)
+        self.state.record_sent({
+            "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
+            "role": grant.role, "provider": speech_mod.PAYER, "model": call.model,
+            "kind": "speech", "characters": req.chars,
+            "bound_usd": round(reserved if reserved is not None else worst, 6),
+            "refused": refusal})
+        call.reserved_usd = round(reserved, 6) if reserved is not None else None
+        if refusal:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.refuse(grant.call_id, refusal)
+            return self._reject(400, refusal, call)
+        saved, self.path = self.path, route
+        try:
+            status, out, headers = self._forward(
+                speech_mod.PAYER, self.state.upstream_key(speech_mod.PAYER) or "", raw,
+                stream=False, auth=grant.auth)
+        except (switchgate.Refused, switchgate.Unknown) as exc:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, 0.0)
+            return self._reject(503 if isinstance(exc, switchgate.Unknown) else 403,
+                                f"{exc}; not sent", call)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, None)
+            key_spend_cap.add(worst)
+            return self._reject(502, f"upstream unreachable: {exc}", call)
+        finally:
+            self.path = saved
+        if not isinstance(out, bytes):
+            try:
+                out = out.read()
+            finally:
+                with contextlib.suppress(Exception):
+                    out.close()
+        call.status = status
+        if status == 200:
+            spent, usage = speech_mod.cost(price, req, out)
+            if spent is None:
+                spent = worst
+            call.usage = {"prompt": int(usage.get("prompt") or 0), "cache_read": 0,
+                          "cache_write": 0, "output": int(usage.get("output") or 0)}
+        else:
+            spent = 0.0 if status in NOT_PROCESSED or 400 <= status < 500 else worst
+        call.calculated_usd = round(spent, 6)
+        call.exceeded = bool(reserved is not None and spent > reserved + 1e-9)
+        if ledger is not None:
+            ledger.request_done(grant.call_id, call.request_id, spent, grant.role, call.model)
+        key_spend_cap.add(spent)
+        self.state.record(call)
+        self.send_response(status)
+        self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
+                                          else None) or "application/octet-stream")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    # Answers a Google Cloud Text-to-Speech request (harness.runtime.cloud_tts.PATH) on an entry
+    # grant that uses Gemini (manifest network.gemini) or a grant on the Gemini connection: paid
+    # by the Gemini API key, sent to texttospeech.googleapis.com with it as x-goog-api-key (the
+    # grant never sent on); read, refused unsent without a pinned price, counted against the
+    # run's request limit, reserved at its worst case inside the run's spending limit and the
+    # day's cap on keys, charged per character by its voice's family (or per token and second
+    # for a Gemini-TTS model), and recorded. Without a Gemini key, the client is told what to
+    # connect.
+    def _cloud_tts(self, grant: Grant | None, route: str) -> None:
+        from harness.runtime import cloud_tts as ct
+        from harness.runtime import images as images_mod
+        from harness.runtime import key_spend_cap, switchgate
+        from harness.subscription import request_limit
+
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider=ct.PAYER, route=route, status=0)
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        refusal = self.state.cap_refusal(grant)
+        if refusal:
+            return self._reject(400, refusal, call)
+        if not grant.gemini and grant.adapter != ct.PAYER:
+            return self._reject(403, "this entry does not use Google's services itself (its "
+                                     "manifest's network.gemini); not sent", call)
+        refusal = self._picture_payer_refusal(grant, ct.PAYER)
+        if refusal:
+            return self._reject(403, ct.CONNECT if refusal == images_mod.CONNECT else refusal,
+                                call)
+        call.billing = "api"
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        try:
+            req = ct.read(raw)
+        except ct.TTSError as exc:
+            return self._reject(400, f"the request could not be read: {exc}", call)
+        call.model = f"google-cloud-tts/{req.model or req.voice or 'default'}"
+        worst = ct.worst_usd(req)
+        if worst is None:
+            return self._reject(400, f"no price is pinned for the speech model {req.model}, so "
+                                     "its cost cannot be bounded; not sent", call)
+        call.call_id = grant.call_id
+        call.request_id = "req-" + secrets.token_hex(6)
+        refusal = request_limit.take_one(call.request_id, note=grant.note)
+        if refusal:
+            return self._reject(400, refusal, call)
+        refusal = key_spend_cap.refusal(worst)
+        reserved = None
+        ledger = self.state.ledger
+        if not refusal and ledger is not None:
+            _limit, reserved, refusal, _waited = ledger.reserve_request(
+                call_id=grant.call_id, request_id=call.request_id, input_usd=worst,
+                output_rate=0.0, requested=1, minimum=1)
+        self.state.record_sent({
+            "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
+            "role": grant.role, "provider": ct.PAYER, "model": call.model, "kind": "speech",
+            "characters": req.chars,
+            "bound_usd": round(reserved if reserved is not None else worst, 6),
+            "refused": refusal})
+        call.reserved_usd = round(reserved, 6) if reserved is not None else None
+        if refusal:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.refuse(grant.call_id, refusal)
+            return self._reject(400, refusal, call)
+        # The query without any key= the client sent (its grant): never sent on.
+        query = urllib.parse.parse_qsl(self.path.split("?", 1)[1]) if "?" in self.path else []
+        query = [(k, v) for k, v in query if k != "key"]
+        saved = self.path
+        self.path = route + ("?" + urllib.parse.urlencode(query) if query else "")
+        try:
+            status, out, _headers = self._forward(
+                ct.PAYER, self.state.upstream_key(ct.PAYER) or "", raw, stream=False,
+                auth=grant.auth, key_header="x-goog-api-key", base_url=CLOUD_TTS_BASE)
+        except (switchgate.Refused, switchgate.Unknown) as exc:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, 0.0)
+            return self._reject(503 if isinstance(exc, switchgate.Unknown) else 403,
+                                f"{exc}; not sent", call)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, None)
+            key_spend_cap.add(worst)
+            return self._reject(502, f"upstream unreachable: {exc}", call)
+        finally:
+            self.path = saved
+        if not isinstance(out, bytes):
+            try:
+                out = out.read()
+            finally:
+                with contextlib.suppress(Exception):
+                    out.close()
+        call.status = status
+        if status == 200:
+            spent = ct.cost(req, out)
+            spent = worst if spent is None else spent
+            call.usage = {"prompt": req.chars, "cache_read": 0, "cache_write": 0, "output": 0}
+        else:
+            spent = 0.0          # Google bills only the speech it made
+        call.calculated_usd = round(spent, 6)
+        call.exceeded = bool(reserved is not None and spent > reserved + 1e-9)
+        if ledger is not None:
+            ledger.request_done(grant.call_id, call.request_id, spent, grant.role, call.model)
+        key_spend_cap.add(spent)
+        self.state.record(call)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)
@@ -2737,7 +2994,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _forward(self, provider: str, key: str, body: bytes,
                  stream: bool = False, auth=None,
                  content_type: str = "application/json", strip_base: str = "",
-                 key_header: str = "") -> tuple[int, Any, Any]:
+                 key_header: str = "", base_url: str = "") -> tuple[int, Any, Any]:
         a = providers.adapter(provider)
         from harness.paths import is_loopback, local_only
 
@@ -2751,7 +3008,9 @@ class _Handler(BaseHTTPRequestHandler):
         if region and not official:
             return 403, json.dumps({"error": {"message": f"no endpoint for the region {region!r} "
                                                          "saved with this key; not sent"}}).encode(), None
-        base = UPSTREAM.get(slot) or official or plan_base(provider)
+        # (``base_url``: another of the provider's APIs on its own host, such as Google Cloud
+        # Text-to-Speech on a Google API key.)
+        base = base_url or UPSTREAM.get(slot) or official or plan_base(provider)
         if not base and provider == LOCAL:
             # The person's own server, at the address saved in Settings (read now).
             from harness.providers import local_models

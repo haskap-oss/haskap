@@ -13,8 +13,14 @@
 #     default, Edge TTS, which sends the script to Microsoft's read-aloud service through the
 #     public-web way out; or, with ``voices: elevenlabs`` (optionally two of its voice
 #     names), ElevenLabs on the person's own ElevenLabs account (harness.entries.accounts,
-#     connected on its page; its key only in the run's own .env). OpenAI's own voices and
-#     Google's are its other providers' (see the manifest);
+#     connected on its page; its key only in the run's own .env); or, with ``voices: openai``
+#     (optionally two of OpenAI's voices and its model), OpenAI's own voices: the same "openai"
+#     provider at Haskap's speech route (harness.runtime.speech) with the run's grant token as
+#     its key, paid by an OpenAI API key per character; or, with ``voices: google``
+#     (optionally two of its voice names) or ``voices: google-multi``, Google Cloud
+#     Text-to-Speech's voices (its "gemini" and "geminimulti" providers), their client on its
+#     REST transport through the interception of texttospeech.googleapis.com to Haskap's route
+#     for it (harness.runtime.cloud_tts), paid by the Gemini API key per character;
 #   * its two LangChain Hub prompts are served on loopback from pinned copies
 #     (LANGSMITH_ENDPOINT), never pulled from LangChain Hub;
 #   * the pages the task names are read through Haskap's fetch; its documents are the
@@ -38,6 +44,7 @@ from pathlib import Path
 
 from adapters._shared import model_env, pinned_files, search_env
 from adapters.kokoro_onnx_adapter import runner as kokoro
+from harness.entries import broker
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -72,6 +79,19 @@ _EDGE_VOICE = re.compile(r"^[a-z]{2,3}-[A-Z]{2,4}-[A-Za-z]+Neural$")
 EDGE_VOICES = ("en-US-JennyNeural", "en-US-EricNeural")
 # ElevenLabs' two voices by default (its own config's).
 ELEVENLABS_VOICES = ("Chris", "Jessica")
+# OpenAI's own voices (its speech API's), its two by default and its model by default (its own
+# config's), and the speech models Haskap prices (harness.runtime.speech).
+OPENAI_VOICES = frozenset({"alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova",
+                           "sage", "shimmer", "verse", "marin", "cedar"})
+OPENAI_DEFAULT_VOICES = ("echo", "shimmer")
+OPENAI_MODELS = ("tts-1-hd", "tts-1", "gpt-4o-mini-tts")
+# Google Cloud Text-to-Speech's voices (its "gemini" provider: en-US-Journey-D and the like),
+# its two by default (its own config's); and its multi-speaker Studio voice's two speakers (its
+# "geminimulti" provider).
+_GOOGLE_VOICE = re.compile(r"^[a-z]{2,3}-[A-Z]{2,4}-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$")
+GOOGLE_VOICES = ("en-US-Journey-D", "en-US-Journey-O")
+GOOGLE_MULTI = ("R", "S")
+GOOGLE_MULTI_MODEL = "en-US-Studio-MultiSpeaker"
 # The links its own YouTube transcriber reads (its config's youtube_url_patterns).
 _YOUTUBE = re.compile(r"^https?://(www\.|m\.)?(youtube\.com/(watch|shorts|live)|youtu\.be/)")
 
@@ -108,9 +128,31 @@ def parse_task(text: str) -> dict:
     only = settings.get("transcript-only", "no").lower()
     if only not in ("yes", "no"):
         raise ValueError("transcript-only: must be yes or no")
-    tts = "openai"
+    tts, openai_model = "openai", ""
     said = settings.get("voices", "").strip()
-    if said.lower().startswith("elevenlabs"):
+    if said.lower().startswith("google-multi"):
+        # Google's multi-speaker Studio voice, through Haskap's Cloud Text-to-Speech route.
+        tts, voices = "geminimulti", GOOGLE_MULTI
+    elif said.lower().startswith("google"):
+        # Google Cloud Text-to-Speech's voices, through Haskap's route for it on the Gemini key.
+        tts = "gemini"
+        names = tuple(v.strip() for v in said[6:].split(",") if v.strip())
+        voices = names or GOOGLE_VOICES
+        if len(voices) != 2 or not all(_GOOGLE_VOICE.match(v) for v in voices):
+            raise ValueError("voices: google names two of Google's voices after it, such as "
+                             "google en-GB-Studio-B, en-GB-Studio-C (or none, for its own), or "
+                             "voices: google-multi for its two-speaker Studio voice")
+    elif said.lower().startswith("openai"):
+        # OpenAI's own voices, through Haskap's speech route on an OpenAI API key.
+        names = [v.strip() for v in said[6:].split(",") if v.strip()]
+        openai_model = next((n for n in names if n in OPENAI_MODELS), OPENAI_MODELS[0])
+        names = [n for n in names if n not in OPENAI_MODELS]
+        voices = tuple(names) or OPENAI_DEFAULT_VOICES
+        if len(voices) != 2 or not all(v in OPENAI_VOICES for v in voices):
+            raise ValueError("voices: openai names two of OpenAI's voices after it, such as "
+                             "openai echo, shimmer (and a model: tts-1-hd, tts-1 or "
+                             "gpt-4o-mini-tts), or none for its own")
+    elif said.lower().startswith("elevenlabs"):
         tts = "elevenlabs"
         names = tuple(v.strip() for v in said[10:].split(",") if v.strip())
         voices = names or ELEVENLABS_VOICES
@@ -138,6 +180,7 @@ def parse_task(text: str) -> dict:
     return {"urls": urls, "notes": "\n".join(notes).strip(), "language": language,
             "longform": length == "long", "transcript_only": only == "yes",
             "voices": list(voices), "tts": tts, "name": settings.get("name", ""),
+            "openai_model": openai_model,
             "tagline": settings.get("tagline", ""),
             "style": [s.strip() for s in settings.get("style", "").split(",") if s.strip()],
             "instructions": settings.get("instructions", ""),
@@ -186,11 +229,13 @@ def conversation(req: dict) -> dict:
                "temp_audio_dir": "data/audio/tmp/",
                "audio_format": "mp3",
                **({req["tts"]: {"default_voices": {"question": req["voices"][0],
-                                                   "answer": req["voices"][1]}}}
-                  if req.get("tts") in ("edge", "elevenlabs") else
+                                                   "answer": req["voices"][1]},
+                                **({"model": GOOGLE_MULTI_MODEL}
+                                   if req["tts"] == "geminimulti" else {})}}
+                  if req.get("tts") in ("edge", "elevenlabs", "gemini", "geminimulti") else
                   {"openai": {"default_voices": {"question": req["voices"][0],
                                                  "answer": req["voices"][1]},
-                              "model": "kokoro"}})}}
+                              "model": req.get("openai_model") or "kokoro"}})}}
     for key, value in (("podcast_name", req["name"]), ("podcast_tagline", req["tagline"]),
                        ("conversation_style", req["style"]),
                        ("user_instructions", req["instructions"])):
@@ -260,7 +305,11 @@ class _Runner:
         # .env (its Config reads it there), never in its environment.
         # Its Gemini client's key is a placeholder: the in-jail forwarder replaces whatever it
         # sends with the run's grant (manifest intercept), and the proxy adds the real key.
-        env_file = "OPENAI_API_KEY=kokoro\nGEMINI_API_KEY=haskap-intercepted\n" + (
+        # OpenAI's own voices: its "openai" voice at Haskap's speech route, the run's grant token
+        # as its key (harness.runtime.speech: paid by an OpenAI API key, per character).
+        speaks = req["tts"] == "openai" and bool(req.get("openai_model"))
+        voice_key = ctx.proxy_token if speaks else "kokoro"
+        env_file = f"OPENAI_API_KEY={voice_key}\nGEMINI_API_KEY=haskap-intercepted\n" + (
             f"ELEVENLABS_API_KEY={keys['ELEVENLABS_API_KEY']}\n"
             if req["tts"] == "elevenlabs" else "")
         (work / ".env").write_text(env_file, encoding="utf-8")
@@ -285,7 +334,8 @@ class _Runner:
             # LiteLLM's own price list, not fetched; no telemetry.
             "LITELLM_LOCAL_MODEL_COST_MAP": "True", "LITELLM_TELEMETRY": "False",
             # Its "openai" voice: Kokoro on loopback.
-            "OPENAI_BASE_URL": f"http://127.0.0.1:{LOOP_PORT}/v1",
+            "OPENAI_BASE_URL": (f"http://127.0.0.1:{broker.PROXY_PORT}" if speaks
+                                else f"http://127.0.0.1:{LOOP_PORT}/v1"),
             # Its LangChain Hub prompts, from the pinned copies; no tracing.
             "LANGSMITH_ENDPOINT": f"http://127.0.0.1:{LOOP_PORT}",
             "LANGCHAIN_ENDPOINT": f"http://127.0.0.1:{LOOP_PORT}",

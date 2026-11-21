@@ -11,6 +11,7 @@
 #     - its two LangChain Hub prompts, from the pinned copies in its installation, at the
 #       LangSmith API's address for a prompt commit (/commits/<owner>/<prompt>/<commit>), which
 #       hub.pull reaches through LANGSMITH_ENDPOINT. Any other prompt is not found.
+#   * for its Google voices, their Cloud Text-to-Speech client speaks REST (rest_speech).
 # Used by: adapters/podcastfy_adapter/runner.py (this folder and adapters/_shared/injail are on
 #   PYTHONPATH inside the jail; run as ``python -m haskap_podcastfy_run``);
 #   tests/entries/test_podcastfy_adapter.py. Runs under the entry's own Python.
@@ -122,6 +123,24 @@ def inline_picture(path: Path) -> str:
 YOUTUBE = re.compile(r"^https?://(www\.|m\.)?(youtube\.com/(watch|shorts|live)|youtu\.be/)")
 
 
+# Its Google voices' client (google-cloud-texttospeech's TextToSpeechClient) made with its
+# documented REST transport (transport="rest", HTTPS and JSON) in place of gRPC: so its
+# requests to texttospeech.googleapis.com are ones the run's interception reads and sends to
+# Haskap's proxy (gRPC's HTTP/2 is not). Its own code is unchanged; only the client's transport
+# option is given.
+def rest_speech() -> None:
+    from google.cloud import texttospeech_v1beta1 as tts
+
+    made = tts.TextToSpeechClient
+
+    class RestClient(made):  # type: ignore[misc, valid-type]
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault("transport", "rest")
+            super().__init__(*args, **kwargs)
+
+    tts.TextToSpeechClient = RestClient
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Make a podcast with Podcastfy.")
     ap.add_argument("--request", required=True, help="the run's request (JSON)")
@@ -165,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
         print("nothing could be read to make the podcast from", file=sys.stderr)
         return 2
 
+    if req.get("tts") in ("gemini", "geminimulti"):
+        rest_speech()
     import kokoro_speech
 
     speech = kokoro_speech.Speech(args.kokoro_model, args.kokoro_voices, args.ffmpeg)

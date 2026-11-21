@@ -331,3 +331,42 @@ def test_a_running_runs_browser_pages_and_its_approval(journey, tmp_path):
         page.close()
         driver.kill()
         driver.wait()
+
+
+# A run that stopped because something was not connected offers Connect in place on its page:
+# a connection that makes images (refused by the proxy) and its entry's own account (named by
+# its failure), each opening its own Connect pop-up; nothing scrolls sideways on a phone.
+def test_a_run_that_needed_a_connection_offers_connect_in_place(journey, tmp_path,
+                                                                monkeypatch):
+    from harness.runtime import images
+    from harness.ui import run_connect
+
+    monkeypatch.setattr(run_connect, "_connected", lambda pid: False)
+    state = journey["state"]
+    state.host_runs_root = tmp_path / "host-runs"
+    d = _waiting(state.host_runs_root, "host-20261120-100000-cccccc", entry="podcastfy")
+    (d / "host" / "status.json").write_text(json.dumps({
+        "status": "ended", "outcome": "failed",
+        "detail": "Podcastfy failed: its ElevenLabs voices need your ElevenLabs account"}))
+    (d / "proxy.jsonl").write_text(json.dumps({"status": 403, "reason": images.CONNECT}) + "\n")
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#entryrun/{d.name}';"
+                " await until(() => document.querySelector('[data-part=entry-run-connect]'), 20000);"
+                " return 1")
+        rows = page.js("return [...document.querySelectorAll('[data-part=entry-run-connect-row]')]"
+                       ".map(r => [r.dataset.kind, r.dataset.route || r.dataset.account, r.innerText])")
+        assert [(k, w) for k, w, _t in rows] == [("provider", "openai"),
+                                                 ("provider", "openrouter"),
+                                                 ("account", "elevenlabs")], rows
+        assert "needs your ElevenLabs, which isn’t connected" in rows[2][2]
+        page.size(390, 844)
+        assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
+        page.size(1280, 900)
+        page.js("document.querySelector('[data-account=elevenlabs] [data-part=entry-run-connect-button]').click();"
+                " await until(() => document.querySelector('[data-part=entry-account-pop]'), 10000); return 1")
+        assert "Connect ElevenLabs" in page.js(
+            "return document.querySelector('[data-part=entry-account-pop]').innerText")
+        assert not page.errors, page.errors
+    finally:
+        page.close()

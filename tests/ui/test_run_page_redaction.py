@@ -172,17 +172,19 @@ def test_the_explanation_agrees_with_the_pickers_for_every_set_of_connections():
 
 
 # With only GLM connected, the recovery links each provider card that serves an
-# image-reading model (Anthropic, OpenAI, Kimi) once and never GLM.
+# image-reading model (Anthropic, OpenAI, Kimi, OpenRouter, Gemini) once and never GLM.
 def test_with_nothing_that_reads_images_connected_every_provider_that_could_is_linked_once():
     rts = _routes(("glm", "glm-coding"))
     fix = resolve.vision_recovery(rts)
     assert fix["state"] == "no_credentials" and fix["capability"] == "vision"
     assert {link["anchor"] for link in fix["links"]} == {
-        f"#settings/models/{c}" for c in {CARD_OF[i] for i in ("anthropic", "openai", "kimi", "openrouter")}}
+        f"#settings/models/{c}"
+        for c in {CARD_OF[i] for i in ("anthropic", "openai", "kimi", "openrouter", "gemini")}}
     assert len({link["anchor"] for link in fix["links"]}) == len(fix["links"])
     assert not any(link["anchor"].endswith("/glm") for link in fix["links"])
     # What the message tells to connect is every provider that serves such a model.
-    assert all(name in fix["message"] for name in ("Anthropic", "OpenAI", "Kimi", "OpenRouter"))
+    assert all(name in fix["message"]
+               for name in ("Anthropic", "OpenAI", "Kimi", "OpenRouter", "Gemini"))
 
 
 # A Kimi connection turned off, at its balance limit, or with a rejected key is named as

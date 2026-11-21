@@ -218,8 +218,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     # Whether its tools use Gemini themselves (network.gemini, its own or its pack's).
     uses_gemini = bool(getattr(m.network, "gemini", False)
                        or (pack is not None and getattr(pack.manifest.network, "gemini", False)))
+    # Whether it makes speech with OpenAI's voices (network.speech, its own or its pack's).
+    makes_speech = bool(getattr(m.network, "speech", False)
+                        or (pack is not None and getattr(pack.manifest.network, "speech", False)))
     token, grant_id = (_model_grant(m, proxy_state, entry.id, provider, connection, call_id,
-                                    images=makes_images, gemini=uses_gemini)
+                                    images=makes_images, gemini=uses_gemini,
+                                    speech=makes_speech)
                        if calls_model else ("", ""))
     # A second connection's grant: the same admitted call, so the same budget and bounds.
     more, second_grants = (), []
@@ -249,7 +253,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 continue
             tok, gid = _model_grant(m, proxy_state, entry.id, prov, "api_key", call_id,
                                     images=makes_images, gemini=uses_gemini,
-                                    search=tool_search)
+                                    search=tool_search, speech=makes_speech)
             tool_tokens[prov] = tok
             tool_grants.append(gid)
     # A grant of its own for Haskap's search service, for an entry that needs web search
@@ -283,6 +287,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     risky = m.controls["risky_commands"] in ("environment-shim", "hooks", "execve-audit")
     used = [connection, *(c.connection for c in more)] if calls_model else []
     ran = False
+    account_env = None
     try:
         ctx = RunContext(
             entry=entry, entry_point=point, install_dir=installed, workspace=workspace,
@@ -302,6 +307,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             plan = _replace_routes(plan, env={**route_env(routes_of, tool_tokens),
                                               **dict(plan.env)})
+        if pack is not None and pack.manifest.pack is not None \
+                and pack.manifest.pack.accounts_env:
+            # Its tools' own keys (the accounts it declares that the person connected): in a
+            # .env file under its host's home, in the run's private scratch, removed when the
+            # run ends (pack.accounts_env).
+            account_env = _write_accounts_env(pack.manifest, plan, scratch)
         if pack is not None and makes_images and token:
             # A skill pack that makes images: its tools find OpenAI's Images API at the proxy,
             # on the run's grant (harness.runtime.images), unless its host set them itself.
@@ -510,6 +521,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                              *((g, "tool_route") for g in tool_grants),
                                              (search_grant, "search"))
                    if gid and (r := proxy_state.revoke_grant(gid)) is not None]
+        if account_env is not None:
+            # Its tools' keys are not left behind (pack.accounts_env).
+            with contextlib.suppress(OSError):
+                account_env.unlink(missing_ok=True)
         if not ran:
             with contextlib.suppress(Exception):
                 _grants_ended(revoked, (pack or entry).id, "failed", emit)
@@ -644,6 +659,32 @@ def _tool_routes(m, pack) -> tuple[tuple, tuple]:
     return routes, tuple(dict.fromkeys(hosts))
 
 
+# Writes the keys of the accounts pack manifest ``m`` declares that the person connected
+#   (harness.entries.accounts.env_for) into its tools' .env file (m.pack.accounts_env, under
+#   ``plan``'s HOME, which is in the run's private ``scratch``), mode 0600 in a 0700 folder.
+#   Nothing is logged.
+# Returns: The file written, or None when no account of it is connected.
+# Errors: EntryRefused when its home is not in the run's scratch, or a value is not one line.
+def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
+    from harness.entries import accounts
+
+    keys = accounts.env_for(m)
+    if not keys:
+        return None
+    home = Path(dict(plan.env).get("HOME") or scratch).resolve()
+    target = (home / m.pack.accounts_env).resolve()
+    if Path(scratch).resolve() not in target.parents:
+        raise EntryRefused(f"{m.name}'s keys would be written outside the run's own folder")
+    if any("\n" in v or "\r" in v for v in keys.values()):
+        raise EntryRefused(f"a saved key of {m.name}'s accounts is not one line; connect it "
+                           "again on its page")
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("".join(f"{k}={v}\n" for k, v in sorted(keys.items())))
+    return target
+
+
 # Returns: The variables each tool route is given: its base-URL variable the run's proxy in
 #   the jail, its key variable the run's grant token on its provider (``tokens``); a route
 #   whose provider has no grant is given nothing.
@@ -669,7 +710,7 @@ def _intercept_dir(tmp: Path, hosts, tokens: dict) -> Path:
 
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                  call_id: str, images: bool = False, gemini: bool = False,
-                 search: bool = False) -> tuple[str, str]:
+                 search: bool = False, speech: bool = False) -> tuple[str, str]:
     rehosted = m.models.connections.get(connection) == "rehost"
     # The provider's own web search only where its manifest allows it, or for its tools'
     # own grants (``search``) where its search is recorded (counted and recorded by the
@@ -682,7 +723,7 @@ def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
     return proxy_state.mint(role=f"entry:{entry_id}", entry_id=entry_id, adapter=provider,
                             call_id=call_id, ttl=proxy_grant_ttl(), hosted_tools=hosted,
                             rehost=connection if rehosted else "", images=images,
-                            gemini=gemini)
+                            gemini=gemini, speech=speech)
 
 
 # Mints the search grant of entry ``entry_id`` (manifest ``m``) for its run on provider route

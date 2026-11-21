@@ -66,11 +66,17 @@ models:
     kimi_sub: rehost
     glm_sub: rehost
     copilot_sub: rehost
+  # Its own Gemini search (search: gemini)'s google-genai client hard-codes Google's address:
+  # stood in for in its jail and sent to Haskap's Gemini route on the run's grant, paid by the
+  # Gemini API key.
+  intercept: [generativelanguage.googleapis.com]
 network:
   models: proxy-only
-  # Its web search (its analyst's SEARCH action) goes through Haskap's search service, in
-  # place of its own Gemini search, which needs a key (adapters/bambooai_adapter/shim).
+  # Its web search (its analyst's SEARCH action) goes through Haskap's search service
+  # (adapters/bambooai_adapter/shim), or, with search: gemini, its own Gemini search.
   search: haskap
+  # Its own Gemini search: Gemini with Google Search grounding, through Haskap's Gemini route.
+  gemini: true
 sandbox:
   workspace: ro
 compute:
@@ -96,6 +102,7 @@ risk:
   reasons:
     - "Runs the Python its model writes, unchecked inside the sandbox (its kernel runs each cell in its own process); every program a cell starts is checked at the kernel first."
     - Its jail has no network of its own; its model and its searches are reached only through Haskap's proxy, on the run's grants and limits.
+    - "With search: gemini, its own Gemini search sends its searches to Google (Google Search grounding, and the pages Gemini reads itself with URL context), paid by your Gemini API key within the run's spending limit; each search is recorded."
     - It reads only the data it is given and writes only its outputs and its scratch.
 tests:
   offline: [tests/entries/test_bambooai_adapter.py]

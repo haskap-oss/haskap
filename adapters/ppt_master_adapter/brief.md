@@ -13,13 +13,19 @@ the packages its scripts need, already installed: do not install anything.
 - **Nobody is there to confirm.** Use its **Quick** route ("quick generate"), which has no
   confirmation stops. Wherever it would ask the person, take its recommended default and say
   which in your summary.
-- **Its pictures, narration and pages work.** Generate pictures with its `image_gen.py` on
-  its `openai` backend: its `OPENAI_BASE_URL` and `OPENAI_API_KEY` are set for you (Haskap's
-  image route, paid by the person's OpenAI API key); if it answers that no connection makes
-  images, say what to connect, word for word, and use native shapes or its free picture
-  search (Openverse, Wikimedia). Its other picture backends need the person's own key with
-  each, which is not connected here. Narration (`notes_to_audio.py`, edge-tts by default) and
-  page fetching reach the public web. Its local web editor can run: the person opens it from
+- **Its pictures, narration and pages work.** Generate pictures with its `image_gen.py`. Its
+  `openai` backend is set up for you (`OPENAI_BASE_URL` and `OPENAI_API_KEY`: Haskap's image
+  route, paid by the person's OpenAI API key or OpenRouter key), and so are its `gemini` and
+  `openrouter` backends (`GEMINI_BASE_URL`/`GEMINI_API_KEY`, `OPENROUTER_BASE_URL`/
+  `OPENROUTER_API_KEY`: Haskap's routes, paid by the person's Gemini API key and OpenRouter
+  key); use `openai` unless the task names another. The keys of the person's own fal.ai,
+  Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax, ModelScope and
+  ElevenLabs accounts they connected are in its `~/.ppt-master/.env`, where its scripts read
+  them: use one of those backends only when the task asks for it, and if its key is missing,
+  say which account to connect on ppt-master's page. If a backend answers that no connection
+  makes images, say what to connect, word for word, and use native shapes or its free
+  picture search (Openverse, Wikimedia). Never print or copy a key. Narration
+  (`notes_to_audio.py`, edge-tts by default) and page fetching reach the public web. Its local web editor can run: the person opens it from
   the run's page ("Open live preview"); say its port in your summary.
 - **Work in the working copy.** Create the project with its `project_manager.py init` from
   the current folder (it goes in `./projects/`).
