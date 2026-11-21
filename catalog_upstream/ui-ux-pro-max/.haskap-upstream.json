@@ -3,10 +3,10 @@
   "commit": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
   "tag": "v2.15.0",
   "licence": "MIT",
-  "imported": "2026-11-15",
-  "tree_sha256": "1f2b6c073b20452217d390a662765c28de922f319a5261f086f21ec0e64b68c0",
+  "imported": "2026-11-21",
+  "tree_sha256": "b936a2f82a21988f7625d855e6af3a380d7d64bbd9b493680fc0ec3b5b02de76",
   "paths": [
-    ".claude/skills/ui-ux-pro-max",
+    ".claude/skills",
     "LICENSE",
     "README.md"
   ]

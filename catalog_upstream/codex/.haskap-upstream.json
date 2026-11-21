@@ -1,8 +1,8 @@
 {
   "repo": "https://github.com/openai/codex",
-  "commit": "a956835d020762cb2b570053af06f643a11c0ecc",
-  "tag": "rust-v0.160.0",
+  "commit": "ccf9be8cc458bd6b8336fe84d68d8893f2691a5e",
+  "tag": "rust-v0.171.0",
   "licence": "Apache-2.0",
-  "imported": "2026-11-14",
-  "tree_sha256": "8f14c97de1faf1a8116b69a06852772f8109c2e5a1c18c2690f41587fcfa2095"
+  "imported": "2026-11-21",
+  "tree_sha256": "6044ab1f764e5c411f4a29eb814640a65492a113111f23faebac54396cbc69d5"
 }

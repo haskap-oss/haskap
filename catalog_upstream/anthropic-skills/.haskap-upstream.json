@@ -3,13 +3,26 @@
   "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
   "tag": "",
   "licence": "Apache-2.0",
-  "imported": "2026-11-20",
-  "tree_sha256": "7ca6180422428683aed753d70464d5e96649c6a2fb7a187eafd931dbf9ff0f66",
+  "imported": "2026-11-21",
+  "tree_sha256": "23c21a0529a1c6b3129b9e179df75d13c657b538f5737cd7e90697d1ad41475d",
   "paths": [
+    "skills/academy-guide",
     "skills/algorithmic-art",
+    "skills/brand-guidelines",
     "skills/canvas-design",
+    "skills/claude-api",
+    "skills/discernment-nudge",
+    "skills/docx",
     "skills/frontend-design",
     "skills/internal-comms",
-    "skills/theme-factory"
+    "skills/mcp-builder",
+    "skills/pdf",
+    "skills/pptx",
+    "skills/skill-creator",
+    "skills/slack-gif-creator",
+    "skills/theme-factory",
+    "skills/web-artifacts-builder",
+    "skills/webapp-testing",
+    "skills/xlsx"
   ]
 }

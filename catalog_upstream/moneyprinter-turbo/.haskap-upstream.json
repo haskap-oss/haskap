@@ -3,8 +3,8 @@
   "commit": "8b0206be2c7977e3bc3cf25ff99a2adc3c9c65f9",
   "tag": "v1.3.10",
   "licence": "MIT",
-  "imported": "2026-11-14",
-  "tree_sha256": "9dca665441e8861f065ff26419f7ad4da87da2b40ddf26ef42eddde227a24a0b",
+  "imported": "2026-11-21",
+  "tree_sha256": "8d8f71495bd361c60f87dd45fa75d6c6f63122113b60f75b1ae6e5c7fe5ec198",
   "paths": [
     "LICENSE",
     "README-en.md",
@@ -14,6 +14,7 @@
     "pyproject.toml",
     "resource/fonts/BeVietnamPro-Bold.ttf",
     "resource/fonts/BeVietnamPro-Medium.ttf",
+    "resource/songs",
     "uv.lock"
   ]
 }

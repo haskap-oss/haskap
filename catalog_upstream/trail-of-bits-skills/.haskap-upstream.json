@@ -3,20 +3,10 @@
   "commit": "149d7b21f4067765b82e67029730b42d228ef4b4",
   "tag": "",
   "licence": "CC-BY-SA-4.0",
-  "imported": "2026-11-20",
-  "tree_sha256": "8731b7fd9ba47cb711a01a1942726235b6f9fc5d5c63e3e0ca23b15404b1a0d7",
+  "imported": "2026-11-21",
+  "tree_sha256": "b962aa6a9e74ab724bc8ee621adbf59cd14ff68559525d294e6b0eb0f67feb10",
   "paths": [
     "LICENSE",
-    "plugins/audit-context-building/skills/audit-context-building",
-    "plugins/c-review/skills/c-review",
-    "plugins/cvss-scoring/skills/cvss-scoring",
-    "plugins/differential-review/skills/differential-review",
-    "plugins/dimensional-analysis/skills/dimensional-analysis",
-    "plugins/fp-check/skills/fp-check",
-    "plugins/property-based-testing/skills/property-based-testing",
-    "plugins/sharp-edges/skills/sharp-edges",
-    "plugins/spec-to-code-compliance/skills/spec-to-code-compliance",
-    "plugins/variant-analysis/skills/variant-analysis",
-    "plugins/vulnerability-triage-brocards/skills/vulnerability-triage-brocards"
+    "plugins"
   ]
 }

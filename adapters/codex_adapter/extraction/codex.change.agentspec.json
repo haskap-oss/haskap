@@ -11,8 +11,8 @@
       "protocol": "openai-responses",
       "provenance": {
         "repo": "https://github.com/openai/codex",
-        "commit": "a956835d020762cb2b570053af06f643a11c0ecc",
-        "tag": "rust-v0.160.0",
+        "commit": "ccf9be8cc458bd6b8336fe84d68d8893f2691a5e",
+        "tag": "rust-v0.171.0",
         "licence": "Apache-2.0",
         "authors": "OpenAI",
         "notice": "OpenAI Codex\nCopyright 2025 OpenAI\n\nThis project includes code derived from [Ratatui](https://github.com/ratatui/ratatui), licensed under the MIT license.\nCopyright (c) 2016-2022 Florian Dehau\nCopyright (c) 2023-2025 The Ratatui Developers",
@@ -2858,8 +2858,8 @@
         "haskap": {
           "provenance": {
             "repo": "https://github.com/openai/codex",
-            "commit": "a956835d020762cb2b570053af06f643a11c0ecc",
-            "tag": "rust-v0.160.0",
+            "commit": "ccf9be8cc458bd6b8336fe84d68d8893f2691a5e",
+            "tag": "rust-v0.171.0",
             "licence": "Apache-2.0",
             "authors": "OpenAI",
             "notice": "OpenAI Codex\nCopyright 2025 OpenAI\n\nThis project includes code derived from [Ratatui](https://github.com/ratatui/ratatui), licensed under the MIT license.\nCopyright (c) 2016-2022 Florian Dehau\nCopyright (c) 2023-2025 The Ratatui Developers",
