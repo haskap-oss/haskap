@@ -16,9 +16,11 @@
 #   proxy by ResponsesClient (the standard library's HTTP client, the grant token as the
 #   bearer), every command (a direct one or a code-mode script's) is asked of Haskap's
 #   risk check through the spec's PreToolUse hook (the entry's own hook script, which it
-#   refuses to start without), and its commands inherit the jail's environment as Codex's
-#   default policy passes it on (no variable naming a key, secret or token, so never the
-#   grant token). It writes the entry's summary output as the original's -o does (the spec's
+#   refuses to start without), and its commands inherit the jail's environment as Codex
+#   passes it on under the adapter's settings (the spec's env_policy: every variable but
+#   those the adapter excludes, the grant's among them) and never the variable its model
+#   client reads the grant token from, whatever the spec says: the grant token never
+#   reaches a command (nor the code-mode host or apply_patch it starts). It writes the entry's summary output as the original's -o does (the spec's
 #   end node says what: for Codex the last agent message when the turn completed, an empty
 #   file when it failed), and its trajectory to the node's record folder; it exits 0 when the
 #   turn completed, else 1 (2 when it could not start).
@@ -54,8 +56,8 @@ NO_ANSWER = 599
 # How long a Responses stream may be silent before it counts as cut (Codex's own stream idle
 # timeout, model-provider-info: 300 s).
 STREAM_IDLE_S = 300
-# The variables Codex's default shell environment policy never passes to a command
-# (codex-rs/protocol/src/shell_environment.rs: *KEY*, *SECRET*, *TOKEN*, any case).
+# Codex's default exclusions (codex-rs/protocol/src/shell_environment.rs: *KEY*, *SECRET*,
+# *TOKEN*, any case), applied to a command's environment only for a spec with no policy.
 COMMAND_ENV_EXCLUDES = ("*KEY*", "*SECRET*", "*TOKEN*")
 
 
@@ -143,14 +145,35 @@ def checked_shell(executor, ask):
             return super().run(command, cwd=cwd, env=env, timeout=timeout,
                                error_text=error_text)
 
-    return CheckedShell()
+    shell = CheckedShell()
+    # The variables the entry's model client reads its grant token from (its launch names them
+    # in HASKAP_CLIENT_ONLY): never a command's.
+    shell.hidden = client_only()
+    return shell
 
 
-# Returns: ``env`` as Codex's default shell environment policy passes it to a command:
-#   everything but a variable whose name matches *KEY*, *SECRET* or *TOKEN* (any case).
-def command_env(env) -> dict:
-    return {k: v for k, v in env.items()
-            if not any(fnmatch.fnmatchcase(k.upper(), p) for p in COMMAND_ENV_EXCLUDES)}
+# Returns: The variables HASKAP_CLIENT_ONLY names (comma-separated) in ``env``.
+def client_only(env=None) -> tuple[str, ...]:
+    raw = str((os.environ if env is None else env).get("HASKAP_CLIENT_ONLY") or "")
+    return tuple(n.strip() for n in raw.split(",") if n.strip())
+
+
+# Returns: ``env`` as the spec's shell environment ``policy`` (tools_runtime.unified_exec.
+#   env_policy: Codex's create_env under the adapter's settings) passes it to a command, a
+#   variable matching one of its patterns (case-insensitive globs) left out; with no policy,
+#   everything but a variable whose name matches *KEY*, *SECRET* or *TOKEN*. Whatever the
+#   policy, the variables ``client_only`` names (the one the model client reads the grant
+#   token from) are left out too: the grant is never a command's.
+def command_env(env, policy: dict | None = None, client_only=()) -> dict:
+    if policy is None:
+        patterns = list(COMMAND_ENV_EXCLUDES)
+    else:
+        patterns = [] if policy.get("ignore_default_excludes", True) else \
+            list(policy.get("default_excludes") or ())
+        patterns += list(policy.get("exclude") or ())
+    hidden = {str(n) for n in client_only if n}
+    return {k: v for k, v in env.items() if k not in hidden
+            and not any(fnmatch.fnmatchcase(k.upper(), str(p).upper()) for p in patterns)}
 
 
 class ResponsesClient:
@@ -278,7 +301,10 @@ def main_responses(staged: Path, req: dict) -> int:
     client = req["client"]
     model = ResponsesClient(Reply, url=client["url"],
                             token=os.environ.get(client["key_env"], ""))
-    settings = {**req["settings"], "command_env": command_env(os.environ)}
+    policy = (doc["metadata"]["haskap"].get("tools_runtime") or {}).get(
+        "unified_exec", {}).get("env_policy")
+    settings = {**req["settings"],
+                "command_env": command_env(os.environ, policy, (client["key_env"],))}
     info = {"agent": req.get("credit") or {}}
     try:
         ex = responses_agent.ResponsesExecutor(doc, model, settings=settings,

@@ -25,6 +25,7 @@
           "web_search=disabled, agents.enabled=false, project_doc_max_bytes=0, request_user_input off",
           "every feature off but hooks, shell_tool, unified_exec, unified_exec_tty, shell_snapshot, write_stdin_approval, code_mode, code_mode_only, code_mode_host",
           "hooks.PreToolUse: ^Bash$ -> Haskap's command check",
+          "shell_environment_policy.exclude=[\"HASKAP_CODEX_GRANT\"] (the grant token never reaches a command)",
           "model provider 'haskap': Responses API at Haskap's proxy, no websockets"
         ]
       },
@@ -100,7 +101,7 @@
         "command_env": {
           "type": "object",
           "default": {},
-          "set_by": "the jail's environment the commands inherit"
+          "set_by": "the jail's environment the commands inherit (the executor applies tools_runtime.unified_exec.env_policy)"
         }
       },
       "state": {
@@ -1579,6 +1580,22 @@
             "GIT_PAGER": "cat",
             "GH_PAGER": "cat",
             "CODEX_CI": "1"
+          },
+          "env_policy": {
+            "inherit": "all",
+            "ignore_default_excludes": true,
+            "default_excludes": [
+              "*KEY*",
+              "*SECRET*",
+              "*TOKEN*"
+            ],
+            "exclude": [
+              "HASKAP_CODEX_GRANT"
+            ],
+            "sources": [
+              "codex-rs/config/src/shell_environment_policy.rs",
+              "codex-rs/protocol/src/shell_environment.rs"
+            ]
           },
           "login_by_default": true,
           "min_yield_ms": 250,
@@ -3388,6 +3405,7 @@
               "web_search=disabled, agents.enabled=false, project_doc_max_bytes=0, request_user_input off",
               "every feature off but hooks, shell_tool, unified_exec, unified_exec_tty, shell_snapshot, write_stdin_approval, code_mode, code_mode_only, code_mode_host",
               "hooks.PreToolUse: ^Bash$ -> Haskap's command check",
+              "shell_environment_policy.exclude=[\"HASKAP_CODEX_GRANT\"] (the grant token never reaches a command)",
               "model provider 'haskap': Responses API at Haskap's proxy, no websockets"
             ]
           },

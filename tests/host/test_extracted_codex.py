@@ -161,12 +161,27 @@ def test_the_runner_launches_codexs_own_plan_on_the_system_python(tmp_path):
         hx.Runner(agent, {"model": "openai/gpt-x"}).prepare(ctx)
 
 
-def test_commands_inherit_the_jails_environment_as_codexs_default_policy_passes_it():
-    env = {"PATH": "/usr/bin:/bin", "HOME": "/s", "OPENAI_API_KEY": "hx-secret",
+def test_commands_inherit_the_jails_environment_as_codex_passes_it_never_the_grant():
+    from adapters.codex_adapter import runner as codex
+
+    agent = hx.find("codex", AGENT)
+    policy = agent.doc["metadata"]["haskap"]["tools_runtime"]["unified_exec"]["env_policy"]
+    # Codex under the adapter's settings: everything (its default *KEY*/*SECRET*/*TOKEN*
+    # exclusion is not applied: ignore_default_excludes defaults to true), but the grant's
+    # variable, which the adapter excludes by name.
+    assert policy["ignore_default_excludes"] is True
+    assert policy["exclude"] == list(codex.COMMAND_ENV_EXCLUDE) == [codex.KEY_ENV]
+    env = {"PATH": "/usr/bin:/bin", "HOME": "/s", codex.KEY_ENV: "hx-secret",
            "HASKAP_RISK_SOCKET": "/run/r.sock", "my_token": "t", "A_SECRET_B": "s",
            "LANG": "C.UTF-8"}
-    assert inj.command_env(env) == {"PATH": "/usr/bin:/bin", "HOME": "/s",
-                                    "HASKAP_RISK_SOCKET": "/run/r.sock", "LANG": "C.UTF-8"}
+    want = {k: v for k, v in env.items() if k != codex.KEY_ENV}
+    assert inj.command_env(env, policy, (codex.KEY_ENV,)) == want
+    # The variable the model client reads the token from is left out whatever the spec says,
+    # and the executor applies the spec's policy whatever the host passes it.
+    assert inj.command_env(env, {"ignore_default_excludes": True}, (codex.KEY_ENV,)) == want
+    assert responses_agent.env_policy(env, policy) == want
+    # Its launch tells the real Codex the same (its shell environment policy's exclude).
+    assert codex.command_env_exclude() == f'shell_environment_policy.exclude=["{codex.KEY_ENV}"]'
 
 
 def test_the_in_jail_client_reads_every_answer_as_the_stand_in_gives_it():
@@ -224,6 +239,22 @@ def test_without_the_command_check_the_agent_does_not_start(tmp_path, monkeypatc
 
 
 # ------------------------------------------------------------------ for real
+
+@jailed
+def test_no_command_codex_runs_sees_its_grant_original_or_extracted(tmp_path):
+    from adapters.codex_adapter import runner as codex
+
+    script = [{"exec": ['echo "[${%s:-none}]"' % codex.KEY_ENV]}, {"say": "Done."}]
+    o = wire.run_original("codex", "change", "openai/gpt-5.5", script, "Show it.",
+                          tmp_path / "original")
+    e = wire.run_extracted_jailed(hx.find("codex", AGENT), "openai/gpt-5.5", script,
+                                  "Show it.", tmp_path / "extracted")
+    for name, run in (("original", o), ("extracted", e)):
+        assert run.status == "completed", (name, run.detail)
+        out = next(i for i in run.requests[1]["body"]["input"]
+                   if i.get("type") == "function_call_output")["output"]
+        assert "[none]" in out and "hx-" not in out, (name, out)
+
 
 @jailed
 def test_codexs_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(tmp_path,

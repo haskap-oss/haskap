@@ -11,7 +11,8 @@
 #   language servers and formatters off, and only its file tools, its shell and its
 #   sub-agents offered (web fetch, web search, questions, Code Mode, schedules, artifacts and
 #   its own session tools are removed). Every shell command is checked by Haskap first, through
-#   Haskap's own OpenCode plugin (plugin/index.js, its documented tool hook). A permission it
+#   Haskap's own OpenCode plugin (plugin/index.js, its documented tool hook), which also keeps
+#   the run's grant token out of every shell's environment (its shell hook). A permission it
 #   would ask about is refused (a headless run rejects what would ask).
 #   Its model: on an API key it speaks the provider's own protocol (Anthropic Messages for
 #   Anthropic, Chat Completions for the rest, which the proxy serves for every provider); re-
@@ -46,6 +47,9 @@ from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE / "plugin"
+# The variable its provider reads the run's grant token from: its own, and never a command's
+# (Haskap's plugin leaves it out of every shell's environment: HASKAP_CLIENT_ONLY).
+GRANT_ENV = "HASKAP_GRANT"
 # The provider id the run's model is named under in its configuration ("haskap/<model>").
 PROVIDER = "haskap"
 # Its JSON events, kept whole in its scratch for ``interpret``.
@@ -134,7 +138,7 @@ def config(ctx, skill_folder: Path | None = None, notes: Path | None = None) -> 
                      {"action": "provider.use", "resource": PROVIDER, "effect": "allow"}],
         "providers": {PROVIDER: {
             "name": "Haskap", "package": package,
-            "settings": {"baseURL": base, "apiKey": "{env:HASKAP_GRANT}"},
+            "settings": {"baseURL": base, "apiKey": "{env:" + GRANT_ENV + "}"},
             "models": {bare: model}}},
         **({"skills": [str(skill_folder)]} if skill_folder is not None else {}),
         **({"instructions": [str(notes)]} if notes is not None else {}),
@@ -197,8 +201,10 @@ def _web(ctx) -> dict:
     if not servers:
         return {}
     return {"mcp": {"servers": {
+        # (It starts a local server with its own environment over these: the grant's
+        # variable emptied, so no server holds the grant token.)
         name: {"type": "local", "command": [s["command"], *s["args"]],
-               "environment": dict(s["env"]), "codemode": False}
+               "environment": {**dict(s["env"]), GRANT_ENV: ""}, "codemode": False}
         for name, s in servers.items()}}}
 
 
@@ -241,8 +247,10 @@ class _Runner:
             "XDG_CONFIG_HOME": str(xdg / "config"), "XDG_DATA_HOME": str(xdg / "data"),
             "XDG_CACHE_HOME": str(xdg / "cache"), "XDG_STATE_HOME": str(xdg / "state"),
             "HASKAP_STREAM": str(ctx.scratch / EVENTS),
-            # The grant token, named only in its configuration's {env:...} (never a key).
-            "HASKAP_GRANT": ctx.proxy_token,
+            # The grant token, named only in its configuration's {env:...} (never a key), and
+            # kept out of every shell it starts by Haskap's plugin (HASKAP_CLIENT_ONLY).
+            GRANT_ENV: ctx.proxy_token,
+            "HASKAP_CLIENT_ONLY": GRANT_ENV,
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
         # Its configuration folder (which it watches, and where it would also find skills)

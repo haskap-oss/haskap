@@ -54,13 +54,17 @@ class Result:
 
 class LocalShell:
     """Runs a command as the spec's tool says: /bin/sh -c in its own session, stderr joined
-    to stdout, the whole process group killed at the timeout."""
+    to stdout, the whole process group killed at the timeout. The variables ``hidden`` names
+    (the model client's grant, set by the host) are never in a command's environment."""
+
+    hidden: tuple[str, ...] = ()
 
     # Returns: {"output", "returncode", "exception_info"} (and "extra" on an exception).
     def run(self, command: str, *, cwd: str, env: dict, timeout: int, error_text: str) -> dict:
+        full = {k: v for k, v in (os.environ | env).items() if k not in self.hidden}
         try:
             proc = subprocess.Popen(command, shell=True, text=True, cwd=cwd or None,
-                                    env=os.environ | env, encoding="utf-8", errors="replace",
+                                    env=full, encoding="utf-8", errors="replace",
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     start_new_session=True)
             try:

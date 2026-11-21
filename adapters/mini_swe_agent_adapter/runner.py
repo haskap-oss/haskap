@@ -3,7 +3,8 @@
 #   reads how it ended. Everything is set through its documented options and environment
 #   variables: headless (-y, --exit-immediately, the task given), its model through LiteLLM
 #   at Haskap's proxy with the run's grant token, its commands through the environment
-#   class that asks Haskap's safety check first, its own spending limit off (Haskap's proxy
+#   class that asks Haskap's safety check first and gives no command the grant token, its
+#   own spending limit off (Haskap's proxy
 #   holds the run's limits), its first-run setup, cost lookups and update of LiteLLM's model
 #   map off.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
@@ -16,6 +17,8 @@ from adapters._shared import model_env
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
+# The variables LiteLLM reads the run's grant token from: never a command's.
+GRANT_ENV = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY")
 
 
 def _protocol(model: str) -> str:
@@ -49,8 +52,10 @@ class _Runner:
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONPATH": f"{HERE / 'shim'}:{shared}",
-            # The grant token for whichever provider LiteLLM's route is (never a key).
-            "OPENAI_API_KEY": ctx.proxy_token, "ANTHROPIC_API_KEY": ctx.proxy_token,
+            # The grant token for whichever provider LiteLLM's route is (never a key), and
+            # kept out of every command it runs (its environment class: HASKAP_CLIENT_ONLY).
+            **{k: ctx.proxy_token for k in GRANT_ENV},
+            "HASKAP_CLIENT_ONLY": ",".join(GRANT_ENV),
             "MSWEA_CONFIGURED": "1", "MSWEA_GLOBAL_CONFIG_DIR": str(mswea),
             "MSWEA_SILENT_STARTUP": "1", "MSWEA_COST_TRACKING": "ignore_errors",
             "LITELLM_LOCAL_MODEL_COST_MAP": "True",

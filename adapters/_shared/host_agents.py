@@ -11,6 +11,8 @@
 #     the allow-list gate; nothing of the person's own settings, MCP servers or skills; web
 #     search and fetch off; and every shell command checked by Haskap's PreToolUse hook,
 #     whose risk socket the wrapper names whatever environment the orchestrator passes on;
+#     neither its own grant token nor the orchestrator's (which reaches it in the environment
+#     the orchestrator passes on) in any command it runs (without_grant_in_commands);
 #     but none of the host's own sub-agents (without_subagents): the orchestrator is what runs
 #     agents, each held to its own turn limit or meter;
 #   * then the orchestrator's own arguments (its prompt, model, output format...), unchanged.
@@ -235,6 +237,9 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
     if hooks:
         flags = with_hooks(flags, hooks)
     env = {k: v for k, v in env.items() if k not in _PER_RUN_ENV}
+    # The orchestrator's own grant reaches the agent in the environment it passes on (the
+    # wrapper exports over it): kept out of the agent's commands as its own grant is.
+    flags, env = without_grant_in_commands(host, flags, env, orchestrator_grant_env(ctx))
     if rendered_skills:
         # The checked skills are its only skills: Claude Code's own bundled ones are off, and
         # its Skill tool is allowed so it can use them.
@@ -285,6 +290,39 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                     and not own_jail)
     write_wrapper(hosted)
     return hosted
+
+
+# Returns: The variables of an orchestrator's environment (``ctx``, its own run) that hold its
+#   grant token: its manifest's key variable (models.env.key), when it has one.
+def orchestrator_grant_env(ctx) -> tuple[str, ...]:
+    key = str(getattr(ctx.entry.manifest.models.env, "key", "") or "")
+    return (key,) if key else ()
+
+
+# Returns: (``flags``, ``env``) of host ``host``'s launch with the variables ``names`` also
+#   kept out of every command it runs, as its own grant's variable is: for Claude Code named
+#   in HASKAP_CLIENT_ONLY (its tool shell leaves them out), for Codex added to its shell
+#   environment policy's exclude.
+def without_grant_in_commands(host: str, flags: tuple[str, ...], env: dict,
+                              names: tuple[str, ...]) -> tuple[tuple[str, ...], dict]:
+    out, env = list(flags), dict(env)
+    if not names:
+        return tuple(out), env
+    if host == "claude-code":
+        have = [n for n in str(env.get("HASKAP_CLIENT_ONLY") or "").split(",") if n]
+        env["HASKAP_CLIENT_ONLY"] = ",".join(dict.fromkeys((*have, *names)))
+    elif host == "codex":
+        from adapters.codex_adapter import runner as codex
+
+        setting = "shell_environment_policy.exclude"
+        for i in range(len(out) - 1):
+            if out[i] == "-c" and out[i + 1].split("=", 1)[0] == setting:
+                have = json.loads(out[i + 1].split("=", 1)[1])
+                out[i + 1] = setting + "=" + codex._toml_list(dict.fromkeys((*have, *names)))
+                break
+        else:
+            raise ValueError("Codex's launch keeps no variable out of its commands")
+    return tuple(out), env
 
 
 # Returns: (``flags``, ``env``) of host ``host``'s own launch with its own sub-agents off, as

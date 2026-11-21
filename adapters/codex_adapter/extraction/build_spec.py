@@ -427,9 +427,26 @@ def build(entry) -> dict:
     # Its sub-agents are off in the original it is compared with (runner.py's
     # without_subagents: agents.enabled=false, as an orchestrator's agent runs it).
     for needed in ('"^Bash$"', "HOOK_TIMEOUT = 120", "danger-full-access",
-                   "approval_policy=\"never\"", "def without_subagents"):
+                   "approval_policy=\"never\"", "def without_subagents",
+                   "command_env_exclude(),"):
         if needed not in runner_text:
             raise SpecBuildError(f"runner.py no longer sets {needed}")
+    # The commands' environment as Codex builds it under the adapter's settings
+    # (codex-rs/protocol/src/shell_environment.rs create_env): every variable the process has
+    # (inherit "all"), its default *KEY*/*SECRET*/*TOKEN* exclusion not applied (the policy's
+    # ignore_default_excludes defaults to true: config/src/shell_environment_policy.rs), and
+    # the adapter's exclude (runner.py COMMAND_ENV_EXCLUDE: the grant's variable) left out.
+    from adapters.codex_adapter import runner as codex_runner
+
+    env_policy = {"inherit": "all", "ignore_default_excludes": True,
+                  "default_excludes": ["*KEY*", "*SECRET*", "*TOKEN*"],
+                  "exclude": list(codex_runner.COMMAND_ENV_EXCLUDE),
+                  "sources": [_require(src, "config/src/shell_environment_policy.rs",
+                                       "toml.ignore_default_excludes.unwrap_or(true)",
+                                       "EnvironmentVariablePattern::new_case_insensitive"),
+                              _require(src, "protocol/src/shell_environment.rs",
+                                       'new_case_insensitive("*KEY*")',
+                                       "Step 3 - Apply custom excludes.")]}
     hook = {"event": "PreToolUse", "matcher": "^Bash$",
             "hooks": [{"type": "command", "timeout": 120,
                        "command": f"/usr/bin/python3 -I {shared}/pretooluse_hook.py {shared}"}]}
@@ -454,7 +471,8 @@ def build(entry) -> dict:
         "code_mode_host_program": {"type": "string", "default": "",
                                    "set_by": "the pinned codex-code-mode-host"},
         "command_env": {"type": "object", "default": {},
-                        "set_by": "the jail's environment the commands inherit"},
+                        "set_by": "the jail's environment the commands inherit (the "
+                                  "executor applies tools_runtime.unified_exec.env_policy)"},
     }
     state = {
         "history": {"type": "array", "initial": [],
@@ -568,7 +586,8 @@ def build(entry) -> dict:
     }
     tools_runtime = {
         "unified_exec": {
-            "env": exec_env, "login_by_default": True, "min_yield_ms": 250,
+            "env": exec_env, "env_policy": env_policy,
+            "login_by_default": True, "min_yield_ms": 250,
             "max_yield_ms": 30000, "min_empty_yield_ms": 5000, "max_background_ms": 300000,
             "default_max_output_tokens": 10000, "session_ids": "random in 1000..100000",
             "format": {"chunk": "Chunk ID: {chunk_id}", "wall_time": "Wall time: {seconds} seconds",
@@ -701,6 +720,8 @@ def build(entry) -> dict:
             ("every feature off but hooks, shell_tool, unified_exec, unified_exec_tty, "
             "shell_snapshot, write_stdin_approval, code_mode, code_mode_only, code_mode_host"),
             "hooks.PreToolUse: ^Bash$ -> Haskap's command check",
+            ("shell_environment_policy.exclude=" + json.dumps(env_policy["exclude"])
+             + " (the grant token never reaches a command)"),
             "model provider 'haskap': Responses API at Haskap's proxy, no websockets"],
     }
     agent = spec.component(

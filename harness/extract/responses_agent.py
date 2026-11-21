@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import pty
@@ -467,6 +468,8 @@ class ResponsesExecutor(Executor):
         self.slug = ""
         self.thread_id = _uuid7()
         self.exec: UnifiedExec | None = None
+        # The environment every program it starts for the model gets (_op_begin).
+        self.command_env: dict | None = None
         self.code_mode = None
         self.reply: Reply | None = None
         self._quiet = 0
@@ -638,10 +641,14 @@ class ResponsesExecutor(Executor):
     def _op_begin(self, node, h) -> None:
         self._start = self.clock()
         self._select()
-        env = dict(self.settings.get("command_env") or {})
-        env.update(self.meta["tools_runtime"]["unified_exec"]["env"])
+        rt = self.meta["tools_runtime"]["unified_exec"]
+        # The commands' environment as the spec's shell environment policy passes it on
+        # (whatever the host gave as command_env: never a variable it excludes).
+        env = env_policy(dict(self.settings.get("command_env") or {}), rt.get("env_policy"))
+        env.update(rt["env"])
         env.setdefault("PATH", os.environ.get("PATH", "/usr/bin:/bin"))
         env.setdefault("HOME", self.settings["codex_home"])
+        self.command_env = env
         self.exec = UnifiedExec(self.settings["shell_program"], env, env["HOME"])
 
     # Op: the first input items, from the profile's context.
@@ -977,7 +984,8 @@ class ResponsesExecutor(Executor):
         if not program:
             raise SpecError("apply_patch needs the pinned binary (apply_patch_program)")
         r = subprocess.run([program, self.meta["tools_runtime"]["apply_patch"]["argv1"], patch],
-                           cwd=cwd, capture_output=True, text=True, check=False, timeout=120)
+                           cwd=cwd, capture_output=True, text=True, check=False, timeout=120,
+                           env=self.command_env)
         if r.returncode == 0:
             return True, r.stdout
         text = r.stderr.strip()
@@ -1061,6 +1069,19 @@ class ResponsesExecutor(Executor):
 
 class _ToolFailed(Exception):
     """A tool call failed with the text the model is shown."""
+
+
+# Returns: ``env`` as the spec's shell environment ``policy`` passes it to a command (Codex's
+#   create_env: inherit all, the default exclusions unless ignored, then the policy's own
+#   exclusions, each a case-insensitive glob); ``env`` unchanged with no policy.
+def env_policy(env: dict, policy: dict | None) -> dict:
+    if not policy:
+        return dict(env)
+    patterns = [] if policy.get("ignore_default_excludes", True) else \
+        list(policy.get("default_excludes") or ())
+    patterns += list(policy.get("exclude") or ())
+    return {k: v for k, v in env.items()
+            if not any(fnmatch.fnmatchcase(k.upper(), p.upper()) for p in patterns)}
 
 
 # Returns: ``history`` without its item at ``index`` and, when that item is a call or a call's

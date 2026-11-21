@@ -1,0 +1,104 @@
+# tests/entries/test_grant_never_in_commands.py
+# Purpose: Checks that the run's grant token never reaches a command an entry runs for its
+#   model, where the entry's own launch is what keeps it out (the jailed runs of Codex,
+#   OpenCode, goose and the extracted agents check it end to end in their own tests): every
+#   host agent's launch names the variable it reads the token from as one no command may see
+#   (Codex's shell environment policy, Claude Code's tool shell, OpenCode's plugin, goose's
+#   shell, mini-swe-agent's environment class), and mini-swe-agent's environment class, run
+#   on its pinned installation, gives a command none of them and puts them back for its model
+#   client after.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from harness.entries import install, registry
+from harness.paths import harness_root
+
+TOKEN = "hx-" + "g" * 32
+SHIM = harness_root() / "adapters" / "mini_swe_agent_adapter" / "shim"
+
+
+def _token_vars(env: dict) -> set[str]:
+    return {k for k, v in env.items() if v == TOKEN}
+
+
+@pytest.mark.parametrize("entry,model", [("opencode", "openai/gpt-5.5"),
+                                         ("goose", "openai/gpt-5.5"),
+                                         ("mini-swe-agent", "openai/gpt-5.5")])
+def test_each_launch_names_its_grants_variables_as_never_a_commands(tmp_path, entry, model):
+    from harness.entries import run as entry_run
+
+    from harness.entries import broker
+    from harness.entries.contract import RunContext
+
+    e = registry.get(entry)
+    if e is None:
+        pytest.skip(f"{entry} is not listed here")
+    for d in ("ws", "out", "scratch", "inst"):
+        (tmp_path / d).mkdir(exist_ok=True)
+    task = tmp_path / "task.md"
+    task.write_text("Do it.\n")
+    point = e.manifest.entry_points[0]
+    ctx = RunContext(entry=e, entry_point=point,
+                     install_dir=install.installed(e) or tmp_path / "inst",
+                     workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
+                     scratch=tmp_path / "scratch", inputs={"task": task},
+                     connection="api_key", model=model, proxy_port=broker.PROXY_PORT,
+                     proxy_token=TOKEN, risk_socket=broker.RISK_INSIDE)
+    try:
+        plan = entry_run.load_runner(e).prepare(ctx)
+    except ValueError as exc:
+        pytest.skip(f"{entry} cannot be prepared here: {exc}")
+    held = _token_vars(plan.env)
+    assert held, plan.env
+    assert set(plan.env["HASKAP_CLIENT_ONLY"].split(",")) == held
+
+
+def test_codex_tells_its_shell_policy_to_leave_its_grant_out():
+    from adapters.codex_adapter import runner as codex
+
+    assert codex.command_env_exclude() == f'shell_environment_policy.exclude=["{codex.KEY_ENV}"]'
+    nested = codex.nested_settings("http://127.0.0.1:1", "OPENAI_API_KEY", "hook")["after"]
+    assert 'shell_environment_policy.exclude=["OPENAI_API_KEY"]' in nested
+
+
+def _mswea_python() -> Path | None:
+    e = registry.get("mini-swe-agent")
+    found = install.installed(e) if e is not None else None
+    py = Path(found) / "venv" / "bin" / "python" if found else None
+    return py if py is not None and py.exists() else None
+
+
+@pytest.mark.skipif(_mswea_python() is None, reason="mini-swe-agent is not installed as pinned")
+def test_mini_swe_agents_environment_class_gives_a_command_no_grant(tmp_path):
+    # Haskap's environment class on mini-swe-agent's own local environment, the safety check
+    # answering yes (a stand-in risk_client): a command sees neither grant variable, and
+    # afterwards the process has them again for its model client.
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    (stub / "risk_client.py").write_text("def ask(command, cwd):\n    return True, 'fine'\n")
+    probe = ('for v in OPENAI_API_KEY ANTHROPIC_API_KEY; do eval "test -n \\"\\${$v+x}\\"" '
+             '&& echo "$v present" || echo "$v absent"; done')
+    script = (
+        "import json, os\n"
+        "from haskap_mswea_env import CheckedEnvironment\n"
+        f"env = CheckedEnvironment(cwd={json.dumps(str(tmp_path))})\n"
+        f"out = env.execute({{'command': {json.dumps(probe)}}})\n"
+        "print(json.dumps({'out': out['output'], 'after': sorted(k for k in "
+        "('OPENAI_API_KEY', 'ANTHROPIC_API_KEY') if os.environ.get(k))}))\n")
+    got = subprocess.run(
+        [str(_mswea_python()), "-c", script], capture_output=True, text=True, timeout=120,
+        check=True, cwd=tmp_path,
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "PYTHONPATH": f"{SHIM}:{stub}",
+             "OPENAI_API_KEY": TOKEN, "ANTHROPIC_API_KEY": TOKEN, "MSWEA_SILENT_STARTUP": "1",
+             "MSWEA_CONFIGURED": "1", "MSWEA_GLOBAL_CONFIG_DIR": str(tmp_path / "cfg"),
+             "HASKAP_CLIENT_ONLY": "OPENAI_API_KEY,ANTHROPIC_API_KEY"})
+    res = json.loads(got.stdout.strip().splitlines()[-1])
+    assert "OPENAI_API_KEY absent" in res["out"] and "ANTHROPIC_API_KEY absent" in res["out"]
+    assert res["after"] == ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]
