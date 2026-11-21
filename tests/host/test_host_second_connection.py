@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 from harness.cli import main
 from harness.entries import run as entry_run
+from harness.entries.manifest import PLATFORMS
 from harness.host import workflow as hw
 from tests.host import host_world
 from tests.host.host_world import MODEL, World, _point, act
@@ -32,7 +33,10 @@ def _reviewers_entry():
                         summary="reviews", entry_points=[
                             _point("review", ("report", "report", True, "report.md"))],
                         models=SimpleNamespace(connections={"api_key": "proxy"},
-                                               max_connections=2))
+                                               max_connections=2),
+                        # What a machine must give it (harness.machines.fit): any platform.
+                        platforms=tuple(PLATFORMS),
+                        compute=SimpleNamespace(memory_mb=1024, gpu="none"))
     return SimpleNamespace(id="reviewers", manifest=m)
 
 

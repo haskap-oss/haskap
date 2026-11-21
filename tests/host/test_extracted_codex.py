@@ -90,7 +90,7 @@ def test_the_host_offers_codexs_extracted_agent_and_keeps_its_settings():
     for name in ("model", "hooks", "apply_patch_program", "codex_home", "command_env"):
         assert "is Haskap's" in "; ".join(hx.settings_problems(agent, {name: "x"})), name
     c = hx.credit(agent)
-    assert c["commit"] == agent.entry.manifest.pin == "a956835d020762cb2b570053af06f643a11c0ecc"
+    assert c["commit"] == agent.entry.manifest.pin == "ccf9be8cc458bd6b8336fe84d68d8893f2691a5e"
     assert c["tag"] == "rust-v0.160.0" and c["licence"] == "Apache-2.0"
     assert c["prompts"] == "extracted, unmodified" and "responses_agent" in c["run_by"]
     # A protocol the host does not run is still refused.
@@ -306,7 +306,7 @@ def test_codexs_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(
     summary = next(o for o in result["outputs"] if o["name"] == "summary")
     assert (run_dir / summary["path"]).read_text() == SCRIPT[-1]["say"]
     assert result["agent_outputs"] == {"exit_status": "completed", "summary": SCRIPT[-1]["say"]}
-    assert result["credit"]["commit"] == "a956835d020762cb2b570053af06f643a11c0ecc"
+    assert result["credit"]["commit"] == "ccf9be8cc458bd6b8336fe84d68d8893f2691a5e"
     assert result["credit"]["tag"] == "rust-v0.160.0"
     assert result["credit"]["prompts"] == "extracted, unmodified"
     evs = events.parse_all(
