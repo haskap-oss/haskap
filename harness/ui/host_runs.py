@@ -629,11 +629,13 @@ def new_run_id() -> str:
 # repository repo ("" for none), a second connection and a machine when given, and web
 # search through Haskap unless search is False; record is what started.json keeps (with its
 # "request_id": the same request again starts nothing new). test_command is the test command
-# Haskap's checks run on a code change (project_test_command of the project; "" for none).
+# Haskap's checks run on a code change (project_test_command of the project; "" for none);
+# extra are more of `harness host run`'s options (a follow-up round's --start-ref, --follow-up).
 # Returns: (202, {"run_id"}) or (500, {"error"}).
 def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: str, repo: str,
            second: str = "", machine: str = "", search: bool = True,
-           modifiers: list | None = None, test_command: str = "") -> tuple[int, dict]:
+           modifiers: list | None = None, test_command: str = "",
+           extra: tuple[str, ...] = ()) -> tuple[int, dict]:
     ui = _ui_dir(state, run_id)
     argv = _host_argv(state, "run", str(ui / "workflow.json"), "--model", model,
                       # The goal is the person's words: bound to its flag (--goal=...), so text
@@ -646,7 +648,10 @@ def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: st
                       *(["--machine", machine] if machine else []),
                       *([] if search else ["--no-search"]),
                       # How this run goes, attached by Haskap (never in the workflow).
-                      *(["--modifiers", json.dumps(modifiers)] if modifiers else []))
+                      *(["--modifiers", json.dumps(modifiers)] if modifiers else []),
+                      # A follow-up round's start and the pull request it fixes
+                      # (harness.ui.run_finish).
+                      *extra)
     _write(ui / "started.json", {**record, "at": time.time(), "prepared": True})
     from harness.ui import run_help
 
@@ -1061,8 +1066,9 @@ def _entry_node(wf) -> dict:
 #   "publish" (where publishing its approved change to GitHub stands: harness.host.publish.view,
 #   or null before a change was approved), "asking" (the questions its entry asked you and
 #   waits for the answers to, while it runs: asking_of), "rounds" (each time you asked for
-#   changes: rounds_of), "flow" (the steps you count: flow_of) and "progress" ({"n", "of"}:
-#   progress_of)}.
+#   changes: rounds_of), "flow" (the steps you count: flow_of), "progress" ({"n", "of"}:
+#   progress_of) and harness.ui.run_finish.view_parts' "decision", "finish", "budget",
+#   "plan_limit", "failure", "retries", "left" and "scheduled"}.
 def view(state, run_id: str) -> tuple[int, dict]:
 
     if not RUN_ID.match(run_id or ""):
@@ -1155,6 +1161,12 @@ def view(state, run_id: str) -> tuple[int, dict]:
     out["connect"] = _connect(folder, (out.get("entry") or {}).get("id"),
                               [out["detail"], out["output"]]) if ended or st == "paused" else []
     out["can_again"] = _can_again(started, st) and out["outcome"] != "completed"
+    # How it ends in its conversation (harness.ui.run_finish): the decision it waits for, the
+    # finish card and its pull request, a spending limit's estimate, a plan's usage limit, why it
+    # failed, a step sent back and fixed.
+    from harness.ui import run_finish
+
+    out.update(run_finish.view_parts(state, run_id, folder, out))
     _note_ledger(out.get("plan"), folder)
     return 200, out
 
@@ -1378,7 +1390,8 @@ def _entry_view(entry_id) -> dict:
 
 # Returns: GET /api/entry-runs: {"runs": [{"run_id", "state", "entry", "goal", "started",
 #   "outcome", "step" (where a run under way is: progress_of), "asking" (how many questions a
-#   running run waits on)}]} for the newest 50 host runs.
+#   running run waits on), "pr" (its pull request as last read: run_finish.listing_pr)}]} for
+#   the newest 50 host runs.
 def listing(state) -> dict:
     from harness.host import runs
 
@@ -1396,6 +1409,13 @@ def listing(state) -> dict:
         if r["state"] == "running":
             # The questions its entries wait on your answers to (it waits for you then).
             row["asking"] = len(asking_of(Path(r["folder"])))
+        # Its pull request as last read (the sidebar's toasts), watched while it is open.
+        from harness.ui import run_finish
+
+        pr = run_finish.listing_pr(Path(r["folder"]))
+        if pr:
+            row["pr"] = pr
+        run_finish.ensure(state, r["run_id"], Path(r["folder"]))
         out.append(row)
     return {"runs": out}
 

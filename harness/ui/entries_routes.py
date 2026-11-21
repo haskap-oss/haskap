@@ -578,9 +578,10 @@ def _run_dir(state, run_id: str):
 # Answers the GETs this module owns. Returns: True when it answered (the reply is sent through
 #   handler), False for any other path.
 def get(handler, path: str, query: dict) -> bool:
-    from harness.ui import host_runs, run_help
+    from harness.ui import host_runs, run_finish, run_help
 
-    if host_runs.get(handler, path, query) or run_help.get(handler, path, query):
+    if host_runs.get(handler, path, query) or run_help.get(handler, path, query) \
+            or run_finish.get(handler, path, query):
         return True
     if path == "/api/catalog":
         handler._json(200, catalog())
@@ -661,10 +662,10 @@ def get(handler, path: str, query: dict) -> bool:
 
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
-    from harness.ui import host_runs, run_help, theme_maker
+    from harness.ui import host_runs, run_finish, run_help, theme_maker
 
     if host_runs.post(handler, path, body) or run_help.post(handler, path, body) \
-            or theme_maker.post(handler, path, body):
+            or theme_maker.post(handler, path, body) or run_finish.post(handler, path, body):
         return True
     m = re.match(r"^/api/catalog/([^/]+)/install$", path)
     if m:
