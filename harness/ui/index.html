@@ -2730,9 +2730,9 @@ function rowFor(it, nested, shortcut){
   // Its ⋯ menu, and Shift+F10 on a focused row (page/trash.js).
   // A run of a conversation has the conversation's ⋯ menu (it acts on the conversation); a
   // clarification listed under its conversation keeps its own.
-  // (A conversation with Haskap and the runs of its plan have no menu: they are kept by
-  // harness.haskap_agents, not the conversation store the menu acts on.)
-  if (['planner', 'entryrun'].includes(it.kind)) { /* no menu */ }
+  // A conversation with Haskap has the same menu (Pin, Move to project, Delete conversation);
+  // a run of its plan listed under it has its conversation's, like any run.
+  if (it.kind === 'entryrun') { if (it.parent) convMenuFor(row, it.parent, false); }
   else if (it.parent && it.kind === 'run') convMenuFor(row, it.parent, false); else convMenuFor(row, it);
   // What the row was drawn from (its handlers act on it): patchChildren keeps a row only when this is unchanged.
   try { row._sig = JSON.stringify([it, nested, shortcut], (k, v) => k === 'parent' ? (v || {}).id : k === 'runs' ? (v || []).length : v); }
@@ -2797,10 +2797,13 @@ function plannerItem(r){
       : at === 'ended' ? (er.outcome === 'completed' ? 'ok' : 'err') : at === 'interrupted' || at === 'not_started' ? 'err' : '';
     return {kind: 'entryrun', id: x.run_id, label: er.goal || r.title || 'Run', labelState: said.toLowerCase(), ts: iso(x.at),
       meta: 'Started ' + whenText(iso(x.at)), dot, st: '', runs: []}; });
-  return {kind: 'planner', id: r.id, label: r.title || 'Conversation with Haskap', ts: iso(r.updated || r.created),
+  const item = {kind: 'planner', id: r.id, label: r.title || 'Conversation with Haskap', ts: iso(r.updated || r.created),
     needs: asking, running: !!r.speaking, dot: r.speaking ? 'run' : r.stop ? 'err' : asking ? 'warn' : r.state === 'proposed' ? 'ok' : '',
     st: r.speaking ? 'running' : asking ? 'waiting' : '', meta: [word, whenText(iso(r.created))].filter(Boolean).join(' · '),
     runs: runs.reverse()};
+  // Each run listed under it acts on it from its ⋯ menu (index.html's row drawing).
+  for (const x of item.runs) x.parent = item;
+  return item;
 }
 // What the sidebar was last drawn from (loadSidebar): the answers, what is open and the day.
 let sidebarKey = '';
@@ -5478,41 +5481,59 @@ async function drawAccess(page, mine){
   }
   page.append(sec);
   if (d.enabled) {
-    // The HTTPS gateway on the execution computer: long, so it folds.
-    const f = setFold([el('span', 'set-t', platformText('HTTPS gateway on the execution computer')), el('span', 'set-d', 'how other devices reach Haskap')], [], {id: 'access-gateway-fold'});
-    f.fold.id = 'access-gateway';
-    sec.append(f.fold);
-    const gw = f.body;
-    gw.append(el('p', null, platformText('Haskap listens only on 127.0.0.1. A gateway on the execution computer accepts HTTPS from other devices and passes requests to it. With Docker, Caddy can do this:')));
-    const ol = el('ol', 'set-steps');
+    // The HTTPS gateway on the execution computer: one row with its state; its setup (the file,
+    // starting it, its certificate) opens in a pop-up, so long text never crowds the page.
     const gf = d.gateway_file || {};
-    const li1 = el('li'); li1.append(el('div', null, platformText('On the execution computer, save this as ') + (gf.path || '~/haskap-gateway/Caddyfile') + ':'), el('pre', 'code', d.caddyfile), copyBtn(d.caddyfile));
-    // Saving replaces only a file Haskap wrote and nobody edited since; an edited
-    // file stays as it is and the answer says how to update it by hand.
-    if (d.local) { const save = el('button', null, 'Save it there'); save.id = 'access-gateway-save'; save.type = 'button';
-      const said = el('div', 'pmsg'); said.id = 'access-gateway-said'; said.setAttribute('role', 'status');
-      if (gf.state === 'customised') said.textContent = 'The saved file was edited, so Haskap does not replace it. Copy the changes you want into it by hand.';
-      else if (gf.state === 'generated') said.textContent = 'The saved file is an older configuration from Haskap. Save it there again to update it.';
-      else if (gf.state === 'current') said.textContent = 'The saved file is this configuration.';
-      save.onclick = async () => { save.disabled = true;
-        const r = await post('/api/access/gateway', {}).catch(e => ({ok: false, detail: String(e)}));
-        save.disabled = false; said.textContent = r.detail || ''; };
-      li1.append(save, said); }
-    const li2 = el('li'); li2.append(el('div', null, 'Start it there:'), el('pre', 'code', d.docker), copyBtn(d.docker));
-    const ca = 'docker cp haskap-gateway:/data/caddy/pki/authorities/local/root.crt ./haskap-root.crt';
-    const fp = 'openssl x509 -in haskap-root.crt -noout -fingerprint -sha256';
-    const li3 = el('li'); li3.append(el('div', null, platformText('Copy the gateway’s root certificate from the execution computer:')), el('pre', 'code', ca), copyBtn(ca),
-      el('div', null, platformText('On the other device, check its fingerprint matches the one on the execution computer, then import it as a trusted root certificate authority. Until it is trusted, the browser warns about the address; do not continue past that warning.')),
-      el('pre', 'code', fp), copyBtn(fp));
-    ol.append(li1, li2, li3); gw.append(ol);
-    gw.append(el('p', 'dim', 'Already run a reverse proxy? Forward ' + d.origin + ' to port ' + d.upstream_port + platformText(' on 127.0.0.1 (plain HTTP, on the execution computer only), keep the Host header, and set X-Forwarded-For and X-Forwarded-Proto.')));
-    if (d.local) { const chk = el('button', null, 'Check the gateway'); chk.id = 'access-check'; chk.type = 'button';
-      const res = el('div', 'pmsg'); res.setAttribute('role', 'status');
-      chk.onclick = async () => { chk.disabled = true; res.textContent = 'Checking…';
-        const r = await post('/api/access/check', {}).catch(e => ({ok: false, detail: String(e)}));
-        chk.disabled = false; res.textContent = r.detail || (r.ok ? 'The gateway answered.' : 'No answer.'); };
-      gw.append(chk, res); }
+    const state = {current: 'Its file is saved here.', generated: 'Its saved file is an older configuration.',
+      customised: 'Its saved file was edited by you.'}[gf.state] || 'Not set up yet.';
+    const saved = ['current', 'generated', 'customised'].includes(gf.state);
+    const open = el('button', null, saved ? 'Gateway steps' : 'Set up the gateway'); open.type = 'button'; open.id = 'access-gateway-open';
+    const grow = setRow(platformText('HTTPS gateway on the execution computer'), platformText('How other devices reach Haskap. ') + state, open);
+    grow.id = 'access-gateway';
+    sec.append(grow);
+    open.onclick = () => openGateway(d, redraw);
   }
+}
+
+// The gateway's setup, in a pop-up: what it does, then three steps (save its file, start it,
+// trust its certificate on the other device), and Check the gateway. The file is long, so it
+// shows on request, in a box that scrolls on its own.
+function openGateway(d, redraw){
+  const pop = setPop(platformText('Set up the HTTPS gateway'), {part: 'access-gateway-pop', wide: true});
+  const gw = pop.body, gf = d.gateway_file || {};
+  const code = text => { const p = el('pre', 'code set-code'); p.textContent = text; return p; };
+  gw.append(el('p', null, platformText('Haskap listens only on 127.0.0.1. A gateway on the execution computer accepts HTTPS from other devices and passes requests to it. With Docker, Caddy can do this:')));
+  // 1. The file: Save it there (on this computer), or copy it; shown on request.
+  const s1 = [el('div', null, platformText('Save the gateway file on the execution computer, at ') + (gf.path || '~/haskap-gateway/Caddyfile') + '.')];
+  const acts1 = el('div', 'set-actions');
+  const said = el('div', 'pmsg'); said.id = 'access-gateway-said'; said.setAttribute('role', 'status');
+  if (gf.state === 'customised') said.textContent = 'The saved file was edited, so Haskap does not replace it. Copy the changes you want into it by hand.';
+  else if (gf.state === 'generated') said.textContent = 'The saved file is an older configuration from Haskap. Save it there again to update it.';
+  else if (gf.state === 'current') said.textContent = 'The saved file is this configuration.';
+  if (d.local) { const save = el('button', 'primary', 'Save it there'); save.id = 'access-gateway-save'; save.type = 'button';
+    save.onclick = async () => { save.disabled = true;
+      const r = await post('/api/access/gateway', {}).catch(e => ({ok: false, detail: String(e)}));
+      save.disabled = false; said.textContent = r.detail || ''; if (r.ok && redraw) redraw(); };
+    acts1.append(save); }
+  acts1.append(copyBtn(d.caddyfile));
+  const show = el('details', 'set-code-more'); show.append(el('summary', null, 'Show the file'), code(d.caddyfile));
+  s1.push(acts1, said, show);
+  // 2. Start it.
+  const s2 = [el('div', null, 'Start it there:'), code(d.docker), copyBtn(d.docker)];
+  // 3. Its certificate, trusted on the other device.
+  const ca = 'docker cp haskap-gateway:/data/caddy/pki/authorities/local/root.crt ./haskap-root.crt';
+  const fp = 'openssl x509 -in haskap-root.crt -noout -fingerprint -sha256';
+  const s3 = [el('div', null, platformText('Copy the gateway’s root certificate from the execution computer:')), code(ca), copyBtn(ca),
+    el('div', null, platformText('On the other device, check its fingerprint matches the one on the execution computer, then import it as a trusted root certificate authority. Until it is trusted, the browser warns about the address; do not continue past that warning.')),
+    code(fp), copyBtn(fp)];
+  gw.append(setSteps([s1, s2, s3]));
+  gw.append(el('p', 'dim', 'Already run a reverse proxy? Forward ' + d.origin + ' to port ' + d.upstream_port + platformText(' on 127.0.0.1 (plain HTTP, on the execution computer only), keep the Host header, and set X-Forwarded-For and X-Forwarded-Proto.')));
+  if (d.local) { const chk = el('button', null, 'Check the gateway'); chk.id = 'access-check'; chk.type = 'button';
+    const res = el('div', 'pmsg'); res.setAttribute('role', 'status');
+    chk.onclick = async () => { chk.disabled = true; res.textContent = 'Checking…';
+      const r = await post('/api/access/check', {}).catch(e => ({ok: false, detail: String(e)}));
+      chk.disabled = false; res.textContent = r.detail || (r.ok ? 'The gateway answered.' : 'No answer.'); };
+    gw.append(el('div', 'set-actions'), res); gw.lastChild.previousSibling.append(chk); }
 }
 
 // The owner on one line (the address codes go to, where codes come from), with Change email and
@@ -6766,7 +6787,7 @@ function updateComposer(){
     const v = (typeof agentViews !== 'undefined' && agentViews.get(view.id)) || {};
     // Haskap's questions open above the box (page/new_planner.js npSurvey): Send waits for them.
     const asking = typeof npSurveyOpen === 'function' && npSurveyOpen(view.id);
-    inp.placeholder = asking ? 'Answer the questions above to go on' : 'Message Haskap, or @Critic';
+    inp.placeholder = asking ? 'Answer the questions above to go on' : 'Message Haskap, or type @ to bring an agent into this chat';
     if (v.speaking) {
       const stopping = agentStopping.has(view.id);
       send.disabled = false; sendMode(stopping ? 'stopping' : 'stop');

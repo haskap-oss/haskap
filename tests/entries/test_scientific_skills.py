@@ -152,9 +152,9 @@ def test_its_service_sdks_are_hash_locked_environments_installed_with_it():
                             and ln.rstrip().endswith("\\") for ln in pins), name
         assert "--hash=sha256:" in text, name
         if env.builds:
-            from harness.entries import source_build
+            from harness.entries import py_source_build
 
-            assert source_build.read_builds(e.adapter_dir / env.builds), name
+            assert py_source_build.read_builds(e.adapter_dir / env.builds), name
     pins = {n: (e.adapter_dir / envs[n].lockfile).read_text() for n in envs}
     assert "\nbenchling-sdk==1.25.0 " in pins["benchling"]
     assert "\nmodal==1.6.0 " in pins["modal"] and "\nhypogenic==0.3.5 " in pins["hypogenic"]

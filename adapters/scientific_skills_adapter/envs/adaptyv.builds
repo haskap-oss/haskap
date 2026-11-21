@@ -2,6 +2,6 @@
 # Purpose: Adaptyv Bio's SDK at the commit adaptyv's SKILL.md installs
 #   (adaptyvbio/adaptyv-sdk cdf20781, its 0.1.0, not on PyPI): GitHub's archive of that commit by
 #   its sha256 (taken 2026-11-20), built into a wheel in the install's jail with no network
-#   (harness.entries.source_build).
+#   (harness.entries.py_source_build).
 # Used by: adapters/scientific_skills_adapter/manifest.yaml (install.environments adaptyv).
 https://github.com/adaptyvbio/adaptyv-sdk/archive/cdf207819ed5a58e0c127453626d2bce125c8064.tar.gz#adaptyv_sdk-0.1.0.tar.gz --hash=sha256:baa35f9810180375f40168f080f62368b39471136c66ff6f2f34af0c796742f1

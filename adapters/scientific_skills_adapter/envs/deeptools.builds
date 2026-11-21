@@ -1,4 +1,4 @@
 # adapters/scientific_skills_adapter/envs/deeptools.builds
-# Purpose: The archives deeptools's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.source_build); their build requirements in deeptools-build.lock.
+# Purpose: The archives deeptools's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.py_source_build); their build requirements in deeptools-build.lock.
 # Used by: maintainers, when a pin moves.
 https://files.pythonhosted.org/packages/ac/1f/d10d6ad23c86c62d90d867d0506881a392ec6ef06885b858eaab868dd356/deeptoolsintervals-0.1.9.tar.gz --hash=sha256:7d94c36fd2b6f10d8b99e536d2672e8228971f1fc810497d33527bba2c40d4f6

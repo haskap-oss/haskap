@@ -55,6 +55,12 @@ button.set-sw .switch-label{display:none}
 .set-fold-toggle{display:flex;align-items:center;gap:10px;flex:1 1 200px;min-width:0;border:0;background:none;padding:0;min-height:0;text-align:left;font:inherit;color:inherit;font-weight:400;cursor:pointer;justify-content:flex-start}
 .set-fold-toggle:hover:not(:disabled){background:none}
 .set-fold-toggle .set-t{flex:1 1 auto}
+/* A block of commands or a file in a Settings pop-up: it scrolls inside its own box (both ways),
+   never widening the page. */
+pre.code.set-code{white-space:pre;overflow:auto;max-width:100%;max-height:260px;margin:6px 0;padding:10px 12px;
+  font-size:12.5px;line-height:1.5;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-box)}
+.set-code-more>summary{cursor:pointer;color:var(--link);font-size:13px;margin-top:6px}
+.set-pop .set-steps>li{min-width:0}
 /* A connection's name with its state under it (Models): one column, the dot beside the name. */
 .set-route-label{display:flex;flex-direction:column;flex:1 1 auto;min-width:0}
 .set-route-label>.set-t{flex:none}

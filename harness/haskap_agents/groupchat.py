@@ -460,7 +460,7 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None) -> di
     conv = _load_conv(Planner, cid, root)
     rows = mentioned(conv.doc, text)
     if not rows:
-        raise AgentError("mention an invited guest, such as @Critic")
+        raise AgentError("mention an invited guest, such as @critic")
     lock = _lock(conv.id)
     if not lock.acquire(blocking=False):
         raise Busy("Someone is speaking in this conversation; wait for them to finish.")

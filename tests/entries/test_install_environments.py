@@ -2,7 +2,7 @@
 # Purpose: Checks an entry's other Python environments (install.environments): each is built
 #   at install time into envs/<name>/ from its own hash-locked lockfile and is part of the pin;
 #   a package published only as source is fetched by its sha256 and built into a wheel in a
-#   jail with no network on the pinned Zig (harness.entries.source_build), then installed into
+#   jail with no network on the pinned Zig (harness.entries.py_source_build), then installed into
 #   the environment, which holds no build tool; an archive whose sha256 differs installs
 #   nothing.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -22,7 +22,7 @@ import tarfile
 import pytest
 import yaml
 
-from harness.entries import install, manifest, registry, source_build
+from harness.entries import install, manifest, registry, py_source_build
 from harness.runtime import toolchains
 from harness.runtime.toolchain_install import InstallError
 from tests.entries.test_install import _can_install, entry_with_index  # noqa: F401
@@ -131,7 +131,7 @@ def _real_tool_homes() -> dict | None:
         return None
     decl = toolchains.declared()
     homes = {t: toolchains.Path(root) / f"{t}-{decl[t]['version']}-{toolchains.platform_tag()}"
-             for t in source_build.TOOLS}
+             for t in py_source_build.TOOLS}
     return homes if all((h / decl[t]["binary"]).exists() for t, h in homes.items()) else None
 
 
@@ -148,7 +148,7 @@ def test_a_source_only_package_is_built_in_a_jail_with_no_network_on_the_pinned_
     homes = _real_tool_homes()
     if homes is None:
         pytest.skip("needs the pinned Zig, CMake and Ninja (HASKAP_TEST_ISOLATED_TOOLCHAINS)")
-    monkeypatch.setattr(source_build, "tool_homes", lambda: homes)
+    monkeypatch.setattr(py_source_build, "tool_homes", lambda: homes)
     entry, url, _, lock = entry_with_index
     rel, digest = sdist_served
     (entry.adapter_dir / "built.lock").write_text(lock.read_text())
@@ -189,11 +189,11 @@ def test_a_builds_file_refuses_what_is_not_a_pinned_archive(tmp_path):
                 "https://example.org/a.tar.gz",
                 "https://example.org/a.tar.gz --hash=sha256:" + "a" * 64 + " --env PATH=/x"):
         f.write_text(bad + "\n")
-        with pytest.raises(source_build.BuildError):
-            source_build.read_builds(f)
+        with pytest.raises(py_source_build.BuildError):
+            py_source_build.read_builds(f)
     f.write_text("https://example.org/a.tar.gz --hash=sha256:" + "a" * 64
                  + " --env FOO_BUILD=0  # a note\n")
-    (a,) = source_build.read_builds(f)
+    (a,) = py_source_build.read_builds(f)
     assert a.filename == "a.tar.gz" and a.env == {"FOO_BUILD": "0"}
 
 
@@ -283,7 +283,7 @@ def test_the_main_environments_source_builds_are_built_into_it(
     homes = _real_tool_homes()
     if homes is None:
         pytest.skip("needs the pinned Zig, CMake and Ninja (HASKAP_TEST_ISOLATED_TOOLCHAINS)")
-    monkeypatch.setattr(source_build, "tool_homes", lambda: homes)
+    monkeypatch.setattr(py_source_build, "tool_homes", lambda: homes)
     entry, url, _, _lock = entry_with_index
     rel, digest = sdist_served
     bare = install.lock_sha256(entry)

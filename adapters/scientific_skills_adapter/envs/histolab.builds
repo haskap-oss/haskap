@@ -1,4 +1,4 @@
 # adapters/scientific_skills_adapter/envs/histolab.builds
-# Purpose: The archives histolab's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.source_build); their build requirements in histolab-build.lock.
+# Purpose: The archives histolab's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.py_source_build); their build requirements in histolab-build.lock.
 # Used by: maintainers, when a pin moves.
 https://files.pythonhosted.org/packages/47/38/7e53d8bd64724ecceb2cebaa37d67df1a4c4bb9b00d04e9f82b2c8d3ce55/openslide-python-1.3.1.tar.gz --hash=sha256:0909c6257cd8decfbbd0082e8c0cd94bbe3a89ad31e142cfa9accc8bb959294e

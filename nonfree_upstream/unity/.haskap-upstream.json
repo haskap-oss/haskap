@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/Unity-Technologies/UnityCsReference",
+  "commit": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
+  "tag": "6000.3.29f1",
+  "licence": "LicenseRef-Unity-Terms",
+  "imported": "2026-11-21",
+  "tree_sha256": "04183ee04c909b60bc0e54aafaa2c18d96f88658510f2d25ff7c003b164d51d1",
+  "paths": [
+    "LICENSE.md",
+    "README.md"
+  ]
+}

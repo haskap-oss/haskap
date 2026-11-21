@@ -15,10 +15,11 @@ from __future__ import annotations
 MAKER = "@haskap-oss"
 
 
-# Returns: The @ handle a conversation knows guest ``g`` by: its name when it is one word
-#   (@Critic), else its id (@red-team), the two names groupchat.mentioned matches.
+# Returns: The @ handle a conversation knows guest ``g`` by, always lowercase: its name when it
+#   is one word (@critic), else its id (@red-team), the two names groupchat.mentioned matches
+#   (it ignores case, so @Critic typed by hand still reaches it).
 def handle_of(g) -> str:
-    return g.name if len(g.name.split()) == 1 else g.id
+    return (g.name if len(g.name.split()) == 1 else g.id).lower()
 
 
 # Returns: {"agents": [{"id", "name", "handle", "by", "does"}]}: every agent that joins a

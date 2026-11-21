@@ -2,7 +2,7 @@
 # Purpose: Its dependencies published only as source (overrides.txt keeps them out of the
 #   wheel lock), each PyPI's archive by its sha256, built into a wheel in the install's jail
 #   with no network on the pinned Zig, CMake and Ninja and installed into its environment
-#   (install.source_builds, harness.entries.source_build); their build requirements are in
+#   (install.source_builds, harness.entries.py_source_build); their build requirements are in
 #   build-requirements.lock:
 #   * sgmllib3k 1.0.0: feedparser's, for its arXiv retriever;
 #   * langdetect 1.0.9: unstructured's language detection, imported by every unstructured

@@ -122,8 +122,13 @@ def lock_sha256(entry: Entry) -> str:
     m = entry.manifest.install
     if m.method == "release":
         # Defaults left out, so a field added later with its default moves no pin.
-        pinned = m.model_dump(include={"release", "program", "data", "extra"},
+        pinned = m.model_dump(include={"release", "program", "data", "extra", "builds"},
                               exclude_defaults=True)
+        if m.builds:
+            # What its builds run with: the pinned tools they name, by their sha256.
+            from harness.entries import source_build
+
+            pinned["build_tools"] = source_build.tools_pin(entry)
         if m.lockfile:
             # A release with a Python environment of its own: its lockfile pins it too.
             pinned["lockfile_sha256"] = hashlib.sha256(
@@ -198,17 +203,17 @@ def _environments_pin(entry: Entry) -> dict:
             if rel:
                 one[what] = hashlib.sha256((entry.adapter_dir / rel).read_bytes()).hexdigest()
         if env.builds:
-            from harness.entries import source_build
+            from harness.entries import py_source_build
 
             decl = toolchains.declared()
             one["build_tools"] = {t: (decl.get(t) or {}).get("sha256", "")
-                                  for t in source_build.TOOLS}
+                                  for t in py_source_build.TOOLS}
             one["cmake_toolchain"] = hashlib.sha256(
-                source_build.CMAKE_TOOLCHAIN.read_bytes()).hexdigest()
+                py_source_build.CMAKE_TOOLCHAIN.read_bytes()).hexdigest()
         out[name] = one
     if m.source_builds:
         # Its main environment's own source builds.
-        from harness.entries import source_build
+        from harness.entries import py_source_build
 
         decl = toolchains.declared()
         out["(main)"] = {
@@ -217,8 +222,8 @@ def _environments_pin(entry: Entry) -> dict:
             "build_requirements": hashlib.sha256(
                 (entry.adapter_dir / m.source_build_requirements).read_bytes()).hexdigest()
             if m.source_build_requirements else "",
-            "build_tools": {t: (decl.get(t) or {}).get("sha256", "") for t in source_build.TOOLS},
-            "cmake_toolchain": hashlib.sha256(source_build.CMAKE_TOOLCHAIN.read_bytes()
+            "build_tools": {t: (decl.get(t) or {}).get("sha256", "") for t in py_source_build.TOOLS},
+            "cmake_toolchain": hashlib.sha256(py_source_build.CMAKE_TOOLCHAIN.read_bytes()
                                               ).hexdigest()}
     return out
 
@@ -393,6 +398,7 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     why = entry.source_refusal()
     if why:
         _refuse(f"refused: {why}")
+    _restore_skills_source(entry)
     m = entry.manifest.install
     if m.method == "binary" and m.toolchain not in BINARIES:
         _refuse(f"refused: no pinned binary toolchain named {m.toolchain!r}")
@@ -423,6 +429,31 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     except (ImageError, DisplayError) as exc:
         _refuse(f"refused: {exc}")
         raise
+
+
+# Fetches the pinned source of the entry whose skills ``entry`` gives (pack.skills_from) when it
+# is not here, kept only when its tree hash is its record's.
+# Errors: InstallError when it is not listed or cannot be restored as pinned.
+def _restore_skills_source(entry: Entry) -> None:
+    from harness.entries import registry, upstream
+
+    pack = entry.manifest.pack
+    if pack is None or not pack.skills_from:
+        return
+    other = registry.get(pack.skills_from)
+    if other is None or other.source_dir is None:
+        _refuse(f"refused: {entry.manifest.name}'s skills are in {pack.skills_from}'s source, "
+                "which is not listed")
+    if upstream.missing_source(other.source_dir):
+        _say("Fetching its skills' pinned source")
+        try:
+            upstream.restore_from(other.source_dir)
+        except (ValueError, subprocess.CalledProcessError) as exc:
+            _refuse(f"refused: {other.manifest.name}'s pinned source could not be restored: "
+                    f"{exc}")
+    why = other.source_refusal()
+    if why:
+        _refuse(f"refused: {why}")
 
 
 # Returns: "<version>+<release>" of the Python config/toolchains.yaml pins for catalog entries
@@ -527,7 +558,7 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
 # then, for one with ``builds``, each source archive fetched (from ``downloads_url`` at the
 # same path when given, as a release's downloads are) and checked against its sha256, built
 # into a wheel in a jail with no network on the pinned Zig, CMake and Ninja
-# (harness.entries.source_build) in a copy of the environment that also holds its build
+# (harness.entries.py_source_build) in a copy of the environment that also holds its build
 # requirements, and installed into the environment with no index. ``tmp`` holds the copies.
 # Errors: InstallError when uv fails, a download is not as pinned or a build fails.
 def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "",
@@ -535,7 +566,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
     m = entry.manifest.install
     if not m.environments and not m.source_builds:
         return
-    from harness.entries import source_build
+    from harness.entries import py_source_build
 
     base = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
             "UV_CACHE_DIR": str(tmp / "uv-cache"),
@@ -584,8 +615,8 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         if not env.builds:
             continue
         try:
-            archives = source_build.read_builds(entry.adapter_dir / env.builds)
-        except source_build.BuildError as exc:
+            archives = py_source_build.read_builds(entry.adapter_dir / env.builds)
+        except py_source_build.BuildError as exc:
             _refuse(f"refused: {exc}")
         sources = tmp / f"sources-{name}"
         sources.mkdir()
@@ -602,10 +633,10 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         # The interpreter the copy runs on, read-only in the jail where its python links to.
         interpreter = _venv_home(builder)
         try:
-            wheels = source_build.build_into(
+            wheels = py_source_build.build_into(
                 builder, archives, sources, uv=Path(uv), interpreter=interpreter, tmp=tmp,
                 say=_say, readable=(work / "venv",) if env.layered else ())
-        except (source_build.BuildError, OSError, subprocess.TimeoutExpired) as exc:
+        except (py_source_build.BuildError, OSError, subprocess.TimeoutExpired) as exc:
             _refuse(f"refused: {entry.manifest.name}'s {name} environment: {exc}")
         uv_run(name, "pip", "install", "--quiet", "--python", str(dest / "bin" / "python"),
                "--no-deps", "--no-index", "--offline", *map(str, wheels))
@@ -929,6 +960,13 @@ def _place(d, got: Path, work: Path) -> None:
     elif d.unpack == "zip":
         target.mkdir(parents=True, exist_ok=True)
         _unzip(got, target, d.strip, d.only)
+    elif d.unpack == "pkg":
+        from harness.entries import pkg_unpack
+
+        try:
+            pkg_unpack.unpack(got, target, d.strip, d.only)
+        except (pkg_unpack.PkgError, OSError, EOFError, ValueError) as exc:
+            _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
     elif d.unpack == "deb":
         target.mkdir(parents=True, exist_ok=True)
         try:
@@ -1217,6 +1255,13 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             got = fetched / str(n)
             sources[d.sha256] = _fetch(d.url, d.sha256, got, index_url, d.size)
             _place(d, got, work)
+        # What it builds from its pinned source here (install.builds), each in a sandbox of
+        # its own with no network, on pinned tools only (harness.entries.source_build).
+        for b in m.builds.get(here, ()):
+            from harness.entries import source_build
+
+            _say(f"Building {b.name} from its source")
+            source_build.build(entry, b, work, dest, Path(tmp))
         prog = program(entry, work)
         if not prog.is_file() or prog.is_symlink():
             _refuse(f"refused: {entry.manifest.name}'s download holds no {m.program}")

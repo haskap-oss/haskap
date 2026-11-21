@@ -1,4 +1,4 @@
 # adapters/scientific_skills_adapter/envs/mfa.builds
-# Purpose: The archives mfa's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.source_build); their build requirements in mfa-build.lock.
+# Purpose: The archives mfa's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.py_source_build); their build requirements in mfa-build.lock.
 # Used by: maintainers, when a pin moves.
 https://github.com/fumiomatsuda/mfapy/archive/a10433af16682386548b360297e2476152d46ede.tar.gz#mfapy-0.6.3.tar.gz --hash=sha256:b25ce160618fc96b4765e9bb527f9b44b36b937c3559085aa6f1ba5fe3a13326

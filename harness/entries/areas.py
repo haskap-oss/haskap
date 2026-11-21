@@ -65,6 +65,17 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
     "LicenseRef-GitHub-CodeQL-Terms": (("Free only for open-source code, academic research and "
                                         "demonstrations; any other code needs a GitHub Advanced "
                                         "Security licence"), "open-source-only"),
+    # A program used under its maker's own terms with the person's own account and plan with
+    # that maker (Unity's editor with a Unity Personal or paid plan): what the plan allows is
+    # the person's to say, so Haskap asks.
+    "LicenseRef-Unity-Terms": (("Used with your own Unity account: free with Unity Personal "
+                                "below Unity's revenue and funding limit, otherwise a paid Unity "
+                                "plan; it may not be copied or changed"), "own-plan"),
+    # PortSwigger's Burp Suite (its Professional Licence Agreement): Community free,
+    # Professional on the person's own paid licence.
+    "LicenseRef-PortSwigger-Burp-Terms": (("Used under PortSwigger's terms: Community is free, "
+                                           "Professional needs your own paid licence; it may "
+                                           "not be copied or changed"), "own-plan"),
 }
 # A non-free licence this table does not know: Haskap cannot say what it allows, so it asks.
 UNKNOWN = ("Not an open-source licence Haskap knows; its licence text says what it allows",
@@ -78,6 +89,8 @@ SHOWN = {
     "CC-BY-SA-4.0": "CC BY-SA 4.0", "CC0-1.0": "CC0 1.0",
     "PolyForm-Noncommercial-1.0.0": "PolyForm Noncommercial 1.0.0",
     "LicenseRef-GitHub-CodeQL-Terms": "GitHub CodeQL Terms",
+    "LicenseRef-Unity-Terms": "Unity Terms",
+    "LicenseRef-PortSwigger-Burp-Terms": "PortSwigger Burp Terms",
 }
 
 # The plans whose sessions run on a program of the catalog: an entry reached on that plan
@@ -335,8 +348,8 @@ def licence_short(m, lookup=None) -> str:
 
 # Returns: What Haskap asks before a plan uses ``m``, or "" when it asks nothing (a free
 #   licence, or a non-free program used on the person's own subscription's terms): whether the
-#   work is non-commercial, open-source code (CodeQL's terms), or allowed by a licence Haskap
-#   does not know.
+#   work is non-commercial, open-source code (CodeQL's terms), covered by the person's own plan
+#   with the maker (Unity's), or allowed by a licence Haskap does not know.
 def question(m) -> str:
     limit = terms(m.upstream.licence)[1]
     if limit == "non-commercial":
@@ -345,6 +358,9 @@ def question(m) -> str:
         return (f"{m.id} may be used only on open-source code, for academic research or a "
                 "demonstration, unless you have a GitHub Advanced Security licence. Is this "
                 "work one of those?")
+    if limit == "own-plan":
+        return (f"{m.id} is used under its maker's terms with your own account, and what you "
+                "may do with it depends on your plan with them. Does your plan cover this work?")
     if limit == "unknown":
         return (f"{m.id} is under {shown(m.upstream.licence)}, a licence that is not open "
                 "source and that Haskap does not know. Does its licence allow this work?")

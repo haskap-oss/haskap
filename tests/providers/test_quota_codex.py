@@ -71,7 +71,10 @@ def chatgpt_unnamed(tmp_path, monkeypatch):
 def _picker_section():
     from harness.ui import model_picker
 
-    return model_picker._section("chatgpt", "plan", accounts.routes(), cached=True, refresh=False)
+    rts = accounts.routes()
+    return model_picker._section({"route": "chatgpt", "kind": "plan",
+                                  "status": model_picker._status(rts["chatgpt"])},
+                                 rts, cached=True, refresh=False)
 
 
 # OpenAI documents no plan claim, userinfo field or account read for Sign in

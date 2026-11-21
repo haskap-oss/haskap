@@ -249,8 +249,11 @@ def listing(state) -> dict:
                 else rel["of"]["id"]
             if target and target != item["id"]:
                 item.update(origin=target, relation=rel["kind"], of=rel["of"])
+    # Conversations with Haskap are grouped by their project's folder too (each records the
+    # repository it was started on); they are only placed here, the sidebar lists them itself.
+    planners = _planner_found(state)
     try:
-        conv.group(root, found)
+        conv.group(root, found + planners)
     except (conv.ConversationError, OSError):
         pass
     store = conv.read_all(root)
@@ -288,6 +291,14 @@ def listing(state) -> dict:
                                         if x["kind"] == "clarification"
                                         and x["conversation"] != cid), ""),
                      "activity": max(r["last_activity"], activity)})
+    # Conversations with Haskap: their place (project, pin, Trash) for the sidebar, which lists
+    # and titles them itself (a title here is only the person's own rename).
+    for item in planners:
+        cid = item["id"]
+        r = recs.get(cid) or conv._conversation(cid, {}, "planner")
+        rows.append({**{k: v for k, v in r.items() if k != "signal"}, "kind": "planner",
+                     "title": r.get("title") or "", "auto_title": "", "repo": item["repo"],
+                     "relations": [], "nested_in": "", "activity": r.get("last_activity") or ""})
     for row in rows:
         row["related"] = [{**x, "title": title(x["id"])} for x in incoming.get(row["id"], [])]
     members: dict[str, int] = {}
@@ -350,3 +361,28 @@ def post(state, path: str, body: dict):
     except OSError as exc:
         return 500, {"ok": False, "error": f"The change could not be saved: {exc.strerror or exc}"}
     return None
+
+
+
+# Returns: Every conversation with Haskap as automatic grouping and the sidebar read them:
+#   {"id", "kind": "planner", "repo", "workspace"} from the project each was started on ("" for
+#   one started with no project, which is then never placed automatically).
+def _planner_found(state) -> list[dict]:
+    import json
+
+    from harness.haskap_agents import conversation
+
+    out = []
+    folder = conversation.store()
+    for f in folder.glob("planner-*.json") if folder.is_dir() else ():
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        path = str((doc.get("project") or {}).get("path") or "")
+        out.append({"id": str(doc.get("id") or f.stem), "kind": "planner",
+                    "repo": repo_of_path(state, path) if path else "",
+                    "workspace": workspace_of(path) if path else ""})
+    return out

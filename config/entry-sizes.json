@@ -87,6 +87,12 @@
    "pin": "e717df1839a2-f04e0cb33c17",
    "source": 983040
   },
+  "burp-suite": {
+   "basis": "unknown",
+   "bytes": null,
+   "measured": "2026-11-21",
+   "why": "It is not installed on the computer its size was measured on, and its downloads are pinned by hash; their sizes alone leave out what unpacking adds."
+  },
   "claude-code": {
    "basis": "measured",
    "bytes": 373055488,
@@ -104,6 +110,15 @@
    "measured": "2026-11-20",
    "pin": "2e40a5fa6220-10f0adc50d36",
    "source": 3137536
+  },
+  "codeql": {
+   "basis": "measured",
+   "bytes": 1439821824,
+   "images": 0,
+   "install": 1439592448,
+   "measured": "2026-11-21",
+   "pin": "7274f981f30c-00f822073830",
+   "source": 229376
   },
   "codex": {
    "basis": "measured",
@@ -666,12 +681,12 @@
   },
   "trail-of-bits-skills": {
    "basis": "measured",
-   "bytes": 987136,
+   "bytes": 20604346368,
    "images": 0,
-   "install": 0,
-   "measured": "2026-11-20",
-   "pin": "149d7b21f406",
-   "source": 987136
+   "install": 20587466752,
+   "measured": "2026-11-21",
+   "pin": "149d7b21f406-1072859a55ca",
+   "source": 16879616
   },
   "typst": {
    "basis": "measured",
@@ -690,6 +705,12 @@
    "measured": "2026-11-20",
    "pin": "a38d04c3d5c2",
    "source": 3801088
+  },
+  "unity": {
+   "basis": "unknown",
+   "bytes": null,
+   "measured": "2026-11-21",
+   "why": "It is not installed on the computer its size was measured on, and its downloads are pinned by hash; their sizes alone leave out what unpacking adds."
   },
   "vale": {
    "basis": "measured",

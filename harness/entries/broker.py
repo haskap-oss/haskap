@@ -627,6 +627,12 @@ class Broker:
                 mounts.append(("--bind", str(where), str(where)))
                 for k, v in accounts.env(pack_m.pack.account, where).items():
                     env.setdefault(k, v)
+                # The vendor's own folders under a home (pack.account home: Unity's licence,
+                # SteamCMD's login), from that folder, read-write at their places in the
+                # jail's home.
+                for kept, at in accounts.home_binds(pack_m.pack.account, where,
+                                                    Path(env.get("HOME") or os.path.expanduser("~"))):
+                    mounts.append(("--bind", str(kept), str(at)))
         if pack_m is not None and pack_m.pack is not None and pack_m.pack.libraries:
             # The libraries its tools' builds link against (manifest pack.libraries): their
             # pkg-config files and the libraries themselves, read-only in its installation

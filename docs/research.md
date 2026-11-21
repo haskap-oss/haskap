@@ -22,7 +22,7 @@ asks, and Haskap decides whether and how the request is made
 ## The Researcher
 
 The Researcher is a built-in agent that answers questions from the web the way
-Perplexity does. Mention it in a conversation (`@Researcher how hardy is haskap?`),
+Perplexity does. Mention it in a conversation (`@researcher how hardy is haskap?`),
 before or after there is a plan, or invite it onto a voice call. Haskap can also
 hand it a question (its `ask_researcher` tool). Like the other built-in agents it
 can be deleted from Agents and workflows and restored from Trash.

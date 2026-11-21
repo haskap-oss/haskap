@@ -5,7 +5,8 @@
 #   /api/v1/models), with what models.dev's pinned snapshot says of each. Kept per sign-in with a
 #   short expiry; when the client cannot be asked, the last list it gave, "as of" when it gave it.
 # Used by: harness.ui.server (GET /api/models), harness.ui.model_picker (the names kept for
-#   chosen models: kept_name, keep_name; the picker's Recent: recent),
+#   chosen models: kept_name, keep_name; a connection's pinned list when its own was never
+#   read: pinned_list),
 #   harness.catalog.capabilities (a listed model is a catalogue model on that connection), harness.providers.availability (a listed model is
 #   available: no Haskap list second-guesses it), harness.providers.models_command (`harness
 #   models`), tests/providers/test_client_models.py.
@@ -95,17 +96,6 @@ def _names() -> dict:
 # Returns: The name kept for ``model`` on ``route``, or "".
 def kept_name(route: str, model: str) -> str:
     return _names().get(f"{route}|{model}", "")
-
-
-# Returns: The models chosen in the picker, newest first: [(route, model)] (the names file keeps
-#   them in the order they were last chosen).
-def recent() -> list[tuple[str, str]]:
-    out = []
-    for k in reversed(list(_names())):
-        route, sep, model = k.partition("|")
-        if sep and route and model:
-            out.append((route, model))
-    return out
 
 
 # Keeps ``name`` as the client's name for ``model`` on ``route`` (at most NAMES_KEPT, newest).
@@ -445,6 +435,37 @@ def listing(route_id: str, *, refresh: bool = False, rts=None) -> dict:
 def last(route_id: str) -> dict:
     entry = _read()["routes"].get(route_id)
     return _view(route_id, entry if isinstance(entry, dict) else None, fresh=False)
+
+
+# Returns: Haskap's own pinned list of route_id's models, as ``listing`` shapes it, with
+#   "pinned_list": True and no time: for OpenRouter its whole published list
+#   (config/openrouter-prices.json, the models that answer in text), else models.yaml's entries
+#   served on it. For a connection whose own list was never read (the model picker shows it so
+#   that a connection never disappears). No models when Haskap pins none. No client is asked.
+def pinned_list(route_id: str) -> dict:
+    a = providers.adapter(route_id)
+    rows: list[dict] = []
+    with contextlib.suppress(Exception):
+        if route_id == "openrouter" and a is not None:
+            from harness.providers import models_dev, openrouter
+
+            listed = json.loads(openrouter.LIST.read_text(encoding="utf-8")).get("models") or {}
+            for mid, info in sorted(listed.items()):
+                if "text" not in ((info or {}).get("output_modalities") or ["text"]):
+                    continue
+                ref = f"{a.serves}/{mid}"
+                md = models_dev.record(ref) or {}
+                rows.append({"id": mid, "model": ref, "name": str(md.get("name") or mid),
+                             "description": "", "default": False, "efforts": [],
+                             "default_effort": ""})
+        else:
+            for ref, info in _yaml_models().items():
+                if isinstance(info, dict) and route_id in (info.get("served_on") or {}):
+                    rows.append({"id": providers.split(ref)[1] or ref, "model": ref,
+                                 "name": str(info.get("name") or ref), "description": "",
+                                 "default": False, "efforts": [], "default_effort": ""})
+    view = _view(route_id, {"models": rows} if rows else None, fresh=False)
+    return {**view, "pinned_list": True} if rows else view
 
 
 # Returns: Whether the last list route_id's client gave names ``model`` (a reference, or the

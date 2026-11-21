@@ -1,6 +1,6 @@
 # adapters/scientific_skills_adapter/envs/dnanexus.builds
 # Purpose: dxpy 0.415.0 (the dx CLI and DNAnexus's Python SDK, as dnanexus-integration's
 #   SKILL.md pins it), which PyPI publishes only as source: PyPI's sha256 of its archive, built
-#   into a wheel in the install's jail with no network (harness.entries.source_build).
+#   into a wheel in the install's jail with no network (harness.entries.py_source_build).
 # Used by: adapters/scientific_skills_adapter/manifest.yaml (install.environments dnanexus).
 https://files.pythonhosted.org/packages/98/98/7f8504aa4b04172fb73e8226696349111a92221db85016e6baf4e258f319/dxpy-0.415.0.tar.gz --hash=sha256:62ca97b746e673da5428f0ab1cb2517aaed324173c340b1a2039dbdf5e3befd2

@@ -1,25 +1,22 @@
 # harness/entries/source_build.py
-# Purpose: Builds the Python packages an entry's environment needs that their projects publish
-#   only as source (install.environments' ``builds``), at install time, inside a jail of their
-#   own with no network: each source archive is fetched by its pinned URL and checked against
-#   its sha256 first; the build runs the pinned uv's `uv build --wheel --no-build-isolation
-#   --offline` with the environment's own Python, whose packages (and the build requirements,
-#   from a hash-locked lockfile of their own) are installed beforehand from wheels only; its C
-#   and C++ compiler is the pinned Zig (`zig cc`, `zig c++`), its archiver Zig's, with the
-#   pinned CMake and Ninja, the way Hermes Agent's source builds are made
-#   (adapters/hermes_agent_adapter/extras.py). The computer's own compilers are not used: only
-#   Zig's programs are named to the build (CC, CXX, AR, LDSHARED, CMAKE_TOOLCHAIN_FILE). Each
-#   wheel built is installed into the environment before the next archive is built, so a later
-#   one may need an earlier one, then the environment is the entry's like any other.
-# Used by: harness.entries.install (_environments_into), tests/entries/test_install_environments.py.
-#
-# A builds file (a manifest's ``builds``) holds one source archive per line, in build order:
-#   <https URL of the archive> --hash=sha256:<64 hex>     # comments and blank lines are ignored
-# A line whose file is a wheel (its name ends .whl; a URL fragment names it where the address
-# does not) is a wheel its project publishes away from the package index: installed as it is.
-# Optional ` --env NAME=VALUE` items after the hash are settings that one build reads (a
-# project's documented switch, such as its own option to skip a GPU part); a variable that
-# would change where programs or libraries come from is refused.
+# Purpose: Builds a program of a release installation from its pinned source (manifest
+#   install.builds: AFL++, published only as source; LÖVE and selene on Linux ARM, whose
+#   projects publish no build there), at install time, inside a bubblewrap sandbox of its own:
+#   * no network (its source and everything it builds from were downloaded and checked
+#     against their sha256 first);
+#   * pinned compilers and build tools only: the installation's own folders the build names
+#     (a pack's pinned LLVM, Rust, Make, OCaml), then the pinned tools of
+#     config/toolchains.yaml (Zig as cc, c++, ar and ranlib; CMake; Ninja), installed first
+#     when missing; the computer's own C and C++ compilers are hidden (each bound over with an
+#     empty file), so nothing of the computer's own toolchain is built into it;
+#   * its installation folder (still being made) is its only writable place besides its own
+#     scratch, seen at the path it will have once installed, so what a build records of its
+#     own place (an install prefix, a run path) is right;
+#   * the computer's system places read-only, as every jail sees them (harness.runtime
+#     .host_view), an empty home.
+#   Each step's output is kept in the scratch; a failed step, or a build that did not make
+#   what it names, refuses the installation with the end of its output.
+# Used by: harness.entries.install (_release, lock_sha256), tests/entries/test_source_build.py.
 
 from __future__ import annotations
 
@@ -28,195 +25,151 @@ import re
 import shlex
 import shutil
 import subprocess
-import tempfile
-from dataclasses import dataclass, field
 from pathlib import Path
 
-# The longest one archive's build may take.
-BUILD_TIMEOUT = 3600
-# The Zig programs each build is given, by the name a build calls them by.
-ZIG_PROGRAMS = {"cc": "cc", "gcc": "cc", "clang": "cc", "c++": "c++", "g++": "c++",
-                "clang++": "c++", "ar": "ar", "ranlib": "ranlib"}
-# The pinned build tools (config/toolchains.yaml) a build runs on.
-TOOLS = ("zig", "cmake", "ninja")
-# The CMake toolchain file that names Zig's programs to a build that runs CMake itself.
-CMAKE_TOOLCHAIN = Path(__file__).resolve().with_name("source_build.cmake")
-_LINE = re.compile(r"^(https://\S+)\s+--hash=sha256:([0-9a-f]{64})((?:\s+--env\s+\S+)*)\s*$")
-_REFUSED_ENV = ("PATH", "HOME", "LD_", "PYTHON", "CC", "CXX", "AR", "LDSHARED", "LDCXXSHARED",
-                "CMAKE_TOOLCHAIN_FILE", "UV_", "PIP_", "HASKAP_", "DYLD_")
+from harness.runtime import jail, toolchains
+from harness.runtime.toolchain_install import InstallError
+
+# The programs a build's "zig" toolchain gives, each the pinned Zig's own subcommand.
+ZIG_PROGRAMS = {"cc": "cc", "c++": "c++", "ar": "ar", "ranlib": "ranlib"}
+# The computer's own compiler drivers, hidden from a build (bound over with an empty file).
+HIDDEN = ("cc", "c++", "gcc", "g++", "cpp", "clang", "clang++", "c89", "c99", "ocamlfind",
+          "ocamlopt", "ocamlc", "rustc", "cargo")
+# How long one step may take.
+STEP_TIMEOUT_S = 5400
 
 
-class BuildError(ValueError):
-    pass
+# Returns: What pins the tools ``entry``'s builds run with, every platform's: each pinned
+#   tool's version and sha256 as config/toolchains.yaml declares it.
+def tools_pin(entry) -> dict[str, dict[str, str]]:
+    decl = toolchains.declared()
+    names = sorted({t for bs in entry.manifest.install.builds.values() for b in bs
+                    for t in b.toolchains})
+    return {n: {"version": str((decl.get(n) or {}).get("version", "")),
+                "sha256": str((decl.get(n) or {}).get("sha256", ""))} for n in names}
 
 
-@dataclass(frozen=True)
-class Archive:
-    url: str
-    sha256: str
-    env: dict[str, str] = field(default_factory=dict)
-
-    # Its file's name: the URL's fragment when it has one (a project that publishes its wheel
-    # at an address without its name, such as paperclip.gxl.ai/paperclip.whl), else the
-    # address's last part.
-    @property
-    def filename(self) -> str:
-        base, _, fragment = self.url.partition("#")
-        return fragment or base.rsplit("/", 1)[-1].split("?", 1)[0]
-
-    # Whether it is a wheel its project publishes away from the package index: installed as
-    # it is (checked against its sha256 like any archive), never built.
-    @property
-    def is_wheel(self) -> bool:
-        return self.filename.endswith(".whl")
+# Returns: ``value`` with "{install}" and "{source}" filled in.
+def _fill(value: str, dest: Path, source: Path) -> str:
+    return value.replace("{install}", str(dest)).replace("{source}", str(source))
 
 
-# Returns: The archives of builds file ``path``, in build order.
-# Errors: BuildError for a line that is not an https URL with its sha256, or a refused setting.
-def read_builds(path: Path) -> list[Archive]:
-    out: list[Archive] = []
-    for n, raw in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
-        line = raw.split(" #", 1)[0].strip()
-        if not line or line.startswith("#"):
-            continue
-        m = _LINE.match(line)
-        if not m:
-            raise BuildError(f"{path.name} line {n}: not '<https URL> --hash=sha256:<hex>'")
-        env: dict[str, str] = {}
-        for item in m.group(3).split("--env")[1:]:
-            k, _, v = item.strip().partition("=")
-            if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k) or k.startswith(_REFUSED_ENV):
-                raise BuildError(f"{path.name} line {n}: a build may not be given {k!r}")
-            env[k] = v
-        out.append(Archive(m.group(1), m.group(2), env))
-    if not out:
-        raise BuildError(f"{path.name} names no source archive")
-    names = [a.filename for a in out]
-    if len(set(names)) != len(names):
-        raise BuildError(f"{path.name} names an archive twice")
+# Returns: (the folders for its PATH from its pinned tools, the variables naming them, the
+#   folders to bind read-only), for build ``b`` with ``shared`` the scratch every build of the
+#   installation shares (Zig's programs are made there once, at one path, so a compiler a build
+#   records, such as OCaml's, is still there for the next build); each tool installed first
+#   when missing.
+def _tools(b, shared: Path) -> tuple[list[str], dict[str, str], list[Path]]:
+    from harness.runtime.toolchain_install import install_pinned_tool
+
+    folders: list[str] = []
+    env: dict[str, str] = {}
+    ro: list[Path] = []
+    decl = toolchains.declared()
+    for name in b.toolchains:
+        program = install_pinned_tool(name)
+        ro.append(toolchains.pinned_tool_home(name, decl.get(name) or {}))
+        if name == "zig":
+            bin_dir = shared / "zig-bin"
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            for prog, sub in ZIG_PROGRAMS.items():
+                f = bin_dir / prog
+                f.write_text(f"#!/bin/sh\nexec {shlex.quote(str(program))} {sub} \"$@\"\n",
+                             encoding="utf-8")
+                f.chmod(0o755)
+            folders.append(str(bin_dir))
+            ro.append(bin_dir)
+            (shared / "zig-cache").mkdir(exist_ok=True)
+            env.update(CC=str(bin_dir / "cc"), CXX=str(bin_dir / "c++"),
+                       AR=str(bin_dir / "ar"), RANLIB=str(bin_dir / "ranlib"),
+                       ZIG_GLOBAL_CACHE_DIR=str(shared / "zig-cache"),
+                       ZIG_LOCAL_CACHE_DIR=str(shared / "zig-cache"))
+        else:
+            folders.append(str(program.parent))
+            if name == "ninja":
+                env.update(CMAKE_GENERATOR="Ninja", CMAKE_MAKE_PROGRAM=str(program))
+    return folders, env, ro
+
+
+# Returns: The bwrap arguments hiding the computer's own compilers: each found in /usr/bin,
+#   its real file bound over with an empty one.
+def _hide_compilers(empty: Path) -> list[tuple[str, ...]]:
+    seen: set[str] = set()
+    out: list[tuple[str, ...]] = []
+    for name in HIDDEN:
+        for where in (f"/usr/bin/{name}", f"/bin/{name}"):
+            real = os.path.realpath(where)
+            if real.startswith("/usr/") and os.path.isfile(real) and real not in seen:
+                seen.add(real)
+                out.append(("--ro-bind", str(empty), real))
     return out
 
 
-# Returns: (the folders a build's PATH starts with, the variables naming Zig's programs to it)
-#   for the build folder ``build``, from the pinned tools' homes ``homes`` ({"zig": Path, ...}).
-# Side effects: Writes the compiler programs (each a two-line shell script running Zig) into
-#   ``build``/bin.
-def toolchain_env(build: Path, homes: dict[str, Path]) -> tuple[list[str], dict[str, str]]:
-    from harness.runtime import toolchains
-
-    decl = toolchains.declared()
-
-    def program(name: str) -> Path:
-        return homes[name] / str((decl.get(name) or {}).get("binary", name))
-
-    zig = program("zig")
-    bin_dir = build / "bin"
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    for name, sub in ZIG_PROGRAMS.items():
-        f = bin_dir / name
-        f.write_text(f"#!/bin/sh\nexec {shlex.quote(str(zig))} {sub} \"$@\"\n", encoding="utf-8")
-        f.chmod(0o755)
-    env = {"CC": str(bin_dir / "cc"), "CXX": str(bin_dir / "c++"), "AR": str(bin_dir / "ar"),
-           "HASKAP_RANLIB": str(bin_dir / "ranlib"),
-           "LDSHARED": f"{bin_dir / 'cc'} -pthread -shared",
-           "LDCXXSHARED": f"{bin_dir / 'c++'} -pthread -shared",
-           "CMAKE_TOOLCHAIN_FILE": str(CMAKE_TOOLCHAIN),
-           "CMAKE_GENERATOR": "Ninja", "CMAKE_MAKE_PROGRAM": str(program("ninja")),
-           "ZIG_GLOBAL_CACHE_DIR": str(build / "zig-cache"),
-           "ZIG_LOCAL_CACHE_DIR": str(build / "zig-cache")}
-    return [str(bin_dir), str(program("cmake").parent), str(program("ninja").parent)], env
-
-
-# Returns: The pinned build tools' homes, {"zig": Path, "cmake": Path, "ninja": Path}.
-# Errors: BuildError when one is not installed as pinned (./setup.sh installs them, or
-#   harness.runtime.toolchain_install for one tool).
-def tool_homes() -> dict[str, Path]:
-    from harness.runtime import toolchain_install, toolchains
-
-    homes: dict[str, Path] = {}
-    for name in TOOLS:
-        found = toolchains.pinned_tool(name)
-        if found is None:
-            try:
-                toolchain_install.install_pinned_tool(name)
-            except Exception as exc:  # said to the person as the refusal
-                raise BuildError(f"the pinned {name} could not be installed: {exc}") from exc
-            found = toolchains.pinned_tool(name)
-        if found is None:
-            raise BuildError(f"the pinned {name} is not installed")
-        homes[name] = toolchains.pinned_tool_home(name)
-    return homes
-
-
-# Builds each of ``archives`` (already fetched into ``sources``, by filename) into a wheel and
-# installs it into the environment ``venv`` with the pinned ``uv``, in order. ``tmp`` holds the
-# build folder; ``interpreter`` is the prefix of the Python ``venv`` runs on (readable in the
-# jail); ``readable`` more folders the build reads (the main environment a layered one is
-# over). The archives are fetched and checked against their sha256 by the caller; a wheel
-# among them is installed as it is.
-# Returns: The wheels built (in the build folder under ``tmp``), in order.
-# Errors: BuildError when a build fails (its last lines), or the jail cannot be made.
-def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
-               interpreter: Path | None, tmp: Path, say=None,
-               readable: tuple[Path, ...] = ()) -> list[Path]:
-    from harness.runtime import sandbox
-
-    # The build tools only when something is built (a wheel is installed as it is).
-    homes = tool_homes() if any(not a.is_wheel for a in archives) else {}
-    build = Path(tempfile.mkdtemp(prefix="build-", dir=tmp))
-    out = build / "wheels"
-    out.mkdir()
-    folders, tool_env = toolchain_env(build, homes) if homes else ([], {})
-    py = venv / "bin" / "python"
-    built: list[Path] = []
-    for n, a in enumerate(archives):
-        if a.is_wheel:
-            wheel = out / a.filename
-            shutil.copyfile(sources / a.filename, wheel)
-            _install(uv, py, wheel, build, a)
-            built.append(wheel)
-            continue
-        if say is not None:
-            say(f"Building {a.filename} from source", n, len(archives))
-        binds = sandbox.Binds()
-        binds.add_ro(Path(uv).resolve().parent, venv, sources, *homes.values(),
-                     CMAKE_TOOLCHAIN.parent, interpreter, *readable)
-        binds.writable.append(build)
-        private = Path(tempfile.mkdtemp(prefix="jail-tmp-", dir=build))
-        env = {"PATH": os.pathsep.join([*folders, str(venv / "bin"), "/usr/bin", "/bin"]),
-               "HOME": str(Path.home()), "LANG": "C.UTF-8",
-               "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
-               "UV_PYTHON_DOWNLOADS": "never", "UV_OFFLINE": "1", "SOURCE_DATE_EPOCH": "315532800",
-               **tool_env, **a.env}
-        cmd = [str(uv), "build", "--wheel", "--no-build-isolation", "--offline", "--quiet",
-               "--python", str(py), "--out-dir", str(out), str(sources / a.filename)]
-        argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=build, network=False)
-        argv[0] = shutil.which("bwrap") or argv[0]
-        # No network at all, not even the computer's loopback: a fresh one of its own.
-        argv.insert(1, "--unshare-net")
-        before = {p.name for p in out.glob("*.whl")}
-        proc = subprocess.run(argv, env=env, capture_output=True, text=True,
-                              timeout=BUILD_TIMEOUT, check=False)
-        made = sorted({p.name for p in out.glob("*.whl")} - before)
-        if proc.returncode != 0 or len(made) != 1:
-            tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-6:]
-            raise BuildError(f"building {a.filename} from source failed: " + " | ".join(tail)[-900:])
-        wheel = out / made[0]
-        _install(uv, py, wheel, build, a)
-        built.append(wheel)
-    return built
+# Builds ``b`` of ``entry`` in installation folder ``work`` (to be installed at ``dest``),
+# with ``scratch`` for its home, temporary files and logs; ``extra_ro`` are more folders it
+# reads (a test's installation it links its pinned compilers from).
+# Errors: InstallError when bubblewrap is missing, its source folder is missing, a step fails
+#   or times out, or it did not make what it names.
+def build(entry, b, work: Path, dest: Path, scratch: Path,
+          extra_ro: tuple[Path, ...] = ()) -> None:
+    source_rel = work / b.source
+    if not source_rel.is_dir():
+        raise InstallError(f"refused: {entry.manifest.name}'s build of {b.name} has no source "
+                           f"at {b.source}")
+    shared = scratch
+    scratch = scratch / ("build-" + re.sub(r"[^a-z0-9]+", "-", b.name.lower()).strip("-"))
+    home, tmp = scratch / "home", scratch / "tmp"
+    for d in (home, tmp):
+        d.mkdir(parents=True, exist_ok=True)
+    empty = scratch / "empty"
+    empty.write_text("")
+    empty.chmod(0o444)
+    source = dest / b.source
+    folders, tool_env, ro = _tools(b, shared)
+    path = [str(dest / p) for p in b.path] + folders + ["/usr/bin", "/bin"]
+    env = {**tool_env, **{k: _fill(v, dest, source) for k, v in b.env.items()},
+           "PATH": ":".join(path), "HOME": str(home), "TMPDIR": str(tmp),
+           "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "SOURCE_DATE_EPOCH": "0",
+           "DO_NOT_TRACK": "1"}
+    mounts: list[tuple[str, ...]] = [("--unshare-net",), ("--bind", str(work), str(dest)),
+                                     ("--bind", str(scratch), str(scratch))]
+    mounts += [("--ro-bind", str(p), str(p)) for p in (*ro, *extra_ro)]
+    if "zig" in b.toolchains:
+        # Zig's cache, shared by the installation's builds (its libc built once).
+        mounts.append(("--bind", str(shared / "zig-cache"), str(shared / "zig-cache")))
+    mounts += _hide_compilers(empty)
+    mounts += [("--clearenv",)] + [jail.setenv(k, v) for k, v in sorted(env.items())]
+    layout = jail.JailSpec(chdir=source, mounts=tuple(mounts))
+    missing = InstallError("refused: bubblewrap (bwrap) is not installed, and a build from "
+                           "source runs only in its sandbox")
+    log = scratch / "build.log"
+    for n, step in enumerate(b.steps):
+        argv = [_fill(a, dest, source) for a in step]
+        cmd = jail.argv(layout, argv, missing=missing)
+        try:
+            with log.open("a", encoding="utf-8") as out:
+                out.write(f"$ {shlex.join(argv)}\n")
+                out.flush()
+                proc = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT,
+                                      stdin=subprocess.DEVNULL, timeout=STEP_TIMEOUT_S,
+                                      check=False, env={"PATH": "/usr/bin:/bin"})
+        except subprocess.TimeoutExpired as exc:
+            raise InstallError(f"refused: building {b.name} took too long (step {n + 1}: "
+                               f"{argv[0]})") from exc
+        if proc.returncode != 0:
+            raise InstallError(f"refused: building {b.name} failed (step {n + 1}: "
+                               f"{shlex.join(argv)[:200]}): {_tail(log)}")
+    missing_made = [m for m in b.makes if not os.path.lexists(work / m)]
+    if missing_made:
+        raise InstallError(f"refused: building {b.name} did not make {', '.join(missing_made)}: "
+                           f"{_tail(log)}")
+    shutil.rmtree(scratch, ignore_errors=True)
 
 
-# Installs ``wheel`` (built from, or being, archive ``a``) into the environment of ``py`` with
-# the pinned ``uv``, from the file alone (no index, no dependencies).
-# Errors: BuildError when uv refuses it.
-def _install(uv: Path, py: Path, wheel: Path, build: Path, a: Archive) -> None:
-    proc = subprocess.run([str(uv), "pip", "install", "--quiet", "--python", str(py),
-                           "--no-deps", "--no-index", "--offline", str(wheel)],
-                          env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
-                               "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
-                               "UV_PYTHON_DOWNLOADS": "never"},
-                          capture_output=True, text=True, timeout=600, check=False)
-    if proc.returncode != 0:
-        raise BuildError(f"installing the wheel of {a.filename} failed: "
-                         + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+# Returns: The last lines of build log ``log``, for a refusal.
+def _tail(log: Path, lines: int = 12) -> str:
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+    except OSError:
+        return "no output"
+    return " | ".join(text[-lines:])[-1500:] or "no output"

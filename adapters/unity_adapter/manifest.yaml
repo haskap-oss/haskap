@@ -1,0 +1,297 @@
+# adapters/unity_adapter/manifest.yaml
+# Purpose: Unity ("Build a game in Unity"): the Unity 6.3 LTS editor (6000.3.29f1) with its build
+#   support for every platform it builds for on Linux, and Game Dev Skills' nine unity-* skills,
+#   given to a host agent (Claude Code, Codex or OpenCode), which builds and tests the project in
+#   the working copy with the editor in batch mode, on the person's own Unity account.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_unity_pack.py.
+#
+# Non-free: the Unity editor is Unity's own program, used under Unity's terms with the person's
+# own Unity account (Unity Personal is free below Unity's revenue and funding limit; above it a
+# paid plan). So it is in the non-free area (harness.entries.areas), labelled so where its licence
+# is shown, never on a shelf of its own (it sits with the games), and Haskap asks before a plan
+# uses it whether the person's Unity plan covers the work. Its source record (nonfree_upstream/
+# unity) is Unity's own UnityCsReference at the editor's tag, its licence file only: the editor
+# itself is not open source, and Haskap's repository keeps only the record. Game Dev Skills (main,
+# Apache-2.0) does not carry it; the skills this entry gives are that pack's, read unmodified from
+# its pinned source (pack.skills_from).
+#
+# The editor and its build support are Unity's own downloads for this editor version (its release
+# metadata: services.api.unity.com), each pinned by the sha256 of the file as downloaded on
+# 2026-11-21 and checked then against the md5 Unity publishes for it. Unity publishes the editor
+# for Linux on x86-64 only (no Linux ARM editor), so it is installed on Linux x86-64. On a Mac,
+# Unity publishes the editor only as an installer package for Unity Hub; its pins are not here
+# yet, and a Mac run is refused as not installed.
+#
+# Sign-in: the editor runs only with a licence activated on the person's Unity account, which
+# Unity activates only through its own Unity Hub (it has no unattended activation for Unity
+# Personal). Unity Hub 4.0.1 is installed with it; the person runs it in their own terminal, with
+# Haskap's folder for this entry as its home, signs in and activates their licence there
+# (pack.account). The editor's licence folders are bound into its host's jail on every run; Haskap
+# never runs the sign-in and never reads the licence, only whether Unity's licence file is there.
+# Unity's licence is tied to the computer it was activated on, so it is activated on this
+# computer, and a machine's run has none.
+schema: 1
+id: unity
+name: Unity
+summary: >-
+  Builds and tests games in the Unity editor on your own Unity account: C# scripting,
+  ScriptableObjects, physics, animation, input, navigation, 2D tilemaps, player builds for every
+  platform and build size, with the editor in batch mode.
+outcome: Build a game in Unity
+kind: skill-pack
+shelf: games
+group: games
+upstream:
+  repo: https://github.com/Unity-Technologies/UnityCsReference
+  # The commit the tag 6000.3.29f1 points to: the editor version installed below.
+  commit: 57970a4a61eb897e77ed004f1b60a783cbe7fea3
+  tag: 6000.3.29f1
+  licence: LicenseRef-Unity-Terms
+  licence_files: [LICENSE.md]
+  authors: Unity Technologies (the editor); Abhishek Barali and the awesome-gamedev-agent-skills contributors (the skills, Apache-2.0)
+source:
+  path: nonfree_upstream/unity
+install:
+  method: release
+  release:
+    # The Unity 6000.3.29f1 editor for Linux (its Editor/ folder).
+    linux-x64:
+      url: https://download.unity3d.com/download_unity/96d2fe17529c/LinuxEditorInstaller/Unity-6000.3.29f1.tar.xz
+      sha256: 675c77a0ccf20875a32c8ed2fdf7a26a033e612c394de84bb8bbdb5d60c97e3e
+      size: 4559304568
+      unpack: tar.xz
+      to: unity
+  program: unity/Editor/Unity
+  extra:
+    linux-x64:
+      # Its build support for each platform, as Unity Hub installs it: Linux (IL2CPP, Dedicated
+      # Server), Web, iOS and visionOS as Unity's tar.xz archives of Editor/ paths.
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/LinuxEditorTargetInstaller/UnitySetup-Linux-IL2CPP-Support-for-Editor-6000.3.29f1.tar.xz
+        sha256: 62ab80c3be086c4e74d28aa5429e4a538f60357a12218dee3c758002889cec7d
+        size: 59543388
+        unpack: tar.xz
+        to: unity
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/LinuxEditorTargetInstaller/UnitySetup-Linux-Server-Support-for-Editor-6000.3.29f1.tar.xz
+        sha256: 358b827daec0a01da0dae0373702be46ada3047ccee9cccb5e2d278c7faf4274
+        size: 162605868
+        unpack: tar.xz
+        to: unity
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/LinuxEditorTargetInstaller/UnitySetup-WebGL-Support-for-Editor-6000.3.29f1.tar.xz
+        sha256: db0f726eb37fce7620ed41fec4ee3665c880ce59c697f88e88679b09492119e4
+        size: 1282819808
+        unpack: tar.xz
+        to: unity
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/LinuxEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-6000.3.29f1.tar.xz
+        sha256: da66f7a5a76ef549d1fe80fb7ec4f8059e109345cfddf3194f038a5d993cbcfe
+        size: 335510632
+        unpack: tar.xz
+        to: unity
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/LinuxEditorTargetInstaller/UnitySetup-VisionOS-Support-for-Editor-6000.3.29f1.tar.xz
+        sha256: 61e88e37a8756a8d8eecb911940c7186f895a7b0035b19efb5fe17d83597aa70
+        size: 206566900
+        unpack: tar.xz
+        to: unity
+      # Windows, macOS and Android build support, which Unity publishes for every editor only
+      # as macOS installer packages: each Payload unpacked (its scripts never run) where Hub
+      # puts it.
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Windows-Mono-Support-for-Editor-6000.3.29f1.pkg
+        sha256: ade984c47a9630fc58b3ab89a91958bb5e93fa250421852edd49b28e72fd3b6d
+        size: 385310434
+        unpack: pkg
+        to: unity/Editor/Data/PlaybackEngines/WindowsStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Windows-Server-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 40bfac69232a85567e5183cea464e647c33eee1c80394c8a54b4e689b62b31a0
+        size: 385014158
+        unpack: pkg
+        to: unity/Editor/Data/PlaybackEngines/WindowsStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Mac-Mono-Support-for-Editor-6000.3.29f1.pkg
+        sha256: a5159012dd69d67d8d922d88e7c4cca33d9da46c89ae0c2bfade25af9fed4429
+        size: 728068123
+        unpack: pkg
+        to: unity/Editor/Data/PlaybackEngines/MacStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Mac-Server-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 6c6fc8218fce1facf87fd5ca891cc6c96f3a1c1581a3583b3c6067a933f68115
+        size: 1425545516
+        unpack: pkg
+        to: unity/Editor/Data/PlaybackEngines/MacStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Android-Support-for-Editor-6000.3.29f1.pkg
+        sha256: d3cd03a4c89c8f6df573490dc00ce1fbf60ff69349265a1b04ea8815a386767d
+        size: 2117332859
+        unpack: pkg
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer
+      # Android builds' own JDK 17.0.21+9 (Unity's build of OpenJDK; its file name is its sha256)
+      # and the parts of Google's Android SDK and NDK this editor names (Unity's release
+      # metadata), each by its sha256 as downloaded on 2026-11-21 and equal to the sha1 in
+      # Google's repository2-3.xml where Google still lists it (it no longer lists platform 35
+      # r01 or platform-tools 37.0.1), laid out as Unity Hub lays them out.
+      - url: https://download.unity3d.com/download_unity/open-jdk/open-jdk-linux-x64/jdk17.0.21-9_9655b4326993de27c59a5b2b5a64a52a800f3a6db70da6cdeb98f634764c1960.zip
+        sha256: 9655b4326993de27c59a5b2b5a64a52a800f3a6db70da6cdeb98f634764c1960
+        size: 119365673
+        unpack: zip
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer/OpenJDK
+      - url: https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+        sha256: 59c2f6dc96743b5daf5d1626684640b20a6bd2b1d85b13156b90333741bad5cc
+        size: 663987688
+        unpack: zip
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer/NDK
+        strip: 1
+      - url: https://dl.google.com/android/repository/cmake-3.22.1-linux.zip
+        sha256: 9196644852a978012caf7a4067ba1898debf6cc204c3341562771e31080d6869
+        size: 22308647
+        unpack: zip
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1
+      - url: https://dl.google.com/android/repository/build-tools_r36_linux.zip
+        sha256: 5d9ac77fb6ff43d9da518a337b4fcf8f9097113df531d99ccefe80ef7ce8250b
+        size: 63737259
+        unpack: zip
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/build-tools/36.0.0
+        strip: 1
+      - url: https://dl.google.com/android/repository/platform-tools_r37.0.1-linux.zip
+        sha256: d230f13842f60f782a8645f9c813f8f845bf36089ea7289f28c48f17979313f1
+        size: 9054187
+        unpack: zip
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer/SDK
+      - url: https://dl.google.com/android/repository/platform-34-ext7_r02.zip
+        sha256: 5323311cc3e4ad614f0b8053c72b651726f3422448cedd39e48f00737cda8ad0
+        size: 63180079
+        unpack: zip
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/platform-35_r01.zip
+        sha256: ec20a0a65704e1b2554f8e3eebf588ef260569673c848c01aff2e29c28734cf4
+        size: 64281654
+        unpack: zip
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/platform-36_r02.zip
+        sha256: 37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e
+        size: 65878410
+        unpack: zip
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/platform-37.0_r02.zip
+        sha256: 840b23e827f96e64aea4c89a1194aac3dc5f6bad37edb231c5c795d890330e8d
+        size: 67281901
+        unpack: zip
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/commandlinetools-linux-15641748_latest.zip
+        sha256: a66d5ef0238fc0162e9c1446602ce0dd41702d4dd7a94d2ce42d12b7f80baf7e
+        size: 174244366
+        unpack: zip
+        to: unity/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmdline-tools/21.0
+        strip: 1
+      # Unity Hub 4.0.1, the vendor's own app the person signs in and activates their licence
+      # with, in their own terminal (pack.account): by the sha256 in Unity's apt repository.
+      - url: https://hub-dist.unity3d.com/artifactory/hub-debian-prod-local/pool/main/u/unity/unityhub_amd64/UnityHubSetup-4.0.1-amd64.deb
+        sha256: 479bce5b476c599a1b48431c0e4ad5728f15350571206efe860db61e40553411
+        size: 48794872
+        unpack: deb
+        to: hub
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  # Game Dev Skills' unity-* skills, from that pack's pinned source (Apache-2.0).
+  skills_from: gamedev-skills
+  skills:
+    - {name: unity-csharp-scripting, path: skills/unity/unity-csharp-scripting, risk: R1}
+    - {name: unity-scriptableobjects, path: skills/unity/unity-scriptableobjects, risk: R1}
+    - {name: unity-physics, path: skills/unity/unity-physics, risk: R1}
+    - {name: unity-animation, path: skills/unity/unity-animation, risk: R1}
+    - {name: unity-input-system, path: skills/unity/unity-input-system, risk: R1}
+    - {name: unity-navmesh, path: skills/unity/unity-navmesh, risk: R1}
+    - {name: unity-tilemap-2d, path: skills/unity/unity-tilemap-2d, risk: R1}
+    - {name: unity-build-pipeline, path: skills/unity/unity-build-pipeline, risk: R1}
+    - {name: unity-build-size, path: skills/unity/unity-build-size, risk: R1}
+  # The editor by the name the skills call it (`Unity -batchmode ...`) and in lower case.
+  tools:
+    Unity: unity/Editor/Unity
+    unity: unity/Editor/Unity
+  brief: brief.md
+  # The person's own Unity account: the licence Unity Hub activates is kept in Haskap's folder for
+  # this entry (its home/ is Unity Hub's home when the person signs in), and the editor's own
+  # licence and settings folders are bound at their places in its host's jail home. Haskap never
+  # runs Unity Hub and never reads the licence: it only sees whether Unity's licence file is there.
+  account:
+    name: Unity account
+    home: [.local/share/unity3d, .config/unity3d]
+    signin: "HOME={account}/home {install}/hub/usr/lib/unityhub/unityhub"
+    state_file: home/.local/share/unity3d/Unity/licenses/*.xml
+    state_key: ""
+entry_points:
+  - id: build
+    summary: >-
+      Builds, tests or changes the Unity project in the working copy as the task asks, following
+      the unity-* skills, with the Unity editor in batch mode.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # Unity's licence checks with the person's account (Unity's licensing service), the Unity
+  # Package Manager's registry (packages.unity.com and the packages a project names, IL2CPP's
+  # toolchain among them), and the Android build's Gradle dependencies: through the public-web
+  # way out, each connection checked, recorded and counted.
+  web: public
+sandbox:
+  workspace: rw
+  # A virtual display for play-mode tests and screenshots that need one, with software OpenGL
+  # or the GPU when there is one.
+  needs: [display]
+compute:
+  local: true
+  machine: true
+  platforms: [linux-x64]
+  gpu: optional
+  # The editor in batch mode with an IL2CPP or Android build beside its host.
+  memory_mb: 8192
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "It runs Unity's editor, a program that is not open source, with your Unity account's licence: Unity checks that licence with its own service. Haskap asks before a plan uses it whether your Unity plan covers the work."
+    - The project's own editor scripts and build code run in the sandbox; each command the agent runs is checked first.
+    - "Unity packages and Android build dependencies come from public registries through the public-web way out; each connection is recorded."
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_unity_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from the unity-* skills (catalog_upstream/gamedev-skills/skills/unity/): your
+# agent picks skills by their descriptions, writes the C# and editor scripts, and runs the
+# editor in batch mode for its checks and builds (unity-build-pipeline's `Unity -batchmode
+# -quit -nographics -executeMethod ...`, the Test Runner's -runTests).
+graph:
+  rows:
+    - id: choose
+      label: Choose skills
+      steps:
+        - id: developer
+          kind: agent
+          label: Unity developer
+          note: Your coding agent
+          does: >-
+            Picks the unity-* skills that fit the task and writes the project's C#, assets and
+            editor scripts.
+    - id: check
+      label: Check in the editor
+      steps:
+        - id: batch
+          kind: check
+          label: Unity -batchmode
+          note: Tests and builds
+          does: >-
+            Opens the project in the Unity editor in batch mode, runs its tests or its build
+            script, and writes the log.
+  loops:
+    - {id: rounds, rows: [choose, check], label: Until its checks pass}
+  edges:
+    - {from: developer, to: batch}
+    - {from: batch, to: developer, back: true, label: "A check fails: fix it"}
+    - {from: batch, to: end, label: When they pass}
