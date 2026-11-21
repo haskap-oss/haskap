@@ -84,6 +84,10 @@ HOOK_TIMEOUT = 120
 KEPT_ON = ("hooks", "shell_tool", "unified_exec", "unified_exec_tty", "shell_snapshot",
            "write_stdin_approval", "code_mode", "code_mode_only", "code_mode_host",
            "multi_agent")
+# The variable its provider reads the run's grant token from (env_key; its manifest's
+# models.env.key): a name of its own, never OPENAI_API_KEY, which a skill pack's tools may read
+# as their own (a tool route of the pack's, on its own grant: harness.entries.run).
+KEY_ENV = "HASKAP_CODEX_GRANT"
 # The most sub-agents it may run at once (agents.max_threads), one level deep.
 MAX_AGENTS = 4
 # Its model catalogue, written in its scratch (models_catalogue).
@@ -215,7 +219,7 @@ class _Runner:
                                              ctx.scratch / CATALOGUE)
         over = [
             f'model_provider="{PROVIDER}"', f'{p}.name="Haskap"',
-            f"{p}.base_url={_toml(model_env.base_url(ctx))}", f'{p}.env_key="OPENAI_API_KEY"',
+            f"{p}.base_url={_toml(model_env.base_url(ctx))}", f'{p}.env_key="{KEY_ENV}"',
             f'{p}.wire_api="responses"', f"{p}.requires_openai_auth=false",
             f"{p}.supports_websockets=false",
             'approval_policy="never"', 'sandbox_mode="danger-full-access"',
@@ -269,7 +273,7 @@ class _Runner:
         # from a machine refuses).
         env = {"HOME": str(ctx.scratch), "CODEX_HOME": str(home), "TMPDIR": str(ctx.scratch),
                "PULSE_RUNTIME_PATH": str(ctx.scratch / "pulse"),
-               "LANG": "C.UTF-8", "NO_COLOR": "1", "OPENAI_API_KEY": ctx.proxy_token,
+               "LANG": "C.UTF-8", "NO_COLOR": "1", KEY_ENV: ctx.proxy_token,
                **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
                **({"HASKAP_CODE_TOOLS": json.dumps(code_tools)} if code_tools else {})}
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,

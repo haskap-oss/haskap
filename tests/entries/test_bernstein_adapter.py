@@ -176,7 +176,7 @@ def test_a_codex_agent_gets_exactly_codexs_own_controls(tmp_path):
         del own_flags[i:i + 2]
     own_flags.remove("--json")
     assert list(h.flags) == own_flags
-    assert h.env["OPENAI_API_KEY"] == ctx.proxy_token
+    assert h.env["HASKAP_CODEX_GRANT"] == ctx.proxy_token and "OPENAI_API_KEY" not in h.env
     assert h.env["HASKAP_RISK_SOCKET"] == broker.RISK_INSIDE
     wrapper = (tmp_path / "bin" / "codex").read_text()
     assert "hooks.PreToolUse" in wrapper and "pretooluse_hook.py" in wrapper
