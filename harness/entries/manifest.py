@@ -1073,8 +1073,9 @@ class PackSkill(_Strict):
         return v
 
 
-# A command name a pack's tool is called by on its host's PATH ("godot", "blender").
-_TOOL_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+# A command name a pack's tool is called by on its host's PATH ("godot", "blender",
+# "clang++").
+_TOOL_NAME = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,63}$")
 
 
 # An MCP server a pack gives its host (MCP for Blender's), served over stdio by a program of
