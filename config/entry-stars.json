@@ -60,6 +60,12 @@
    "repo": "browser-use/browser-use",
    "stars": 121555
   },
+  "burp-suite": {
+   "forge": "github",
+   "read": "2026-11-21",
+   "repo": "PortSwigger/burp-extensions-montoya-api",
+   "stars": 210
+  },
   "claude-code": {
    "forge": "github",
    "read": "2026-11-20",
@@ -473,6 +479,12 @@
    "read": "2026-11-20",
    "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
    "stars": 151924
+  },
+  "unity": {
+   "forge": "github",
+   "read": "2026-11-21",
+   "repo": "Unity-Technologies/UnityCsReference",
+   "stars": 13075
   },
   "vale": {
    "forge": "github",

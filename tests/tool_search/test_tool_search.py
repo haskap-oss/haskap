@@ -279,7 +279,12 @@ def test_the_shipped_skills_match_the_upstream_records():
         assert row["pinned"] == upstream.read_record(e.source_dir)["commit"] \
             == e.manifest.upstream.commit, entry_id
         assert row["area"] == areas.area(e.manifest), entry_id
-        assert all(s["path"].startswith(e.source_dir.relative_to(registry.root()).as_posix())
+        # A pack whose skills are another entry's (pack.skills_from) lists them from that
+        # entry's source.
+        from harness.entries import packs
+
+        source = packs.skills_source(e)
+        assert all(s["path"].startswith(source.relative_to(registry.root()).as_posix())
                    for s in row["skills"]), entry_id
     doc, behind = library.generate()
     assert behind == []

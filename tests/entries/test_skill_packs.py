@@ -40,7 +40,13 @@ RUN_UNMODIFIED: dict[str, str] = {"strudel": "AGPL-3.0-or-later", "mlt": "LGPL-2
 NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0",
                             # CodeQL, under its maker's CodeQL Terms: the non-free home of the
                             # CodeQL that Trail of Bits Skills names (2026-11-20).
-                            "codeql": "LicenseRef-GitHub-CodeQL-Terms"}
+                            "codeql": "LicenseRef-GitHub-CodeQL-Terms",
+                            # Unity's editor, under Unity's terms on the person's own account,
+                            # with Game Dev Skills' unity-* skills (2026-11-21).
+                            "unity": "LicenseRef-Unity-Terms",
+                            # Burp Suite, under PortSwigger's terms, with Trail of Bits Skills'
+                            # burpsuite-project-parser skill (2026-11-21).
+                            "burp-suite": "LicenseRef-PortSwigger-Burp-Terms"}
 # Where a pack's own repository may be.
 FORGES = ("https://github.com/", "https://codeberg.org/")
 

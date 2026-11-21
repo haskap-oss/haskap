@@ -59,11 +59,13 @@ def test_anything_not_on_the_list_or_unreadable_is_not_free(expr):
 
 def test_every_licence_the_catalog_uses_is_known():
     # Each licence a manifest names today is on the list, but Claude Code's, Academic
-    # Research Skills' (CC BY-NC 4.0) and CodeQL's (GitHub's CodeQL Terms), whose limit Haskap
-    # knows (NON_FREE_TERMS).
+    # Research Skills' (CC BY-NC 4.0), CodeQL's (GitHub's CodeQL Terms) and Unity's (Unity's
+    # terms, on the person's own plan), whose limit Haskap knows (NON_FREE_TERMS).
     used = {m.upstream.licence for m in ALL.values()}
     assert {x for x in used if not areas.is_free(x)} == {"proprietary", "CC-BY-NC-4.0",
-                                                         "LicenseRef-GitHub-CodeQL-Terms"}
+                                                         "LicenseRef-GitHub-CodeQL-Terms",
+                                                         "LicenseRef-Unity-Terms",
+                                                         "LicenseRef-PortSwigger-Burp-Terms"}
     assert all(x in areas.NON_FREE_TERMS for x in used if not areas.is_free(x))
 
 
@@ -96,6 +98,12 @@ NOT_MAIN = {
     # GitHub's CodeQL Terms (open-source code, research and demonstrations only); it runs on
     # Claude Code, Codex or OpenCode, so it needs nothing non-free besides.
     "codeql": ("non-free", ()),
+    # Unity's terms, on the person's own Unity account; it runs on Claude Code, Codex or
+    # OpenCode, so it needs nothing non-free besides.
+    "unity": ("non-free", ()),
+    # PortSwigger's terms (Community free, Professional on the person's licence); it runs on
+    # Claude Code, Codex or OpenCode.
+    "burp-suite": ("non-free", ()),
 }
 
 

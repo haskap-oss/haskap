@@ -65,6 +65,7 @@ entries:
   - godogen
   - godot-ai
   - gamedev-skills
+  - unity
   - blender-mcp
   - text-to-cad
   # research
@@ -94,6 +95,7 @@ entries:
   - bandit
   - trail-of-bits-skills
   - codeql
+  - burp-suite
   - osv-scanner
   - guarddog
   - codex-security

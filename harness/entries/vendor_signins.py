@@ -38,6 +38,17 @@ def ensure(entry_id: str) -> Path:
     return d
 
 
+# Returns: (each folder of ``account``'s ``home`` in account folder ``where``, made when
+#   missing, the path it is bound at under ``home``) for its host's jail.
+def home_binds(account, where: Path, home: Path) -> list[tuple[Path, Path]]:
+    out = []
+    for rel in account.home:
+        kept = where / "home" / rel
+        kept.mkdir(parents=True, exist_ok=True)
+        out.append((kept, home / rel))
+    return out
+
+
 # Returns: The pack's account settings for its tools, "{account}" filled in with ``where``.
 def env(account, where: Path) -> dict[str, str]:
     return {k: v.replace("{account}", str(where)) for k, v in account.env.items()}
@@ -54,10 +65,14 @@ def command(account, template: str, where: Path, install: Path | None) -> str:
 
 
 # Returns: Whether the account in ``where`` is signed in: some file of the account's
-#   state_file glob holds its state_key as true (the vendor's own marker, never a secret).
+#   state_file glob holds its state_key as true (the vendor's own marker, never a secret), or,
+#   for an account with no state_key, some such file is there (it is never read).
 def signed_in(account, where: Path) -> bool:
     if not where.is_dir():
         return False
+    if not account.state_key:
+        # A marker that is not JSON (a licence file): there or not, never read.
+        return any(f.is_file() for f in where.glob(account.state_file))
     for f in sorted(where.glob(account.state_file)):
         try:
             doc = json.loads(f.read_text(encoding="utf-8"))

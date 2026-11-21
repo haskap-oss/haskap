@@ -169,7 +169,10 @@ class Download(_Strict):
     #   way (its control files and scripts are never read or run); "file": kept as it is,
     #   at path ``to``; "gz": one gzip-compressed file, kept decompressed at path ``to`` (a
     #   project that publishes each file compressed, such as DuckDB's extensions).
-    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file", "gz"]
+    #   "pkg": a macOS installer package, each Payload's files unpacked the same way
+    #   (harness.entries.pkg_unpack; its scripts are never read or run), for a vendor that
+    #   publishes a cross-platform part only as one (Unity's Android build support).
+    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file", "gz", "pkg"]
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
@@ -228,6 +231,59 @@ class Download(_Strict):
             if self.unpack != "zip" or not self.member.endswith((".tar.xz", ".tar.gz")):
                 raise ValueError("a download's 'member' is a .tar.xz or .tar.gz inside a zip")
             _inside(self.member, "a download's 'member'")
+        return self
+
+
+# A program a release install builds from its pinned source, for a platform its project
+# publishes no build for (AFL++, published only as source; LÖVE on Linux ARM): the source is
+# one of the platform's downloads, unpacked into ``source`` (checked against its sha256 like
+# any other), built in place by ``steps`` inside a sandbox of its own with no network
+# (harness.entries.source_build), on pinned compilers and build tools only: the
+# installation's own folders named in ``path`` (a pack's pinned LLVM, Rust or Make), then
+# the pinned tools of config/toolchains.yaml named in ``toolchains`` (Zig as the C and C++
+# compiler, CMake, Ninja). The computer's own compilers are hidden from it. Its installation
+# folder is the sandbox's only writable place besides its scratch, seen at the path it
+# will have once installed, so what it records of its own place is right.
+class Build(_Strict):
+    # What it builds, as the person reads it ("AFL++ 5.03c").
+    name: str
+    # The installation's folder holding its unpacked source (a download's ``to``), where
+    #   ``steps`` run.
+    source: str
+    # Installation folders put first on its PATH, in order (its pinned compilers and tools).
+    path: tuple[str, ...] = ()
+    # Pinned tools of config/toolchains.yaml (harness.runtime.toolchains.PINNED_TOOLS) it
+    #   builds with; "zig" gives cc, c++, ar and ranlib as the pinned Zig's, named by CC,
+    #   CXX and AR; "ninja" is CMake's generator.
+    toolchains: tuple[str, ...] = ()
+    # Its build system's own documented settings ("{install}" is the installation, "{source}"
+    #   its source folder), never where programs, packages or settings come from.
+    env: dict[str, str] = Field(default_factory=dict)
+    # The commands, in order, each a program found on its PATH and its arguments;
+    #   "{install}" and "{source}" are filled in.
+    steps: tuple[tuple[str, ...], ...]
+    # What it must have made (paths in the installation), checked once it is done.
+    makes: tuple[str, ...]
+
+    @model_validator(mode="after")
+    def _sound(self) -> Build:
+        from harness.runtime.toolchains import PINNED_TOOLS
+
+        _inside(self.source, "a build's source")
+        for p in (*self.path, *self.makes):
+            _inside(p, "a build's path or what it makes")
+        bad = [t for t in self.toolchains if t not in PINNED_TOOLS]
+        if bad or len(set(self.toolchains)) != len(self.toolchains):
+            raise ValueError(f"a build's toolchains name pinned tools once each: {bad}")
+        if not self.steps or any(not s or "/" in s[0] for s in self.steps):
+            raise ValueError("a build's steps are commands found on its PATH, by name")
+        if not self.makes:
+            raise ValueError("a build names what it makes, so a build that made nothing fails")
+        for name in self.env:
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", name) or name in _BUILD_ENV_REFUSED \
+                    or name.startswith(("LD_", "DYLD_", "HASKAP_", "PYTHON")):
+                raise ValueError(f"a build's env may not set {name!r}: it would change where "
+                                 "its programs, packages or settings come from")
         return self
 
 
@@ -295,6 +351,9 @@ class Install(_Strict):
     #   or npm-ci entry, its per-platform data files (a browser, a Node), installed like its
     #   data, the platforms named being the ones it runs on.
     extra: dict[str, tuple[Download, ...]] = Field(default_factory=dict)
+    # release: programs built from their pinned source for one platform (Build), in order,
+    #   after every download is placed; part of the pin.
+    builds: dict[str, tuple[Build, ...]] = Field(default_factory=dict)
     # Pinned tools of config/toolchains.yaml it needs (harness.runtime.toolchains.PINNED_TOOLS:
     #   computer use's desktop driver), installed with it for this machine and readable in its
     #   jail; its adapter puts them where it looks for them.
@@ -333,8 +392,11 @@ class Install(_Strict):
             unknown = [p for p in self.extra if p not in self.release]
             if unknown:
                 raise ValueError(f"install.extra names platforms with no release: {unknown}")
-        elif self.release or self.program or self.node_lockfile:
-            raise ValueError("release, program and node_lockfile are for "
+            unknown = [p for p in self.builds if p not in self.release]
+            if unknown:
+                raise ValueError(f"install.builds names platforms with no release: {unknown}")
+        elif self.release or self.program or self.node_lockfile or self.builds:
+            raise ValueError("release, program, node_lockfile and builds are for "
                              "install.method release only")
         elif self.extra and self.method not in ("pip-venv", "npm-ci"):
             raise ValueError("extra is for install.method release, pip-venv and npm-ci only")
@@ -1104,8 +1166,9 @@ class PackSkill(_Strict):
 
 
 # A command name a pack's tool is called by on its host's PATH ("godot", "blender",
-# "clang++").
-_TOOL_NAME = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,63}$")
+# "clang++", and a vendor's own capitalised name its instructions use: "Unity",
+# "UnrealEditor-Cmd").
+_TOOL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 
 
 # An MCP server a pack gives its host (MCP for Blender's), served over stdio by a program of
@@ -1266,12 +1329,21 @@ class PackPlugin(_Strict):
 class PackAccount(_Strict):
     # The account as the person reads it ("Impeccable account").
     name: str
-    env: dict[str, str]
+    env: dict[str, str] = Field(default_factory=dict)
+    # Folders under a home where the vendor's own tools keep their sign-in, activation or
+    #   licence, for tools that have no setting to keep it elsewhere (Unity's licence in
+    #   .local/share/unity3d, SteamCMD's login in Steam/): each is kept in the account folder
+    #   as home/<the same path> and bound read-write at that path in its host's jail home.
+    #   The person's own sign-in command, run in their terminal, is given that folder as its
+    #   home ("HOME={account}/home ..."), so it writes there.
+    home: tuple[str, ...] = ()
     # The sign-in and sign-out commands, as words for the person's terminal: "{account}" is
     #   the folder, "{install}" the pack's installation.
     signin: str
     signout: str = ""
-    # A glob in the folder for the vendor's signed-in marker, and its key.
+    # A glob in the folder for the vendor's signed-in marker, and its key; with no key, the
+    #   marker's being there is the sign-in (a vendor whose marker is not JSON, such as a
+    #   licence file; Haskap never reads it).
     state_file: str
     state_key: str = "signed_in"
 
@@ -1279,10 +1351,16 @@ class PackAccount(_Strict):
     def _sound(self) -> PackAccount:
         bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
                or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)]
-        if bad or not self.env:
+        if bad or not (self.env or self.home):
             raise ValueError(f"pack.account env must name its tools' own settings: {bad}")
-        if not any("{account}" in v for v in self.env.values()):
+        if self.env and not self.home and not any("{account}" in v for v in self.env.values()):
             raise ValueError("pack.account env points its tools at the account folder")
+        for h in self.home:
+            p = Path(h)
+            if not h or p.is_absolute() or ".." in p.parts or h in (".", "./") \
+                    or p.parts[0] in (".ssh", ".gnupg", ".haskap", ".claude", ".codex"):
+                raise ValueError(f"pack.account home names a vendor's own folder under a home: "
+                                 f"{h!r}")
         if not self.signin.strip():
             raise ValueError("pack.account signin is the vendor's own sign-in command")
         p = Path(self.state_file)
@@ -1294,6 +1372,11 @@ class PackAccount(_Strict):
 class Pack(_Strict):
     hosts: tuple[str, ...]
     skills: tuple[PackSkill, ...] = ()
+    # The listed entry whose pinned source ``skills``' folders are in, when not this pack's own
+    #   ("" for its own): a non-free entry that gives a free pack's skills for its vendor's
+    #   program (Unity's editor for Game Dev Skills' unity-* skills), those skills read from
+    #   that pack's source, unmodified at its pin and under its licence.
+    skills_from: str = ""
     # Programs of the pack's own installation (install.method release: the engine its
     #   instructions run, such as Godot), by the command name its instructions call them by
     #   ({"godot": "<path in the installation>"}): each is bound read-only into its host's
