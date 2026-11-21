@@ -12,8 +12,9 @@
 # `python3 <script>` runs them with those packages. It gives its host:
 # * its `ppt-master` skill, read-only, with its scripts, references and templates (its own
 #   integrity check, attribution_guard.py, passes on the unmodified copy);
-# * a brief (brief.md): the Quick route (no confirmation stops: nobody is there to confirm),
-#   its pictures, narration and pages, and where the deck goes.
+# * a brief (brief.md): its own route (Default unless the task asks for another), its
+#   confirmation stops asked of the person on the run page (Haskap's ask_person tool,
+#   harness.entries.ask_person), its pictures, narration and pages, and where the deck goes.
 # Everything of it is in its environment: its narration (edge-tts, Microsoft's free voices;
 # ElevenLabs and MiniMax on the person's own accounts), its AI pictures (its OpenAI backend at
 # Haskap's image route, network.images, paid by the person's OpenAI API key or OpenRouter key;
@@ -87,8 +88,9 @@ pack:
 entry_points:
   - id: make-deck
     summary: >-
-      Makes the deck the task describes with ppt-master's Quick route, checked by its own
-      SVG checker and exported as a native PowerPoint deck.
+      Makes the deck the task describes with ppt-master's own route, asking you at its
+      confirmation stops, checked by its own SVG checker and exported as a native PowerPoint
+      deck.
     uses: change
     inputs:
       - {name: task, kind: task}
@@ -147,14 +149,17 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: a 3-slide deck, 2026-11-15"}
   - {entry_point: make-deck, model: chatgpt/gpt-6-luna, requests: [20, 20], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# Its own steps, from its skill's Quick route (catalog_upstream/ppt-master/skills/ppt-master/
-# workflows/profiles/quick-generate.md: §2 sources and resources, project_manager.py init and
-# import-sources, one whole solution decided with no confirmation stops; §3 each page authored
-# as SVG, the early check after page 5 on a roster of seven or more pages; §4 verify-charts
-# when a data chart was authored, then svg_quality_checker.py, "fix every blocking error and
-# rerun the same command", then svg_to_pptx.py --quick-generate) and this adapter's brief
-# (brief.md: the Quick route, its pictures and narration, the deck to deck.pptx). One agent, on your host
-# agent; no fixed number of rounds.
+# Its own steps, from its skill's Default route (catalog_upstream/ppt-master/skills/ppt-master/
+# workflows/generate-pptx.md: sources and resources, project_manager.py init and
+# import-sources, its two-stage confirmation (the communication contract and template mode,
+# then the whole deck solution), asked of you on the run page through its chat branch; the
+# Design Spec and lock; each page authored as SVG, the early check after page 5 on a roster of
+# seven or more pages; verify-charts when a data chart was authored, then
+# svg_quality_checker.py, "fix every blocking error and rerun the same command", then
+# svg_to_pptx.py; its Quick route, workflows/profiles/quick-generate.md, has no confirmation
+# stops) and this adapter's brief (brief.md: its route, its stops asked through ask_person,
+# its pictures and narration, the deck to deck.pptx). One agent, on your host agent; no fixed
+# number of rounds.
 graph:
   rows:
     - id: plan
@@ -166,8 +171,18 @@ graph:
           note: Your coding agent
           does: >-
             Turns the documents given into Markdown with its converter, starts the project, and
-            decides the whole deck at once, with no one to confirm: the slides and what each
+            recommends the deck: what it argues and its template, then the slides and what each
             says, the canvas, type, colours and layout.
+        - id: confirm
+          kind: agent
+          label: Asks you
+          note: Its confirmation stops
+          when: On its Default route (Quick has no stops).
+          when_tag: Unless Quick
+          does: >-
+            Asks you on the run page, one stage at a time, to confirm or change what it
+            recommends: first the message and the template, then the whole deck. With no
+            answer it takes its recommendations and says so.
     - id: author
       label: Write the slides
       steps:
@@ -213,7 +228,9 @@ graph:
   loops:
     - {id: checks, rows: [author, check], label: Until no blocking error}
   edges:
-    - {from: planner, to: author}
+    - {from: planner, to: confirm}
+    - {from: confirm, to: author}
+    - {from: planner, to: author, label: Quick route}
     - {from: author, to: [early, charts, final]}
     - {from: early, to: author, back: true, label: "Repair, then write the rest"}
     - {from: charts, to: author, back: true, label: "A chart is off: repair it"}

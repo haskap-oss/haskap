@@ -410,3 +410,19 @@ def test_codex_jailed_reads_a_pack_skill_and_cannot_change_it(tmp_path):
     m = registry.entries()["premortem"].manifest
     assert (started["entry_id"], started["commit"], started["host"]) == (
         "premortem", m.upstream.commit, "codex")
+
+
+# Packs whose skills ask the person: each brief points the host at Haskap's ask_person tool
+# (harness.entries.ask_person) instead of saying nobody is there to answer.
+@pytest.mark.parametrize("pack_id", ["ppt-master", "frontend-slides", "devops-skills",
+                                     "marketing-skills", "pm-skills", "explain-simply"])
+def test_its_brief_asks_the_person_where_its_skills_ask(pack_id):
+    e = registry.load_one(pack_id)
+    raw = (e.adapter_dir / e.manifest.pack.brief).read_text(encoding="utf-8")
+    assert "mcp__haskap-ask__ask_person" in raw
+    lowered = raw.lower()
+    for gone in ("nobody is there", "no one to confirm", "quick route to avoid",
+                 "cannot be asked"):
+        assert gone not in lowered, gone
+    text = (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
+    assert "cannot be asked in a run" not in text and "nobody is there" not in text.lower()

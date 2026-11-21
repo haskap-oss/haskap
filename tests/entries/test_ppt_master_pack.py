@@ -157,12 +157,13 @@ def test_a_missing_environment_is_refused(tmp_path, monkeypatch):
         packs.tools(_entry())
 
 
-def test_the_brief_says_quick_its_pictures_and_where_the_deck_goes(tmp_path, monkeypatch):
+def test_the_brief_says_ask_at_its_stops_its_pictures_and_where_the_deck_goes(tmp_path,
+                                                                             monkeypatch):
     _installed(tmp_path, monkeypatch)
     text = packs.brief(_entry(), tmp_path / "out")
     assert "<!--" not in text and "{outputs}" not in text and "{source}" not in text
-    assert "No network" not in text
-    for said in ("Quick", "OPENAI_BASE_URL", "Open live preview",
+    assert "No network" not in text and "Nobody is there" not in text
+    for said in ("mcp__haskap-ask__ask_person", "BLOCKING", "chat branch", "OPENAI_BASE_URL", "Open live preview",
                  f"{_entry().source_dir}/skills/ppt-master",
                  f"-o {tmp_path}/out/deck.pptx", "do not install anything"):
         assert said in text, said

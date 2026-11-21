@@ -197,8 +197,8 @@ usage:
 # Seven Sweeps, each followed by a return through the earlier ones; and the research its
 # skills do through their host's web search and page reading, or reverse-engineer-marketing's
 # collector (scripts/teardown.mjs), as this adapter's brief says. No router: your agent picks
-# skills by their descriptions. Their questions to you cannot be asked in a run; the task
-# stands in for the answers.
+# skills by their descriptions. Their questions to you are asked on the run page
+# (harness.entries.ask_person), the run waiting for your answer.
 graph:
   rows:
     - id: context
