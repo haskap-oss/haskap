@@ -25,6 +25,13 @@
 #                           A request may name a display (its X server's jail, started
 #                           first and stopped after) and a limit (memory and processes: the
 #                           jail runs in a systemd user scope held to them, as at home).
+#                           Bubblewrap starts with the request's "env" (home's START_ENV);
+#                           the program's own ("program_env") is written to a pipe the jail
+#                           inherits as "env_fd" (harness.runtime.env_exec), never in a start
+#                           environment. A "login" shell (Haskap's confined shell) is named in
+#                           a passwd written here for this machine's user, bound over the
+#                           jail's /etc/passwd. Its "started" event says which protections
+#                           keep the grant from its commands (this kernel's Landlock ABI).
 #   pack PATH...            a tar of each PATH (as "0", "1", ...) on standard output
 #   packto DEST PATH...     the same tar written to the file DEST (for Incus's file pull),
 #                           and one JSON line: its sha256 and each regular file's sha256 by
@@ -44,6 +51,7 @@ import sys
 import tarfile
 import threading
 import time
+from pathlib import Path
 
 # Folders never shipped nor digested: Python's byte-code caches (made again as needed; the
 # jail reads its trees read-only, so none are written there).
@@ -352,6 +360,12 @@ def _command(req: dict) -> list:
         if not found.nodes and mode == "required":
             raise RuntimeError(gpu.problem(found) + " (on the machine)")
         extra += [a for group in found.mounts() for a in group]
+    login = req.get("login") or None
+    if login:
+        # Its login shell (Haskap's confined shell, checked home), named for this machine's
+        # own user in a passwd of the run's own, over the one this machine's view binds.
+        files = host_view.identity_files(Path(str(login["prefix"])), shell=str(login["shell"]))
+        extra += ["--ro-bind", str(files["passwd"]), "/etc/passwd"]
     cmd = [bwrap, *argv[1:at], *extra, *argv[at:]]
     # The same minimal checks home made (harness.runtime.confine_check.jailed).
     opts = cmd[:cmd.index("--")]
@@ -453,6 +467,39 @@ class _Watch:
                 "unit": self.unit}
 
 
+# Returns: The Landlock ABI this machine's kernel offers a command wrapper (the kit's
+#   adapters/_shared/injail/confine.py), 0 where it offers none Haskap uses.
+def _landlock() -> int:
+    try:
+        from adapters._shared.injail import confine
+
+        v = confine.abi()
+        return v if v >= confine.MIN_ABI else 0
+    except Exception:  # noqa: BLE001 - a kit without it, or no Landlock: none
+        return 0
+
+
+# Writes ``env`` as JSON to descriptor ``fd`` (then closed), from a thread of its own, so an
+# environment larger than the pipe holds never blocks the start.
+def _write_env(fd: int, env: dict) -> None:
+    data = json.dumps(env).encode()
+
+    def write() -> None:
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+        except OSError:
+            pass
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    threading.Thread(target=write, daemon=True).start()
+
+
 # Waits for each socket the run names (the tunnels home) to exist.
 def _wait_sockets(paths: list) -> str:
     deadline = time.monotonic() + SOCKET_WAIT
@@ -503,6 +550,17 @@ def run() -> int:
             guard.trust(cmd)
             cmd = guard.wrap(cmd, python=sys.executable)
         env = {str(k): str(v) for k, v in req["env"].items()}
+        env_fd = req.get("env_fd")
+        passed = tuple(guard.pass_fds if guard else ())
+        if env_fd is not None:
+            # The program's environment through a pipe the jail inherits as ``env_fd``.
+            env_fd = int(env_fd)
+            r, w = os.pipe()
+            if r != env_fd:
+                os.dup2(r, env_fd)
+                os.close(r)
+            _write_env(w, {str(k): str(v) for k, v in (req.get("program_env") or {}).items()})
+            passed = (*passed, env_fd)
         watch = None
         if limit:
             # Its whole jail in a scope of its own, held to its limits; systemd-run runs it in
@@ -515,7 +573,9 @@ def run() -> int:
         proc = subprocess.Popen(cmd, env=env,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, start_new_session=True,
-                                pass_fds=guard.pass_fds if guard else ())
+                                pass_fds=passed)
+        if env_fd is not None:
+            os.close(env_fd)
     except Exception as exc:  # noqa: BLE001
         if screen is not None:
             _end(screen)
@@ -556,6 +616,10 @@ def run() -> int:
     reader = threading.Thread(target=drain, daemon=True)
     reader.start()
     _say({"event": "started", "pid": proc.pid,
+          # Which protections keep the grant from its commands here.
+          "protections": {"start_env": "descriptor" if req.get("env_fd") is not None
+                          else "inherited", "landlock": _landlock(),
+                          **({"login_shell": "confined"} if req.get("login") else {})},
           **({"memory": {"limit_mb": watch.limit_mb, "unit": watch.unit,
                          **({"tasks_max": int(limit["tasks_max"])}
                             if limit.get("tasks_max") else {})}} if watch else {})})

@@ -184,6 +184,8 @@ class Root:
 # ``env_python``), so bubblewrap and the forwarder (which the caller starts with an
 # environment of its own, holding no token) never carry it in the environment they were
 # started with. None: the program inherits bubblewrap's environment, as the caller gave it.
+# ``env_exec``: where env_exec is on the computer that runs bubblewrap ("" for this checkout's:
+# harness.entries.remote names the copy shipped to a machine).
 @dataclass(frozen=True)
 class JailSpec:
 
@@ -194,6 +196,7 @@ class JailSpec:
     root_ro: bool = False
     env_fd: int | None = None
     env_python: str = "/usr/bin/python3"
+    env_exec: str = ""
 
 
 # Where env_exec is bound in a jail without a way out (JailSpec.env_fd).
@@ -238,7 +241,7 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
     elif layout.env_fd is not None:
         from harness.runtime import env_exec
 
-        cmd += ro(env_exec.__file__)[:2] + (ENV_EXEC_INSIDE,)
+        cmd += ("--ro-bind", layout.env_exec or env_exec.__file__, ENV_EXEC_INSIDE)
     run = started(layout, inner)
     if layout.root_ro:
         # Last: bwrap makes the mount points of everything above on the root first.

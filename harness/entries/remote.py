@@ -18,6 +18,11 @@
 #     this one), so every model request is admitted and charged here and the command check is
 #     the same service. The machine is sent a grant token and nothing else: no provider key,
 #     no plan token, no sign-in (a plan reached through its own sign-in is refused remotely);
+#   * the grant kept from its commands as here: its environment reaches its program through a
+#     descriptor (JailSpec.env_fd; bubblewrap and the forwarder there start with the broker's
+#     START_ENV), its login shell (Haskap's confined shell) is named in a passwd the machine
+#     writes for its own user, and the machine's Landlock ABI is recorded with the run
+#     (its "started" event's protections), 0 where that kernel cannot confine commands;
 #   * the kernel-level exec check (harness.runtime.execve_guard) runs on the machine,
 #     asking the same risk service through the tunnel; its record is brought back;
 #   * a virtual display (sandbox.needs "display") is an Xvfb of its own there, in a jail
@@ -73,7 +78,9 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
         ("harness/runtime/risk_checker.py", "harness/runtime/risk_checker.py"),
         ("adapters/_shared/injail/risk_client.py", "adapters/_shared/injail/risk_client.py"),
         # A transparent way out's network (harness.runtime.netjail), made there before the jail.
-        ("harness/runtime/netjail.py", "harness/runtime/netjail.py"))
+        ("harness/runtime/netjail.py", "harness/runtime/netjail.py"),
+        # The Landlock ABI the machine's kernel offers its commands (the run's record).
+        ("adapters/_shared/injail/confine.py", "adapters/_shared/injail/confine.py"))
 _KIT_PACKAGES = ("harness", "harness/runtime", "adapters", "adapters/_shared",
                  "adapters/_shared/injail")
 # Where an archive shipped or brought back is spooled while it is made or read: Haskap's cache
@@ -91,6 +98,9 @@ def spool_dir() -> str | None:
         return None
 
 
+# The descriptor a jail there reads its program's environment from (harness.runtime.env_exec,
+# JailSpec.env_fd): the agent there makes the pipe and gives its read end this number.
+ENV_FD = 63
 # Time limits for one command there (shipping a large tree included).
 COMMAND_TIMEOUT = 120.0
 SHIP_TIMEOUT = 3600.0
@@ -217,6 +227,9 @@ class Launch:
     # Sockets of services that stay on this computer (its browser's relay:
     # harness.runtime.browser_relay), each bound into the jail there through a tunnel home.
     tunnels: tuple[Path, ...] = ()
+    # Its login shell (Haskap's confined shell, LaunchPlan.login_shell, checked by the
+    # broker), named there in a passwd of the machine's own user; "" for none.
+    login_shell: str = ""
 
 
 # One machine, through ``transport``; ``root`` is its folder for Haskap (default
@@ -550,8 +563,15 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
                   else launch.display_pinned)
         display = _display_request(m, server, run_dir, jail)
         plan.mounts.append(("--bind", display["dir"], "/tmp/.X11-unix"))
+    # Its environment reaches its program through a descriptor there too (ENV_FD), behind the
+    # forwarder or env_exec (shipped like any tree), never in the start environment of
+    # bubblewrap or the forwarder there (harness.runtime.env_exec).
+    from harness.runtime import env_exec
+
     spec = jail.JailSpec(chdir=launch.spec.chdir, mounts=tuple(plan.mounts), forward=forward,
-                         root_ro=launch.spec.root_ro)
+                         root_ro=launch.spec.root_ro, env_fd=ENV_FD,
+                         env_exec="" if forward is not None
+                         else m.tree(Path(env_exec.__file__)))
     from harness.entries.broker import Refused
 
     try:
@@ -571,12 +591,21 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         kit = m.tree(build_kit(Path(d)))
     guard = None
     if launch.guard and m.guard_ok():
-        trust = [launch.argv] + ([forward.wrap(launch.argv)] if forward else [])
+        # Its command, and what the jail starts it behind (the forwarder, or env_exec).
+        started = jail.started(spec, launch.argv)
+        trust = [launch.argv] + ([started] if started != list(launch.argv) else [])
         guard = {"enforce": bool(launch.guard.get("enforce")), "agent": launch.guard["agent"],
                  "record": f"{run_dir}/execve-audit.jsonl" if launch.guard.get("record")
                  else "", "risk": f"{run_dir}/risk.sock" if launch.risk else "",
                  "trust": trust}
-    request = {"kit": kit, "argv": sent, "view_at": view_at, "env": launch.env,
+    from harness.entries.broker import START_ENV
+
+    # Bubblewrap there starts with START_ENV; the program's environment is written to ENV_FD.
+    request = {"kit": kit, "argv": sent, "view_at": view_at, "env": dict(START_ENV),
+               "program_env": launch.env, "env_fd": ENV_FD,
+               # Its login shell, named in a passwd the machine writes for its own user.
+               "login": ({"shell": launch.login_shell, "prefix": f"{run_dir}/login"}
+                         if launch.login_shell else None),
                "gpu": launch.gpu, "sockets": [there for there, _ in plan.forwards],
                "netjail": netjail,
                "guard": guard, "display": display,
@@ -597,6 +626,9 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         reason = first.get("reason") or _lost(session)
         raise RemoteRefused(f"{launch.entry_name} did not start on the machine: {reason}")
     send({"event": "started", "pid": first.get("pid"), "machine": True,
+          # Which protections keep the grant from its commands there (the machine's own
+          # Landlock ABI: remote_agent).
+          **({"protections": first["protections"]} if first.get("protections") else {}),
           **({"memory": first["memory"]} if first.get("memory") else {})})
     stopped = threading.Event()
 
