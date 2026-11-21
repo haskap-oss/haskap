@@ -3,7 +3,8 @@
 #   extracting it.
 # Used by: harness.agents.roles (imports ARCHIVE_TOOL and names "HaskapArchiveTool" in role tool
 #   lists, and imports the module in _readable so recorded events of it are read); the
-#   OpenHands SDK tool registry through register_tool at import.
+#   OpenHands SDK tool registry through register_tool at import; harness.haskap_agents.tools
+#   (Haskap's own inspect_archive over attached and workspace archives: inspect).
 #
 # Haskap (which cannot otherwise see inside an input archive) and every
 # agent with a workspace get it. Two commands: list (entries with sizes,

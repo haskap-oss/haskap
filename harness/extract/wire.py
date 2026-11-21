@@ -349,30 +349,11 @@ def _meta(doc: dict) -> dict:
 # Returns: The error class of a reply that is not a completed response, by the spec's table
 #   (an input classification: what was answered), or "completed".
 def reply_class(doc: dict, r: rs.Reply) -> tuple[str, str]:
-    errs = _meta(doc)["retry"]["errors"]
-    if r.status != 200:
-        code = str((r.error or {}).get("code") or "")
-        typ = str((r.error or {}).get("type") or "")
-        for rule in errs["http"]:
-            if rule.get("status") not in (None, r.status):
-                continue
-            if rule.get("status_at_least") and r.status < rule["status_at_least"]:
-                continue
-            if "codes" in rule and code not in rule["codes"] and typ not in rule["codes"]:
-                continue
-            return rule["kind"], rule["then"]
-        return errs["http_otherwise"]["kind"], errs["http_otherwise"]["then"]
-    if r.failed is not None:
-        for rule in errs["failed"]:
-            if str(r.failed.get("code") or "") in rule["codes"]:
-                return rule["kind"], rule["then"]
-        return errs["failed_otherwise"]["kind"], errs["failed_otherwise"]["then"]
-    if r.incomplete:
-        rule = errs["incomplete"].get(r.incomplete, errs["incomplete"]["*"])
-        return rule["kind"], rule["then"]
-    if not r.completed:
-        return errs["closed_early"]["kind"], errs["closed_early"]["then"]
-    return "completed", "ok"
+    from harness.extract.responses_agent import error_rule
+
+    # (The same rule the reference executor takes, the server's Retry-After included.)
+    rule = error_rule(_meta(doc)["retry"]["errors"], r)
+    return rule["kind"], rule["then"]
 
 
 # Returns: the text of a tool output (a string or content items).

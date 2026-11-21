@@ -766,6 +766,8 @@ fieldset.deleg-limits .fields{display:grid;grid-template-columns:repeat(auto-fil
 /* The text column may shrink below its content, so a long name ends in an
    ellipsis inside the box instead of running past its edge. */
 .toast .tb{flex:1 1 auto;min-width:0}
+.toast .ts2.renamed-words{white-space:normal;overflow-wrap:anywhere}
+.same-name-all{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:4px}
 .toast .tt{font-size:13.5px;font-weight:600;margin-bottom:2px;white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis}
 .toast .ts2{font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;
@@ -3588,6 +3590,8 @@ async function render(){
   lastLiveKey = ''; sessionDrawn = '';
   // A run's panel beside the chat (page/conversation_run.js) belongs to the page it opened on.
   for (const x of document.querySelectorAll('.main > [data-part=run-side]')) x.remove();
+  // So does Haskap's workspace panel (page/workspace_panel.js).
+  if (typeof wsClose === 'function') wsClose(true);
   $('.main').classList.remove('cr-open');
   const th = $('#thread'); th.textContent = ''; th.classList.remove('wide');
   const bar = $('#actionbar'); bar.textContent = ''; bar.hidden = true;
@@ -7156,15 +7160,27 @@ function refusedHere(f, kinds){
   const low = f.name.toLowerCase(), ext = low.includes('.') ? low.slice(low.lastIndexOf('.')) : '';
   const named = ['makefile', 'dockerfile', 'readme', 'license', 'changelog'].includes(low);
   if (f.size > kinds.max_bytes) return f.name + ' is too large to attach: ' + kinds.sentence;
-  if (!named && !kinds.accept.includes(ext)) return f.name + ' cannot be attached: ' + kinds.sentence;
+  // (By its whole ending, so "data.tar.gz" is taken as a .tar.gz, not a .gz.)
+  if (!named && !kinds.accept.some(a => low.endsWith(a))) return f.name + ' cannot be attached: ' + kinds.sentence;
   if ((kinds.needs_readers || []).includes(ext)) return f.name + ' cannot be attached here yet: ' + kinds.sentence;
   return '';
 }
 // Uploads each file of list (read in the browser, POST /api/attachments as base64) to the current
 // draft, then watches it being read; a failure is said under the box and the next file goes on.
+// A name already in the Library (harness.ui.uploads): the same bytes are the same file (said
+// under the box, and the one already there is used); another file of that name is asked about
+// (sameNameAsk: Keep both, Replace or Cancel, "Do this for all N" with several), or, with the
+// question turned off in Settings, kept under the next free number and said in the corner
+// notification (renamedToast), never in the chat.
 async function addFiles(list){
   const where = whereNow(), kinds = await kindsOfFiles();
-  for (const f of list) {
+  let taken = new Set();
+  if (list.length > 1) {
+    const t = await post('/api/attachments/same-names', {names: list.map(f => f.name)}).catch(() => null);
+    taken = new Set(((t && t.taken) || []).map(n => n.toLowerCase()));
+  }
+  let forAll = '';
+  for (const [i, f] of list.entries()) {
     const note = $('#box-note'), no = refusedHere(f, kinds);
     if (no) { note.textContent = no; note.dataset.part = 'attach-refused'; continue; }
     note.textContent = 'Uploading ' + f.name + '…'; delete note.dataset.part;
@@ -7172,14 +7188,73 @@ async function addFiles(list){
     try { data = await new Promise((res, rej) => { const fr = new FileReader();
       fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(fr.error); fr.readAsDataURL(f); }); }
     catch (e) { note.textContent = 'Could not read ' + f.name + ' from your computer.'; continue; }
-    const r = await post('/api/attachments', {name: f.name, data}).catch(() => ({error: 'Could not reach Haskap.'}));
+    const send = choice => post('/api/attachments', {name: f.name, data, duplicate: choice}).catch(() => ({error: 'Could not reach Haskap.'}));
+    let r = await send(forAll && forAll !== 'cancel' ? forAll : 'ask');
+    if (r.duplicate) {
+      let choice = forAll;
+      if (!choice) {
+        const more = list.slice(i).filter(x => taken.has(x.name.toLowerCase())).length;
+        const ans = await sameNameAsk(r, more);
+        choice = ans.choice; if (ans.all) forAll = ans.choice;
+      }
+      if (choice === 'cancel') { note.textContent = 'Not uploaded: ' + r.name + '.'; delete note.dataset.part; continue; }
+      r = await send(choice);
+    }
     note.textContent = '';
     if (r.error) { note.textContent = r.error.startsWith(f.name) ? r.error : f.name + ': ' + r.error;
       note.dataset.part = 'attach-refused'; continue; }
+    if (r.same) {
+      note.textContent = r.message; note.dataset.part = 'attach-same'; announce(r.message);
+      const rec = r.attachment, cur = draftFiles(where);
+      if (rec && rec.id) {
+        if (!cur.files.includes(rec.id)) { fileRecs.set(rec.id, rec); setDraftFiles(where, [...cur.files, rec.id], cur.ack); watchFile(rec.id); }
+      } else if (r.item && typeof addDraftLibrary === 'function') addDraftLibrary(where, [r.item]);
+      drawFiles(); updateComposer(); continue;
+    }
+    if (r.renamed && r.renamed.auto) renamedToast(r.renamed.from, r.renamed.to);
+    else if (r.renamed) announce(r.renamed.from + ' was saved as ' + r.renamed.to + '.');
+    if ((r.replaced || []).length) announce(r.name + ' replaced the one in your Library.');
     fileRecs.set(r.id, r);
     const cur = draftFiles(where); setDraftFiles(where, [...cur.files, r.id], cur.ack);
     drawFiles(); updateComposer(); watchFile(r.id);
   }
+}
+// Asks what to do with an upload whose name is already in the Library (r: the server's answer,
+// harness.ui.uploads): Keep both (saved as r.keep_both_name), Replace (the new one takes the
+// name; whatever used the old file keeps its own copy) or Cancel; with more than one such file
+// in this upload (more), "Do this for all N". Returns a promise of {choice: 'keep_both' |
+// 'replace' | 'cancel', all}.
+function sameNameAsk(r, more){
+  return new Promise(resolve => {
+    const s = sheet(r.message || ('“' + r.name + '” is already in your Library.'), 'same-name-sheet');
+    s.wrap.classList.add('locked'); s.wrap.dataset.part = 'same-name-dialog';
+    s.body.append(el('p', null, 'Keep both saves the new one as “' + r.keep_both_name + '”. Replace puts the new one in its place; '
+      + 'anything that already used the old file, such as a past run or a conversation, keeps its own copy.'));
+    let all = null;
+    if (more > 1) {
+      const lab = el('label', 'same-name-all'); all = el('input'); all.type = 'checkbox'; all.dataset.part = 'same-name-all';
+      lab.append(all, ' Do this for all ' + more); s.body.append(lab);
+    }
+    const done = choice => { s.close(); resolve({choice, all: !!(all && all.checked)}); };
+    const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.dataset.choice = 'cancel'; cancel.onclick = () => done('cancel');
+    const replace = el('button', 'ghost', 'Replace'); replace.type = 'button'; replace.dataset.choice = 'replace'; replace.onclick = () => done('replace');
+    const keep = el('button', 'primary', 'Keep both'); keep.type = 'button'; keep.dataset.choice = 'keep_both'; keep.onclick = () => done('keep_both');
+    s.foot.append(cancel, replace, keep);
+    s.wrap.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); done('cancel'); } });
+    setTimeout(() => keep.focus(), 0);
+  });
+}
+// The corner notification (never a chat message, never told to Haskap) that an upload was kept
+// under another name, when asking about it is turned off (Settings, Storage).
+function renamedToast(from, to){
+  const words = from + ' was renamed to ' + to + ' because that name was already in your Library.';
+  const t = el('div', 'toast'); t.setAttribute('role', 'status'); t.dataset.part = 'renamed-toast';
+  const body = el('div', 'tb'); body.append(el('div', 'tt', 'Renamed'), el('div', 'ts2 renamed-words', words));
+  const x = el('button', 'icon ghost x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss');
+  x.onclick = e => { e.stopPropagation(); t.remove(); };
+  t.append(el('span', 'dot'), body, x);
+  $('#toasts').append(toastLife(t, 15000));
+  announce(words);
 }
 // Attach opens its menu (page/composer.js): Upload files (the file picker), or From Library (the
 // Library picker: page/library_picker.js), whose items ride with the draft as chips.

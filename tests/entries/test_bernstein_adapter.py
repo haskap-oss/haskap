@@ -2,7 +2,8 @@
 # Purpose: Bernstein ("Builders compete") through its adapter: its manifest, routes and
 #   controls; that the release wheel it runs is its pinned source byte for byte; that the
 #   host agents it starts carry exactly the controls their own adapters give them
-#   (adapters/_shared/host_agents.py); and, where it and Codex are installed, a real run in
+#   (adapters/_shared/host_agents.py), Bernstein's own grant kept out of their commands too;
+#   and, where it and Codex are installed, a real run in
 #   its own bubblewrap jail: Bernstein's task server, prompt, adapters and best-of-N runner
 #   start two pinned Codex agents in separate worktrees, answered by a scripted Responses
 #   stand-in reached only through Haskap's relay on the run's grant; a command Haskap's
@@ -175,6 +176,10 @@ def test_a_codex_agent_gets_exactly_codexs_own_controls(tmp_path):
         i = own_flags.index(per_run)
         del own_flags[i:i + 2]
     own_flags.remove("--json")
+    # Neither its own grant nor Bernstein's (ANTHROPIC_API_KEY, in the environment Bernstein
+    # passes on) reaches a command it runs.
+    i = own_flags.index('shell_environment_policy.exclude=["HASKAP_CODEX_GRANT"]')
+    own_flags[i] = 'shell_environment_policy.exclude=["HASKAP_CODEX_GRANT", "ANTHROPIC_API_KEY"]'
     assert list(h.flags) == own_flags
     assert h.env["HASKAP_CODEX_GRANT"] == ctx.proxy_token and "OPENAI_API_KEY" not in h.env
     assert h.env["HASKAP_RISK_SOCKET"] == broker.RISK_INSIDE
@@ -223,6 +228,10 @@ def test_a_claude_agent_gets_exactly_claude_codes_own_controls(tmp_path, monkeyp
     assert h.env["HASKAP_RISK_SOCKET"] == broker.RISK_INSIDE
     assert signin in h.rw
     assert "ANTHROPIC_API_KEY" not in h.env
+    # Its own grant's variable and Bernstein's (in the environment Bernstein passes on) never
+    # reach a command its shell runs (its tool shell leaves them out).
+    assert h.env["HASKAP_CLIENT_ONLY"].split(",") == ["ANTHROPIC_AUTH_TOKEN",
+                                                       "ANTHROPIC_API_KEY"]
 
 
 def _host_ctx(ctx, host: str, tmp_path: Path):

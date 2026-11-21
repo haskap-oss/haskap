@@ -326,8 +326,11 @@ def _mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
     if not servers:
         return [], {}
     config = ctx.scratch / "pack-mcp.json"
+    # Each server's environment with its own grant's variable emptied (OWN_KEY): whatever
+    # Claude Code passes a server of its own environment, no server holds the grant token.
     config.write_text(json.dumps({"mcpServers": {
-        name: {"type": "stdio", "command": s["command"], "args": s["args"], "env": s["env"]}
+        name: {"type": "stdio", "command": s["command"], "args": s["args"],
+               "env": {**s["env"], OWN_KEY: ""}}
         for name, s in servers.items()}}), encoding="utf-8")
     allowed = [f"mcp__{name}__{t}" for name, s in servers.items() for t in s["tools"]]
     code = {f"mcp__{name}__{t}": arg for name, s in servers.items()

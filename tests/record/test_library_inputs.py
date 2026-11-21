@@ -293,27 +293,30 @@ def test_library_items_are_copied_for_haskaps_readers_under_an_attachments_limit
 def test_haskap_reads_what_is_in_a_library_item_it_added(lib, tmp_path):
     costs = _costs(tmp_path)
     root = tmp_path / "convs"
+    # (Haskap's readers are always offered, for its own workspace too: harness.haskap_agents.
+    # workspace_tools. So the session that added the item reads it, without a new one.)
     op, made = opener([[("names",), ("call", "find_library", {"attach": costs["id"]}),
-                        ("text", "I added costs.csv.")]],
-                      [[("names",),
+                        ("text", "I added costs.csv.")],
+                       [("names",),
                         ("call", "read_document", {"path": f"@attachments/lib-{costs['id'][:16]}"
                                                            "/costs.csv"}),
                         ("text", "Rent is the biggest cost.")]])
     view = planner.start("Plan from my costs", CLAUDE, root=root, opener=op)
     first = made[0]
     said = first.results[0]["content"][0]["text"]
-    assert "read_document (path @attachments/lib-" in said and "from your next turn" in said
-    assert "read_document" not in first.listed
+    assert "read_document (path @attachments/lib-" in said and " now." in said
+    assert "read_document" in first.listed
     # Recorded as one of the conversation's attached files, and in its ledger.
     [f] = [f for f in view["files"] if f.get("library")]
     assert f["library"] == costs["id"] and f["name"] == "costs.csv"
     assert view["library"][0]["read"] == f["path"]
     assert "read it with read_document as " + f["path"] in ledger.text(view["id"], root=root)
-    # Its next turn is a session with the readers: it reads the spreadsheet's rows.
+    # Its next turn, in the same session: it reads the spreadsheet's rows.
     planner.say(view["id"], "What costs the most?", root=root, opener=op)
-    second = made[1]
+    assert len(made) == 1
+    second = made[0]
     assert "read_document" in second.listed and "query_data" in second.listed
-    read = second.results[0]
+    read = second.results[1]
     assert not read["isError"], read
     assert "3 rows x 2 columns" in read["content"][0]["text"]
     assert "2 | rent | 1200" in read["content"][0]["text"]

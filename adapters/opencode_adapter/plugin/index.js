@@ -7,6 +7,9 @@
 //   documented failure (a rejected execute.before fails that call alone, and the model is
 //   told why); it never runs. Anything that cannot be decided (no socket, no answer in time,
 //   an answer it cannot read, a shell call whose command it cannot find) is rejected too.
+//   Every shell OpenCode starts (its shell tool's, a sub-agent's) is spawned without the
+//   variables HASKAP_CLIENT_ONLY names (the run's grant token: its provider's alone), through
+//   the shell domain's create.before hook, which may change the shell's environment.
 // Used by: adapters/opencode_adapter/runner.py (named in the run's OpenCode configuration,
 //   "plugins"). Runs inside the entry's jail, in OpenCode's own runtime; imports only Node's
 //   standard modules, so nothing is installed for it.
@@ -85,12 +88,34 @@ function workdirOf(input, fallback) {
   return value && typeof value.workdir === "string" && value.workdir ? value.workdir : fallback
 }
 
+// Returns: The names of the variables no command may see (HASKAP_CLIENT_ONLY, comma-separated:
+//   the one OpenCode's provider reads the run's grant token from), as `env` gives them.
+export function clientOnly(env = process.env) {
+  return String(env.HASKAP_CLIENT_ONLY || "")
+    .split(",")
+    .map((n) => n.trim())
+    .filter(Boolean)
+}
+
+// Leaves the client-only variables out of a shell's environment, in place (the shell domain's
+// documented create.before event, whose env the shell is then spawned with).
+export function withoutClientOnly(event, names = clientOnly()) {
+  if (!event || !event.env) return event
+  for (const name of names) delete event.env[name]
+  return event
+}
+
 export default {
   id: "haskap.command-check",
   // Registers the check on every tool call: a shell call (by its tool name, or any call whose
-  // input carries a command) is asked about before it runs; other tools pass.
+  // input carries a command) is asked about before it runs; other tools pass. And every shell
+  // it starts is given its environment without the run's grant token.
   async setup(ctx) {
     const home = (ctx.location && ctx.location.directory) || process.cwd()
+    const hidden = clientOnly()
+    await ctx.shell.hook("create.before", async (event) => {
+      withoutClientOnly(event, hidden)
+    })
     await ctx.tool.hook("execute.before", async (event) => {
       const command = commandOf(event.input)
       if (!SHELL_TOOLS.has(event.tool) && command === undefined) return

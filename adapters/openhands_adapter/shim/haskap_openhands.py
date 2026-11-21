@@ -7,7 +7,8 @@
 #   field), so its browser library connects to that browser and never starts one of its own:
 #   an LLM, a Conversation on the local workspace, the task sent, the conversation run.
 #   Its model is Haskap's proxy (HASKAP_OH_BASE_URL, the run's grant as its key, never a
-#   key), its iterations bounded, and every command its terminal runs checked first by
+#   key; the grant's variable taken out of the environment once read, so no command it runs
+#   sees it), its iterations bounded, and every command its terminal runs checked first by
 #   Haskap's safety check through the SDK's documented PreToolUse hook (Claude Code's hook
 #   contract: exit 2 blocks), run with the system Python. Nothing of OpenHands is changed.
 # Used by: adapters/openhands_adapter/runner.py (run inside the entry's jail with its own
@@ -25,12 +26,18 @@ from openhands.sdk.tool import Tool
 from openhands.tools.preset.default import get_default_agent
 from pydantic import SecretStr
 
+# The variable the run's grant token is given in (adapters/openhands_adapter/runner.py).
+TOKEN_ENV = "HASKAP_OH_TOKEN"
+
 
 def main(argv: list[str]) -> int:
     task = Path(argv[1]).read_text(encoding="utf-8")
+    # The grant token, held by its model client alone: taken out of the environment before
+    # anything is started, so no command its terminal runs (which inherits it) sees it.
+    token = os.environ.pop(TOKEN_ENV)
     llm = LLM(usage_id="agent", model=os.environ["HASKAP_OH_MODEL"],
               base_url=os.environ["HASKAP_OH_BASE_URL"],
-              api_key=SecretStr(os.environ["HASKAP_OH_TOKEN"]), num_retries=2)
+              api_key=SecretStr(token), num_retries=2)
     cdp = os.environ.get("HASKAP_BROWSER_CDP", "")
     # Its CLI mode (no browser) only where the run has no browser of Haskap's.
     agent = get_default_agent(llm=llm, cli_mode=not cdp)

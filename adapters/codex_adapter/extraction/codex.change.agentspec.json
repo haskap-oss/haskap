@@ -25,6 +25,7 @@
           "web_search=disabled, agents.enabled=false, project_doc_max_bytes=0, request_user_input off",
           "every feature off but hooks, shell_tool, unified_exec, unified_exec_tty, shell_snapshot, write_stdin_approval, code_mode, code_mode_only, code_mode_host",
           "hooks.PreToolUse: ^Bash$ -> Haskap's command check",
+          "shell_environment_policy.exclude=[\"HASKAP_CODEX_GRANT\"] (the grant token never reaches a command)",
           "model provider 'haskap': Responses API at Haskap's proxy, no websockets"
         ]
       },
@@ -100,7 +101,7 @@
         "command_env": {
           "type": "object",
           "default": {},
-          "set_by": "the jail's environment the commands inherit"
+          "set_by": "the jail's environment the commands inherit (the executor applies tools_runtime.unified_exec.env_policy)"
         }
       },
       "state": {
@@ -1391,6 +1392,21 @@
             },
             {
               "status": 429,
+              "codes": [
+                "usage_limit_reached",
+                "usage_not_included",
+                "insufficient_quota",
+                "credit_balance_exhausted",
+                "organization_spend_limit_exceeded",
+                "project_spend_limit_exceeded",
+                "organization_usage_limit_exceeded",
+                "flex_unavailable"
+              ],
+              "then": "fatal",
+              "kind": "http_429"
+            },
+            {
+              "status": 429,
               "then": "fatal",
               "kind": "http_429",
               "with_retry_after": "retry"
@@ -1494,7 +1510,7 @@
                 "policy_capacity_unavailable"
               ],
               "then": "fatal",
-              "kind": "failed_fatal",
+              "kind": "failed_overloaded",
               "with_retry_after": "retry"
             },
             {
@@ -1544,7 +1560,8 @@
             "then": "retry",
             "kind": "closed_early"
           },
-          "with_retry_after": "a server-directed error is retried only when the server gave a Retry-After; the extracted agent's model client reads no headers, so it takes the verdict without one",
+          "with_retry_after": "a server-directed error (a rule's with_retry_after) is tried again only when the server gave a Retry-After (an HTTP error's header, or a failed response's error.headers: seconds or an HTTP date), else it ends the turn; any retry waits as long as a Retry-After says, else its backoff",
+          "retry_after_source": "codex-rs/http-client/src/retry_after.rs",
           "sources": [
             "codex-rs/codex-api/src/api_bridge.rs",
             "codex-rs/codex-api/src/sse/responses_error.rs",
@@ -1579,6 +1596,22 @@
             "GIT_PAGER": "cat",
             "GH_PAGER": "cat",
             "CODEX_CI": "1"
+          },
+          "env_policy": {
+            "inherit": "all",
+            "ignore_default_excludes": true,
+            "default_excludes": [
+              "*KEY*",
+              "*SECRET*",
+              "*TOKEN*"
+            ],
+            "exclude": [
+              "HASKAP_CODEX_GRANT"
+            ],
+            "sources": [
+              "codex-rs/config/src/shell_environment_policy.rs",
+              "codex-rs/protocol/src/shell_environment.rs"
+            ]
           },
           "login_by_default": true,
           "min_yield_ms": 250,
@@ -1922,6 +1955,18 @@
             },
             {
               "id": "stop:http_fatal",
+              "reachable": true
+            },
+            {
+              "id": "retry:http_429",
+              "reachable": true
+            },
+            {
+              "id": "retry:failed_overloaded",
+              "reachable": true
+            },
+            {
+              "id": "stop:failed_overloaded",
               "reachable": true
             },
             {
@@ -3388,6 +3433,7 @@
               "web_search=disabled, agents.enabled=false, project_doc_max_bytes=0, request_user_input off",
               "every feature off but hooks, shell_tool, unified_exec, unified_exec_tty, shell_snapshot, write_stdin_approval, code_mode, code_mode_only, code_mode_host",
               "hooks.PreToolUse: ^Bash$ -> Haskap's command check",
+              "shell_environment_policy.exclude=[\"HASKAP_CODEX_GRANT\"] (the grant token never reaches a command)",
               "model provider 'haskap': Responses API at Haskap's proxy, no websockets"
             ]
           },

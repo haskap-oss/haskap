@@ -3,7 +3,9 @@
 #   confined and bounded, and reads its one-line answer.
 # Used by: harness.cad.confined (the CAD tools' driver, which re-exports these names),
 #   harness.documents.confined (the documents driver), harness.documents.decks and frames (the
-#   slide preview and the video frames), harness.voice.transcribe (the voice engine's driver).
+#   slide preview and the video frames), harness.voice.transcribe (the voice engine's driver),
+#   harness.haskap_agents.workspace (extracting an archive and running a command in Haskap's
+#   workspace).
 #
 # Moved from harness.cad.confined unchanged; the CAD tools' own driver stays there.
 # Each run is one new process tree, started through harness.runtime.confine (as the target's

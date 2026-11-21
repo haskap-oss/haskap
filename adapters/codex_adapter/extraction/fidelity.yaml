@@ -178,6 +178,41 @@ cases:
     expect: {exit_status: failed, arms: ["model.reply:retry:http_503_overloaded",
                                          "model.reply:stop:http_503_overloaded"]}
 
+  - id: told-when-to-retry
+    summary: The server says when to try again (Retry-After) - a 429 (in seconds), then a 503
+      overloaded (as an HTTP date already past) resent by the transport and then by the stream
+      policy - so each is tried again, and the turn goes on.
+    task: Wait as told.
+    script:
+      - {status: 429, headers: {retry-after: "0"}, error: {message: slow down}}
+      - {status: 503, headers: {retry-after: "Wed, 21 Oct 2015 07:28:00 GMT"},
+         error: {code: server_is_overloaded, message: busy}}
+      - {status: 503, headers: {retry-after: "0"}, error: {code: server_is_overloaded, message: busy}}
+      - {status: 503, headers: {retry-after: "0"}, error: {code: server_is_overloaded, message: busy}}
+      - {status: 503, headers: {retry-after: "0"}, error: {code: server_is_overloaded, message: busy}}
+      - {status: 503, headers: {retry-after: "0"}, error: {code: server_is_overloaded, message: busy}}
+      - say: Done.
+    expect: {exit_status: completed, last_message: Done.,
+             arms: ["model.reply:retry:http_429", "model.reply:retry:http_503_overloaded"]}
+
+  - id: quota-whatever-the-advice
+    summary: A 429 for a usage limit is never tried again, even with a Retry-After.
+    task: Meet a usage limit.
+    script:
+      - {status: 429, headers: {retry-after: "0"},
+         error: {type: usage_limit_reached, message: limit reached}}
+    expect: {exit_status: failed, arms: ["model.reply:stop:http_429"]}
+
+  - id: failed-overloaded
+    summary: A stream failing as overloaded is tried again when its error says when
+      (error.headers retry-after), and ends the turn when it does not.
+    task: Meet a busy stream.
+    script:
+      - {fail: {code: server_is_overloaded, message: busy, headers: {retry-after: "0"}}}
+      - {fail: {code: server_is_overloaded, message: busy}}
+    expect: {exit_status: failed, arms: ["model.reply:retry:failed_overloaded",
+                                         "model.reply:stop:failed_overloaded"]}
+
   - id: context-length
     summary: A stream failing with context_length_exceeded ends the turn.
     task: Overflow.

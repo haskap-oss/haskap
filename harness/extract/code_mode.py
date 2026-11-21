@@ -33,8 +33,11 @@ class Session:
             raise CodeModeError("code mode needs the pinned codex-code-mode-host")
         self.ex = ex
         self.rt = ex.meta["tools_runtime"]["code_mode"]
+        # (In the commands' environment: nothing the spec's policy keeps from them, so never
+        # the grant token.)
         self.proc = subprocess.Popen([program, "--listen", "stdio"], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     env=getattr(ex, "command_env", None))
         self.next_id = 0
         self.session_id = "hx-session"
         self.notes: list[str] = []
