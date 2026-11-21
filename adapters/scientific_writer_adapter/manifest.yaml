@@ -7,13 +7,19 @@
 # under the host's adapter and Haskap's controls. It installs nothing; its connections are its
 # hosts'.
 #
-# Imported in part (scripts/upstream_import.py --keep, re-imported at the same pin with the
-# owner's approval on 2026-11-15): 15 skill folders and the licence. Offered: 14 of them, every
-# skill that needs no third-party account. scholar-evaluation is kept but not offered: its
-# SKILL.md has no front matter naming it, so a host could not be told when to use it
-# (Scientific Skills offers its own). Not imported: research-lookup (Perplexity through
-# OpenRouter), generate-image and scientific-schematics (OpenRouter), paper-2-web (hosted
-# models through keys), and document-skills (Anthropic's proprietary licence: not open source).
+# Imported (scripts/upstream_import.py, re-imported at the same pin on 2026-11-20): 19 skill
+# folders and the licence. Offered: 17 of them. research-lookup (Perplexity's Sonar through
+# OpenRouter), generate-image and scientific-schematics (OpenRouter's image models) and
+# markitdown's AI conversion call openrouter.ai themselves, with the address written into
+# their scripts: Haskap stands in for openrouter.ai in the host's jail (pack.intercept) and
+# gives them OPENROUTER_API_KEY as a grant token of the run (pack.tool_routes), so each request
+# goes through Haskap's proxy on the run's OpenRouter connection, under its spending limit,
+# and is recorded; no OpenRouter key is ever in the jail. Kept but not offered:
+# * scholar-evaluation: its SKILL.md has no front matter naming it, so a host could not be told
+#   when to use it (Scientific Skills offers its own).
+# * paper-2-web: it runs Paper2All (YuhangChen1/Paper2All), a separate project it clones and
+#   installs at run time, with a 48 GB GPU for its videos; Paper2All is not imported here.
+# Not imported: document-skills (Anthropic's proprietary licence: not open source).
 #
 # What its skills need, all pinned in its installation:
 # * TeX: TinyTeX v2026.11 (TeX Live 2026: pdflatex, xelatex, lualatex, latexmk, bibtex,
@@ -24,10 +30,9 @@
 #   compile here; its other templates are examples with errors of their own upstream.
 # * pdftoppm (Ubuntu 26.04's poppler-utils, on the system's libpoppler) for slide pictures.
 # * Its scripts' Python (requirements.in says which), first on its host's PATH.
-# * Its citation lookups reach only CrossRef, DataCite, doi.org, PubMed's E-utilities and
-#   arXiv (network.hosts). citation-management's Google Scholar search (scholarly, scraping a
-#   service against its terms) and markitdown's AI conversion (an OpenRouter key) are not
-#   installed.
+# * Its citation lookups reach only CrossRef, DataCite, doi.org, PubMed's E-utilities, arXiv
+#   and Google Scholar (network.hosts); its Google Scholar search (scholarly) scrapes a
+#   service that does not allow it in its terms, which is part of its risk.
 schema: 1
 id: scientific-writer
 name: Scientific Writer
@@ -119,12 +124,7 @@ pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
   skills:
-    - name: scientific-writing
-      path: skills/scientific-writing
-      risk: R0
-      note: >-
-        It asks for research-lookup to find sources, which is not offered: it finds them with
-        its host's web search and page reading (Haskap's) and the sources given.
+    - {name: scientific-writing, path: skills/scientific-writing, risk: R0}
     - {name: research-grants, path: skills/research-grants, risk: R0}
     - {name: literature-review, path: skills/literature-review, risk: R1}
     - {name: venue-templates, path: skills/venue-templates, risk: R1}
@@ -139,12 +139,15 @@ pack:
       path: skills/citation-management
       risk: R1
       note: >-
-        Its Google Scholar search (scholarly) is not installed; its arXiv metadata lookup asks
-        arXiv over plain HTTP, which the way out does not carry.
-    - name: markitdown
-      path: skills/markitdown
-      risk: R1
-      note: Its AI-assisted conversion (convert_with_ai.py) needs an OpenRouter key.
+        Its arXiv metadata lookup asks arXiv over plain HTTP, which the way out does not carry.
+    # Its AI-assisted conversion (convert_with_ai.py) calls openrouter.ai, stood in for by
+    # Haskap's proxy on the run's OpenRouter connection.
+    - {name: markitdown, path: skills/markitdown, risk: R1}
+    # Each asks OpenRouter itself (Perplexity's Sonar, or an image model), through Haskap's
+    # proxy on the run's OpenRouter connection, under the run's spending limit.
+    - {name: research-lookup, path: skills/research-lookup, risk: R1}
+    - {name: generate-image, path: skills/generate-image, risk: R1}
+    - {name: scientific-schematics, path: skills/scientific-schematics, risk: R1}
     - {name: clinical-decision-support, path: skills/clinical-decision-support, risk: R1}
     - {name: clinical-reports, path: skills/clinical-reports, risk: R1}
     - {name: treatment-plans, path: skills/treatment-plans, risk: R1}
@@ -183,6 +186,13 @@ pack:
     pdftoppm: poppler/usr/bin/pdftoppm
   # Its scripts' Python, first on its host's PATH.
   python: venv
+  # Its scripts' OpenRouter requests (research-lookup, generate-image, scientific-schematics,
+  # markitdown's AI conversion): openrouter.ai is written into each script, so Haskap stands
+  # in for it in the host's jail; OPENROUTER_API_KEY, which each checks for first, is a grant
+  # token of the run on its OpenRouter connection, never a key.
+  tool_routes:
+    - {provider: openrouter, base_url_env: OPENROUTER_BASE_URL, key_env: OPENROUTER_API_KEY}
+  intercept: [openrouter.ai]
   env:
     # Its own TeX tree beside TinyTeX's (the packages added above), searched on disk.
     TEXMFHOME: "{install}/texmf-extra"
@@ -204,9 +214,9 @@ network:
   models: proxy-only
   search: none
   # citation-management's lookups: CrossRef, DataCite and doi.org (a DOI's metadata), PubMed's
-  # E-utilities, arXiv.
+  # E-utilities, arXiv, and Google Scholar's search pages (scholarly).
   hosts: [doi.org, api.crossref.org, data.crossref.org, api.datacite.org, data.datacite.org,
-          eutils.ncbi.nlm.nih.gov, export.arxiv.org, arxiv.org]
+          eutils.ncbi.nlm.nih.gov, export.arxiv.org, arxiv.org, scholar.google.com]
 sandbox:
   workspace: rw
 compute:
@@ -228,7 +238,8 @@ risk:
   tier: R1
   reasons:
     - Its skills run the scripts they bundle and TeX; each command is checked first.
-    - "Its citation lookups reach only CrossRef, DataCite, doi.org, PubMed and arXiv (network.hosts): the references looked up are seen by those services."
+    - "Its citation lookups reach only CrossRef, DataCite, doi.org, PubMed, arXiv and Google Scholar (network.hosts): the references looked up are seen by those services, and its Google Scholar search scrapes pages Google's terms do not allow scripts to read."
+    - Its research lookups and AI pictures are model requests of their own on your OpenRouter connection, through Haskap's proxy, inside the run's spending limit; what they send is seen by OpenRouter and the model's provider.
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_scientific_writer.py]
   live: [claude_sub, chatgpt_sub]
