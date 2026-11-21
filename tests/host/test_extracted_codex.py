@@ -248,17 +248,25 @@ def test_without_the_command_check_the_agent_does_not_start(tmp_path, monkeypatc
 @jailed
 def test_no_command_codex_runs_sees_its_grant_original_or_extracted(tmp_path):
     from adapters.codex_adapter import runner as codex
+    from tests.support import grant_probe
 
-    script = [{"exec": ['echo "[${%s:-none}]"' % codex.KEY_ENV]}, {"say": "Done."}]
+    # Its own variable, then every place a program in the jail could find the token: every
+    # process's /proc environ, cmdline and memory, and its own environment. And it still
+    # works: a command runs and reads its files, and its requests reach the proxy.
+    script = [{"exec": ['echo "[${' + codex.KEY_ENV + ':-none}]"']},
+              {"exec": [grant_probe.command()]},
+              {"exec": ["printf 'kept\\n' > k.txt && cat k.txt"]}, {"say": "Done."}]
     o = wire.run_original("codex", "change", "openai/gpt-5.5", script, "Show it.",
                           tmp_path / "original")
     e = wire.run_extracted_jailed(hx.find("codex", AGENT), "openai/gpt-5.5", script,
                                   "Show it.", tmp_path / "extracted")
     for name, run in (("original", o), ("extracted", e)):
         assert run.status == "completed", (name, run.detail)
-        out = next(i for i in run.requests[1]["body"]["input"]
-                   if i.get("type") == "function_call_output")["output"]
-        assert "[none]" in out and "hx-" not in out, (name, out)
+        outs = [i["output"] for i in run.requests[-1]["body"]["input"]
+                if i.get("type") == "function_call_output"]
+        assert "[none]" in outs[0] and "hx-" not in outs[0], (name, outs[0])
+        assert grant_probe.found(outs[1]) == "none", (name, outs[1])
+        assert "kept" in outs[2] and len(run.requests) == 4, (name, outs[2])
 
 
 @jailed

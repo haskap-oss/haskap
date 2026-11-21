@@ -1319,6 +1319,17 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
                 "event": "refused", "reason": "the entry broker did not start it"}
+        prot = first.get("protections")
+        if isinstance(prot, dict):
+            # Which protections kept the grant token from its commands, recorded with the run.
+            abi = int(prot.get("landlock") or 0)
+            emit({"event": "adapter_control", "control": "grant_isolation",
+                  "reason": ("start environment by descriptor; "
+                             + (f"each command in a Landlock domain of its own (ABI {abi})"
+                                if abi else "this computer's kernel cannot confine commands "
+                                            "with Landlock: a command could read the agent's "
+                                            "start environment")),
+                  "grant_id": grant_id})
         for ev in first.get("stack_events") or []:
             # Its skill pack's server stack: each step up, and the stack's memory limit.
             if isinstance(ev, dict):

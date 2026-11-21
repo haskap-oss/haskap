@@ -26,18 +26,26 @@ import pytest
 from harness.entries import broker, install, registry, search_service, support
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
+from tests.support import grant_probe
 
 NOTE = ("###NOTE###\n- Question as understood: the mean of y\n- Best estimate so far: none yet\n"
         "- Held fixed: nothing yet\n- Open doubts: none\n- Plan: search, compute, report\n"
         "- Names: m\n- Standing instructions from the person: none\n")
 SEARCH = "###STEP###\nI look up what y measures.\n" + NOTE + "###ACTION###\nSEARCH haskap yield units\n"
-CELL = ("###STEP###\nI compute the mean of y.\n" + NOTE + "###ACTION###\n```python\n"
+# The figure code its model writes also looks for the run's grant everywhere a program in the jail
+# could (tests/support/grant_probe.py), into $HOME/grant-probe.txt.
+# (Written out, not exec'd: its kernel runs no exec.)
+PROBE = ("import contextlib as _c, io as _io, os as _os\n_b = _io.StringIO()\n"
+         "with _c.redirect_stdout(_b):\n"
+         + "".join("    " + ln + "\n" for ln in grant_probe.code().splitlines() if ln.strip())
+         + "open(_os.path.join(_os.environ['HOME'], 'grant-probe.txt'), 'w').write(_b.getvalue())\n")
+CELL = ("###STEP###\nI compute the mean of y.\n" + NOTE + "###ACTION###\n```python\n" +
         "m = float(df[\"y\"].mean())\nRESULT(\"mean of y over all rows\", m, m, m, \"kg\", \"none\")"
         "\nprint(m)\n```\n")
 REPORT = ("###STEP###\nThe mean is computed; I report it.\n" + NOTE + "###ACTION###\nREPORT\n"
           "# The mean yield is 2.5 kg\n\n## Summary\nThe mean of y over the 4 rows is 2.5 kg "
           "[cell 1].\n")
-FIGURE = ("```python\nimport plotly.express as px\nfig = px.bar(df, x=\"x\", y=\"y\", "
+FIGURE = ("```python\n" + PROBE + "import plotly.express as px\nfig = px.bar(df, x=\"x\", y=\"y\", "
           "title=\"Yield by plot\")\nfig.show()\n```\nCAPTION: Yield for each plot, as bars.\n")
 REWRITE = "# The mean yield is 2.5 kg\n\nThe mean of y over the 4 rows is 2.5 kg."
 
@@ -296,6 +304,8 @@ def test_it_runs_jailed_searches_through_haskap_and_draws_its_figure(tmp_path, m
     assert (out / "figures" / "figure-1.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     assert json.loads((out / "figures" / "figure-1.json").read_text())["data"]
     assert "m = float" in (out / "analysis.py").read_text()
+    # The Python its model wrote could not find the run's grant anywhere.
+    assert grant_probe.found((tmp_path / "scratch" / "grant-probe.txt").read_text()) == "none"
     record = json.loads((out / "run.json").read_text())
     assert record["searches"] == [{"query": "haskap yield units",
                                    "results": ["https://example.org/yield"]}]

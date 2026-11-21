@@ -52,12 +52,38 @@ class Result:
     error: str = ""
 
 
+# Returns: Haskap's confine module (adapters/_shared/injail/confine.py): in a jail from the
+#   in-jail helpers' folder on sys.path, else from this checkout.
+def _confine():
+    try:
+        import confine  # type: ignore[import-not-found]
+    except ImportError:
+        from adapters._shared.injail import confine
+    return confine
+
+
+# Returns: The Landlock ABI a command started now is confined with (0 where the kernel cannot).
+def confined_abi() -> int:
+    c = _confine()
+    v = c.abi()
+    return v if v >= c.MIN_ABI else 0
+
+
+# Returns: A preexec_fn putting the child in a Landlock domain of its own (confine.prepared),
+#   dumpable again for the program it becomes; where the kernel cannot confine, the command
+#   runs unconfined.
+def confined_child():
+    return _confine().prepared()
+
+
 class LocalShell:
     """Runs a command as the spec's tool says: /bin/sh -c in its own session, stderr joined
     to stdout, the whole process group killed at the timeout. The variables ``hidden`` names
-    (the model client's grant, set by the host) are never in a command's environment."""
+    (the model client's grant, set by the host) are never in a command's environment; with
+    ``confine`` (set by the host in a jail) each runs in a Landlock domain of its own."""
 
     hidden: tuple[str, ...] = ()
+    confine: bool = False
 
     # Returns: {"output", "returncode", "exception_info"} (and "extra" on an exception).
     def run(self, command: str, *, cwd: str, env: dict, timeout: int, error_text: str) -> dict:
@@ -66,7 +92,8 @@ class LocalShell:
             proc = subprocess.Popen(command, shell=True, text=True, cwd=cwd or None,
                                     env=full, encoding="utf-8", errors="replace",
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    start_new_session=True)
+                                    start_new_session=True,
+                                    preexec_fn=confined_child() if self.confine else None)  # noqa: PLW1509
             try:
                 stdout, _ = proc.communicate(timeout=timeout)
             except subprocess.TimeoutExpired:

@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import dataclasses
 import json
 import os
 import re
@@ -224,6 +225,49 @@ def _read_small(path: Path) -> str:
             return ""
         data = f.read(65537)
     return "" if len(data) > 65536 else data.decode("utf-8", "replace").strip()
+
+
+# The environment a jail's own processes start with (bubblewrap, the forwarder, the memory
+# scope's systemd-run): no token, nothing of the run's; its program's environment reaches it
+# through a descriptor (harness.runtime.env_exec, JailSpec.env_fd).
+START_ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+
+
+# Writes ``env`` as JSON to descriptor ``fd`` (a pipe's write end, then closed), from a thread
+# of its own, so an environment larger than the pipe holds never blocks the launch.
+def _write_env(fd: int, env: dict) -> None:
+    data = json.dumps(env).encode()
+
+    def write() -> None:
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+        except OSError:
+            pass
+        finally:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+
+    threading.Thread(target=write, daemon=True, name="haskap-jail-env").start()
+
+
+# Returns: Which protections keep a launch's grant token from its commands on this computer:
+#   its environment reaches its program by a descriptor, never the jail's start environment
+#   ("start_env"); and the Landlock ABI Haskap's command wrappers confine each command with,
+#   0 where this kernel cannot ("landlock": adapters/_shared/injail/confine.py).
+def _protections() -> dict:
+    from adapters._shared.injail import confine
+
+    v = confine.abi()
+    return {"start_env": "descriptor", "landlock": v if v >= confine.MIN_ABI else 0}
+
+
+# Closes each descriptor of ``fds`` still open.
+def _close_fds(*fds: int) -> None:
+    for fd in fds:
+        with contextlib.suppress(OSError):
+            os.close(fd)
 
 
 def _system_python() -> str:
@@ -433,10 +477,11 @@ class Broker:
     # Returns: The mounts that make ``login`` (a launch's LaunchPlan.login_shell) this user's
     #   login shell in its jail: Haskap's in-jail helpers read-only, and a passwd of the run's
     #   own (host_view.identity_files) naming it, bound over /etc/passwd.
-    # Errors: Refused on a machine (given only on this computer so far), and unless ``login`` is
-    #   exactly Haskap's checked shell (adapters/_shared/host_agents.checked_shell_text),
-    #   named "bash", in a folder the launch seals read-only, so nothing in the jail can
-    #   change what it runs.
+    #   Haskap's confined shell on a machine: none (its commands run unconfined there).
+    # Errors: Refused unless ``login`` is exactly Haskap's checked shell or its confined shell
+    #   (adapters/_shared/host_agents.checked_shell_text, confined_shell_text), named "bash",
+    #   in a folder the launch seals read-only, so nothing in the jail can change what it
+    #   runs; and for the checked shell on a machine (given only on this computer so far).
     def _login_shell(self, name: str, login: str, shared: Path, plan: dict,
                      remote: bool) -> list[tuple[str, str, str]]:
         import secrets
@@ -444,9 +489,6 @@ class Broker:
         from adapters._shared import host_agents
         from harness.runtime import host_view
 
-        if remote:
-            raise Refused(f"{name}'s interactive Codex needs Haskap's checked shell as its "
-                          "login shell, which Haskap gives only on this computer so far")
         named = Path(login)
         if not named.is_absolute() or named.name != "bash" or any(c in login for c in ":\n"):
             raise Refused(f"{name}'s login shell {login!r} is not Haskap's checked shell")
@@ -458,10 +500,29 @@ class Broker:
             text = real.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             raise Refused(f"{name}'s login shell {login} cannot be read") from None
-        if text not in (host_agents.checked_shell_text(shared), host_agents.checked_shell_text()):
+        checked = text in (host_agents.checked_shell_text(shared),
+                           host_agents.checked_shell_text())
+        confined = text in (host_agents.confined_shell_text(shared),
+                            host_agents.confined_shell_text())
+        if not checked and not confined:
             raise Refused(f"{name}'s login shell {login} is not Haskap's checked shell")
-        files = host_view.identity_files(self.private_tmp.with_name(
-            f"{self.private_tmp.name}.login-{secrets.token_hex(4)}"), shell=login)
+        if remote:
+            if confined:
+                # On a machine its commands run in its default login shell: not confined
+                # there (the run records which protection applied: _protections).
+                return []
+            raise Refused(f"{name}'s interactive Codex needs Haskap's checked shell as its "
+                          "login shell, which Haskap gives only on this computer so far")
+        # Beside the run's private /tmp; where that is the computer's own /tmp (a broker
+        # serving runs that share it), in a folder of its own there.
+        beside = self.private_tmp.parent
+        if not os.access(beside, os.W_OK):
+            import tempfile
+
+            beside = Path(tempfile.mkdtemp(prefix="haskap-login-"))
+        files = host_view.identity_files(
+            beside / f"{self.private_tmp.name or 'tmp'}.login-{secrets.token_hex(4)}",
+            shell=login)
         helpers = shared.resolve()
         return [("--ro-bind", str(helpers), str(helpers)),
                 ("--ro-bind", str(files["passwd"]), "/etc/passwd")]
@@ -981,8 +1042,9 @@ class Broker:
         except execve_guard.Unavailable as exc:
             raise Refused(f"the exec check cannot run here: {exc}") from exc
         guard.trust(got.argv)
-        if got.layout.forward is not None:
-            guard.trust(got.layout.forward.wrap(got.argv))
+        # And what the jail starts it behind (the forwarder, or env_exec), exactly.
+        if jail.started(got.layout, got.argv) != list(got.argv):
+            guard.trust(jail.started(got.layout, got.argv))
         return guard
 
     # Returns: (whether execs are refused, the record's path or None) for ``got``: refused
@@ -1319,6 +1381,7 @@ class Broker:
                     f.write(json.dumps(obj).encode() + b"\n")
 
             screen = guard = got = browser = None
+            env_r = env_w = -1
             stream = False
             # What its browser asked for, and its stop at the run's page-visit limit
             # (harness.runtime.browser_relay): sent to the run as they come; at the limit the
@@ -1345,6 +1408,11 @@ class Broker:
                 screen = self.display_for(req)
                 browser = self.browser_for(req, from_browser)
                 got = self._launch(req, display=screen, browser=browser)
+                # Its environment reaches its program through a descriptor (JailSpec.env_fd),
+                # never through the start environment of bubblewrap or the forwarder.
+                env_r, env_w = os.pipe()
+                got.layout = dataclasses.replace(got.layout, env_fd=env_r,
+                                                 env_python=_system_python())
                 cmd, asked, tokens = got.cmd(), got.env, got.tokens
                 guard = self._exec_guard(got, req)
                 if guard is not None:
@@ -1372,6 +1440,7 @@ class Broker:
                     guard.close()
                 if got is not None:
                     got.unmake()
+                _close_fds(env_r, env_w)
                 send({"event": "refused", "reason": str(exc)})
                 return
             if isinstance(got.signin, _start_hold()):
@@ -1392,13 +1461,15 @@ class Broker:
                     from harness.runtime import memory_limit
 
                     bus = memory_limit.bus_env()
-                proc = subprocess.Popen(cmd, env={**subprocess_env(asked, harness_tools=False),
-                                                  **tokens, **bus},
+                # The jail itself starts with an environment of its own (START_ENV and the
+                # memory scope's bus), holding no token; its program's is written to the
+                # descriptor it inherits.
+                proc = subprocess.Popen(cmd, env={**START_ENV, **bus},
                                         stdin=subprocess.PIPE if stream else subprocess.DEVNULL,
                                         stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE if stream else subprocess.STDOUT,
                                         start_new_session=True, preexec_fn=no_core.off,  # noqa: PLW1509 - see no_core
-                                        pass_fds=guard.pass_fds if guard else ())
+                                        pass_fds=(*(guard.pass_fds if guard else ()), env_r))
             except OSError as exc:
                 if screen is not None:
                     self._close_display(screen)
@@ -1407,8 +1478,11 @@ class Broker:
                 if guard is not None:
                     guard.close()
                 got.unmake()
+                _close_fds(env_r, env_w)
                 send({"event": "refused", "reason": str(exc)})
                 return
+            os.close(env_r)
+            _write_env(env_w, {**subprocess_env(asked, harness_tools=False), **tokens, **bus})
             if guard is not None:
                 try:
                     guard.start()
@@ -1468,6 +1542,8 @@ class Broker:
                 r.start()
             told = len(got.stack.records) if got.stack is not None else 0
             send({"event": "started", "pid": proc.pid,
+                  # Which protections keep the grant token from its commands here.
+                  "protections": _protections(),
                   **({"memory": {"limit_mb": watch.limit_mb, "unit": watch.unit,
                                  **({"tasks_max": got.tasks_max} if got.tasks_max else {})}}
                      if watch is not None else {}),

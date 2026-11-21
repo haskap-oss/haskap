@@ -9,7 +9,9 @@
 //   an answer it cannot read, a shell call whose command it cannot find) is rejected too.
 //   Every shell OpenCode starts (its shell tool's, a sub-agent's) is spawned without the
 //   variables HASKAP_CLIENT_ONLY names (the run's grant token: its provider's alone), through
-//   the shell domain's create.before hook, which may change the shell's environment.
+//   the shell domain's create.before hook, which may change the shell's environment, and is
+//   started as Haskap's confined shell (HASKAP_CONFINED_SHELL), so it runs in a Landlock
+//   domain of its own and cannot read OpenCode's start environment or memory through /proc.
 // Used by: adapters/opencode_adapter/runner.py (named in the run's OpenCode configuration,
 //   "plugins"). Runs inside the entry's jail, in OpenCode's own runtime; imports only Node's
 //   standard modules, so nothing is installed for it.
@@ -105,6 +107,14 @@ export function withoutClientOnly(event, names = clientOnly()) {
   return event
 }
 
+// Starts the shell through Haskap's confined shell (HASKAP_CONFINED_SHELL, a "bash" that runs
+// bash in a Landlock domain of its own: adapters/_shared/injail/tool_shell.py), so no command
+// can read OpenCode's start environment or memory through /proc. In place.
+export function confined(event, shell = process.env.HASKAP_CONFINED_SHELL) {
+  if (event && shell) event.shell = shell
+  return event
+}
+
 export default {
   id: "haskap.command-check",
   // Registers the check on every tool call: a shell call (by its tool name, or any call whose
@@ -115,6 +125,7 @@ export default {
     const hidden = clientOnly()
     await ctx.shell.hook("create.before", async (event) => {
       withoutClientOnly(event, hidden)
+      confined(event)
     })
     await ctx.tool.hook("execute.before", async (event) => {
       const command = commandOf(event.input)

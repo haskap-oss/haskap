@@ -37,7 +37,15 @@ from pathlib import Path
 from jinja2 import StrictUndefined, Template
 
 from harness.extract import agentspec
-from harness.extract.executor import Executor, Result, SpecError, _Failed
+from harness.extract.executor import (
+    Executor,
+    Result,
+    SpecError,
+    _confine,
+    _Failed,
+    confined_abi,
+    confined_child,
+)
 from harness.extract.responses_standin import Reply, retry_after
 
 BYTES_PER_TOKEN = 4
@@ -339,16 +347,19 @@ class UnifiedExec:
 
     # Returns: the _Process of ``argv`` started in ``cwd`` (in a PTY when ``tty``).
     def start(self, argv: list[str], cwd: str, tty: bool) -> _Process:
+        # Each command in a Landlock domain of its own (confined), as the original's run through
+        # its confined login shell.
         if tty:
             master, slave = pty.openpty()
             proc = subprocess.Popen(argv, cwd=cwd, env=self.env, stdin=slave, stdout=slave,
-                                    stderr=slave, start_new_session=True, close_fds=True)
+                                    stderr=slave, start_new_session=True, close_fds=True,
+                                    preexec_fn=confined_child())  # noqa: PLW1509 - no threads touched
             os.close(slave)
             p = _Process(proc, master, master=master)
         else:
             proc = subprocess.Popen(argv, cwd=cwd, env=self.env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    start_new_session=True)
+                                    start_new_session=True, preexec_fn=confined_child())  # noqa: PLW1509
             p = _Process(proc, proc.stdout.fileno())
         threading.Thread(target=p.pump, daemon=True).start()
         return p
@@ -426,7 +437,8 @@ def run_hooks(hooks: list, event: str, tool: str, aliases: list, payload: dict, 
             try:
                 r = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload),
                                    capture_output=True, text=True, cwd=cwd, env=env,
-                                   timeout=int(h.get("timeout") or 600), check=False)
+                                   timeout=int(h.get("timeout") or 600), check=False,
+                                   preexec_fn=confined_child())
             except subprocess.TimeoutExpired:
                 continue
             reason = r.stderr.strip()
@@ -633,6 +645,8 @@ class ResponsesExecutor(Executor):
         env.update(rt["env"])
         env.setdefault("PATH", os.environ.get("PATH", "/usr/bin:/bin"))
         env.setdefault("HOME", self.settings["codex_home"])
+        # As Haskap's confined shell says, in the original's, which Landlock ABI confines it.
+        env[_confine().CONFINED_ENV] = str(confined_abi())
         self.command_env = env
         self.exec = UnifiedExec(self.settings["shell_program"], env, env["HOME"])
 
@@ -970,7 +984,7 @@ class ResponsesExecutor(Executor):
             raise SpecError("apply_patch needs the pinned binary (apply_patch_program)")
         r = subprocess.run([program, self.meta["tools_runtime"]["apply_patch"]["argv1"], patch],
                            cwd=cwd, capture_output=True, text=True, check=False, timeout=120,
-                           env=self.command_env)
+                           env=self.command_env, preexec_fn=confined_child())
         if r.returncode == 0:
             return True, r.stdout
         text = r.stderr.strip()

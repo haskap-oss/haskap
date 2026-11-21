@@ -31,7 +31,7 @@ import re
 import uuid
 from pathlib import Path
 
-from adapters._shared import model_env, pinned_files
+from adapters._shared import grant_env, model_env, pinned_files
 from adapters.kokoro_onnx_adapter import runner as kokoro
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -293,8 +293,10 @@ class _Runner:
               *((interpreter,) if interpreter else ())]
         if folder != ctx.workspace:
             ro.append(folder)
-        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch, ro=tuple(ro),
-                          rw=(ctx.outputs_dir, ctx.scratch))
+        # With Haskap's grant guard in its process: no program it starts holds, or can read,
+        # the grant token (it runs no command or code of its model's).
+        return grant_env.guard_python(LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch, ro=tuple(ro),
+                          rw=(ctx.outputs_dir, ctx.scratch)))
 
     # Returns: Completed when it exited 0 and its video is an MP4 in its outputs folder (the
     #   video output, checked by its kind); failed with its

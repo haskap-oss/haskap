@@ -158,6 +158,7 @@ risk:
     - "Reaches the public web through Haskap's way out for a YouTube link's transcript and, when asked for Edge voices, sends the script to Microsoft's read-aloud service; every connection is recorded, and it posts nothing."
     - "When asked for OpenAI's voices, sends the script to OpenAI's speech API through Haskap's proxy, paid by your OpenAI API key within the run's spending limit."
     - "When asked for Google's voices, sends the script to Google Cloud Text-to-Speech through Haskap's proxy, paid by your Gemini API key (its Google Cloud project needs Cloud Text-to-Speech turned on) within the run's spending limit."
+    - "It runs no command or code of its model's, only its own programs; none of them holds or can read its model grant."
 tests:
   offline: [tests/entries/test_podcastfy_adapter.py]
   live: [claude_sub, chatgpt_sub]

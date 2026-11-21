@@ -319,7 +319,10 @@ def _answer(decision: str, seen: dict):
         seen["screen"] = screen.read_bytes() if screen.is_file() else b""
         seen["waiting"] = waiting
         seen["posts_before"] = list(Site.posts)
-        seen["held"] = [e.get("control") for e in events if e.get("event") == "adapter_control"]
+        # (Past the record of which protection kept its grant from its commands, made at its
+        # start.)
+        seen["held"] = [e.get("control") for e in events if e.get("event") == "adapter_control"
+                        and e.get("control") != "grant_isolation"]
         browser_approval.answer(record, waiting["id"], decision)
 
     return during

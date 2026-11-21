@@ -132,6 +132,7 @@ risk:
     - "With arxiv: on, its arXiv retriever asks arXiv's API and reads the papers it finds at arxiv.org, through Haskap's way out, each connection recorded."
     - "With images: on, it asks Gemini's image models for its pictures through Haskap's Gemini route, paid by your Gemini API key within the run's spending limit."
     - "With images: modelslab, it makes its pictures with ModelsLab on your own account (billed by ModelsLab, outside Haskap's spending limit), through Haskap's way out."
+    - "It runs no command or code of its model's, only its own programs; none of them holds or can read its model grant."
 tests:
   offline: [tests/entries/test_gpt_researcher_adapter.py]
   live: [claude_sub, chatgpt_sub]

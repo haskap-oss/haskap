@@ -60,6 +60,8 @@ class _Runner:
             argv += ["--tests", str(tests)]
         shared = HERE.parent / "_shared" / "injail"
         env = {
+            # The grant token its agents' wrappers read (never written into them).
+            **hosted.orchestrator_env,
             "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUNBUFFERED": "1", "PYTHONPATH": str(HERE / "shim"),
@@ -84,7 +86,10 @@ class _Runner:
                           ro=tuple(dict.fromkeys(ro)), rw=tuple(dict.fromkeys(rw)),
                           # Its agents' wrappers are read-only to it and to them, so no
                           # session can replace the next one's controls.
-                          hidden=hosted.hidden, sealed=(*hosted.sealed, hosted.bin_dir))
+                          hidden=hosted.hidden, sealed=(*hosted.sealed, hosted.bin_dir),
+                          # Its Codex agents' login shell: Haskap's confined shell, so no
+                          # command an agent runs can read a start environment through /proc.
+                          login_shell=hosted.login_shell)
 
     # Returns: Completed when the winning attempt's change is in the workspace; failed with
     #   Bernstein's own reason otherwise (no attempt changed anything, none passed the tests).

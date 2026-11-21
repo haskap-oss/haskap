@@ -35,9 +35,13 @@ class Session:
         self.rt = ex.meta["tools_runtime"]["code_mode"]
         # (In the commands' environment: nothing the spec's policy keeps from them, so never
         # the grant token.)
+        from harness.extract.executor import confined_child
+
         self.proc = subprocess.Popen([program, "--listen", "stdio"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     env=getattr(ex, "command_env", None))
+                                     env=getattr(ex, "command_env", None),
+                                     # (In a Landlock domain of its own, as a command.)
+                                     preexec_fn=confined_child())  # noqa: PLW1509
         self.next_id = 0
         self.session_id = "hx-session"
         self.notes: list[str] = []

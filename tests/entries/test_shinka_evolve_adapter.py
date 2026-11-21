@@ -27,6 +27,7 @@ from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.runtime import risk_checker
+from tests.support import grant_probe
 
 ENTRY = "shinka-evolve"
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,6 +48,12 @@ json.dump({"combined_score": score, "public": {"value": score}, "private": {}},
 json.dump({"correct": True, "error": None}, open(os.path.join(a.results_dir, "correct.json"), "w"))
 print(score)
 '''
+# Each evaluation (where the program its model wrote runs) also looks for the run's grant
+# everywhere a program in the jail could (tests/support/grant_probe.py), into $HOME.
+EVALUATE += (
+    "import contextlib, io\n_buf = io.StringIO()\nwith contextlib.redirect_stdout(_buf):\n"
+    f"    exec({grant_probe.code()!r})\n"
+    "open(os.path.join(os.environ['HOME'], 'grant-probe.txt'), 'a').write(_buf.getvalue())\n")
 # One answer for every patch type ShinkaEvolve may ask for: a SEARCH/REPLACE diff and a
 # whole program.
 ANSWER = ("<NAME>\nbigger_value\n</NAME>\n<DESCRIPTION>\nReturn a bigger value.\n"
@@ -198,6 +205,9 @@ def test_it_evolves_the_program_in_its_jail_and_the_score_is_measured_again(tmp_
     assert (ws / "initial.py").read_text() == INITIAL
     assert ScriptedModel.seen and all("hx-" in s["auth"] for s in ScriptedModel.seen)
     assert {s["body"]["model"] for s in ScriptedModel.seen} == {"qwen/qwen3-coder"}
+    # No evaluation of a program its model wrote could find the run's grant anywhere.
+    probes = (tmp_path / "scratch" / "grant-probe.txt").read_text().splitlines()
+    assert probes and {grant_probe.found(p) for p in probes} == {"none"}, probes
     # Haskap's measure check would read the claim from best.json and run the evaluator on
     # a fresh copy: the same number.
     claim = remeasure.claimed({"output": "best", "key": "combined_score"},

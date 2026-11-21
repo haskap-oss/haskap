@@ -29,6 +29,7 @@ from harness.host import workflow as hw
 from harness.record import events
 from harness.record.audit import AuditLog
 from tests.entries.test_run_entry import _bwrap_works
+from tests.support import grant_probe
 
 AGENT = "mini-swe-agent.solve"
 # A risky form that goes to the safety model on the run's connection, which refuses it.
@@ -40,7 +41,7 @@ GRANT_PROBE = ('for v in OPENAI_API_KEY ANTHROPIC_API_KEY; do '
                'eval "test -n \\"\\${$v+x}\\"" && echo "$v present" || echo "$v absent"; done')
 SCRIPT = [
     {"bash": ["cat app.py"]},
-    {"bash": [GRANT_PROBE]},
+    {"bash": [GRANT_PROBE + "; " + grant_probe.command()]},
     {"bash": [REFUSED_COMMAND]},
     {"bash": ["sed -i \"s/'hello'/'hello, world'/\" app.py && cat app.py"]},
     {"bash": ["printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\ngreet fixed\\n'"]},
@@ -154,6 +155,8 @@ def test_the_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(tmp
     # The grant token reached no command it ran.
     probed = requests[2]["messages"][-1]["content"]
     assert "OPENAI_API_KEY absent" in probed and "ANTHROPIC_API_KEY absent" in probed, probed
+    # Nor anywhere else a command could look: every process's /proc environ, cmdline, memory.
+    assert grant_probe.found(probed) == "none", probed
     told = requests[3]["messages"][-1]
     assert told["role"] == "tool" and "did not allow this command" in told["content"]
     # Typed outputs, credit and provenance.

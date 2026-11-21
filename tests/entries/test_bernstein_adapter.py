@@ -179,8 +179,13 @@ def test_a_codex_agent_gets_exactly_codexs_own_controls(tmp_path):
     # Neither its own grant nor Bernstein's (ANTHROPIC_API_KEY, in the environment Bernstein
     # passes on) reaches a command it runs.
     i = own_flags.index('shell_environment_policy.exclude=["HASKAP_CODEX_GRANT"]')
-    own_flags[i] = 'shell_environment_policy.exclude=["HASKAP_CODEX_GRANT", "ANTHROPIC_API_KEY"]'
+    own_flags[i] = ('shell_environment_policy.exclude=["HASKAP_CODEX_GRANT", "HASKAP_HOST_GRANT", '
+                    '"ANTHROPIC_API_KEY"]')
     assert list(h.flags) == own_flags
+    # Its grant reaches it from Bernstein's environment (HASKAP_HOST_GRANT), never written into
+    # its wrapper, which any program in the jail could read.
+    assert h.orchestrator_env == {"HASKAP_HOST_GRANT": ctx.proxy_token}
+    assert ctx.proxy_token not in (tmp_path / "bin" / "codex").read_text()
     assert h.env["HASKAP_CODEX_GRANT"] == ctx.proxy_token and "OPENAI_API_KEY" not in h.env
     assert h.env["HASKAP_RISK_SOCKET"] == broker.RISK_INSIDE
     wrapper = (tmp_path / "bin" / "codex").read_text()
@@ -231,6 +236,7 @@ def test_a_claude_agent_gets_exactly_claude_codes_own_controls(tmp_path, monkeyp
     # Its own grant's variable and Bernstein's (in the environment Bernstein passes on) never
     # reach a command its shell runs (its tool shell leaves them out).
     assert h.env["HASKAP_CLIENT_ONLY"].split(",") == ["ANTHROPIC_AUTH_TOKEN",
+                                                       "HASKAP_HOST_GRANT",
                                                        "ANTHROPIC_API_KEY"]
 
 

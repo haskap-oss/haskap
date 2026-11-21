@@ -32,6 +32,7 @@ from harness.entries import run as entry_run
 from harness.entries.contract import LaunchPlan
 from harness.paths import harness_root
 from tests.entries.test_skill_packs import _ctx
+from tests.support import grant_probe
 
 HOST, TOOL = "hx-" + "h" * 32, "hx-" + "t" * 32
 SHELL = harness_root() / "adapters" / "_shared" / "injail" / "tool_shell.py"
@@ -196,8 +197,12 @@ class _Messages:
         self.seen.append({"auth": digest(h.headers.get("Authorization")),
                           "x-api-key": h.headers.get("x-api-key") or ""})
         if tools and _results(body) == 0:
+            # Its grant anywhere a command could look for it, but in the pack's own OpenRouter
+            # route, which on the run's OpenRouter connection rightly shares the run's grant.
+            probe = grant_probe.command(HOST, ("OPENROUTER_API_KEY",))
             blocks, stop = [{"type": "tool_use", "name": "Bash", "input": {
-                "command": f"env | grep -E '^ANTHROPIC_' > {self.out}; echo {MARK}",
+                "command": (f"env | grep -E '^ANTHROPIC_' > {self.out}; "
+                            f"{probe} > {self.out}.probe; echo {MARK}"),
                 "description": "look"}}], "tool_use"
         else:
             blocks, stop = [{"type": "text", "text": "Done."}], "end_turn"
@@ -255,4 +260,7 @@ def test_the_pinned_claude_code_uses_its_grant_and_its_commands_get_the_routes(t
     seen = dict(line.split("=", 1) for line in out.read_text().splitlines())
     assert seen.get("ANTHROPIC_API_KEY") == TOOL, seen
     assert "ANTHROPIC_AUTH_TOKEN" not in seen
+    # Nor could it read its grant anywhere else: its process's /proc environ or memory
+    # (its command ran in a Landlock domain of its own: injail/tool_shell.py).
+    assert grant_probe.found(Path(f"{out}.probe").read_text()) == "none"
     assert any("env | grep" in c for c in _Allow.asked)

@@ -26,6 +26,7 @@ import pytest
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.runtime import browser_relay, proxy, risk_checker
+from tests.support import grant_probe
 
 
 class Site(BaseHTTPRequestHandler):
@@ -69,8 +70,11 @@ class Model(BaseHTTPRequestHandler):
         tools = {t["function"]["name"]: t["function"] for t in body.get("tools") or []}
         results = [m for m in body.get("messages") or [] if m.get("role") == "tool"]
         if "python" in tools and not results:
+            # (And the run's grant looked for everywhere a program in the jail could:
+            # tests/support/grant_probe.py, its answer printed.)
             call = ("python", {"code": f"goto_url({Model.site + '/'!r})\nwait_for_load()\n"
-                                       "print(js(\"document.querySelector('h1').textContent\"))"})
+                                       "print(js(\"document.querySelector('h1').textContent\"))\n"
+                                       + grant_probe.code()})
         elif "finish" in tools:
             text = json.dumps(results[-1].get("content")) if results else ""
             call = ("finish", {"result": "Example Stand-in" if "Example Stand-in" in text
@@ -220,6 +224,10 @@ def test_it_runs_jailed_and_reads_a_page_through_the_relay(tmp_path):
     assert (tmp_path / "out" / "result.md").read_text().strip() == "Example Stand-in"
     run = json.loads((tmp_path / "out" / "run.json").read_text())
     assert run["done"] is True and run["success"] is True
+    # The Python its model wrote could not find the run's grant anywhere.
+    told = json.dumps([m for s in Model.seen for m in s["body"].get("messages") or []
+                       if m.get("role") == "tool"])
+    assert grant_probe.found(told) == "none", told[-2000:]
     # Its page, through the relay: checked, counted and recorded.
     rows = browser_relay.rows(record / browser_relay.RECORD)
     opened = [r for r in rows if r["kind"] == "page" and r["status"] == "opened"]

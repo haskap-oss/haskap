@@ -240,6 +240,8 @@ class _Runner:
         home = ctx.scratch / "home"
         home.mkdir(parents=True, exist_ok=True)
         env = {
+            # The grant token its agents' wrapper reads (never written into it).
+            **hosted.orchestrator_env,
             "HOME": str(home), "GC_HOME": str(work / "gc-home"), "LANG": "C.UTF-8",
             "TERM": "xterm-256color",
             "PATH": ":".join(str(p) for p in path) + ":/usr/bin:/bin",

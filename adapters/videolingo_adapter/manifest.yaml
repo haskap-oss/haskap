@@ -197,6 +197,7 @@ risk:
   tier: R1
   reasons:
     - Runs the pinned FFmpeg on the media given; recognises its speech and reads the dubbing on this computer; sends only the transcript's text to the run's model, through Haskap's proxy; has no network of its own.
+    - "It runs no command or code of its model's, only its own programs; none of them holds or can read its model grant."
 tests:
   offline: [tests/entries/test_videolingo_adapter.py]
   live: [claude_sub, chatgpt_sub]

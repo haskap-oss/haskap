@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import grant_env, model_env
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -97,9 +97,12 @@ class _Runner:
             "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(ctx.scratch / "matplotlib"),
             # Its local OpenAI-compatible connection's key: the grant token, never a key.
             "LOCAL_OPENAI_API_KEY": ctx.proxy_token,
+            # Kept from every program it runs, the evaluations of the programs its model writes
+            # among them: Haskap's grant guard in its process (grant_env.GRANT_RUN).
+            **grant_env.kept("LOCAL_OPENAI_API_KEY"),
             "SHINKA_PRICING_MODE": "offline", "WANDB_MODE": "disabled", "DO_NOT_TRACK": "1",
         }
-        ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim",
+        ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim", grant_env.SHARED,
               *((folder,) if folder != ctx.workspace else ())]
         from harness.entries import install
 

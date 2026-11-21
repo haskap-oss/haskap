@@ -34,7 +34,7 @@ import json
 import re
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import grant_env, model_env
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -151,8 +151,14 @@ class _Runner:
               *((interpreter,) if interpreter else ())]
         if data != ctx.workspace:
             ro.append(data)
-        return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch, ro=tuple(ro),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch), model_names=names)
+        # With Haskap's grant guard in its process. The Python its model writes runs in a
+        # fork of that process (its interpreter's child): confined, and without the grant in
+        # its environment, but with a copy of the process's memory, where its model client
+        # holds the token (grant_env.GUARDS: same-process; its Risk line says so).
+        return grant_env.guard_python(
+            LaunchPlan(argv=argv, env=env, chdir=ctx.scratch, ro=tuple(ro),
+                       rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch), model_names=names),
+            forked=True)
 
     # Returns: Completed when AIDE finished, kept a best solution and at least one of its
     #   solutions ran without a bug (the detail names the best validation metric); failed

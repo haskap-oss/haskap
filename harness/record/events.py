@@ -3186,7 +3186,8 @@ class AdapterControl(AuditEvent):
     control: Literal["pause", "resume", "stop", "gate_refused", "requests_counted",
                      "memory_limit", "memory_used", "hosts_reached", "web_reached",
                      "web_limit", "browser_limit", "browser_approval", "browser_answer",
-                     "step_boundary", "spending_cap", "hosts_allowed", "self_update"]
+                     "step_boundary", "spending_cap", "hosts_allowed", "self_update",
+                     "grant_isolation"]
     reason: str = ""
     grant_id: str
 

@@ -113,6 +113,7 @@ risk:
   reasons:
     - "Its eval runs the scripts a promptfooconfig.yaml names (script assertions, script providers) inside the sandbox; every program they start is checked at the kernel first. Its judge runs none."
     - Its jail has no network of its own; its model is reached only through Haskap's proxy, and its telemetry, update check, sharing and remote generation are off by its own settings.
+    - "It runs no command or code of its model's; a provider or check in your own promptfooconfig.yaml that runs a command could read its model grant (valid only for this run, revoked when it ends)."
 tests:
   offline: [tests/entries/test_promptfoo_adapter.py]
   live: [claude_sub, chatgpt_sub]

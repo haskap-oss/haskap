@@ -95,6 +95,7 @@ risk:
   tier: R1
   reasons:
     - It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy.
+    - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 tests:
   offline: [tests/entries/test_goose_adapter.py]
   live: [claude_sub, chatgpt_sub]
