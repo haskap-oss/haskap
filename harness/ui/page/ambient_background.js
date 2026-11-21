@@ -1,6 +1,7 @@
 // harness/ui/page/ambient_background.js
 // Purpose: The page's background: none (the default), one of the animations (Aurora, Silk,
-//   Tide, Dot grid, Fireflies) or a picture of the person's own, dimmed and blurred to taste.
+//   Tide, Dot grid, Fireflies, Gradient mesh, Constellation, Rain on glass, Contours, Bokeh) or a
+//   picture of the person's own, dimmed and blurred to taste.
 //   Every animation moves only by transform and opacity (Silk by one small WebGL pass), shows a
 //   still frame when the system asks for reduced motion, and stops while the tab is hidden.
 //   A picture is kept in this browser's IndexedDB (scaled to at most 2560 px and 3 MB); when
@@ -11,9 +12,9 @@
 (() => {
   'use strict';
   const KEY = 'haskap_backdrop_v1', listeners = new Set();
-  const EFFECTS=['off','aurora','silk','tide','grid','fireflies','image'];
+  const EFFECTS=['off','aurora','silk','tide','grid','fireflies','mesh','constellation','rain','contours','bokeh','image'];
   // How strongly each animation shows at a given intensity (the lighter ones need more).
-  const GAIN={aurora:1,silk:1,tide:1.3,grid:1.6,fireflies:1.8};
+  const GAIN={aurora:1,silk:1,tide:1.3,grid:1.6,fireflies:1.8,mesh:1.1,constellation:1.9,rain:1.7,contours:1.8,bokeh:1.4};
   const defaults = () => ({version:1,effect:'off',colors:['#6F8F82','#72709C','#8296B5'],intensity:0.25,speed:24,paused:false,image:'',dim:30,blur:0});
   const copy = value => JSON.parse(JSON.stringify(value));
   function validate(raw) {
@@ -96,7 +97,7 @@
 .haskap-backdrop[hidden]{display:none}.haskap-backdrop~.app,.haskap-backdrop~.demo-banner{position:relative;z-index:1}
 .haskap-backdrop canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .haskap-backdrop>[data-only]{display:none}
-.haskap-backdrop[data-renderer=aurora]>[data-only~=aurora],.haskap-backdrop[data-renderer=silk]>[data-only~=silk],.haskap-backdrop[data-renderer=tide]>[data-only~=tide],.haskap-backdrop[data-renderer=grid]>[data-only~=grid],.haskap-backdrop[data-renderer=fireflies]>[data-only~=fireflies],.haskap-backdrop[data-renderer=image]>[data-only~=image]{display:block}
+.haskap-backdrop[data-renderer=aurora]>[data-only~=aurora],.haskap-backdrop[data-renderer=silk]>[data-only~=silk],.haskap-backdrop[data-renderer=tide]>[data-only~=tide],.haskap-backdrop[data-renderer=grid]>[data-only~=grid],.haskap-backdrop[data-renderer=fireflies]>[data-only~=fireflies],.haskap-backdrop[data-renderer=image]>[data-only~=image],.haskap-backdrop[data-renderer=mesh]>[data-only~=mesh],.haskap-backdrop[data-renderer=constellation]>[data-only~=constellation],.haskap-backdrop[data-renderer=rain]>[data-only~=rain],.haskap-backdrop[data-renderer=contours]>[data-only~=contours],.haskap-backdrop[data-renderer=bokeh]>[data-only~=bokeh]{display:block}
 .haskap-backdrop-lights{position:absolute;inset:-24%;pointer-events:none}
 .haskap-backdrop-light{position:absolute;inset:0;background:radial-gradient(ellipse at 30% 35%,var(--ab-a),transparent 57%);opacity:.7;transform:translate3d(-6%,2%,0) rotate(-12deg) scale(1.1)}
 .haskap-backdrop-light:nth-child(2){background:radial-gradient(ellipse at 70% 62%,var(--ab-b),transparent 55%);transform:translate3d(6%,-3%,0) rotate(15deg) scale(1.08)}
@@ -110,6 +111,16 @@
 .haskap-backdrop-dots:nth-child(2){inset:-128px;background-image:radial-gradient(circle,var(--ab-b) 2px,transparent 2.6px);background-size:64px 64px;opacity:.7}
 .haskap-backdrop-flies{position:absolute;inset:0}
 .haskap-backdrop-fly{position:absolute;width:var(--s);height:var(--s);background:radial-gradient(circle,var(--c) 0,transparent 70%);opacity:.85;will-change:transform,opacity}
+.haskap-backdrop-mesh{position:absolute;inset:-35%;will-change:transform}
+.haskap-backdrop-cell{position:absolute;width:62%;height:62%;border-radius:50%;background:radial-gradient(closest-side,var(--c),transparent);opacity:.85;will-change:transform}
+.haskap-backdrop-sky,.haskap-backdrop-topo{position:absolute;inset:-4%;width:108%;height:108%;will-change:transform}
+.haskap-backdrop-sky line{stroke:var(--ab-a);stroke-width:1;stroke-opacity:.55}.haskap-backdrop-sky circle{fill:var(--ab-b)}
+.haskap-backdrop-topo path{fill:none;stroke-width:1.3}
+.haskap-backdrop-glass,.haskap-backdrop-constellation-box,.haskap-backdrop-contours-box{position:absolute;inset:0}
+.haskap-backdrop-streak{position:absolute;top:0;width:2px;height:var(--h);border-radius:2px;background:linear-gradient(transparent,var(--ab-a));opacity:.7;will-change:transform}
+.haskap-backdrop-bead{position:absolute;width:var(--s);height:var(--s);border-radius:50%;background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.85) 0 18%,var(--ab-b) 45%,transparent 72%);opacity:.6}
+.haskap-backdrop-bokeh{position:absolute;inset:0}
+.haskap-backdrop-orb{position:absolute;width:var(--s);height:var(--s);border-radius:50%;background:radial-gradient(circle,var(--c) 0 52%,transparent 70%);box-shadow:inset 0 0 0 1px var(--c);opacity:.55;will-change:transform,opacity}
 .haskap-backdrop-picture{position:absolute;inset:0}
 .haskap-backdrop-picture canvas{transform:scale(var(--ab-zoom,1))}
 .haskap-backdrop-dim{position:absolute;inset:0;background:var(--bg);opacity:var(--ab-dim,0)}
@@ -118,6 +129,11 @@
 .haskap-backdrop-light{animation:ab-drift-a var(--ab-speed,24s) ease-in-out infinite;animation-delay:calc(var(--ab-speed,24s) * -.27)}.haskap-backdrop-light:nth-child(2){animation:ab-drift-b calc(var(--ab-speed,24s) * 1.31) ease-in-out infinite;animation-delay:calc(var(--ab-speed,24s) * -.63)}.haskap-backdrop-light:nth-child(3){animation:ab-drift-c calc(var(--ab-speed,24s) * 1.73) ease-in-out infinite;animation-delay:calc(var(--ab-speed,24s) * -.91)}
 .haskap-backdrop-wave{animation:ab-tide calc(var(--ab-speed,24s) * 1.2) linear infinite}.haskap-backdrop-wave:nth-child(2){animation-duration:calc(var(--ab-speed,24s) * .9);animation-direction:reverse}.haskap-backdrop-wave:nth-child(3){animation-duration:calc(var(--ab-speed,24s) * .65)}
 .haskap-backdrop-dots{animation:ab-grid calc(var(--ab-speed,24s) * .5) linear infinite}.haskap-backdrop-dots:nth-child(2){animation:ab-grid-wide var(--ab-speed,24s) linear infinite reverse}
+.haskap-backdrop-mesh{animation:ab-mesh calc(var(--ab-speed,24s) * 4) linear infinite}.haskap-backdrop-cell{animation:ab-mesh-cell calc(var(--ab-speed,24s) * var(--k)) ease-in-out infinite}
+.haskap-backdrop-sky{animation:ab-sky calc(var(--ab-speed,24s) * 1.5) ease-in-out infinite alternate}.haskap-backdrop-sky g:nth-of-type(2){animation:ab-twinkle calc(var(--ab-speed,24s) * .3) ease-in-out infinite}.haskap-backdrop-sky g:nth-of-type(3){animation:ab-twinkle calc(var(--ab-speed,24s) * .45) ease-in-out infinite;animation-delay:calc(var(--ab-speed,24s) * -.2)}
+.haskap-backdrop-streak{animation:ab-rain calc(var(--ab-speed,24s) * var(--k) * .12) linear infinite;animation-delay:calc(var(--ab-speed,24s) * var(--k) * -.1)}.haskap-backdrop-bead{animation:ab-bead calc(var(--ab-speed,24s) * var(--k) * .4) ease-in-out infinite}
+.haskap-backdrop-topo{animation:ab-contours calc(var(--ab-speed,24s) * 2) ease-in-out infinite}
+.haskap-backdrop-orb{animation:ab-bokeh calc(var(--ab-speed,24s) * var(--k)) ease-in-out infinite;animation-delay:calc(var(--ab-speed,24s) * var(--k) * -.4)}
 .haskap-backdrop-fly{animation:ab-fly calc(var(--ab-speed,24s) * var(--k)) ease-in-out infinite alternate,ab-glow calc(var(--ab-speed,24s) * var(--k) * .23) ease-in-out infinite alternate;animation-delay:calc(var(--ab-speed,24s) * var(--k) * -.5),calc(var(--ab-speed,24s) * -.1 * var(--k))}}
 @keyframes ab-drift-a{50%{transform:translate3d(9%,-7%,0) rotate(12deg) scale(1.22)}}
 @keyframes ab-drift-b{50%{transform:translate3d(-8%,8%,0) rotate(-9deg) scale(1.2)}}
@@ -125,6 +141,11 @@
 @keyframes ab-tide{to{transform:translate3d(-50%,0,0)}}
 @keyframes ab-grid{to{transform:translate3d(32px,32px,0)}}@keyframes ab-grid-wide{to{transform:translate3d(64px,-64px,0)}}
 @keyframes ab-fly{to{transform:translate3d(var(--dx),var(--dy),0)}}@keyframes ab-glow{from{opacity:.25}to{opacity:.95}}
+@keyframes ab-mesh{to{transform:rotate(360deg)}}@keyframes ab-mesh-cell{50%{transform:translate3d(var(--mx),var(--my),0) scale(1.18)}}
+@keyframes ab-sky{0%{transform:translate3d(-1.5%,1%,0) rotate(-1.5deg)}100%{transform:translate3d(1.5%,-1%,0) rotate(1.5deg)}}@keyframes ab-twinkle{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes ab-rain{from{transform:translate3d(0,-30vh,0)}to{transform:translate3d(0,130vh,0)}}@keyframes ab-bead{0%,100%{opacity:.35}50%{opacity:.9}}
+@keyframes ab-contours{0%{transform:rotate(0) scale(1)}50%{transform:rotate(4deg) scale(1.06)}100%{transform:rotate(0) scale(1)}}
+@keyframes ab-bokeh{50%{transform:translate3d(var(--dx),var(--dy),0) scale(1.12);opacity:.95}}
 @media(prefers-reduced-motion:reduce){.haskap-backdrop *{animation:none!important}}
 @media(forced-colors:active){.haskap-backdrop{display:none!important}}
 @media(prefers-reduced-transparency:reduce){.haskap-backdrop:not([data-renderer=image]){display:none!important}}
@@ -157,6 +178,15 @@ vec3 col=mix(uA,uB,smoothstep(-1.,1.,fold));col=mix(col,uC,smoothstep(.1,.95,sil
   }
   // The fireflies' places, sizes, colors and paths: fixed, so every visit draws the same scene.
   const FLIES=[[8,22,7,0,1.1,40,-30],[18,70,5,1,1.4,-30,-40],[27,38,9,2,.9,50,30],[35,84,6,0,1.6,30,-50],[44,15,5,1,1.2,-40,40],[52,58,8,2,1.0,40,-20],[61,30,6,0,1.5,-50,-30],[69,76,9,1,.8,20,40],[77,48,5,2,1.3,-30,30],[85,18,7,0,1.1,30,50],[91,64,6,1,1.7,-40,-40],[14,48,4,2,1.9,20,-30],[39,62,4,0,1.8,-20,30],[58,88,5,1,1.2,30,-40],[73,10,4,2,1.6,-30,20],[96,40,5,0,1.0,-20,-30]];
+  // The constellation's stars (x, y in a 1600 x 1000 sky); lines join the near ones.
+  const STARS=[[90,120],[260,210],[410,90],[520,300],[700,180],[860,90],[980,260],[1150,140],[1320,230],[1500,110],[160,420],[340,520],[560,470],[760,560],[930,430],[1110,520],[1290,440],[1470,560],[120,760],[300,860],[520,780],[690,900],[880,800],[1060,880],[1240,760],[1430,860]];
+  // Rain: [left %, length px, pace]; beads on the glass: [left %, top %, size px, pace].
+  const STREAKS=[[4,90,1.0],[11,60,1.3],[17,110,.8],[24,70,1.1],[31,95,.9],[37,55,1.4],[44,120,.75],[50,80,1.05],[57,65,1.25],[63,105,.85],[70,75,1.15],[76,90,.95],[83,60,1.35],[89,115,.8],[95,70,1.2]];
+  const BEADS=[[8,18,9,1.1],[22,64,6,1.6],[35,32,11,.9],[48,78,7,1.3],[61,22,8,1.2],[73,55,12,.8],[86,36,6,1.5],[92,80,9,1.0],[15,88,7,1.4],[55,46,5,1.7]];
+  // Bokeh: [left %, top %, size px, colour, pace, drift x, drift y].
+  const ORBS=[[10,20,120,0,1.2,30,-20],[28,70,80,1,1.5,-25,20],[45,30,160,2,1.0,20,25],[62,75,100,0,1.3,-30,-15],[78,25,140,1,1.1,25,20],[90,60,70,2,1.6,-20,-25],[20,45,60,2,1.4,15,-30],[70,48,90,0,1.25,-15,25]];
+  // Contour lines: closed, gently wobbling loops around two summits (x, y, rings, phase).
+  function contour(cx,cy,r,ph){let d='';for(let i=0;i<=48;i++){const a=i/48*Math.PI*2,w=r*(1+.12*Math.sin(3*a+ph)+.07*Math.sin(5*a+ph*1.7));d+=(i?'L':'M')+(cx+Math.cos(a)*w*1.35).toFixed(1)+' '+(cy+Math.sin(a)*w).toFixed(1);}return d+'Z';}
   const NS='http://www.w3.org/2000/svg';
   function scene(layer){
     const part=(cls,only)=>{const node=document.createElement('div');node.className=cls;node.setAttribute('data-only',only);return node;};
@@ -178,9 +208,31 @@ vec3 col=mix(uA,uB,smoothstep(-1.,1.,fold));col=mix(col,uC,smoothstep(.1,.95,sil
       for(const [name,value] of [['left',x+'%'],['top',y+'%']])fly.style[name]=value;
       for(const [name,value] of [['--s',s+'px'],['--c','var(--ab-'+'abc'[c]+')'],['--k',String(k)],['--dx',dx+'px'],['--dy',dy+'px']])fly.style.setProperty(name,value);
       flies.append(fly);}
+    // Gradient mesh: four soft colour fields turning slowly about the middle.
+    const meshBox=part('haskap-backdrop-mesh','mesh');
+    for(const [x,y,c,k,mx,my] of [[0,0,'a',1.0,'6%','4%'],[38,0,'b',1.3,'-5%','6%'],[0,38,'c',1.6,'5%','-6%'],[38,38,'a',1.15,'-6%','-4%']]){const cell=document.createElement('div');cell.className='haskap-backdrop-cell';
+      for(const [name,value] of [['left',x+'%'],['top',y+'%']])cell.style[name]=value;for(const [name,value] of [['--c','var(--ab-'+c+')'],['--k',String(k)],['--mx',mx],['--my',my]])cell.style.setProperty(name,value);meshBox.append(cell);}
+    const svgPart=(cls,only)=>{const box=part('haskap-backdrop-'+only+'-box',only);let svg=null;
+      if(document.createElementNS){svg=document.createElementNS(NS,'svg');svg.setAttribute('class',cls);svg.setAttribute('viewBox','0 0 1600 1000');svg.setAttribute('preserveAspectRatio','xMidYMid slice');box.append(svg);}return {box,svg};};
+    // Constellation: stars and the lines between near ones, drifting; two sets of stars twinkle.
+    const sky=svgPart('haskap-backdrop-sky','constellation');
+    if(sky.svg){const lines=document.createElementNS(NS,'g');
+      STARS.forEach(([x,y],i)=>STARS.slice(i+1).forEach(([u,v])=>{if(Math.hypot(u-x,v-y)<250){const l=document.createElementNS(NS,'line');for(const [k,val] of [['x1',x],['y1',y],['x2',u],['y2',v]])l.setAttribute(k,val);lines.append(l);}}));
+      sky.svg.append(lines);for(let g=0;g<3;g++){const set=document.createElementNS(NS,'g');STARS.forEach(([x,y],i)=>{if(i%3!==g)return;const c=document.createElementNS(NS,'circle');c.setAttribute('cx',x);c.setAttribute('cy',y);c.setAttribute('r',g===0?3:2.2);set.append(c);});sky.svg.append(set);}}
+    // Rain on glass: streaks running down and beads that catch the light.
+    const glass=part('haskap-backdrop-glass','rain');
+    for(const [x,h,k] of STREAKS){const st=document.createElement('div');st.className='haskap-backdrop-streak';st.style.left=x+'%';st.style.setProperty('--h',h+'px');st.style.setProperty('--k',String(k));glass.append(st);}
+    for(const [x,y,sz,k] of BEADS){const b=document.createElement('div');b.className='haskap-backdrop-bead';b.style.left=x+'%';b.style.top=y+'%';b.style.setProperty('--s',sz+'px');b.style.setProperty('--k',String(k));glass.append(b);}
+    // Topographic contours: rings around two summits, breathing and turning a little.
+    const topo=svgPart('haskap-backdrop-topo','contours');
+    if(topo.svg){for(const [cx,cy,rings,ph] of [[520,420,9,0],[1180,640,7,1.3]])for(let i=1;i<=rings;i++){const path=document.createElementNS(NS,'path');path.setAttribute('d',contour(cx,cy,i*42,ph+i*.35));path.style.stroke='var(--ab-'+'abc'[i%3]+')';path.style.strokeOpacity=String(.75-i*.04);topo.svg.append(path);}}
+    // Bokeh: large soft discs of out-of-focus light, drifting and brightening.
+    const bokeh=part('haskap-backdrop-bokeh','bokeh');
+    for(const [x,y,sz,c,k,dx,dy] of ORBS){const o=document.createElement('div');o.className='haskap-backdrop-orb';o.style.left=x+'%';o.style.top=y+'%';
+      for(const [name,value] of [['--s',sz+'px'],['--c','var(--ab-'+'abc'[c]+')'],['--k',String(k)],['--dx',dx+'px'],['--dy',dy+'px']])o.style.setProperty(name,value);bokeh.append(o);}
     const picture=part('haskap-backdrop-picture','image');const photo=document.createElement('canvas');photo.setAttribute('aria-hidden','true');picture.append(photo);
     const dim=part('haskap-backdrop-dim','image');
-    layer.append(tide,grid,flies,picture,dim);
+    layer.append(tide,grid,flies,meshBox,sky.box,glass,topo.box,bokeh,picture,dim);
     return {canvas,photo};
   }
   function mount(container=document.body){
