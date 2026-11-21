@@ -16,6 +16,10 @@
 # GET  /api/entries/<id>/setup             {"setup": setup.setup_of(e), "running": {service: run}}
 # GET  /api/entries/<id>/home-file?path=   {"path", "text"}: one memory or skill file
 # POST /api/entries/<id>/services/<point>/start {model?}   starts the service (202 {"run_id"})
+# POST /api/entries/<id>/licence/accept {sha256}  records that the person accepted the licence it
+#      asks for before it is installed (the text the Setup showed, by its sha256; served before
+#      it is installed too, as GET .../setup is for such an entry): 200 {"licence": status}, or
+#      400 {"error"} for another text (harness.entries.licence_accept)
 # POST /api/entries/<id>/home/delete {confirm: true}       deletes everything its home holds
 # POST /api/entries/<id>/extras {request, model?}  checks a Python extra against its own lock,
 #      then starts the run of its extras entry point that installs it in its jail (202
@@ -26,13 +30,17 @@ from __future__ import annotations
 import re
 
 _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|home/delete|"
-                    r"extras|services/([a-z0-9][a-z0-9-]{0,40})/start)$")
+                    r"extras|licence/accept|services/([a-z0-9][a-z0-9-]{0,40})/start)$")
+# What an entry's Setup serves before it is installed: the licence it asks to be accepted first.
+_BEFORE_INSTALL = ("setup", "licence/accept")
 
 
-def _entry(handler, entry_id: str):
+def _entry(handler, entry_id: str, part: str = ""):
     from harness.entries import registry, setup
 
     e = registry.get(entry_id)
+    if e is not None and part in _BEFORE_INSTALL and e.manifest.install.accept is not None:
+        return e
     if e is None or not setup._installed(e):
         handler._json(404, {"error": "It is not installed here."})
         return None
@@ -73,7 +81,7 @@ def get(handler, path: str, query: dict) -> bool:
     m = _ENTRY.match(path)
     if not m or m.group(2) not in ("setup", "home-file"):
         return False
-    e = _entry(handler, m.group(1))
+    e = _entry(handler, m.group(1), m.group(2))
     if e is None:
         return True
     if m.group(2) == "setup":
@@ -96,8 +104,19 @@ def post(handler, path: str, body: dict) -> bool:
     from harness.entries import schedules, setup
     from harness.ui import host_runs
 
-    e = _entry(handler, m.group(1))
+    e = _entry(handler, m.group(1), m.group(2))
     if e is None:
+        return True
+    if m.group(2) == "licence/accept":
+        # The person's Accept: only the text the Setup showed them (its sha256), and only the
+        # one pinned now.
+        try:
+            got = setup.accept_licence(e, str((body or {}).get("sha256") or "")
+                                       if isinstance(body, dict) else "")
+        except ValueError as exc:
+            handler._json(400, {"error": str(exc)})
+            return True
+        handler._json(200, {"licence": got})
         return True
     if m.group(2) == "home/delete":
         if not (isinstance(body, dict) and body.get("confirm") is True):

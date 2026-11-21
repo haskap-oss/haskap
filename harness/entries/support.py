@@ -66,6 +66,7 @@ AVAILABLE_COMPUTE = frozenset({"local", "machine"})
 # The sandbox needs Haskap can give (harness.entries.needs); whether this computer can is
 # checked for each, and a need it cannot give names what is missing.
 AVAILABLE_NEEDS: frozenset[str] = frozenset({"display", "container", "gpu", "container-engine",
+                                             "container-daemon",
                                              "browser", "service-stack"})
 # The sandbox needs Haskap gives on a machine too: a display is an Xvfb of its own
 # there (harness.entries.remote_agent), the GPU the machine's own; a browser stays on this
@@ -98,6 +99,7 @@ _MISSING = {
     "display": "needs a virtual display, which is not built yet",
     "container": "needs a container sandbox, which is not built yet",
     "container-engine": "needs the container engine for the containers it starts, which is not built yet",
+    "container-daemon": "needs a container daemon for the containers its skills build and run, which is not built yet",
     "gpu": "needs a GPU passed into its sandbox, which is not built yet",
     "browser": "needs a browser in a sandbox of its own, which is not built yet",
     "service-stack": "needs a server stack of its own on its pinned images, which is not built yet",

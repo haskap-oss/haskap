@@ -1,6 +1,8 @@
 # harness/entries/setup.py
 # Purpose: What an installed catalog entry has to set up, shown in its page's Setup (only once it
-#   is installed; an uninstalled entry shows its facts, Risk and Install alone): its own accounts
+#   is installed; an uninstalled entry shows its facts, Risk and Install alone, and the licence
+#   it asks to be accepted before it is installed, if any: harness.entries.licence_accept,
+#   which an installed one shows too, with who accepted it and when): its own accounts
 #   (harness.entries.accounts), the long-lived services its page starts and stops (entry points
 #   with `service: true`, a messaging gateway), what it keeps in the home Haskap holds for it
 #   (harness.entries.homes: its memory and skill files, its scheduled jobs, the packages it
@@ -97,14 +99,22 @@ def listing(entry, home: Path | None) -> dict:
 # Returns: Entry ``entry``'s Setup, or None when it is not installed or has nothing to set up:
 #   {"accounts": [status], "services": [{"id", "summary"}], "home": bool (it keeps one),
 #   "has_data": bool (its home holds something), "memory", "skills", "schedules", "packages",
-#   "extras", "platforms": [platform keys]}.
+#   "extras", "platforms": [platform keys], "licence" (a licence it asks the person to accept:
+#   harness.entries.licence_accept.status; left out when none), "installed": True}. An entry
+#   that is not installed but asks for a licence to be accepted first has {"licence",
+#   "installed": False}: its Install is refused until it is accepted.
 def setup_of(entry) -> dict | None:
     m = entry.manifest
+    from harness.entries import licence_accept
+
+    licence = licence_accept.status(entry)
     if not _installed(entry):
-        return None
+        # A licence to accept before it is installed (install.accept) is the one thing its
+        # Setup shows before then.
+        return None if licence is None else {"licence": licence, "installed": False}
     services = [{"id": p.id, "summary": " ".join(p.summary.split())}
                 for p in m.entry_points if getattr(p, "service", False)]
-    if not (m.accounts or services or m.sandbox.home):
+    if not (m.accounts or services or m.sandbox.home or licence):
         return None
     from harness.entries import accounts
 
@@ -113,7 +123,19 @@ def setup_of(entry) -> dict | None:
     return {"accounts": accounts.status(m.accounts) if m.accounts else [],
             "services": services, "home": bool(m.sandbox.home),
             "has_data": bool(home is not None and any(home.iterdir())),
-            **got, "platforms": list(m.platforms)}
+            **got, "platforms": list(m.platforms),
+            **({"licence": licence} if licence else {}), "installed": True}
+
+
+# Records that the person accepted ``entry``'s licence (the text whose sha256 the Setup showed:
+# harness.entries.licence_accept), whether or not it is installed yet.
+# Returns: Its licence status after.
+# Errors: ValueError (licence_accept.NotAccepted) saying why it was not recorded.
+def accept_licence(entry, sha256: str) -> dict:
+    from harness.entries import licence_accept
+
+    licence_accept.accept(entry, str(sha256 or ""))
+    return licence_accept.status(entry)
 
 
 # Returns: The installed entries with something to set up, in the catalog's order: [{"id",
@@ -125,7 +147,7 @@ def installed_with_setup() -> list[dict]:
     out = []
     for e in registry.entries().values():
         s = setup_of(e)
-        if s is None:
+        if s is None or not s.get("installed"):
             continue
         parts = [k for k in ("accounts", "services") if s[k]]
         if s["home"]:

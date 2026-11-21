@@ -102,6 +102,10 @@ class Upstream(_Strict):
     licence: str
     licence_files: tuple[str, ...] = ("LICENSE",)
     authors: str = ""
+    # "git" (a repository at a commit) or "vendor-terms": a vendor with no licensed repository
+    # (a program published only as downloads), whose source record pins its terms instead
+    # (harness.entries.upstream: repo is the terms' URL, no commit, tag the terms' date).
+    kind: Literal["git", "vendor-terms"] = "git"
 
     @field_validator("repo")
     @classmethod
@@ -338,6 +342,24 @@ class Build(_Strict):
         return self
 
 
+# A licence the person reads and accepts in an entry's Setup before Haskap installs it (a
+# vendor's SDK licence that its own installer would make them accept): its title as the vendor
+# gives it, its text (a file of the entry's pinned source: its vendor terms record's text), and
+# that text's sha256, so what is accepted is exactly what is pinned and a changed licence is
+# asked again (harness.entries.licence_accept).
+class Acceptance(_Strict):
+    title: str
+    file: str
+    sha256: str
+
+    @model_validator(mode="after")
+    def _sound(self) -> Acceptance:
+        _inside(self.file, "install.accept.file")
+        if not re.fullmatch(r"[0-9a-f]{64}", self.sha256) or not self.title.strip():
+            raise ValueError("install.accept names the licence's title and its text's sha256")
+        return self
+
+
 class Install(_Strict):
     # "none": nothing to install, only for a skill pack (its skills are read from its
     #   pinned source; its host entry is installed on its own).
@@ -413,6 +435,10 @@ class Install(_Strict):
     #   computer use's desktop driver), installed with it for this machine and readable in its
     #   jail; its adapter puts them where it looks for them.
     toolchains: tuple[str, ...] = ()
+    # A licence the person must accept before it is installed (Google's Android SDK licence
+    #   agreement), shown in its Setup with an Accept button (harness.entries.licence_accept);
+    #   None for one that asks nothing.
+    accept: Acceptance | None = None
     # pip-venv and a release with a lockfile: more Python environments of its own, by name
     #   (PyEnvironment), each at envs/<name>/ of the installation.
     environments: dict[str, PyEnvironment] = Field(default_factory=dict)
@@ -1043,9 +1069,12 @@ class Sandbox(_Strict):
     # filesystem; "gpu", the GPU's device nodes (the same as compute.gpu "required");
     # "browser", a browser in a jail of its own, reached only through Haskap's relay on its
     # control channel (``browser``; harness.runtime.browser_relay); "service-stack", a
-    # skill pack's stack of services on its pinned images (``stack``).
-    needs: tuple[Literal["display", "container", "gpu", "container-engine", "browser",
-                         "service-stack"], ...] = ()
+    # skill pack's stack of services on its pinned images (``stack``); "container-daemon", a
+    # real container daemon for the containers its skills build and run (the pinned rootless
+    # Podman in a sandbox of its own, with the Docker CLI and kind: harness.runtime
+    # .podman_engine).
+    needs: tuple[Literal["display", "container", "gpu", "container-engine", "container-daemon",
+                         "browser", "service-stack"], ...] = ()
     # The pinned browser an entry that needs one is given (Chrome Headless Shell), as a path
     # inside its installation; only with that need. "": the browser Haskap pins for its relay on
     # every platform (config/toolchains.yaml relay_browser), installed with the entry.
@@ -1104,6 +1133,9 @@ class Sandbox(_Strict):
         if "container-engine" in self.needs and "container" in self.needs:
             raise ValueError("an entry runs on a container image itself, or starts "
                              "containers of its own, not both")
+        if "container-daemon" in self.needs and ({"container", "container-engine"}
+                                                 & set(self.needs)):
+            raise ValueError("an entry with the container daemon has no other container need")
         if self.browser and "browser" not in self.needs:
             raise ValueError("only an entry that needs a browser names a pinned sandbox.browser "
                              "(a path in its installation)")
@@ -1340,8 +1372,10 @@ _PACK_ENV_REFUSED_SUFFIXES = ("_PROXY", "_KEY", "_TOKEN", "_SECRET", "_BASE_URL"
 # The one kind of path a pack's env may set: where a tool finds what the pack pinned in its own
 # read-only installation (its value "{install}/..."), never a folder elsewhere and never a
 # search path for programs or libraries: Playwright's browsers folder (the pinned browser
-# build it starts, unpacked there).
-_PACK_ENV_INSTALL_PATHS = frozenset({"PLAYWRIGHT_BROWSERS_PATH"})
+# build it starts, unpacked there); Godot's Android export's debug keystore (the one the
+# Android SDK entry makes when it is installed).
+_PACK_ENV_INSTALL_PATHS = frozenset({"PLAYWRIGHT_BROWSERS_PATH",
+                                     "GODOT_ANDROID_KEYSTORE_DEBUG_PATH"})
 
 
 # What a skill pack is: the host agents it runs on (in order of preference) and what it
@@ -1433,9 +1467,28 @@ class PackAccount(_Strict):
     #   licence file; Haskap never reads it).
     state_file: str
     state_key: str = "signed_in"
+    # A program that updates itself in its own folder (SteamCMD, published only as a bootstrapper
+    #   that fetches the rest on its first run): {folder in the account folder: folder of its
+    #   installation}, copied from the pinned installation once, when it is not there yet, and
+    #   from then on the program's own, read-write (harness.entries.vendor_signins.seed).
+    seed: dict[str, str] = Field(default_factory=dict)
+    # Programs in the account folder its host runs by name (a seeded program's own launcher,
+    #   which finds its folder from its own path): each started through a one-line launcher
+    #   Haskap writes in the account folder, on its host's PATH.
+    tools: dict[str, str] = Field(default_factory=dict)
+    # Globs in the account folder for what a self-updating program's update leaves (SteamCMD's
+    #   package manifests and its programs): after each run, the version they name and each
+    #   file's sha256 are recorded, outside the folder the run can write
+    #   (vendor_signins.record_update).
+    version_files: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _sound(self) -> PackAccount:
+        for rel in (*self.seed, *self.seed.values(), *self.tools.values(), *self.version_files):
+            _inside(rel, "pack.account seed, tools and version_files")
+        bad_tools = [n for n in self.tools if not _TOOL_NAME.match(n)]
+        if bad_tools:
+            raise ValueError(f"pack.account tools: {bad_tools} are not command names")
         bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
                or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)]
         if bad or not (self.env or self.home):
@@ -1464,6 +1517,13 @@ class Pack(_Strict):
     #   program (Unity's editor for Game Dev Skills' unity-* skills), those skills read from
     #   that pack's source, unmodified at its pin and under its licence.
     skills_from: str = ""
+    # Listed skill packs whose tools and settings its runs are given too, when the person has
+    #   installed them (and accepted their licence, if they ask for one): a non-free companion
+    #   that a free pack's skills use where it is there, never one it needs (Game Dev Skills'
+    #   Godot exports Android builds with the Android SDK). Its tools come after the pack's own
+    #   (a name the pack has is the pack's), its settings never over the pack's
+    #   (harness.entries.broker, _companions).
+    companions: tuple[str, ...] = ()
     # Programs of the pack's own installation (install.method release: the engine its
     #   instructions run, such as Godot), by the command name its instructions call them by
     #   ({"godot": "<path in the installation>"}): each is bound read-only into its host's
@@ -1892,8 +1952,21 @@ class EntryManifest(_Strict):
                 why = "" if folder == "catalog_upstream" else (
                     f" ({areas.shown(self.upstream.licence)} is not a free licence)")
                 raise ValueError(f"source.path must be {folder}/{self.id}{why}")
-            if not self.upstream.commit:
+            if self.upstream.kind == "vendor-terms":
+                # A vendor's terms are its pin: no commit, the terms' date as its tag, and only
+                # for terms that are not free.
+                if self.upstream.commit or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",
+                                                            self.upstream.tag):
+                    raise ValueError("a vendor terms source has no upstream.commit and its "
+                                     "terms' date (YYYY-MM-DD) as upstream.tag")
+                if folder != "nonfree_upstream":
+                    raise ValueError("a vendor terms source is under the vendor's own terms, "
+                                     "which are not free")
+            elif not self.upstream.commit:
                 raise ValueError("upstream.commit is required with a source copy")
+        if self.install.accept is not None and self.source is None:
+            raise ValueError("install.accept's licence text is a file of the entry's pinned "
+                             "source")
         ids = [e.id for e in self.entry_points]
         if len(ids) != len(set(ids)):
             raise ValueError("entry point ids must be unique")
@@ -1949,6 +2022,10 @@ class EntryManifest(_Strict):
                              "(install.method pip-venv, or a release with a lockfile)")
         self._pack_containers_coherent()
         mounted = [rel for t in self.pack.container_tools.values() for rel in t.mounts.values()]
+        # A self-updating program's bootstrapper, seeded into its account folder (pack.account
+        # seed: SteamCMD), is a tool of its installation too.
+        if self.pack.account is not None:
+            mounted += list(self.pack.account.seed.values())
         if self.pack.tools or self.pack.platform_tools or self.pack.mcp or self.pack.python \
                 or mounted:
             # Its tools and servers are its own installation's programs, installed as
@@ -1969,7 +2046,8 @@ class EntryManifest(_Strict):
                 if prog not in given and not any(Path(rel) in Path(prog).parents
                                                  for rel in mounted):
                     raise ValueError("a skill pack's install.program must be one of its tools "
-                                     "(or a file of a folder its container tools mount)")
+                                     "(or a file of a folder its container tools mount, or of "
+                                     "the bootstrapper its account seeds)")
         elif self.install.method != "none":
             raise ValueError("a skill pack installs nothing (install.method: none) unless it "
                              "gives its host tools")

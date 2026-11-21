@@ -245,7 +245,10 @@ def program(entry: Entry, installed_dir: Path) -> Path:
 # Returns: The folder this pin of ``entry`` installs into.
 def install_dir(entry: Entry) -> Path:
     lock = lock_sha256(entry)
-    name = entry.manifest.upstream.commit[:12] + (f"-{lock[:12]}" if lock else "")
+    # A vendor terms source (no commit) is named by its terms' date.
+    up = entry.manifest.upstream
+    name = (up.commit[:12] or f"terms{up.tag.replace('-', '')}") + (
+        f"-{lock[:12]}" if lock else "")
     return toolchains.install_root() / "entries" / entry.id / name
 
 
@@ -399,6 +402,14 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     why = entry.source_refusal()
     if why:
         _refuse(f"refused: {why}")
+    # A licence the person must accept first (install.accept): refused until they accept
+    # exactly its pinned text in its Setup (harness.entries.licence_accept).
+    from harness.entries import licence_accept
+
+    try:
+        licence_accept.require(entry)
+    except licence_accept.NotAccepted as exc:
+        _refuse(f"refused: {exc}")
     _restore_skills_source(entry)
     m = entry.manifest.install
     if m.method == "binary" and m.toolchain not in BINARIES:

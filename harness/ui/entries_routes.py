@@ -286,6 +286,9 @@ def card(e) -> dict:
             # Its own account with its vendor: signed in or not, and the vendor's own sign-in
             # command for the person's terminal (harness.entries.vendor_signins; None: it has none).
             "signin": _signin_of(e),
+            # A licence to accept in its Setup before it is installed (harness.entries
+            # .licence_accept): {"title", "accepted"}, or None when it asks none.
+            "licence_accept": _licence_accept_of(e),
             "has_graph": m.graph is not None,
             # What a person should know before using it (its manifest's notices), plain words.
             "notices": [" ".join(n.split()) for n in m.notices],
@@ -295,6 +298,17 @@ def card(e) -> dict:
             # person connected it in Settings (never a value).
             "accounts": [{"id": a["id"], "name": a["name"], "connected": a["connected"]}
                          for a in _accounts_of(m)]}
+
+
+# Returns: {"title", "accepted"} of the licence entry ``e`` asks to be accepted before it is
+#   installed, or None when it asks none.
+def _licence_accept_of(e) -> dict | None:
+    acc = e.manifest.install.accept
+    if acc is None:
+        return None
+    from harness.entries import licence_accept
+
+    return {"title": acc.title, "accepted": licence_accept.accepted(e)}
 
 
 # Returns: The status of the accounts manifest ``m`` declares ([] for none).

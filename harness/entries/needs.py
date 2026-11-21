@@ -23,7 +23,8 @@ import sys
 
 from harness.entries.manifest import EntryManifest
 
-NEEDS = ("display", "container", "gpu", "container-engine", "browser", "service-stack")
+NEEDS = ("display", "container", "gpu", "container-engine", "container-daemon", "browser",
+         "service-stack")
 
 
 # Returns: How ``m`` uses the GPU: "required" (sandbox.needs "gpu" or compute.gpu
@@ -61,6 +62,12 @@ def problem(need: str) -> str:
         from harness.runtime import container, memory_limit
 
         return container.problem() or memory_limit.problem()
+    if need == "container-daemon":
+        # The pinned Podman in a sandbox of its own, held to a memory limit
+        # (harness.runtime.podman_engine); installed with the entry.
+        from harness.runtime import memory_limit
+
+        return memory_limit.problem()
     if need == "gpu":
         from harness.runtime import gpu
 
@@ -83,6 +90,7 @@ def problem(need: str) -> str:
 _WHAT = {"display": "a virtual display", "container": "a container sandbox",
          "gpu": "a GPU passed into its sandbox",
          "container-engine": "a container engine for the containers it starts",
+         "container-daemon": "a container daemon for the containers its skills build and run",
          "browser": "a browser in a sandbox of its own",
          "service-stack": "a server stack of its own on its pinned images"}
 
@@ -133,4 +141,11 @@ def install_for(entry) -> list[str]:
         out.append(f"Its browser: {toolchain_install.install_pinned_tool('relay_browser')}")
     for name in m.install.toolchains:
         out.append(f"{name}: {toolchain_install.install_pinned_tool(name)}")
+    if "container-daemon" in m.sandbox.needs and sys.platform.startswith("linux"):
+        # The container daemon's pinned Podman, and the Docker CLI and kind its runs call.
+        from harness.entries.broker import DAEMON_TOOLS
+
+        for tool in DAEMON_TOOLS.values():
+            if tool not in m.install.toolchains:
+                out.append(f"{tool}: {toolchain_install.install_pinned_tool(tool)}")
     return out

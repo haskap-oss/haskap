@@ -1,0 +1,218 @@
+# adapters/steamcmd_adapter/manifest.yaml
+# Purpose: SteamCMD ("Publish a game on Steam"): Valve's SteamCMD with Game Dev Skills'
+#   steam-publish skill, given to a host agent (Claude Code, Codex or OpenCode), which writes and
+#   checks a game's Steamworks build scripts and uploads builds with SteamCMD on the person's own
+#   Steam account.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.vendor_signins (its account folder, seeded bootstrapper and update record),
+#   tests/entries/test_steamcmd.py.
+#
+# Non-free: SteamCMD is Valve's own program, published only as a bootstrapper download under the
+# Steam Subscriber Agreement, with no repository that licenses it. So it is in the non-free area
+# (harness.entries.areas), labelled so where its licence is shown, never on a shelf of its own
+# (it sits with the games), and Haskap asks before a plan uses it whether the person's own Steam
+# account and Steamworks partner agreement cover the work. Its source record (nonfree_upstream/
+# steamcmd) is a vendor terms record: the Steam Subscriber Agreement's text as Valve's page
+# gives it (its <div id="ssa_body">, last updated September 10, 2026), pinned by its sha256.
+# Game Dev Skills (Apache-2.0) does not carry it; the skill this entry gives is that pack's
+# steam-publish, read unmodified from its pinned source (pack.skills_from).
+#
+# The bootstrappers are Valve's own downloads, each pinned by its sha256 (Linux and macOS,
+# checked 2026-11-21). SteamCMD updates itself on its first run and whenever Valve publishes a
+# new build, so it is never run from its read-only installation: its account folder holds a
+# copy of the pinned bootstrapper (pack.account seed), read-write and its own from then on, and
+# after each run the version it updated itself to is recorded beside that folder and in the
+# run's record (vendor_signins.record_update). Its Linux build is 32-bit: it runs on the pinned
+# i386 glibc, libgcc and zlib (Ubuntu 26.04's packages, LGPL-2.1-or-later, GPL-3.0 with the GCC
+# runtime exception, and Zlib), through that glibc's own loader, which steamcmd.sh's own
+# DEBUGGER setting starts it with, so it needs nothing of this computer's 32-bit libraries.
+#
+# Sign-in: SteamCMD signs in with the person's Steam account, Steam Guard included, only at its
+# own prompts. The person runs the sign-in command in their own terminal, with Haskap's folder
+# for this entry as its home (pack.account), and types their password and Steam Guard code
+# there; SteamCMD keeps its login token in that folder (its config/config.vdf), which every run
+# is given read-write. Haskap never runs the sign-in and never reads the token, only whether
+# SteamCMD's config file is there.
+schema: 1
+id: steamcmd
+name: SteamCMD
+summary: >-
+  Publishes games on Steam with Valve's SteamCMD on your own Steam account: Steamworks app and
+  depot build scripts, checked before any upload, uploads to a branch, beta branches and
+  setting a build live, with the steam-publish skill.
+outcome: Publish a game on Steam
+kind: skill-pack
+shelf: games
+group: games
+upstream:
+  kind: vendor-terms
+  # Valve's Steam Subscriber Agreement, which SteamCMD is used under.
+  repo: https://store.steampowered.com/subscriber_agreement/english/
+  commit: ""
+  # The date the agreement says it was last updated.
+  tag: "2026-09-10"
+  licence: LicenseRef-Steam-Subscriber-Agreement
+  licence_files: [TERMS.html]
+  authors: Valve Corporation (SteamCMD); Abhishek Barali and the awesome-gamedev-agent-skills contributors (the skill, Apache-2.0)
+source:
+  path: nonfree_upstream/steamcmd
+install:
+  method: release
+  release:
+    # Valve's bootstrapper (steamcmd.sh and its 32-bit linux32/), by its sha256.
+    linux-x64:
+      url: https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz
+      sha256: cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c
+      size: 2428561
+      unpack: tar.gz
+      to: steamcmd-bootstrap
+    # Valve's macOS bootstrapper (an x86-64 program; Apple silicon runs it with Rosetta 2).
+    darwin-x64: &mac
+      url: https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz
+      sha256: 8ecc17c8988e5acadcc78e631c48490f76150f2dfaa6cf8d7b4b67b097bd753b
+      size: 2523751
+      unpack: tar.gz
+      to: steamcmd-bootstrap
+    darwin-arm64: *mac
+  program: steamcmd-bootstrap/steamcmd.sh
+  extra:
+    linux-x64:
+      # The 32-bit runtime its Linux build needs: Ubuntu 26.04's i386 glibc (its loader,
+      # libc, libm, libdl, libpthread, librt), libgcc and zlib, by the sha256 in Ubuntu's
+      # Packages index (resolute-updates and resolute).
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.43-2ubuntu2.7_i386.deb
+        sha256: 5c99d9ea28dca0a8303a93f6388d72b05957598366055220d0fda46d2b64b6f0
+        size: 1873522
+        unpack: deb
+        to: i386
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-16/libgcc-s1_16-20260322-1ubuntu1_i386.deb
+        sha256: 3e6d7c0ca75ec441e950652a233497d9948904031748eff8bc463177a2cecc19
+        size: 94712
+        unpack: deb
+        to: i386
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1ubuntu3.2_i386.deb
+        sha256: 8d36a6ad1983c91a01b1a8d5bf28547189bcfcf014103814f731048608c09be9
+        size: 58184
+        unpack: deb
+        to: i386
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  # Game Dev Skills' steam-publish, from that pack's pinned source (Apache-2.0).
+  skills_from: gamedev-skills
+  skills:
+    # Uploading a build and setting it live acts in the world with the person's account (R3);
+    # its build scripts are checked first, read-only, by its own check_steam_build.py.
+    - name: steam-publish
+      path: skills/workflows/steam-publish
+      risk: R3
+      note: >-
+        It uploads builds with your Steam account once you sign in to SteamCMD in this entry's
+        Setup; an upload to the default branch, or setting a build live, reaches your players.
+  brief: brief.md
+  # The person's own Steam account: SteamCMD's own folder (seeded once from the pinned
+  # bootstrapper, then updated by SteamCMD itself) and the folders it keeps under a home, all in
+  # Haskap's folder for this entry, read-write in its host's jail. Its Linux build runs on the
+  # pinned i386 runtime through that glibc's loader, which steamcmd.sh starts it with when its
+  # own DEBUGGER setting names it (not set on a Mac, which has no such loader).
+  account:
+    name: Steam account
+    home: [Steam, .steam]
+    env:
+      DEBUGGER: "{install}/i386/usr/lib/i386-linux-gnu/ld-linux.so.2 --library-path {account}/steamcmd/linux32:{install}/i386/usr/lib/i386-linux-gnu"
+    seed:
+      steamcmd: steamcmd-bootstrap
+    tools:
+      steamcmd: steamcmd/steamcmd.sh
+      steamcmd.sh: steamcmd/steamcmd.sh
+    # What its update leaves: its package manifests (the version they name) and its programs
+    # (each by sha256, so an update is seen whatever its manifests say).
+    version_files: [steamcmd/package/*.manifest, steamcmd/package/*.installed,
+                    steamcmd/linux32/steamcmd, steamcmd/linux32/steamclient.so, steamcmd/steamcmd,
+                    steamcmd/steamclient.dylib]
+    signin: "HOME={account}/home {account}/steamcmd/steamcmd.sh +login YOUR_STEAM_ACCOUNT_NAME +quit"
+    signout: "HOME={account}/home {account}/steamcmd/steamcmd.sh +logout +quit"
+    state_file: steamcmd/config/config.vdf
+    state_key: ""
+entry_points:
+  - id: publish
+    summary: >-
+      Writes and checks the game's Steamworks build scripts and uploads the build with SteamCMD
+      as the task asks, following the steam-publish skill.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # SteamCMD's own update downloads and its connections to Steam's servers (Steam's content
+  # servers and its WebSocket connection managers on port 443), more hosts than a manifest
+  # names: through the public-web way out, each connection checked, recorded and counted.
+  web: public
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: false
+  platforms: [linux-x64, darwin-x64, darwin-arm64]
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R3
+  reasons:
+    - "With your Steam account signed in, it can upload builds to your game's branches and set a build live, which reaches your players: that acts in the world. Every SteamCMD command is checked first."
+    - "SteamCMD updates itself from Valve's servers on its first run and whenever Valve publishes a new build, so the program that runs is newer than the pinned bootstrapper: Haskap records the version it updated to after every run, and it runs only in the sandbox, with its own folder."
+    - "It runs Valve's own program, which is not open source, under the Steam Subscriber Agreement; Haskap asks before a plan uses it whether your Steam account and Steamworks agreement cover the work."
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_steamcmd.py]
+  live: [claude_sub, chatgpt_sub]
+graph:
+  rows:
+    - id: scripts
+      label: Build scripts
+      steps:
+        - id: publisher
+          kind: agent
+          label: Release engineer
+          note: Your coding agent
+          does: >-
+            Writes the app and depot build scripts for the game's build, following steam-publish,
+            with the content root, depots and branch the task names.
+    - id: checks
+      label: Check them
+      steps:
+        - id: check
+          kind: check
+          label: check_steam_build.py
+          note: Read-only, no sign-in
+          does: >-
+            Checks the build scripts with the skill's own checker before anything is uploaded.
+    - id: upload
+      label: Upload
+      steps:
+        - id: steamcmd
+          kind: tool
+          label: steamcmd +run_app_build
+          note: Your Steam account
+          when: When the task asks for an upload and SteamCMD is signed in.
+          when_tag: If uploading
+          does: >-
+            Uploads the build with your Steam account to the branch the scripts name; setting it
+            live on the default branch reaches your players.
+  loops:
+    - {id: rounds, rows: [scripts, checks], label: Until the checks pass}
+  edges:
+    - {from: publisher, to: check}
+    - {from: check, to: publisher, back: true, label: "A check fails: fix it"}
+    - {from: check, to: steamcmd, label: When they pass}

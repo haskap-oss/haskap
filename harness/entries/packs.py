@@ -617,8 +617,11 @@ NESTED_CODEX_HOME = "/run/haskap-nested-codex"
 #   inside it.
 def tools(pack: registry.Entry) -> tuple[Path | None, tuple[tuple[str, Path], ...]]:
     m = pack.manifest
+    # A pack whose account seeds a self-updating program from its installation (SteamCMD) has
+    # its installation read in its jail too (the program's pinned runtime, its i386 loader).
+    seeds = bool(m.pack is not None and m.pack.account is not None and m.pack.account.seed)
     if m.pack is None or not (m.pack.tools or m.pack.platform_tools or m.pack.python
-                              or (m.pack.workdir and m.pack.workdir.links)):
+                              or (m.pack.workdir and m.pack.workdir.links) or seeds):
         return None, ()
     from harness.entries import install
 

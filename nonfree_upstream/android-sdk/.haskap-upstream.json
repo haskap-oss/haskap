@@ -1,0 +1,19 @@
+{
+  "kind": "vendor-terms",
+  "repo": "https://dl.google.com/android/repository/repository2-3.xml",
+  "commit": "",
+  "tag": "2019-01-16",
+  "licence": "LicenseRef-Android-SDK-License",
+  "imported": "2026-11-21",
+  "terms": {
+    "url": "https://dl.google.com/android/repository/repository2-3.xml",
+    "extract": {
+      "xml_element": "license",
+      "id": "android-sdk-license"
+    },
+    "file": "TERMS.txt",
+    "sha256": "1f8729233617b193fd619213792ae16a41b95d2bbbf525dfe66998252ba68b16",
+    "date": "2019-01-16"
+  },
+  "tree_sha256": "f1352db1e98c63cb0ac356e3645eb89589d59916f741ffbd790d6060c709584f"
+}

@@ -38,7 +38,12 @@
 #   this pack (main never needs non-free).
 # * AFL++ on macOS: its source builds run in a Linux sandbox; AFL++ itself supports macOS
 #   poorly (no LLVM build of the pack's for Intel Macs, no persistent-mode shared memory).
-#   Docker and kind: a run has no container daemon.
+# Docker and kind (atheris', OSS-Fuzz's, devcontainer-setup's, CodeQL's and Trailmark's container
+# steps) run on a real container daemon (sandbox.needs container-daemon, harness.runtime
+# .podman_engine): the pinned rootless Podman in a sandbox of its own outside the run's jail,
+# reached over the Docker socket bound into it, with the pinned Docker CLI and kind (on Podman's
+# provider) on its host's PATH; its image pulls and its containers reach only the run's way out,
+# each connection recorded. Linux only.
 # * Burp Suite: PortSwigger's own program, on the person's own licence, so it is the catalog's
 #   Burp Suite entry, in the non-free area (adapters/burp_suite_adapter), which gives this pack's
 #   burpsuite-project-parser skill with it.
@@ -767,7 +772,12 @@ pack:
         Codex and OpenCode the host runs the rounds itself.
     - {name: constant-time-analysis, path: plugins/constant-time-analysis/skills/constant-time-analysis, risk: R1}
     - {name: interpreting-culture-index, path: plugins/culture-index/skills/interpreting-culture-index, risk: R1}
-    - {name: devcontainer-setup, path: plugins/devcontainer-setup/skills/devcontainer-setup, risk: R1}
+    - name: devcontainer-setup
+      path: plugins/devcontainer-setup/skills/devcontainer-setup
+      risk: R2
+      note: >-
+        It can build and try the dev container it writes on Haskap's container daemon (rootless
+        Podman, Linux only).
     - name: dimensional-analysis
       path: plugins/dimensional-analysis/skills/dimensional-analysis
       risk: R1
@@ -836,11 +846,11 @@ pack:
         OpenCode its checker is an agent of theirs and the host runs the workflow's steps.
     - name: codeql
       path: plugins/static-analysis/skills/codeql
-      risk: R1
+      risk: R2
       note: >-
         CodeQL itself is the catalog's CodeQL entry (non-free: its licence is not open source),
-        not part of this pack; its other steps (Maven, Rust, make) run here, and kind needs
-        Docker, which a run does not have.
+        not part of this pack; its other steps (Maven, Rust, make) run here, and its kind steps
+        run on Haskap's container daemon (rootless Podman, Linux only).
     - {name: sarif-parsing, path: plugins/static-analysis/skills/sarif-parsing, risk: R1}
     - {name: semgrep, path: plugins/static-analysis/skills/semgrep, risk: R1}
     - {name: supply-chain-risk-auditor, path: plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor, risk: R1}
@@ -859,9 +869,10 @@ pack:
         not built, and on macOS AFL++ is not given.
     - name: atheris
       path: plugins/testing-handbook-skills/skills/atheris
-      risk: R1
+      risk: R2
       note: >-
-        Its Docker steps need Docker, which a run does not have; atheris itself installs with uv.
+        Its Docker steps run on Haskap's container daemon (rootless Podman, Linux only); atheris
+        itself installs with uv.
     - {name: cargo-fuzz, path: plugins/testing-handbook-skills/skills/cargo-fuzz, risk: R1}
     - name: constant-time-testing
       path: plugins/testing-handbook-skills/skills/constant-time-testing
@@ -884,10 +895,11 @@ pack:
     - {name: libfuzzer, path: plugins/testing-handbook-skills/skills/libfuzzer, risk: R1}
     - name: ossfuzz
       path: plugins/testing-handbook-skills/skills/ossfuzz
-      risk: R1
+      risk: R2
       note: >-
-        OSS-Fuzz's own helper builds in Docker, which a run does not have; its build scripts and
-        fuzzers run here with Clang, make and Rust.
+        OSS-Fuzz's own helper builds its images on Haskap's container daemon (rootless Podman,
+        Linux only, OSS-Fuzz's base images pulled through the run's way out); its build scripts
+        and fuzzers also run here with Clang, make and Rust.
     - {name: ruzzy, path: plugins/testing-handbook-skills/skills/ruzzy, risk: R1}
     - {name: testing-handbook-generator, path: plugins/testing-handbook-skills/skills/testing-handbook-generator, risk: R1}
     - {name: wycheproof, path: plugins/testing-handbook-skills/skills/wycheproof, risk: R1}
@@ -906,9 +918,9 @@ pack:
         source), not part of this pack; its Semgrep, Clang and Java steps run here.
     - name: trailmark
       path: plugins/trailmark/skills/trailmark
-      risk: R1
+      risk: R2
       note: >-
-        Its kind steps need Docker, which a run does not have.
+        Its kind steps run on Haskap's container daemon (rootless Podman, Linux only).
     - {name: trailmark-finding-triage, path: plugins/trailmark/skills/trailmark-finding-triage, risk: R1}
     - {name: trailmark-review-gate, path: plugins/trailmark/skills/trailmark-review-gate, risk: R0}
     - {name: trailmark-structural, path: plugins/trailmark/skills/trailmark-structural, risk: R1}
@@ -1138,6 +1150,8 @@ network:
   web: public
 sandbox:
   workspace: rw
+  # A real container daemon for its Docker and kind steps (harness.runtime.podman_engine).
+  needs: [container-daemon]
 compute:
   local: true
   machine: true
@@ -1160,9 +1174,10 @@ risk:
     - "With your GitHub account connected, its gh skills can comment on, label and close issues and pull requests: that acts in the world. Every gh command is checked first."
     - Its skills run scanners, fuzzers, compilers and their own scripts on your code in the sandbox; every command is checked first.
     - "What they fetch when they run (PyPI packages, crates, npm and Go modules, Solidity compilers, rule sets) comes from the public web through Haskap's one way out, each connection recorded, and its build scripts run in the sandbox."
+    - "Its Docker and kind steps build and run containers on a real container daemon (rootless Podman, in a sandbox of its own). The images they pull come from public registries, and what runs inside them (a project's Dockerfile, OSS-Fuzz's build scripts, a whole Kubernetes cluster for kind) is code no one here has read. The containers reach the web only through Haskap's one way out, each connection recorded, and see only the run's own folders, but they hold more than the sandbox's own tools do."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py,
-            tests/entries/test_trail_of_bits_tools.py]
+            tests/entries/test_trail_of_bits_tools.py, tests/entries/test_podman_engine.py]
   live: [claude_sub, chatgpt_sub]
 # Its own steps, from its skills (catalog_upstream/trail-of-bits-skills/plugins/*/skills/):
 # differential-review's risk-ranked review of a change, sharp-edges' and variant-analysis' hunts, fp-check's
