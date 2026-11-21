@@ -27,10 +27,10 @@ pytestmark = [pytest.mark.browser,
 
 SHOTS = shots_folder("theme-styles")
 ROOT = Path(__file__).resolve().parents[2]
-BUILTIN = ["pearl", "smoke", "midnight", "ocean", "graphite", "parchment", "swiss", "terminal", "paper", "poster"]
+BUILTIN = ["pearl", "ocean", "graphite", "parchment", "swiss", "terminal", "paper", "poster", "blueprint", "neon"]
 # What each built-in theme is made of: material, corners, text font family (its first name).
-STYLE = {"pearl": ("opal", "rounded", "Geist"), "smoke": ("opal", "rounded", "Geist"),
-         "midnight": ("opal", "rounded", "Geist"), "ocean": ("opal", "rounded", "Geist"),
+STYLE = {"pearl": ("opal", "rounded", "Geist"), "ocean": ("opal", "rounded", "Geist"),
+         "blueprint": ("outlined", "slight", "DM Sans"), "neon": ("solid", "rounded", "Plus Jakarta Sans"),
          "graphite": ("flat", "pill", "Inter"), "parchment": ("solid", "rounded", "DM Sans"),
          "swiss": ("flat", "sharp", "Inter"), "terminal": ("outlined", "sharp", "JetBrains Mono"),
          "paper": ("flat", "slight", "Source Serif 4"), "poster": ("solid", "pill", "Outfit")}
@@ -90,15 +90,18 @@ def _shot(page, name: str) -> None:
         page.shot(SHOTS / f"{name}.png")
 
 
-# WCAG 2.x contrast between two CSS rgb() colors.
-def _contrast(a: str, b: str) -> float:
+# Relative luminance (WCAG 2.x) of a CSS rgb() color.
+def _lum(c: str) -> float:
     import re
 
-    def lum(c):
-        v = [int(x) / 255 for x in re.findall(r"[\d.]+", c)[:3]]
-        v = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
-        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
-    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    v = [float(x) / 255 for x in re.findall(r"[\d.]+", c)[:3]]
+    v = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+
+
+# WCAG 2.x contrast between two CSS rgb() colors.
+def _contrast(a: str, b: str) -> float:
+    hi, lo = sorted((_lum(a), _lum(b)), reverse=True)
     return (hi + 0.05) / (lo + 0.05)
 
 
@@ -138,8 +141,8 @@ def test_the_background_is_none_by_default_and_every_theme_is_a_tile(served, tmp
     assert home == {"layer": True, "hidden": True, "renderer": "off", "image": "none", "effect": "off",
                     "theme": "pearl", "material": "opal"}, home
     assert [t["id"] for t in tiles] == BUILTIN, tiles
-    assert [t["name"] for t in tiles][:4] == ["Opal · Pearl", "Opal · Smoke", "Opal · Midnight", "Opal · Ocean"]
-    assert not any("Opal" in t["name"] for t in tiles[4:]), tiles
+    assert [t["name"] for t in tiles][:2] == ["Opal", "Opal · Ocean"]
+    assert not any("Opal" in t["name"] for t in tiles[2:]), tiles
     assert [t["pressed"] for t in tiles] == ["true"] + ["false"] * (len(BUILTIN) - 1)
     assert all(t["logo"].split("?")[0] == "/assets/haskap.png" for t in tiles), tiles
     assert more == 0
@@ -227,6 +230,10 @@ def test_every_theme_applies_its_corners_material_and_fonts(served, tmp_path, sc
     # Every theme is distinct at a glance: no two share background, material, corners and font.
     looks = {(got[t]["bg"], got[t]["material"], got[t]["corners"], got[t]["body"]) for t in BUILTIN}
     assert len(looks) == len(BUILTIN)
+    # A real light mode and a real dark mode: no theme is dark in both, or light in both.
+    for theme in BUILTIN:
+        page_lum = _lum(got[theme]["bg"])
+        assert (page_lum > 0.4) if scheme == "light" else (page_lum < 0.12), (theme, scheme, got[theme]["bg"])
 
 
 # The pop-up's state: its title, the step marked current, the step's heading, Back/Next/Save shown.
@@ -257,10 +264,10 @@ def test_the_theme_popup_creates_saves_edits_duplicates_and_deletes(served, tmp_
         page.click("#tw-next")
         second = page.js(WIZARD)
         # 2. Colors: a hard-to-read text color is flagged; then a readable accent.
-        page.js("""const t = document.getElementById('tw-color-ink'); t.value = '#1A1F1A'; t.dispatchEvent(new Event('input')); return 1""")
+        page.js("""const t = document.getElementById('tw-color-ink'); t.value = '#E8EDE8'; t.dispatchEvent(new Event('input')); return 1""")
         warned = page.js("return document.querySelector('[data-part=theme-contrast]').textContent")
-        page.js("""const t = document.getElementById('tw-color-ink'); t.value = '#D2F5CE'; t.dispatchEvent(new Event('input'));
-            const a = document.getElementById('tw-color-accent'); a.value = '#FFB000'; a.dispatchEvent(new Event('input')); return 1""")
+        page.js("""const t = document.getElementById('tw-color-ink'); t.value = '#0F2A12'; t.dispatchEvent(new Event('input'));
+            const a = document.getElementById('tw-color-accent'); a.value = '#8A5A00'; a.dispatchEvent(new Event('input')); return 1""")
         fine = page.js("return document.querySelector('[data-part=theme-contrast]').textContent")
         _shot(page, "wizard-2-colors")
         page.click("#tw-next")
@@ -358,7 +365,7 @@ def test_the_theme_popup_creates_saves_edits_duplicates_and_deletes(served, tmp_
     assert refused == ["Give the theme a name.", True], refused
     assert saved["name"] == "Evening" and saved["current"] == saved["id"] and saved["tile"] == "Evening", saved
     assert (saved["corners"], saved["material"], saved["shadows"]) == ("pill", "solid", "hard"), saved
-    assert saved["body"].replace('"', '').startswith('Outfit') and saved["accent"].upper() == "#FFB000", saved
+    assert saved["body"].replace('"', '').startswith('Outfit') and saved["accent"].upper() == "#8A5A00", saved
     assert saved["effect"] == "tide" and saved["renderer"] == "tide" and saved["pressed"] == "true", saved
     assert reloaded == [saved["id"], "pill", "tide"], reloaded
     assert edit_title == "Edit Evening" and name_kept == "Evening" and save_label == "Save changes"
@@ -398,7 +405,7 @@ def test_backgrounds_an_animation_and_a_picture_through_indexeddb(served, tmp_pa
         aurora = page.js("""const l = document.querySelector('.haskap-backdrop');
             return [HaskapBackdrop.get().effect, l.dataset.renderer, l.hidden, document.querySelector('.as-background-row span').textContent]""")
         drawn = {}
-        for effect in ("aurora", "silk", "tide", "grid", "fireflies"):
+        for effect in ("aurora", "silk", "tide", "grid", "fireflies", "mesh", "constellation", "rain", "contours", "bokeh"):
             drawn[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}}}); await new Promise(r => setTimeout(r, 120));
                 const l = document.querySelector('.haskap-backdrop');
                 return [l.dataset.renderer, l.hidden, l.getAnimations({{subtree: true}}).length > 0 || {json.dumps(effect)} === 'silk']""")
@@ -497,7 +504,7 @@ def test_reduced_motion_gives_a_still_frame_and_a_hidden_tab_stops_it(served, tm
     still, moving = {}, {}
     page = _open(served, tmp_path, reduced=True)
     try:
-        for effect in ("aurora", "tide", "grid", "fireflies"):
+        for effect in ("aurora", "tide", "grid", "fireflies", "mesh", "constellation", "rain", "contours", "bokeh"):
             still[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}}}); await new Promise(r => setTimeout(r, 100));
                 const l = document.querySelector('.haskap-backdrop');
                 return [l.hidden, l.dataset.renderer, l.dataset.animate, l.getAnimations({{subtree: true}}).length]""")
@@ -514,11 +521,20 @@ def test_reduced_motion_gives_a_still_frame_and_a_hidden_tab_stops_it(served, tm
         moving["back"] = page.js("""Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});
             document.dispatchEvent(new Event('visibilitychange')); const l = document.querySelector('.haskap-backdrop');
             return [l.hidden, l.dataset.animate]""")
+        for effect in ("mesh", "constellation", "rain", "contours", "bokeh"):
+            moving[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}}}); await new Promise(r => setTimeout(r, 100));
+                const l = document.querySelector('.haskap-backdrop'), on = [l.hidden, l.dataset.animate, l.getAnimations({{subtree: true}}).length > 0];
+                Object.defineProperty(document, 'hidden', {{configurable: true, get: () => true}}); document.dispatchEvent(new Event('visibilitychange'));
+                const off = [l.hidden, l.dataset.animate];
+                Object.defineProperty(document, 'hidden', {{configurable: true, get: () => false}}); document.dispatchEvent(new Event('visibilitychange'));
+                return [on, off]""")
         assert page.errors == [], page.errors
     finally:
         page.close()
     for effect, got in still.items():
         assert got == [False, effect, "false", 0], (effect, got)
+    for effect in ("mesh", "constellation", "rain", "contours", "bokeh"):
+        assert moving.pop(effect) == [[False, "true", True], [True, "false"]], effect
     assert moving == {"tide": [False, "true", True], "hidden": [True, "false"], "back": [False, "true"]}, moving
 
 
@@ -559,3 +575,182 @@ def test_no_sideways_scroll_at_1280_and_390(served, tmp_path, width, scheme):
     for where, got in seen.items():
         assert got["page"] <= 0 and got["sheet"] <= 0 and got["body"] <= 0 and not got["wide"], (where, got)
     assert order == ([True, False] if width < 500 else [False, False]) or (width >= 500 and order[1] is False), order
+
+
+
+# Each new animation, drawn in light and dark (screenshots), visible and moving in both.
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_new_animations_draw_in_light_and_dark(served, tmp_path, scheme):
+    page = _open(served, tmp_path, scheme=scheme)
+    seen = {}
+    try:
+        for effect in ("mesh", "constellation", "rain", "contours", "bokeh"):
+            seen[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}, intensity: .35}}); await new Promise(r => setTimeout(r, 600));
+                const l = document.querySelector('.haskap-backdrop'), part = l.querySelector('[data-only~={effect}]');
+                const r = part.getBoundingClientRect();
+                return [l.dataset.renderer, l.hidden, getComputedStyle(part).display, r.width > 0 && r.height > 0, part.querySelectorAll('*').length]""")
+            _shot(page, f"animation-{effect}-{scheme}")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    for effect, (renderer, hidden, display, sized, parts) in seen.items():
+        assert renderer == effect and not hidden and display == "block" and sized and parts >= 4, (effect, seen[effect])
+
+
+# Every variant of every theme (the dots under its tile), applied by its dot, reads in light and
+# dark: text, links and the primary button's words; the dot says it is chosen.
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_every_variant_reads_in_light_and_dark(served, tmp_path, scheme):
+    page = _open(served, tmp_path, scheme=scheme)
+    got = {}
+    try:
+        _look(page)
+        dots = page.js("return [...document.querySelectorAll('.as-variant-dot')].map(d => [d.dataset.theme, d.dataset.variant, d.getAttribute('aria-label')])")
+        per = {}
+        for theme, variant, _label in dots:
+            per.setdefault(theme, []).append(variant)
+        _shot(page, f"variant-dots-{scheme}")
+        for theme, variant, label in dots:
+            page.js(f"document.getElementById('variant-{theme}-{variant}').click(); return 1")
+            got[(theme, variant)] = page.js(f"""await until(() => HaskapAppearance.current() === {json.dumps(theme)} && HaskapAppearance.variant() === {json.dumps(variant)});
+                const b = document.createElement('button'); b.className = 'primary'; b.textContent = 'Go'; const a = document.createElement('a'); a.href = '#x'; a.textContent = 'link';
+                document.body.append(b, a); const out = {{bg: getComputedStyle(document.body).backgroundColor, ink: getComputedStyle(document.body).color,
+                  link: getComputedStyle(a).color, primary: [getComputedStyle(b).color, getComputedStyle(b).backgroundColor],
+                  pressed: document.getElementById('variant-{theme}-{variant}').getAttribute('aria-pressed'),
+                  current: document.querySelector('.as-theme-current').textContent}}; b.remove(); a.remove(); return out""")
+        page.js("document.getElementById('variant-graphite-blue').click(); await until(() => HaskapAppearance.variant() === 'blue'); return 1")
+        _shot(page, f"variant-graphite-blue-{scheme}")
+        stored = page.js("const p = JSON.parse(localStorage.getItem('haskap.appearance.v1')); return [p.theme, p.variant]")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    assert sorted(per) == sorted(BUILTIN) and all(3 <= len(v) <= 5 and v[0] == "base" for v in per.values()), per
+    for key, g in got.items():
+        assert _contrast(g["ink"], g["bg"]) >= 4.5 and _contrast(g["link"], g["bg"]) >= 4.5, (key, g)
+        assert _contrast(*g["primary"]) >= 4.5 and g["pressed"] == "true", (key, g)
+        assert (_lum(g["bg"]) > 0.4) if scheme == "light" else (_lum(g["bg"]) < 0.15), (key, g)
+    # A variant changes the look: the accent differs from the theme's own.
+    for theme, variants in per.items():
+        accents = {got[(theme, v)]["primary"][1] for v in variants}
+        bgs = {got[(theme, v)]["bg"] for v in variants}
+        assert len(accents) + len(bgs) - 1 >= len(variants), (theme, accents, bgs)
+    assert got[("graphite", "blue")]["current"] == "In use: Graphite · Blue"
+    assert stored == ["graphite", "blue"]
+
+
+# Opal at night: the glass panels (sidebar, composer, a pop-up) keep a visible edge and blur, and
+# every text on them reads: light text on the dark glass, never white on white or black on black.
+OPAL_DARK = """const blend = (el) => { const rgba = s => { const a = s.match(/[\\d.]+/g).map(Number); return [a[0], a[1], a[2], a[3] ?? 1]; };
+    let layers = []; for (let e = el; e; e = e.parentElement) layers.unshift(rgba(getComputedStyle(e).backgroundColor));
+    const c = layers.reduce((b, f) => [0, 1, 2].map(i => f[i] * f[3] + b[i] * (1 - f[3])), [0, 0, 0]);
+    return 'rgb(' + c.map(Math.round).join(', ') + ')'; };
+  const s = sheet('Probe', 'set-pop'), sh = s.wrap.querySelector('.sheet'); sh.querySelector('.body').append(Object.assign(document.createElement('p'), {textContent: 'Words'}));
+  const side = document.querySelector('.side'), box = document.querySelector('.composer .box'), ta = document.querySelector('.composer textarea');
+  const sideText = side.querySelector('.mainnav a') || side;
+  const out = {side: [getComputedStyle(sideText).color, blend(side)], composer: [getComputedStyle(ta).color, blend(box)],
+    sheet: [getComputedStyle(sh.querySelector('.body p')).color, blend(sh)],
+    sideShadow: getComputedStyle(side).boxShadow, boxShadow: getComputedStyle(box).boxShadow,
+    blur: getComputedStyle(side).backdropFilter, bg: getComputedStyle(document.body).backgroundColor};
+  s.close(); return out;"""
+
+
+def test_opal_works_in_dark_mode(served, tmp_path):
+    page = _open(served, tmp_path, scheme="dark")
+    got = {}
+    try:
+        for theme in ("pearl", "ocean"):
+            page.js(f"HaskapAppearance.choose({json.dumps(theme)}); location.hash = '';"
+                    " await until(() => document.querySelector('[data-part=welcome]')); await new Promise(r => setTimeout(r, 200)); return 1")
+            got[theme] = page.js(OPAL_DARK)
+            _shot(page, f"opal-dark-{theme}")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    for theme, g in got.items():
+        assert _lum(g["bg"]) < 0.05, (theme, g)
+        for part in ("side", "composer", "sheet"):
+            fg, bg = g[part]
+            assert _contrast(fg, bg) >= 4.5 and _lum(fg) > _lum(bg), (theme, part, g[part])
+        assert "blur" in g["blur"], (theme, g)
+        # The glass edge at night: a fine light line inset all round (--chrome-line).
+        assert "inset" in g["sideShadow"] and "inset" in g["boxShadow"], (theme, g)
+
+
+# Describe a theme, on the provider stand-in (never a live model): Settings' Describe a theme opens
+# the pop-up at its description box; an answer that is not a theme is refused in plain words; the
+# next one fills the pages (a hard-to-read colour fixed and said), names the model it came from,
+# offers Try again, and saves like any theme. Each request went through Haskap's proxy to the
+# stand-in. With no model connected the pop-up says so and opens Models.
+def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
+    from harness.runtime import credentials, provider_keys
+    from harness.runtime import proxy as proxy_mod
+    from harness.ui import theme_maker
+    from tests.support import provider_standin
+    from tests.ui.test_theme_maker import GOOD, MODEL
+
+    srv = provider_standin.start()
+    for k, v in srv.upstream().items():
+        monkeypatch.setitem(proxy_mod.UPSTREAM, k, v)
+    provider_keys.save("anthropic", provider_standin.GOOD["anthropic"])
+    monkeypatch.setattr(credentials, "_SECRETS", dict(credentials._SECRETS))
+    credentials.apply_saved_provider_keys()
+    monkeypatch.setattr(theme_maker, "connection", lambda state: (MODEL, ""))
+    low = json.loads(json.dumps(GOOD))
+    low["light"]["dim"] = "#C9BFB2"            # pale secondary text on a pale page: fixed
+    answers = ["Sorry, I can't do JSON today.", json.dumps(low)]
+    srv.script = lambda provider, body, n: {"text": answers[min(n, len(answers) - 1)]}
+    page = _open(served, tmp_path)
+    try:
+        _look(page)
+        page.click("#as-describe-theme")
+        page.js("await until(() => document.activeElement && document.activeElement.id === 'tw-describe'); return 1")
+        page.type("cozy autumn library")
+        _shot(page, "describe-1-typed")
+        page.click("#tw-make")
+        refused = page.js("await until(() => /not a theme/.test(document.getElementById('tw-describe-status').textContent), 30000);"
+                          " return document.getElementById('tw-describe-status').textContent")
+        page.click("#tw-make")
+        page.js("await until(() => document.querySelector('[data-part=theme-wizard] [aria-current=step]').id === 'tw-step-colors', 30000); return 1")
+        made = page.js("""const p = document.querySelector('.tw-preview');
+            return {bar: document.querySelector('[data-part=theme-made]').textContent, bg: p.style.getPropertyValue('--bg').trim(),
+                    corners: p.dataset.corners, material: p.dataset.material}""")
+        _shot(page, "describe-2-made")
+        page.click("#tw-try-again")
+        again = page.js("""await until(() => document.getElementById('tw-describe')); return {box: document.getElementById('tw-describe').value,
+            button: document.getElementById('tw-make').textContent, said: document.getElementById('tw-describe-status').textContent}""")
+        page.click("#tw-step-name")
+        name = page.js("return document.getElementById('tw-name').value")
+        page.click("#tw-save")
+        page.js("await until(() => !document.querySelector('[data-part=theme-wizard]') && HaskapAppearance.getPreferences().savedThemes.length === 1); return 1")
+        saved = page.js("""const t = HaskapAppearance.getPreferences().savedThemes[0];
+            return {name: t.name, current: HaskapAppearance.current() === t.id, effect: HaskapBackdrop.get().effect, font: t.text.bodyFont,
+                    dim: t.colors.light.dim, bg: t.colors.light.background}""")
+        _shot(page, "describe-3-saved")
+        # No model connected: said, with the way to Models.
+        monkeypatch.setattr(theme_maker, "connection", lambda state: ("", "Haskap has no model yet."))
+        _look(page)
+        page.click("#as-describe-theme")
+        page.js("await until(() => document.activeElement && document.activeElement.id === 'tw-describe'); return 1")
+        page.type("anything")
+        page.click("#tw-make")
+        none = page.js("await until(() => document.getElementById('tw-open-models'), 30000); return document.getElementById('tw-describe-status').textContent")
+        _shot(page, "describe-4-no-model")
+        page.click("#tw-open-models")
+        opened = page.js("await until(() => location.hash === '#settings/models' && !document.querySelector('[data-part=theme-wizard]'), 15000); return location.hash")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+        srv.shutdown()
+    assert "The answer was not a theme Haskap can use: the answer was not JSON" in refused, refused
+    assert MODEL in made["bar"] and "cozy autumn library" in made["bar"], made
+    assert made["bg"].upper() == GOOD["light"]["background"] and (made["corners"], made["material"]) == ("rounded", "solid"), made
+    assert again["box"] == "cozy autumn library" and again["button"] == "Try again", again
+    assert again["said"].startswith("Made by " + MODEL) and "1 color was made easier to read" in again["said"], again
+    assert name == "Autumn library"
+    assert saved["name"] == "Autumn library" and saved["current"] and saved["effect"] == "bokeh", saved
+    assert saved["font"] == "sourceserif" and theme_maker.contrast(saved["dim"], saved["bg"]) >= 4.5, saved
+    # Both requests reached the stand-in through Haskap's proxy, as Haskap's own rules and the words.
+    assert [x["path"] for x in srv.posts] == ["/v1/messages", "/v1/messages"], srv.posts
+    assert all(x["body"]["system"] == theme_maker.instructions() for x in srv.posts)
+    assert srv.posts[0]["body"]["messages"][0]["content"][0]["text"] == "Make a theme for: cozy autumn library"
+    assert "Settings, Models" in none and opened == "#settings/models", none

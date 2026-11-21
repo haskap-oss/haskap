@@ -22,8 +22,9 @@ for (const name of ['control_states.js','agent_settings.js']) vm.runInContext(fs
 const appearance = fs.readFileSync(path.join(root, 'harness/ui/page/appearance_studio.js'),'utf8');
 const appearanceContext = vm.createContext({});
 // Every built-in theme's palette, light and dark (page/appearance_studio.js BUILTIN).
-vm.runInContext(['COLORS = ','MAP = ','STYLE_DEFAULT=','BASE=','pal='].map(name=>appearance.match(new RegExp('const '+name.replace(/[=]/,'\\s*=')+'[^\\n]+'))[0]).join('\n') + '\n' + appearance.match(/const BUILTIN = \[[\s\S]*?\n  \];/)[0] + '\n' + appearance.slice(appearance.indexOf('  function onAccent('),appearance.indexOf('  function regionNodes(')),appearanceContext);
-const palettes = vm.runInContext("BUILTIN.flatMap(t=>['light','dark'].map(s=>[t.id+' '+s,COLORS.map(k=>paletteOf(t.colors,s)[k])]))", appearanceContext);
+vm.runInContext(['COLORS = ','MAP = ','STYLE_DEFAULT=','BASE=','pal=','V=','clone = '].map(name=>appearance.match(new RegExp('const '+name.replace(/[=]/,'\\s*=')+'[^\\n]+'))[0]).join('\n') + '\n' + appearance.match(/const BUILTIN = \[[\s\S]*?\n  \];/)[0] + '\n' + appearance.slice(appearance.indexOf('  function onAccent('),appearance.indexOf('  function regionNodes(')),appearanceContext);
+// Every variant of every built-in theme (the dots under its tile), light and dark.
+const palettes = vm.runInContext("BUILTIN.flatMap(t=>t.variants.flatMap(v=>['light','dark'].map(s=>[t.id+' '+v.id+' '+s,COLORS.map(k=>paletteOf(variantColors(t,v.id),s)[k])])))", appearanceContext);
 palettes.push(['custom purple',['#481866','#FFFFFF','#7A3FB0','#582078','#F0E8FF','#997AAA']],['custom yellow',['#FAF5D9','#2F2F22','#FFFF00','#FFFEF5','#53533B','#AABBAA']],['custom magenta',['#080809','#FFFFFF','#FF00FF','#151515','#EEEEEE','#555555']]);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(),'haskap-control-css-'));
 const proc = spawn(chrome,['--headless=new','--disable-gpu','--no-sandbox','--no-first-run','--no-default-browser-check','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});

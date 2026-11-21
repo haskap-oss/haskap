@@ -140,19 +140,20 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
         # Voice and look: every theme as a tile drawn in its own style, Create a theme (a pop-up),
         # the speech model.
         page.js("document.getElementById('settings-nav-look').click();"
-                " await until(() => document.getElementById('theme-smoke') && document.getElementById('voice-settings'), 15000); return 1")
+                " await until(() => document.getElementById('theme-terminal') && document.getElementById('voice-settings'), 15000); return 1")
         look = page.js("""return {hash: location.hash, title: document.getElementById('settings-heading').innerText,
             tiles: [...document.querySelectorAll('#theme-tiles .as-theme-tile')].map(b => b.querySelector('.as-theme-name').innerText),
             create: (document.getElementById('as-create-theme') || {}).textContent,
             fold: !!document.getElementById('appearance-customize'),
             voice: !!document.querySelector('#settings-group-voice [data-part=haskap-voice] select'),
             studio: !!document.querySelector('#settings-group-appearance .appearance-studio')}""")
-        # A dark look is a theme of its own (Opal · Smoke, Midnight, ...), kept in this browser.
-        page.js("document.getElementById('theme-smoke').click(); return 1")
+        # A theme follows light and dark (every theme has both): Terminal in light mode is light,
+        # kept in this browser.
+        page.js("document.getElementById('theme-terminal').click(); return 1")
         appearance = page.js("""const bg = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number);
             return {dark: bg.reduce((a, b) => a + b, 0) < 3 * 96,
             stored: JSON.parse(localStorage.getItem('haskap.appearance.v1') || '{}').theme || '',
-            pressed: document.getElementById('theme-smoke').getAttribute('aria-pressed'),
+            pressed: document.getElementById('theme-terminal').getAttribute('aria-pressed'),
             hide: !document.getElementById('hideUnreadable')}""")
         page.js("window.HaskapAppearance.choose('pearl'); return 1")
         # System: Conversations, Storage, This installation.
@@ -188,7 +189,8 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert ai["nav"] == ai["titles"] == ["Models", "Machines", "Memory", "Voice and look", "Access & devices", "System"]
     assert "Approval" not in ai["nav"] and "Appearance" not in ai["nav"]
     assert ai["current"] == "Models"
-    assert "gemini" not in ai["text"].lower() and "google" not in ai["text"].lower()
+    # The Gemini API is a key connection (202d71e1): offered once, among the others to connect.
+    assert ai["text"].count("Gemini API") == 1, ai["text"]
     assert access["lead"] == ai["leads"]["access"]
     assert access["focus"] == "settings-heading"
     for word in ("PC 1", "PC 2", "this computer", "sign-in link"):
@@ -199,7 +201,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert machines["local"] and machines["add"] and machines["checker"] and machines["limits"] == 3
     assert not machines["tools"] and machines["disclosures"] == 0
     assert look["hash"] == "#settings/look" and look["title"] == "Voice and look"
-    assert look["tiles"][:3] == ["Opal · Pearl", "Opal · Smoke", "Opal · Midnight"] and len(look["tiles"]) == 10, look
+    assert look["tiles"][:3] == ["Opal", "Opal · Ocean", "Graphite"] and len(look["tiles"]) == 10, look
     assert look["create"] == "Create a theme" and not look["fold"] and look["studio"] and look["voice"], look
     assert system["hash"] == "#settings/system" and system["title"] == "System" and system["lead"] == ai["leads"]["system"]
     # (Installed entries comes last, and only when an installed entry has something to set up:
@@ -207,7 +209,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert [c for c in system["cards"] if c != "Installed entries"] == [
         "Conversations", "Storage", "This installation"], system
     assert not system["look"], "the appearance studio moved to Voice and look"
-    assert appearance["dark"] and appearance["stored"] == "smoke" and appearance["pressed"] == "true" and appearance["hide"], appearance
+    assert not appearance["dark"] and appearance["stored"] == "terminal" and appearance["pressed"] == "true" and appearance["hide"], appearance
     assert chrome == {"back": False, "title": "hidden", "tab": "Settings"}, chrome
 
 
