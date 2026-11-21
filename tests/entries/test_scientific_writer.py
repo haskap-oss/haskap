@@ -68,7 +68,7 @@ def test_its_release_and_the_skills_it_offers():
     assert m.pack.intercept == ("openrouter.ai",)
     assert [r.model_dump() for r in m.pack.tool_routes] == [
         {"provider": "openrouter", "base_url_env": "OPENROUTER_BASE_URL",
-         "key_env": "OPENROUTER_API_KEY"}]
+         "key_env": "OPENROUTER_API_KEY", "plan": False}]
     assert m.network.hosts == HOSTS
     # Its pinned TeX (TinyTeX, with the poster packages in a tree of its own), pdftoppm and
     # Python, with Google Scholar's scraper and the OpenAI client markitdown's AI conversion
