@@ -117,6 +117,35 @@
   // An ISO time as the local hour and minute on a 24-hour clock ("14:05"); '' when it cannot be read.
   const clock = iso => { const d = new Date(iso || ''); return isNaN(d) ? ''
     : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  // A duration in seconds in words, as a step's details say it ("45 s", "3 min 12 s", "1 h 4 min");
+  // '' when unknown.
+  function durWords(sec) {
+    if (sec == null || !isFinite(sec)) return '';
+    sec = Math.max(0, Math.round(sec));
+    if (sec < 60) return sec + ' s';
+    const m = Math.floor(sec / 60), r = sec % 60;
+    if (m < 60) return m + ' min' + (r ? ' ' + r + ' s' : '');
+    return Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+  }
+  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
+    'October', 'November', 'December'];
+  const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  // When a standing request was said (its local date, "YYYY-MM-DD"), as the reason beside the setting
+  // it decided: "you asked today", "you asked yesterday", "you asked on Tuesday" within the last 7
+  // days, else "you asked on 3 November" (with the year when it is not this one). Several requests:
+  // the latest. '' when none has a date. now: the time it is said at (tests).
+  function askedWords(asked, now) {
+    const days = (asked || []).map(a => /^(\d{4})-(\d{2})-(\d{2})$/.exec(String((a && a.said) || '')))
+      .filter(Boolean).map(m => new Date(+m[1], +m[2] - 1, +m[3]));
+    if (!days.length) return '';
+    const d = days.reduce((a, b) => (b > a ? b : a));
+    const t = now ? new Date(now) : new Date(), today = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    const ago = Math.round((today - d) / 86400000);
+    if (ago <= 0) return 'you asked today';
+    if (ago === 1) return 'you asked yesterday';
+    if (ago < 7) return 'you asked on ' + DAY_NAMES[d.getDay()];
+    return 'you asked on ' + d.getDate() + ' ' + MONTH_NAMES[d.getMonth()] + (d.getFullYear() !== today.getFullYear() ? ' ' + d.getFullYear() : '');
+  }
   // The node's model (recorded, else planned); {} when neither.
   const modelOf = n => (n.model && n.model.name) ? n.model : (n.planned_model || {});
   // The node's connection (recorded, else planned); {} when neither.
@@ -248,6 +277,9 @@
 .g-panel ul{margin:0;padding-left:18px} .g-panel li{margin:3px 0}
 .g-panel .g-links{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .g-panel .g-links button{min-height:30px;font-size:13px;text-align:left}
+.g-panel .g-why{color:var(--dim);font-size:12.5px}
+.g-panel .g-step-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.g-panel .g-step-acts button{min-height:32px;font-size:13px}
 .g-flash{outline:2px solid var(--accent);outline-offset:2px;border-radius:min(6px,var(--r-cap))}
 .g-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:640px){
@@ -3486,6 +3518,64 @@ body.g-full-open{overflow:hidden}
   }
 
   // ---------------------------------------------------------------- details
+  // A run's step state as its details say it now.
+  const NOW_WORD = {working: 'Running', planned: 'Not started yet', completed: 'Finished', waiting: 'Waiting',
+    not_reached: 'Not reached', failed: 'Failed', stopped: 'Stopped', paused: 'Paused'};
+  // A usage window's name as the limit it is ("5-hour window" -> "5-hour limit", "Weekly window" ->
+  // "weekly limit").
+  const limitWords = w => { const t = String(w || 'usage').replace(/\bwindow\b/i, 'limit'); return /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t; };
+  // A dim reason or note after a fact's value ("· you asked on Tuesday").
+  const quiet = (text, part) => { const e = h('span', 'g-why', text); if (part) e.dataset.part = part; return e; };
+  // The facts of a run's step, from its "details" (harness/ui/step_details.py), in the order the
+  // details panel shows them: Now (its state, its time so far or what it took, how long it usually
+  // takes when Haskap knows), Runs on (the machine, and "you asked on ..." when a standing request
+  // decided it), Agent, Model (the model on the connection paying for it, and Spread's reason when
+  // Spread chose it), Spent (money billed, its requests, the plan's usage limit used while it
+  // works), Using (the pinned tool and its progress), Takes and Makes ("not made yet" until it is).
+  // fact(k, v, part) appends one; runsWho is the agent the card names when the details name none.
+  function stepFacts(s, n, runsWho, fact) {
+    const now = h('span'); now.append(h('b', 'g-now', NOW_WORD[s.state] || STATE_WORD[s.state] || s.state));
+    const running = !!s.start && !s.end;
+    if (running && !isNaN(Date.parse(s.start))) {
+      const t = h('span', null, durWords((Date.now() - Date.parse(s.start)) / 1000)); t.dataset.sinceWords = s.start;
+      now.append(' · ', t, ' so far');
+    } else if (s.end && s.elapsed_s != null) now.append(' · took ' + durWords(s.elapsed_s));
+    if (s.usual && s.usual.seconds) {
+      const u = h('span', null, ' · ' + (s.usual.seconds < 60 ? 'usually under a minute' : 'usually about ' + Math.max(1, Math.round(s.usual.seconds / 60)) + ' min'));
+      u.title = s.usual.basis === 'your runs' ? 'From your ' + s.usual.runs + ' earlier run' + (s.usual.runs === 1 ? '' : 's') + ' of it' : 'From Haskap’s own tests of it';
+      u.dataset.part = 'graph-step-usual'; now.append(u);
+    }
+    fact('Now', now, 'graph-step-now');
+    const on = h('span', null, (s.machine || {}).name || 'This computer');
+    const asked = askedWords(s.asked);
+    if (asked) { const r = quiet(' · ' + asked, 'graph-step-asked'); r.title = (s.asked || []).map(a => '“' + a.text + '”').join('; '); on.append(r); }
+    fact('Runs on', on, 'graph-step-machine');
+    fact('Agent', s.agent || runsWho, 'graph-step-agent');
+    if (s.model && s.model.ref) {
+      const md = h('span', null, s.model.name + (s.connection && s.connection.name ? ' on ' + s.connection.name : ''));
+      if (s.spread && s.model_why) md.append(quiet(' · ' + s.model_why, 'graph-step-spread'));
+      fact('Model', md, 'graph-model').dataset.ref = s.model.ref;
+    }
+    const plan = s.billing === 'plan';
+    let spent;
+    if (!s.calls_model) spent = 'Nothing: it calls no model';
+    else if (s.requests == null) spent = 'Nothing yet';
+    else spent = [plan ? '$0.00 billed' : s.usd != null ? '$' + Number(s.usd).toFixed(2) + ' billed' : '',
+      s.requests + ' request' + (s.requests === 1 ? '' : 's') + (plan ? ' on your plan' : ''),
+      s.limit ? 'plan at ' + s.limit.percent + '% of its ' + limitWords(s.limit.window) : ''].filter(Boolean).join(' · ');
+    fact('Spent', spent, 'graph-step-spent');
+    if (s.using) fact('Using', [s.using.name + (s.using.version ? ' ' + s.using.version : '') + ' (pinned)', s.using.progress, s.using.now].filter(Boolean).join(' · '), 'graph-step-using');
+    if ((n.takes || []).length) fact('Takes', n.takes.join('; '), 'graph-takes');
+    if ((s.makes || []).length) {
+      const mk = h('span');
+      s.makes.forEach((d, i) => {
+        if (i) mk.append('; ');
+        mk.append(d.name);
+        if (!d.made) mk.append(quiet(d.in_progress && d.count ? ' (being made: ' + d.count + (d.expected ? ' of ' + d.expected : '') + ' so far)' : ' (not made yet)'));
+      });
+      fact('Makes', mk, 'graph-makes');
+    } else if ((n.makes || []).length) fact('Makes', n.makes.join('; '), 'graph-makes');
+  }
   // Opens (or redraws) the details panel for node id: its state, note, facts (assignment, model,
   //   progress, timing, result, standing, lineage, visits, outcome, rule), preflight reasons, model
   //   chain, web search, fault, unused helpers, test rules' send-back, connection moves, each run,
@@ -3509,7 +3599,9 @@ body.g-full-open{overflow:hidden}
     const word = STATE_WORD[n.state] || n.state;
     const inRound = n.rounds_view || n.rounds > 1 || (n.kind === 'helper' && n.round);
     p.append(h('div', 'g-sub', [word, n.kind === 'attempt' ? 'an earlier attempt' : n.sub, inRound && n.round ? 'round ' + n.round : '',
-      (n.candidates || []).map(candWord).join(', ')].filter(Boolean).join(' · ')));
+      (n.candidates || []).map(candWord).join(', '),
+      // One of a run's step's own cards: whose step its details are.
+      n.details && id.includes('/') && n.details.name ? 'part of the ' + n.details.name + ' step' : ''].filter(Boolean).join(' · ')));
     if (n.detail && n.detail !== n.assignment) { const tone = ['failed', 'blocked'].includes(n.state) ? 't-err' : ['paused', 'waiting', 'stopped', 'queued', 'interrupted', 'refused'].includes(n.state) ? 't-warn' : '';
       const d = h('div', 'g-note ' + tone, n.detail); d.dataset.part = 'graph-detail-note'; p.append(d); }
     const dl = h('dl');
@@ -3521,7 +3613,11 @@ body.g-full-open{overflow:hidden}
     // card's own name when it already is the agent (a run graph's agent card).
     const runsWho = n.step_agent || n.runs_as ||
       (['agent', 'lead', 'helper', 'doc'].includes(n.kind) ? n.label : '');
-    if (runsWho) fact('Agent', runsWho, 'graph-step-agent');
+    // A run's step (harness/ui/step_details.py): Now, Runs on, Agent, Model, Spent, Using, Takes and
+    // Makes first, read again on every poll; the facts below that would repeat one are left out.
+    const s = n.details;
+    if (s) stepFacts(s, n, runsWho, fact);
+    else if (runsWho) fact('Agent', runsWho, 'graph-step-agent');
     // The Agent profile a custom agent is built on ("Attacker" runs as "Research"), under its name:
     // an explicit profile_name, or the profile its role resolves to (runs_as) when a distinct custom
     // agent name is the Agent. Shown only when it adds something beyond the agent named above (a
@@ -3530,12 +3626,12 @@ body.g-full-open{overflow:hidden}
       (n.step_agent && n.runs_as && n.runs_as !== n.step_agent ? n.runs_as : '');
     if (baseProfile && baseProfile !== runsWho) fact('Agent profile', baseProfile, 'graph-profile');
     if (n.assignment) fact('Assignment', n.assignment, 'graph-assignment');
-    if ((n.takes || []).length) fact('Takes', n.takes.join('; '), 'graph-takes');
-    if ((n.makes || []).length) fact('Makes', n.makes.join('; '), 'graph-makes');
+    if (!s && (n.takes || []).length) fact('Takes', n.takes.join('; '), 'graph-takes');
+    if (!s && (n.makes || []).length) fact('Makes', n.makes.join('; '), 'graph-makes');
     // A loop helper's own question, as its brief gave it.
     if (n.question) fact('Question', n.question, 'graph-question');
     const m = modelOf(n), c = connOf(n);
-    if (m.name || c.name) {
+    if (!s && (m.name || c.name)) {
       const recorded = !n.planned && n.model && n.model.name;
       fact(recorded ? 'Model' : n.not_started ? (n.state === 'refused' ? 'Planned model (not used: it never started)' : 'Planned model (not used yet)') : 'Planned model',
         [m.name, c.name].filter(Boolean).join(' · '), 'graph-model').dataset.ref = m.ref || '';
@@ -3622,6 +3718,20 @@ body.g-full-open{overflow:hidden}
         + (said ? ' ' + said : zero ? ' In this run: ' + (zero.occurred === true ? (zero.reason || 'it ran') + '.' : zero.occurred === false ? 'it did not apply (' + zero.reason + ').' : zero.reason) : ''), 'graph-condition');
     }
     p.append(dl);
+    // A run's step: watch what it does in Activity, or ask Haskap about it (the page's own
+    // handlers, opts.watchStep and opts.askAbout: the question is put in its chat box, not sent).
+    if (s && (st.opts.watchStep || st.opts.askAbout)) {
+      const acts = h('div', 'g-step-acts'); acts.dataset.part = 'graph-step-actions';
+      const about = {node: s.node, name: s.name, card: id};
+      for (const [k, words, fn] of [['watch', 'Watch its output', st.opts.watchStep],
+        ['ask', 'Ask Haskap about it', st.opts.askAbout]]) {
+        if (typeof fn !== 'function') continue;
+        const b = h('button', 'ghost small', words); b.type = 'button'; b.id = st.pfx + 'graph-step-' + k; b.dataset.part = 'graph-step-' + k;
+        b.onclick = () => fn(k === 'ask' ? Object.assign({text: 'Tell me about the ' + s.name + ' step'}, about) : about);
+        acts.append(b);
+      }
+      p.append(acts);
+    }
     if (typeof workflowAgentSettings === 'function') {
       const settings = workflowAgentSettings(n, n.profile_settings || (typeof n.profile === 'object' ? n.profile : n),
         {source: 'profile', recorded: !!st.data.run, part: 'graph-agent-settings',
@@ -3875,6 +3985,7 @@ body.g-full-open{overflow:hidden}
   function ticks(st) {
     if (!visible(st)) return;
     for (const e of st.panel.querySelectorAll('[data-since]')) e.textContent = dur((Date.now() - Date.parse(e.dataset.since)) / 1000);
+    for (const e of st.panel.querySelectorAll('[data-since-words]')) e.textContent = durWords((Date.now() - Date.parse(e.dataset.sinceWords)) / 1000);
   }
 
   // ------------------------------------------------------------------ export
@@ -4164,7 +4275,7 @@ body.g-full-open{overflow:hidden}
   }
   // The public API (see the file header): mount, mountGraph, unmount, shown, refresh, refit,
   // exportPng, state, reveal and round, each by graph key; glyphs and words, the shared tables.
-  window.HaskapGraph = {mount, mountGraph, unmount, shown, refresh: id => { const st = graphs.get(id); if (st) fetchGraph(st); },
+  window.HaskapGraph = {mount, mountGraph, unmount, shown, askedWords, refresh: id => { const st = graphs.get(id); if (st) fetchGraph(st); },
     refit: id => { const st = graphs.get(id); if (st) refit(st); },
     exportPng: (id, o) => { const st = graphs.get(id); return st ? exportPng(st, o) : Promise.resolve(null); },
     exportSvg: (id, o) => { const st = graphs.get(id); return st ? exportSvg(st, o) : Promise.resolve(null); },

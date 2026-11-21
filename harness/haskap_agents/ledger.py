@@ -34,8 +34,8 @@
 #    proposed: [{text, said, at}]   (what the classifier flagged in the person's last message,
 #                                    for Haskap to confirm with remember_request this turn),
 #    plan: {task_version, steps: [{n, entry, agent, does, model, connection, machine,
-#            why: {model, machine}, asked: [{id, text, said}], state, spend_usd, requests,
-#            started, ended, minutes}]} | null,
+#            why: {model, machine}, asked: [{id, text, said}], spread, model_why, state,
+#            spend_usd, requests, started, ended, minutes}]} | null,
 #    runs: [{run_id, state, outcome, model, spent_usd, max_usd, started, at, sig,
 #            steps: [{node, entry, state, requests, usd, started, ended}]}],
 #    deliverables: [{id, run_id, entry, name, kind, version, check, where, at}],
@@ -300,7 +300,10 @@ def _why(led: dict, s: dict, setup: dict) -> dict:
     words = setup.get("words") or {}
     picked = {d.get("sets"): d for d in led["decisions"] if d.get("sets")}
     out = {}
-    if s.get("model"):
+    if s.get("spread") and s.get("model_why"):
+        # The Spread models pill picked it (harness.haskap_agents.spread.assign_steps).
+        out["model"] = str(s["model_why"])
+    elif s.get("model"):
         out["model"] = "the plan step names it"
     elif setup.get("model"):
         d = picked.get("model")
@@ -344,6 +347,8 @@ def _plan(led: dict, ev: dict, at: float) -> bool:
                "asked": [{"id": str(a.get("id") or ""), "text": str(a.get("text") or ""),
                           "said": str(a.get("said") or "")}
                          for a in s.get("asked") or [] if isinstance(a, dict)],
+               # Spread's pick and its reason, as the step records them (spread.assign_steps).
+               "spread": bool(s.get("spread")), "model_why": str(s.get("model_why") or ""),
                "state": "planned", "spend_usd": None, "requests": None, "started": "",
                "ended": "", "minutes": None}
         row["why"] = _why(led, {**s, "asked": row["asked"]}, setup)

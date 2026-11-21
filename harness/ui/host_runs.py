@@ -45,7 +45,8 @@
 # GET  /api/entry-runs/<id>/change        its code change as a diff, from what the run recorded
 #                                           (harness.host.deliverables.change_of)
 # GET  /api/entry-runs/<id>/graph        its workflow as a live graph (harness.ui.plan_graph), each
-#                                           step's state and what it is doing now
+#                                           step's state and what it is doing now, and what
+#                                           each step shows when clicked (harness.ui.step_details)
 # POST /api/entry-runs/<id>/propose {handle, text}  Haskap's proposal to put an agent in after a step
 # POST /api/entry-runs/<id>/proposal {id, decision: approve | not_now}   the person's answer
 # POST /api/entry-runs/<id>/steer {text, step}   a note for a running step's next model request
@@ -1585,7 +1586,9 @@ _NODE_STATE = {"completed": "completed", "passed": "completed", "accept": "compl
 #   (harness.ui.plan_graph.of_workflow), live: each step's state from its records (working,
 #   completed, failed, waiting for you), each entry's own steps as its live signals follow them
 #   (harness.entries.signals), and on each card what it is doing now (its latest signals, in
-#   ``detail``) and what it has made so far (``result``), shown in the graph's details panel.
+#   ``detail``) and what it has made so far (``result``), shown in the graph's details panel
+#   with each step's details (``details``: its time, machine, model, spend, tool, inputs and
+#   outputs, and why a setting is what it is: harness.ui.step_details).
 def run_graph(state, run_id: str) -> tuple[int, dict]:
     from harness.entries import signals
     from harness.host import deliverables as dv
@@ -1615,7 +1618,8 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
     if not states:
         states = {str(wf.get("start") or ""): "planned"}
     g = plan_graph.of_workflow(wf, states)
-    made = {d["node"]: d for grp in dv.of_run(folder)["groups"] for d in grp["deliverables"]}
+    dgroups = dv.of_run(folder)["groups"]
+    made = {d["node"]: d for grp in dgroups for d in grp["deliverables"]}
     recent: dict[str, list[str]] = {}
     for ev in live["events"]:
         if ev.get("node") and ev["kind"] in ("model", "tool", "command", "file", "note", "check"):
@@ -1639,6 +1643,14 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
         node = grp["id"].split(":", 1)[1]
         if node in states:
             grp["state"] = states[node]
+    # What each step shows when it is clicked (harness.ui.step_details): read on every poll, so
+    # the details of the step working now follow it.
+    from harness.ui import step_details
+
+    step_details.add(g, folder=folder, wf=wf, audit=rows, live=live, states=states,
+                     groups=dgroups, root=root_of(state),
+                     cid=(_plan_of(_read(_ui_dir(state, run_id) / "started.json"))
+                          or {}).get("conversation", ""))
     st = (_describe(folder) or {}).get("state", "")
     g["run"] = {**g["run"], "running": st == "running", "status": st or "running",
                 "label": entryrun_words(st), "preview": False}

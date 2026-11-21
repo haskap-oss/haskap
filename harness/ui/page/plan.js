@@ -188,12 +188,22 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     li.append(cr);
     // Where the plan places it, and what Haskap inferred it needs: said as Haskap's inference,
     // which the person changes by asking Haskap in the conversation.
+    // A standing request it follows, quietly: "· you asked on Tuesday" (page/graph.js askedWords).
     const away = st.machine && st.machine !== 'local';
-    if (away || st.needs_words) {
+    const asked = window.HaskapGraph && window.HaskapGraph.askedWords ? window.HaskapGraph.askedWords(st.asked) : '';
+    if (away || st.needs_words || asked) {
       const pl = el('div', 'plan-credit'); pl.dataset.part = 'plan-step-machine';
-      pl.textContent = [away ? 'Runs on ' + (st.machine_label || st.machine) : '',
-        st.needs_words ? "Haskap's inference: it needs " + st.needs_words + ((st.needs || {}).why ? ' (' + st.needs.why + ')' : '') + '. Tell Haskap if that is wrong.' : ''].filter(Boolean).join(' · ');
+      if (away || asked) pl.append('Runs on ' + (away ? st.machine_label || st.machine : 'this computer'));
+      if (asked) { const r = el('span', 'dim', ' · ' + asked); r.dataset.part = 'plan-step-asked'; r.title = (st.asked || []).map(a => '“' + a.text + '”').join('; '); pl.append(r); }
+      if (st.needs_words) pl.append((pl.childNodes.length ? ' · ' : '') + "Haskap's inference: it needs " + st.needs_words + ((st.needs || {}).why ? ' (' + st.needs.why + ')' : '') + '. Tell Haskap if that is wrong.');
       li.append(pl);
+    }
+    // The model the Spread models pill chose for it, quietly: "· spread" (its reason on hover).
+    if (st.spread && st.model_name) {
+      const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
+      const r = el('span', 'dim', ' · spread'); r.dataset.part = 'plan-step-spread'; r.title = st.model_why || '';
+      md.append('Model: ' + st.model_name, r);
+      li.append(md);
     }
     if (!st.installed && !installsShown.has(st.entry)) {
       installsShown.add(st.entry);

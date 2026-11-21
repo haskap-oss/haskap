@@ -106,6 +106,7 @@ const ENTRY_RUN_CSS = `
 .er-note b{font-size:13.5px}.er-note > span{color:var(--dim)}.er-note .er-actions{margin-top:6px;gap:6px}
 .er-panel > .composer.cmp-own{position:sticky;bottom:0}
 .er-graph{height:min(640px,72vh);min-height:360px;display:flex;flex-direction:column;min-width:0}
+.er-only{margin:0;font-size:13px}
 .er-dv-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.er-dv-bar input[type=search]{flex:1 1 220px;min-width:0}
 .er-dd{position:relative}.er-dd > summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:var(--r-ctl);padding:5px 10px;white-space:nowrap}
 .er-dd > summary::-webkit-details-marker{display:none}
@@ -177,8 +178,13 @@ async function renderEntryRun(id){
     try { sessionStorage.setItem('er-tab:' + id, t); } catch (e) { /* private window */ }
     for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.tab === t));
     for (const [k, p] of Object.entries(panels)) p.hidden = k !== t;
-    if (t === 'workflow') erGraph(panels.workflow, id);
+    if (t === 'workflow') erGraph(panels.workflow, id, graphHooks);
   };
+  // The Workflow graph's step buttons: Watch its output opens Activity showing that step only; Ask
+  // Haskap about it puts the question in the Chat's composer, not sent.
+  const graphHooks = {
+    watchStep: s => { select('activity'); activity.only(s.node, s.name); },
+    askAbout: s => { select('chat'); chat.ask(s.text); }};
   for (const [k, words] of ER_TABS) {
     const b = el('button', 'er-tab', words); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.tab = k;
     b.id = 'er-tab-' + k; b.onclick = () => select(k);
@@ -411,7 +417,14 @@ function erChat(panel, id, stateOf){
     if (!list.childElementCount) list.append(el('p', 'dim', 'Nothing yet.'));
     if (cmp) cmp.refresh();
   };
-  return {draw, key: ''};
+  // Puts text in the composer, ready to send or change, without sending it (the Workflow graph's
+  // "Ask Haskap about it").
+  const ask = text => {
+    if (!cmp) return;
+    cmp.input.value = text; cmp.input.dispatchEvent(new Event('input', {bubbles: true}));
+    cmp.focus(); cmp.input.selectionStart = cmp.input.selectionEnd = text.length;
+  };
+  return {draw, ask, key: ''};
 }
 
 // A note card: "Note for <step>", its words, and where it goes.
@@ -443,14 +456,16 @@ function erProposal(id, p, again){
 }
 
 // The Workflow tab: the run's workflow as a live graph (page/graph.js, GET .../graph, read again
-// while it runs); a step clicked shows in the graph's details panel what it is doing now.
-function erGraph(panel, id){
+// while it runs); a step clicked shows in the graph's details panel what it is doing now, with
+// Watch its output and Ask Haskap about it (hooks.watchStep, hooks.askAbout: the page's).
+function erGraph(panel, id, hooks){
   if (panel.dataset.mounted === '1' || !window.HaskapGraph) return;
   panel.dataset.mounted = '1';
   panel.append(el('p', 'dim', 'Click a step for its details and what it is making right now.'));
   const box = el('div', 'er-graph'); box.dataset.part = 'entry-run-graph'; panel.append(box);
   const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(id) + '/graph',
     {key: 'entry-run-graph-' + id, preview: false, remember: false, poll: true, fill: true,
+     watchStep: hooks && hooks.watchStep, askAbout: hooks && hooks.askAbout,
      headers: () => Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {})});
   requestAnimationFrame(() => setTimeout(() => { if (document.contains(g.host)) g.fit(); }, 300));
 }
@@ -657,7 +672,8 @@ const ER_ACT_KINDS = [['all', 'All'], ['model', 'Model requests'], ['tool', 'Too
 // The Activity tab: every model request, tool call, command check, file, Haskap check and note of
 // the run (its live signals, GET .../live, read with its cursor so only what is new is fetched),
 // newest first; search and one "Show: … ▾" menu; a totals line. Returns {read() (reads what is new;
-// resolves to {count, files, notes}), all, steps, notes}.
+// resolves to {count, files, notes}), only(node, name) (one step's activity only; '' for all),
+// all, steps, notes}.
 function erActivity(panel, id){
   const st = {q: '', kind: 'all'};
   const bar = el('div', 'er-dv-bar');
@@ -666,12 +682,27 @@ function erActivity(panel, id){
   bar.append(q, menu);
   const totals = el('p', 'dim er-totals'); totals.dataset.part = 'entry-run-activity-totals';
   const feed = el('ul', 'er-feed'); feed.dataset.part = 'entry-run-activity-feed';
-  panel.append(bar, totals, feed);
+  // One step's activity only (the Workflow graph's Watch its output), said, with Show everything.
+  const onlyBar = el('p', 'er-only'); onlyBar.dataset.part = 'entry-run-activity-only'; onlyBar.hidden = true;
+  panel.append(bar, onlyBar, totals, feed);
   const words = {model: 'Model request', tool: 'Tool call', command: 'Command', file: 'File', check: 'Haskap check', note: 'Steering', step: 'Step', control: 'Control'};
   const me = {all: [], steps: {}, notes: [], cursor: ''};
   const filter = () => {
     const text = q.value.trim().toLowerCase();
-    for (const li of feed.children) li.hidden = (st.kind !== 'all' && li.dataset.kind !== st.kind) || (text && !li.textContent.toLowerCase().includes(text));
+    for (const li of feed.children) li.hidden = (st.kind !== 'all' && li.dataset.kind !== st.kind) || (text && !li.textContent.toLowerCase().includes(text))
+      || (!!st.node && li.dataset.node !== st.node);
+  };
+  // Shows only step node's activity (name: what the step is called), or everything again (node '').
+  me.only = (node, name) => {
+    st.node = node || '';
+    onlyBar.textContent = ''; onlyBar.hidden = !st.node;
+    if (st.node) {
+      const all = el('button', 'link small', 'Show everything'); all.type = 'button'; all.dataset.part = 'entry-run-activity-all';
+      all.onclick = () => { me.only(''); q.focus(); };
+      onlyBar.append(el('span', null, 'Showing ' + (name || 'one step') + ' only. '), all);
+      all.focus();
+    }
+    filter();
   };
   q.oninput = filter;
   const sumUp = () => {
@@ -689,7 +720,7 @@ function erActivity(panel, id){
         me.all.push(e);
         // (A step moved to another model is Activity too: a control the person should see.)
         if (e.kind === 'step' || (e.kind === 'control' && e.control !== 'model_moved')) continue;
-        const li = el('li'); li.dataset.kind = e.kind; li.dataset.id = e.id;
+        const li = el('li'); li.dataset.kind = e.kind; li.dataset.id = e.id; li.dataset.node = e.node || '';
         const t = el('time', null, whenText(e.at).split(' ').pop()); t.dateTime = e.at;
         // (Haskap's own check steps by what they are; the others by their entry.)
         const who = /^check-/.test(e.node || '') ? 'Haskap’s ' + e.node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ')

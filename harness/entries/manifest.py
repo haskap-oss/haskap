@@ -1712,19 +1712,24 @@ class Pack(_Strict):
 # a cost estimate before a person has runs of their own (harness.host.estimate, labelled
 # "from Haskap's tests"): on which "route/model", how few and how many requests (Haskap's
 # own safety checks of its commands included), over how many runs, and when and how it was
-# measured.
+# measured; and, when it was timed, how few and how many minutes a run took (``minutes``: the
+# graph's "usually about N min" before a person has runs of their own, harness.ui.step_details).
 class Usage(_Strict):
     entry_point: str
     model: str
     requests: tuple[int, int]
     runs: int = Field(default=1, ge=1)
     measured: str
+    minutes: tuple[float, float] | None = None
 
     @model_validator(mode="after")
     def _range(self) -> Usage:
         lo, hi = self.requests
         if lo < 0 or hi < lo:
             raise ValueError("usage requests must be [fewest, most], not negative")
+        if self.minutes is not None and (self.minutes[0] < 0
+                                         or self.minutes[1] < self.minutes[0]):
+            raise ValueError("usage minutes must be [fewest, most], not negative")
         if "/" not in self.model:
             raise ValueError("usage model must be route/model")
         return self
