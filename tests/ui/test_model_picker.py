@@ -1,17 +1,21 @@
 # tests/ui/test_model_picker.py
-# Purpose: The composer's model picker on the real page: one searchable list grouped by plan, no
-#   tabs. A stand-in world with six connections at once (Claude Pro, ChatGPT Pro, Kimi Code ·
-#   Allegretto, GLM Coding Max, GitHub Copilot Pro+, OpenRouter) and many models: focus in the
-#   search on open, the search filtering across every plan (by model, plan or provider), Recent
-#   (the last three chosen), sections that fold (the model in use's stays open), each model once
-#   (the client's default marked on its own row, never a "Default (recommended)" row), no
-#   numbering, a blocked model dimmed with a short tag and its reason in its title and Help, an
-#   unknown tier title-cased, an unnamed ChatGPT plan's "Which ChatGPT plan?" link to its card's
-#   plan choice, Effort as one segmented control, the keyboard (arrows, Enter,
-#   typing into search, Escape), the chip ("Opus 5.5 · default": model and effort, never the plan; the plan's full name in its
-#   tooltip) and the 390px fit. Also: choosing in a conversation moves it, the chip's kept name,
-#   the last list "as of" its time, a list that cannot be read. Screenshots at 1440 and 390,
-#   light and dark (HASKAP_TEST_SHOTS).
+# Purpose: The composer's model picker on the real page: one searchable list, one section per
+#   connected connection. A stand-in world with six connections at once (Claude Pro, ChatGPT Pro,
+#   Kimi Code · Allegretto, GLM Coding Max, GitHub Copilot Pro+, OpenRouter) and many models:
+#   focus in the search on open, the sections in order (plans, then "Pay per use" and the keys),
+#   only the section holding the model in use open at first, the model in use ticked and first in
+#   it, no Recent list, the person's folds kept, each model once (the client's default marked on
+#   its own row), a blocked model dimmed with a short tag and its reason in its title and Help, a
+#   Claude plan at its usage limit still listed with the reason and its reset time, OpenRouter's
+#   whole list drawn small (Suggested, then a folded group per maker), search across every model
+#   (flat, tagged with the connection, best first, capped with "Refine your search"), stars, an
+#   unknown tier title-cased, an unnamed ChatGPT plan's "Which ChatGPT plan?" link, Effort as one
+#   segmented control whose choice reads in every built-in theme, light and dark, the keyboard
+#   (arrows, Enter, typing into search, Escape clearing then closing), the chip ("Opus 5.5 ·
+#   default": model and effort, never the plan) and no sideways scroll at 1280 and 390 (a sheet
+#   along the bottom on a phone when it does not fit). Also: choosing in a conversation moves it,
+#   the chip's kept name, the last list "as of" its time, a list that cannot be read.
+#   Screenshots with HASKAP_TEST_SHOTS.
 # Used by: pytest browser runs; no model or provider is contacted (Claude Code, every client's
 #   list and Haskap's sessions are stand-ins).
 
@@ -19,6 +23,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import time
 from pathlib import Path
 
 import pytest
@@ -40,6 +46,7 @@ from tests.planning.test_team_tree_ui import world  # noqa: F401
 from tests.support import planner_standin, signin
 from tests.support.browser import Page
 from tests.support.shots import shots_folder
+from tests.ui.test_theme_styles_ui import BUILTIN, _contrast
 
 SHOTS = shots_folder("model-picker")
 
@@ -162,10 +169,29 @@ def plan(world, monkeypatch):  # noqa: F811
     return {**world, "asked": asked}
 
 
+# The routes the six-connection world has: each of SIX ready (or as `state` says for one), every
+# other connection not connected.
+def _six_routes(monkeypatch, state=None):
+    real = accounts.routes
+
+    def routes(*a, **k):
+        out = real(*a, **k)
+        for rid in out:
+            out[rid] = (accounts.Route(providers.adapter(rid), True, True, "ready") if rid in SIX
+                        else accounts.Route(out[rid].adapter, False, True, "not_connected"))
+        for rid in SIX:
+            out.setdefault(rid, accounts.Route(providers.adapter(rid), True, True, "ready"))
+        for rid, r in (state or {}).items():
+            out[rid] = r()
+        return out
+
+    monkeypatch.setattr(accounts, "routes", routes)
+
+
 # Six connections at once, each client's list a stand-in (Claude Code's initialize, the others'
 # lists kept as just read), each plan as its client reports it, the Claude plan Pro, so Fable is
 # blocked by availability's own rule (Pro pays for it with usage credits); Haskap's model Opus 5.5
-# on Claude, and three models chosen before (Recent).
+# on Claude, and three models chosen before (no longer shown: there is no Recent list).
 @pytest.fixture
 def six(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(claude_code, "supported_models",
@@ -176,19 +202,7 @@ def six(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(models_dev, "snapshot", lambda: SNAPSHOT)
     monkeypatch.setattr(plan_names, "facts", lambda rid: dict(FACTS.get(rid, {})))
     monkeypatch.setattr(hosting, "refusal", lambda ref: "")
-    real = accounts.routes
-
-    def routes(*a, **k):
-        out = real(*a, **k)
-        for rid in out:
-            # The six only: the world's other saved keys are left unconnected here.
-            out[rid] = (accounts.Route(providers.adapter(rid), True, True, "ready") if rid in SIX
-                        else accounts.Route(out[rid].adapter, False, True, "not_connected"))
-        for rid in SIX:
-            out.setdefault(rid, accounts.Route(providers.adapter(rid), True, True, "ready"))
-        return out
-
-    monkeypatch.setattr(accounts, "routes", routes)
+    _six_routes(monkeypatch)
     real_of = availability.of
 
     def of(selection, needs=("tool_calls",), *, profile="", rts=None):
@@ -208,37 +222,61 @@ def six(world, monkeypatch):  # noqa: F811
     return world
 
 
+# The six, with OpenRouter's list its whole published one (config/openrouter-prices.json: every
+# model that answers in text, hundreds of them), as its key's own list would be.
+@pytest.fixture
+def full(six):
+    rows = client_models.pinned_list("openrouter")["models"]
+    assert len(rows) > 400
+    client_models.note("openrouter", rows)
+    return {**six, "openrouter": rows}
+
+
 # The picker's pop-up as shown.
 MENU = """
 const m = await until(() => { const x = document.querySelector('[data-part=composer-model-menu]');
-  return x && x.dataset.ready === 'true' && x.querySelector('[data-part=composer-model-row]') && x; }, 20000);
+  return x && x.dataset.ready === 'true' && x.querySelector('[data-part=composer-model-section-head], [data-part=composer-model-row]') && x; }, 20000);
 await new Promise(r => setTimeout(r, 200));
 const row = o => ({id: o.dataset.id, model: o.dataset.model, route: o.dataset.route,
   name: o.querySelector('.cmp-mm-name').textContent, line: (o.querySelector('.cmp-mm-desc') || {}).textContent || '',
+  conn: (o.querySelector('[data-part=composer-model-conn]') || {}).textContent || '',
   on: o.getAttribute('aria-selected') === 'true', off: o.getAttribute('aria-disabled') === 'true',
   def: !!o.querySelector('[data-part=composer-model-default]'),
   tag: (o.querySelector('[data-part=composer-model-tag]') || {}).textContent || '', title: o.title,
+  star: o.parentElement.querySelector('[data-part=composer-model-star]').getAttribute('aria-pressed') === 'true',
   active: o.dataset.active === 'true', text: o.innerText});
 const secs = [...m.querySelectorAll('[data-part=composer-model-section]')].map(s => {
   const h = s.querySelector('[data-part=composer-model-section-head]');
   return {route: s.dataset.route, name: s.querySelector('[data-part=composer-model-plan]').textContent,
+    state: (h.querySelector('[data-part=composer-model-state]') || {}).textContent || '', title: h.title,
     open: h.getAttribute('aria-expanded') === 'true', count: h.querySelector('.cmp-mm-count').textContent,
+    suggested: !!s.querySelector('[data-part=composer-model-suggested]'),
+    makers: [...s.querySelectorAll('[data-part=composer-model-maker]')].map(g => {
+      const gh = g.querySelector('[data-part=composer-model-maker-head]');
+      return {maker: g.dataset.maker, open: gh.getAttribute('aria-expanded') === 'true',
+        count: gh.querySelector('.cmp-mm-count').textContent, rows: g.querySelectorAll('[data-part=composer-model-row]').length}; }),
     rows: [...s.querySelectorAll('[data-part=composer-model-row]')].map(row)}; });
-const rec = m.querySelector('[data-part=composer-model-recent]');
+const res = m.querySelector('[data-part=composer-model-results]');
 const eff = m.querySelector('[data-part=composer-effort]');
 const sc = m.querySelector('.cmp-mm-scroll'), se = m.querySelector('[data-part=composer-model-search]');
 const r = m.getBoundingClientRect(), b = document.getElementById('box').getBoundingClientRect();
-return {label: m.getAttribute('aria-label'), secs, recent: rec ? [...rec.querySelectorAll('[data-part=composer-model-row]')].map(row) : [],
+return {label: m.getAttribute('aria-label'), secs, recent: !!m.querySelector('[data-part=composer-model-recent]') || /\\bRecent\\b/.test(m.innerText),
   rows: [...m.querySelectorAll('[data-part=composer-model-section] [data-part=composer-model-row]')].map(row),
+  results: res ? [...res.querySelectorAll('[data-part=composer-model-row]')].map(row) : [],
+  more: (m.querySelector('[data-part=composer-model-more]') || {}).textContent || '',
+  dividers: [...m.querySelectorAll('[data-part=composer-model-divider]')].map(d => [d.textContent,
+    (d.nextElementSibling || {dataset: {}}).dataset.route]),
   effort: eff ? [...eff.querySelectorAll('[data-effort]')].map(x => x.dataset.effort) : null,
   effortOn: eff ? (eff.querySelector('[aria-pressed=true]') || {}).dataset.effort : null,
   help: (m.querySelector('[data-part=composer-model-help]') || {}).textContent || '',
   text: m.innerText, tabs: !!m.querySelector('.cmp-mm-route, .cmp-mm-routes, [role=tab]'),
   numbers: !!m.querySelector('.cmp-mm-n'), focus: document.activeElement === se,
   search: se.value, searchTop: se.getBoundingClientRect().top - r.top,
+  sheet: m.dataset.sheet === 'true',
   scrolls: sc ? sc.scrollHeight > sc.clientHeight : false, sideScroll: sc ? sc.scrollWidth > sc.clientWidth + 1 : false,
   pageSide: document.documentElement.scrollWidth > innerWidth + 1,
-  above: b.top - r.bottom, left: r.left, right: r.right, top: r.top, width: innerWidth,
+  above: b.top - r.bottom, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: innerWidth, height: innerHeight,
+  footBottom: eff ? eff.getBoundingClientRect().bottom : null, searchBox: se.getBoundingClientRect().top,
   chip: document.querySelector('[data-part=composer-model]').textContent.replace('\\u25be', '').trim(),
   chipTitle: document.querySelector('[data-part=composer-model]').title}
 """
@@ -270,19 +308,35 @@ def _key(page, ch):
     page.call("Input.dispatchKeyEvent", type="keyUp", key=ch)
 
 
+# The mouse moved over the middle of the element `selector` names.
+def _hover(page, selector):
+    at = page.js(f"const e = document.querySelector({json.dumps(selector)}); e.scrollIntoView({{block: 'nearest'}});"
+                 " const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]")
+    page.call("Input.dispatchMouseEvent", type="mouseMoved", x=at[0], y=at[1])
+
+
+def _search(page, text):
+    page.js("const s = document.querySelector('[data-part=composer-model-search]'); s.value = ''; s.dispatchEvent(new Event('input')); s.focus(); return 1")
+    page.type(text)
+    return page.js(MENU)
+
+
 def _start(page, w):
     signin.open_signed_in(page, w, "/")
     page.js("await until(() => document.getElementById('box').haskapComposer, 30000); return 1")
 
 
-# Six connections in one list: focus in the search, Recent first (the last three chosen), one
-# section per plan under its proper name, in order, plans first; no tabs and no numbers; each
-# model once (Opus marked Default on its own row, no "Default (recommended)"); Fable dimmed with a
-# short tag, its reason in its title and in Help, and not chosen when clicked; the long OpenRouter
-# list folded; the list scrolls inside a capped height; the chip names the model and its effort,
-# never the plan ("Opus 5.5 · default"), its tooltip the plan's full name;
-# it fits at 390 with no sideways scroll. No Max plan is
-# ever drawn with Fable blocked: Max and Ultra include it.
+def _head(route):
+    return f"[data-part=composer-model-section][data-route='{route}'] [data-part=composer-model-section-head]"
+
+
+# Six connections in one list: focus in the search, one section per plan under its proper name,
+# in order, plans first and "Pay per use" before the key; no Recent, no tabs and no numbers; only
+# Claude's section (holding the model in use) open, Opus ticked and first in it; each model once
+# (Opus marked Default on its own row, no "Default (recommended)"); Fable dimmed with a short tag,
+# its reason in its title and in Help, and not chosen when clicked; the chip names the model and
+# its effort, never the plan ("Opus 5.5 · default"), its tooltip the plan's full name; it fits at
+# 390 with no sideways scroll. No Max plan is ever drawn with Fable blocked.
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 def test_six_connections_are_one_list_grouped_by_plan(six, tmp_path, width, height):
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
@@ -292,29 +346,28 @@ def test_six_connections_are_one_list_grouped_by_plan(six, tmp_path, width, heig
         got = _open(page)
         assert got["label"] == "Select a model" and got["focus"], got
         assert [s["route"] for s in got["secs"]] == SIX and [s["name"] for s in got["secs"]] == NAMES, got["secs"]
-        assert not got["tabs"] and not got["numbers"], got
-        # Recent: the three chosen before, newest first; Opus, in use, is ticked in its section only.
-        assert [(r["route"], r["name"], r["line"]) for r in got["recent"]] == [
-            ("chatgpt", "GPT-6-Astra", "ChatGPT Pro (200)"), ("glm-coding", "GLM-5.3", "GLM Coding Max"),
-            ("kimi-code", "Kimi K3", "Kimi Code · Allegretto")], got["recent"]
+        assert got["dividers"] == [["Pay per use", "openrouter"]], got["dividers"]
+        assert not got["tabs"] and not got["numbers"] and not got["recent"], got
+        # Only the section holding the model in use is open at first.
+        assert [s["route"] for s in got["secs"] if s["open"]] == ["claude-code"], got["secs"]
+        assert all(not s["rows"] for s in got["secs"][1:]), got["secs"]
         claude = got["secs"][0]
-        assert claude["open"] and [r["name"] for r in claude["rows"]] == [
+        assert [r["name"] for r in claude["rows"]] == [
             "Opus 5.5", "Fable 5.1", "Zephyr 9", "Sonnet 5.5", "Haiku 5.5"], claude
         opus = claude["rows"][0]
         assert opus["def"] and opus["on"] and opus["line"] == "Best for everyday, complex tasks", opus
-        assert [r["name"] for r in got["rows"] if r["def"]] == ["Opus 5.5", "GPT-6.1-Sol"], got["rows"]
+        assert [s["count"] for s in got["secs"]] == ["5", "8", "3", "2", "10", "40"], got["secs"]
         assert "Default (recommended)" not in got["text"] and "Opus Opus" not in got["text"]
         fable = claude["rows"][1]
         assert fable["off"] and fable["tag"] == "Needs usage credits" and fable["title"] == CREDITS, fable
         assert CREDITS not in fable["text"], "the reason is in the title, never a paragraph in the row"
         assert "Fable 5.1" in got["help"] and CREDITS in page.js(
             "return document.querySelector('[data-part=composer-model-help] ul').textContent")
-        openrouter = got["secs"][-1]
-        assert not openrouter["open"] and openrouter["count"] == "40" and not openrouter["rows"], openrouter
         assert got["effort"] == [""] + EFFORTS and got["effortOn"] == "", got
-        assert got["scrolls"] and not got["sideScroll"] and not got["pageSide"], got
+        assert not got["sideScroll"] and not got["pageSide"], got
         assert got["chip"] == "Opus 5.5 · default" and got["chipTitle"] == "Claude Pro · claude-opus-5-5", got
         assert got["left"] >= 0 and got["right"] <= got["width"] + 1 and got["top"] >= 0, got
+        assert got["bottom"] <= got["height"] + 1, got
         # A raw lowercase plan word is never shown.
         for raw in ("max_20x", "individual", "plus_monthly", " max ", "allegretto"):
             assert raw not in got["text"], raw
@@ -322,7 +375,7 @@ def test_six_connections_are_one_list_grouped_by_plan(six, tmp_path, width, heig
             r["tag"] == "Needs usage credits" for r in s["rows"])], "Max includes Fable"
         for scheme in ("light", "dark"):
             _media(page, scheme)
-            _shot(page, f"six-{width}-{scheme}.png")
+            _shot(page, f"default-{width}-{scheme}.png")
         _media(page, "light")
         # Fable cannot be chosen: a click changes nothing and leaves the picker open.
         page.click("[data-part=composer-model-section] [data-part=composer-model-row][data-id='claude-fable-5-1[1m]']")
@@ -334,71 +387,199 @@ def test_six_connections_are_one_list_grouped_by_plan(six, tmp_path, width, heig
         page.close()
 
 
-# Typing filters every model across every plan, by the model's name, its plan's name or its
-# provider; Recent is left out while searching; the first match is the one Enter would pick.
-def test_search_filters_across_plans(six, tmp_path):
+# The owner's case: the Claude plan at its usage limit while the model in use is on ChatGPT. The
+# Claude section is still there, first, folded, its header saying "at its limit · resets <day
+# time>"; opened, its last list with every row dimmed, "At its limit", the full reason in each
+# title. ChatGPT, holding the model in use, is the one section open, GPT-6-Astra ticked first.
+def test_a_claude_plan_at_its_limit_still_shows_its_section(six, tmp_path, monkeypatch):
+    client_models.listing("claude-code")
+    ap.save("spec", {"route": "chatgpt", "model": "openai/gpt-6-astra"}, [])
+    reset = time.time() + 26 * 3600
+    st = accounts.limit_state({"at": time.time(), "reset_at": reset})
+    limited = lambda: accounts.Route(providers.adapter("claude-code"), True, True, "limited",
+                                     accounts.limit_reason(providers.adapter("claude-code"), st), limit=st)
+    _six_routes(monkeypatch, {"claude-code": limited})
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
         _start(page, six)
+        got = _open(page)
+        claude, chatgpt = got["secs"][0], got["secs"][1]
+        assert claude["route"] == "claude-code" and claude["name"] == "Claude Pro", got["secs"]
+        assert re.fullmatch(r"at its limit · resets \d{1,2} [A-Z][a-z]{2} \d\d:\d\d", claude["state"]), claude
+        assert "usage limit" in claude["title"] and not claude["open"] and claude["count"] == "5", claude
+        assert [s["route"] for s in got["secs"] if s["open"]] == ["chatgpt"], got["secs"]
+        assert chatgpt["rows"][0]["name"] == "GPT-6-Astra" and chatgpt["rows"][0]["on"], chatgpt["rows"]
+        assert got["chip"].startswith("GPT-6-Astra"), got["chip"]
+        page.click(_head("claude-code"))
+        got = page.js(MENU)
+        claude = got["secs"][0]
+        assert claude["open"] and len(claude["rows"]) == 5, claude
+        assert all(r["off"] for r in claude["rows"]), [(r["id"], r["tag"], r["title"]) for r in claude["rows"]]
+        # (Fable keeps its own reason: Claude Pro pays for it with usage credits.)
+        rest = [r for r in claude["rows"] if "fable" not in r["id"]]
+        assert len(rest) == 4 and {r["tag"] for r in rest} == {"At its limit"}, [(r["id"], r["tag"]) for r in claude["rows"]]
+        assert all("usage limit" in r["title"] for r in rest), [(r["id"], r["title"]) for r in rest]
+        # (The reason is in the header; Help does not list every one of its models again.)
+        assert "Opus 5.5 (Claude Pro)" not in got["help"], got["help"]
+        _shot(page, "at-limit-claude-1440-light.png")
+        _media(page, "dark")
+        _shot(page, "at-limit-claude-1440-dark.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# OpenRouter's whole list (hundreds of models) stays small: opened, Suggested and one folded group
+# per maker, fewer than 30 rows drawn; a maker group opens (its models, newest first) and closes;
+# the person's folds are kept for the next time the picker opens.
+def test_openrouter_s_whole_list_is_drawn_small(full, tmp_path):
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        _start(page, full)
+        got = _open(page)
+        orr = next(s for s in got["secs"] if s["route"] == "openrouter")
+        assert not orr["open"] and int(orr["count"]) == len(full["openrouter"]) and not orr["rows"], orr
+        page.click(_head("openrouter"))
+        got = page.js(MENU)
+        orr = next(s for s in got["secs"] if s["route"] == "openrouter")
+        assert orr["open"] and orr["suggested"] and 1 <= len(orr["rows"]) <= 6, orr["rows"]
+        assert page.js("return document.querySelectorAll('[data-part=composer-model-menu] [data-part=composer-model-row]').length") < 30
+        makers = [g["maker"] for g in orr["makers"]]
+        assert makers[:7] == ["Anthropic", "OpenAI", "Google", "Qwen", "Meta", "Mistral", "DeepSeek"], makers
+        assert not any(g["open"] or g["rows"] for g in orr["makers"]), orr["makers"]
+        assert sum(int(g["count"]) for g in orr["makers"]) == len(full["openrouter"]), orr["makers"]
+        _shot(page, "openrouter-opened-1280-light.png")
+        page.click("[data-part=composer-model-maker][data-maker=Anthropic] [data-part=composer-model-maker-head]")
+        got = page.js(MENU)
+        orr = next(s for s in got["secs"] if s["route"] == "openrouter")
+        anth = next(g for g in orr["makers"] if g["maker"] == "Anthropic")
+        assert anth["open"] and anth["rows"] == int(anth["count"]) > 5, anth
+        names = page.js("return [...document.querySelectorAll('[data-part=composer-model-maker][data-maker=Anthropic] [data-part=composer-model-row]')].map(o => o.dataset.id)")
+        # Newest first: Opus 5.5 before Opus 4.1.
+        assert names.index("anthropic/claude-opus-5.5") < names.index("anthropic/claude-opus-4.1"), names
+        assert not got["pageSide"] and not got["sideScroll"], got
+        _shot(page, "openrouter-maker-group-1280-light.png")
+        page.click("[data-part=composer-model-maker][data-maker=Anthropic] [data-part=composer-model-maker-head]")
+        got = page.js(MENU)
+        orr = next(s for s in got["secs"] if s["route"] == "openrouter")
+        assert not next(g for g in orr["makers"] if g["maker"] == "Anthropic")["rows"], orr["makers"]
+        # Kept for next time: OpenRouter open, its makers folded, Claude open as it holds the model.
+        page.press("Escape")
+        _closed(page)
+        got = _open(page)
+        assert [s["route"] for s in got["secs"] if s["open"]] == ["claude-code", "openrouter"], got["secs"]
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# Search covers every model on every connection, OpenRouter's whole list too: one flat list, each
+# row tagged with its connection, best matches first; by a model's name and by its maker; more
+# than 50 matches are cut at 50 with "Refine your search"; Escape clears it, then closes.
+def test_search_finds_every_model_flat_and_tagged(full, tmp_path):
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        _start(page, full)
         _open(page)
-        page.type("glm")
+        got = _search(page, "opus 5.5")
+        assert not got["secs"] and got["results"], got
+        top = [(r["route"], r["name"]) for r in got["results"][:2]]
+        assert ("claude-code", "Opus 5.5") in top, got["results"][:5]
+        assert {r["route"] for r in got["results"]} >= {"claude-code", "copilot", "openrouter"}, got["results"]
+        orr = [r for r in got["results"] if r["route"] == "openrouter"]
+        assert orr and all(r["conn"] == "· OpenRouter" for r in orr), orr
+        assert got["results"][0]["active"], got["results"][0]
+        # By a name only OpenRouter's whole list has, and by maker and name.
+        got = _search(page, "deepseek v4 pro")
+        assert got["results"][0]["id"] == "deepseek/deepseek-v4-pro" and got["results"][0]["conn"] == "· OpenRouter", got["results"][:3]
+        got = _search(page, "mistral devstral")
+        assert got["results"] and all(r["route"] == "openrouter" and "devstral" in r["id"] for r in got["results"]), got["results"]
+        _shot(page, "search-results-1280-light.png")
+        got = _search(page, "openai")
+        assert len(got["results"]) == 50 and "Refine your search" in got["more"], (len(got["results"]), got["more"])
+        assert not got["pageSide"] and not got["sideScroll"], got
+        page.press("Escape")
         got = page.js(MENU)
-        assert got["search"] == "glm" and not got["recent"], got
-        assert [(s["route"], [r["id"] for r in s["rows"]]) for s in got["secs"]] == [
-            ("glm-coding", ["glm-5.3", "glm-5.3-flash"]), ("openrouter", ["z-ai/glm-5.3"])], got["secs"]
-        assert got["secs"][1]["count"] == "1 of 40" and got["secs"][1]["open"], got
-        assert [r["active"] for r in got["rows"]] == [True, False, False], got["rows"]
-        # By the plan's name: every model of Kimi Code · Allegretto.
-        page.js("const s = document.querySelector('[data-part=composer-model-search]'); s.value = ''; s.dispatchEvent(new Event('input')); return 1")
-        page.type("allegretto")
-        got = page.js(MENU)
-        assert [s["route"] for s in got["secs"]] == ["kimi-code"] and len(got["rows"]) == 3, got["secs"]
-        # By provider and model, words in any order: Anthropic's Sonnet on every plan that lists it.
-        page.js("const s = document.querySelector('[data-part=composer-model-search]'); s.value = ''; s.dispatchEvent(new Event('input')); return 1")
-        page.type("sonnet anthropic")
-        got = page.js(MENU)
-        assert [(s["route"], [r["name"] for r in s["rows"]]) for s in got["secs"]] == [
-            ("claude-code", ["Sonnet 5.5"]), ("copilot", ["Claude Sonnet 5.5"]),
-            ("openrouter", ["Anthropic: Claude Sonnet 5.5"])], got["secs"]
-        page.type("zzz")
-        got = page.js(MENU.replace("&& x.querySelector('[data-part=composer-model-row]') ", ""))
-        assert "No models match" in got["text"] and not got["rows"], got
-        if SHOTS.name:
-            page.js("const s = document.querySelector('[data-part=composer-model-search]'); s.value = 'sonnet'; s.dispatchEvent(new Event('input')); return 1")
-            _shot(page, "six-search-1440-light.png")
+        assert got["search"] == "" and got["secs"] and not got["results"], got
+        page.press("Escape")
+        _closed(page)
+        got = _open(page)
+        page.type("zzzq")
+        got = page.js(MENU.replace("x.querySelector('[data-part=composer-model-section-head], [data-part=composer-model-row]')",
+                                   "x.querySelector('[data-part=composer-model-empty]')"))
+        assert "No models match" in got["text"] and not got["results"], got
         assert not page.errors, page.errors
     finally:
         page.close()
 
 
 # A section folds and opens from its header, kept so the next time; the model in use's section
-# opens whatever was left; a long one starts folded and opens on a click.
+# opens whatever was left.
 def test_sections_fold_and_the_current_one_stays_open(six, tmp_path):
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
         _start(page, six)
         _open(page)
-        page.click("[data-part=composer-model-section][data-route=chatgpt] [data-part=composer-model-section-head]")
-        page.click("[data-part=composer-model-section][data-route=claude-code] [data-part=composer-model-section-head]")
+        page.click(_head("chatgpt"))
+        page.click(_head("claude-code"))
         got = page.js(MENU)
         by = {s["route"]: s for s in got["secs"]}
-        assert not by["chatgpt"]["open"] and not by["chatgpt"]["rows"] and by["chatgpt"]["count"] == "8", by["chatgpt"]
-        assert not by["claude-code"]["open"], "the current section folds when asked"
-        page.click("[data-part=composer-model-section][data-route=openrouter] [data-part=composer-model-section-head]")
-        got = page.js(MENU)
-        assert len({s["route"]: s for s in got["secs"]}["openrouter"]["rows"]) == 40
+        assert by["chatgpt"]["open"] and len(by["chatgpt"]["rows"]) == 8, by["chatgpt"]
+        assert not by["claude-code"]["open"] and not by["claude-code"]["rows"], "the current section folds when asked"
         page.press("Escape")
         _closed(page)
         got = _open(page)
         by = {s["route"]: s for s in got["secs"]}
-        assert by["claude-code"]["open"] and not by["chatgpt"]["open"] and by["openrouter"]["open"], got["secs"]
+        assert by["claude-code"]["open"] and by["chatgpt"]["open"] and not by["kimi-code"]["open"], got["secs"]
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# A star on each row, shown on hover or when the arrows are on it: starred, the model sits at the
+# top of its section (kept by Haskap, so the next time too); unstarred, back in its place.
+def test_a_star_pins_a_model_to_the_top_of_its_section(six, tmp_path):
+    from harness.ui import model_picker
+
+    page = Page(tmp_path / "chrome", width=1440, height=900)
+    try:
+        _start(page, six)
+        _open(page)
+        page.click(_head("chatgpt"))
+        last = "[data-part=composer-model-section][data-route=chatgpt] [data-part=composer-model-row][data-id='gpt-5.5']"
+        star = last + " + [data-part=composer-model-star]"
+        op = lambda: page.js(f"return getComputedStyle(document.querySelector({json.dumps(star)})).opacity")
+        page.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+        assert op() == "0", "the star shows on hover only"
+        _hover(page, last)
+        assert op() == "1"
+        page.click(star)
+        page.js("await until(() => document.querySelector(\"[data-part=composer-model-section][data-route=chatgpt] [data-part=composer-model-row]\").dataset.id === 'gpt-5.5', 10000); return 1")
+        got = page.js(MENU)
+        gpt = next(s for s in got["secs"] if s["route"] == "chatgpt")
+        assert [r["id"] for r in gpt["rows"]][:2] == ["gpt-5.5", "gpt-6.1-sol"] and gpt["rows"][0]["star"], gpt["rows"]
+        page.js("await until(async () => (await api('/api/composer/models?cached=1')).pins.length === 1, 10000); return 1")
+        assert model_picker.pins() == [{"route": "chatgpt", "model": "openai/gpt-5.5"}]
+        _shot(page, "starred-1440-light.png")
+        page.press("Escape")
+        _closed(page)
+        got = _open(page)
+        gpt = next(s for s in got["secs"] if s["route"] == "chatgpt")
+        assert gpt["rows"][0]["id"] == "gpt-5.5" and gpt["rows"][0]["star"], gpt["rows"]
+        page.click("[data-part=composer-model-section][data-route=chatgpt] [data-part=composer-model-row][data-id='gpt-5.5'] + [data-part=composer-model-star]")
+        page.js("await until(() => document.querySelector(\"[data-part=composer-model-section][data-route=chatgpt] [data-part=composer-model-row]\").dataset.id === 'gpt-6.1-sol', 10000); return 1")
+        page.js("await until(async () => (await api('/api/composer/models?cached=1')).pins.length === 0, 10000); return 1")
+        got = page.js(MENU)
+        gpt = next(s for s in got["secs"] if s["route"] == "chatgpt")
+        assert gpt["rows"][-1]["id"] == "gpt-5.5" and not gpt["rows"][-1]["star"], gpt["rows"]
+        assert model_picker.pins() == []
         assert not page.errors, page.errors
     finally:
         page.close()
 
 
 # The keyboard: the arrows move over the models that can be chosen (Fable skipped), Enter picks,
-# a character typed with a row focused lands in the search, Escape closes.
+# a character typed with a row focused lands in the search, Escape clears it, then closes.
 def test_the_keyboard_moves_picks_types_and_closes(six, tmp_path):
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
@@ -418,16 +599,19 @@ def test_the_keyboard_moves_picks_types_and_closes(six, tmp_path):
         page.js("await until(() => /Sonnet 5\\.5/.test(document.querySelector('#box [data-part=composer-model]').textContent), 15000); return 1")
         assert ap.get("spec").primary == {"route": "claude-code", "model": "anthropic/claude-sonnet-5-5"}
         got = _open(page)
-        # Opus, in use before, is now the newest of Recent; Sonnet is ticked in its section.
-        assert [(r["route"], r["name"]) for r in got["recent"]] == [
-            ("claude-code", "Opus 5.5"), ("chatgpt", "GPT-6-Astra"), ("glm-coding", "GLM-5.3")], got["recent"]
-        # Focus on a row (a click on its section header), then typing goes into the search.
-        page.js("document.querySelector('[data-part=composer-model-section][data-route=kimi-code] [data-part=composer-model-row]').focus(); return 1")
+        # Sonnet, now in use, is ticked and first in its section; no Recent list.
+        claude = got["secs"][0]
+        assert claude["rows"][0]["name"] == "Sonnet 5.5" and claude["rows"][0]["on"] and not got["recent"], claude["rows"]
+        # Focus on a row, then typing goes into the search.
+        page.js("document.querySelector('[data-part=composer-model-section][data-route=claude-code] [data-part=composer-model-row]').focus(); return 1")
         _key(page, "k")
         _key(page, "3")
         got = page.js(MENU)
         assert got["search"] == "k3" and got["focus"], got
-        assert {r["id"] for r in got["rows"]} == {"k3", "moonshotai/kimi-k3"}, got["rows"]
+        assert {r["id"] for r in got["results"]} == {"k3", "moonshotai/kimi-k3"}, got["results"]
+        page.press("Escape")
+        got = page.js(MENU)
+        assert got["search"] == "" and page.js("return !!document.querySelector('[data-part=composer-model-menu]')")
         page.press("Escape")
         _closed(page)
         assert not page.errors, page.errors
@@ -442,7 +626,9 @@ def test_an_unknown_tier_is_title_cased(six, tmp_path, monkeypatch):
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
         _start(page, six)
-        got = _open(page)
+        _open(page)
+        page.click(_head("copilot"))
+        got = page.js(MENU)
         cop = next(s for s in got["secs"] if s["route"] == "copilot")
         assert cop["name"] == "GitHub Copilot Enterprise Gold 2027", cop
         assert cop["rows"] and not any(r["off"] for r in cop["rows"]), cop
@@ -506,10 +692,11 @@ def test_one_plan_and_effort(plan, tmp_path, width, height):
     try:
         _start(page, plan)
         got = _open(page)
-        assert [s["name"] for s in got["secs"]] == ["Claude Ultra"], got["secs"]
-        assert [r["id"] for r in got["rows"]] == ["opus", "zephyr", "sonnet", "haiku"], got["rows"]
-        assert got["rows"][0]["def"] and got["rows"][0]["name"] == "Opus 5.5"
-        zephyr = got["rows"][1]
+        assert [s["name"] for s in got["secs"]] == ["Claude Ultra"] and not got["dividers"], got["secs"]
+        # The model in use first, then the client's own order.
+        assert [r["id"] for r in got["rows"]] == ["haiku", "opus", "zephyr", "sonnet"], got["rows"]
+        assert got["rows"][1]["def"] and got["rows"][1]["name"] == "Opus 5.5"
+        zephyr = got["rows"][2]
         assert zephyr["model"] == "anthropic/claude-zephyr-9" and not zephyr["off"], got
         assert [r["id"] for r in got["rows"] if r["on"]] == ["haiku"], got
         assert got["chip"] == "Haiku 5.5" and got["chipTitle"] == "Claude Ultra · claude-haiku-5-5", got
@@ -518,7 +705,8 @@ def test_one_plan_and_effort(plan, tmp_path, width, height):
         for word in ("Haskap runs on", "Change models", "Agent profile", "backup", "Backup", "chain",
                      "Uses your", "billed per token", "From Claude Code"):
             assert word not in got["text"], (word, got["text"])
-        assert 4 <= got["above"] <= 12 and got["left"] >= 0 and got["right"] <= got["width"] + 1, got
+        assert got["sheet"] or 4 <= got["above"] <= 12, got
+        assert got["left"] >= 0 and got["right"] <= got["width"] + 1 and got["bottom"] <= got["height"] + 1, got
         for scheme in ("light", "dark"):
             _media(page, scheme)
             _shot(page, f"one-plan-{width}-{scheme}.png")
@@ -528,7 +716,7 @@ def test_one_plan_and_effort(plan, tmp_path, width, height):
                 " && /Zephyr 9/.test(document.querySelector('#box [data-part=composer-model]').textContent), 15000); return 1")
         assert ap.get("spec").primary == {"route": "claude-code", "model": "anthropic/claude-zephyr-9"}
         again = _open(page)
-        assert [r["id"] for r in again["rows"] if r["on"]] == ["zephyr"], again
+        assert [r["id"] for r in again["rows"] if r["on"]] == ["zephyr"] and again["rows"][0]["id"] == "zephyr", again
         assert again["effort"] == ["", "low", "high"] and again["effortOn"] == "", again
         if width == 1440:
             for scheme in ("light", "dark"):
@@ -540,6 +728,83 @@ def test_one_plan_and_effort(plan, tmp_path, width, height):
         assert page.js(MENU)["effortOn"] == "high"
         # The list was read from Claude Code once (cached), however often the picker opened.
         assert len(plan["asked"]) == 1
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# Effort's chosen level stands apart from the bar it sits on in every built-in theme, light and
+# dark (its own fill and ring in the theme's accent, as the Catalog's filter), and its words read.
+EFFORT_PICK = """
+  const rgba = s => { const a = s.match(/[\\d.]+/g).map(Number); const k = s.startsWith('color(') ? 255 : 1;
+    return [a[0] * k, a[1] * k, a[2] * k, a[3] ?? 1]; };
+  const blend = (el) => { let layers = []; for (let e = el; e; e = e.parentElement) layers.unshift(rgba(getComputedStyle(e).backgroundColor));
+    const c = layers.reduce((b, f) => [0, 1, 2].map(i => f[i] * f[3] + b[i] * (1 - f[3])), [0, 0, 0]);
+    return 'rgb(' + c.map(Math.round).join(', ') + ')'; };
+  const on = await until(() => document.querySelector('[data-part=composer-effort] [aria-pressed=true]'), 15000);
+  const off = document.querySelector('[data-part=composer-effort] [aria-pressed=false]');
+  return {on: blend(on), off: blend(off), ring: getComputedStyle(on).boxShadow, ink: getComputedStyle(on).color};"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_effort_choice_reads_in_every_theme(six, tmp_path, scheme):
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    got = {}
+    try:
+        _media(page, scheme)
+        _start(page, six)
+        page.js("await until(() => window.HaskapAppearance, 30000); return 1")
+        _open(page)
+        page.click("[data-part=composer-effort] [data-effort=high]")
+        page.js("await until(() => /· high/.test(document.querySelector('#box [data-part=composer-model]').textContent), 15000); return 1")
+        if not page.js("return !!document.querySelector('[data-part=composer-model-menu]')"):
+            _open(page)
+        for theme in BUILTIN:
+            page.js(f"HaskapAppearance.choose({json.dumps(theme)}); await new Promise(r => setTimeout(r, 150)); return 1")
+            got[theme] = page.js(EFFORT_PICK)
+            if theme in ("graphite", "neon"):
+                _shot(page, f"effort-{theme}-{scheme}.png")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    for theme, g in got.items():
+        assert _contrast(g["on"], g["off"]) >= 1.15 or "inset" in g["ring"], (theme, scheme, g)
+        assert "inset" in g["ring"], (theme, scheme, g)
+        assert _contrast(g["ink"], g["on"]) >= 4.5, (theme, scheme, g)
+
+
+# No sideways scroll at 1280 or 390 with OpenRouter and a maker group open and with search
+# results; on a phone where it does not fit above the composer, a sheet along the bottom, its
+# search at its top and Effort at its bottom, both in the window, the list scrolling between.
+@pytest.mark.parametrize("width,height,sheet", [(1280, 800, False), (390, 844, False), (390, 480, True)])
+def test_no_sideways_scroll_and_the_phone_sheet(full, tmp_path, width, height, sheet):
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        _start(page, full)
+        got = _open(page)
+        # A sheet along the bottom only where the pop-up does not fit above the composer.
+        assert got["sheet"] is sheet, got
+        if sheet:
+            assert got["left"] == 0 and got["right"] == width and abs(got["bottom"] - height) <= 1, got
+            _shot(page, "phone-sheet-390-light.png")
+            _media(page, "dark")
+            _shot(page, "phone-sheet-390-dark.png")
+            _media(page, "light")
+        page.click(_head("openrouter"))
+        page.click("[data-part=composer-model-maker][data-maker=OpenAI] [data-part=composer-model-maker-head]")
+        got = page.js(MENU)
+        assert not got["pageSide"] and not got["sideScroll"], got
+        assert got["left"] >= 0 and got["right"] <= width + 1 and got["top"] >= 0 and got["bottom"] <= height + 1, got
+        assert got["scrolls"] and got["searchBox"] >= got["top"] and got["footBottom"] <= got["bottom"] + 1, got
+        if width == 390:
+            wide = page.js("return [...document.querySelectorAll('[data-part=composer-model-menu] *')].filter(e => e.getClientRects().length"
+                           " && e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className).slice(0, 5)")
+            assert wide == [], wide
+            _shot(page, f"phone-{'sheet' if sheet else 'popup'}-{height}-maker-light.png")
+        got = _search(page, "gpt")
+        assert not got["pageSide"] and not got["sideScroll"] and got["right"] <= width + 1, got
+        if width == 390:
+            _shot(page, f"phone-{'sheet' if sheet else 'popup'}-{height}-search-light.png")
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -628,10 +893,10 @@ def test_the_last_list_as_of_its_time(plan, tmp_path, monkeypatch):
         got = page.js("""const n = await until(() => document.querySelector('[data-part=composer-model-source][data-stale=true]'), 15000);
           return {text: n.textContent, all: document.querySelector('[data-part=composer-model-menu]').innerText,
             rows: [...document.querySelectorAll('[data-part=composer-model-section] [data-part=composer-model-row]')].map(o => o.dataset.id)}""")
-        assert got["text"].startswith("As of ") and "couldn’t read it now" in got["text"], got
+        assert got["text"].startswith("Last known list, as of ") and "Try again" in got["text"], got
         # The client's own error is never shown as text.
         assert "offline" not in got["all"], got
-        assert got["rows"] == ["opus", "zephyr", "sonnet", "haiku"]
+        assert got["rows"] == ["haiku", "opus", "zephyr", "sonnet"]
         _shot(page, "as-of-1440-light.png")
         assert not page.errors, page.errors
     finally:
@@ -657,7 +922,7 @@ def test_a_list_that_cannot_be_read_is_said_plainly_with_try_again(plan, tmp_pat
         page.js("api = window.__realApi; return 1")
         page.click("[data-part=composer-model-retry]")
         again = page.js(MENU)
-        assert [r["id"] for r in again["rows"]] == ["opus", "zephyr", "sonnet", "haiku"], again
+        assert [r["id"] for r in again["rows"]] == ["haiku", "opus", "zephyr", "sonnet"], again
         # A choice the server does not answer properly: said plainly, the raw error never shown.
         page.js("window.__realApi = api; api = async (p, o) => /^\\/api\\/composer\\/model$/.test(p)"
                 " ? {error: 'no such endpoint'} : window.__realApi(p, o); return 1")
@@ -683,7 +948,7 @@ def test_the_owner_s_real_plans(plan, tmp_path, monkeypatch, width, height):
     from harness.ui import model_picker
 
     real = json.loads(Path(REAL).read_text())
-    monkeypatch.setattr(model_picker, "models", lambda route="", cid="", refresh=False, cached=False: real)
+    monkeypatch.setattr(model_picker, "models", lambda *a, **k: real)
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         _start(page, plan)

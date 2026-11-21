@@ -297,29 +297,99 @@ def test_the_default_is_marked_on_its_own_row_not_listed_twice():
     assert [(r["name"], r["default"]) for r in alone] == [("X 1", True)]
 
 
-# Every connection Haskap can run on is its own section in one answer, plans first, each named for
-# its plan; the models chosen last are Recent, newest first, at most three, the one in use left out.
-def test_every_connection_is_a_section_and_recent_is_the_last_three_chosen(clients, monkeypatch):
+# Every connected connection is its own section in one answer, plans first, each named for its
+# plan and saying it can be used; no Recent list (the model in use is ticked in its section).
+def test_every_connection_is_a_section_and_there_is_no_recent_list(clients, monkeypatch):
     from harness.providers import plan_names
     from harness.ui import model_picker
 
     monkeypatch.setattr(plan_names, "facts", lambda rid: {"claude-code": {"tier": "max", "plan_tier": "max_20x"},
                                                           "chatgpt": {"tier": "pro"}}.get(rid, {}))
     view = model_picker.models()
-    assert [(p["route"], p["name"], p["short"]) for p in view["plans"]] == [
-        ("claude-code", "Claude Ultra", "Ultra"), ("chatgpt", "ChatGPT Pro (200)", "Pro")]
-    assert view["several"] is True and view["recent"] == []
-    for route, model in (("claude-code", "anthropic/claude-haiku-5-5"), ("chatgpt", "openai/gpt-7-nova"),
-                         ("claude-code", "anthropic/claude-zephyr-9"), ("chatgpt", "openai/gpt-5.6-terra")):
+    assert [(p["route"], p["name"], p["short"], p["kind"]) for p in view["plans"]] == [
+        ("claude-code", "Claude Ultra", "Ultra", "plan"), ("chatgpt", "ChatGPT Pro (200)", "Pro", "plan")]
+    assert all(p["status"]["usable"] and not p["big"] for p in view["plans"]), view["plans"]
+    assert view["several"] is True and "recent" not in view and view["pins"] == []
+    for route, model in (("claude-code", "anthropic/claude-haiku-5-5"), ("chatgpt", "openai/gpt-5.6-terra")):
         status, got = model_picker.choose({"route": route, "model": model})
         assert status == 200, got
     view = model_picker.models()
-    # (The model in use, GPT-5.6-Terra, is not repeated under Recent.)
-    assert view["recent"] == [{"route": "claude-code", "model": "anthropic/claude-zephyr-9"},
-                              {"route": "chatgpt", "model": "openai/gpt-7-nova"},
-                              {"route": "claude-code", "model": "anthropic/claude-haiku-5-5"}]
+    assert "recent" not in view
     assert view["current"]["plan"] == "ChatGPT Pro (200)" and view["current"]["plan_short"] == "Pro"
-    # No section lists a model twice.
+    # No section lists a model twice; each row says who makes it.
     for p in view["plans"]:
         ms = [r["model"] for r in p["listing"]["models"]]
         assert len(ms) == len(set(ms)), ms
+    assert {r["maker"] for p in view["plans"] for r in p["listing"]["models"]} == {"Anthropic", "OpenAI"}
+
+
+# The owner's case: the Claude plan at its usage limit, the model in use on ChatGPT. The Claude
+# plan keeps its section (it used to be left out: only connections usable now were listed), its
+# header saying it is at its limit with the reset time, its last list shown with every row
+# dimmed for the reason. A plan whose list was never read shows Haskap's pinned list.
+def test_a_plan_at_its_limit_keeps_its_section_with_the_reason(clients, monkeypatch):
+    import time
+
+    from harness.ui import model_picker
+
+    client_models.listing("claude-code")
+    client_models.listing("chatgpt")
+    status, got = model_picker.choose({"route": "chatgpt", "model": "openai/gpt-5.6-terra"})
+    assert status == 200, got
+    reset = time.time() + 3 * 3600
+    st = accounts.limit_state({"at": time.time(), "reset_at": reset})
+    clients["rts"]["claude-code"] = accounts.Route(
+        providers.adapter("claude-code"), True, True, "limited",
+        accounts.limit_reason(providers.adapter("claude-code"), st), limit=st)
+    view = model_picker.models()
+    claude = next(p for p in view["plans"] if p["route"] == "claude-code")
+    assert [p["route"] for p in view["plans"]] == ["claude-code", "chatgpt"]
+    assert claude["status"]["usable"] is False and claude["status"]["words"] == "at its limit", claude["status"]
+    assert claude["status"]["reset_at"] == pytest.approx(reset) and "usage limit" in claude["status"]["reason"]
+    rows = claude["listing"]["models"]
+    assert [r["id"] for r in rows] == ["default", "zephyr", "haiku"]
+    assert not any(r["available"] for r in rows) and {r["tag"] for r in rows} == {"At its limit"}, rows
+    # Signed out, and never listed: the catalogue's own Claude models, dimmed, "signed out".
+    client_models._store("claude-code", {})
+    clients["rts"]["claude-code"] = accounts.Route(providers.adapter("claude-code"), True, True, "expired",
+                                                   "Sign in to Claude again.")
+    view = model_picker.models()
+    claude = next(p for p in view["plans"] if p["route"] == "claude-code")
+    assert claude["status"]["words"] == "signed out" and claude["listing"].get("pinned_list"), claude
+    assert "anthropic/claude-opus-5-5" in [r["model"] for r in claude["listing"]["models"]]
+    assert not any(r["available"] for r in claude["listing"]["models"])
+    # Turned off: still listed, saying so.
+    clients["rts"]["claude-code"] = accounts.Route(providers.adapter("claude-code"), True, False, "not_permitted",
+                                                   "Turned off.", switch=False)
+    claude = next(p for p in model_picker.models()["plans"] if p["route"] == "claude-code")
+    assert claude["status"]["words"] == "turned off", claude["status"]
+
+
+# A big list (OpenRouter's whole published list): each row's maker from its id, the section
+# marked big, and Suggested names at most six models it lists, the catalogue's own first.
+def test_a_big_list_has_makers_and_suggested(clients):
+    from harness.ui import model_picker
+
+    rows = client_models.pinned_list("openrouter")["models"]
+    assert len(rows) > 300 and all(r["model"].startswith("openrouter/") for r in rows)
+    made = {model_picker.maker("openrouter", r) for r in rows}
+    assert {"Anthropic", "OpenAI", "Google", "Qwen", "Mistral", "DeepSeek"} <= made, made
+    clients["rts"]["openrouter"] = _route("openrouter")
+    client_models.note("openrouter", rows)
+    view = model_picker.models()
+    sec = next(p for p in view["plans"] if p["route"] == "openrouter")
+    assert sec["kind"] == "api" and sec["big"] and 1 <= len(sec["suggested"]) <= model_picker.SUGGESTED, sec["suggested"]
+    listed = {r["model"] for r in sec["listing"]["models"]}
+    assert set(sec["suggested"]) <= listed
+    assert [p["route"] for p in view["plans"]] == ["claude-code", "chatgpt", "openrouter"]
+
+
+# A star is kept with Haskap's state, newest first, and taken off again.
+def test_stars_are_kept_newest_first(clients):
+    from harness.ui import model_picker
+
+    assert model_picker.pin("chatgpt", "openai/gpt-7-nova", True) == [{"route": "chatgpt", "model": "openai/gpt-7-nova"}]
+    model_picker.pin("claude-code", "anthropic/claude-haiku-5-5", True)
+    assert [p["model"] for p in model_picker.models()["pins"]] == ["anthropic/claude-haiku-5-5", "openai/gpt-7-nova"]
+    assert model_picker.pin("chatgpt", "openai/gpt-7-nova", False) == [
+        {"route": "claude-code", "model": "anthropic/claude-haiku-5-5"}]
