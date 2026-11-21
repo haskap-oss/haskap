@@ -576,9 +576,13 @@ def choose_guest(doc: dict, gid: str, available: list[str] | None = None,
         out = hosting.choose_guest(planner, available)
         if not on:
             return {**out, "why": OFF_FOR_AGENT, "spread": False, "stays": False, **extra}
-        # Spread with nothing at all to pick from: it stays on Haskap's own model.
+        # Spread with nothing on its list to pick from: the cross-family choice of before
+        # rosters, or Haskap's own model when no other family is connected.
+        if out["cross_family"]:
+            return {**out, "why": "another model family than Haskap's, as before rosters",
+                    "spread": True, "stays": False}
         return {**out, "why": "spread: no other model family it can use is connected",
-                "spread": True, "stays": not out["cross_family"]}
+                "spread": True, "stays": True}
     return {"connection": got.connection, "family": got.family,
             "cross_family": bool(got.family) and got.family != mine,
             "note": "" if got.family != mine else (

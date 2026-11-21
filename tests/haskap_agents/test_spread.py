@@ -13,7 +13,9 @@
 #   all changes (the open conversations, with a quiet line); the plan's steps follow Haskap's
 #   pill; the button for all sets every pill; an earlier general switch saved off turns every
 #   pill off once and is dropped; there is no general switch and a conversation has no Spread
-#   setting of its own; rosters and pills are saved per agent.
+#   setting of its own; rosters and pills are saved per agent. Hermetic: what this computer has
+#   installed or signed in to never decides a pick (the connected models, the default lists and
+#   whether a plan's steps call a model are fixed per test).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -41,6 +43,16 @@ def _hostable(monkeypatch):
 
     monkeypatch.setattr(availability, "of", lambda *a, **k: {"available": True, "kind": "",
                                                               "reason": ""})
+    # What this computer has installed and signed in to never decides a pick here: nothing is
+    # connected unless a test says what is (connected_refs), a built-in agent's default list is
+    # built from nothing, and a conversation's plan steps call no model unless a test says so
+    # (steps whose entries are installed would otherwise take families of their own).
+    monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", paid=False: [])
+    monkeypatch.setattr(spread, "default_options", lambda rts=None: [])
+    no_model = lambda s: False  # noqa: E731
+    monkeypatch.setattr(spread, "_step_calls_model", no_model)
+    monkeypatch.setattr(spread.assign_steps, "__kwdefaults__",
+                        {"works": lambda s, r: False, "calls": no_model})
     # No conversation left open by another test picks again here.
     was = dict(conversation._LIVE)
     conversation._LIVE.clear()
