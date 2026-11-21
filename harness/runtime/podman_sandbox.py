@@ -7,12 +7,12 @@
 #   network, PID, IPC and UTS namespaces, this account's one id mapped to root inside (so Podman
 #   is root there, with every capability inside the namespace and none outside it), a fresh root
 #   holding only the computer's system places read-only (harness.runtime.host_view's list, as
-#   every jail sees them), the folders the spec names (read-only or read-write), fresh /proc,
+#   every jail sees them), the folders the plan names (read-only or read-write), fresh /proc,
 #   /dev, /tmp and /run, and the cgroup tree read-only; then it brings up the loopback, serves
 #   the run's one way out (a Unix socket bound in) on a port of that network namespace (nothing
 #   else is reachable from it), and runs the daemon as its child, as PID 1 reaping what it leaves.
 # Used by: harness.runtime.podman_engine. Standard library only; run as
-#   ``python3 -I podman_sandbox.py SPEC.json`` where the spec is {"root": an empty folder for the
+#   ``python3 -I podman_sandbox.py PLAN.json`` where the plan is {"root": an empty folder for the
 #   new root, "ro": [paths], "rw": [paths], "system": [[op, a, b]...] (host_view's bwrap
 #   arguments: ro-bind, symlink, tmpfs, remount-ro), "env": {}, "chdir": path, "argv": [...],
 #   "proxy": {"port": int, "socket": path} or null}.
@@ -83,13 +83,13 @@ def _bind(root: str, src: str, dst_path: str, ro: bool) -> None:
         _mount(None, dst, None, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | _kept(dst))
 
 
-def _build_root(spec: dict) -> None:
-    root = spec["root"]
+def _build_root(plan: dict) -> None:
+    root = plan["root"]
     _mount(None, "/", None, MS_REC | MS_PRIVATE)
     _mount("tmpfs", root, "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755")
     # The computer's system places, as every jail sees them (host_view's list).
     later_ro = []
-    for op, a, b in spec["system"]:
+    for op, a, b in plan["system"]:
         if op == "ro-bind":
             _bind(root, a, b, ro=True)
         elif op == "symlink":
@@ -130,15 +130,15 @@ def _build_root(spec: dict) -> None:
                   "stdout": "/proc/self/fd/1", "stderr": "/proc/self/fd/2"}[name]
         os.symlink(target, root + "/dev/" + name)
     _bind(root, "/sys", "/sys", ro=True)
-    for p in spec["ro"]:
+    for p in plan["ro"]:
         _bind(root, p, p, ro=True)
-    for p in spec["rw"]:
+    for p in plan["rw"]:
         _bind(root, p, p, ro=False)
-    for src, dst in spec.get("at") or ():
-        # A folder of the spec's at another path (the daemon's own /var/tmp, on disk).
+    for src, dst in plan.get("at") or ():
+        # A folder of the plan's at another path (the daemon's own /var/tmp, on disk).
         _bind(root, src, dst, ro=False)
-    if spec.get("proxy"):
-        _bind(root, spec["proxy"]["socket"], spec["proxy"]["inside"], ro=False)
+    if plan.get("proxy"):
+        _bind(root, plan["proxy"]["socket"], plan["proxy"]["inside"], ro=False)
     old = root + "/.old-root"
     os.makedirs(old, exist_ok=True)
     if _libc.syscall(SYS_PIVOT_ROOT, root.encode(), old.encode()) != 0:
@@ -202,16 +202,16 @@ def _serve(port: int, path: str) -> None:
     threading.Thread(target=loop, daemon=True).start()
 
 
-def _inner(spec: dict) -> int:
+def _inner(plan: dict) -> int:
     _libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0)
-    _build_root(spec)
+    _build_root(plan)
     _loopback_up()
-    if spec.get("proxy"):
-        _serve(int(spec["proxy"]["port"]), spec["proxy"]["inside"])
-    os.chdir(spec["chdir"])
+    if plan.get("proxy"):
+        _serve(int(plan["proxy"]["port"]), plan["proxy"]["inside"])
+    os.chdir(plan["chdir"])
     pid = os.fork()
     if pid == 0:
-        os.execve(spec["argv"][0], spec["argv"], spec["env"])
+        os.execve(plan["argv"][0], plan["argv"], plan["env"])
     # PID 1: pass a stop on to the daemon, reap everything, end with the daemon's status.
     signal.signal(signal.SIGTERM, lambda *_: os.kill(pid, signal.SIGTERM))
     signal.signal(signal.SIGINT, lambda *_: os.kill(pid, signal.SIGTERM))
@@ -228,7 +228,7 @@ def _inner(spec: dict) -> int:
 
 def main(argv: list[str]) -> int:
     with open(argv[0]) as fh:
-        spec = json.load(fh)
+        plan = json.load(fh)
     uid, gid = os.getuid(), os.getgid()
     os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS | os.CLONE_NEWNET | os.CLONE_NEWIPC
                | os.CLONE_NEWUTS | os.CLONE_NEWPID)
@@ -238,7 +238,7 @@ def main(argv: list[str]) -> int:
     pid = os.fork()
     if pid == 0:
         try:
-            os._exit(_inner(spec))
+            os._exit(_inner(plan))
         except BaseException as exc:  # noqa: BLE001 - said, then the sandbox ends
             print(f"the container daemon's sandbox could not be made: {exc}", file=sys.stderr)
             os._exit(125)
