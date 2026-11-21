@@ -33,13 +33,13 @@ PACKS = {
                   "research", "plans", "R0", 72),
     "knowledge-work-data": ("https://github.com/anthropics/knowledge-work-plugins",
                             "0e0fcacddcc892eb92a1b7873ff9d68159c47571", "Apache-2.0",
-                            "docs", "data", "R1", 9),
+                            "docs", "data", "R1", 10),
     "devops-skills": ("https://github.com/wshobson/agents",
                       "42203085cfc5736204bf0f6d436dff7e1da0bf3f", "MIT",
-                      "software", "skills", "R1", 23),
+                      "software", "skills", "R1", 185),
     "trail-of-bits-skills": ("https://github.com/trailofbits/skills",
                              "149d7b21f4067765b82e67029730b42d228ef4b4", "CC-BY-SA-4.0",
-                             "secure", "code", "R0", 7),
+                             "secure", "code", "R1", 97),
 }
 # Skills each pack leaves out, by the reasons its manifest gives: never imported (absent from
 # its pinned copy), or imported and kept but not offered.
@@ -47,13 +47,10 @@ NOT_IMPORTED = {
     "anthropic-skills": {"docx", "xlsx", "pptx", "pdf", "skill-creator", "web-artifacts-builder",
                          "webapp-testing", "slack-gif-creator", "brand-guidelines",
                          "doc-coauthoring", "claude-api", "mcp-builder"},
-    "knowledge-work-data": {"data-context-extractor"},
-    "devops-skills": {"connectivity-triage"},
-    "trail-of-bits-skills": {"semgrep", "codeql", "supply-chain-risk-auditor", "rust-review"},
 }
 KEPT_NOT_OFFERED = {
-    "trail-of-bits-skills": {"c-review", "dimensional-analysis", "audit-context-building",
-                             "spec-to-code-compliance"},
+    # Fixtures of code-improver's own tests, not skills of the pack.
+    "trail-of-bits-skills": {"review-pr", "panel-review"},
 }
 # A pack with its own Python: what its lockfile must pin (by hash).
 PYTHON = {
@@ -121,10 +118,16 @@ def test_its_python_is_hash_locked_with_what_its_skills_need(pack_id):
     assert not pinned & {"requests", "httpx", "kaleido", "openai", "anthropic"}
 
 
+# The data plugin's connectors (remote MCP servers, each on the person's own account) are in
+# its pinned copy but never given: the pack names no MCP server and is no Claude Code plugin,
+# so its host is never pointed at the plugin's .mcp.json.
 def test_the_data_pack_gives_no_connector():
     e = registry.entries()["knowledge-work-data"]
-    assert not list(e.source_dir.rglob(".mcp.json"))
-    assert not (e.source_dir / "data/CONNECTORS.md").exists()
+    assert [p.relative_to(e.source_dir).as_posix()
+            for p in e.source_dir.rglob(".mcp.json")] == ["data/.mcp.json"]
+    assert not e.manifest.pack.mcp and e.manifest.pack.plugin is None
+    assert packs.mcp_servers(e) == {} and packs.plugin_parts(e) == ()
+    assert e.manifest.network.hosts == () and e.manifest.network.web == "none"
 
 
 @pytest.mark.skipif(not _codex_ready(), reason="Codex is not installed or listed, or no sandbox")
