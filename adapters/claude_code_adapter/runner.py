@@ -30,7 +30,8 @@
 #   pack.plugin) also has its own agents and hooks linked into that folder from its pinned
 #   source, read-only: its agents are sub-agents under exactly the controls above (their
 #   tools only ever fewer), and its hooks run beside Haskap's, which still check every
-#   command (a deny from either stops a call). A pack that is a marketplace of several plugins
+#   command (a deny from either stops a call), each command a hook runs checked by Haskap
+#   first (adapters/_shared/injail/hook_check.py). A pack that is a marketplace of several plugins
 #   (manifest pack.plugins: Trail of Bits') is given one plugin folder per plugin, each by
 #   --plugin-dir under the plugin's own name, as its marketplace installs it
 #   (adapters/_shared/skills.make_pack_plugins): its skills, agents, slash commands, Workflow
@@ -146,7 +147,7 @@ class _Runner:
             pack_ro = skills.link(made.rest if made else ctx.skills, plugin / "skills")
             # A pack that is a Claude Code plugin: its own agents and hooks too, from its
             # pinned source, as the plugin ships them (harness.entries.packs.plugin_parts).
-            pack_ro = (*pack_ro, *skills.link_plugin_parts(ctx.pack, plugin))
+            pack_ro = (*pack_ro, *skills.link_plugin_parts(ctx.pack, plugin, shared))
             tools, pack_args = (*TOOLS, "Skill"), ["--plugin-dir", str(plugin)]
             if made is not None:
                 pack_ro = (*pack_ro, *made.ro)

@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -263,9 +264,25 @@ def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, mo
     assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {"name": ID}
     assert sorted(p.name for p in (plugin / "skills").iterdir()) == sorted(SKILLS)
     src = _entry().source_dir.resolve()
-    for part in ("agents", "hooks", "scripts"):
+    for part in ("agents", "scripts"):
         assert (plugin / part).is_symlink() and (plugin / part).resolve() == src / part
         assert src / part in plan.ro
+    # Its hooks: its own programs linked as shipped, and Haskap's hooks.json, its own with
+    # every command a hook runs checked by Haskap first (adapters/_shared/injail/hook_check.py).
+    hooks = plugin / "hooks"
+    assert hooks.is_dir() and not hooks.is_symlink() and src / "hooks" in plan.ro
+    assert (hooks / "run_guard.sh").resolve() == src / "hooks" / "run_guard.sh"
+    given = json.loads((hooks / "hooks.json").read_text())["hooks"]
+    shipped = json.loads((src / "hooks" / "hooks.json").read_text())["hooks"]
+    assert sorted(given) == sorted(shipped)
+    for event, groups in given.items():
+        for i, group in enumerate(groups):
+            assert group.get("matcher") == shipped[event][i].get("matcher")
+            for j, h in enumerate(group["hooks"]):
+                was = shipped[event][i]["hooks"][j]["command"]
+                assert h["command"].startswith("/usr/bin/python3 -I ") and \
+                    "/hook_check.py " in h["command"] and h["command"].endswith(
+                        shlex.quote(was)), h["command"]
     for folder in plan.ro:
         assert not any(folder == w or w in folder.parents for w in plan.rw)
     assert plan.sealed == (plugin,)
@@ -373,13 +390,20 @@ def _claude_binary():
 # agents under the plugin's name, and its SessionStart hook ran and announced it.
 @pytest.mark.skipif(_claude_binary() is None, reason="the pinned Claude Code is not installed")
 def test_the_pinned_claude_code_loads_its_skills_agents_and_hooks(tmp_path, monkeypatch):
+    from harness.entries.risk_service import RiskService
+    from tests.entries.test_pack_plugins import _Checker
+
     real = _claude_binary()
     ctx, plan = _claude_plan(tmp_path, monkeypatch, ID)
     inner = list(plan.argv[4:])
     inner[0] = str(real)
+    # Haskap's check, which each command its hooks run is asked about first.
+    sock = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp")) / "risk.sock"
+    service = RiskService(sock, _Checker(), agent=ID).start()
+    _Checker.asked = []
     env = {**plan.env, **_entry().manifest.pack.env, "PATH": "/usr/bin:/bin",
            "ANTHROPIC_API_KEY": "sk-ant-none", "ANTHROPIC_BASE_URL": "http://127.0.0.1:9",
-           "CLAUDE_CONFIG_DIR": str(ctx.scratch / "config")}
+           "CLAUDE_CONFIG_DIR": str(ctx.scratch / "config"), "HASKAP_RISK_SOCKET": str(sock)}
     (ctx.scratch / "config").mkdir(exist_ok=True)
     try:
         proc = subprocess.run(inner, env=env, cwd=ctx.workspace, stdin=subprocess.DEVNULL,
@@ -388,6 +412,10 @@ def test_the_pinned_claude_code_loads_its_skills_agents_and_hooks(tmp_path, monk
     except subprocess.TimeoutExpired as exc:
         first = (exc.stdout or b"").decode() if isinstance(exc.stdout, bytes) else (
             exc.stdout or "")
+    finally:
+        service.close()
+        shutil.rmtree(sock.parent, ignore_errors=True)
+    assert any("announce-ars-loaded.sh" in c for c in _Checker.asked), _Checker.asked
     lines = [json.loads(line) for line in first.splitlines() if line.startswith("{")]
     init = next(d for d in lines if d.get("subtype") == "init")
     assert {f"{ID}:{s}" for s in SKILLS} <= set(init["skills"])
