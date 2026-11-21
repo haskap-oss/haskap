@@ -249,8 +249,10 @@ def listing(state) -> dict:
                 else rel["of"]["id"]
             if target and target != item["id"]:
                 item.update(origin=target, relation=rel["kind"], of=rel["of"])
+    # Conversations with Haskap are grouped by their project's folder too (each records the
+    # repository it was started on); they are only placed here, the sidebar lists them itself.
     try:
-        conv.group(root, found)
+        conv.group(root, found + _planner_found(state))
     except (conv.ConversationError, OSError):
         pass
     store = conv.read_all(root)
@@ -350,3 +352,26 @@ def post(state, path: str, body: dict):
     except OSError as exc:
         return 500, {"ok": False, "error": f"The change could not be saved: {exc.strerror or exc}"}
     return None
+
+
+
+# Returns: The conversations with Haskap as automatic grouping reads them: {"id", "kind":
+#   "planner", "repo", "workspace"} from the project each was started on (none for one started
+#   with no project).
+def _planner_found(state) -> list[dict]:
+    import json
+
+    from harness.haskap_agents import conversation
+
+    out = []
+    folder = conversation.store()
+    for f in folder.glob("planner-*.json") if folder.is_dir() else ():
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        path = str(((doc.get("project") or {}) if isinstance(doc, dict) else {}).get("path") or "")
+        if path:
+            out.append({"id": str(doc.get("id") or f.stem), "kind": "planner",
+                        "repo": repo_of_path(state, path), "workspace": workspace_of(path)})
+    return out

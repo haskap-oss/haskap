@@ -44,7 +44,7 @@ from harness.runtime import private_json
 STORE_NAME = "conversations.json"
 _LOCK_NAME = ".conversations.lock"
 FORMAT_VERSION = 1
-KINDS = ("session", "run")
+KINDS = ("session", "run", "planner")
 RELATIONS = ("clarification", "revision", "resumed")
 # The longest automatic title, and the longest name a person may give.
 TITLE_MAX = 60
