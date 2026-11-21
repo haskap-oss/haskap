@@ -152,12 +152,15 @@ def test_three_agents_the_strip_who_is_on_what_and_the_quiet_lines(chat, tmp_pat
                           ("text", "Then it is reports/pdf.py and the CLI.")])
         page.click("#send")
         page.js("await until(() => !document.getElementById('input').value, 15000); return 1")
-        ctl.holding.clear()
         notices = page.js(NOTICES % "Critic stopped to let you speak")
         assert ["Critic stopped to let you speak", "np-notice", "status"] in notices, notices
+        # (Only now that the Critic's stopped reply has ended do the next turns go on.)
+        ctl.holding.clear()
         page.js("await until(async () => { const v = await api('/api/agents/c/" + cid + "');"
                 " return !v.speaking && v.messages.some(m => m.who === 'guest'); }, 30000);"
-                " if (typeof npRefresh === 'function') npRefresh(); await new Promise(r => setTimeout(r, 600)); return 1")
+                " if (typeof npRefresh === 'function') npRefresh();"
+                " await until(() => [...document.querySelectorAll('[data-part=np-messages] .np-msg[data-who=guest]')]"
+                ".some(m => /reports\\/pdf\\.py/.test(m.innerText)), 20000); return 1")
         said = page.js("return [...document.querySelectorAll('[data-part=np-messages] > *')].map(x => x.innerText.replace(/\\s+/g, ' ').trim())")
         i = next(k for k, t in enumerate(said) if t == "Critic stopped to let you speak")
         assert said[i + 1].endswith("Actually, only internal callers matter."), said
