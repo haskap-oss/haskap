@@ -1,10 +1,11 @@
 # tests/entries/test_ui_ux_pro_max_pack.py
-# Purpose: Checks the UI/UX Pro Max entry ("Make my app look professional"): a skill pack (its
-#   one design skill, unchanged at its v2.15.0 release, MIT), its brief naming its search
-#   tool where this sandbox has it; its search tool, Python's standard library only, answering
-#   from its own data with no network; and, where Codex is installed, the real jail against a
-#   stand-in model: Codex runs the skill's search tool from the read-only source and edits
-#   the working copy.
+# Purpose: Checks the UI/UX Pro Max entry ("Make my app look professional"): a skill pack (all
+#   7 of its skills, unchanged at its v2.15.0 release, MIT) with its own pinned Node and a
+#   hash-locked Python, its brief naming its search tool where this sandbox has it; its search
+#   tool, Python's standard library only, answering from its own data with no network; where
+#   it is installed, its Node and Python in the jail running its design-system token script;
+#   and, where Codex is installed, the real jail against a stand-in model: Codex runs the
+#   skill's search tool from the read-only source and edits the working copy.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py
 #   ui-ux-pro-max claude-code/<model> polish.
 
@@ -30,15 +31,26 @@ def _search() -> Path:
     return _entry().source_dir / ".claude/skills/ui-ux-pro-max/scripts/search.py"
 
 
-def test_it_is_a_sound_pack_of_one_skill():
+def test_it_is_a_sound_pack_of_all_its_skills():
     e = _entry()
     m = e.manifest
     assert m.upstream.commit == "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5"
     assert m.upstream.licence == "MIT" and e.source_refusal() == ""
-    assert packs.problems(e) == [] and [s.name for s in m.pack.skills] == ["ui-ux-pro-max"]
-    assert m.install.method == "none" and m.compute.machine is True
+    found = {p.parent.name for p in (e.source_dir / ".claude/skills").glob("*/SKILL.md")}
+    assert packs.problems(e) == [] and {s.name for s in m.pack.skills} == found
+    assert len(found) == 7 and m.compute.machine is True
+    # Its own Node on every platform (the release Haskap pins), and its Python by hash.
+    assert (m.install.method, m.pack.python) == ("pip-venv", "venv")
+    assert set(m.install.extra) == {"linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"}
+    assert all(d.url.startswith("https://nodejs.org/dist/v24.21.0/")
+               for ds in m.install.extra.values() for d in ds)
+    assert set(m.pack.tools) == {"node", "npm", "npx"}
+    # shadcn's CLI from the registry (its risk), and Gemini's pictures through the proxy.
+    assert m.network.hosts == ("registry.npmjs.org", "ui.shadcn.com")
+    assert m.pack.intercept == ("generativelanguage.googleapis.com",)
+    assert [r.provider for r in m.pack.tool_routes] == ["gemini"] and m.risk.tier == "R2"
     text = packs.brief(e, Path("/out"))
-    assert str(_search()) in text and "no network" in text
+    assert str(_search()) in text and "npm registry" in text
 
 
 def test_its_search_tool_answers_from_its_own_data_offline(tmp_path):
@@ -50,6 +62,43 @@ def test_its_search_tool_answers_from_its_own_data_offline(tmp_path):
     assert proc.returncode == 0, proc.stderr[-1000:]
     assert "#" in proc.stdout and len(proc.stdout) > 200
     assert not list(_entry().source_dir.rglob("__pycache__"))
+
+
+# Its Node (with npm) and Python, in the jail as any pack run's: design-system's own token
+# script turns its starter tokens into CSS, and design's generation packages load.
+def test_its_node_and_python_run_its_scripts_in_the_jail(tmp_path):
+    import socket
+
+    from harness.entries import install
+    from harness.runtime.run_env import subprocess_env
+    from tests.entries.test_run_entry import _bwrap_works
+
+    e = _entry()
+    if install.installed(e) is None or not _bwrap_works():
+        pytest.skip("UI/UX Pro Max is not installed here, or no sandbox")
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    ds = e.source_dir / ".claude/skills/design-system"
+    cmd = (f"node --version; npm --version; node {ds}/scripts/generate-tokens.cjs "
+           f"--config {ds}/templates/design-tokens-starter.json -o tokens.css; echo rc=$?; "
+           "python3 -c 'import google.genai, PIL; print(\"py-ok\")'")
+    relay = socket.socket(socket.AF_UNIX)
+    relay.bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    req = {"entry": "codex", "pack": "ui-ux-pro-max", "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/bin/sh", "-c", cmd], "env": {"HOME": str(ws)},
+                    "chdir": str(ws), "ro": [str(ds)], "rw": [str(ws)]}}
+    argv, env, tok = b.command(req)
+    try:
+        proc = subprocess.run(argv, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=120, check=False)
+    finally:
+        relay.close()
+    out = proc.stdout
+    assert "v24.21.0" in out and "rc=0" in out and "py-ok" in out, (out, proc.stderr[-2000:])
+    assert "--" in (ws / "tokens.css").read_text()
 
 
 def _ready() -> bool:
