@@ -56,6 +56,14 @@ const MEMORY_CSS = `
 .mem-filelist li:first-child{border-top:0}
 .mem-forget-ask{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
 @media(max-width:700px){.mem-table .mem-used{display:none}.mem-table th,.mem-table td{padding-left:16px;padding-right:12px}}
+/* A phone: each project is a block, its name across, its files and its On | Off under it. */
+@media(max-width:560px){.mem-table thead{display:none}.mem-table,.mem-table tbody{display:block}
+  .mem-table tr.mem-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:center;padding:12px 16px;border-top:1px solid var(--line-soft)}
+  .mem-table td,.mem-table td.mem-sw{display:block;padding:0;border-top:0;width:auto;min-width:0}
+  .mem-table td:first-child{grid-column:1/-1}
+  .mem-table td.mem-files-cell{white-space:normal}
+  .mem-table td.mem-sw{justify-self:end;text-align:right}}
+.set-card[data-part=memory-settings]>.set-status{padding:0 20px 12px}
 `;
 (() => { const s = document.createElement('style'); s.id = 'memory-css'; s.textContent = MEMORY_CSS; document.head.append(s); })();
 
