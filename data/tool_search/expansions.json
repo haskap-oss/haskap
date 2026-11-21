@@ -46,6 +46,15 @@
     "People ask for this when references exported from PubMed, Web of Science, EndNote or Zotero need deduplicating and screening."
    ]
   },
+  "anthropic-skills/academy-guide": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when they ask how to use Claude or one of its products, or want to know what Claude can do, and would like a course or tutorial to learn from.",
+    "People ask for this when getting started with artifacts, projects, skills, plugins, connectors or MCP, and wanting a guide to follow.",
+    "People ask for this when rolling Claude out to a team, class or organisation and needing training or onboarding material.",
+    "People ask for this when asking where to learn to use AI for a particular kind of work."
+   ]
+  },
   "anthropic-skills/algorithmic-art": {
    "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
    "lines": [
@@ -55,6 +64,15 @@
     "People ask for this when they want an interactive HTML viewer where changing the seed or parameters gives a different piece each time."
    ]
   },
+  "anthropic-skills/brand-guidelines": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when they want a document, slide deck or page to use Anthropic's official colours and fonts.",
+    "People ask for this when applying a consistent corporate look and feel to something already made.",
+    "People ask for this when asking which brand colours, typography or style rules to use.",
+    "People ask for this when restyling an artifact so it matches the company's visual identity."
+   ]
+  },
   "anthropic-skills/canvas-design": {
    "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
    "lines": [
@@ -62,6 +80,33 @@
     "People ask for this when they need a striking one-page visual for a wall, event or cover and have no designer to make it.",
     "People ask for this when asking for an original artwork built around form, colour and composition, with only a few words of text.",
     "People ask for this when they want a design concept named and described first, then drawn out as a finished image."
+   ]
+  },
+  "anthropic-skills/claude-api": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when building an app with the Claude API or the Anthropic SDK, in Python, TypeScript or another language.",
+    "People ask for this when asking about model names, pricing, limits, streaming, tool use, prompt caching or token counting.",
+    "People ask for this when adding agents or an MCP connection to code that calls Claude.",
+    "People ask for this when moving code from an older Claude model to a newer one."
+   ]
+  },
+  "anthropic-skills/discernment-nudge": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when they are about to act on advice, a plan, a pitch, an estimate or a factual claim from an AI and want a nudge to double-check it.",
+    "People ask for this when wanting a few follow-up questions that test the key facts, the reasoning and the assumptions behind an answer.",
+    "People ask for this when asking what might be missing from a recommendation or analysis before they rely on it.",
+    "People ask for this when making a decision about money, health or a commitment from an AI answer and wanting to think it through."
+   ]
+  },
+  "anthropic-skills/docx": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when creating, reading or editing a Word document (.docx) or Word template (.dotx).",
+    "People ask for this when producing a professional document with a table of contents, headings, page numbers or a letterhead.",
+    "People ask for this when working with tracked changes and comments in a Word file.",
+    "People ask for this when finding and replacing text, inserting images, or pulling content out of a Word document."
    ]
   },
   "anthropic-skills/frontend-design": {
@@ -82,6 +127,51 @@
     "People ask for this when answering a list of common staff questions as an internal FAQ."
    ]
   },
+  "anthropic-skills/mcp-builder": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when building an MCP server so an AI model can use an outside service or API.",
+    "People ask for this when writing one in Python with FastMCP or in TypeScript with the MCP SDK.",
+    "People ask for this when designing the tools an MCP server exposes so a model can complete real tasks with them.",
+    "People ask for this when asking how to connect an AI assistant to an API through the Model Context Protocol."
+   ]
+  },
+  "anthropic-skills/pdf": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when reading or extracting text and tables from a PDF.",
+    "People ask for this when merging several PDFs into one, splitting one apart, rotating pages or adding a watermark.",
+    "People ask for this when filling in a PDF form, or encrypting or decrypting a PDF.",
+    "People ask for this when running OCR on a scanned PDF so it becomes searchable, or creating a new PDF."
+   ]
+  },
+  "anthropic-skills/pptx": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when creating a slide deck, pitch deck or presentation as a PowerPoint (.pptx) file.",
+    "People ask for this when reading text from an existing deck, or editing, combining or splitting slide files.",
+    "People ask for this when working from a PowerPoint template (.potx) with its layouts, speaker notes and comments.",
+    "People ask for this when anything that mentions slides, a deck or a .pptx file name."
+   ]
+  },
+  "anthropic-skills/skill-creator": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when creating a new skill for Claude from scratch.",
+    "People ask for this when improving an existing skill, or testing how well it works with evaluations and benchmarks.",
+    "People ask for this when tuning a skill's description so it triggers when it should.",
+    "People ask for this when asking how to write, test and refine a skill."
+   ]
+  },
+  "anthropic-skills/slack-gif-creator": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when making an animated GIF to post in Slack, such as a custom emoji or a short reaction clip.",
+    "People ask for this when asking for a GIF of something doing something, sized and limited to suit Slack.",
+    "People ask for this when animating an uploaded picture, or keeping a GIF's file size small enough.",
+    "People ask for this when needing a quick looping animation for a team chat."
+   ]
+  },
   "anthropic-skills/theme-factory": {
    "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
    "lines": [
@@ -89,6 +179,33 @@
     "People ask for this when their presentation looks plain or mismatched and they want it to have one consistent, professional look.",
     "People ask for this when picking from preset palettes like Ocean Depths or Modern Minimalist, with hex codes and font pairings.",
     "People ask for this when asking for a new custom theme made on the spot and applied across something already made."
+   ]
+  },
+  "anthropic-skills/web-artifacts-builder": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when building a large interactive claude.ai artifact with several components, using React, Tailwind CSS and shadcn/ui.",
+    "People ask for this when an artifact that needs state management or routing, and is too big for a single simple HTML file.",
+    "People ask for this when bundling a front-end project into one HTML file to show in the chat.",
+    "People ask for this when asking for a polished web app inside an artifact, not a basic page."
+   ]
+  },
+  "anthropic-skills/webapp-testing": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when testing a web app running on their own computer with Playwright.",
+    "People ask for this when checking that the front end works, or debugging odd behaviour on a page.",
+    "People ask for this when taking browser screenshots and reading the browser's console logs.",
+    "People ask for this when starting a local server, running browser checks against it, then shutting it down."
+   ]
+  },
+  "anthropic-skills/xlsx": {
+   "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+   "lines": [
+    "People ask for this when opening, reading, editing or fixing a spreadsheet: .xlsx, .xlsm, .csv or .tsv.",
+    "People ask for this when adding columns, calculating with formulas, formatting or charting data.",
+    "People ask for this when cleaning up a messy table into a proper spreadsheet.",
+    "People ask for this when creating a new spreadsheet from scratch or converting between tabular file formats."
    ]
   },
   "claude-seo/seo-audit": {
