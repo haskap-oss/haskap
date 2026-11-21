@@ -109,7 +109,8 @@ tests:
 # profile of each table, write-query and sql-queries for the SQL, statistical-analysis for its
 # tests, create-viz and data-visualization for charts, build-dashboard for a self-contained
 # page, and validate-data's checks before anything is shared. Your agent picks skills by
-# their descriptions; their questions to you cannot be asked in a run.
+# their descriptions; their questions to you are asked on the run page
+# (harness.entries.ask_person), the run waiting for your answer.
 graph:
   rows:
     - id: explore

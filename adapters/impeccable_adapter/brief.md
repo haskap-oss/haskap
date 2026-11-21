@@ -2,8 +2,9 @@
 Purpose: What Impeccable's host is told before the task: where its skill and its launcher are,
   that the launcher runs the engine Haskap installed (nothing is downloaded), that every one of
   its commands is there to use, what it reaches on the network, how the person's Impeccable
-  account comes in, how its own sub-agents are run, and that nobody is there to answer
-  questions. {source} is filled in per run; this comment is left out.
+  account comes in, how its own sub-agents are run, and that it asks the person through
+  Haskap's ask_person tool where the skill asks. {source} is filled in per run; this comment is
+  left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How Impeccable runs here
 
@@ -54,9 +55,12 @@ wherever the skill names `.agents/skills/impeccable/...` or `reference/...`, rea
   documenter, motion reviewer, asset producer, manual edit applier), give a fresh sub-agent
   that role's file in `reference/degraded/` as its instructions, with the inputs the skill
   lists; with no sub-agents, run that file inline, as it says.
-- **Nobody is there to answer questions.** Where the skill would ask, interview or wait for a
-  pick on its choice page, decide from the task and the project, and say what you chose and
-  why in your summary. A narrow refinement goes ahead on the existing code, as the skill says,
+- **Ask the person where the skill asks.** Where it would ask, interview or wait for a pick
+  on its choice page, use the `ask_person` tool (the `haskap-ask` server:
+  `mcp__haskap-ask__ask_person` on Claude Code), its options as the choices: it shows your
+  question on the run page and waits for the answer, the run held meanwhile. Ask what the task
+  does not already answer, one question at a time; if no answer comes, decide from the task
+  and the project, and say what you chose and why in your summary. A narrow refinement goes ahead on the existing code, as the skill says,
   without blocking on `init`.
 - **Work in the working copy.** Write every file you make there (its `.impeccable/` folder
   included), and finish with a short summary of the design decisions you took.

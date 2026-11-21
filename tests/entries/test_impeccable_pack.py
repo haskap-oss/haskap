@@ -217,7 +217,8 @@ def test_its_brief_offers_every_command_and_leaves_nothing_out():
         assert gone not in text, gone
     # The person's own account is offered, never signed in for them.
     assert "npx impeccable login" in text and "cannot sign in for them" in text
-    assert "reference/degraded/" in text and "Nobody is there to answer questions" in text
+    # Its interviews and picks are the person's own, asked through Haskap's ask tool.
+    assert "reference/degraded/" in text and "mcp__haskap-ask__ask_person" in text
     assert not e.manifest.pack.skills[0].note
 
 
