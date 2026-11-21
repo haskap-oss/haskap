@@ -3,7 +3,8 @@
 #   the run's chat, each with one clear first button (page/run_cards.js, harness.ui.run_finish):
 #   the approval mode asking before a step (Go on, Ask for changes); a browser at a login (Allow,
 #   Decline, Watch its screen showing what it sees); the spending limit (Raise to $7 and go on,
-#   the amount from the run's estimate; Another amount; Stop here); a plan at its usage limit (Go
+#   the amount from the run's estimate; Another amount; Stop here); an account to connect (Connect
+#   it in place, the run then going on by itself); a plan at its usage limit (Go
 #   on at its reset time, which then says it goes on by itself; Finish it on another connection
 #   now); a step that failed (the plain reason; Fix it and try again; Show me what it printed
 #   opening Activity; Stop here leaving it as it is); stopped by you and cut off when Haskap
@@ -300,6 +301,40 @@ def test_a_retry_that_fixed_it_and_a_second_round(journey, tmp_path):
         assert "✓ gitleaks fixed it" in got["notes"], got
         assert got["dividers"] == ["Run started", "Round 2"], got
         _shot(page, "retry-and-round-2.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# A run that needs an account connected: Connect it in place; once it is connected the run goes
+# on by itself (it resumes), with no other press.
+def test_connect_in_place_then_it_goes_on_by_itself(journey, tmp_path, monkeypatch):
+    from harness.entries import accounts
+    from harness.ui import run_connect
+
+    monkeypatch.setattr(run_connect, "_connected", lambda pid: True)
+    state = journey["state"]
+    root = state.host_runs_root = tmp_path / "host-runs"
+    seen = _fake_host(state, root)
+    d = _waiting(root, "host-20261121-090000-ddddd1", entry="podcastfy")
+    _status(d, {"status": "paused", "reason": "owner", "node": "run",
+                "detail": "Podcastfy failed: its ElevenLabs voices need your ElevenLabs account"})
+    page = _page(journey, tmp_path)
+    try:
+        got = _card(page, d.name, "connect")
+        assert got["text"].startswith("Podcastfy needs your ElevenLabs account."), got
+        assert "Once it’s connected, the run goes on by itself." in got["text"], got
+        assert got["primary"] == ["Connect ElevenLabs"], got
+        _looks(page, "connect")
+        page.js("document.querySelector('[data-part=entry-run-connect-button]').click();"
+                " await until(() => document.querySelector('[data-part=entry-account-pop]'), 10000); return 1")
+        assert not any(a[a.index("host") + 1] == "resume" for a in seen)
+        # Connected (in its pop-up): the run resumes by itself.
+        real = accounts.status
+        monkeypatch.setattr(accounts, "status",
+                            lambda ids: [{**r, "connected": True} for r in real(ids)])
+        page.js("await new Promise(r => setTimeout(r, 6000)); return 1", timeout=40)
+        assert any(a[a.index("host") + 1] == "resume" for a in seen), seen
         assert not page.errors, page.errors
     finally:
         page.close()
