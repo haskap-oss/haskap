@@ -1130,3 +1130,18 @@ Project memory (`harness/memory/`) adds no third-party component: it is Haskap's
 Python's built-in SQLite (public domain). No memory engine, embedding model or other model is
 installed for it. Graphiti, Mem0 and Cognee were evaluated and not adopted (ROADMAP.md, Project
 memory); if one is adopted later, it comes in as a catalog entry with its notices here.
+
+## Conversation memory
+
+* **LangMem** 0.0.30. Copyright (c) 2025 LangChain. MIT License; the full text is in
+  `system_upstream/langmem/LICENSE`. Source: https://github.com/langchain-ai/langmem at
+  41a6c3b39c94e47ebe8c20be6d4898a193c73e42, the commit that set version 0.0.30 (the
+  repository has no release tags; its source there is file for file the 0.0.30 wheel on PyPI).
+  Kept unmodified in `system_upstream/langmem/` (the repository keeps its record); installed
+  from PyPI by hash through `requirements.lock`, not redistributed.
+* Its dependencies, installed the same way: langchain 1.4.7, langchain-anthropic 1.7.9,
+  langchain-openai 1.7.3, trustcall 0.0.39 and dydantic 0.0.8 (all MIT), with the LangGraph
+  host's packages above. Haskap uses LangMem's rolling summary and its memory search tool
+  (`harness/haskap_agents/recall.py`); it gives LangMem no provider client: the summary is
+  written by the conversation's own connection, and the search is keyword search (SQLite FTS5,
+  BM25) in Haskap's own store, with no embedding model. LangSmith tracing is never turned on.

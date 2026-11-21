@@ -1113,7 +1113,22 @@ def view(state, run_id: str) -> tuple[int, dict]:
     out["connect"] = _connect(folder, (out.get("entry") or {}).get("id"),
                               [out["detail"], out["output"]]) if ended or st == "paused" else []
     out["can_again"] = _can_again(started, st) and out["outcome"] != "completed"
+    _note_ledger(out.get("plan"), folder)
     return 200, out
+
+
+# Brings the ledger of the conversation whose plan started this run up to the run's records
+#   (harness.haskap_agents.ledger.sync_run: its steps, spend, deliverables, decisions and pull
+#   request, read again only when they changed). Never fails the run page.
+def _note_ledger(plan, folder: Path) -> None:
+    if not isinstance(plan, dict) or not plan.get("conversation"):
+        return
+    try:
+        from harness.haskap_agents import ledger
+
+        ledger.sync_run(str(plan["conversation"]), folder)
+    except Exception:  # noqa: BLE001 - the ledger is Haskap's notes, never the page's
+        return
 
 
 # Returns: What run ``folder`` of entry ``entry_id`` needs connected that is not

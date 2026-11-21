@@ -101,7 +101,7 @@ def test_the_checkout_s_system_sources_are_well_formed_and_not_entries():
     root = Path(__file__).resolve().parents[2]
     system = {p.name for p in (root / upstream.SYSTEM).iterdir() if p.is_dir()}
     catalog = {p.name for p in (root / upstream.CATALOG).iterdir() if p.is_dir()}
-    assert {"sherpa-onnx", "langgraph", "ffmpeg", "incus", "ansible-core",
+    assert {"sherpa-onnx", "langgraph", "langmem", "ffmpeg", "incus", "ansible-core",
             "openhands-sdk"} <= system
     assert not system & catalog
     for name in system:

@@ -10,7 +10,12 @@
 #
 # A conversation's session stays open in this process between turns (``_LIVE``), so the
 # host agent keeps its own thread. After a restart, or a failed turn, the next turn opens a
-# new session and gives it the conversation so far as a transcript first. Only one speaker
+# new session and gives it the conversation so far first: the kept summary of its older part
+# and its most recent messages (HANDOFF_MESSAGES). Every turn starts with the conversation's
+# ledger (harness.haskap_agents.ledger: its task, decisions, standing requests, plan, runs,
+# deliverables, pull request, open questions and who is in the chat), which every save brings
+# up to the record; each turn also archives what was said (harness.haskap_agents.recall, for
+# Haskap's search_memory) and folds what slid out of the recent window into the summary. Only one speaker
 # at a time: a turn (the agent's, or a guest's in groupchat) holds the conversation's lock,
 # and another asked for meanwhile is refused (Busy), never queued.
 #
@@ -177,6 +182,40 @@ class Conversation:
         with self.mu:
             self.doc["updated"] = _now()
             private_json.write_json(self.root / f"{self.id}.json", self.doc)
+        self._sync_ledger()
+
+    # Brings the conversation's ledger up to its record (harness.haskap_agents.ledger.sync);
+    #   a ledger that cannot be written never fails the conversation.
+    def _sync_ledger(self) -> None:
+        from harness.haskap_agents import ledger
+
+        with contextlib.suppress(Exception):
+            ledger.sync(self)
+
+    # Returns: What a turn is given before anything else: the ledger, then (for a new session,
+    #   ``fresh``) the kept summary of the older conversation. Archives what was said and brings
+    #   the ledger up to the plan's runs first, and folds the older messages into the summary
+    #   when it is due (all of them for a new session). None of it ever fails the turn.
+    def memory_head(self, fresh: bool, opener=None) -> str:
+        from harness.haskap_agents import ledger, recall
+
+        for step in (lambda: recall.archive_new(self), lambda: ledger.sync_runs(self),
+                     lambda: recall.fold(self, opener, force=fresh)):
+            with contextlib.suppress(Exception):
+                step()
+        head = ""
+        with contextlib.suppress(Exception):
+            head = ledger.text(self.id, root=self.root)
+            head = head + "\n\n" if head else ""
+        if fresh:
+            with contextlib.suppress(Exception):
+                head += recall.summary_block(self)
+        return head
+
+    # Returns: What this turn is told just before the person's words about their standing
+    #   requests (by subclass); "" when nothing.
+    def memory_note(self) -> str:
+        return ""
 
     # Returns: A copy of the record for a caller, with whether a turn is running now, its model
     #   requests and, through Haskap's proxy, its spending. A turn noted as in progress that no
@@ -274,7 +313,14 @@ class Conversation:
                 lines.append(f"[{label}] {m['text']}")
         text = "\n\n".join(lines)[-HANDOFF_CHARS:]
         hold = self.holding()
-        return ("This conversation was started earlier; here it is so far.\n\n" + text
+        summed = False
+        with contextlib.suppress(Exception):
+            from harness.haskap_agents import recall
+
+            summed = bool(recall.summary(self.id, root=self.root)["text"])
+        return (("This conversation was started earlier; the summary above holds its older "
+                 "part, and here are its most recent messages.\n\n" if summed else
+                 "This conversation was started earlier; here it is so far.\n\n") + text
                 + (f"\n\nWhat you proposed last:\n{hold}" if hold else "")
                 + "\n\n--- The conversation goes on ---\n\n")
 
@@ -517,8 +563,9 @@ class Conversation:
             cards = self.unseen_cards()
             if first:
                 cards = ""          # the transcript already holds every card, in order
-            prompt = ((self.transcript() if first else "") + (cards + "\n\n" if cards else "")
-                      + self.turn_note() + text)
+            prompt = (self.memory_head(first, opener) + (self.transcript() if first else "")
+                      + (cards + "\n\n" if cards else "") + self.turn_note()
+                      + self.memory_note() + text)
             self._this_turn = {"asked": False}
             left = None if self.on_plan() else max(self.request_allowance() - self.requests_used(), 1)
             if stop_ev.is_set():
@@ -600,6 +647,15 @@ class Conversation:
         if stop.get("kind") not in ("planning_requests", "planning_spend"):
             raise AgentError("this conversation is not paused at its model requests or its "
                              "spending limit")
+        with contextlib.suppress(Exception):     # the ledger never stops the approval
+            from harness.haskap_agents import ledger
+
+            n = len(ledger.of(self.id, root=self.root)["approvals"])
+            ledger.update(self.id, {
+                "kind": "approval", "key": f"budget:{n + 1}", "decision": "approved",
+                "what": "The larger budget for this conversation ("
+                + ("spending limit" if stop["kind"] == "planning_spend" else "model requests")
+                + ")"}, root=self.root)
         if stop.get("kind") == "planning_spend":
             with self.mu:
                 self.doc["spend_limit"] = min(self.spend_allowance() * 2, MOST_USD)
