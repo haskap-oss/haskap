@@ -647,7 +647,10 @@ def get(handler, path: str, query: dict) -> bool:
 def post(handler, path: str, body: dict) -> bool:
     from harness.ui import host_runs, run_help
 
-    if host_runs.post(handler, path, body) or run_help.post(handler, path, body):
+    from harness.ui import theme_maker
+
+    if host_runs.post(handler, path, body) or run_help.post(handler, path, body) \
+            or theme_maker.post(handler, path, body):
         return True
     m = re.match(r"^/api/catalog/([^/]+)/install$", path)
     if m:
