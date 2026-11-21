@@ -22,9 +22,9 @@
 //   earlier conversation it continues), and an agent Haskap proposed, with Save agent (New agent
 //   on Agent profiles opens a new conversation for that: npStartAgent; New workflow:
 //   npStartWorkflow; both open with Haskap's own first message, npOpeningInto, and may come with a
-//   skill pack chosen in the Catalog; Ask Haskap to use it: npAskToUse).
-// Haskap's own workspace has its Workspace button and panel, and its work there is said as quiet
-//   lines among the messages (page/workspace_panel.js wsDraw, wsNote).
+//   skill pack chosen in the Catalog; Ask Haskap to use it: npAskToUse); and Haskap's own
+//   workspace, with its Workspace button and panel, its work there said as quiet lines among
+//   the messages (page/workspace_panel.js wsDraw, wsNote).
 // Used by: index.html (render: renderNewPlanner; the conversation box opens a conversation here
 //   after its first message, when Haskap's model is on a plan); reads and writes
 //   /api/agents (harness.ui.agents_routes, harness.ui.plan_runs). A turn runs on the server in

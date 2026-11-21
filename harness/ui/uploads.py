@@ -187,5 +187,5 @@ def save_settings(body: dict) -> tuple[int, dict]:
 
     try:
         return 200, same_name.set_ask_on_upload((body or {}).get("ask_same_name"))
-    except ValueError as exc:
+    except TypeError as exc:
         return 400, {"error": str(exc), "kind": "input"}

@@ -568,7 +568,7 @@ class Workspace:
         # A link inside the workspace is deleted as the link it is (rel() would follow it), when
         # the folder holding it is inside the workspace.
         text = str(raw or "").strip()
-        text = text[len(PREFIX):] if text.startswith(PREFIX) else text
+        text = text.removeprefix(PREFIX)
         lexical = os.path.normpath(text) if text and not os.path.isabs(text) else ""
         base = os.path.realpath(self.dir)
         holder = os.path.realpath(self.path(os.path.dirname(lexical))) if lexical else ""

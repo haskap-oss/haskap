@@ -179,7 +179,7 @@ def _tar(path: str, out: _Out, max_ratio: float, ratio_floor: int, compressed: b
     import tarfile
 
     try:
-        tf = tarfile.open(path, "r:*")
+        tf = tarfile.open(path, "r:*")  # noqa: SIM115 - closed by the with below
     except (tarfile.TarError, OSError, EOFError) as exc:
         raise Refused(f"it is not a readable tar archive ({exc})") from None
     size = max(1, os.path.getsize(path))
@@ -226,7 +226,7 @@ def _tar(path: str, out: _Out, max_ratio: float, ratio_floor: int, compressed: b
 def kind(path: str) -> str:
     with open(path, "rb") as f:
         head = f.read(512)
-    if head.startswith(b"PK\x03\x04") or head.startswith(b"PK\x05\x06"):
+    if head.startswith((b"PK\x03\x04", b"PK\x05\x06")):
         return "zip"
     if head.startswith(b"\x1f\x8b"):
         return "tar.gz"

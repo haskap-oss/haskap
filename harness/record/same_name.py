@@ -73,10 +73,10 @@ def ask_on_upload() -> bool:
 
 
 # Saves whether to ask about a same-named upload.
-# Returns: {"ask_same_name": value}.  Errors: ValueError for a value that is not true or false.
+# Returns: {"ask_same_name": value}.  Errors: TypeError for a value that is not true or false.
 def set_ask_on_upload(value) -> dict:
     if not isinstance(value, bool):
-        raise ValueError("Choose on or off.")
+        raise TypeError("Choose on or off.")
     from harness.runtime import private_json
 
     with private_json.locked("uploads.lock"):

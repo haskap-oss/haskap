@@ -94,7 +94,7 @@ def test_a_workspace_lives_beside_its_conversation_and_is_made_on_first_use(spac
     with pytest.raises(ws_mod.WorkspaceError, match="outside your workspace"):
         space.read("etc/hostname")
     # A link is deleted as the link it is, never followed.
-    rel, n, _freed = space.delete("etc")
+    rel, _n, _freed = space.delete("etc")
     assert rel == "etc" and Path("/etc").is_dir()
 
 
@@ -292,8 +292,8 @@ def test_haskap_copies_an_attachment_in_extracts_it_and_the_chat_shows_quiet_not
     assert out[7][0] and "outside your workspace" in out[7][1]
     notes = [m["text"] for m in view["messages"] if m.get("workspace")]
     assert notes[:4] == ["Copied budget.zip from your message into the workspace",
-                         "Copied budget.zip from your message into the workspace as "
-                         "budget (1).zip", "Extracted budget.zip · 4 files",
+                         ("Copied budget.zip from your message into the workspace as "
+                          "budget (1).zip"), "Extracted budget.zip · 4 files",
                          "Wrote notes/totals.md"]
     assert notes[4].startswith("Did not extract")
     # The original attachment is unchanged.

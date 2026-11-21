@@ -38,5 +38,5 @@ def test_asking_about_a_same_named_upload_is_on_until_turned_off(tmp_path, monke
     assert same_name.ask_on_upload() is False
     same_name.set_ask_on_upload(True)
     assert same_name.ask_on_upload() is True
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         same_name.set_ask_on_upload("no")
