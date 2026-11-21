@@ -6,7 +6,8 @@
 //   Stop), then its tabs: Chat (Haskap's updates as its messages; your notes to a step through
 //   the shared composer; Haskap's proposals to put one of your agents in, with Approve and Not
 //   now; last, where the run is with what you can do: the decision it waits for, a browser's
-//   login to approve, why it stopped, Resume on a new limit or another machine, Look at what it
+//   login to approve, a question its entry asks you (a question card, the run held until you
+//   answer: POST .../answer), why it stopped, Resume on a new limit or another machine, Look at what it
 //   made, Explain this), Workflow (its live graph), Deliverables (by entry, sets with their
 //   progress, search and one Show menu, one viewer, Open in a pop-up, Download; its results in
 //   their viewers, Haskap's checks of them, and publishing an approved change to GitHub: push
@@ -94,6 +95,11 @@ const ENTRY_RUN_CSS = `
 .er-row[data-kind=haskap] > .er-msg{background:var(--raised);border:1px solid var(--line);border-style:solid;color:var(--ink);font-size:inherit;border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
 .er-av{flex:none;width:30px;height:30px;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;margin-top:2px;background:var(--accent-fill);color:var(--on-accent)}
 .er-decide{display:grid;gap:8px}.er-decide textarea{min-height:0;width:100%;box-sizing:border-box;font:inherit;font-size:13.5px}
+/* A question its entry asked you: the planner's question card (page/new_planner.js npQuestion). */
+.er-q{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
+.er-q h3{margin:0;font-size:15px;overflow-wrap:anywhere}.er-q p{margin:0}
+.er-opt{display:grid;text-align:left;gap:2px;padding:8px 10px}.er-opt small{color:var(--dim)}
+.er-q textarea{min-height:0;width:100%;box-sizing:border-box;font:inherit;font-size:13.5px}
 .er-note{display:grid;gap:2px;margin-top:8px;padding:8px 10px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;font-size:13px;overflow-wrap:anywhere}
 .er-note b{font-size:13.5px}.er-note > span{color:var(--dim)}.er-note .er-actions{margin-top:6px;gap:6px}
 .er-panel > .composer.cmp-own{position:sticky;bottom:0}
@@ -204,7 +210,7 @@ async function renderEntryRun(id){
     // Its live signals (GET .../live), for the chat's updates, the Activity feed and the status line.
     const live = await activity.read().catch(() => null);
     if (mine !== renderSeq) return;
-    const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish, (v.searches || []).length, (v.browser || []).length, v.browser_approval, (v.checks || []).map(c => c.check + c.status), v.needs_you, (v.explanations || []).length, (v.estimate || {}).actual]);
+    const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish, (v.searches || []).length, (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you, (v.explanations || []).length, (v.estimate || {}).actual]);
     const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && live.notes.length, v.previews, v.images]);
     if (key !== lastKey) {
       lastKey = key;
@@ -356,6 +362,13 @@ function erChat(panel, id, stateOf){
       else if (e.kind === 'control' && ['step_boundary', 'spending_cap', 'stop'].includes(e.control)) rows.push([e.at, 'haskap', 'text', sentence(e.text)]);
       // A step its model declined (its safety rules), moved to another family's provider or stopped: its own message.
       else if (e.kind === 'control' && e.control === 'model_moved') rows.push([e.at, 'haskap', 'card', el('div', null, e.text)]);
+      // A question its entry asked you (its card is in the last message while it waits), your
+      // answer in your own words, or that none came.
+      else if (e.kind === 'control' && e.control === 'question') {
+        if (e.status === 'asked') rows.push([e.at, 'haskap', 'card', el('div', null, name(e.node) + ' asked you: “' + e.question + '”' + ((e.choices || []).length ? ' (' + e.choices.join(' · ') + ')' : ''))]);
+        else if (e.status === 'answered') rows.push([e.at, 'person', 'card', el('div', null, e.answer || '')]);
+        else rows.push([e.at, 'haskap', 'text', sentence(e.text)]);
+      }
       else if (e.kind === 'note') {
         // (The person's own words first, when the note was theirs and is no longer waiting.)
         if (e.by === 'person' && !(act.notes || []).some(n => n.id === e.note_id)) rows.push([e.posted || e.at, 'person', 'card', el('div', null, e.note || '')]);
@@ -716,6 +729,7 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
   else if (v.state === 'interrupted') lead.textContent = 'It stopped without reaching a safe point. Resuming runs the step it was on again.';
   else if (v.state === 'stopped') lead.textContent = 'You stopped it, with its whole sandbox. Resuming runs the step it was on again.';
   else if (v.state === 'not_started') { lead.className = 'problem'; lead.textContent = 'It did not start. What it printed is in Activity.'; }
+  else if (v.state === 'running' && (v.asking || []).length) lead.textContent = (v.asking.length === 1 ? 'It asks you a question.' : 'It asks you ' + v.asking.length + ' questions.') + ' The run is held until you answer' + (v.pause_asked ? ', and stays paused after that until you resume it.' : '.');
   else if (v.state === 'running' && v.pause_asked) lead.textContent = 'It pauses when the step running now ends.';
   else if (v.state === 'starting') lead.append(uiWorkingLine('span', 'Starting…'));
   else if (v.state === 'waiting' && v.can.decide) lead.textContent = sentence(v.question || 'Approve this work?');
@@ -743,6 +757,8 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
     }
     d.append(row); box.append(d);
   }
+  // Each question its entry asked you (harness.entries.ask_person), as a question card.
+  for (const q of v.asking || []) box.append(erQuestion(v, q, say, again));
   if (v.can.decide) {
     const d = el('div', 'er-decide'); d.dataset.part = 'entry-run-decide';
     const am = v.approval_mode || {};
@@ -820,6 +836,44 @@ function entryRunStateMsg(v, getNote, setNote, say, again, select){
   if (!box.childElementCount && !say.textContent) return null;
   box.append(say);
   return box;
+}
+
+// A question the run's entry asked you while it runs (v.asking, harness.entries.ask_person), in
+// the planner's question-card style (page/new_planner.js npQuestion): the question, each
+// choice as a button, and a box for your own answer (or, with choices only, a note sent with
+// the choice). Sending posts .../answer {id, choice, answer}; the run is held until then.
+// Returns: the card (data-part entry-run-question).
+const ER_ANSWER_DRAFTS = new Map();
+function erQuestion(v, q, say, again){
+  const sec = el('section', 'er-q'); sec.dataset.part = 'entry-run-question'; sec.dataset.question = q.id;
+  sec.append(el('h3', null, 'Question: ' + q.question));
+  const choices = q.choices || [];
+  const box = el('textarea'); box.rows = 2; box.maxLength = 4000; box.dataset.part = 'entry-run-answer';
+  // What you have typed is kept while the page redraws.
+  box.value = ER_ANSWER_DRAFTS.get(q.id) || ''; box.oninput = () => ER_ANSWER_DRAFTS.set(q.id, box.value);
+  const words = choices.length ? (q.other ? 'Or write your own answer (with a choice, it goes with it as a note)' : 'Add a note (optional)') : 'Your answer';
+  box.placeholder = words; box.setAttribute('aria-label', words);
+  const lock = () => { for (const x of sec.querySelectorAll('button, textarea')) x.disabled = true; };
+  choices.forEach((o, i) => {
+    const b = el('button', 'ghost er-opt'); b.type = 'button'; b.dataset.choice = String(i);
+    b.append(el('b', null, o.label));
+    if (o.detail) b.append(el('small', null, o.detail));
+    b.onclick = () => { lock(); entryRunAct(v, 'answer', {id: q.id, choice: i, answer: box.value}, say, again); };
+    sec.append(b);
+  });
+  sec.append(box);
+  if (q.other || !choices.length) {
+    const row = el('div', 'er-actions');
+    const send = el('button', choices.length ? 'ghost small' : 'primary small', 'Send answer'); send.type = 'button'; send.dataset.part = 'entry-run-answer-send';
+    send.onclick = () => {
+      if (!box.value.trim()) { say.textContent = choices.length ? 'Choose an answer above, or write your own first.' : 'Write your answer first.'; box.focus(); return; }
+      lock(); entryRunAct(v, 'answer', {id: q.id, choice: null, answer: box.value}, say, again);
+    };
+    row.append(send); sec.append(row);
+  }
+  sec.append(el('p', 'dim', 'From ' + (q.entry_id || 'the entry') + '. The run is held until you answer'
+    + (q.max_s ? '; with no answer in ' + Math.round(q.max_s / 60) + ' minutes it is told none came.' : '.')));
+  return sec;
 }
 
 // Haskap's checks of its results: each check (the review by another model family, quotations,

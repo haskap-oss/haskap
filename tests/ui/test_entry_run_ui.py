@@ -278,6 +278,53 @@ def test_a_glb_result_is_drawn_in_the_sealed_viewer(journey, tmp_path):
         page.close()
 
 
+# A running run whose entry asked the person a question (harness.entries.ask_person): its page
+# shows a question card with the choices as buttons and a box for words of one's own; a choice
+# with a note is the person's answer, recorded for the run, and the page fits a phone.
+def test_a_running_runs_question_card(journey, tmp_path):
+    import subprocess
+    import sys
+
+    from harness.entries import ask_person
+
+    state = journey["state"]
+    state.host_runs_root = tmp_path / "host-runs"
+    d = _waiting(state.host_runs_root, "host-20261115-100000-cccccc",
+                 entry="academic-research-skills")
+    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
+    driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
+                               d.name], start_new_session=True)
+    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
+    q = ask_person.ask(d, "Which research question do you want to pursue?",
+                       [{"label": "Question A", "detail": "narrower, one country"},
+                        "Question B"], entry_id="academic-research-skills")
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#entryrun/{d.name}';"
+                " await until(() => document.querySelector('[data-part=entry-run-question]'), 20000); return 1")
+        got = page.js("""const c = document.querySelector('[data-part=entry-run-question]');
+            return {text: c.innerText, choices: [...c.querySelectorAll('[data-choice]')].map(b => b.innerText),
+                    lead: document.querySelector('[data-part=entry-run-state]').innerText}""")
+        assert "Question: Which research question do you want to pursue?" in got["text"]
+        assert got["choices"][0].startswith("Question A") and "narrower" in got["choices"][0]
+        assert "The run is held until you answer" in got["lead"]
+        page.size(390, 844)
+        assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
+        page.size(1280, 900)
+        page.js("const c = document.querySelector('[data-part=entry-run-question]');"
+                " const box = c.querySelector('[data-part=entry-run-answer]'); box.value = 'with recent data';"
+                " box.dispatchEvent(new Event('input'));"
+                " c.querySelector('[data-choice=\"0\"]').click();"
+                " await until(() => /Sent/.test(document.querySelector('[data-part=entry-run-said]').innerText), 20000); return 1")
+        got = ask_person.take(d, q["id"])
+        assert got["answer"] == "Question A\n\nwith recent data" and got["choice"] == 0
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+        driver.kill()
+        driver.wait()
+
+
 # A running run whose browser (harness.runtime.browser_relay) was stopped before a login: its
 # page lists the pages the browser visited, with what was refused, and asks for the approval;
 # Approve records the person's answer for the run (harness.entries.browser_approval), which no

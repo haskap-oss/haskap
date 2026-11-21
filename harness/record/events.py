@@ -3280,9 +3280,32 @@ class AdapterSteering(AuditEvent):
     point: str = ""
 
 
+class AdapterQuestion(AuditEvent):
+    """A running entry asked the person a question with its tool (harness.entries
+    .ask_person), the run held while it waited: the question (``question_id``, its text and
+    its ``choices``' labels), and how it stood: ``asked``; ``answered``, with the person's
+    ``answer`` as given back to the entry (``choice``: the index of the choice taken, or None
+    for words of their own) and who answered (``by``); ``unanswered``, when its time ran out;
+    or ``withdrawn``, when the run ended or the entry stopped waiting first (``why``)."""
+
+    EVENT = "adapter_question"
+    ticket_id: str
+    state: str
+    entry_id: str
+    question_id: str
+    status: Literal["asked", "answered", "unanswered", "withdrawn"]
+    question: str
+    choices: list[str] = Field(default_factory=list)
+    answer: str = ""
+    choice: int | None = None
+    by: str = ""
+    why: str = ""
+    grant_id: str = ""
+
+
 EVENTS.update({cls.EVENT: cls for cls in (AdapterStarted, AdapterControl, AdapterFinished,
                                           AdapterGrantRevoked, AdapterSignal,
-                                          AdapterSteering)})
+                                          AdapterSteering, AdapterQuestion)})
 
 
 # ------------------------------------------------------------------ the LangGraph host

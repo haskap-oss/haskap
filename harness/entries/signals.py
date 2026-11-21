@@ -389,6 +389,19 @@ def collect(run_dir: Path) -> dict:
                          ", given as a message in its own session" if r.get("via") == "session"
                          else ", given before its next command")
                       + f": “{str(r.get('text') or '')[:300]}”"), note=str(r.get("text") or ""))
+        elif e == "adapter_question":
+            # A question it asked the person with its tool (harness.entries.ask_person), and
+            # how it ended.
+            status, q = str(r.get("status") or ""), str(r.get("question") or "")
+            words = {"asked": f"It asked you: “{q[:300]}”",
+                     "answered": f"You answered: “{str(r.get('answer') or '')[:300]}”",
+                     "unanswered": f"No answer came to “{q[:200]}”",
+                     "withdrawn": f"Its question “{q[:200]}” was withdrawn"}.get(status, q)
+            add("audit", i, run, at=at, kind="control", control="question", status=status,
+                question_id=str(r.get("question_id") or ""), question=q,
+                choices=[str(c) for c in r.get("choices") or ()],
+                answer=str(r.get("answer") or ""), why=str(r.get("why") or ""),
+                text=words + (f" ({r.get('why')})" if r.get("why") else ""))
         elif e == "adapter_started":
             add("audit", i, run, at=at, kind="step", state="working",
                 text=f"{r.get('entry_id')} started in its sandbox")

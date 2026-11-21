@@ -704,6 +704,17 @@ class Broker:
             mounts.append(("--bind", str(sock), meter_service.SOCKET_INSIDE))
             if remote:
                 tunnelled.append(sock)
+        ask_sock = str(req.get("ask_socket") or "")
+        if ask_sock:
+            # The run's socket its tool asks the person through, waiting for the answer
+            # (harness.entries.ask_person); on a machine, through the tunnel home.
+            from harness.entries import ask_person
+
+            sock = self._tmp_path(ask_sock)
+            mounts.append(("--bind", str(sock), ask_person.SOCKET_INSIDE))
+            env[ask_person.SOCKET_ENV] = ask_person.SOCKET_INSIDE
+            if remote:
+                tunnelled.append(sock)
         skills_sock = str(req.get("skills_socket") or "")
         if skills_sock:
             # Haskap's check of the skills an orchestrator renders for its agents

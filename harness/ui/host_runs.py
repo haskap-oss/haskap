@@ -34,6 +34,8 @@
 #                                           machine every one of them can run on
 #                                           (`harness host resume --machine`)
 # POST /api/entry-runs/<id>/stop          end the process running it
+# POST /api/entry-runs/<id>/answer {id, choice, answer}         answer a question its entry
+#                                           asked you (harness.entries.ask_person)
 # GET  /api/entry-runs/<id>/publish       where publishing its approved change to GitHub
 #                                           stands, with the pull request as GitHub
 #                                           reports it now (?method= for a merge's checks)
@@ -770,6 +772,9 @@ def event_words(r: dict, calls_model: bool = True) -> str:
         if c == "browser_approval":
             return (f"Its browser was stopped before {_ACTION_WORDS.get(str(r.get('action')), 'an action')}"
                     f" on {str(r.get('url') or '')[:300]}; it waits for your approval.")
+        if c == "pause" and r.get("reason"):
+            # Held for a reason of its own (a question waiting for your answer).
+            return f"Held inside the entry: {str(r.get('reason'))[:300]}."
         if c == "browser_answer":
             return (f"You {'approved' if r.get('decision') == 'approve' else 'declined'} "
                     f"{_ACTION_WORDS.get(str(r.get('action')), 'the action')} on "
@@ -784,6 +789,15 @@ def event_words(r: dict, calls_model: bool = True) -> str:
                  }.get(str(c), f"Control: {c}")
         why = str(r.get("reason") or "")
         return words if words.endswith(".") else words + (f": {why}." if why else ".")
+    if ev == "adapter_question":
+        q, st = str(r.get("question") or "")[:300], r.get("status")
+        if st == "asked":
+            return f"{r.get('entry_id')} asked you: “{q}” It waits for your answer."
+        if st == "answered":
+            return f"You answered “{q}”: “{str(r.get('answer') or '')[:300]}”."
+        return (f"No answer came to “{q}”" if st == "unanswered"
+                else f"Its question “{q}” was withdrawn") + (
+            f": {str(r.get('why') or '')[:300]}." if r.get("why") else ".")
     if ev == "adapter_finished":
         n = len(r.get("outputs") or [])
         probs = r.get("problems") or []
@@ -933,6 +947,21 @@ def browser_approval_of(folder: Path) -> dict | None:
             "question": browser_approval.question(got), "asked_at": str(got.get("asked_at") or "")}
 
 
+# Returns: The questions the run's entry asked you and waits for the answers to, oldest
+#   first: [{"id", "question", "choices": [{"label", "detail"}], "other", "entry_id",
+#   "asked_at", "max_s"}] (harness.entries.ask_person).
+def asking_of(folder: Path) -> list[dict]:
+    from harness.entries import ask_person
+
+    return [{"id": str(q.get("id") or ""), "question": str(q.get("question") or ""),
+             "choices": [{"label": str(c.get("label") or ""),
+                          "detail": str(c.get("detail") or "")}
+                         for c in q.get("choices") or () if isinstance(c, dict)],
+             "other": bool(q.get("other", True)), "entry_id": str(q.get("entry_id") or ""),
+             "asked_at": str(q.get("asked_at") or ""), "max_s": int(q.get("max_s") or 0)}
+            for q in ask_person.pending(folder)]
+
+
 # Returns: The run's events in words, oldest first: [{"at", "event", "text"}], at most
 #   MAX_EVENTS (the latest).
 def events_of(folder: Path, calls_model: bool = True) -> list[dict]:
@@ -990,7 +1019,8 @@ def _entry_node(wf) -> dict:
 #   entry steps run on, {"id", "name"}, or null for this computer), "compute" (where a resume
 #   may run its steps still to run: harness.ui.plan_runs.compute_of_plan, when it can resume),
 #   "publish" (where publishing its approved change to GitHub stands: harness.host.publish.view,
-#   or null before a change was approved)}.
+#   or null before a change was approved), "asking" (the questions its entry asked you and
+#   waits for the answers to, while it runs: asking_of)}.
 def view(state, run_id: str) -> tuple[int, dict]:
 
     if not RUN_ID.match(run_id or ""):
@@ -1051,6 +1081,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "previews": _previews(folder) if st == "running" else [],
            "browser": browser_of(folder),
            "browser_approval": browser_approval_of(folder) if st == "running" else None,
+           # The questions its entry asked you and waits for the answers to (ask_person).
+           "asking": asking_of(folder) if st == "running" else [],
            "checks": result_checks_of(folder),
            "changes": changes if isinstance(changes, dict) else None,
            "output": _output_tail(state, run_id) if st in ("interrupted", "stopped") else "",
@@ -1236,6 +1268,34 @@ def approve_action(state, run_id: str, body: dict) -> tuple[int, dict]:
                                             "without it.")}
 
 
+# Answers a question the run's entry asked you (POST /api/entry-runs/<id>/answer, body {"id",
+# "choice": its index or null, "answer": your words (a note to a choice, or your own answer)}),
+# the way `harness host answer` does (harness.entries.ask_person): the entry is given it and
+# goes on (unless you paused the run too).
+# Returns: (200, {"ok", "words"}) or (400 | 404 | 409, {"error"}).
+def answer_question(state, run_id: str, body: dict) -> tuple[int, dict]:
+    from harness.entries import ask_person
+
+    code, v = view(state, run_id)
+    if code != 200:
+        return code, v
+    body = body if isinstance(body, dict) else {}
+    qid = str(body.get("id") or "")
+    if not any(q["id"] == qid for q in v.get("asking") or ()):
+        return 409, {"error": "This run is not waiting for an answer to that question."}
+    choice = body.get("choice")
+    if choice is not None and (isinstance(choice, bool) or not isinstance(choice, int)):
+        return 400, {"error": "Choose one of the question's choices."}
+    try:
+        ask_person.answer(root_of(state) / run_id, qid, str(body.get("answer") or ""), choice,
+                          by="owner")
+    except ValueError as exc:
+        why = str(exc)
+        return 400, {"error": why[:1].upper() + why[1:] + "."}
+    return 200, {"ok": True, "words": ("Sent. It goes on when you resume the run."
+                                       if v.get("pause_asked") else "Sent. It goes on now.")}
+
+
 # Asks a running run to pause before its next step (POST /api/entry-runs/<id>/pause), the
 # way `harness host pause` does (harness.runtime.pause_request: the host honours it
 # between steps). Returns: (200, {"ok", "words"}) or (404 | 409, {"error"}).
@@ -1402,7 +1462,8 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
 
 _START = re.compile(r"^/api/catalog/([a-z0-9][a-z0-9-]{1,62})/start$")
 _RUN = re.compile(r"^/api/entry-runs/([^/]+)(?:/(decide|pause|resume|stop|publish|"
-                  r"approve-action|live|deliverables|change|steer|hold|graph|propose|proposal))?$")
+                  r"approve-action|answer|live|deliverables|change|steer|hold|graph|propose|"
+                  r"proposal))?$")
 
 
 # What each node of a host workflow is called when it has run, by how it ended.
@@ -1744,6 +1805,8 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(*publish_step(handler.state, rid, body))
         elif act == "approve-action":
             handler._json(*approve_action(handler.state, rid, body))
+        elif act == "answer":
+            handler._json(*answer_question(handler.state, rid, body))
         elif act == "steer":
             handler._json(*steer(handler.state, rid, body))
         elif act == "hold":

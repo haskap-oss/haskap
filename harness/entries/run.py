@@ -5,6 +5,9 @@
 #   and the risk-check service in the run's private /tmp, asks the entry's adapter what
 #   to start, has the supervisor's broker (harness.entries.broker) start it in its own
 #   jail, keeps the grant alive while it runs, pauses, resumes or stops it on request,
+#   holds it (as a pause does, its grants kept alive) while a question it asked the person
+#   waits for their answer (harness.entries.ask_person: the person's own pause still holds it
+#   after they answer; the question's own time limit, not the pause limit, applies to it),
 #   then collects and checks its outputs and asks the adapter how it ended. Each grant's
 #   revocation is emitted (adapter_grant_revoked: what it was for, how many requests it
 #   carried, and why it ended) before adapter_finished.
@@ -290,7 +293,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             connection=connection, model=model, proxy_port=broker.PROXY_PORT,
             proxy_token=token, risk_socket=broker.RISK_INSIDE if risky else "",
             skills=skills, pack=pack.id if pack else "", more=more,
-            search_token=search_token, search_refusal=search_refusal)
+            search_token=search_token, search_refusal=search_refusal,
+            # Every run can ask the person a question and wait for the answer
+            # (harness.entries.ask_person, its socket bound in by the broker).
+            asks=True)
         try:
             plan = runner.prepare(ctx)
         except ValueError as exc:
@@ -405,6 +411,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     bound=int(plan.meter_bound),
                     record=(Path(checker.run_dir) / meter_service.RECORD
                             if getattr(checker, "run_dir", None) else None), parent=tmp))
+            # The person asked a question by its tool, the run held until they answer
+            # (harness.entries.ask_person): kept in the run's folder, where its page reads it.
+            from harness.entries import ask_person
+
+            asking = stack.enter_context(ask_person.serve(
+                Path(getattr(checker, "run_dir", None) or scratch),
+                entry_id=(pack or entry).id,
+                step=str(getattr(steering, "step", "") or ""), parent=tmp))
             agents = (_agent_jails(stack, plan.agent_jails, grant_of, tmp, emit, proxy_port,
                                    broker_path, risk if risky else None, exec_record, base,
                                    gates)
@@ -446,6 +460,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # an entry whose browser runs in a jail of its own (the broker starts it).
                 **({"browser": browser.request} if browser is not None else {}),
                 **({"meter_socket": _as_tmp(meter.path, tmp)} if meter is not None else {}),
+                # The socket its tool asks the person through (harness.entries.ask_person).
+                "ask_socket": _as_tmp(asking.path, tmp),
                 # Its tools' hard-coded model hosts, stood in for in its jail (manifest
                 # intercept): the run's own authority and routes (harness.entries.intercept).
                 **({"intercept_dir": _as_tmp(_intercept_dir(tmp, hosts_of, tool_tokens), tmp)}
@@ -486,7 +502,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                                    [grant_id, *second_grants, *tool_grants,
                                                     *searching],
                                                    gates),
-                                      browser=browser,
+                                      browser=browser, asking=asking,
                                       # Its public-web limit, reached, stops it; so does the
                                       # request bound Haskap counts itself.
                                       stop_when=lambda: next(
@@ -501,6 +517,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                       "requests": counted["requests"], "bound": counted["bound"],
                       "reason": f"{counted['requests']} of at most {counted['bound']}",
                       "grant_id": grant_id})
+        # A question still waiting when it ended was withdrawn as its service closed.
+        for ev in asking.drain():
+            emit({**ev, "grant_id": grant_id})
         ran = True
     finally:
         # Every grant is revoked whatever happened, and each is recorded with what it
@@ -1088,7 +1107,7 @@ class _Live:
 def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str,
                      controls: Controls, timeout_s: int, emit, also=None,
                      hold=None, browser: _BrowserRun | None = None,
-                     stop_when=None, tick=None) -> dict:
+                     stop_when=None, tick=None, asking=None) -> dict:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect(broker_path)
         f = s.makefile("rwb", buffering=0)
@@ -1128,6 +1147,9 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
         pause_max = pause_max_s()
         paused = False
         paused_at = 0.0
+        # Since when it has been held by the person's pause or its browser's approval (the
+        # holds pause_max limits); a question it asked has its own limit (ask_person).
+        limited_since: float | None = None
         why = ""
         stop_sent = False
         lines_seen = 0
@@ -1152,7 +1174,15 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 said = browser.tick(grant_id)
                 if said is not None:
                     f.write(json.dumps(said).encode() + b"\n")
-            want = controls.paused.is_set() or (browser is not None and browser.holding())
+            if asking is not None:
+                # Its questions to the person: asked, answered, unanswered (each recorded).
+                for ev in asking.drain():
+                    emit({**ev, "grant_id": grant_id})
+            limited = controls.paused.is_set() or (browser is not None and browser.holding())
+            limited_since = (limited_since or now) if limited else None
+            # A question waiting for the person holds it as a pause does.
+            asks = asking is not None and asking.waiting()
+            want = limited or asks
             if want != paused and not stop_sent:
                 paused = want
                 if paused and hold is not None:
@@ -1166,6 +1196,8 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                     hold(False)
                 emit({"event": "adapter_control", "control": "pause" if paused else "resume",
                       "grant_id": grant_id,
+                      **({"reason": "it waits for your answer to its question"}
+                         if paused and asks and not limited else {}),
                       **({"max_s": pause_max} if paused
                          else {"paused_s": round(now - paused_at, 1)})})
                 if paused:
@@ -1173,7 +1205,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                     paused_at = now
                 else:
                     deadline += now - paused_at
-            if not why and paused and now - paused_at >= pause_max:
+            if not why and limited_since is not None and now - limited_since >= pause_max:
                 why = (f"stopped: it stayed paused for {pause_max} s, the longest an entry "
                        "may be held")
             if not why and controls.stop.is_set():

@@ -145,9 +145,11 @@ def config(ctx, skill_folder: Path | None = None, notes: Path | None = None) -> 
 # Returns: {"mcp": {"servers": ...}} naming Haskap's web tools as a local MCP server for a run
 #   that holds a grant for them (web_tool), its tools offered directly; {} for any other run.
 def _web(ctx) -> dict:
-    from adapters._shared import web_tool
+    from adapters._shared import ask_tool, web_tool
 
-    servers = web_tool.servers(ctx)
+    # Haskap's question to the person too (ask_tool): OpenCode's own limit on one MCP tool
+    # call (12 hours) is past the longest a question waits.
+    servers = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
     if not servers:
         return {}
     return {"mcp": {"servers": {

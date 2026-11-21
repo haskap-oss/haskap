@@ -60,6 +60,10 @@ class RunContext:
     # why when no search connection can be used for the run.
     search_token: str = ""
     search_refusal: str = ""
+    # Whether the run can ask the person a question and wait for the answer (Haskap's ask
+    # socket, bound in at harness.entries.ask_person.SOCKET_INSIDE): offered to its host agent
+    # as an MCP tool (adapters/_shared/ask_tool.py).
+    asks: bool = False
 
 
 

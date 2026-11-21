@@ -1,0 +1,445 @@
+# tests/entries/test_ask_person.py
+# Purpose: Checks an entry asking the person a question while it runs (harness.entries
+#   .ask_person): the service waits for the answer and gives it back, records each question's
+#   events and its ending (answered, unanswered when its time runs out, withdrawn when the run
+#   ends or the tool goes away), takes only answers it can (a choice of its own, words where
+#   words are allowed, once); the in-jail MCP server (adapters/_shared/injail/haskap_ask_mcp.py)
+#   asks through it and keeps answering pings while it waits; the host agents are given it
+#   with their tool-call limits past the longest wait; the run page shows the question and
+#   takes the answer; and, for real in a bubblewrap jail through the broker, the whole jail is
+#   held while the question waits (its processes stopped, its grant kept alive), the answer
+#   reaches the entry, a pause asked meanwhile is honoured after the answer, and Stop withdraws
+#   the question.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import pytest
+import yaml
+
+from harness.entries import ask_person, broker, install, upstream
+from harness.entries import run as entry_run
+from harness.paths import harness_root
+from harness.runtime import proxy, risk_checker
+from tests.entries.test_manifest_and_registry import COMMIT, _m
+
+SHARED = harness_root() / "adapters" / "_shared" / "injail"
+MCP = SHARED / "haskap_ask_mcp.py"
+
+
+def _ask(path: Path, doc: dict, out: dict) -> threading.Thread:
+    def go() -> None:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.connect(str(path))
+            s.sendall(json.dumps(doc).encode() + b"\n")
+            data = b""
+            while b"\n" not in data:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+        out.update(json.loads(data or b"{}"))
+
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    return t
+
+
+def _wait_pending(run_dir: Path, n: int = 1, tries: int = 200) -> list[dict]:
+    for _ in range(tries):
+        got = ask_person.pending(run_dir)
+        if len(got) >= n:
+            return got
+        time.sleep(0.05)
+    raise AssertionError("no question was asked")
+
+
+def test_a_question_waits_for_the_answer_and_is_recorded(tmp_path):
+    with ask_person.serve(tmp_path, entry_id="echo", step="write") as svc:
+        out: dict = {}
+        t = _ask(svc.path, {"op": "ask", "question": "Which one?",
+                            "choices": ["Red", {"label": "Blue", "detail": "the calm one"}]}, out)
+        q = _wait_pending(tmp_path)[0]
+        assert svc.waiting() and q["choices"][1] == {"label": "Blue", "detail": "the calm one"}
+        assert q["other"] is True and q["entry_id"] == "echo"
+        time.sleep(0.4)
+        assert not out, "it must wait for the person"
+        ask_person.answer(tmp_path, q["id"], "but darker", choice=1)
+        t.join(5)
+        assert out == {"answered": True, "answer": "Blue\n\nbut darker", "choice": 1,
+                       "by": "owner"}
+        assert not svc.waiting() and ask_person.pending(tmp_path) == []
+        events = svc.drain()
+    assert [e["status"] for e in events] == ["asked", "answered"]
+    assert events[0]["choices"] == ["Red", "Blue"] and events[0]["step"] == "write"
+    assert events[1]["answer"] == "Blue\n\nbut darker" and events[1]["choice"] == 1
+    done = ask_person.ended(tmp_path)
+    assert len(done) == 1 and done[0]["status"] == "answered" and done[0]["choice"] == 1
+
+
+def test_answers_it_cannot_take_are_refused(tmp_path):
+    q = ask_person.ask(tmp_path, "Go on?", ["Yes", "No"], other=False)
+    with pytest.raises(ValueError, match="not one of the question's choices"):
+        ask_person.answer(tmp_path, q["id"], choice=2)
+    with pytest.raises(ValueError, match="takes one of its choices"):
+        ask_person.answer(tmp_path, q["id"], "maybe")
+    with pytest.raises(ValueError, match="not waiting"):
+        ask_person.answer(tmp_path, "q-0123456789ab", "yes")
+    with pytest.raises(ValueError, match="not a question"):
+        ask_person.answer(tmp_path, "../../etc", "yes")
+    ask_person.answer(tmp_path, q["id"], choice=0)
+    with pytest.raises(ValueError, match="answered already"):
+        ask_person.answer(tmp_path, q["id"], choice=1)
+    free = ask_person.ask(tmp_path, "Anything else?")
+    with pytest.raises(ValueError, match="needs some words"):
+        ask_person.answer(tmp_path, free["id"], "  ")
+    with pytest.raises(ValueError, match="a question needs some words"):
+        ask_person.ask(tmp_path, " ")
+    with pytest.raises(ValueError, match="at most 8 choices"):
+        ask_person.ask(tmp_path, "Which?", [str(i) for i in range(9)])
+
+
+def test_a_question_no_one_answers_ends_unanswered(tmp_path, monkeypatch):
+    monkeypatch.setenv("HASKAP_ENTRY_QUESTION_MAX_S", "1")
+    with ask_person.serve(tmp_path, entry_id="echo") as svc:
+        out: dict = {}
+        _ask(svc.path, {"op": "ask", "question": "Still there?"}, out).join(10)
+        events = svc.drain()
+    assert out["answered"] is False and "no answer came within 1 s" in out["why"]
+    assert [e["status"] for e in events] == ["asked", "unanswered"]
+    assert ask_person.ended(tmp_path)[0]["status"] == "unanswered"
+    assert ask_person.pending(tmp_path) == []
+
+
+def test_the_run_ending_or_the_tool_going_away_withdraws_it(tmp_path):
+    svc = ask_person.AskService(tmp_path / "a.sock", tmp_path, entry_id="echo").start()
+    out: dict = {}
+    t = _ask(svc.path, {"op": "ask", "question": "First?"}, out)
+    _wait_pending(tmp_path)
+    svc.close()
+    t.join(5)
+    assert out["answered"] is False and "run ended" in out["why"]
+    assert [e["status"] for e in svc.drain()] == ["asked", "withdrawn"]
+    # A tool that hangs up while it waits.
+    run2 = tmp_path / "r2"
+    with ask_person.serve(run2) as svc2:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(str(svc2.path))
+        s.sendall(json.dumps({"op": "ask", "question": "Second?"}).encode() + b"\n")
+        _wait_pending(run2)
+        s.close()
+        for _ in range(100):
+            if not svc2.waiting():
+                break
+            time.sleep(0.05)
+        assert not svc2.waiting()
+        assert ask_person.ended(run2)[0]["why"] == "the entry stopped waiting for the answer"
+
+
+def test_a_question_it_cannot_read_is_answered_at_once(tmp_path):
+    with ask_person.serve(tmp_path) as svc:
+        out: dict = {}
+        _ask(svc.path, {"op": "nope"}, out).join(5)
+        assert out["answered"] is False
+        out2: dict = {}
+        _ask(svc.path, {"op": "ask", "question": "x" * (ask_person.MAX_QUESTION + 1)},
+             out2).join(5)
+        assert "at most" in out2["why"] and ask_person.pending(tmp_path) == []
+
+
+def _rpc(proc, msg: dict) -> None:
+    proc.stdin.write(json.dumps(msg) + "\n")
+    proc.stdin.flush()
+
+
+def test_the_mcp_server_asks_and_answers_pings_while_it_waits(tmp_path):
+    with ask_person.serve(tmp_path, entry_id="claude-code") as svc:
+        proc = subprocess.Popen(["/usr/bin/python3", "-I", str(MCP)], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True,
+                                env={ask_person.SOCKET_ENV: str(svc.path)})
+        try:
+            _rpc(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                        "params": {"protocolVersion": "2025-06-18"}})
+            assert json.loads(proc.stdout.readline())["result"]["serverInfo"]["name"] == \
+                "haskap-ask"
+            _rpc(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            tools = json.loads(proc.stdout.readline())["result"]["tools"]
+            assert [t["name"] for t in tools] == ["ask_person"]
+            _rpc(proc, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+                "name": "ask_person", "arguments": {"question": "Which mode?",
+                                                    "choices": ["Socratic", "Direct"]}}})
+            q = _wait_pending(tmp_path)[0]
+            # Still answering the client while the person decides.
+            _rpc(proc, {"jsonrpc": "2.0", "id": 4, "method": "ping"})
+            assert json.loads(proc.stdout.readline()) == {"jsonrpc": "2.0", "id": 4,
+                                                          "result": {}}
+            ask_person.answer(tmp_path, q["id"], choice=0)
+            got = json.loads(proc.stdout.readline())
+        finally:
+            proc.stdin.close()
+            proc.wait(10)
+    assert got["id"] == 3 and got["result"]["isError"] is False
+    assert got["result"]["content"][0]["text"].endswith("given through Haskap):\n\nSocratic")
+
+
+def test_the_command_form_says_when_no_answer_came(tmp_path, monkeypatch):
+    monkeypatch.setenv("HASKAP_ENTRY_QUESTION_MAX_S", "1")
+    with ask_person.serve(tmp_path) as svc:
+        r = subprocess.run(["/usr/bin/python3", "-I", str(MCP), "--ask", "Hello?"],
+                           capture_output=True, text=True, timeout=30, check=False,
+                           env={ask_person.SOCKET_ENV: str(svc.path)})
+    assert r.returncode == 3 and "no answer came" in r.stderr
+
+
+def test_the_host_agents_are_given_it_with_their_limits_past_the_longest_wait(tmp_path,
+                                                                                monkeypatch):
+    from types import SimpleNamespace
+
+    from adapters._shared import ask_tool
+
+    monkeypatch.setenv("HASKAP_ENTRY_QUESTION_MAX_S", "5000")
+    ctx = SimpleNamespace(asks=True)
+    got = ask_tool.servers(ctx)["haskap-ask"]
+    assert got["tools"] == ["ask_person"] and got["tool_timeout_s"] == 5120
+    assert got["env"] == {"HASKAP_ASK_SOCKET": "/run/haskap-ask.sock"}
+    assert ask_tool.servers(SimpleNamespace(asks=False)) == {}
+    import importlib.util
+
+    def runner(name: str):
+        p = harness_root() / "adapters" / f"{name}_adapter" / "runner.py"
+        spec = importlib.util.spec_from_file_location(f"t_{name}", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    full = SimpleNamespace(asks=True, pack="", scratch=tmp_path, search_token="",
+                           workspace=tmp_path, entry=None)
+    cc = runner("claude_code")
+    args, _code = cc._mcp(full, {"hooks": {"PreToolUse": []}}, "hook")
+    assert "mcp__haskap-ask__ask_person" in args
+    assert "haskap-ask" in json.loads(Path(args[1]).read_text())["mcpServers"]
+    assert cc._ask_timeout_ms() == 5120 * 1000
+    over, _e, _c = runner("codex")._mcp(full, "hook")
+    assert "mcp_servers.haskap-ask.tool_timeout_sec=5120" in over
+    assert 'mcp_servers.haskap-ask.enabled_tools=["ask_person"]' in over
+    assert runner("hermes_agent")._web(full)["haskap-ask"]["timeout"] == 5120
+    assert "haskap-ask" in runner("opencode")._web(full)["mcp"]["servers"]
+
+
+def test_the_run_page_shows_the_question_and_takes_the_answer(tmp_path, monkeypatch):
+    from harness.ui import host_runs
+
+    q = ask_person.ask(tmp_path, "Keep the title?", ["Yes", "No"])
+    got = host_runs.asking_of(tmp_path)
+    assert got[0]["id"] == q["id"] and got[0]["choices"][0]["label"] == "Yes"
+    monkeypatch.setattr(host_runs, "root_of", lambda state: tmp_path.parent)
+    monkeypatch.setattr(host_runs, "view", lambda state, rid: (200, {"asking": got,
+                                                                     "pause_asked": False}))
+    assert host_runs.answer_question(None, tmp_path.name, {"id": "q-other"})[0] == 409
+    code, out = host_runs.answer_question(None, tmp_path.name, {"id": q["id"], "choice": 5})
+    assert code == 400 and "choices" in out["error"]
+    code, out = host_runs.answer_question(None, tmp_path.name,
+                                          {"id": q["id"], "choice": None, "answer": "Shorter"})
+    assert code == 200 and "goes on now" in out["words"]
+    assert ask_person.take(tmp_path, q["id"])["answer"] == "Shorter"
+    words = host_runs.event_words({"event": "adapter_question", "status": "answered",
+                                   "question": "Keep the title?", "answer": "Shorter"})
+    assert words == "You answered “Keep the title?”: “Shorter”."
+
+
+# ---------------------------------------------------------------- in a real jail
+
+ASKER = r'''
+import os, subprocess, sys
+r = subprocess.run(["/usr/bin/python3", "-I", os.environ["SHARED"] + "/haskap_ask_mcp.py",
+                    "--ask", "Which colour?", "--choice", "Red", "--choice", "Blue"],
+                   capture_output=True, text=True)
+open(os.path.join(os.environ["OUT"], "report.md"), "w").write(
+    f"# Asked\n\nrc: {r.returncode}\nanswer: {r.stdout.strip()}\nerr: {r.stderr.strip()}\n")
+'''
+
+RUNNER = r'''
+from pathlib import Path
+from adapters._shared import model_env
+from harness.entries.contract import LaunchPlan, Outcome
+
+class _Runner:
+    def prepare(self, ctx):
+        shared = Path(ctx.entry.adapter_dir).parent / "_shared" / "injail"
+        env = {**model_env.for_manifest(ctx), "OUT": str(ctx.outputs_dir),
+               "HOME": str(ctx.scratch), "SHARED": str(shared)}
+        return LaunchPlan(argv=("/usr/bin/python3", str(ctx.entry.source_dir / "asker.py")),
+                          env=env, chdir=ctx.workspace,
+                          ro=(ctx.entry.source_dir, shared),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
+
+    def interpret(self, ctx, returncode, outputs, problems):
+        if returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs)
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"exit {returncode}")
+
+RUNNER = _Runner()
+'''
+
+
+def _bwrap_works() -> bool:
+    bw = shutil.which("bwrap")
+    if not bw:
+        return False
+    try:
+        return subprocess.run([bw, "--ro-bind", "/", "/", "--unshare-net", "true"],
+                              capture_output=True, timeout=20, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+needs_jail = pytest.mark.skipif(not _bwrap_works(),
+                                reason="bubblewrap cannot start a sandbox here")
+
+
+class _Checker:
+    def __init__(self, run_dir: Path) -> None:
+        self.run_dir = run_dir
+
+    async def check(self, action, **kw):
+        return risk_checker.Decision(True, "fine")
+
+
+@pytest.fixture
+def jailed(tmp_path, monkeypatch):
+    co = tmp_path / "co"
+    ad = co / "adapters" / "echo_agent_adapter"
+    ad.mkdir(parents=True)
+    shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared")
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()))
+    (ad / "runner.py").write_text(RUNNER)
+    src = co / "catalog_upstream" / "echo-agent"
+    src.mkdir(parents=True)
+    (src / "asker.py").write_text(ASKER)
+    upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
+                          licence="MIT", imported="2026-11-13")
+    inst = tmp_path / "inst"
+    inst.mkdir()
+    monkeypatch.setattr(install, "installed", lambda entry: inst)
+    run_dir = tmp_path / "run"
+    (run_dir / "ws").mkdir(parents=True)
+    task = run_dir / "inputs" / "task.md"
+    task.parent.mkdir()
+    task.write_text("Ask.")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir],
+                      base=co).start()
+    state = proxy.ProxyState({}, generations={})
+    yield {"co": co, "run": run_dir, "task": task, "ptmp": ptmp, "state": state}
+    b.stop()
+    shutil.rmtree(ptmp, ignore_errors=True)
+
+
+def _run(w, **kw):
+    args = {"proxy_state": w["state"], "proxy_port": 1, "provider": "openai",
+            "workspace": w["run"] / "ws", "outputs_dir": w["run"] / "out",
+            "scratch": w["run"] / "scratch", "inputs": {"task": w["task"]},
+            "connection": "api_key", "model": "gpt-x", "checker": _Checker(w["run"]),
+            "broker_path": str(w["ptmp"] / broker.SOCKET_NAME), "tmp": w["ptmp"],
+            "base": w["co"]}
+    args.update(kw)
+    return entry_run.run_entry("echo-agent", "run", **args)
+
+
+def _states(marker: str) -> list[str]:
+    import os
+
+    out = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/cmdline", "rb") as fh:
+                cmd = fh.read().replace(b"\0", b" ").decode()
+            with open(f"/proc/{name}/stat") as fh:
+                st = fh.read().rpartition(")")[2].split()[0]
+        except OSError:
+            continue
+        if marker in cmd and "pytest" not in cmd:
+            out.append(st)
+    return out
+
+
+@needs_jail
+def test_the_jail_is_held_while_it_waits_and_the_answer_reaches_it(jailed):
+    events: list[dict] = []
+    seen: dict = {}
+    marker = "haskap_ask_mcp.py --ask"
+
+    def person() -> None:
+        q = _wait_pending(jailed["run"], tries=600)[0]
+        time.sleep(1.5)
+        seen["states"] = _states(marker)
+        grant = next(iter(jailed["state"]._grants.values()))
+        seen["expires_in"] = grant.expires_at - time.time()
+        ask_person.answer(jailed["run"], q["id"], "please", choice=1)
+
+    threading.Thread(target=person, daemon=True).start()
+    outcome = _run(jailed, on_event=events.append)
+    assert outcome.status == "completed", outcome
+    report = (jailed["run"] / "out" / "report.md").read_text()
+    assert "rc: 0" in report and "answer: Blue" in report and "please" in report
+    # Its whole jail stopped while the question waited, its grant still alive.
+    assert seen["states"] and set(seen["states"]) == {"T"}, seen
+    assert seen["expires_in"] > 0
+    pause = [e for e in events if e.get("control") == "pause"]
+    assert pause and pause[0]["reason"] == "it waits for your answer to its question"
+    asked = [e for e in events if e.get("event") == "adapter_question"]
+    assert [e["status"] for e in asked] == ["asked", "answered"]
+    assert asked[1]["answer"] == "Blue\n\nplease"
+    assert any(e.get("control") == "resume" for e in events)
+
+
+@needs_jail
+def test_a_pause_asked_while_it_waits_is_honoured_after_the_answer(jailed):
+    controls = entry_run.Controls()
+    seen: dict = {}
+
+    def person() -> None:
+        q = _wait_pending(jailed["run"], tries=600)[0]
+        controls.paused.set()
+        ask_person.answer(jailed["run"], q["id"], choice=0)
+        time.sleep(2.0)
+        seen["report"] = (jailed["run"] / "out" / "report.md").exists()
+        seen["states"] = _states("haskap_ask_mcp.py --ask")
+        controls.paused.clear()
+
+    threading.Thread(target=person, daemon=True).start()
+    outcome = _run(jailed, controls=controls)
+    assert outcome.status == "completed", outcome
+    assert seen["report"] is False and set(seen["states"]) <= {"T"}, seen
+    assert "answer: Red" in (jailed["run"] / "out" / "report.md").read_text()
+
+
+@needs_jail
+def test_stop_withdraws_the_question(jailed):
+    controls = entry_run.Controls()
+    events: list[dict] = []
+
+    def person() -> None:
+        _wait_pending(jailed["run"], tries=600)
+        time.sleep(0.5)
+        controls.stop.set()
+
+    threading.Thread(target=person, daemon=True).start()
+    outcome = _run(jailed, controls=controls, on_event=events.append)
+    assert outcome.status == "stopped"
+    asked = [e["status"] for e in events if e.get("event") == "adapter_question"]
+    assert asked == ["asked", "withdrawn"]
+    assert ask_person.pending(jailed["run"]) == []

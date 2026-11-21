@@ -180,11 +180,12 @@ def hook_command() -> str:
 # Returns: {name: its MCP server entry} for Haskap's web tools on a run that holds a grant
 #   for them (web_tool.servers), as its mcp_servers setting takes them; {} otherwise.
 def _web(ctx) -> dict:
-    from adapters._shared import web_tool
+    from adapters._shared import ask_tool, web_tool
 
+    # Haskap's question to the person too (ask_tool), its call allowed as long as it waits.
     return {name: {"command": s["command"], "args": list(s["args"]), "env": dict(s["env"]),
-                   "enabled": True, "timeout": 180}
-            for name, s in web_tool.servers(ctx).items()}
+                   "enabled": True, "timeout": max(180, int(s.get("tool_timeout_s") or 0))}
+            for name, s in {**web_tool.servers(ctx), **ask_tool.servers(ctx)}.items()}
 
 
 # Returns: The address of Haskap's SearXNG-shaped search on the run's grant inside its jail
