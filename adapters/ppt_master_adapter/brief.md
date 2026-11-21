@@ -18,9 +18,13 @@ the packages its scripts need, already installed: do not install anything.
   route, paid by the person's OpenAI API key or OpenRouter key), and so are its `gemini` and
   `openrouter` backends (`GEMINI_BASE_URL`/`GEMINI_API_KEY`, `OPENROUTER_BASE_URL`/
   `OPENROUTER_API_KEY`: Haskap's routes, paid by the person's Gemini API key and OpenRouter
-  key); use `openai` unless the task names another. The keys of the person's own fal.ai,
-  Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax, ModelScope and
-  ElevenLabs accounts they connected are in its `~/.ppt-master/.env`, where its scripts read
+  key), and its `zhipu` and `qwen` backends and its `qwen` and `cosyvoice` narration
+  (`ZHIPU_BASE_URL`/`ZHIPU_API_KEY`, `QWEN_BASE_URL`/`QWEN_API_KEY`, `QWEN_TTS_BASE_URL`,
+  `COSYVOICE_TTS_BASE_URL`: paid by the person's GLM API key and Qwen API key); use `openai`
+  unless the task names another. Its `openai` narration (OpenAI's Realtime voices) works too,
+  at its own default address, paid by the person's OpenAI API key. The keys of the person's own fal.ai,
+  Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax, ModelScope,
+  Tencent Cloud TokenHub, Volcengine and ElevenLabs accounts they connected are in its `~/.ppt-master/.env`, where its scripts read
   them: use one of those backends only when the task asks for it, and if its key is missing,
   say which account to connect on ppt-master's page. If a backend answers that no connection
   makes images, say what to connect, word for word, and use native shapes or its free

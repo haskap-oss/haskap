@@ -473,7 +473,8 @@ class ModelEnv(_Strict):
 # the vendor host each intercepted name stands for: its connection and the part of the path
 # before the proxy's own (openrouter.ai's /api/v1/chat/completions is the proxy's
 # /chat/completions on an OpenRouter grant).
-TOOL_PROVIDERS = frozenset({"openrouter", "openai", "anthropic", "gemini", "kimi", "qwen"})
+TOOL_PROVIDERS = frozenset({"openrouter", "openai", "anthropic", "gemini", "kimi", "qwen",
+                            "glm"})
 INTERCEPT_HOSTS: dict[str, tuple[str, str]] = {
     "openrouter.ai": ("openrouter", "/api/v1"),
     "api.openai.com": ("openai", "/v1"),

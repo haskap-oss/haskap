@@ -21,7 +21,8 @@
 #   is read, its path given the proxy's own form (the route's prefix left out), every key the
 #   tool sent (Authorization, x-api-key, x-goog-api-key, a key= query) replaced by the run's
 #   grant token on that host's connection, and sent to the socket as a plain request to
-#   Haskap's proxy, whose answer goes back to the tool. One request per connection.
+#   Haskap's proxy, whose answer goes back to the tool. One request per connection; a
+#   websocket's upgrade (OpenAI's Realtime API) keeps its connection open both ways after it.
 #   Then it replaces itself with the command.
 # Used by: harness.runtime.jail (Forward with ``transparent``), harness.runtime.netjail.
 #
@@ -259,9 +260,16 @@ def _read_request(f):
     return lines, body
 
 
+# Returns: Whether request ``lines`` asks to become a websocket (Upgrade: websocket).
+def _upgrade(lines):
+    return any(ln.partition(":")[0].strip().lower() == "upgrade"
+               and "websocket" in ln.partition(":")[2].lower() for ln in lines[1:])
+
+
 # Returns: The request ``lines`` and ``body`` as the plain request the proxy takes for route
 #   ``route``: its path without the route's prefix (and any key= query), its key headers
-#   replaced by the run's grant token, Host the proxy's, and the connection closed after.
+#   replaced by the run's grant token, Host the proxy's, and the connection closed after (or,
+#   for a websocket's upgrade, kept for it).
 def _to_proxy(lines, body, route):
     method, target, _version = (lines[0].split(" ") + ["", "", ""])[:3]
     url = urllib.parse.urlsplit(target)
@@ -271,12 +279,15 @@ def _to_proxy(lines, body, route):
         path = path[len(strip):] or "/"
     query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(
         url.query, keep_blank_values=True) if k != "key"])
+    ws = _upgrade(lines)
     out = [f"{method} {path}{'?' + query if query else ''} HTTP/1.1", "Host: 127.0.0.1",
            f"Authorization: Bearer {route['token']}", f"Content-Length: {len(body)}",
-           "Connection: close"]
+           *(("Connection: Upgrade", "Upgrade: websocket") if ws else ("Connection: close",))]
     for ln in lines[1:]:
         k, _, v = ln.partition(":")
-        if k.strip().lower() not in _DROPPED:
+        name = k.strip().lower()
+        # (A websocket's extensions are not passed: none is agreed through the proxy.)
+        if name not in _DROPPED and name != "sec-websocket-extensions":
             out.append(f"{k.strip()}: {v.strip()}")
     return ("\r\n".join(out) + "\r\n\r\n").encode("latin-1") + body
 
@@ -302,6 +313,25 @@ def _intercept(conn, name, path):
             return
         up = _gate(path)
         up.sendall(_to_proxy(got[0], got[1], route))
+        if _upgrade(got[0]):
+            # A websocket (OpenAI's Realtime API): the tool's frames go on to the proxy as they
+            # come, beside the proxy's coming back below.
+            def frames():
+                try:
+                    while True:
+                        data = f.read1(65536)
+                        if not data:
+                            break
+                        up.sendall(data)
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    try:
+                        up.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
+
+            threading.Thread(target=frames, daemon=True).start()
         while True:
             data = up.recv(65536)
             if not data:
