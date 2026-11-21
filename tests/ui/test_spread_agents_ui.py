@@ -1,22 +1,26 @@
 # tests/ui/test_spread_agents_ui.py
 # Purpose: Spread models on Agents and workflows on the real page (page/myagents.js;
-#   harness.haskap_agents.spread): each agent card has its own Spread pill; hovering it or
-#   focusing it shows what it does with the agent's models in order (Escape hides it); clicking
-#   toggles it ("Spread" on, dimmed "Spread off"), saved with the person's settings and kept
-#   through a reload; the general switch at the top (not a pill: role=switch, "Spread models · On
-#   for all agents") turns Spread off for every agent (the pills inactive, each keeping its own
-#   setting) and back on, with its own explanation on hover and focus; View agent shows a built-in
-#   agent's default roster ("Critic's models, in order") built from the connected plans, never a
-#   pay-per-use model, and goes back to it after an edit; with nothing connected it says so
-#   plainly. Light and dark, 1280 and 390, no sideways scroll; screenshots with HASKAP_TEST_SHOTS.
-# Used by: pytest browser runs, one file at a time; no model or provider is contacted (the
-#   six-connection world of tests/ui/test_model_picker.py).
+#   harness.haskap_agents.spread), in a world like the owner's (Claude and ChatGPT plans, Kimi and
+#   more connected: tests/ui/test_model_picker.py's six): no agent card has a Spread pill and there
+#   is no switch card at the top; the toolbar row (the Agents and Workflows tabs and New agent)
+#   holds one button, styled as the page's, reading "Spread models: On for all", "Off for all" or
+#   "On for N of M", with a short description on hover and focus; clicking it sets every agent's
+#   pill (mixed: all on). View agent of every agent (Haskap, every built-in agent, an agent of the
+#   person's), opened from its card, from a link after a fresh load and from a workflow step that
+#   is an agent, shows its models in order
+#   (the roster, as Haskap's) with one small "Spread models" pill on that heading's line and no
+#   lead paragraph; hovering or focusing the pill shows one paragraph; toggling it is saved
+#   through a reload and counted by the button. A built-in agent's default roster, never a
+#   pay-per-use model, goes back to its default after an edit; an empty one says why. Light and
+#   dark, every built-in theme, 1280 and 390, no sideways scroll; screenshots with
+#   HASKAP_TEST_SHOTS (folder spread-view-agent).
+# Used by: pytest browser runs, one file at a time; no model or provider is contacted.
 
 from __future__ import annotations
 
 import pytest
 
-from harness.haskap_agents import spread
+from harness.haskap_agents import groupchat, spread
 from harness.runtime import agent_profiles as ap
 from tests.planning.test_team_tree_ui import world  # noqa: F401
 from tests.support import signin
@@ -24,28 +28,43 @@ from tests.support.browser import Page
 from tests.support.shots import shots_folder
 from tests.ui.test_model_picker import _hover, _media, pytestmark, six  # noqa: F401
 
-SHOTS = shots_folder("spread-agents")
+SHOTS = shots_folder("spread-view-agent")
+BUILT_IN = ["critic", "red-team", "assumptions", "reviewer", "explainer", "researcher"]
 
-CARDS = """await until(() => document.querySelector('#agent-card-critic [data-part=agent-spread]')
-  && document.getElementById('aw-spread-general'), 30000);
-const cards = [...document.querySelectorAll('#aw-agents [data-part=agent-card]')];
-const sw = document.getElementById('aw-spread-general');
-return {cards: cards.map(c => { const p = c.querySelector('[data-part=agent-spread]');
-    return {id: c.id.replace('agent-card-', ''), pill: !!p, pressed: p && p.getAttribute('aria-pressed'),
-      inactive: p && p.dataset.inactive, text: p && p.innerText.trim(), label: p && p.getAttribute('aria-label')}; }),
-  sw: {role: sw.getAttribute('role'), checked: sw.getAttribute('aria-checked'), text: sw.innerText.replace(/\\s+/g, ' ').trim(),
-    label: sw.getAttribute('aria-label'), pill: sw.classList.contains('aw-pill')},
-  top: document.querySelector('[data-part=spread-bar]').getBoundingClientRect().top
-    < document.getElementById('aw-agents').getBoundingClientRect().top,
-  side: document.documentElement.scrollWidth > innerWidth + 1}
-"""
+TOP = """await until(() => document.getElementById('aw-spread-all') && document.querySelector('#agent-card-critic'), 30000);
+const b = document.getElementById('aw-spread-all'), head = document.querySelector('.aw-head');
+const tabs = head.querySelector('.tabs'), main = document.getElementById('agents-new-main');
+const mid = e => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+return {text: b.innerText.trim(), pressed: b.getAttribute('aria-pressed'), ghost: b.classList.contains('ghost'),
+  inHead: b.closest('.aw-head') === head, besideNew: b.parentElement === main.closest('.aw-split').parentElement,
+  sameRow: Math.abs(mid(b) - mid(main)) < 4, rowWithTabs: Math.abs(mid(b) - mid(tabs)) < 12,
+  height: Math.round(b.getBoundingClientRect().height), newHeight: Math.round(main.getBoundingClientRect().height),
+  cardPills: document.querySelectorAll('.aw-card [data-part=agent-spread], .aw-card .aw-pill, .aw-card [data-part=agent-spread-pill], .aw-card .aw-spread-pill').length,
+  switchCard: !!document.querySelector('[data-part=spread-bar], .aw-spread-bar, .aw-switch, [role=switch]#aw-spread-general'),
+  above: (() => { const out = []; for (let e = head.previousElementSibling; e; e = e.previousElementSibling) out.push(e.innerText); return out.join(' '); })(),
+  side: document.documentElement.scrollWidth > innerWidth + 1}"""
 
 TIP = """const t = [...document.querySelectorAll('[data-part=spread-tip]')].filter(x => x.isConnected && x.getClientRects().length);
 if (!t.length) return null;
 const r = t[0].getBoundingClientRect();
-return {n: t.length, text: [...t[0].children].map(c => c.innerText).join(' '), role: t[0].getAttribute('role'),
-  inside: r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1,
-  described: (document.querySelector('[aria-describedby="' + t[0].id + '"]') || {}).dataset}"""
+return {n: t.length, paras: t[0].children.length, text: t[0].innerText.trim(), role: t[0].getAttribute('role'),
+  inside: r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1}"""
+
+SHEET = """await until(() => document.querySelector('.modal.aw-doc [data-part=agent-roster] [data-part=agent-spread-pill]'), 15000);
+const s = document.querySelector('.modal.aw-doc [data-part=agent-roster]');
+const h = s.querySelector('h4'), p = s.querySelector('[data-part=agent-spread-pill]');
+const hr = h.getBoundingClientRect(), pr = p.getBoundingClientRect();
+const reset = s.querySelector('[data-part=agent-roster-reset]'), note = s.querySelector('[data-part=agent-roster-default]');
+return {head: h.innerText, pill: p.innerText.trim(), pressed: p.getAttribute('aria-pressed'), label: p.getAttribute('aria-label'),
+  sameLine: p.parentElement === h.parentElement && pr.top < hr.bottom && pr.bottom > hr.top,
+  pillHeight: Math.round(pr.height),
+  rows: [...s.querySelectorAll('[data-part=agent-roster-row]')].map(r => r.dataset.ref),
+  text: s.innerText, add: !!s.querySelector('[data-part=agent-roster-add]'),
+  none: (s.querySelector('[data-part=agent-roster-none]') || {}).innerText || '',
+  lead: !!s.querySelector('.aw-roster-lead'),
+  paras: [...s.querySelectorAll('p')].filter(x => !x.hidden && x.innerText.trim()).map(x => x.innerText.trim()),
+  note: note && !note.hidden ? note.innerText : '', reset: !!reset && !reset.hidden,
+  side: document.documentElement.scrollWidth > innerWidth + 1}"""
 
 
 def _shot(page, name):
@@ -56,7 +75,7 @@ def _shot(page, name):
 
 def _open(page, w):
     signin.open_signed_in(page, w, "/#agent-profiles")
-    return page.js(CARDS)
+    return page.js(TOP)
 
 
 def _tip(page):
@@ -69,125 +88,218 @@ def _away(page):
     page.js("if (document.activeElement) document.activeElement.blur(); return 1")
 
 
-# The words a pill's tooltip says of agent ``a``'s models, from the library's roster.
-def _in_order(rows):
-    return ", ".join(f"{i} {r['name']} · {r['plan']}" + (", pay per use" if r["paid"] else "")
-                     for i, r in enumerate(rows, 1))
+def _close(page):
+    page.js("const m = document.querySelector('.modal.aw-doc'); if (m) m.querySelector('[data-part=pop-close]').click();"
+            " await until(() => !document.querySelector('.modal.aw-doc'), 5000); return 1")
 
 
-# Every card has its pill, on by default; hovering and focusing show what it does with the
-# agent's models in order; a click toggles it, saved and kept through a reload; the general
-# switch at the top turns every agent off (pills inactive, keeping their own settings) and on.
+def _view(page, aid):
+    page.click(f"#agent-card-{aid} [data-part=view-agent]")
+    return page.js(SHEET)
+
+
+# The page's top: no switch card and no pill on any card; one button in the toolbar row, styled
+# as the page's buttons, saying the pills' state, with a short description on hover and focus;
+# it turns every pill off, on, and from mixed all on.
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
-def test_each_card_s_pill_and_the_general_switch(six, tmp_path, width, height):  # noqa: F811
+def test_the_toolbar_button_for_all_and_no_pills_on_the_cards(six, tmp_path, width, height):  # noqa: F811
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         got = _open(page, six)
-        ids = [c["id"] for c in got["cards"]]
-        assert ids[0] == "haskap" and "critic" in ids and "researcher" in ids, ids
-        assert all(c["pill"] and c["pressed"] == "true" and c["text"] == "Spread" for c in got["cards"]), got
-        assert next(c for c in got["cards"] if c["id"] == "critic")["label"] == "Spread models for Critic"
-        # The general switch: off at first (the person never turned it on), at the top, no pill.
-        assert got["sw"] == {"role": "switch", "checked": "false", "text": "Spread models · Off for all agents",
-                             "label": "Spread models for all agents", "pill": False}, got["sw"]
-        assert got["top"] and not got["side"], got
-        assert all(c["inactive"] == "true" for c in got["cards"]), got
-        # Turned on for all.
-        page.click("#aw-spread-general")
-        page.js("await until(() => document.getElementById('aw-spread-general').getAttribute('aria-checked') === 'true', 10000); return 1")
-        assert ap.spread_choice() is True
-        got = page.js(CARDS)
-        assert got["sw"]["text"] == "Spread models · On for all agents", got["sw"]
-        assert all(c["inactive"] == "false" for c in got["cards"]), got
-        # Hover the Critic's pill: what it does and its models in order, from its roster.
-        lib = page.js("return await api('/api/agents/library')")
-        critic = next(a for a in lib["agents"] if a["id"] == "critic")
-        assert critic["roster"], critic
-        _hover(page, "#agent-card-critic [data-part=agent-spread]")
-        tip = _tip(page)
-        want = ("Spread models is on for Critic. Its models, in order: " + _in_order(critic["roster"])
-                + ". With Spread on, Critic takes the first one whose model family no other agent in the conversation is using.")
-        assert tip["text"].startswith(want), (tip, want)
-        assert tip["n"] == 1 and tip["role"] == "tooltip" and tip["inside"], tip
+        assert got["cardPills"] == 0 and not got["switchCard"], got
+        assert "spread" not in got["above"].lower(), "nothing about Spread above the toolbar row"
+        assert got["text"] == "Spread models: On for all" and got["pressed"] == "true", got
+        assert got["ghost"] and got["inHead"] and got["besideNew"] and got["sameRow"], got
+        assert got["height"] == got["newHeight"] and not got["side"], got
+        if width >= 1280:
+            assert got["rowWithTabs"], got
         for scheme in ("light", "dark"):
             _media(page, scheme)
-            _shot(page, f"pill-tip-on-{width}-{scheme}.png")
+            _shot(page, f"page-top-{width}-{scheme}.png")
         _media(page, "light")
+        # Hover and focus: a short description; Escape hides it.
+        _hover(page, "#aw-spread-all")
+        tip = _tip(page)
+        assert tip["text"].startswith("Turns Spread models on or off for every agent at once."), tip
+        assert tip["n"] == 1 and tip["paras"] == 1 and tip["role"] == "tooltip" and tip["inside"], tip
+        if width >= 1280:
+            for scheme in ("light", "dark"):
+                _media(page, scheme)
+                _shot(page, f"button-tip-{width}-{scheme}.png")
+            _media(page, "light")
         _away(page)
         assert page.js(TIP) is None
-        # Keyboard focus shows it too; Escape hides it.
-        page.js("document.querySelector('#agent-card-critic [data-part=agent-spread]').focus(); return 1")
-        assert _tip(page)["text"].startswith("Spread models is on for Critic.")
+        page.js("document.getElementById('aw-spread-all').focus(); return 1")
+        assert _tip(page)["text"].startswith("Turns Spread models on or off")
         page.press("Escape")
         assert page.js(TIP) is None
-        # Click: off for the Critic, said in its tooltip; saved.
-        page.click("#agent-card-critic [data-part=agent-spread]")
-        page.js("await until(() => document.querySelector('#agent-card-critic [data-part=agent-spread]').getAttribute('aria-pressed') === 'false', 10000); return 1")
-        assert ap.spread_agent("critic") is False and ap.spread_agent("reviewer") is True
-        got = page.js(CARDS)
-        off = next(c for c in got["cards"] if c["id"] == "critic")
-        assert off["text"] == "Spread off", off
-        assert _tip(page)["text"].startswith(
-            "Spread models is off for Critic: it always uses the first available model on its list.")
-        for scheme in ("light", "dark"):
-            _media(page, scheme)
-            _shot(page, f"pill-off-{width}-{scheme}.png")
-        _media(page, "light")
         _away(page)
-        # Kept through a reload.
+        # All on: off for all.
+        page.click("#aw-spread-all")
+        page.js("await until(() => document.getElementById('aw-spread-all').innerText.trim() === 'Spread models: Off for all', 10000); return 1")
+        assert not any(spread.state()["agents"].values())
+        assert page.js("return document.getElementById('aw-spread-all').getAttribute('aria-pressed')") == "false"
+        # All off: on for all.
+        page.click("#aw-spread-all")
+        page.js("await until(() => document.getElementById('aw-spread-all').innerText.trim() === 'Spread models: On for all', 10000); return 1")
+        assert all(spread.state()["agents"].values())
+        # Mixed: the count, then all on.
+        spread.set_takes_part("critic", False)
+        spread.set_takes_part("reviewer", False)
+        n = len(spread.state()["agents"])
         got = _open(page, six)
-        assert next(c for c in got["cards"] if c["id"] == "critic")["pressed"] == "false"
-        assert got["sw"]["checked"] == "true"
-        # The switch off: every pill inactive, each keeping its own setting.
-        _hover(page, "#aw-spread-general")
-        assert _tip(page)["text"].startswith("Spread models is on for all agents.")
-        page.click("#aw-spread-general")
-        page.js("await until(() => document.getElementById('aw-spread-general').getAttribute('aria-checked') === 'false', 10000); return 1")
-        assert ap.spread_choice() is False and ap.spread_agent("critic") is False
-        tip = _tip(page)
-        assert tip["text"].startswith("Spread models is off for all agents.") and "keeps its own setting" in tip["text"], tip
-        got = page.js(CARDS)
-        assert all(c["inactive"] == "true" for c in got["cards"]), got
-        assert {c["id"]: c["pressed"] for c in got["cards"]}["critic"] == "false"
-        assert all(c["pressed"] == "true" for c in got["cards"] if c["id"] != "critic"), got
-        for scheme in ("light", "dark"):
-            _media(page, scheme)
-            _shot(page, f"switch-off-{width}-{scheme}.png")
-        _media(page, "light")
-        _away(page)
-        # A pill's tooltip says Spread is off for all now.
-        _hover(page, "#agent-card-haskap [data-part=agent-spread]")
-        assert _tip(page)["text"].startswith("Spread models is off for all agents right now")
-        _away(page)
-        # Back on: the pills are active again with the states they kept.
-        page.click("#aw-spread-general")
-        page.js("await until(() => document.getElementById('aw-spread-general').getAttribute('aria-checked') === 'true', 10000); return 1")
-        got = page.js(CARDS)
-        assert all(c["inactive"] == "false" for c in got["cards"]), got
-        assert {c["id"]: c["pressed"] for c in got["cards"]}["critic"] == "false"
-        assert all(c["pressed"] == "true" for c in got["cards"] if c["id"] != "critic"), got
-        for scheme in ("light", "dark"):
-            _media(page, scheme)
-            _shot(page, f"switch-on-{width}-{scheme}.png")
+        assert got["text"] == f"Spread models: On for {n - 2} of {n}" and got["pressed"] == "mixed", got
+        if width >= 1280:
+            _shot(page, f"page-top-mixed-{width}-light.png")
+        page.click("#aw-spread-all")
+        page.js("await until(() => document.getElementById('aw-spread-all').innerText.trim() === 'Spread models: On for all', 10000); return 1")
+        assert all(spread.state()["agents"].values())
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
         assert not page.errors, page.errors
     finally:
         page.close()
 
 
-ROSTER = """await until(() => document.querySelector('.modal.aw-doc [data-part=agent-roster]'), 15000);
-const s = document.querySelector('.modal.aw-doc [data-part=agent-roster]');
-const reset = s.querySelector('[data-part=agent-roster-reset]'), note = s.querySelector('[data-part=agent-roster-default]');
-return {rows: [...s.querySelectorAll('[data-part=agent-roster-row]')].map(r => r.dataset.ref),
-  text: s.innerText, head: s.querySelector('h4').innerText,
-  none: (s.querySelector('[data-part=agent-roster-none]') || {}).innerText || '',
-  note: note && !note.hidden ? note.innerText : '', reset: !!reset && !reset.hidden,
-  side: document.documentElement.scrollWidth > innerWidth + 1}"""
+# View agent of every agent (Haskap, each built-in agent, an agent of the person's) shows its
+# models in order, as Haskap's (rows, Add a model), with the small pill on the heading's line and
+# no lead paragraph; the pill's hover shows one paragraph. Opened from the card, and from a link
+# (awOpenAgent, as Haskap's links and a saved agent's do) after a fresh load.
+@pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
+def test_view_agent_of_every_agent_shows_its_roster_and_the_pill(six, tmp_path, width, height):  # noqa: F811
+    from harness.catalog import custom
+    from tests.planning.test_custom_agents import EXPERIMENTER
+
+    mine = custom.create({**EXPERIMENTER, "name": "Experiment runner"})
+    page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
+    try:
+        _open(page, six)
+        lib = page.js("return await api('/api/agents/library')")
+        by = {a["id"]: a for a in lib["agents"]}
+        assert set(BUILT_IN) <= set(by) and "haskap" in by and mine.id in by, list(by)
+        assert set(BUILT_IN) == set(groupchat.GUESTS), "every built-in agent is checked"
+        for aid in ["haskap", *BUILT_IN, mine.id]:
+            a = by[aid]
+            got = _view(page, aid)
+            assert got["head"] == a["name"] + "’s models, in order", (aid, got)
+            assert got["pill"] == "Spread models" and got["pressed"] == "true", (aid, got)
+            assert got["label"] == "Spread models for " + a["name"], (aid, got)
+            assert got["sameLine"] and got["pillHeight"] <= 30, (aid, got)
+            assert got["add"] and not got["lead"] and not got["side"], (aid, got)
+            assert all(len(p) <= 60 for p in got["paras"]), (aid, got["paras"])
+            assert got["rows"] == [r["ref"] for r in a["roster"]], (aid, got)
+            if aid != mine.id:
+                # Claude, ChatGPT and Kimi connected: Haskap's and every built-in agent's list
+                # holds models.
+                assert got["rows"], (aid, got)
+            # Its pill's description: one paragraph.
+            page.js("document.activeElement && document.activeElement.blur(); return 1")
+            _hover(page, f".modal.aw-doc #agent-spread-{aid}")
+            tip = _tip(page)
+            assert tip["paras"] == 1 and tip["inside"], (aid, tip)
+            if aid == "haskap":
+                assert tip["text"].startswith("When on, each step of Haskap’s plans tries to use a model of a different family"), tip
+            else:
+                assert tip["text"].startswith(f"When on, {a['name']} tries to use a model of a different family from every other agent"), tip
+                assert "When off, it uses the first available model on its list." in tip["text"], tip
+            if aid in ("critic", "haskap"):
+                for scheme in ("light", "dark"):
+                    _media(page, scheme)
+                    _shot(page, f"view-agent-{aid}-tip-{width}-{scheme}.png")
+                _away(page)
+                for scheme in ("light", "dark"):
+                    _media(page, scheme)
+                    _shot(page, f"view-agent-{aid}-{width}-{scheme}.png")
+                _media(page, "light")
+            _away(page)
+            _close(page)
+        # Focus shows it too; Escape hides it.
+        _view(page, "critic")
+        page.js("document.querySelector('.modal.aw-doc #agent-spread-critic').focus(); return 1")
+        assert _tip(page)["text"].startswith("When on, Critic tries")
+        page.press("Escape")
+        assert page.js(TIP) is None
+        _close(page)
+        # A fresh load, then a link opens View agent (awOpenAgent): the roster and pill are there.
+        for aid in ("critic", "haskap", mine.id):
+            signin.open_signed_in(page, six, "/")
+            page.js("await until(() => typeof awOpenAgent === 'function', 30000);"
+                    f" awOpenAgent({aid!r}); return 1")
+            got = page.js(SHEET)
+            assert got["head"] == by[aid]["name"] + "’s models, in order" and got["sameLine"], (aid, got)
+            assert got["rows"] == [r["ref"] for r in by[aid]["roster"]], (aid, got)
+            _close(page)
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# Toggling an agent's pill in View agent is saved, counted by the button, and kept through a
+# reload; Haskap's too.
+def test_toggling_the_pill_is_saved_across_a_reload(six, tmp_path):  # noqa: F811
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        _open(page, six)
+        n = len(spread.state()["agents"])
+        _view(page, "critic")
+        page.click(".modal.aw-doc #agent-spread-critic")
+        page.js("await until(() => document.querySelector('#agent-spread-critic').getAttribute('aria-pressed') === 'false', 10000); return 1")
+        assert ap.spread_agent("critic") is False and ap.spread_agent("reviewer") is True
+        assert page.js("return document.getElementById('aw-spread-all').innerText.trim()") == \
+            f"Spread models: On for {n - 1} of {n}"
+        _away(page)
+        for scheme in ("light", "dark"):
+            _media(page, scheme)
+            _shot(page, f"view-agent-critic-off-1280-{scheme}.png")
+        _media(page, "light")
+        _close(page)
+        _open(page, six)
+        got = _view(page, "critic")
+        assert got["pressed"] == "false", got
+        _close(page)
+        got = _view(page, "haskap")
+        page.click(".modal.aw-doc #agent-spread-haskap")
+        page.js("await until(() => document.querySelector('#agent-spread-haskap').getAttribute('aria-pressed') === 'false', 10000); return 1")
+        assert not spread.takes_part("haskap")
+        _close(page)
+        _open(page, six)
+        assert _view(page, "haskap")["pressed"] == "false"
+        _close(page)
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# An agent shown inside a workflow (a step that is one of the agents listed) opens its View agent
+# from View workflow, with its models and its pill; a step that is no listed agent has no link.
+def test_an_agent_inside_a_workflow_opens_its_view_agent(six, tmp_path, monkeypatch):  # noqa: F811
+    from harness.ui import agents_page
+
+    flow = {"id": "planner-0000000000000001", "name": "Check a change", "by": "@you", "does": "", "model": "",
+            "steps": [{"name": "Critic", "does": "Critiques the plan", "agent": "critic"},
+                      {"name": "Codex", "does": "Writes the change", "agent": "codex"}],
+            "checks": ["You approve the result"], "delivers": ["The change"], "graph": None}
+    monkeypatch.setattr(agents_page, "workflows", lambda state, you="@you": [dict(flow)])
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        _open(page, six)
+        lib = page.js("return await api('/api/agents/library')")
+        assert [s["agent"] for s in lib["workflows"][0]["steps"]] == ["critic", ""], lib["workflows"]
+        page.click("#aw-tab-workflows")
+        page.click(f"#workflow-card-{flow['id']} [data-part=view-workflow]")
+        links = page.js("await until(() => document.querySelector('[data-part=workflow-doc]'), 10000);"
+                        " return [...document.querySelectorAll('[data-part=workflow-step-agent]')].map(b => b.getAttribute('aria-label'))")
+        assert links == ["View agent Critic"], links
+        page.click("[data-part=workflow-step-agent]")
+        got = page.js("await until(() => document.querySelectorAll('.modal.aw-doc').length === 2, 10000);" + SHEET)
+        assert got["head"] == "Critic’s models, in order" and got["sameLine"] and got["rows"], got
+        assert not page.errors, page.errors
+    finally:
+        page.close()
 
 
 # View agent of the Critic: its default roster, from the connected plans, in order and over
-# several families, with no pay-per-use model, said to follow what is connected; after an edit
-# "Use the default list" puts it back.
+# several families, with no pay-per-use model, said in one short line; after an edit "Use the
+# default list" puts it back.
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
 def test_view_agent_shows_a_built_in_agent_s_default_roster(six, tmp_path, width, height):  # noqa: F811
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
@@ -200,28 +312,21 @@ def test_view_agent_shows_a_built_in_agent_s_default_roster(six, tmp_path, width
         assert not any(r["paid"] for r in critic["roster"]), critic["roster"]
         assert len({spread.family(x) for x in want}) >= 2, want
         assert spread.family(want[0]) != "anthropic", "a family other than Haskap's (Claude) first"
-        # The card's model line is its first model.
         line = page.js("return document.querySelector('#agent-card-critic .aw-model').innerText")
         assert line.startswith(critic["roster"][0]["name"] + " · "), line
-        page.click("#agent-card-critic [data-part=view-agent]")
-        got = page.js(ROSTER)
-        assert got["head"] == "Critic’s models, in order" and got["rows"] == want, got
-        assert "pay per use" not in got["text"] and got["note"].startswith("Its default list"), got
+        got = _view(page, "critic")
+        assert got["rows"] == want, got
+        assert "pay per use" not in got["text"] and got["note"] == "Default list, from the plans you’ve connected.", got
         assert not got["reset"] and not got["side"], got
-        page.js("document.activeElement.blur(); return 1")
-        for scheme in ("light", "dark"):
-            _media(page, scheme)
-            _shot(page, f"default-roster-{width}-{scheme}.png")
-        _media(page, "light")
         # Remove the first: the person's list now, kept; Use the default list puts it back.
         page.click(f".modal.aw-doc [data-part=agent-roster-row][data-ref='{want[0]}'] [data-part=agent-roster-remove]")
         page.js(f"await until(() => document.querySelectorAll('.modal.aw-doc [data-part=agent-roster-row]').length === {len(want) - 1}, 15000); return 1")
         assert [spread.ref_of(r) for r in ap.guest_roster_saved("critic")] == want[1:]
-        got = page.js(ROSTER)
+        got = page.js(SHEET)
         assert got["reset"] and not got["note"], got
         page.click(".modal.aw-doc [data-part=agent-roster-reset]")
         page.js(f"await until(() => document.querySelectorAll('.modal.aw-doc [data-part=agent-roster-row]').length === {len(want)}, 15000); return 1")
-        got = page.js(ROSTER)
+        got = page.js(SHEET)
         assert got["rows"] == want and not got["reset"] and got["note"], got
         assert ap.guest_roster_saved("critic") is None
         assert not page.errors, page.errors
@@ -234,28 +339,22 @@ THEMED = """const cv = document.createElement('canvas'); cv.width = cv.height = 
     const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
   const g = document.createElement('div'); g.style.background = 'var(--bg)'; document.body.append(g);
   const ground = rgba(getComputedStyle(g).backgroundColor).slice(0, 3); g.remove();
-  const blend = (el, own) => { let layers = []; for (let e = el; e; e = e.parentElement) layers.unshift(rgba(getComputedStyle(e).backgroundColor));
-    if (own) layers.push(rgba(own));
+  const blend = el => { let layers = []; for (let e = el; e; e = e.parentElement) layers.unshift(rgba(getComputedStyle(e).backgroundColor));
     const c = layers.reduce((b, f) => [0, 1, 2].map(i => f[i] * f[3] + b[i] * (1 - f[3])), ground);
     return 'rgb(' + c.map(Math.round).join(', ') + ')'; };
   const ink = e => 'rgb(' + rgba(getComputedStyle(e).color).slice(0, 3).join(', ') + ')';
-  const on = document.querySelector('#agent-card-haskap [data-part=agent-spread]');
-  const off = document.querySelector('#agent-card-critic [data-part=agent-spread]');
-  const track = document.querySelector('#aw-spread-general .aw-switch-track');
-  const words = document.querySelector('#aw-spread-general .aw-switch-words b');
-  return {on: blend(on), card: blend(on.parentElement), onInk: ink(on), ring: getComputedStyle(on).boxShadow,
-    off: blend(off), offInk: ink(off), track: blend(track), bar: blend(track.parentElement),
-    words: ink(words), wordsOn: blend(words)}"""
+  const pill = document.querySelector('.modal.aw-doc [data-part=agent-spread-pill]');
+  const all = document.getElementById('aw-spread-all');
+  return {pill: blend(pill), sheet: blend(pill.parentElement), pillInk: ink(pill), pressed: pill.getAttribute('aria-pressed'),
+    border: getComputedStyle(pill).borderTopColor, dot: blend(pill.querySelector('.aw-spread-dot')),
+    all: blend(all), allInk: ink(all)}"""
 
 
-# The pills and the switch read in every built-in theme, light and dark: the pill's own fill and
-# inset ring stand apart from its card, its words readable; the dimmed "Spread off" still
-# readable; the switch's track, on, stands apart from its bar and its label is readable.
+# The pill (on and off) and the button read in every built-in theme, light and dark.
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_the_pills_and_the_switch_read_in_every_theme(six, tmp_path, scheme):  # noqa: F811
+def test_the_pill_and_the_button_read_in_every_theme(six, tmp_path, scheme):  # noqa: F811
     from tests.ui.test_theme_styles_ui import BUILTIN, _contrast
 
-    ap.set_spread_choice(True)
     spread.set_takes_part("critic", False)
     page = Page(tmp_path / "chrome", width=1280, height=900)
     got = {}
@@ -265,22 +364,26 @@ def test_the_pills_and_the_switch_read_in_every_theme(six, tmp_path, scheme):  #
         page.js("await until(() => window.HaskapAppearance, 30000); return 1")
         for theme in BUILTIN:
             page.js(f"HaskapAppearance.choose({theme!r}); await new Promise(r => setTimeout(r, 150)); return 1")
-            got[theme] = page.js(THEMED)
-            if theme in ("graphite", "neon", "terminal"):
-                _shot(page, f"theme-{theme}-{scheme}.png")
+            for aid in ("haskap", "critic"):
+                _view(page, aid)
+                _away(page)
+                got[(theme, aid)] = page.js(THEMED)
+                if theme in ("graphite", "neon", "terminal") and aid == "critic":
+                    _shot(page, f"theme-{theme}-{scheme}.png")
+                _close(page)
         assert page.errors == [], page.errors
     finally:
         page.close()
-    for theme, g in got.items():
-        assert "inset" in g["ring"] or _contrast(g["on"], g["card"]) >= 1.15, (theme, scheme, g)
-        assert _contrast(g["onInk"], g["on"]) >= 4.5, (theme, scheme, g)
-        assert _contrast(g["offInk"], g["off"]) >= 3, (theme, scheme, g)
-        assert _contrast(g["track"], g["bar"]) >= 1.3, (theme, scheme, g)
-        assert _contrast(g["words"], g["wordsOn"]) >= 4.5, (theme, scheme, g)
+    for (theme, aid), g in got.items():
+        assert g["pressed"] == ("true" if aid == "haskap" else "false"), (theme, aid, g)
+        assert _contrast(g["pillInk"], g["pill"]) >= (4.5 if aid == "haskap" else 3), (theme, scheme, aid, g)
+        assert _contrast(g["allInk"], g["all"]) >= 4.5, (theme, scheme, g)
+        if aid == "haskap":
+            assert _contrast(g["dot"], g["pill"]) >= 1.3 or _contrast(g["pill"], g["sheet"]) >= 1.15, (theme, scheme, g)
 
 
 # Nothing free connected (no plan or local model): a built-in agent's list is empty and says so
-# plainly, on its card, in View agent and in its pill's tooltip.
+# plainly, on its card and in View agent, which still has its pill.
 def test_an_empty_default_roster_says_why(six, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(spread, "default_options", lambda rts=None: [])
     page = Page(tmp_path / "chrome", width=1280, height=900)
@@ -288,13 +391,10 @@ def test_an_empty_default_roster_says_why(six, tmp_path, monkeypatch):  # noqa: 
         _open(page, six)
         line = page.js("return document.querySelector('#agent-card-critic .aw-model').innerText")
         assert line == "No plan or local model connected yet", line
-        _hover(page, "#agent-card-critic [data-part=agent-spread]")
-        assert "It has no models yet: no plan or local model is connected." in _tip(page)["text"]
-        _away(page)
-        page.click("#agent-card-critic [data-part=view-agent]")
-        got = page.js(ROSTER)
+        got = _view(page, "critic")
         assert got["rows"] == [] and got["none"].startswith(
             "None yet: no plan or local model is connected"), got
+        assert got["pill"] == "Spread models" and got["sameLine"], got
         _shot(page, "empty-roster-1280-light.png")
         assert not page.errors, page.errors
     finally:

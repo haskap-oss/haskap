@@ -1,25 +1,26 @@
 # tests/haskap_agents/test_spread.py
-# Purpose: Checks every agent's roster of models, the general Spread models switch and each
-#   agent's own pill (harness.haskap_agents.spread) offline:
-#   every built-in agent's default roster from the connected plans and local models (no paid
-#   model, several families, following what is connected until edited); without Spread an agent
-#   uses the first available model of its roster (an emptied roster: the cross-family choice of
-#   before); with Spread on each agent whose own pill is on takes the first model of a family no
-#   one here uses yet (Haskap's first, then the guests in the order they joined, then the plan's
-#   steps, which follow Haskap's pill), says so on its join line, stays on its first model with a
-#   quiet line when no other family is connected, picks a pay-per-use model only from its own
-#   roster, and everyone picks again when Haskap's model changes; an agent whose pill is off says
-#   "Spread off for this agent"; the general switch off means no agent spreads; every
-#   conversation follows the general switch (a conversation has no Spread setting of its own: an
-#   old record's "spread" or its plan's "spread reviewers" answer is not read, and nothing
-#   writes one); rosters and pills are saved per agent.
+# Purpose: Checks every agent's roster of models and each agent's own Spread models pill
+#   (harness.haskap_agents.spread) offline: every built-in agent's default roster from the
+#   connected plans and local models (no paid model, several families, following what is
+#   connected until edited); with its pill off an agent uses the first available model of its
+#   roster (an emptied roster: the cross-family choice of before) and says "Spread off for this
+#   agent"; with it on (the default) it takes the first model of its list whose family no other
+#   agent in the conversation uses, counting every other agent whether or not they spread (100
+#   agents on Claude: it takes the first model on its list that isn't Claude), says so on its join
+#   line, takes the least-used family with a quiet line when every family on its list is in use,
+#   keeps a family no one else uses (no flip-flop), picks a pay-per-use model only from its own
+#   roster; everyone picks again when Haskap's model changes and when a pill or the button for
+#   all changes (the open conversations, with a quiet line); the plan's steps follow Haskap's
+#   pill; the button for all sets every pill; an earlier general switch saved off turns every
+#   pill off once and is dropped; there is no general switch and a conversation has no Spread
+#   setting of its own; rosters and pills are saved per agent.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
 import pytest
 
-from harness.haskap_agents import groupchat, hosting, planner, spread
+from harness.haskap_agents import conversation, groupchat, hosting, planner, spread
 from harness.runtime import agent_profiles as ap
 from tests.haskap_agents.test_haskap_agents import CHATGPT, CLAUDE, TASK, opener
 
@@ -40,31 +41,40 @@ def _hostable(monkeypatch):
 
     monkeypatch.setattr(availability, "of", lambda *a, **k: {"available": True, "kind": "",
                                                               "reason": ""})
+    # No conversation left open by another test picks again here.
+    was = dict(conversation._LIVE)
+    conversation._LIVE.clear()
+    yield
+    conversation._LIVE.clear()
+    conversation._LIVE.update(was)
 
 
-# Returns: A conversation with a proposed plan, the general switch then set ``on`` (Spread
-#   follows it in every conversation).
-def _conv(tmp_path, *, on=True):
+# Returns: A conversation's id, after Haskap proposed its plan.
+def _conv(tmp_path):
     op, _made = opener([[("call", "propose_task", TASK), ("text", "Proposed.")]])
-    view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
-    spread.set_general(on)
-    return view["id"]
+    return planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)["id"]
 
 
 # Everyone in conversation ``cid`` picks again, as when Haskap's model changes (spread.repick).
-# Returns: Its view.
+# Returns: (its view, the quiet lines).
 def _repick(cid, tmp_path, available):
-    from harness.haskap_agents.conversation import load
-
-    conv = load(planner.Planner, cid, tmp_path)
-    for line in spread.repick(conv, available):
+    conv = conversation.load(planner.Planner, cid, tmp_path)
+    lines = spread.repick(conv, available)
+    for line in lines:
         conv.add("system", line)
     conv.save()
-    return planner.get(cid, root=tmp_path)
+    return planner.get(cid, root=tmp_path), lines
 
 
 def _notices(view):
     return [m["text"] for m in view["messages"] if m["who"] == "system"]
+
+
+# A conversation record of Haskap on Claude with ``n`` other agents on Claude.
+def _crowd(n):
+    return {"connection": CLAUDE, "plan": [],
+            "guests": [{"id": f"g{i}", "name": f"Agent {i}", "connection": CLAUDE,
+                        "family": "anthropic"} for i in range(n)]}
 
 
 def test_refs_families_and_paid():
@@ -89,11 +99,162 @@ def test_spread_picks_the_first_model_of_another_family():
     assert spread.pick([], used, usable=lambda r: True, spread=False) is None
 
 
-def test_with_no_other_family_it_stays_on_its_first_model():
-    got = spread.pick([ROW["claude"]], [("Haskap", "anthropic")], usable=lambda r: True,
-                      extra=[CLAUDE], spread=True)
-    assert got.connection == CLAUDE and got.stays
-    assert got.why == "spread: no other model family it can use is connected"
+# 100 agents on Claude: an agent with its pill on takes the first model on its list that isn't
+# Claude, whatever the others are on and whether or not they spread.
+def test_with_100_claude_agents_one_with_its_pill_on_picks_a_non_claude_model():
+    used = [("Haskap", "anthropic")] + [(f"Agent {i}", "anthropic") for i in range(99)]
+    got = spread.pick([ROW["claude"], ROW["chatgpt"], ROW["kimi"]], used, usable=lambda r: True,
+                      spread=True)
+    assert got.connection == CHATGPT and got.spread and not got.stays
+    assert got.why == "spread: a different family from Haskap"
+    spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
+    row = spread.choose_guest(_crowd(100), "critic", [CLAUDE, CHATGPT])
+    assert row["connection"] == CHATGPT and row["spread"] and row["cross_family"], row
+    assert "spread_off" not in row and spread.takes_part("critic")
+
+
+# With its pill off, an agent takes the first available model on its list, and says so.
+def test_with_its_pill_off_an_agent_uses_the_first_model_on_its_list():
+    spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
+    spread.set_takes_part("critic", False)
+    row = spread.choose_guest(_crowd(100), "critic", [CLAUDE, CHATGPT])
+    assert row["connection"] == CLAUDE and not row["spread"] and row["spread_off"], row
+    assert row["why"] == "Spread off for this agent: its first model that is available"
+
+
+# Every family on its list in use: it takes the one the fewest others use (its list's order
+# breaking a tie), and a quiet line says so.
+def test_every_family_in_use_gives_the_least_used_one_and_the_quiet_line(tmp_path):
+    rows = [ROW["claude"], ROW["chatgpt"], ROW["kimi"]]
+    used = [("Haskap", "anthropic"), ("A", "anthropic"), ("B", "openai"), ("C", "openai"),
+            ("D", "moonshot")]
+    got = spread.pick(rows, used, usable=lambda r: True, spread=True)
+    assert (got.connection, got.stays, got.spread) == (KIMI, True, True)
+    assert got.why == spread.LEAST_USED
+    tie = spread.pick(rows, used[:1] + used[2:3] + used[4:], usable=lambda r: True, spread=True)
+    assert tie.connection == CLAUDE and tie.stays, "a tie: the first on its list"
+    # In a conversation: the Critic takes ChatGPT; the Reviewer, with only Claude and ChatGPT on
+    # its list, finds both in use and takes the first of the least used, said quietly.
+    spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
+    spread.save_roster("reviewer", [ROW["claude"], ROW["chatgpt"]])
+    cid = _conv(tmp_path)
+    view = groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT], root=tmp_path)
+    critic = view["guests"][0]
+    assert critic["connection"] == CHATGPT and critic["spread"] and not critic["stays"]
+    assert critic["why"].startswith("spread: a different family from Haskap")
+    assert _notices(view)[-1] == f"Critic joined · on {spread.name_of(CHATGPT)} (spread)"
+    view = groupchat.invite(cid, "reviewer", available=[CLAUDE, CHATGPT], root=tmp_path)
+    rev = view["guests"][1]
+    assert rev["stays"] and rev["why"] == spread.LEAST_USED
+    assert _notices(view)[-2:] == [
+        "Reviewer joined the conversation",
+        (f"Reviewer is on {spread.name_of(rev['connection'])}: every model family on its list "
+         "is in use, so it takes the one fewest others use")]
+
+
+# An agent already on a family no one else uses keeps it: picking again moves no one and says
+# nothing, and the rule keeps the model held even when an earlier one on its list is free too.
+def test_agents_keep_their_family_and_do_not_flip_flop(tmp_path, monkeypatch):
+    # (A pill's change makes this open conversation pick again on what is connected.)
+    monkeypatch.setattr(hosting, "connected_refs",
+                        lambda prefer="", paid=False: [CLAUDE, CHATGPT, KIMI])
+    rows =[ROW["claude"], ROW["chatgpt"], ROW["kimi"]]
+    held = spread.pick(rows, [("Haskap", "anthropic")], usable=lambda r: True, spread=True,
+                       keep=KIMI)
+    assert held.connection == KIMI and not held.stays
+    spread.save_roster("critic", rows)
+    spread.save_roster("reviewer", rows)
+    cid = _conv(tmp_path)
+    groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT, KIMI], root=tmp_path)
+    view = groupchat.invite(cid, "reviewer", available=[CLAUDE, CHATGPT, KIMI], root=tmp_path)
+    first = [g["connection"] for g in view["guests"]]
+    assert first == [CHATGPT, KIMI], first
+    for _ in range(3):
+        view, lines = _repick(cid, tmp_path, [CLAUDE, CHATGPT, KIMI])
+        assert [g["connection"] for g in view["guests"]] == first and lines == []
+    # The Critic leaves Spread (first on its list: Claude) and comes back: the Reviewer keeps
+    # Kimi throughout, and the Critic takes the free family again.
+    spread.set_takes_part("critic", False)
+    view, _ = _repick(cid, tmp_path, [CLAUDE, CHATGPT, KIMI])
+    assert [g["connection"] for g in view["guests"]] == [CLAUDE, KIMI]
+    spread.set_takes_part("critic", True)
+    view, _ = _repick(cid, tmp_path, [CLAUDE, CHATGPT, KIMI])
+    assert [g["connection"] for g in view["guests"]] == [CHATGPT, KIMI]
+
+
+# Turning a pill, or the button for all, makes the agents of the open conversations pick again,
+# each move said by a quiet line; a conversation where nothing moves is not saved again.
+def test_toggling_a_pill_or_the_button_makes_open_conversations_pick_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", paid=False: [CLAUDE, CHATGPT])
+    spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
+    cid = _conv(tmp_path)
+    view = groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT], root=tmp_path)
+    assert view["guests"][0]["connection"] == CHATGPT
+    conv = conversation.load(planner.Planner, cid, tmp_path)
+    conversation._LIVE[cid] = conv
+    spread.set_takes_part("critic", False)
+    view = planner.get(cid, root=tmp_path)
+    assert view["guests"][0]["connection"] == CLAUDE and view["guests"][0]["spread_off"]
+    assert _notices(view)[-1] == f"Critic is now on {spread.name_of(CLAUDE)}"
+    spread.set_all(True)
+    view = planner.get(cid, root=tmp_path)
+    assert view["guests"][0]["connection"] == CHATGPT and "spread_off" not in view["guests"][0]
+    assert _notices(view)[-1] == f"Critic is now on {spread.name_of(CHATGPT)} (spread)"
+    at = view["updated"]
+    assert spread.repick_open() == 0, "nothing moved: nothing saved"
+    assert planner.get(cid, root=tmp_path)["updated"] == at
+
+
+# The button for all sets every listed agent's pill (Haskap, the built-in agents, the person's
+# own); with some on and some off the page's button turns them all on.
+def test_the_button_for_all_sets_every_pill_and_mixed_turns_all_on():
+    ids = spread.agent_ids()
+    assert ids[0] == "haskap" and set(groupchat.GUESTS) <= set(ids)
+    got = spread.set_all(False)
+    assert got == {"agents": {a: False for a in ids}}
+    assert not any(spread.takes_part(a) for a in ids)
+    spread.set_takes_part("critic", True)
+    pills = spread.state()["agents"]
+    assert 0 < sum(pills.values()) < len(pills), "mixed"
+    # Mixed: the button turns every pill on.
+    got = spread.set_all(not all(pills.values()))
+    assert all(got["agents"].values()) and all(spread.takes_part(a) for a in ids)
+
+
+# An earlier build's general switch saved off turns every pill off, once; saved on it keeps the
+# pills as they are; either way it is dropped.
+@pytest.mark.parametrize("was", [False, True])
+def test_a_saved_general_switch_is_migrated_once(was):
+    ap._write(ap.profiles_raw(), {"spread_models": was, "spread_agents": {"critic": False},
+                                  "spread_reviewers": True})
+    pills = spread.state()["agents"]
+    assert "spread_models" not in ap.settings() and ap.settings()["spread_reviewers"] is True
+    if was:
+        assert pills["critic"] is False and all(v for k, v in pills.items() if k != "critic")
+    else:
+        assert not any(pills.values()), pills
+    # Once: a pill turned on afterwards stays on.
+    spread.set_takes_part("reviewer", True)
+    assert spread.takes_part("reviewer") and spread.state()["agents"]["reviewer"] is True
+
+
+# There is no general switch: an agent spreads only when its own pill is on; a conversation has
+# no Spread setting of its own and nothing sets one.
+def test_there_is_no_general_switch_only_each_agent_s_pill(tmp_path):
+    for gone in ("general", "set_general"):
+        assert not hasattr(spread, gone), gone
+    assert not hasattr(ap, "spread_choice") and not hasattr(ap, "set_spread_choice")
+    op, _made = opener([[("text", "Hi")]])
+    view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
+    assert "spread" not in view, "no choice of its own"
+    assert spread.is_on(view), "Haskap's own pill, on by default"
+    spread.set_takes_part("haskap", False)
+    assert not spread.is_on(view) and spread.anyone({"guests": [{"id": "critic"}]})
+    spread.set_takes_part("critic", False)
+    assert not spread.anyone({"guests": [{"id": "critic"}]})
+    assert not hasattr(planner, "set_spread") and not hasattr(spread, "set_on")
+    with pytest.raises(TypeError):
+        planner.create("z", CLAUDE, root=tmp_path, spread=True)
 
 
 # A pay-per-use model is tried only when it is in the agent's roster; a free plan outside the
@@ -111,32 +272,12 @@ def test_a_pay_per_use_model_only_from_the_roster():
     assert mine.connection == PAID and mine.family == "google"
 
 
-# In a conversation: the Critic joins on another family, said on its join line; the Reviewer
-# joining while it is here finds no family left and stays on its first model, said in a quiet
-# line of its own.
-def test_guests_spread_and_the_quiet_line(tmp_path):
-    spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
-    spread.save_roster("reviewer", [ROW["claude"], ROW["chatgpt"]])
-    cid = _conv(tmp_path)
-    view = groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT], root=tmp_path)
-    critic = view["guests"][0]
-    assert critic["connection"] == CHATGPT and critic["spread"] and not critic["stays"]
-    assert critic["why"] == "spread: a different family from Haskap"
-    assert _notices(view)[-1] == f"Critic joined · on {spread.name_of(CHATGPT)} (spread)"
-    view = groupchat.invite(cid, "reviewer", available=[CLAUDE, CHATGPT], root=tmp_path)
-    rev = view["guests"][1]
-    assert rev["connection"] == CLAUDE and rev["stays"]
-    assert _notices(view)[-2:] == [
-        "Reviewer joined the conversation",
-        (f"Reviewer stays on {spread.name_of(CLAUDE)}: no other model family it can use is "
-         "connected")]
-
-
-# Without Spread: the first available model of the roster; a list the person emptied is the
+# With its pill off: the first available model of the roster; a list the person emptied is the
 # cross-family choice of before, and the join line is as before.
-def test_without_spread_the_roster_s_first_available_model(tmp_path):
+def test_with_its_pill_off_the_roster_s_first_available_model(tmp_path):
     spread.save_roster("critic", [])
-    cid = _conv(tmp_path, on=False)
+    spread.set_takes_part("critic", False)
+    cid = _conv(tmp_path)
     view = groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT], root=tmp_path)
     assert view["guests"][0]["connection"] == CHATGPT and not view["guests"][0]["spread"]
     assert _notices(view)[-1] == "Critic joined the conversation"
@@ -144,7 +285,7 @@ def test_without_spread_the_roster_s_first_available_model(tmp_path):
     spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
     view = groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT], root=tmp_path)
     assert view["guests"][0]["connection"] == CLAUDE
-    assert view["guests"][0]["why"] == "its first model that is available"
+    assert view["guests"][0]["why"] == "Spread off for this agent: its first model that is available"
 
 
 # Haskap moves to ChatGPT: everyone here picks again, the Critic now away from ChatGPT.
@@ -157,17 +298,16 @@ def test_everyone_picks_again_when_haskap_s_model_changes(tmp_path, monkeypatch)
     view = planner.set_model(cid, CHATGPT, root=tmp_path)
     assert view["connection"] == CHATGPT
     assert view["guests"][0]["connection"] == CLAUDE
-    assert view["guests"][0]["why"] == "spread: a different family from Haskap"
+    assert view["guests"][0]["why"].startswith("spread: a different family from Haskap")
 
 
-# The plan's steps take their families after Haskap's, each recorded on its step; with the
-# general switch off the models Spread recorded are taken back.
-def test_plan_steps_spread_and_are_recorded(tmp_path):
-    spread.set_general(True)
+# The plan's steps take families no other agent uses, each recorded on its step; with Haskap's
+# pill off the models Spread recorded are taken back and each step says so.
+def test_plan_steps_spread_and_are_recorded():
     doc = {"connection": CLAUDE, "guests": [],
            "plan": [{"n": 1, "entry": "a"}, {"n": 2, "entry": "b"}, {"n": 3, "entry": "c"}]}
-    spread.assign_steps(doc, [CLAUDE, CHATGPT, KIMI], works=lambda s, r: True,
-                        calls=lambda s: s["entry"] != "c")
+    calls = lambda s: s["entry"] != "c"  # noqa: E731 - step 3 calls no model
+    spread.assign_steps(doc, [CLAUDE, CHATGPT, KIMI], works=lambda s, r: True, calls=calls)
     s1, s2, s3 = doc["plan"]
     assert (s1["model"], s1["spread"]) == (CHATGPT, True)
     assert s1["model_why"] == "spread: a different family from Haskap"
@@ -177,40 +317,52 @@ def test_plan_steps_spread_and_are_recorded(tmp_path):
     mods = planner.modifiers_of(doc)
     assert {"kind": "model", "step": "s1-a", "settings": {"model": CHATGPT}} in mods
     assert mods[0] == {"kind": "spread_reviewers", "settings": {"models": []}}
-    # Two families only: step 2 stays on the run's own model (no model of its own), saying why.
-    spread.assign_steps(doc, [CLAUDE, CHATGPT], works=lambda s, r: True,
-                        calls=lambda s: s["entry"] != "c")
+    # Again: each step keeps its family.
+    spread.assign_steps(doc, [CLAUDE, CHATGPT, KIMI], works=lambda s, r: True, calls=calls)
+    assert [s.get("model") for s in doc["plan"]] == [CHATGPT, KIMI, None]
+    # Two families only: step 2 finds both in use and takes the least used, Haskap's own (the
+    # run's model: no model of its own), saying why.
+    spread.assign_steps(doc, [CLAUDE, CHATGPT], works=lambda s, r: True, calls=calls)
     assert doc["plan"][0]["model"] == CHATGPT and "model" not in doc["plan"][1]
-    assert doc["plan"][1]["stays"] and doc["plan"][1]["model_why"] == (
-        "spread: no other model family it can use is connected")
+    assert doc["plan"][1]["stays"] and doc["plan"][1]["model_why"] == spread.LEAST_USED
     assert [m["step"] for m in planner.modifiers_of(doc) if m["kind"] == "model"] == ["s1-a"]
-    spread.set_general(False)
-    spread.assign_steps(doc, [CLAUDE, CHATGPT])
+    spread.set_takes_part("haskap", False)
+    spread.assign_steps(doc, [CLAUDE, CHATGPT], works=lambda s, r: True, calls=calls)
     assert all("model" not in s and "spread" not in s for s in doc["plan"])
     assert planner.modifiers_of(doc) == []
 
 
+# A step counts the guests here, and a guest counts the steps: with the Critic on ChatGPT, the
+# first step takes Kimi.
+def test_steps_and_guests_count_each_other():
+    doc = {"connection": CLAUDE, "plan": [{"n": 1, "entry": "a"}],
+           "guests": [{"id": "critic", "name": "Critic", "family": "openai",
+                       "connection": CHATGPT}]}
+    spread.assign_steps(doc, [CLAUDE, CHATGPT, KIMI], works=lambda s, r: True,
+                        calls=lambda s: True)
+    assert doc["plan"][0]["model"] == KIMI
+    assert doc["plan"][0]["model_why"] == "spread: a different family from Haskap and Critic"
+    spread.save_roster("reviewer", [ROW["claude"], ROW["chatgpt"], ROW["kimi"]])
+    row = spread.choose_guest(doc, "reviewer", [CLAUDE, CHATGPT, KIMI])
+    assert row["stays"], "Claude, ChatGPT and Kimi are all in use here"
+
+
 # A conversation saved while the message box had a Spread models pill (its own "spread"), or an
-# old plan's "spread reviewers" answer: neither is read, since nothing shows or changes them now;
-# the person's general switch decides, the same for every conversation.
-def test_an_old_conversation_s_own_choice_is_not_read(tmp_path):
+# old plan's "spread reviewers" answer: neither is read; Haskap's own pill decides.
+def test_an_old_conversation_s_own_choice_is_not_read():
+    spread.set_takes_part("haskap", False)
     for old in ({"spread": True}, {"setup": {"spread_reviewers": True}},
                 {"spread": True, "setup": {"spread_reviewers": True}}):
         assert not spread.is_on(old) and planner.modifiers_of(old) == [], old
         assert "Spread models" not in planner.chips_of(old), old
-    assert not spread.is_on({})
-    spread.set_general(True)
-    assert spread.is_on({}) and ap.spread_choice()
+    spread.set_takes_part("haskap", True)
     for old in ({"spread": False}, {"setup": {"spread_reviewers": False}}):
         assert spread.is_on(old) and planner.modifiers_of(old) == [
             {"kind": "spread_reviewers", "settings": {"models": []}}], old
         assert planner.chips_of(old) == ["Spread models"], old
-    # The earlier global switch is read as the general switch until that is set.
-    ap.set_spread_reviewers(False)
-    assert ap.spread_choice() is True
 
 
-# Haskap no longer asks whether to spread the reviewers: the general switch decides.
+# Haskap no longer asks whether to spread the reviewers: each agent's pill decides.
 def test_haskap_cannot_ask_the_old_spread_question(tmp_path):
     old = {"questions": [{"question": "Spread reviewers?", "sets": "spread_reviewers",
                           "options": [{"label": "Yes", "value": "on"},
@@ -222,35 +374,14 @@ def test_haskap_cannot_ask_the_old_spread_question(tmp_path):
     assert "spread_reviewers" not in res["content"][0]["text"]
 
 
-# The general switch is a saved setting every conversation follows; no conversation has a Spread
-# setting of its own, and nothing sets one (no per-conversation setter, no "spread" at creation).
-def test_every_conversation_follows_the_general_switch(tmp_path):
-    spread.set_general(True)
-    assert ap.spread_choice() is True and spread.general() is True
-    op, _made = opener([[("text", "Hi")]])
-    view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
-    assert "spread" not in view, "no choice of its own: it follows the general switch"
-    assert spread.is_on(planner.get(view["id"], root=tmp_path))
-    spread.set_general(False)
-    assert not spread.is_on(planner.get(view["id"], root=tmp_path))
-    assert not hasattr(planner, "set_spread") and not hasattr(spread, "set_on")
-    for conv in (planner.create("y", CLAUDE, root=tmp_path),
-                 planner.create_for_call(CLAUDE, root=tmp_path)):
-        assert "spread" not in conv.doc and not spread.is_on(conv.doc)
-    with pytest.raises(TypeError):
-        planner.create("z", CLAUDE, root=tmp_path, spread=True)
-    spread.set_general(True)
-    assert spread.is_on(planner.create("w", CLAUDE, root=tmp_path).doc)
-
-
 # Each agent's own pill is saved with the person's settings, on unless turned off; an agent
 # that is not one is refused.
 def test_each_agent_s_pill_is_saved_and_on_by_default():
     assert all(spread.takes_part(a) for a in ("haskap", "critic", "reviewer", "spec"))
-    assert spread.state() == {"general": False, "agents": {}}
+    assert all(spread.state()["agents"].values())
     spread.set_takes_part("critic", False)
     assert ap.spread_agent("critic") is False and not spread.takes_part("critic")
-    assert spread.takes_part("reviewer") and spread.state()["agents"] == {"critic": False}
+    assert spread.takes_part("reviewer") and spread.state()["agents"]["critic"] is False
     spread.set_takes_part("spec", False)
     assert not spread.takes_part("haskap") and ap.spread_agents()["haskap"] is False
     spread.set_takes_part("critic", True)
@@ -259,50 +390,35 @@ def test_each_agent_s_pill_is_saved_and_on_by_default():
         spread.set_takes_part("nobody", False)
 
 
-# The general switch on, the Critic's pill off: the Critic stays on the first available model of
-# its list and says so; the Reviewer still spreads, away from Haskap's and the Critic's family.
-# With the pill back on, the next time everyone picks again the Critic spreads too.
-def test_an_agent_whose_pill_is_off_does_not_spread(tmp_path):
+# The Critic's pill off: it stays on the first available model of its list and says so; the
+# Reviewer still spreads, away from Haskap's and the Critic's family. With the pill back on,
+# the next time everyone picks again the Critic spreads too.
+def test_an_agent_whose_pill_is_off_does_not_spread(tmp_path, monkeypatch):
+    monkeypatch.setattr(hosting, "connected_refs",
+                        lambda prefer="", paid=False: [CLAUDE, CHATGPT, KIMI])
     spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
-    spread.save_roster("reviewer", [ROW["claude"], ROW["chatgpt"]])
+    spread.save_roster("reviewer", [ROW["claude"], ROW["chatgpt"], ROW["kimi"]])
     spread.set_takes_part("critic", False)
     cid = _conv(tmp_path)
-    view = groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT], root=tmp_path)
+    view = groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT, KIMI], root=tmp_path)
     critic = view["guests"][0]
     assert critic["connection"] == CLAUDE and not critic["spread"] and critic["spread_off"]
     assert critic["why"] == "Spread off for this agent: its first model that is available"
     assert _notices(view)[-1] == "Critic joined the conversation"
-    view = groupchat.invite(cid, "reviewer", available=[CLAUDE, CHATGPT], root=tmp_path)
+    view = groupchat.invite(cid, "reviewer", available=[CLAUDE, CHATGPT, KIMI], root=tmp_path)
     rev = view["guests"][1]
     assert rev["connection"] == CHATGPT and rev["spread"] and "spread_off" not in rev
-    assert rev["why"] == "spread: a different family from Haskap and Critic"
-    # Back on: everyone picks again, the Critic now spreads too and the mark is gone.
     spread.set_takes_part("critic", True)
-    view = _repick(cid, tmp_path, [CLAUDE, CHATGPT])
+    view, _ = _repick(cid, tmp_path, [CLAUDE, CHATGPT, KIMI])
     critic = view["guests"][0]
-    assert critic["connection"] == CHATGPT and critic["spread"] and "spread_off" not in critic
+    assert critic["connection"] == KIMI and critic["spread"] and "spread_off" not in critic
+    assert view["guests"][1]["connection"] == CHATGPT, "the Reviewer keeps its family"
 
 
-# The general switch off: no agent spreads, whatever its own pill says.
-def test_the_general_switch_off_means_no_agent_spreads(tmp_path):
-    spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
-    spread.set_general(False)
-    op, _made = opener([[("call", "propose_task", TASK), ("text", "Proposed.")]])
-    cid = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)["id"]
-    view = groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT], root=tmp_path)
-    critic = view["guests"][0]
-    assert critic["connection"] == CLAUDE and not critic["spread"] and "spread_off" not in critic
-    assert critic["why"] == "its first model that is available"
-    doc = {"connection": CLAUDE, "guests": [], "plan": [{"n": 1, "entry": "a"}]}
-    spread.assign_steps(doc, [CLAUDE, CHATGPT], works=lambda s, r: True, calls=lambda s: True)
-    assert doc["plan"][0] == {"n": 1, "entry": "a"}
-
-
-# A plan's steps follow Haskap's own pill: off, with Spread on, each step that calls a model says
-# "Spread off for this agent" where Spread's reason is said, and runs on the run's own model;
-# back on, they spread again and the mark is gone.
+# A plan's steps follow Haskap's own pill: off, each step that calls a model says "Spread off
+# for this agent" where Spread's reason is said, and runs on the run's own model; back on, they
+# spread again and the mark is gone.
 def test_plan_steps_follow_haskap_s_pill(tmp_path):
-    spread.set_general(True)
     doc = {"connection": CLAUDE, "guests": [],
            "plan": [{"n": 1, "entry": "a"}, {"n": 2, "entry": "b"}, {"n": 3, "entry": "c"}]}
     calls = lambda s: s["entry"] != "c"  # noqa: E731 - step 3 calls no model

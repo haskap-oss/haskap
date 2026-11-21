@@ -10,8 +10,8 @@
 //   "Approval" heading and one row per mode (icon, name, a line under it, a tick on the current
 //   one), saving a choice at once (page/approval_modes.js, the one place the mode is chosen). Nothing is drawn under the
 //   composer. In the bar, left to right: Attach, the model, the box's note, the approval mode,
-//   the round button. Spread models is not here: it is set only on Agents and workflows (the
-//   general switch and each agent card's pill, page/myagents.js).
+//   the round button. Spread models is not here: it is set only on Agents and workflows (each
+//   agent's pill in its View agent, and the button for all, page/myagents.js).
 // Used by: index.html (the page's own composer: HaskapComposer.attach on #box), and any page that
 //   needs a box of its own (HaskapComposer.create; the run page's steering box).
 //

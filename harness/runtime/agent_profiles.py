@@ -441,8 +441,9 @@ def _write(profiles: dict, settings: dict | None = None) -> None:
 
 
 # Returns the person's global agent-profile settings object ({} when none). Holds
-# spread_reviewers (see spread_reviewers()), spread_models (spread_choice()), each agent's
-# Spread pill (spread_agents, spread_agent()) and the built-in guests' rosters (guest_roster()).
+# spread_reviewers (see spread_reviewers()), each agent's Spread pill (spread_agents,
+# spread_agent(); an earlier general switch, spread_models, is dropped: drop_spread_general())
+# and the built-in guests' rosters (guest_roster()).
 def settings() -> dict:
     s = _read().get("settings")
     return dict(s) if isinstance(s, dict) else {}
@@ -477,29 +478,26 @@ def set_spread_reviewers(on: bool) -> None:
         _write(profiles_raw(), s)
 
 
-# Returns the person's general Spread models setting, for every conversation (default False):
-# the "spread_models" setting (the switch at the top of Agents and workflows), else the earlier
-# "spread_reviewers" switch's choice, which it replaced (harness.haskap_agents.spread). Every
-# conversation follows it.
-def spread_choice() -> bool:
-    s = settings()
-    if "spread_models" in s:
-        return bool(s["spread_models"])
-    return bool(s.get("spread_reviewers", False))
-
-
-# Saves the person's general Spread models setting, preserving every profile and other setting.
-# Errors: OSError through _keep_damaged and _write.
-def set_spread_choice(on: bool) -> None:
+# Drops the general Spread models switch an earlier build kept ("spread_models"; there is none
+# now: each agent's pill is the only setting, harness.haskap_agents.spread). Saved off, it first
+# turns the pill of every agent in ``agent_ids`` off; saved on, the pills are kept as they are.
+# Nothing is written when it is not there. Errors: OSError through _keep_damaged and _write.
+def drop_spread_general(agent_ids) -> None:
     with _locked():
         _keep_damaged()
         s = settings()
-        s["spread_models"] = bool(on)
+        if "spread_models" not in s:
+            return
+        if not s.pop("spread_models"):
+            flags = dict(s["spread_agents"]) if isinstance(s.get("spread_agents"), dict) else {}
+            flags.update({str(a): False for a in agent_ids})
+            s["spread_agents"] = flags
         _write(profiles_raw(), s)
 
 
 # Returns whether agent ``agent_id`` ("haskap", a guest's or a custom agent's id) takes part in
-# Spread models: its own pill on Agents and workflows, kept under "spread_agents" (default True).
+# Spread models: its own pill (its View agent on Agents and workflows), kept under
+# "spread_agents" (default True).
 def spread_agent(agent_id: str) -> bool:
     raw = settings().get("spread_agents")
     got = raw.get(agent_id) if isinstance(raw, dict) else None
@@ -522,6 +520,19 @@ def set_spread_agent(agent_id: str, on: bool) -> None:
         flags = dict(s["spread_agents"]) if isinstance(s.get("spread_agents"), dict) else {}
         flags[str(agent_id)] = bool(on)
         s["spread_agents"] = flags
+        _write(profiles_raw(), s)
+
+
+# Saves several agents' Spread pills at once ({agent id: bool}, merged into the saved ones), as
+# the button for all on Agents and workflows sets them; every profile and other setting kept.
+# Errors: OSError through _keep_damaged and _write.
+def set_spread_agents(flags: dict) -> None:
+    with _locked():
+        _keep_damaged()
+        s = settings()
+        saved = dict(s["spread_agents"]) if isinstance(s.get("spread_agents"), dict) else {}
+        saved.update({str(k): bool(v) for k, v in flags.items()})
+        s["spread_agents"] = saved
         _write(profiles_raw(), s)
 
 
