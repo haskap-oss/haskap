@@ -246,11 +246,11 @@ class PyEnvironment(_Strict):
     python: str = ""
     builds: str = ""
     build_requirements: str = ""
-    # Whether it is a layer over the main environment: the main one's packages are found
-    #   after its own (a .pth file in it naming the main one's site-packages, by a path
-    #   relative to it), so its lockfile holds only what the main one lacks, compiled with the
-    #   main lockfile as its constraints (a service's SDK beside the scientific stack). Its
-    #   Python is the main one's.
+    # Whether it is a layer over the main environment: each finds the other's packages after
+    #   its own (a .pth file in each naming the other's site-packages, by a path relative to
+    #   it), so its lockfile holds only what the main one lacks, compiled with the main
+    #   lockfile as its constraints (a library's plugins beside the scientific stack), and the
+    #   main `python3` imports them too. Its Python is the main one's.
     layered: bool = False
 
     @model_validator(mode="after")

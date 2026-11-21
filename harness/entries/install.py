@@ -573,6 +573,10 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
             _say(f"Installing its {name} environment", n, len(jobs))
             dest.parent.mkdir(parents=True, exist_ok=True)
             venv(name, dest, python, entry.adapter_dir / env.lockfile, layered=env.layered)
+            if env.layered:
+                # And the main environment finds the layer's packages after its own, so the
+                # main `python3` imports a plugin the layer holds.
+                _layer_over(work / "venv", dest, f"_haskap_layer_{name}.pth")
         if not env.builds:
             continue
         try:
@@ -603,16 +607,16 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
                "--no-deps", "--no-index", "--offline", *map(str, wheels))
 
 
-# Makes environment ``env`` a layer over ``main``: a .pth file in its site-packages naming the
-# main one's site-packages by a path relative to it (Python joins a relative .pth line to the
-# folder the file is in), so the main one's packages are found after its own wherever the
-# installation is moved.
-def _layer_over(env: Path, main: Path) -> None:
+# Makes environment ``env`` a layer over ``main``: a .pth file (``pth``) in its site-packages
+# naming the main one's site-packages by a path relative to it (Python joins a relative .pth
+# line to the folder the file is in), so the main one's packages are found after its own
+# wherever the installation is moved. Called both ways for a layered environment.
+def _layer_over(env: Path, main: Path, pth: str = "_haskap_main_environment.pth") -> None:
     sites = sorted(env.glob("lib/python3*/site-packages"))
     mains = sorted(main.glob("lib/python3*/site-packages"))
     if len(sites) != 1 or len(mains) != 1 or sites[0].parent.name != mains[0].parent.name:
         _refuse(f"refused: a layered environment needs the main one's Python ({main})")
-    (sites[0] / "_haskap_main_environment.pth").write_text(
+    (sites[0] / pth).write_text(
         os.path.relpath(mains[0], sites[0]) + "\n", encoding="utf-8")
 
 

@@ -248,6 +248,11 @@ def test_a_layered_environment_sees_the_main_one_and_takes_a_vendors_wheel(
     resolved = [str(toolchains.Path(p).resolve()) for p in paths]
     assert own in resolved and main in resolved
     assert resolved.index(own) < resolved.index(main)
+    # And the main environment's python imports what the layer holds, after its own.
+    out = subprocess.run([str(dest / "venv" / "bin" / "python"), "-c",
+                          "import vendorsdk, echodep; print(vendorsdk.NAME)"],
+                         capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "vendorsdk"
     with pytest.raises(ValueError):
         manifest.PyEnvironment(lockfile="a.lock", layered=True, python="3.11")
 
