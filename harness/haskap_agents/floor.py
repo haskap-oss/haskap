@@ -17,14 +17,15 @@
 #   tests/haskap_agents/test_group_floor.py, tests/voice/test_voice_call.py.
 #
 # Where things are kept. The floor itself (who speaks now, the queue, raised hands, the stop of
-# the reply being written) lives in this process, one Floor per conversation (``of``). What must
-# outlive a restart is in the conversation's record: the claims (``doc["claims"]``, read and
-# written only through _claims_of and _put_claim, so they move onto Workstream 1's ledger, its
-# "claim" event, with one change there), what an agent knew when it left (``doc["known"]``), the
-# events each agent already joined in on (``doc["floor"]["joined"]``), and on each guest's row
-# when it was last active (``active_at``) and when its idle notification was shown
-# (``idle_shown_at``). Who is in the chat is the record's guests, which the ledger already
-# follows (its roster event).
+# the reply being written) lives in this process, one Floor per conversation (``of``). Who is in
+# the chat and the topic each claimed are the conversation's ledger (Workstream 1,
+# harness.haskap_agents.ledger: its chat rows, kept up to the record's guests on every save, and
+# its "claim" event), read and written here only through _chat and _put_claim; an agent that
+# left keeps its row there with its topic, which is what it knew when it comes back. Haskap's own
+# bookkeeping of the floor is in the conversation's record: the events each agent already joined
+# in on (``doc["floor"]["joined"]``), the run steps already seen (``doc["floor"]["steps_seen"]``),
+# and on each guest's row when it was last active (``active_at``) and when its idle notification
+# was shown (``idle_shown_at``); none of it is in the chat or in Haskap's context.
 
 from __future__ import annotations
 
@@ -256,88 +257,104 @@ def clean_topic(topic) -> str:
     return " ".join(str(topic or "").split())[:TOPIC_CHARS].strip(" .\"'“”")
 
 
-# ----------------------------------------------------------------- claims (the record)
+# ----------------------------------------------------------------- claims (the ledger)
 
-# The two places claims are read and written. They live in the conversation's record now
-#   (doc["claims"]: {agent id: {"topic", "name", "at"}}); with Workstream 1's ledger they become
-#   its "claim" event and its chat rows' "claim".
-def _claims_of(doc: dict) -> dict:
-    got = doc.get("claims")
-    return got if isinstance(got, dict) else {}
+# The two places claims are read and written: the conversation's ledger (Workstream 1,
+#   harness.haskap_agents.ledger), whose chat rows are who is in the chat (kept up to the
+#   record's guests on every save) and each one's "claim". ``conv`` is a Conversation, or anything
+#   with its ``doc``, ``id`` and ``root``.
+def _chat(conv) -> list[dict]:
+    from harness.haskap_agents import ledger
+
+    try:
+        return [a for a in ledger.of(conv.id, root=conv.root).get("chat") or []
+                if isinstance(a, dict)]
+    except (OSError, ValueError):
+        return []
 
 
-def _put_claim(doc: dict, aid: str, row: dict | None) -> None:
-    claims = doc.setdefault("claims", {})
-    if not isinstance(claims, dict):
-        claims = doc["claims"] = {}
-    if row is None:
-        claims.pop(aid, None)
-    else:
-        claims[aid] = row
+def _put_claim(conv, aid: str, topic: str) -> None:
+    from harness.haskap_agents import ledger
+
+    if not any(a.get("id") == aid and not a.get("left") for a in _chat(conv)):
+        ledger.sync(conv)                # it joined since the ledger last saw the record
+    ledger.update(conv.id, {"kind": "claim", "agent": aid, "topic": topic}, root=conv.root)
 
 
 # Returns: The claims of the agents here now, in the order they joined: [{"id", "name",
 #   "topic", "at"}].
-def claims(doc: dict) -> list[dict]:
-    have = _claims_of(doc)
+def claims(conv) -> list[dict]:
+    here = {str(g.get("id") or ""): g for g in conv.doc.get("guests") or []}
     out = []
-    for g in doc.get("guests") or []:
-        c = have.get(str(g.get("id") or ""))
-        if isinstance(c, dict) and c.get("topic"):
-            out.append({"id": g["id"], "name": str(c.get("name") or g.get("name") or g["id"]),
-                        "topic": str(c["topic"]), "at": c.get("at")})
+    for a in _chat(conv):
+        t = str((a.get("claim") or {}).get("topic") or "")
+        if a.get("left") or not t or a.get("id") not in here:
+            continue
+        out.append({"id": a["id"], "name": str(here[a["id"]].get("name") or a.get("name")),
+                    "topic": t, "at": (a.get("claim") or {}).get("at")})
     return out
 
 
-# Agent ``aid`` (named ``name``) claims ``topic`` in conversation record ``doc`` (the caller
-#   holds the record's lock). A topic another agent here has (or overlapping it) is refused.
+# Agent ``aid`` (named ``name``) claims ``topic`` in conversation ``conv``. A topic another agent
+#   here has (or one overlapping it) is refused.
 # Returns: (what the agent is told, refused).
-def claim(doc: dict, aid: str, name: str, topic) -> tuple[str, bool]:
+def claim(conv, aid: str, name: str, topic) -> tuple[str, bool]:
     t = clean_topic(topic)
     if not t:
         return "Say your topic in a few words, such as \"failure modes\".", True
-    for c in claims(doc):
+    for c in claims(conv):
         if c["id"] != aid and overlaps(c["topic"], t):
             return (f"{c['name']} already has \"{c['topic']}\". Pick something else, or add to "
                     f"{c['name']}'s point instead of repeating it."), True
-    _put_claim(doc, aid, {"topic": t, "name": name, "at": _now()})
+    _put_claim(conv, aid, t)
     return f"You have \"{t}\". Everyone here sees it.", False
 
 
 # Returns: Agent ``aid``'s topic now ("" when it has none).
-def topic_of(doc: dict, aid: str) -> str:
-    c = _claims_of(doc).get(aid)
-    return str(c.get("topic") or "") if isinstance(c, dict) else ""
+def topic_of(conv, aid: str) -> str:
+    return next((c["topic"] for c in claims(conv) if c["id"] == aid), "")
 
 
 # Returns: "Who's on what: Critic → failure modes · Reviewer → the API" ("" when no one has a
 #   topic).
-def on_what(doc: dict) -> str:
-    cs = claims(doc)
+def on_what(conv) -> str:
+    cs = claims(conv)
     return ("Who's on what: " + " · ".join(f"{c['name']} → {c['topic']}" for c in cs)) if cs \
         else ""
+
+
+# Returns: The topic agent ``aid`` had when it last left ``conv`` ("" when none), and whether it
+#   was here before.
+def knew(conv, aid: str) -> tuple[str, bool]:
+    rows = [a for a in _chat(conv) if a.get("id") == aid and a.get("left")]
+    if not rows:
+        return "", False
+    return str((rows[-1].get("claim") or {}).get("topic") or ""), True
 
 
 # Returns: What agent ``aid``'s brief says of the group: who else is here and what each has
 #   (with its last point), its own topic, and what it knew from earlier in this conversation (its
 #   topic and points from before it left, when it is back).
-def brief_part(doc: dict, aid: str) -> str:
+def brief_part(conv, aid: str) -> str:
+    doc = conv.doc
     cards = [c for c in doc.get("cards") or [] if isinstance(c, dict) and not c.get("failed")]
     last = {}
     for c in cards:
         last[str(c.get("guest") or "")] = c
+    have = claims(conv)
     lines = []
-    others = [c for c in claims(doc) if c["id"] != aid]
-    for c in others:
+    for c in have:
+        if c["id"] == aid:
+            continue
         said = last.get(c["id"])
         lines.append(f"- {c['name']} has \"{c['topic']}\""
                      + (f"; its last point: {str(said.get('summary') or '')[:300]}"
                         if said else ""))
-    here = [g for g in doc.get("guests") or [] if g.get("id") != aid
-            and not topic_of(doc, str(g.get("id") or ""))]
-    for g in here:
-        lines.append(f"- {g.get('name') or g.get('id')} is here with no topic yet")
-    mine = topic_of(doc, aid)
+    topics = {c["id"]: c["topic"] for c in have}
+    for g in doc.get("guests") or []:
+        if g.get("id") != aid and g.get("id") not in topics:
+            lines.append(f"- {g.get('name') or g.get('id')} is here with no topic yet")
+    mine = topics.get(aid, "")
     out = ["Who's on what in this chat (Haskap keeps this list):"]
     out += lines or ["- No other agent has a topic yet."]
     out.append(f"Your topic: \"{mine}\"." if mine else
@@ -345,11 +362,11 @@ def brief_part(doc: dict, aid: str) -> str:
                "words). If another agent has your topic, pick something else, or add to that "
                "agent's point instead of repeating it.")
     own = [c for c in cards if c.get("guest") == aid][-3:]
-    knew = (doc.get("known") or {}).get(aid) if isinstance(doc.get("known"), dict) else None
-    if own or knew:
+    before, was = knew(conv, aid)
+    if own or was:
         out.append("What you knew from earlier in this conversation:")
-        if isinstance(knew, dict) and knew.get("topic") and not mine:
-            out.append(f"- Your topic before you left: \"{knew['topic']}\".")
+        if before and before != mine:
+            out.append(f"- Your topic before you left: \"{before}\".")
         for c in own:
             pts = "; ".join(c.get("points") or [])
             out.append(f"- You said ({c.get('verdict')}): {str(c.get('summary') or '')[:300]}"
@@ -357,6 +374,15 @@ def brief_part(doc: dict, aid: str) -> str:
     out.append("Changes to the run go through Haskap: suggest them; Haskap proposes them and the "
                "person applies them. You never edit the plan.")
     return "\n".join(out)
+
+
+# Agent ``aid`` (named ``name``) is back in ``conv`` (its join saved): its topic from before is its
+#   again when no one else has taken it. Returns: whether it was here before.
+def recall(conv, aid: str, name: str) -> bool:
+    t, was = knew(conv, aid)
+    if t:
+        claim(conv, aid, name, t)
+    return was
 
 
 # ----------------------------------------------------------------- joining in
@@ -376,13 +402,13 @@ def mark_joined(doc: dict, aid: str, key: str) -> None:
         del rows[:-JOINED_KEEP]
 
 
-# Returns: The agents here (ids, in the order they joined) whose topic ``text`` is about and who
-#   have not joined in on event ``key`` yet, less ``but`` (the event's author, the agents already
-#   speaking this round).
-def area(doc: dict, text: str, key: str, but=()) -> list[str]:
+# Returns: The agents here in ``conv`` (ids, in the order they joined) whose topic ``text`` is
+#   about and who have not joined in on event ``key`` yet, less ``but`` (the event's author, the
+#   agents already speaking this round).
+def area(conv, text: str, key: str, but=()) -> list[str]:
     out = []
-    for c in claims(doc):
-        if c["id"] in but or joined(doc, c["id"], key):
+    for c in claims(conv):
+        if c["id"] in but or joined(conv.doc, c["id"], key):
             continue
         if about(c["topic"], text):
             out.append(c["id"])
@@ -450,30 +476,3 @@ def without_leaves(text: str) -> str:
     t = _LEAVE_ALL.sub(" ", _LEAVE_ONE.sub(" ", str(text or "")))
     return " ".join(t.split()).strip(" .,;:!")
 
-
-# Keeps what agent ``aid`` knew as it leaves record ``doc`` (its topic; its points stay on its
-#   cards) and frees its topic for the others (the caller holds the record's lock).
-def remember(doc: dict, aid: str) -> None:
-    t = topic_of(doc, aid)
-    known = doc.setdefault("known", {})
-    if not isinstance(known, dict):
-        known = doc["known"] = {}
-    row = known.setdefault(aid, {})
-    if t:
-        row["topic"] = t
-    row["left_at"] = _now()
-    _put_claim(doc, aid, None)
-
-
-# Agent ``aid`` (named ``name``) is back in record ``doc``: its topic from before is its again
-#   when no one else has taken it (the caller holds the record's lock). Returns: whether it knew
-#   anything (it was here before).
-def recall(doc: dict, aid: str, name: str) -> bool:
-    known = doc.get("known") if isinstance(doc.get("known"), dict) else {}
-    row = known.get(aid)
-    if not isinstance(row, dict):
-        return False
-    t = str(row.get("topic") or "")
-    if t:
-        claim(doc, aid, name, t)
-    return True

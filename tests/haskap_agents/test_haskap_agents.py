@@ -7,8 +7,9 @@
 #   only catalog entries (with credit); a new session gets the conversation as a transcript;
 #   one speaker at a time; the group chat's guests (each running a catalog skill; the
 #   Explainer the Explain Simply pack's explain-simply) come in by @mention or Haskap's invitation, each said as a system line, run
-#   cold on another model family where one is available, cannot change the task, leave after
-#   their verdict, and only their verdict card reaches Haskap, which replies to it; every plan comes with the haskap-host/1
+#   cold on another model family where one is available, cannot change the task, stay after
+#   their verdict (tests/haskap_agents/test_group_floor.py: the floor, claims, leaving), and
+#   only their verdict card reaches Haskap, which replies to it; every plan comes with the haskap-host/1
 #   workflow that runs it, and a workflow Haskap makes itself is checked against the catalog
 #   and its plan.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_haskap_agents.py.
@@ -256,7 +257,8 @@ def test_rejecting_the_questions_is_a_system_line_and_haskap_asks_why(tmp_path):
         ("planner", "What was off: the questions or the plan?"))
     assert "User rejected the survey" in made[0].texts[1]
     assert ("system", "Haskap invited Assumption auditor") in texts
-    assert ("system", "Assumption auditor left the conversation") in texts
+    # It stays in the chat until the person lets it go.
+    assert [g["id"] for g in view["guests"]] == ["assumptions"]
     assert view["surveys"][0]["rejected"] and view["state"] == "open"
     # The guest saw the request and the questions (there is no plan yet).
     assert "Which model?" in made[1].texts[0] and view["invites"] == []
@@ -287,7 +289,7 @@ def test_a_plan_naming_what_the_catalog_does_not_have_is_refused_and_fixed(tmp_p
     assert not made[0].results[1]["isError"] and view["task"]["version"] == 1
 
 
-def test_haskap_invites_a_guest_which_speaks_leaves_and_is_replied_to(tmp_path):
+def test_haskap_invites_a_guest_which_speaks_stays_and_is_replied_to(tmp_path):
     verdict = {"verdict": "concerns", "summary": "No rollback.", "points": ["add one"]}
     op, made = opener([[("call", "propose_task", TASK),
                         ("call", "invite_guest", {"guest": "critic", "why": "risky change"}),
@@ -301,12 +303,13 @@ def test_haskap_invites_a_guest_which_speaks_leaves_and_is_replied_to(tmp_path):
     view = groupchat.follow_invites(view["id"], view, root=tmp_path, opener=op)
     said = [(m["who"], m["text"]) for m in view["messages"]]
     assert said.index(("system", "Haskap invited Critic")) < said.index(
-        ("system", "Critic joined the conversation")) < said.index(
-        ("guest", "It may fail.")) < said.index(("system", "Critic left the conversation"))
+        ("system", "Critic joined the conversation")) < said.index(("guest", "It may fail."))
     assert said[-1] == ("planner", "Good point: I add a rollback step.")
     assert "[Guest verdict] Critic (concerns" in made[0].texts[-1]
     assert "Reply to the critique" in made[0].texts[-1]
-    assert made[1].texts[0].endswith("risky change") and view["guests"] == []
+    # It stays in the group chat until the person lets it go.
+    assert made[1].texts[0].endswith("risky change")
+    assert [g["id"] for g in view["guests"]] == ["critic"]
 
 
 def test_a_new_session_gets_the_conversation_as_a_transcript(tmp_path):
@@ -507,7 +510,7 @@ def test_a_mention_is_a_cold_start_and_only_the_card_reaches_the_planner(tmp_pat
     view = groupchat.post(cid, "@Critic what could kill this?", root=tmp_path, opener=op)
     guest = made[1]
     assert guest.kw["provider"] == "openai" and guest.kw["model"] == "gpt-6-luna"
-    assert set(guest.listed) == {"list_entries", "read_entry", "give_verdict"}
+    assert set(guest.listed) == {"list_entries", "read_entry", "claim_topic", "give_verdict"}
     assert _error(guest.results[0]) == (True, "There is no tool named 'propose_task'.")
     assert _error(guest.results[2])[0]                    # one verdict only
     assert "# Premortem" in guest.kw["instructions"]
@@ -521,10 +524,9 @@ def test_a_mention_is_a_cold_start_and_only_the_card_reaches_the_planner(tmp_pat
         "concerns", "No rollback.", ["add a rollback"])
     assert card["cross_family"] and card["task_version"] == 1
     assert view["task"]["version"] == 1                     # the guest changed nothing
-    # It left after its verdict, and Haskap replied to it: only the card reached Haskap.
-    assert view["guests"] == []
-    assert view["messages"][-2] == {**view["messages"][-2], "who": "system",
-                                    "text": "Critic left the conversation"}
+    # It stays after its verdict, and Haskap replied to it: only the card reached Haskap.
+    assert [g["id"] for g in view["guests"]] == ["critic"]
+    assert view["messages"][-2]["who"] == "card"
     text = made[0].texts[-1]
     assert "[Guest verdict] Critic (concerns, on task version 1): No rollback." in text
     assert "Reply to the critique" in text and "LONG GUEST REPLY" not in text
@@ -563,16 +565,17 @@ def test_a_mention_brings_a_guest_in_once_there_is_a_task(tmp_path):
     view = groupchat.post(cid, "/dismiss critic", root=tmp_path)
     assert view["guests"] == []
     assert (view["messages"][-1]["who"], view["messages"][-1]["text"]) == (
-        "system", "Critic left the conversation")
+        "system", "Critic left · you removed it")
     with pytest.raises(conversation.AgentError):
         groupchat.dismiss(cid, "critic", root=tmp_path)
-    # With a task, @Critic invites it: it joins, speaks, leaves.
+    # With a task, @Critic invites it: it joins, speaks, and stays.
     cid2, op2, made = _proposed(tmp_path / "two", [[("call", "give_verdict", {
         "verdict": "agree", "summary": "Fine."}), ("text", "ok")]])
     view = groupchat.post(cid2, "@Critic ok?", root=tmp_path / "two", opener=op2)
     said = [m["text"] for m in view["messages"] if m["who"] == "system"]
-    assert said == ["Critic joined the conversation", "Critic left the conversation"]
-    assert view["cards"][0]["verdict"] == "agree" and view["guests"] == []
+    assert said == ["Critic joined the conversation"]
+    assert view["cards"][0]["verdict"] == "agree"
+    assert [g["id"] for g in view["guests"]] == ["critic"]
 
 
 def test_a_guest_that_gives_no_verdict_or_fails_is_said(tmp_path):

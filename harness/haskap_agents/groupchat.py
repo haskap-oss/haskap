@@ -224,7 +224,7 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
         pick = spread.choose_guest(conv.doc, g.id, available, connection)
         now = _now()
         guests.append({"id": g.id, "name": g.name, "invited_at": now, "active_at": now, **pick})
-        back = floor.recall(conv.doc, g.id, g.name)
+    back = floor.knew(conv, g.id)[1]
     # A system line, as a conversation says who comes and goes; where it runs is on its row
     # (and in the line when Spread chose it); a quiet line when it stays on its first model.
     conv.add("system", f"{g.name} is back with what it knew" if back else
@@ -235,6 +235,9 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
     if stays:
         conv.add("system", stays, guest=g.id, spread=True)
     conv.save()
+    if back:
+        # Its topic from before (on its row in the ledger) is its again, if no one took it.
+        floor.recall(conv, g.id, g.name)
     return conv.view()
 
 
@@ -259,7 +262,7 @@ def dismiss(cid: str, name: str, *, why: str = "removed", root: Path | None = No
             guests = conv.doc.get("guests") or []
             if g is None or not any(x["id"] == g.id for x in guests):
                 raise AgentError(f"{name!r} is not a guest here")
-            floor.remember(conv.doc, g.id)
+            # (Its row in the ledger keeps its topic: what it knew, when it comes back.)
             conv.doc["guests"] = [x for x in guests if x["id"] != g.id]
         floor.of(cid).lower_hand(g.id)
         conv.add("system", f"{g.name} left · {LEFT.get(why, LEFT['removed'])}", guest=g.id,
@@ -321,7 +324,7 @@ def _uninvited(doc: dict, text: str) -> list[str]:
 #   agent's last point and what it said itself earlier here (``gid``: floor.brief_part), and the
 #   person's message (or the event it joins in on). Which facts a step was given is the
 #   planner's, so the plan is shown without them.
-def brief(doc: dict, text: str, gid: str = "", label: str = "") -> str:
+def brief(doc: dict, text: str, gid: str = "", label: str = "", conv=None) -> str:
     plan = [{k: v for k, v in s.items() if k != "memory"} if isinstance(s, dict) else s
             for s in doc.get("plan") or []]
     seen = {"task": doc.get("task"), "plan": plan,
@@ -338,7 +341,7 @@ def brief(doc: dict, text: str, gid: str = "", label: str = "") -> str:
         from harness import memory
 
         facts = memory.for_guests(project, json.dumps(doc.get("task") or {}) + "\n" + text)
-    group = ("\n\n" + floor.brief_part(doc, gid)) if gid else ""
+    group = ("\n\n" + floor.brief_part(conv, gid)) if gid and conv is not None else ""
     return ("The task, its plan and the alternatives:\n" + json.dumps(seen, indent=1)
             + (f"\n\n{facts}" if facts else "") + group
             + "\n\n" + (label or "The person asks you:") + "\n" + text)
@@ -365,7 +368,7 @@ def _speak(conv, row: dict, text: str, opener, *, asked: str = "person", cancell
 
     def take(a: dict) -> tuple[str, bool]:
         with conv.mu:
-            return floor.claim(conv.doc, g.id, g.name, a.get("topic"))
+            return floor.claim(conv, g.id, g.name, a.get("topic"))
 
     def give(a: dict) -> tuple[str, bool]:
         verdict = str(a.get("verdict") or "").strip().lower()
@@ -400,7 +403,8 @@ def _speak(conv, row: dict, text: str, opener, *, asked: str = "person", cancell
                                            opener, place=conv.place(),
                                            limit=conv.spend_allowance(), agent=f"guest-{g.id}")
             with conv.mu:
-                told = call_tools.note(conv.id, g.name) + brief(conv.doc, text, g.id, label)
+                told = call_tools.note(conv.id, g.name) + brief(conv.doc, text, g.id, label,
+                                                                      conv=conv)
             r = {"status": "interrupted"} if stop() else session.turn(
                 text=told, images=[], output_schema=None, timeout=TURN_SECONDS,
                 cancelled=stop)
@@ -440,7 +444,7 @@ def _speak(conv, row: dict, text: str, opener, *, asked: str = "person", cancell
     with conv.mu:
         conv.doc["cards"].append(out)
     # Its words, with the topic it has (shown above them) and whether it joined in by itself.
-    said = {"topic": floor.topic_of(conv.doc, g.id), **({"joined_in": True} if joined else {})}
+    said = {"topic": floor.topic_of(conv, g.id), **({"joined_in": True} if joined else {})}
     if reply:
         conv.add("guest", reply, guest=g.id, name=g.name, **said)
     conv.add("card", f"{g.name}: {out['verdict']}. {out['summary']}", guest=g.id, card=out,
@@ -605,7 +609,9 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
                     with conv.mu:
                         floor.mark_joined(conv.doc, aid, key)
                 label, words = (events.get(key) or ("", text)) if key else ("", text)
-                card = _speak(conv, row, words, opener, asked=asked, joined=bool(key),
+                # (One the person's message stopped answers it as asked, not as joining in.)
+                card = _speak(conv, row, words, opener, asked=asked,
+                              joined=bool(key) and not key.endswith(":again"),
                               label=label,
                               cancelled=lambda c=cancel: c.is_set() or _stop_asked(cid))
                 if card.get("stopped") and fl.epoch == epoch and _stop_asked(cid):
@@ -616,7 +622,7 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
                                      *[str(p) for p in card.get("points") or []]])
                     k = f"msg:{card.get('id')}"
                     taken = {a for a, _ in queue} | {str(c.get("guest")) for c in done} | {aid}
-                    joining = floor.area(conv.doc, said, k, but=taken)
+                    joining = floor.area(conv, said, k, but=taken)
                     with conv.mu:
                         for a in joining:
                             floor.touch(conv.doc, a)
@@ -687,7 +693,7 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None,
                conv.add("person", text, to=named, **({"spoken": True} if spoken else {})))
         key = f"msg:{msg.get('at')}"
         back = [a for a in carried if a not in named and _row(conv.doc, a)]
-        near = floor.area(conv.doc, text, key, but=[*named, *back])
+        near = floor.area(conv, text, key, but=[*named, *back])
         with conv.mu:
             for a in [*named, *back, *near]:
                 floor.touch(conv.doc, a)
@@ -852,14 +858,14 @@ def _join_in(cid: str, text: str, said_at, before: tuple, carried, epoch: int, *
                 plan.append((a, key))
 
     add([a for a in carried if _row(doc, a)], pkey + ":again")
-    add(floor.area(doc, text, pkey, but=taken), pkey)
+    add(floor.area(conv, text, pkey, but=taken), pkey)
     msgs = doc.get("messages") or []
     reply = next((m for m in reversed(msgs) if m.get("who") == "planner"
                   and (m.get("at") or 0) >= (said_at or 0) and not m.get("stop")), None)
     if reply is not None and str(reply.get("text") or "").strip():
         hkey = f"msg:{reply.get('at')}"
         events[hkey] = (JOIN_LABEL, "Haskap said: " + str(reply["text"])[:1500])
-        add(floor.area(doc, reply["text"], hkey, but=taken), hkey)
+        add(floor.area(conv, reply["text"], hkey, but=taken), hkey)
     old_text, old_version = before
     version = int((doc.get("task") or {}).get("version") or 0)
     if version > old_version:
@@ -870,7 +876,7 @@ def _join_in(cid: str, text: str, said_at, before: tuple, carried, epoch: int, *
         if changed:
             vkey = f"plan:v{version}"
             events[vkey] = (EVENT_LABEL, "Haskap changed the plan: " + changed[:1500])
-            add(floor.area(doc, changed, vkey, but=taken), vkey)
+            add(floor.area(conv, changed, vkey, but=taken), vkey)
     if not plan:
         return conv.view()
     _edit(cid, root, lambda c: [floor.touch(c.doc, a) for a, _ in plan])
@@ -968,7 +974,7 @@ def _person_round(cid: str, text: str, epoch: int, *, spoken: bool, root: Path |
 def on_event(cid: str, key: str, text: str, *, root: Path | None = None,
              opener=None) -> dict | None:
     conv = _load_conv(Planner, cid, root)
-    ids = floor.area(conv.doc, text, key)
+    ids = floor.area(conv, text, key)
     if not ids:
         return None
     _edit(cid, root, lambda c: [floor.touch(c.doc, a) for a in ids])
@@ -1070,18 +1076,24 @@ def _entry_name(eid: str) -> str:
 #   [{"id", "name", "model" (its model's name, "Opus 5.5"), "connection", "topic", "kind"}] in
 #   the order they joined, "on_what" ("Who's on what: Critic → failure modes", "" when no one has
 #   a topic), "idle" (the agents to ask about in the corner notification: floor.idle)}.
-def here(v: dict) -> dict:
+def here(v: dict, *, root: Path | None = None) -> dict:
+    from types import SimpleNamespace
+
+    from harness.haskap_agents import conversation
+
+    conv = SimpleNamespace(doc=v, id=str(v.get("id") or ""), root=conversation.store(root))
+    topics = {c["id"]: c["topic"] for c in floor.claims(conv)}
     agents = []
     for g in v.get("guests") or []:
         gid = str(g.get("id") or "")
         conn = str(g.get("connection") or "")
         agents.append({"id": gid, "name": str(g.get("name") or gid),
                        "model": spread.name_of(conn) if conn else "", "connection": conn,
-                       "topic": floor.topic_of(v, gid),
+                       "topic": topics.get(gid, ""),
                        "kind": getattr(GUESTS.get(gid), "kind", "critic")})
     conn = str(v.get("connection") or "")
     return {"haskap": {"name": "Haskap", "model": spread.name_of(conn) if conn else ""},
-            "agents": agents, "on_what": floor.on_what(v), "idle": floor.idle(v)}
+            "agents": agents, "on_what": floor.on_what(conv), "idle": floor.idle(v)}
 
 
 # The person's answer to the corner notification about idle agent ``gid`` of ``cid``: "shown" (it
