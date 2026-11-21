@@ -51,14 +51,6 @@
 //   effort(cid) -> string         the effort chosen for cid ('' for the client's default; on the
 //                                 home, sent with the first message)
 //   several(cid) -> bool          more than one connection is connected (from the last lists read)
-//   spreadOn(cid) -> bool         the Spread models pill's state for cid: its conversation's own,
-//                                 else the general switch (the home: as set there, else the switch)
-//   spreadGeneral(cid) -> bool    the person's general Spread models switch (Agents and workflows)
-//   setSpread(cid, on) -> Promise sets it for that conversation only (POST /api/composer/spread;
-//                                 the home keeps it for the conversation it starts): {ok, spread} |
-//                                 {ok: false, error}
-//   takeHomeSpread() -> bool|null the home's choice for the conversation being started, once
-//   generalChanged(on)            the general switch was changed (Agents and workflows)
 
 (function () {
   const STYLE = `
@@ -691,42 +683,10 @@
     read(false);
   }
 
-  // Whether more than one connection is connected (the Spread models pill shows only then), from
-  // the last lists read for cid ('' the home); false until read.
+  // Whether more than one connection is connected, from the last lists read for cid ('' the
+  // home); false until read.
   const several = cid => !!((seen.get(cid || '') || {}).several);
-  // The home's Spread models pill when the person set it there: for the conversation it starts
-  // only (sent with its first message, POST /api/agents/planner's "spread"); null until set.
-  let homeSpread = null;
-  // Whether the Spread models pill is on for cid (its conversation's own choice, else the
-  // person's general switch; on the home, what it was set to there, else the general switch), as
-  // last read.
-  const spreadOn = cid => (!cid && homeSpread !== null) ? homeSpread : !!((seen.get(cid || '') || {}).spread);
-  // The person's general Spread models switch (Agents and workflows), as last read.
-  const spreadGeneral = cid => !!((seen.get(cid || '') || seen.get('') || {}).spread_general);
-  // Sets the pill for cid: a conversation's own (POST /api/composer/spread; the general switch is
-  // not changed); on the home ('') kept here for the conversation it starts.
-  // Returns {ok, spread} or {ok: false, error}.
-  async function setSpread(cid, on) {
-    cid = cid || '';
-    if (!cid) { homeSpread = !!on; return {ok: true, spread: homeSpread}; }
-    const r = await send('/api/composer/spread', {conversation: cid, on: !!on})
-      .catch(e => ({ok: false, error: String((e && e.message) || 'Could not reach Haskap.')}));
-    if (r && r.ok) { const v = seen.get(cid); if (v) v.spread = !!r.spread; }
-    return r || {ok: false, error: ''};
-  }
-  // The home pill's choice for the conversation being started (null: it follows the general
-  // switch), taken once: the next fresh chat starts from the general switch again.
-  const takeHomeSpread = () => { const x = homeSpread; homeSpread = null; return x; };
-  // The general switch changed on Agents and workflows: the home follows it at once, and each
-  // conversation read so far is read again (cheaply) for whether it has a pill of its own.
-  function generalChanged(on) {
-    for (const [cid, v] of seen) {
-      if (!v) continue;
-      v.spread_general = !!on;
-      if (!cid) v.spread = !!on; else load(cid);
-    }
-  }
 
   window.HaskapModelPicker = {label, title, modelId, load, fill, effort: cid => effortOf(cid || ''),
-    several, spreadOn, spreadGeneral, setSpread, takeHomeSpread, generalChanged};
+    several};
 })();

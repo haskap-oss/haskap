@@ -112,7 +112,7 @@ def install_blocker(name: str, job: dict | None, size: dict) -> str:
     return f"{name} isn't installed yet ({words}). Install it on its step to start."
 
 
-# Returns: Whether the Spread models pill chose plan step ``s``'s model: {"spread", "model_name"
+# Returns: Whether Spread models chose plan step ``s``'s model: {"spread", "model_name"
 #   (what its model is called), "model_why" (Spread's reason), "spread_off" (Spread is on but
 #   its agent's own pill keeps it out: "model_why" says so, "model_name" is the run's model,
 #   ``run_model``)}.
@@ -193,7 +193,7 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                       "machine_label": s.get("machine_label") or "",
                       "needs": s.get("needs") or {}, "needs_words": s.get("needs_words") or "",
                       # The standing requests it follows ("you asked on <date>") and the
-                      # model the Spread models pill chose for it, with why (said quietly).
+                      # model Spread models chose for it, with why (said quietly).
                       "asked": [{"text": str(a.get("text") or ""), "said": str(a.get("said") or "")}
                                 for a in s.get("asked") or [] if isinstance(a, dict)],
                       **_spread_of(s, str(v.get("connection") or ""))})

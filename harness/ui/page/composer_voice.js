@@ -35,9 +35,7 @@ async function callFromFresh(){
   callStarting = true; callRefused = '';
   const from = JSON.stringify(view);
   const r = await post('/api/agents/planner/call', {connection: callConnection(), request_id: requestId(),
-    effort: window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : '',
-    // The Spread models pill as set on the home, for this conversation only.
-    spread: window.HaskapModelPicker && window.HaskapModelPicker.takeHomeSpread ? window.HaskapModelPicker.takeHomeSpread() : null})
+    effort: window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : ''})
     .catch(e => reachError(e));
   callStarting = false;
   if (!r || !r.id) {
@@ -96,20 +94,6 @@ function composerVoiceAttach(){
         window.HaskapModelPicker.fill(holder, {cid: convId(), close, extra: x});
         // Put back under the composer (hidden there), whole.
         return () => { if (x) { undo(); x.classList.remove('cmp-mm-extra'); if (opts) opts.prepend(x); } };
-      },
-    },
-    // The Spread models pill (harness.haskap_agents.spread): shown when more than one connection
-    // is connected; this conversation's own (everyone in it picks again, and the conversation is
-    // read again for the lines that says), or on the home the choice for the conversation it
-    // starts. The general switch, for every conversation, is on Agents and workflows.
-    spread: {
-      shown: () => !!window.HaskapModelPicker && window.HaskapModelPicker.several(convId()),
-      on: () => !!window.HaskapModelPicker && window.HaskapModelPicker.spreadOn(convId()),
-      toggle: async on => {
-        const cid = convId();
-        const r = await window.HaskapModelPicker.setSpread(cid, on);
-        if (r && r.ok && cid && typeof npRefresh === 'function') npRefresh();
-        return r;
       },
     },
   });

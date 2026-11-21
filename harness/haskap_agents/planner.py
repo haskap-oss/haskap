@@ -687,7 +687,8 @@ class Planner(Conversation):
                     s["refused_before"] = said
             self.doc["plan"] = steps
             self.doc["alternatives"] = alternatives
-            # With the Spread models pill on, each step's model (harness.haskap_agents.spread).
+            # With Spread models on (Agents and workflows), each step's model
+            # (harness.haskap_agents.spread).
             from harness.haskap_agents import spread
 
             spread.assign_steps(self.doc)
@@ -1081,14 +1082,13 @@ def start(request: str, connection: str, *, spoken: bool = False, root: Path | N
 #   function given the conversation's files folder that copies them there read-only});
 #   ``workflow`` one of the person's own workflows (see workflow_words); ``continues`` an
 #   conversation with the earlier planner ({session, title, transcript}); ``project`` the project
-#   it is started on ({path, name}), which its plan then works on; ``spread`` the composer's
-#   Spread models pill as set on the home for this conversation only (None: it follows the
-#   person's general switch).
+#   it is started on ({path, name}), which its plan then works on. Spread models is not set
+#   here: every conversation follows the person's general switch (harness.haskap_agents.spread).
 def create(request: str, connection: str, *, spoken: bool = False,
            root: Path | None = None, files: dict | None = None, workflow: dict | None = None,
            continues: dict | None = None, project: dict | None = None,
            intent: str = "", effort: str = "", agent: str = "", pack: str = "",
-           opening: str = "", spread: bool | None = None) -> Planner:
+           opening: str = "") -> Planner:
     text = str(request or "").strip()
     if not text:
         raise AgentError("say what you want done")
@@ -1130,11 +1130,6 @@ def create(request: str, connection: str, *, spoken: bool = False,
                               "title": str(continues.get("title") or "")[:200],
                               "transcript": str(continues.get("transcript") or "")[
                                   -conversation.HANDOFF_CHARS:]}
-    if isinstance(spread, bool):
-        # The composer's Spread models pill, set on the home for this conversation only;
-        # without it the conversation follows the person's general switch (harness.
-        # haskap_agents.spread.is_on).
-        extra["spread"] = spread
     conv = Planner.new(connection, root, request=text, spoken=bool(spoken), questions=[],
                        task=None, plan=[], alternatives=[], runs=[], **extra)
     if extra.get("files") and files.get("copy") is not None:
@@ -1157,16 +1152,14 @@ def create(request: str, connection: str, *, spoken: bool = False,
 
 
 # Makes a conversation with Haskap for a voice call started on a fresh chat, before anything is
-#   said: on ``connection`` with ``effort``, ``project`` and ``spread`` as ``create`` takes them, saved, with
+#   said: on ``connection`` with ``effort`` and ``project`` as ``create`` takes them, saved, with
 #   no message at all (the call's "Voice call started" line is its first). The first thing the
 #   person says is its request and its title (Planner.add), and Haskap's first turn on it is a
 #   first turn (``say``); until then the sidebar calls it "Voice call".
 # Returns: The conversation.  Errors: hosting.HostUnavailable.
 def create_for_call(connection: str, *, root: Path | None = None, project: dict | None = None,
-                    effort: str = "", spread: bool | None = None) -> Planner:
+                    effort: str = "") -> Planner:
     extra: dict = {"effort": str(effort)} if effort else {}
-    if isinstance(spread, bool):
-        extra["spread"] = spread
     if isinstance(project, dict) and project.get("path"):
         extra["project"] = {"path": str(project["path"]), "name": str(project.get("name") or "")}
     return Planner.new(connection, root, request="", spoken=True, questions=[], task=None,
@@ -1651,8 +1644,9 @@ def reject_survey(cid: str, *, root: Path | None = None, opener=None) -> dict:
 
 # Sets ``key`` (tools.SETS) of the run's ``setup`` from an answer's ``value`` (and its label, for
 #   the line the plan shows): model (route/model), machine ("local" or a machine's id), works_on,
-#   memory ("on"/"off"; spread_reviewers too, an earlier question's, read as the Spread models
-#   pill by harness.haskap_agents.spread.is_on), guests (ids, comma-separated, or "none"), max_usd
+#   memory ("on"/"off"; spread_reviewers too, an earlier question's, kept but no longer read:
+#   Spread models follows the general switch, harness.haskap_agents.spread.is_on), guests (ids,
+#   comma-separated, or "none"), max_usd
 #   (US dollars; "80 cents", "80c" or "80¢" is $0.80); anything else (or a value that is not one) is kept as a note Haskap reads.
 def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
     v = str(value or "").strip()
@@ -1699,9 +1693,9 @@ def setup_of(doc: dict) -> dict:
 
 
 # Returns: The modifiers Haskap attaches to a run of conversation ``doc``'s plan from its answers
-#   and its plan (harness.host.modifiers: never stored on a saved workflow): with the Spread
-#   models pill on (harness.haskap_agents.spread.is_on, which reads an earlier plan's "spread
-#   reviewers" answer too), the reviewers spread over other families and each step's model as
+#   and its plan (harness.host.modifiers: never stored on a saved workflow): with Spread models
+#   on (harness.haskap_agents.spread.is_on: the person's general switch), the reviewers spread
+#   over other families and each step's model as
 #   Spread picked it (on that step's node, found as a machine's is); a machine for each step the plan places on one (with what Haskap inferred
 #   it needs), on that step's node of workflow ``wf`` (the plan's own steps in order when None;
 #   for Haskap's own workflow, the node that runs the same entry; none when there is no such
@@ -1839,19 +1833,6 @@ def set_model(cid: str, connection: str, effort: str = "", *, root: Path | None 
         for line in spread.repick(conv):
             conv.add("system", line)
         conv.save()
-    return conv.view()
-
-
-# Turns the composer's Spread models pill on or off for conversation ``cid`` (``on``: this
-#   conversation only, the general switch unchanged); everyone picks again
-#   (harness.haskap_agents.spread.set_on).
-# Returns: The view.  Errors: AgentError.
-def set_spread(cid: str, on: bool, *, root: Path | None = None,
-               available: list[str] | None = None) -> dict:
-    from harness.haskap_agents import spread
-
-    conv = _load(Planner, cid, root)
-    spread.set_on(conv, bool(on), available)
     return conv.view()
 
 

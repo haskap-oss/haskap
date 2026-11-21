@@ -18,8 +18,9 @@
 #   guest is a host agent given a skill from the catalog (the Critic: the Premortem pack's
 #   premortem skill; the Red team and the Assumption auditor: the Plan Critique pack's
 #   red-team-review and assumption-audit; the Explainer: the Explain Simply pack's
-#   explain-simply), run on the first available model of its roster, or with the composer's
-#   Spread models pill on, of a model family no one here uses yet (harness.haskap_agents.spread;
+#   explain-simply), run on the first available model of its roster, or with Spread models on
+#   for it (Agents and workflows: the general switch and its own pill), of a model family no one
+#   here uses yet (harness.haskap_agents.spread;
 #   with no roster, on a connection of another model family than the planner's where one is
 #   connected, Haskap's cross-family rule). Each turn is a new session that sees only the task,
 #   its plan and the alternatives, the facts Haskap verified about the project (never the
@@ -220,7 +221,7 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
             raise AgentError(f"the {g.name} is already here")
         if len(guests) >= MAX_GUESTS:
             raise AgentError(f"a conversation can have at most {MAX_GUESTS} guests")
-        # Its roster, with the conversation's Spread models pill (harness.haskap_agents.spread).
+        # Its roster, with Spread models as set on Agents and workflows (harness.haskap_agents.spread).
         pick = spread.choose_guest(conv.doc, g.id, available, connection)
         now = _now()
         guests.append({"id": g.id, "name": g.name, "invited_at": now, "active_at": now, **pick})

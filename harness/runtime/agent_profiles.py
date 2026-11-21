@@ -479,8 +479,8 @@ def set_spread_reviewers(on: bool) -> None:
 
 # Returns the person's general Spread models setting, for every conversation (default False):
 # the "spread_models" setting (the switch at the top of Agents and workflows), else the earlier
-# "spread_reviewers" switch's choice, which it replaced (harness.haskap_agents.spread). A
-# conversation follows it unless the composer's pill was set in that conversation.
+# "spread_reviewers" switch's choice, which it replaced (harness.haskap_agents.spread). Every
+# conversation follows it.
 def spread_choice() -> bool:
     s = settings()
     if "spread_models" in s:

@@ -7,7 +7,7 @@
 #   what it spent (dollars billed, its requests, and how much of the plan's usage limit is used
 #   where the provider reported it); the pinned tool doing the work and its progress; what it
 #   takes and what it makes; and why a setting is what it is when one of your standing requests
-#   ("you asked on <date>") or the Spread models pill chose it, from the conversation's ledger
+#   ("you asked on <date>") or Spread models chose it, from the conversation's ledger
 #   (harness.haskap_agents.ledger). Read from the run's own records and Haskap's local files
 #   only: nothing is sent anywhere and no provider is asked.
 # Used by: harness.ui.host_runs (run_graph: GET /api/entry-runs/<id>/graph), harness.ui.plan_runs

@@ -293,9 +293,11 @@ def test_the_answers_set_up_the_run_and_its_modifiers(ui, world):  # noqa: F811
     assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": [
         {"choice": 0}, {"choice": 0}, {"choice": 0}]})[0] == 202
     _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
-    # The composer's Spread models pill, on for this conversation (no longer a question).
-    assert call(ui, "POST", "/api/composer/spread", {"conversation": cid, "on": True}) == (
-        200, {"ok": True, "spread": True})
+    # The general Spread models switch on Agents and workflows, on for every conversation (not a
+    # question; the composer has no Spread pill or route).
+    assert call(ui, "POST", "/api/composer/spread", {"conversation": cid, "on": True})[0] == 404
+    status, got = call(ui, "POST", "/api/agents/spread", {"on": True})
+    assert status == 200 and got["spread"]["general"] is True, got
     form = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
     assert form["setup"]["model"] == CLAUDE and form["setup"]["max_usd"] == 3.0
     assert set(form["setup"]["from_answers"]) == {"model", "max_usd", "memory"}

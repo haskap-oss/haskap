@@ -299,9 +299,9 @@ const awState = {tab: 'agents', login: null, show: null, general: false};
 // own pill ("Spread" on, dimmed "Spread off"; POST /api/agents/<id>/spread, default on). With the
 // switch off the pills look inactive and keep their own settings. Hovering or focusing either
 // shows what it does (the agent settings' tooltip style, .as-tooltip): for a pill, the agent's
-// models in order. A conversation's own pill by the message box overrides the switch there.
+// models in order. These are the only places Spread is set: the message box has no Spread pill.
 
-// Two arrows passing each other, as the composer's Spread models pill draws them.
+// Two arrows passing each other: Spread models.
 const AW_SPREAD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/></svg>';
 let awTipId = 0, awTipOpen = null;
 
@@ -413,7 +413,7 @@ function awSwitchWords(tip){
     p('aw-tip-lead', 'Spread models is off for all agents.');
     p(null, 'Every agent uses the first available model on its list. Each card’s pill keeps its own setting for when you turn this back on.');
   }
-  p('aw-tip-off', 'This is your general setting. A conversation’s own Spread models pill, by the message box, changes it for that conversation only.');
+  p('aw-tip-off', 'This is your general setting, for every conversation. It is set only here.');
 }
 
 // The general switch's bar at the top of the page. Returns the bar.
@@ -439,7 +439,6 @@ function awSpreadBar(){
     draw(); tip.refresh();
     // Every card's pill shows whether it is in effect now, keeping its own setting.
     for (const p of document.querySelectorAll('[data-part=agent-spread]')) if (typeof p.awRedraw === 'function') p.awRedraw();
-    if (window.HaskapModelPicker && window.HaskapModelPicker.generalChanged) window.HaskapModelPicker.generalChanged(awState.general);
     if (typeof announce === 'function') announce('Spread models is ' + (awState.general ? 'on' : 'off') + ' for all agents.');
   };
   draw();

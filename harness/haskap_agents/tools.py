@@ -242,7 +242,7 @@ RESEARCH_SCHEMA = _obj({
 
 # What one survey question sets of the run's setup (harness.haskap_agents.planner.SETS): its
 # answer's option value (or the person's own words, under Other) becomes that setting.
-# (Spreading models over families is the composer's Spread models pill, not a question.)
+# (Spreading models over families is set on Agents and workflows, not a question.)
 SETS = ("model", "second_model", "machine", "works_on", "memory", "guests",
         "max_usd", "licence", "install", "other")
 SURVEY_SCHEMA = _obj({

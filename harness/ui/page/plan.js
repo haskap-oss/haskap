@@ -200,7 +200,7 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
       if (st.needs_words) pl.append((pl.childNodes.length ? ' · ' : '') + "Haskap's inference: it needs " + st.needs_words + ((st.needs || {}).why ? ' (' + st.needs.why + ')' : '') + '. Tell Haskap if that is wrong.');
       li.append(pl);
     }
-    // The model the Spread models pill chose for it, quietly: "· spread" (its reason on hover).
+    // The model Spread models chose for it, quietly: "· spread" (its reason on hover).
     if (st.spread && st.model_name) {
       const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
       const r = el('span', 'dim', ' · spread'); r.dataset.part = 'plan-step-spread'; r.title = st.model_why || '';

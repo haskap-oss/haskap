@@ -30,7 +30,7 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
    - project memory (`sets: memory`: on or off), which guests check the plan (`sets:
      guests`: guest ids, or none), and the spending limit (`sets: max_usd`: US dollars).
      Never ask whether to spread models over families: the person's Spread models switch
-     by the message box decides that.
+     on Agents and workflows decides that.
    End your turn after asking; the answers come as the person's message. These answers set
    up the run; never ask for them again in the plan.
    Some entries are non-free: their licence limits how they may be used (`read_entry`'s

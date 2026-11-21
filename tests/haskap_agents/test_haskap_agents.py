@@ -232,8 +232,8 @@ def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):
     setup = view["setup"]
     assert setup["model"] == CHATGPT and setup["max_usd"] == 12.0
     assert setup["memory"] is True and setup["notes"] == ["Which language? Python"]
-    # Spreading the models is the composer's Spread models pill or the general switch on Agents
-    # and workflows (off here), not a question; a new conversation saves no value of its own.
+    # Spreading the models is the general switch on Agents and workflows (off here), not a
+    # question; a conversation saves no value of its own.
     from harness.haskap_agents import spread
     assert "spread_reviewers" not in setup and spread.is_on(view) is False
     assert planner.modifiers_of(view) == []
