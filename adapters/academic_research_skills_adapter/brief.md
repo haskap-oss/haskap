@@ -86,8 +86,15 @@ on the person's own OpenAI or Gemini key and counts it against this run's spendi
 Never print, change or replace them. If the OpenAI route answers that no OpenAI key is
 connected, use the Gemini route instead with `ARS_CROSS_MODEL=gemini-4-argon` set for those
 calls; if neither is connected, record `[CROSS-MODEL-ERROR]` and go on single-model, as the
-skills say. Its Codex subscription transport (`ARS_CROSS_MODEL_TRANSPORT=codex`) is not used
-here.
+skills say.
+
+Its Codex subscription transport for citation checks works too: `codex` on your PATH is the
+pinned Codex, under Haskap's controls, on this run's grant (on the ChatGPT plan, answered by
+the plan itself; `codex login status` says which). Use it as
+`shared/cross_model_verification.md` says, with `ARS_CROSS_MODEL_TRANSPORT=codex` set for
+those commands, when the task asks for it or the OpenAI route answers that no OpenAI key is
+connected on a ChatGPT-plan run; its own detection (`python3 scripts/cross_model_codex_transport.py
+detect`) tells you whether it is available.
 
 ## DOCX and PDF
 

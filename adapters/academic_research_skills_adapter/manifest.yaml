@@ -137,10 +137,16 @@ pack:
   # the addresses written into its instructions): stood in for in the host's jail, each with a
   # grant token of the run as its key, so they go through Haskap's proxy under the run's
   # spending cap, paid by the person's OpenAI or Gemini key.
+  # On the ChatGPT plan, the OpenAI route is answered by the plan's own client (plan: true).
   tool_routes:
-    - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY}
+    - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY, plan: true}
     - {provider: gemini, base_url_env: GOOGLE_GEMINI_BASE_URL, key_env: GOOGLE_AI_API_KEY}
   intercept: [api.openai.com, generativelanguage.googleapis.com]
+  # Its Codex subscription citation transport (ARS_CROSS_MODEL_TRANSPORT=codex:
+  # scripts/cross_model_codex_transport.py runs `codex login status` and `codex app-server`):
+  # the pinned Codex, under Haskap's controls, on the openai route above
+  # (adapters/_shared/injail/nested_codex.py), with a read-only placeholder CODEX_HOME.
+  clients: [codex]
   # One brief for every entry point, naming the skill each starts ({entry_point}).
   brief: brief.md
   # Its DOCX and PDF output's programs, on its host's PATH.
