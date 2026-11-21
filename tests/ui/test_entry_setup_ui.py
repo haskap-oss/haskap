@@ -3,11 +3,12 @@
 #   (page/entry_setup.js): an entry that is not installed shows its facts, Risk and Install and no
 #   Setup, and Settings has no Installed entries row; once installed, its pop-up has Setup with its
 #   accounts (Connect opens the Connect pop-up; a pasted stand-in token is saved, the row says
-#   Connected, the token never comes back to the page), its gateway service with Start, its
-#   scheduled jobs, what it keeps (a memory file opening rendered as Markdown), its Python extras
-#   (what was added, what was refused and why, an extra from its lock to add) and where it runs;
-#   Settings > System has the one Installed entries row linking to it; Settings > Memory shows its
-#   memory under its name below Haskap's own; and the Connect in place (entryAccountsInline) for
+#   Connected, the token never comes back to the page), its gateway (no Start: Haskap runs it on
+#   its own; with no bot it says what to connect), its scheduled jobs in words, what it keeps (a
+#   memory file opening rendered as Markdown), its Python extras (what was added, what was
+#   refused in plain words, an extra from its lock to add, never a run page) and where it runs;
+#   Settings > System has the one Installed entries row linking to it; Settings > Memory shows
+#   what it keeps under its name below Haskap's own; and the Connect in place (entryAccountsInline) for
 #   an account a plan's entry can use but is not connected opens the same Connect pop-up and goes
 #   once it is connected. An entry that asks for a licence first (the Android SDK) shows it with
 #   Accept before it is installed, and who accepted it and when after. Every token is a
@@ -99,16 +100,24 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
         page.js("location.hash = '#catalog/hermes-agent'; return 1")
         page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup]'), 15000);"
                 " return 1")
+        page.js("await until(() => document.querySelector('[data-part=entry-setup] [data-part=memory-entry]'), 15000); return 1")
         got = page.js("""const s = document.querySelector('[data-part=entry-setup]');
             return {accounts: [...s.querySelectorAll('[data-part=entry-account]')].map(r => [r.dataset.account, r.dataset.connected]),
+                    groups: [...s.querySelectorAll('[data-part=entry-setup-accounts] > h5')].map(h => h.textContent),
+                    billed: [...s.querySelectorAll('[data-part=entry-account-billed]')].map(p => p.closest('[data-part=entry-account]').dataset.account),
                     services: [...s.querySelectorAll('[data-part=entry-service]')].map(r => r.dataset.service),
-                    start: !!s.querySelector('[data-part=entry-service-start]'),
+                    start: [...s.querySelectorAll('button')].filter(b => /^(Start|Open run)/.test(b.textContent)).length,
                     jobs: s.querySelector('[data-part=entry-setup-schedules]').innerText,
-                    files: [...s.querySelectorAll('[data-part=entry-home-file]')].map(b => b.dataset.path),
+                    kept: s.querySelector('[data-part=memory-entry-summary]').innerText,
                     runs: s.querySelector('[data-part=entry-setup-platforms]').innerText}""")
         assert ["telegram", "0"] in got["accounts"] and len(got["accounts"]) == 5, got
-        assert got["services"] == ["gateway"] and got["start"], got
-        assert "Morning summary" in got["jobs"] and got["files"] == ["memories/MEMORY.md"], got
+        assert got["groups"] == ["For its messaging gateway: Telegram, Discord, Slack",
+                                 "Optional extras: Nous Portal, fal.ai"], got
+        assert got["billed"] == ["nous-portal", "fal"], got
+        assert got["services"] == ["gateway"] and got["start"] == 0, got
+        assert "Morning summary" in got["jobs"] and "every day at 08:00" in got["jobs"], got
+        assert "Turn off" in got["jobs"], got
+        assert got["kept"].startswith("Hermes Agent · 1 memory file, 1 scheduled job"), got
         assert "Linux (ARM64)" in got["runs"] and "Mac (Apple silicon)" in got["runs"], got
         # Its Python extras: what was added (with its sha256), what was refused and why, and an
         # extra from its lock to add (a refusal said in place).
@@ -124,11 +133,14 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
             return {text: x.innerText, options: [...pick.options].map(o => o.value),
                     refused: x.querySelector('[data-part=entry-extra-refused]').textContent,
                     msg: x.querySelector('[data-part=entry-extra-msg]').textContent}""")
-        assert "defusedxml 0.7.1" in got["text"], got
-        assert "pilk 0.2.4 · built from source" in got["text"], got
-        assert "Added by its own installer when a tool asked: voice" in got["text"], got
+        assert "Added: defusedxml (for wecom), pilk (for silk), voice (by its own installer)." in got["text"], got
+        # The hashes behind a toggle, there when opened.
+        hashes = page.js("""const d = document.querySelector('[data-part=entry-extras-hashes]'); d.open = true;
+            return d.innerText""")
+        assert "defusedxml 0.7.1" in hashes and "pilk 0.2.4 · built from source" in hashes, hashes
+        assert "Added by its own installer when a tool asked: voice" in hashes, hashes
         assert "voice" in got["options"] and "stt-whisper" in got["options"], got
-        assert "left-pad-not-locked (asked in a run)" in got["refused"], got
+        assert got["refused"].startswith("Not added: left-pad-not-locked (asked for while it worked)."), got
         assert got["msg"] == "stand-in refusal of hermes-agent[voice]", got
         # Connect Telegram: its Connect pop-up, a stand-in token pasted and saved.
         page.js("""document.querySelector('[data-part=entry-account][data-account=telegram] [data-part=entry-account-connect]').click();
@@ -141,7 +153,11 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
         assert accounts.connected("telegram")
         assert TOKEN not in page.js("return document.documentElement.outerHTML")
         # A memory file opens rendered as Markdown.
-        page.js("""document.querySelector('[data-part=entry-home-file]').click();
+        page.js("""await until(() => document.querySelector('[data-part=entry-setup] [data-part=memory-entry-show]'), 10000);
+            document.querySelector('[data-part=entry-setup] [data-part=memory-entry-show]').click();
+            const op = await until(() => [...document.querySelectorAll('[data-part=entry-setup] [data-part=memory-entry-item]')]
+              .find(li => li.innerText.includes('Its notes'))?.querySelector('[data-part=memory-entry-open]'), 5000);
+            op.click();
             await until(() => document.querySelector('[data-part=entry-home-doc] strong'), 5000); return 1""")
         assert page.js("return document.querySelector('[data-part=entry-home-doc] strong').textContent") == "greeting"
         # Settings > System: one row of the installed entries to set up, linking to its Setup.

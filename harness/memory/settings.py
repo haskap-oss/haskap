@@ -8,6 +8,9 @@
 # Kept in <config dir>/memory-settings.json:
 #     {"version": 1, "default_on": true, "projects": {"<project path>": false},
 #      "guests": "facts" | "facts_and_decisions", "kinds": {"decision": false, ...}}
+# "default_on" is the setting a project starts with (Settings, Memory: "Memory for new
+# projects"); changing it gives every project Haskap lists its current setting as its own
+# first, so the change only ever applies to new ones.
 # Memory is on by default: what it keeps is only what Haskap verified from its own run records
 # and what the person decided or asked to keep, it stays on this computer, and it is given only
 # to the person's own connection inside the tasks Haskap writes; turning it off for a project
@@ -76,9 +79,12 @@ def kinds_on(now: dict | None = None) -> tuple[str, ...]:
 
 
 # Saves the choices given (each optional): ``default_on``, ``project`` with ``on``, ``guests``,
-#   ``kinds`` ({kind: bool}).
+#   ``kinds`` ({kind: bool}); ``keep`` (project keys): with ``default_on``, each of these that
+#   has no setting of its own keeps the one it has now (so changing the setting for new
+#   projects changes no project already listed: Settings, Memory says each row is its own).
 # Returns: {"ok": True, "settings": current()} or {"ok": False, "error"} with nothing written.
-def save(*, default_on=None, project: str = "", on=None, guests=None, kinds=None) -> dict:
+def save(*, default_on=None, project: str = "", on=None, guests=None, kinds=None,
+         keep=()) -> dict:
     if default_on is not None and not isinstance(default_on, bool):
         return {"ok": False, "error": "Say on or off for new projects."}
     if project and not isinstance(on, bool):
@@ -93,6 +99,9 @@ def save(*, default_on=None, project: str = "", on=None, guests=None, kinds=None
         out = {"version": 1, "default_on": now["default_on"], "projects": now["projects"],
                "guests": now["guests"], "kinds": now["kinds"], "saved_at": time.time()}
         if default_on is not None:
+            # The projects listed now keep what they have: only new ones follow the change.
+            out["projects"] = {**{str(k): now["default_on"] for k in keep if k},
+                               **out["projects"]}
             out["default_on"] = default_on
         if project:
             out["projects"] = {**out["projects"], project: on}

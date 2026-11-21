@@ -19,6 +19,7 @@
 # GET  /api/memory[?project=<path>|*]        settings and that project's facts and files
 # GET  /api/memory/projects?q=&sort=&offset=&limit=   the projects, a page at a time
 # POST /api/memory/settings {default_on, guests, kinds, project, on}       saves what is given
+#      (default_on is the setting for new projects: every project listed now keeps its own)
 # POST /api/memory/facts {project, text, files}            adds a note of yours ("*": everywhere)
 # POST /api/memory/facts/<id> {text}                                     edits a fact
 # POST /api/memory/facts/<id>/delete                                     deletes it
@@ -159,7 +160,8 @@ def page(state, project: str) -> dict:
 
 
 # Returns: One project's row: {"project", "name", "path" (as shown; "" for Everywhere), "count",
-#   "files": [{"name", "count"}], "used", "on", "everywhere"}.
+#   "files": [{"name", "count"}], "used", "on", "own" (it has a setting of its own; else it
+#   follows the setting for new projects), "everywhere"}.
 def _row(info: dict, kinds: dict, now: dict) -> dict:
     from harness import memory
     from harness.memory import settings as ms
@@ -175,7 +177,7 @@ def _row(info: dict, kinds: dict, now: dict) -> dict:
     return {"project": key, "name": info["name"], "everywhere": key == memory.EVERYWHERE,
             "path": "" if key == memory.EVERYWHERE else _shown(key),
             "count": sum(groups.values()), "files": files, "used": info["used"] or None,
-            "on": ms.is_on(key, now)}
+            "on": ms.is_on(key, now), "own": key in now["projects"]}
 
 
 # Returns: A page of the projects: {"total" (matching), "offset", "limit", "sort", "query",
@@ -262,8 +264,12 @@ def post(handler, path: str, body: dict) -> bool:
             if not project:
                 handler._json(400, {"error": "Choose a project first."})
                 return True
+        # The setting for new projects never changes a project already listed: each keeps
+        # the one it has (Everywhere too).
+        keep = ([*known(handler.state), memory.EVERYWHERE]
+                if isinstance(body.get("default_on"), bool) else ())
         out = ms.save(default_on=body.get("default_on"), project=project, on=body.get("on"),
-                      guests=body.get("guests"), kinds=body.get("kinds"))
+                      guests=body.get("guests"), kinds=body.get("kinds"), keep=keep)
         handler._json(200 if out["ok"] else 400, out)
         return True
     if path == "/api/memory/facts":

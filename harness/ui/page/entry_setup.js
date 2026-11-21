@@ -1,41 +1,129 @@
 // harness/ui/page/entry_setup.js
 // Purpose: An installed catalog entry's Setup, in its catalog pop-up (#catalog/<id>), shown only
-//   once it is installed (an uninstalled entry shows its facts, Risk and Install alone): its own
-//   accounts (each Connected or Not connected, Connect opening the Connect pop-up: what it lets
-//   the entry do, the steps to get the token, a field per value, Save posting them once and
-//   clearing the fields; never a value shown back, only a masked tail), its long-lived services
-//   (Start, or Running with Open run, where Stop is), its scheduled jobs, what it keeps (its
-//   memory and skill files, each opening rendered as Markdown; the packages it installed with
-//   their sha256), the platforms it runs on, and Delete what it keeps. Also: Settings' one
-//   generic row of the installed entries with something to set up (none: no row), Settings >
-//   Memory's entries' memory under each entry's name, and the Connect in place a plan or run
-//   card shows for an account its entry can use that is not connected (entryAccountsInline).
+//   once it is installed (an uninstalled entry shows its facts, Risk and Install alone). Nothing
+//   here starts a run: Haskap starts every run itself. Its parts:
+//   * its long-lived services (a messaging gateway): Haskap runs one on its own while what it
+//     needs is there, so Setup says where it is in one line ("Hermes is answering on Telegram ·
+//     for 12345"), what is missing otherwise ("Message Hermes from Telegram, Discord or Slack.
+//     Connect one to start." with a Connect per bot; "Choose who may message Hermes on
+//     Telegram."), one labelled Turn off or Turn on, its spending limit with what it spent, its
+//     latest events, and See its activity (what its latest run did, in words, in a pop-up);
+//     what waits on the person (a question, a browser approval) opens its question panel;
+//   * its accounts, grouped by what they enable (for its service; optional extras, each billed
+//     to the person's own account outside the spending limit), each Connected, Not connected or
+//     with nobody allowed yet, Connect opening the Connect pop-up (what it lets the entry do,
+//     the steps to get the token and to find who may talk to it, a field per value, Save
+//     posting them once and clearing the fields; never a secret value shown back, only a
+//     masked tail), and "Who may talk to it" with Change;
+//   * its scheduled jobs in words (its name, when it runs, its next time "tomorrow 09:00", who
+//     added it and during which run), each with Turn off or Turn on, their own spending limit
+//     with what they spent, and what was skipped and why;
+//   * what it keeps (entryKeptBlock, also Settings > Memory's): one compact row ("Hermes Agent ·
+//     44 skills, 2 memory files · 3.7 MB · changed 2 h ago") with Show and Forget; Show lists
+//     each thing by kind (Skills, Memory, Sessions, Scheduled jobs, Other) by its readable name,
+//     each with Open (rendered by the page's Markdown viewer) and Forget, a search box for a
+//     long list and the first 10 of each kind with Show all; the packages it installed and the
+//     Python extras added to it behind a details toggle (each checked against its sha256), what
+//     was refused in plain words, and Add extra: an install shown inline (Haskap runs its setup
+//     step under every control of a run; no run page), its result listed when it ends;
+//   * what was done on its page (its setup activity), the platforms it runs on.
 //   A licence the entry asks to be accepted before it is installed (Google's Android SDK
 //   licence) is the one part shown before then too: its text, Accept (POST
 //   /api/entries/<id>/licence/accept with the shown text's sha256), and once accepted, who
 //   accepted it and when; a licence that changed since is asked again.
+//   Also: Settings' one generic row of the installed entries with something to set up (none: no
+//   row), Settings > Memory's catalog entries (drawEntryMemory), the Connect in place a plan or
+//   run card shows for an account its entry can use that is not connected
+//   (entryAccountsInline), and the corner notifications of the services and scheduled jobs
+//   (entryServiceNotices: it starts answering, stops, hits its limit, waits for an answer, a job
+//   is skipped).
 // Used by: page/catalog.js (catalogWorkflow: drawEntrySetup), index.html drawSystemSection
-//   (drawInstalledEntriesRow), page/memory.js (drawEntryMemory), page/plan.js
-//   (entryAccountsInline); reads GET /api/entries/<id>/setup, /api/entries/<id>/home-file,
-//   /api/entry-setup, /api/entry-memory and POSTs /api/entry-accounts/<id>[/disconnect],
-//   /api/entries/<id>/services/<point>/start, /api/entries/<id>/home/delete
-//   (harness.ui.entry_accounts_routes, harness.ui.entry_setup_routes).
+//   (drawInstalledEntriesRow) and loadSidebar (entryServiceNotices), page/memory.js
+//   (drawEntryMemory), page/plan.js (entryAccountsInline); reads GET /api/entries/<id>/setup,
+//   /api/entries/<id>/kept-item, /api/entries/<id>/extras/<job>,
+//   /api/entries/<id>/services/<point>/activity, /api/entry-setup, /api/entry-memory,
+//   /api/entry-services and POSTs /api/entry-accounts/<id>[/disconnect],
+//   /api/entries/<id>/services/<point>, /api/entries/<id>/jobs/<job>,
+//   /api/entries/<id>/schedule-limit, /api/entries/<id>/kept/forget,
+//   /api/entries/<id>/home/delete, /api/entries/<id>/extras (harness.ui.entry_accounts_routes,
+//   harness.ui.entry_setup_routes).
 
 const ENTRY_SETUP_CSS = `
-.es-setup{display:grid;gap:12px;margin-top:16px}.es-setup h4{margin:0}
-.es-group{display:grid;gap:6px}.es-group h5{margin:0;font-size:13px;color:var(--dim);font-weight:500}
-.es-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px}
+.es-setup{display:grid;gap:14px;margin-top:16px}.es-setup h4{margin:0}
+.es-group{display:grid;gap:8px;min-width:0}.es-group h5{margin:0;font-size:13px;color:var(--dim);font-weight:500}
+.es-row{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;font-size:14px;min-width:0}
 .es-row .es-grow{flex:1 1 200px;min-width:0}
 .es-files{display:flex;gap:6px;flex-wrap:wrap}
 .es-mono{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
 .es-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13.5px;margin:6px 0}
 .es-licence-text{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:12px;margin:0;padding:10px;border:1px solid var(--line, rgba(127,127,127,.3));border-radius:8px}
+.es-box{border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));background:var(--raised);padding:12px 14px;display:grid;gap:10px;min-width:0}
+.es-status{display:flex;gap:9px;align-items:flex-start;font-size:14px;line-height:1.45;min-width:0}
+.es-status .set-dot{margin-top:6px}
+.es-status b{font-weight:600;overflow-wrap:anywhere}
+.es-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.es-sub{font-size:12.5px;color:var(--dim);margin:0;overflow-wrap:anywhere}
+.es-events{list-style:none;margin:0;padding:0;display:grid;gap:3px;font-size:12.5px;color:var(--dim)}
+.es-events li{overflow-wrap:anywhere}
+.es-limit{display:flex;gap:6px 8px;align-items:center;flex-wrap:wrap;font-size:13px}
+.es-limit input{width:84px;min-height:32px;height:32px;font-size:13px;padding:0 8px;box-sizing:border-box}
+.es-acc{display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--line-soft);min-width:0}
+.es-acc:first-of-type{border-top:0}
+.es-who{font-size:12.5px;color:var(--dim);display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap}
+.es-job{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--line-soft);min-width:0}
+.es-job:first-of-type{border-top:0}
+/* What an entry keeps (entryKeptBlock): one row, Show opens the list by kind. */
+.kp{display:grid;gap:10px;min-width:0}
+.kp-head{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;min-width:0}
+.kp-head .kp-sum{flex:1 1 240px;min-width:0;font-size:13.5px;overflow-wrap:anywhere}
+.kp-head .kp-sum b{font-weight:600}
+.kp-body{display:grid;gap:14px;min-width:0}
+.kp-body[hidden]{display:none}
+.kp-search{width:100%;max-width:360px;min-height:34px;font-size:13px;box-sizing:border-box}
+.kp-kind h6{margin:0 0 6px;font-size:12.5px;font-weight:600;color:var(--dim)}
+.kp-list{list-style:none;margin:0;padding:0;border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));overflow:hidden}
+.kp-list>li{display:flex;gap:4px 10px;align-items:center;flex-wrap:wrap;padding:7px 12px;border-top:1px solid var(--line-soft);min-width:0}
+.kp-list>li:first-child{border-top:0}
+.kp-list>li[hidden]{display:none}
+.kp-name{flex:1 1 220px;min-width:0}
+.kp-name b{font-weight:500;overflow-wrap:anywhere}
+.kp-name small{display:block;color:var(--dim);font-size:12px;overflow-wrap:anywhere;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kp-more{justify-self:start}
+.kp-empty{color:var(--dim);font-size:13px;margin:0}
+.es-details>summary{cursor:pointer;font-size:13px;color:var(--dim)}
+.es-details[open]>summary{margin-bottom:6px}
+@media(max-width:520px){.kp-name small{white-space:normal}}
 `;
 (() => { const st = document.createElement('style'); st.textContent = ENTRY_SETUP_CSS; document.head.append(st); })();
 
-// Returns: a status tag for account a (Connected or Not connected).
+// Returns: a size as a person reads it ("1.2 MB"), '' for none.
+function esSize(n){
+  n = Number(n) || 0; if (!n) return '';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+  if (n < 1024 ** 3) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  return (n / 1024 ** 3).toFixed(1) + ' GB';
+}
+// Returns: how long ago Unix time ts was ("2 h ago"), '' for none.
+function esAgo(ts){
+  if (!ts) return '';
+  const s = Date.now() / 1000 - Number(ts);
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.round(s / 60) + ' min ago';
+  if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  if (s < 2 * 86400) return 'yesterday';
+  if (s < 30 * 86400) return Math.round(s / 86400) + ' days ago';
+  return new Date(ts * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'});
+}
+// Returns: a dollar amount ("$1.20").
+function esUsd(x){ return '$' + (Number(x) || 0).toFixed(2); }
+// Returns: a button (type button) with class cls, words and data-part part.
+function esButton(words, cls, part){ const b = el('button', cls || 'small', words); b.type = 'button'; if (part) b.dataset.part = part; return b; }
+
+// Returns: a status tag for account a (Connected, Not connected, or nobody allowed yet).
 function entryAccountTag(a){
-  const t = setTag(a.connected ? 'Connected' : 'Not connected', a.connected ? 'ok' : '');
+  const t = setTag(a.connected ? 'Connected' : a.needs_who ? 'Nobody may message it yet' : 'Not connected',
+    a.connected ? 'ok' : a.needs_who ? 'warn' : '');
   t.dataset.part = 'entry-account-state'; return t;
 }
 
@@ -45,6 +133,7 @@ function entryAccountPop(a, done){
   const s = setPop((a.connected ? '' : 'Connect ') + a.name, {part: 'entry-account-pop'});
   s.wrap.dataset.account = a.id;
   s.body.append(el('p', null, a.what));
+  if (a.billed) s.body.append(el('p', 'dim', 'Billed to your own ' + a.name + ' account, outside your spending limit.'));
   if ((a.steps || []).length) s.body.append(setSteps(a.steps));
   if (a.url) { const p = el('p'), l = el('a', null, 'Where to get it'); l.href = a.url; l.target = '_blank'; l.rel = 'noopener noreferrer'; p.append(l); s.body.append(p); }
   const form = el('form', 'entry-account-form'); form.dataset.part = 'entry-account-form';
@@ -52,15 +141,17 @@ function entryAccountPop(a, done){
   for (const f of a.fields || []) {
     const lab = el('label', 'set-field'); const span = el('span', null, f.label + (f.required ? '' : ' (optional)'));
     const inp = el('input'); inp.type = f.secret ? 'password' : 'text'; inp.autocomplete = 'off';
-    inp.name = f.env; inp.dataset.part = 'entry-account-field';
-    inp.placeholder = f.set ? (f.secret ? 'Saved (' + f.masked + '). Paste to replace' : f.masked) : '';
+    inp.name = f.env; inp.dataset.part = 'entry-account-field'; if (f.allows) inp.dataset.allows = '1';
+    // Who may talk to it is a plain setting: shown as saved, to change in place.
+    if (f.allows && f.set) inp.value = f.masked;
+    else inp.placeholder = f.set ? (f.secret ? 'Saved (' + f.masked + '). Paste to replace' : f.masked) : '';
     inputs[f.env] = inp; lab.append(span, inp); form.append(lab);
   }
   const msg = setStatus('entry-account-msg-' + a.id);
   const save = el('button', 'primary', 'Save'); save.type = 'submit'; save.dataset.part = 'entry-account-save';
   const row = el('div', 'row pactions'); row.append(save);
   let disc = null;
-  if (a.connected) { disc = el('button', 'danger', 'Disconnect'); disc.type = 'button'; disc.dataset.part = 'entry-account-disconnect'; row.append(disc); }
+  if (a.connected || a.needs_who) { disc = el('button', 'danger', 'Disconnect'); disc.type = 'button'; disc.dataset.part = 'entry-account-disconnect'; row.append(disc); }
   form.append(row, msg); s.body.append(form);
   form.onsubmit = async ev => {
     ev.preventDefault();
@@ -70,10 +161,11 @@ function entryAccountPop(a, done){
     save.disabled = true;
     try {
       const out = await post('/api/entry-accounts/' + a.id, {values});
-      for (const inp of Object.values(inputs)) inp.value = '';
+      for (const inp of Object.values(inputs)) if (!inp.dataset.allows) inp.value = '';
       if (out.error) { msg.textContent = out.error; return; }
       if (done) done(out.account);
-      msg.textContent = out.account.connected ? 'Connected.' : 'Saved. Fill in the rest to connect it.';
+      msg.textContent = out.account.connected ? 'Connected.' : out.account.needs_who
+        ? 'Saved. Now say who may message it.' : 'Saved. Fill in the rest to connect it.';
       if (out.account.connected) setTimeout(s.close, 600);
     } catch (err) { msg.textContent = 'Could not save. ' + err; }
     finally { save.disabled = false; }
@@ -86,31 +178,231 @@ function entryAccountPop(a, done){
   setTimeout(() => { const f = form.querySelector('input'); if (f) f.focus(); }, 0);
 }
 
-// Returns: account a's row in a Setup: its name and what it is for, its tag, Connect or Change.
+// Returns: account a's row in a Setup: its name and what it is for, its tag, Connect or Change,
+// and for a bot, who may talk to it with Change.
 function entryAccountRow(a, redraw){
-  const r = el('div', 'es-row'); r.dataset.part = 'entry-account'; r.dataset.account = a.id; r.dataset.connected = a.connected ? '1' : '0';
+  const r = el('div', 'es-acc'); r.dataset.part = 'entry-account'; r.dataset.account = a.id; r.dataset.connected = a.connected ? '1' : '0';
+  const top = el('div', 'es-row');
   const g = el('div', 'es-grow'); g.append(el('b', null, a.name), el('div', 'dim', a.what));
-  const b = el('button', 'small', a.connected ? 'Change' : 'Connect'); b.type = 'button'; b.dataset.part = 'entry-account-connect';
+  const b = esButton(a.connected || a.needs_who ? 'Change' : 'Connect', 'small', 'entry-account-connect');
+  b.setAttribute('aria-label', (a.connected || a.needs_who ? 'Change ' : 'Connect ') + a.name);
   b.onclick = () => entryAccountPop(a, () => redraw());
-  r.append(g, entryAccountTag(a), b); return r;
+  top.append(g, entryAccountTag(a), b); r.append(top);
+  if (a.billed) { const p = el('p', 'es-sub', 'Billed to your own ' + a.name + ' account, outside your spending limit.'); p.dataset.part = 'entry-account-billed'; r.append(p); }
+  const allows = (a.fields || []).some(f => f.allows);
+  if (allows && (a.connected || a.needs_who)) {
+    const w = el('div', 'es-who'); w.dataset.part = 'entry-account-who';
+    w.append(el('span', null, 'Who may talk to it: ' + ((a.who || []).length ? a.who.join(', ') : 'nobody yet')));
+    const c = setLink('Change'); c.dataset.part = 'entry-account-who-change'; c.setAttribute('aria-label', 'Change who may talk to ' + a.name);
+    c.onclick = () => entryAccountPop(a, () => redraw()); w.append(c); r.append(w);
+  }
+  return r;
 }
 
-// A memory or skill file of entry id's home in a pop-up, rendered as Markdown.
-async function entryHomeFilePop(id, name, path){
-  const s = setPop(name + ' / ' + path, {wide: true, part: 'entry-home-file-pop'});
+// Opens a pop-up with Markdown text `text` titled `title` (the page's viewer).
+function entryDocPop(title, load){
+  const s = setPop(title, {wide: true, part: 'entry-home-file-pop'});
   const doc = el('div', 'mem-doc'); doc.dataset.part = 'entry-home-doc'; s.body.append(doc);
-  try {
-    const d = await api('/api/entries/' + encodeURIComponent(id) + '/home-file?path=' + encodeURIComponent(path));
-    doc.append(md(d.text || ''));
-  } catch (e) { doc.append(el('p', 'problem', 'Could not read it. ' + e)); }
+  Promise.resolve(load()).then(text => doc.append(md(text || '')))
+    .catch(e => doc.append(el('p', 'problem', 'Could not read it. ' + (e && e.message || e))));
   const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
 }
 
-// Returns: a chip that opens file path of entry id's home (its name e.name).
-function entryHomeChip(id, name, path){
-  const b = el('button', 'ghost small', path.split('/').slice(-2).join('/')); b.type = 'button';
-  b.dataset.part = 'entry-home-file'; b.dataset.path = path; b.title = path;
-  b.onclick = () => entryHomeFilePop(id, name, path); return b;
+// Opens what entry id keeps as `item` (named `name`), rendered as Markdown.
+function entryKeptOpen(id, item, name){
+  entryDocPop(name, async () => (await api('/api/entries/' + encodeURIComponent(id) + '/kept-item?item=' + encodeURIComponent(item))).text);
+}
+
+// Returns: what an entry keeps (k: harness.entries.setup.kept) as one compact row with Show and
+// Forget; Show lists each thing by kind with Open and Forget, a search box for a long list and
+// the first KEPT_FIRST of each kind with Show all. opts: {changed() after a Forget}.
+const KEPT_FIRST = 10;
+function entryKeptBlock(k, opts){
+  const o = opts || {};
+  const box = el('div', 'kp'); box.dataset.part = 'memory-entry'; box.dataset.entry = k.id;
+  const head = el('div', 'kp-head');
+  const sum = el('div', 'kp-sum');
+  const facts = [k.summary || 'Nothing yet', esSize(k.size), k.changed ? 'changed ' + esAgo(k.changed) : ''].filter(Boolean);
+  sum.append(el('b', null, k.name), document.createTextNode(' · ' + facts.join(' · ')));
+  sum.dataset.part = 'memory-entry-summary';
+  const show = esButton('Show', 'small', 'memory-entry-show'); show.setAttribute('aria-expanded', 'false');
+  show.setAttribute('aria-label', 'Show what ' + k.name + ' keeps');
+  const forget = esButton('Forget', 'ghost small', 'memory-entry-forget');
+  forget.setAttribute('aria-label', 'Forget everything ' + k.name + ' keeps');
+  const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'memory-entry-msg';
+  head.append(sum, show);
+  if ((k.groups || []).length) head.append(forget); else forget.remove();
+  const body = el('div', 'kp-body'); body.hidden = true; body.dataset.part = 'memory-entry-body';
+  box.append(head, msg, body);
+  const bid = 'kp-body-' + k.id; body.id = bid; show.setAttribute('aria-controls', bid);
+  let drawn = false;
+  show.onclick = () => {
+    const open = body.hidden; body.hidden = !open;
+    show.textContent = open ? 'Hide' : 'Show'; show.setAttribute('aria-expanded', String(open));
+    if (open && !drawn) { drawn = true; entryKeptList(body, k, o, msg); }
+  };
+  forget.onclick = async () => {
+    if (forget.dataset.armed !== '1') { forget.dataset.armed = '1'; forget.textContent = 'Forget all of it?';
+      msg.textContent = 'Everything ' + k.name + ' keeps (its memory, skills, sessions, jobs and packages) is deleted. This cannot be undone.'; return; }
+    forget.disabled = true;
+    const out = await post('/api/entries/' + encodeURIComponent(k.id) + '/home/delete', {confirm: true}).catch(x => ({error: String(x)}));
+    if (out && out.error) { msg.textContent = out.error; forget.disabled = false; return; }
+    announce('Forgot everything ' + k.name + ' kept.'); if (o.changed) o.changed();
+  };
+  return box;
+}
+
+// Draws k's things by kind into body (entryKeptBlock's Show).
+function entryKeptList(body, k, o, msg){
+  const total = (k.groups || []).reduce((n, g) => n + g.items.length, 0);
+  if (!total) { body.append(el('p', 'kp-empty', 'Nothing yet: what it keeps appears here after its runs.')); return; }
+  let q = null;
+  if (total > KEPT_FIRST) {
+    q = el('input', 'kp-search'); q.type = 'search'; q.dataset.part = 'memory-entry-search';
+    q.placeholder = 'Search ' + total + ' things ' + k.name + ' keeps'; q.setAttribute('aria-label', q.placeholder);
+    body.append(q);
+  }
+  const kinds = [];
+  for (const g of k.groups) {
+    const sec = el('section', 'kp-kind'); sec.dataset.part = 'memory-entry-kind'; sec.dataset.kind = g.kind;
+    const h = el('h6', null, g.name + ' · ' + g.count + (g.size ? ' · ' + esSize(g.size) : '')); sec.append(h);
+    const ul = el('ul', 'kp-list');
+    const rows = g.items.map(it => {
+      const li = el('li'); li.dataset.part = 'memory-entry-item'; li.dataset.item = it.id || '';
+      const n = el('div', 'kp-name'); n.append(el('b', null, it.name));
+      const detail = [it.detail, esSize(it.size), it.changed ? esAgo(it.changed) : ''].filter(Boolean).join(' · ');
+      if (detail) { const sm = el('small', null, detail); sm.title = detail; n.append(sm); }
+      li.append(n);
+      li._text = (it.name + ' ' + (it.detail || '')).toLowerCase();
+      if (it.id) {
+        const op = esButton('Open', 'ghost small', 'memory-entry-open'); op.setAttribute('aria-label', 'Open ' + it.name);
+        op.setAttribute('aria-haspopup', 'dialog'); op.onclick = () => entryKeptOpen(k.id, it.id, it.name);
+        const fg = esButton('Forget', 'ghost small', 'memory-entry-item-forget'); fg.setAttribute('aria-label', 'Forget ' + it.name);
+        fg.onclick = async () => {
+          if (fg.dataset.armed !== '1') { fg.dataset.armed = '1'; fg.textContent = 'Forget it?'; fg.setAttribute('aria-label', 'Yes, forget ' + it.name); return; }
+          fg.disabled = true;
+          const out = await post('/api/entries/' + encodeURIComponent(k.id) + '/kept/forget', {item: it.id}).catch(x => ({error: String(x)}));
+          if (!out || out.error) { msg.textContent = (out && out.error) || 'It could not be forgotten.'; fg.disabled = false; return; }
+          li.remove(); g.count -= 1; h.textContent = g.name + ' · ' + g.count;
+          msg.textContent = 'Forgot ' + it.name + '.'; announce('Forgot ' + it.name + '.');
+          if (o.changed) o.changed();
+        };
+        li.append(op, fg);
+      }
+      ul.append(li); return li;
+    });
+    sec.append(ul);
+    const more = esButton('Show all ' + g.items.length, 'link small kp-more', 'memory-entry-more');
+    let all = false;
+    more.onclick = () => { all = !all; paint(); };
+    sec.append(more);
+    // Shows the first ones (or all), or the matches of the search.
+    const paint = () => {
+      const word = q ? q.value.trim().toLowerCase() : '';
+      let shown = 0;
+      rows.forEach((li, i) => { const hit = !word || li._text.includes(word);
+        li.hidden = !hit || (!word && !all && i >= KEPT_FIRST); if (!li.hidden) shown++; });
+      more.hidden = !!word || rows.length <= KEPT_FIRST;
+      more.textContent = all ? 'Show fewer' : 'Show all ' + rows.length;
+      sec.hidden = !!word && !shown;
+    };
+    kinds.push(paint); paint();
+    body.append(sec);
+  }
+  if (q) q.oninput = () => kinds.forEach(p => p());
+}
+
+// Returns: a spending limit row: "Spending limit $[5.00] · $1.20 spent" with Save, saving with
+// save(usd) (a Promise of {error} or anything else for done).
+function entryLimitRow(label, max, spent, save, part){
+  const r = el('div', 'es-limit'); r.dataset.part = part;
+  const id = part + '-input';
+  const lab = el('label', null, label + ' $'); lab.htmlFor = id;
+  const inp = el('input'); inp.type = 'number'; inp.min = '0.5'; inp.step = '0.5'; inp.id = id; inp.value = Number(max).toFixed(2);
+  inp.dataset.part = part + '-usd';
+  const ok = esButton('Save', 'small', part + '-save');
+  const said = el('span', 'es-sub', esUsd(spent) + ' spent so far'); said.dataset.part = part + '-spent';
+  const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status');
+  ok.onclick = async () => { ok.disabled = true; msg.textContent = '';
+    const out = await save(Number(inp.value)).catch(x => ({error: String(x)}));
+    ok.disabled = false; if (out && out.error) msg.textContent = out.error; };
+  r.append(lab, inp, ok, said, msg);
+  return r;
+}
+
+// What each state of a service looks like (its dot).
+const ES_DOT = {answering: 'on', asking: 'warn', starting: 'warn', limit: 'warn', retrying: 'warn',
+  needs_bot: '', needs_who: 'warn', needs_model: 'warn', off: ''};
+
+// Returns: service sv's block in entry e's Setup (see the header). accounts: the entry's
+// accounts by id (for Connect); redraw() draws the Setup again.
+function entryServiceBlock(e, sv, accounts, redraw){
+  const box = el('div', 'es-box'); box.dataset.part = 'entry-service'; box.dataset.service = sv.id; box.dataset.state = sv.state;
+  // What it is for, above where it is (unless the line says it already).
+  if (sv.state !== 'needs_bot') box.append(el('p', 'es-sub', sv.for));
+  const line = el('div', 'es-status'); line.setAttribute('role', 'status');
+  const words = el('b', null, sv.line); words.dataset.part = 'entry-service-line';
+  line.append(setDot(ES_DOT[sv.state] || ''), words); box.append(line);
+  const acts = el('div', 'es-acts'); acts.dataset.part = 'entry-service-actions';
+  const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-service-msg';
+  const connect = (a, words) => {
+    const acc = accounts[a.id]; if (!acc) return;
+    const b = esButton(words, 'small', 'entry-service-connect'); b.dataset.account = a.id;
+    b.onclick = () => entryAccountPop(acc, () => redraw()); acts.append(b);
+  };
+  const needs = sv.state === 'needs_bot' || sv.state === 'needs_who';
+  if (sv.state === 'needs_bot') for (const a of sv.accounts) connect(a, 'Connect ' + a.platform);
+  if (sv.state === 'needs_who') for (const a of sv.accounts.filter(x => x.state === 'who')) connect(a, 'Choose who on ' + a.platform);
+  if (sv.state === 'asking' && sv.run_id) {
+    const b = esButton('Answer', 'primary small', 'entry-service-answer');
+    b.onclick = () => { if (typeof catalogPop !== 'undefined' && catalogPop) catalogPop.dismiss(false); open('entryrun', sv.run_id); };
+    acts.append(b);
+  }
+  // One labelled button, only once what it needs is there (or to turn it back on).
+  if (!needs || !sv.on) {
+    const t = esButton(sv.on ? 'Turn off' : 'Turn on', sv.on ? 'small' : 'primary small', 'entry-service-turn');
+    t.title = sv.on ? 'Stop ' + sv.name + ' answering until you turn it on again' : 'Let ' + sv.name + ' answer again';
+    t.onclick = async () => { t.disabled = true; msg.textContent = sv.on ? 'Turning off…' : 'Turning on…';
+      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/services/' + sv.id, {on: !sv.on}).catch(x => ({error: String(x)}));
+      if (!out || out.error) { t.disabled = false; msg.textContent = (out && out.error) || 'It could not be changed.'; return; }
+      announce(out.service.line); redraw(); };
+    acts.append(t);
+  }
+  // Bots set up but not ready, beside one that is: what to do about them.
+  if (!needs && sv.on) for (const a of sv.accounts.filter(x => x.state === 'who')) connect(a, 'Choose who on ' + a.platform);
+  if (sv.run_id) {
+    const s = setLink('See its activity'); s.dataset.part = 'entry-service-activity';
+    s.onclick = () => entryServiceActivity(e, sv);
+    acts.append(s);
+  }
+  acts.append(msg); box.append(acts);
+  if (sv.notice) { const p = el('p', 'problem', sv.notice); p.dataset.part = 'entry-service-notice'; box.append(p); }
+  if (!needs) box.append(entryLimitRow('Spending limit', sv.max_usd, sv.spent_usd, async usd => {
+    const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/services/' + sv.id, {max_usd: usd});
+    if (!out.error) { announce('Spending limit saved.'); redraw(); }
+    return out;
+  }, 'entry-service-limit'));
+  if ((sv.events || []).length) {
+    const ul = el('ul', 'es-events'); ul.dataset.part = 'entry-service-events';
+    for (const ev of sv.events.slice(0, 4)) ul.append(el('li', null, esAgo(ev.at) + ': ' + ev.words));
+    box.append(ul);
+  }
+  return box;
+}
+
+// Opens service sv's activity: what its latest run did, in words, and Haskap's own events.
+async function entryServiceActivity(e, sv){
+  const s = setPop(sv.name + '’s ' + sv.service_name, {wide: true, part: 'entry-service-activity-pop'});
+  const list = el('ul', 'es-events'); list.dataset.part = 'entry-service-activity-list'; s.body.append(list);
+  try {
+    const d = await api('/api/entries/' + encodeURIComponent(e.id) + '/services/' + sv.id + '/activity');
+    for (const ev of (d.service.events || [])) list.append(el('li', null, esAgo(ev.at) + ': ' + ev.words));
+    const evs = (d.events || []).slice(-60).reverse();
+    if (evs.length) { s.body.append(el('h5', null, 'What its latest run did')); const ul = el('ul', 'es-events'); ul.dataset.part = 'entry-service-run-events';
+      for (const ev of evs) ul.append(el('li', null, (ev.at ? String(ev.at).replace('T', ' ').slice(0, 16) + ': ' : '') + ev.text)); s.body.append(ul); }
+    if (!list.childNodes.length && !evs.length) list.append(el('li', null, 'Nothing recorded yet.'));
+  } catch (err) { s.body.append(el('p', 'problem', 'Could not read it. ' + err)); }
+  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
 }
 
 // Returns: the Licence group of a Setup for licence l of entry e (harness.entries.licence_accept):
@@ -148,115 +440,161 @@ function entryLicenceGroup(e, l, done){
   return g;
 }
 
+// Returns: the scheduled jobs group (jobs: harness.entries.schedules.jobs_view) of entry e.
+function entryJobsGroup(e, jobs, redraw){
+  const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-schedules';
+  g.append(el('h5', null, 'Scheduled jobs (Haskap runs each at its time)'));
+  const box = el('div', 'es-box');
+  for (const j of jobs.jobs || []) {
+    const r = el('div', 'es-job'); r.dataset.part = 'entry-schedule'; r.dataset.job = j.id; r.dataset.on = j.on ? '1' : '0';
+    const top = el('div', 'es-row');
+    const n = el('div', 'es-grow'); n.append(el('b', null, j.name));
+    const when = [j.when, j.on ? (j.next ? 'next ' + j.next : '') : 'turned off'].filter(Boolean).join(' · ');
+    n.append(el('div', 'es-sub', when));
+    const t = esButton(j.on ? 'Turn off' : 'Turn on', 'small', 'entry-schedule-turn');
+    t.setAttribute('aria-label', (j.on ? 'Turn off ' : 'Turn on ') + j.name);
+    const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status');
+    t.onclick = async () => { t.disabled = true;
+      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/jobs/' + encodeURIComponent(j.id), {on: !j.on}).catch(x => ({error: String(x)}));
+      if (!out || out.error) { t.disabled = false; msg.textContent = (out && out.error) || 'It could not be changed.'; return; }
+      announce(j.name + (j.on ? ' is turned off.' : ' is turned on.')); redraw(); };
+    top.append(n, setTag(j.on ? 'On' : 'Off', j.on ? 'ok' : ''), t);
+    r.append(top);
+    const more = [j.added, j.last].filter(Boolean).join(' ');
+    if (more) r.append(el('p', 'es-sub', more));
+    r.append(msg); box.append(r);
+  }
+  if (!(jobs.jobs || []).length) box.append(el('p', 'es-sub', 'None yet. ' + e.name + ' adds a job when you ask it to do something at a time.'));
+  const lim = jobs.limit || {};
+  if (lim.point) {
+    box.append(entryLimitRow('Spending limit for its jobs', lim.max_usd, lim.spent_usd, async usd => {
+      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/schedule-limit', {max_usd: usd});
+      if (!out.error) { announce('Spending limit saved.'); redraw(); }
+      return out;
+    }, 'entry-schedule-limit'));
+    if ((lim.events || []).length) {
+      const ul = el('ul', 'es-events'); ul.dataset.part = 'entry-schedule-events';
+      for (const ev of lim.events.slice(0, 3)) ul.append(el('li', null, esAgo(ev.at) + ': ' + ev.words));
+      box.append(ul);
+    }
+  }
+  g.append(box);
+  return g;
+}
+
+// Returns: the packages and Python extras part of what entry e keeps (s: its Setup), with Add
+// extra as an install shown inline.
+function entryPackagesGroup(e, s, redraw){
+  const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-packages-group';
+  if ((s.packages || []).length) {
+    const d = el('details', 'es-details'); d.dataset.part = 'entry-setup-packages';
+    d.append(el('summary', null, 'Packages it installed: ' + s.packages.length + ' (each checked against its sha256)'));
+    for (const p of s.packages) d.append(el('div', 'es-mono', p.name + ' ' + p.version + (p.sha256 ? ' · sha256 ' + p.sha256.slice(0, 16) + '…' : '')));
+    g.append(d);
+  }
+  const ex = s.extras || {};
+  if (!((ex.available || []).length || (ex.installed || []).length || (ex.refused || []).length || (ex.own || []).length)) return g.childNodes.length ? g : null;
+  const xg = el('div', 'es-box'); xg.dataset.part = 'entry-setup-extras';
+  xg.append(el('b', null, 'Python extras'), el('p', 'es-sub', 'Only what its own lock pins, each file checked against its sha256; what the lock pins only as source is built here, in its sandbox.'));
+  const names = (ex.installed || []).map(p => p.name + (p['for'] ? ' (for ' + String(p['for']).replace(/^.*\[(.*)\]$/, '$1') + ')' : ''));
+  if (names.length || (ex.own || []).length) {
+    const p = el('p', null, 'Added: ' + [...names, ...(ex.own || []).map(x => x + ' (by its own installer)')].join(', ') + '.');
+    p.dataset.part = 'entry-extras-added'; xg.append(p);
+    const d = el('details', 'es-details'); d.dataset.part = 'entry-extras-hashes';
+    d.append(el('summary', null, 'Versions and checks'));
+    for (const p of ex.installed || []) { const r = el('div', 'es-mono', p.name + ' ' + p.version + (p.source ? ' · built from source' : '') + (p.commit ? ' · commit ' + String(p.commit).slice(0, 12) : ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…')); r.dataset.part = 'entry-extra'; if (p.source) r.dataset.source = '1'; d.append(r); }
+    if ((ex.own || []).length) { const o = el('div', 'es-mono', 'Added by its own installer when a tool asked: ' + ex.own.join(', ') + ' (every file checked against its lock)'); o.dataset.part = 'entry-extra-own'; d.append(o); }
+    xg.append(d);
+  }
+  for (const r of (ex.refused || []).slice(0, 10)) {
+    const p = el('p', 'es-sub'); p.dataset.part = 'entry-extra-refused';
+    p.textContent = 'Not added: ' + r.request + (r.where === 'run' ? ' (asked for while it worked)' : '') + '. ' + sentence(r.why);
+    xg.append(p);
+  }
+  if ((ex.available || []).length) {
+    const row = el('div', 'es-row');
+    const pick = el('select'); pick.dataset.part = 'entry-extra-pick'; pick.setAttribute('aria-label', 'Python extra to add');
+    for (const n of ex.available) { const o = el('option', null, n); o.value = n; pick.append(o); }
+    const add = esButton('Add extra', 'small', 'entry-extra-add');
+    const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-extra-msg';
+    add.onclick = async () => { add.disabled = pick.disabled = true; msg.textContent = 'Checking it against its lock…';
+      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/extras', {request: e.id + '[' + pick.value + ']'}).catch(x => ({error: String(x)}));
+      if (!out || out.error || !out.job) { add.disabled = pick.disabled = false; msg.textContent = (out && out.error) || 'It could not be added.'; return; }
+      entryExtraFollow(e, out.job, msg, () => { add.disabled = pick.disabled = false; redraw(); });
+    };
+    row.append(pick, add, msg); xg.append(row);
+  }
+  g.append(xg);
+  return g;
+}
+
+// Follows adding a Python extra (its setup step `job`) inline in msg until it ends, then done().
+async function entryExtraFollow(e, job, msg, done){
+  for (;;) {
+    let j; try { j = await api('/api/entries/' + encodeURIComponent(e.id) + '/extras/' + encodeURIComponent(job)); }
+    catch (err) { msg.textContent = 'Could not read how it is going: ' + err; return; }
+    msg.textContent = j.words; msg.dataset.state = j.state;
+    if (j.state !== 'adding' || !msg.isConnected) { if (j.state !== 'adding') { announce(j.words); setTimeout(done, 1200); } return; }
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
 // Draws entry e's Setup into box (after its facts): an installed one's, or, for one not
 // installed, the licence it asks to be accepted before it is installed (nothing when none).
 async function drawEntrySetup(box, e){
-  box.textContent = '';
-  if (!e.installed && !e.licence_accept) return;
   let d; try { d = await api('/api/entries/' + encodeURIComponent(e.id) + '/setup'); } catch (_) { return; }
-  const s = d.setup; if (!s) return;
+  const s = d.setup; if (!s) { box.textContent = ''; return; }
   const sec = el('section', 'es-setup'); sec.dataset.part = 'entry-setup'; sec.id = 'entry-setup-' + e.id;
-  const h = el('h4', null, 'Setup'); h.id = 'entry-setup-h-' + e.id; sec.setAttribute('aria-labelledby', h.id); sec.append(h);
+  // One "Setup" heading per page: under the catalog's own Setup facts, this part goes on.
+  const page = box.closest('[data-part=catalog-entry]');
+  const h = el('h4', null, page && page.querySelector('section.cat-setup') ? 'Its services, accounts and what it keeps' : 'Setup');
+  h.id = 'entry-setup-h-' + e.id; sec.setAttribute('aria-labelledby', h.id); sec.append(h);
   const redraw = () => drawEntrySetup(box, e);
   const group = (title, part) => { const g = el('div', 'es-group'); g.dataset.part = part; g.append(el('h5', null, title)); sec.append(g); return g; };
   if (s.licence) sec.append(entryLicenceGroup(e, s.licence, l => { if (e.licence_accept) e.licence_accept.accepted = l.accepted; redraw(); }));
-  if (!s.installed) { box.append(sec); return; }
+  if (!s.installed) { box.replaceChildren(sec); return; }
+  const accounts = Object.fromEntries((s.accounts || []).map(a => [a.id, a]));
+  const forService = new Set((d.services || []).flatMap(sv => (sv.accounts || []).map(a => a.id)));
+  for (const sv of d.services || []) {
+    const g = group('Its ' + sv.service_name, 'entry-setup-services');
+    g.append(entryServiceBlock(e, sv, accounts, redraw));
+  }
   if ((s.accounts || []).length) {
-    const g = group('Accounts', 'entry-setup-accounts');
-    for (const a of s.accounts) g.append(entryAccountRow(a, redraw));
-  }
-  if ((s.services || []).length) {
-    const g = group('Services', 'entry-setup-services');
-    for (const sv of s.services) {
-      const run = (d.running || {})[sv.id];
-      const r = el('div', 'es-row'); r.dataset.part = 'entry-service'; r.dataset.service = sv.id;
-      const gg = el('div', 'es-grow'); gg.append(el('b', null, sv.id), el('div', 'dim', sv.summary));
-      const msg = el('span', 'dim'); msg.setAttribute('role', 'status');
-      r.append(gg, setTag(run ? 'Running' : 'Stopped', run ? 'ok' : ''));
-      if (run) {
-        const o = el('button', 'small', 'Open run (Stop is there)'); o.type = 'button'; o.dataset.part = 'entry-service-open';
-        o.onclick = () => { if (catalogPop) catalogPop.dismiss(false); open('entryrun', run); }; r.append(o);
-      } else {
-        const b = el('button', 'small primary', 'Start'); b.type = 'button'; b.dataset.part = 'entry-service-start';
-        b.onclick = async () => { b.disabled = true; msg.textContent = 'Starting…';
-          const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/services/' + sv.id + '/start', {}).catch(x => ({error: String(x)}));
-          if (!out || out.error || !out.run_id) { b.disabled = false; msg.textContent = (out && out.error) || 'It could not be started.'; return; }
-          redraw(); };
-        r.append(b);
-      }
-      r.append(msg); g.append(r);
+    const mine = s.accounts.filter(a => forService.has(a.id)), rest = s.accounts.filter(a => !forService.has(a.id));
+    if (mine.length) {
+      const g = group('For its ' + ((d.services || [])[0] || {}).service_name + ': ' + mine.map(a => a.name.split(' ')[0]).join(', '), 'entry-setup-accounts');
+      g.dataset.kind = 'service';
+      for (const a of mine) g.append(entryAccountRow(a, redraw));
+    }
+    if (rest.length) {
+      const g = group(mine.length ? 'Optional extras: ' + rest.map(a => a.name).join(', ') : 'Accounts', 'entry-setup-accounts');
+      g.dataset.kind = 'optional';
+      for (const a of rest) g.append(entryAccountRow(a, redraw));
     }
   }
-  if ((s.schedules || []).length) {
-    const g = group('Scheduled jobs (Haskap starts a run at each time)', 'entry-setup-schedules');
-    for (const j of s.schedules) {
-      const r = el('div', 'es-row'); r.dataset.part = 'entry-schedule';
-      r.append(el('span', 'es-grow', j.name || j.id), el('span', 'dim', (j.schedule || '') + (j.next ? ' · next ' + j.next : '')),
-        setTag(j.enabled ? 'On' : 'Off', j.enabled ? 'ok' : ''));
-      g.append(r);
-    }
-  }
+  if (d.jobs) sec.append(entryJobsGroup(e, d.jobs, redraw));
   if (s.home) {
     const g = group('What it keeps across runs', 'entry-setup-home');
-    const files = el('div', 'es-files'); files.dataset.part = 'entry-setup-files';
-    for (const p of s.memory || []) files.append(entryHomeChip(e.id, e.name, p));
-    for (const p of s.skills || []) files.append(entryHomeChip(e.id, e.name, p));
-    g.append(files.childNodes.length ? files : el('p', 'dim', 'Nothing yet: its memory and skills appear here after its runs.'));
-    if ((s.packages || []).length) {
-      const pk = el('div'); pk.dataset.part = 'entry-setup-packages';
-      pk.append(el('div', 'dim', 'Packages it installed (each checked against its sha256)'));
-      for (const p of s.packages) pk.append(el('div', 'es-mono', p.name + ' ' + p.version + (p.sha256 ? ' · sha256 ' + p.sha256.slice(0, 16) + '…' : '')));
-      g.append(pk);
-    }
-    const ex = s.extras || {};
-    if ((ex.available || []).length || (ex.installed || []).length || (ex.refused || []).length || (ex.own || []).length) {
-      const xg = el('div'); xg.dataset.part = 'entry-setup-extras';
-      xg.append(el('div', 'dim', 'Python extras (only what its own lock pins, each wheel checked against its sha256)'));
-      for (const p of ex.installed || []) { const r = el('div', 'es-mono', p.name + ' ' + p.version + (p.source ? ' · built from source' : '') + (p.commit ? ' · commit ' + String(p.commit).slice(0, 12) : ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…') + (p['for'] ? ' · for ' + p['for'] : '')); r.dataset.part = 'entry-extra'; if (p.source) r.dataset.source = '1'; xg.append(r); }
-      if ((ex.own || []).length) {
-        const o = el('div', 'es-mono', 'Added by its own installer when a tool asked: ' + ex.own.join(', ') + ' (every file checked against its lock)');
-        o.dataset.part = 'entry-extra-own'; xg.append(o);
-      }
-      if ((ex.available || []).length) {
-        const row = el('div', 'es-row');
-        const pick = el('select'); pick.dataset.part = 'entry-extra-pick'; pick.setAttribute('aria-label', 'Python extra to add');
-        for (const n of ex.available) { const o = el('option', null, n); o.value = n; pick.append(o); }
-        const add = el('button', 'small', 'Add extra'); add.type = 'button'; add.dataset.part = 'entry-extra-add';
-        const msg = el('span', 'dim'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-extra-msg';
-        add.onclick = async () => { add.disabled = true; msg.textContent = 'Checking it against its lock…';
-          const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/extras', {request: 'hermes-agent[' + pick.value + ']'}).catch(x => ({error: String(x)}));
-          if (!out || out.error || !out.run_id) { add.disabled = false; msg.textContent = (out && out.error) || 'It could not be installed.'; return; }
-          msg.textContent = 'Installing in a run of its own' + ((out.source || []).length ? ' (building ' + out.source.join(', ') + ' from source)' : '') + '; it is listed here when the run ends.';
-          const o = el('button', 'small', 'Open run'); o.type = 'button'; o.dataset.part = 'entry-extra-run';
-          o.onclick = () => { if (catalogPop) catalogPop.dismiss(false); open('entryrun', out.run_id); }; row.append(o); };
-        row.append(pick, add, msg); xg.append(row);
-      }
-      for (const r of (ex.refused || []).slice(0, 10)) {
-        const d = el('div', 'problem'); d.dataset.part = 'entry-extra-refused';
-        d.textContent = 'Refused ' + r.request + (r.where === 'run' ? ' (asked in a run)' : '') + ': ' + r.why;
-        xg.append(d);
-      }
-      g.append(xg);
-    }
-    if (s.has_data) {
-      const del = el('button', 'danger small', 'Delete what it keeps'); del.type = 'button'; del.dataset.part = 'entry-setup-delete';
-      const ask = el('span', 'dim'); ask.setAttribute('role', 'status');
-      del.onclick = async () => {
-        if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Delete its memory, skills, jobs and packages?'; ask.textContent = 'This cannot be undone.'; return; }
-        del.disabled = true;
-        const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/home/delete', {confirm: true}).catch(x => ({error: String(x)}));
-        if (out && out.error) { ask.textContent = out.error; del.disabled = false; return; }
-        redraw();
-      };
-      const row = el('div', 'es-row'); row.append(del, ask); g.append(row);
-    }
+    const slot = el('div'); slot.dataset.part = 'entry-setup-files'; g.append(slot);
+    api('/api/entry-memory?entry=' + encodeURIComponent(e.id)).then(m => {
+      const k = (m.entries || [])[0];
+      slot.replaceChildren(k && (k.groups || []).length ? entryKeptBlock(k, {changed: redraw})
+        : el('p', 'es-sub', 'Nothing yet: its memory and skills appear here after its runs.'));
+    }).catch(err => slot.replaceChildren(el('p', 'problem', 'Could not read what it keeps: ' + err)));
+    const pk = entryPackagesGroup(e, s, redraw); if (pk) g.append(pk);
+  }
+  if ((d.activity || []).length) {
+    const g = group('Done here', 'entry-setup-activity');
+    const ul = el('ul', 'es-events');
+    for (const a of d.activity.slice(0, 6)) ul.append(el('li', null, esAgo(a.at) + ': ' + a.words));
+    g.append(ul);
   }
   if ((s.platforms || []).length) {
     const g = group('Runs on', 'entry-setup-platforms');
     const names = {'linux-x64': 'Linux (x86-64)', 'linux-arm64': 'Linux (ARM64)', 'darwin-x64': 'Mac (Intel)', 'darwin-arm64': 'Mac (Apple silicon)'};
     g.append(el('p', null, s.platforms.map(p => names[p] || p).join(', ')));
   }
-  box.append(sec);
+  box.replaceChildren(sec);
 }
 
 // Settings: one row of the installed entries with something to set up, each a link to its
@@ -276,18 +614,23 @@ async function drawInstalledEntriesRow(page){
   page.append(card);
 }
 
-// Settings > Memory: each installed entry's memory and skill files, under its name, below
-// Haskap's own; nothing when no installed entry has any.
+// Settings > Memory: what each installed entry keeps from run to run, one compact row each
+// (entryKeptBlock), below Haskap's own; nothing when no installed entry keeps anything.
 async function drawEntryMemory(page){
   let d; try { d = await api('/api/entry-memory'); } catch (_) { return; }
   const list = d.entries || []; if (!list.length) return;
   const card = setCard('Catalog entries', 'What installed entries keep from run to run. Each entry reads only its own.', 'memory-entries');
   card.dataset.part = 'memory-entries';
-  for (const x of list) {
-    const files = el('div', 'es-files');
-    for (const f of x.files) files.append(entryHomeChip(x.id, x.name, f.path));
-    const r = setRow(x.name, null, files); r.dataset.part = 'memory-entry'; r.dataset.entry = x.id;
-    card.append(r);
+  for (const k of list) {
+    const r = setRow(null, null);
+    // Forgetting everything it keeps draws its row again from what is left.
+    const draw = kk => r.replaceChildren(entryKeptBlock(kk, {changed: async () => {
+      const got = await api('/api/entry-memory?entry=' + encodeURIComponent(kk.id)).catch(() => null);
+      const next = got && (got.entries || [])[0];
+      if (next && (next.groups || []).length) { if (!r.querySelector('[aria-expanded=true]')) draw(next); }
+      else r.replaceChildren(el('p', 'es-sub', kk.name + ' keeps nothing now.'));
+    }}));
+    draw(k); card.append(r);
   }
   page.append(card);
 }
@@ -306,4 +649,34 @@ function entryAccountsInline(missing, onChange){
     r.append(b); box.append(r);
   }
   return box;
+}
+
+// The corner notifications of entries' services and scheduled jobs (GET /api/entry-services):
+// each event shown there once (when it starts answering, stops, is turned off, reaches its
+// limit, waits for an answer, keeps failing, or a job is skipped), at most every 4 s. The first
+// read in a window shows only what happened in the last two minutes; later ones what is new.
+const ES_NOTICE_KEY = 'haskap-service-notice-at';
+let esNoticeAt = null, esNoticeAsked = 0;
+async function entryServiceNotices(){
+  if (Date.now() - esNoticeAsked < 4000) return;
+  esNoticeAsked = Date.now();
+  let saved = null; try { saved = Number(localStorage.getItem(ES_NOTICE_KEY)) || null; } catch (_) { saved = null; }
+  const after = esNoticeAt != null ? esNoticeAt : saved != null ? saved : 0;
+  let d; try { d = await api('/api/entry-services?after=' + encodeURIComponent(after)); } catch (_) { return; }
+  const floor = esNoticeAt == null ? Math.max(after, (d.now || 0) - 120) : after;
+  let newest = esNoticeAt != null ? esNoticeAt : (d.now || 0);
+  for (const n of d.notices || []) {
+    newest = Math.max(newest, n.at);
+    if (n.at <= floor) continue;
+    const asking = n.kind === 'asking' && n.run;
+    const bad = ['stopped', 'failing', 'limit', 'skipped', 'off'].includes(n.kind);
+    toast({kind: asking ? 'entryrun' : 'catalog', id: asking ? n.run : n.entry, label: (n.entry_name || n.name || n.entry) + (n.point === 'cron' ? '’s scheduled jobs' : ''),
+      runState: 'service', meta: n.words, dot: n.kind === 'answering' ? 'ok' : asking ? 'warn' : bad ? 'err' : '', part: 'service-toast'});
+    // Opening it closes an entry's pop-up first: a question opens its run's question panel.
+    const t = $('#toasts').lastElementChild;
+    if (t) { const go = t.onclick; t.dataset.kind = n.kind;
+      t.onclick = () => { if (typeof catalogPop !== 'undefined' && catalogPop) catalogPop.dismiss(false); go(); }; }
+  }
+  esNoticeAt = newest;
+  try { localStorage.setItem(ES_NOTICE_KEY, String(newest)); } catch (_) {}
 }

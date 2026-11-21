@@ -142,7 +142,8 @@ def test_settings_memory_lists_edits_confirms_and_deletes_facts(journey, tmp_pat
         page.js(f"""document.querySelector('[data-part=memory-project][data-project="{path}"] td').click();
             const sw = await until(() => document.getElementById('memory-project-switch'), 15000);
             await until(() => document.querySelectorAll('[data-part=memory-project-pop] [data-part=memory-files] li').length === 2);
-            sw.click(); await until(() => sw.getAttribute('aria-checked') === 'false' && !sw.disabled, 15000); return 1""")
+            sw.querySelector('button[data-value=off]').click();
+            await until(() => sw.dataset.on === '0' && !sw.dataset.busy, 15000); return 1""")
         assert not memory.settings.is_on(path)
         assert "keep replies short" not in [f.text for f in memory.current(path)]
         page.press("Escape")
@@ -255,6 +256,151 @@ def test_the_questions_turn_memory_off_for_the_run(journey, tmp_path, monkeypatc
         assert any(m.strip().endswith("Yes") for m in said), said
         assert started["memory"] is True and KNOWS in wf["nodes"][0]["task"], wf["nodes"][0]
         assert "pytest -q" in wf["nodes"][0]["task"] and "no new deps" in wf["nodes"][0]["task"]
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+SHOTS = __import__("pathlib").Path(
+    "/tmp/claude-1000/-home-raymondl-Documents-haskap/aafc8f2e-6288-4a0f-80f9-74ce7ff147ab/"
+    "scratchpad/shots/memory-gateway")
+SKILLS = ["apple-notes", "imessage", "github", "obsidian", "pdf", "maps", "spike", "arxiv",
+          "humanizer", "p5js", "xurl", "dogfood"] + [f"tool-{n:02d}" for n in range(35)]
+
+
+def _hermes_home(monkeypatch, tmp_path):
+    from tests.ui.test_entry_setup_ui import _installed
+
+    _installed(monkeypatch, tmp_path)
+    from harness.entries import homes
+
+    h = homes.home("hermes-agent")
+    for n, slug in enumerate(SKILLS):
+        d = h / "skills" / ("apple" if slug in ("apple-notes", "imessage") else "misc") / slug
+        d.mkdir(parents=True)
+        head = {"apple-notes": "# Apple Notes", "imessage": "# iMessage",
+                "github": "# GitHub"}.get(slug, "")
+        d.joinpath("SKILL.md").write_text(f"---\nname: {slug}\ndescription: Skill number {n}.\n"
+                                          f"---\n{head}\n\nHow to use **{slug}**.\n")
+    (h / "memories" / "USER.md").write_text("Prefers short answers\n")
+    return h
+
+
+# Every control on Settings > Memory says its state in words, changes the real setting and is
+# saved; Everywhere (notes for every project) turned on is given again; the setting for new
+# projects never changes a listed project; and what installed entries keep is one row each,
+# shown by kind with readable names, a search box and Show all, each opening as Markdown.
+def test_memory_controls_say_their_state_and_entries_are_listed_by_kind(journey, tmp_path,
+                                                                        monkeypatch):
+    from harness.memory import settings as ms
+
+    # (Its data folder first: memory is kept there too.)
+    h = _hermes_home(monkeypatch, tmp_path)
+    path, _t, _s, _d = _setup(journey, tmp_path, monkeypatch)
+    memory.add_note("*", "keep replies short")
+    # As the owner's were: Everywhere and the project off, memory on for new projects.
+    ms.save(project="*", on=False)
+    ms.save(project=path, on=False)
+    other = tmp_path / "other"
+    other.mkdir()
+    memory.add_note(str(other.resolve()), "other project note")
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    page = _page(journey, tmp_path)
+    choice = """(sel) => { const g = document.querySelector(sel);
+        return {on: g.dataset.on, pressed: [...g.querySelectorAll('button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent),
+                titles: [...g.querySelectorAll('button')].map(b => b.title), label: g.getAttribute('aria-label')}; }"""
+    try:
+        page.js("location.hash = '#settings/memory';"
+                " await until(() => document.querySelector('[data-part=memory-project][data-project=\"*\"] [data-part=memory-project-on]'), 20000); return 1")
+        got = page.js(f"""const c = {choice};
+            return {{top: c('[data-part=memory-default-on]'),
+                    every: c('[data-part=memory-project][data-project="*"] [data-part=memory-project-on]'),
+                    proj: c('[data-part=memory-project][data-project="{path}"] [data-part=memory-project-on]'),
+                    head: [...document.querySelectorAll('#memory-table th')].map(t => t.textContent),
+                    everyText: document.querySelector('[data-part=memory-project][data-project="*"]').innerText,
+                    switches: document.querySelectorAll('[data-part=settings] [role=switch]').length,
+                    topText: document.querySelector('[data-part=memory-settings]').innerText}}""")
+        assert got["top"]["on"] == "1" and got["top"]["pressed"] == ["On"], got
+        assert got["every"]["on"] == "0" and got["proj"]["on"] == "0", got
+        assert got["every"]["pressed"] == ["Off"] and got["every"]["label"] == "Notes for every project", got
+        assert got["proj"]["titles"] == ["Turn memory on for project", "Turn memory off for project"], got
+        assert got["head"][-1] == "Memory" and got["switches"] == 0, got
+        assert "Notes you keep for every project" in got["everyText"], got
+        assert "Memory for new projects" in got["topText"] and "own On or Off" in got["topText"], got
+        # Everywhere: On is saved and honoured (its note is given again).
+        assert "keep replies short" not in [f.text for f in memory.current(str(other.resolve()))]
+        page.js("""const g = document.querySelector('[data-part=memory-project][data-project="*"] [data-part=memory-project-on]');
+            g.querySelector('[data-value=on]').click(); await until(() => g.dataset.on === '1' && !g.dataset.busy, 15000); return 1""")
+        assert ms.current()["projects"]["*"] is True
+        assert "keep replies short" in [f.text for f in memory.current(str(other.resolve()))]
+        # The setting for new projects: Off changes no listed project, only new ones.
+        page.js("""const g = document.querySelector('[data-part=memory-default-on]');
+            g.querySelector('[data-value=off]').click(); await until(() => g.dataset.on === '0' && !g.dataset.busy, 15000); return 1""")
+        assert ms.current()["default_on"] is False
+        assert ms.is_on(str(other.resolve())) and ms.is_on("*") and not ms.is_on(path)
+        assert not ms.is_on(str((tmp_path / "brand-new").resolve()))
+        # Seen again after a reload: the saved state.
+        page.js("location.reload(); return 1")
+        page.js("await until(() => document.querySelector('[data-part=memory-project][data-project=\"*\"] [data-part=memory-project-on]'), 20000); return 1")
+        got = page.js(f"""const c = {choice};
+            return {{top: c('[data-part=memory-default-on]').on, every: c('[data-part=memory-project][data-project="*"] [data-part=memory-project-on]').on}}""")
+        assert got == {"top": "0", "every": "1"}, got
+        page.js("document.querySelector('[data-part=memory-default-on] [data-value=on]').click();"
+                " await until(() => document.querySelector('[data-part=memory-default-on]').dataset.on === '1'); return 1")
+        # What installed entries keep: one row, Show lists it by kind with readable names.
+        page.js("await until(() => document.querySelector('[data-part=memory-entries] [data-part=memory-entry]'), 15000); return 1")
+        row = page.js("return document.querySelector('[data-part=memory-entries] [data-part=memory-entry-summary]').innerText")
+        assert row.startswith("Hermes Agent · 47 skills, 2 memory files, 1 scheduled job") and "changed" in row, row
+        assert not page.js("return [...document.querySelectorAll('[data-part=memory-entries] button')].some(b => /SKILL\\.md/.test(b.textContent))")
+        got = page.js("""document.querySelector('[data-part=memory-entry-show]').click();
+            await until(() => !document.querySelector('[data-part=memory-entry-body]').hidden);
+            const body = document.querySelector('[data-part=memory-entry-body]');
+            const vis = k => [...body.querySelectorAll('[data-kind=' + k + '] [data-part=memory-entry-item]')].filter(li => !li.hidden);
+            return {kinds: [...body.querySelectorAll('[data-part=memory-entry-kind]')].map(s => s.dataset.kind),
+                    skills: vis('skills').map(li => li.querySelector('b').textContent),
+                    memory: vis('memory').map(li => li.querySelector('b').textContent),
+                    more: body.querySelector('[data-kind=skills] [data-part=memory-entry-more]').textContent,
+                    search: !!body.querySelector('[data-part=memory-entry-search]')}""")
+        assert got["kinds"] == ["skills", "memory", "jobs", "other"], got
+        assert len(got["skills"]) == 10 and got["skills"][:3] == ["Apple Notes", "Arxiv", "Dogfood"], got
+        assert got["memory"] == ["Its notes", "What it knows about you"], got
+        assert got["more"] == "Show all 47" and got["search"], got
+        for theme in ("light", "dark"):
+            page.js(f"document.documentElement.setAttribute('data-theme', '{theme}'); await new Promise(r => setTimeout(r, 200)); return 1")
+            for w, hh in ((1280, 900), (390, 844)):
+                page.size(w, hh)
+                # Nothing wider than the page, the settings' own scrolling box included.
+                wide = page.js("return [document.documentElement.scrollWidth > innerWidth + 1 ? 'page' : '',"
+                               " ...[...document.querySelectorAll('[data-part=settings] *')].filter(n =>"
+                               " n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX !== 'visible'"
+                               " && !n.matches('select,input,textarea,pre,code,.set-seg') && !n.closest('[data-part=settings-nav]'))"
+                               ".map(n => n.tagName + '.' + n.className + ' ' + n.scrollWidth + '>' + n.clientWidth)].filter(Boolean)")
+                assert not wide, (theme, w, wide)
+                page.js("document.querySelector('[data-part=memory-settings]').scrollIntoView(); return 1")
+                page.shot(SHOTS / f"memory-top-{theme}-{w}.png")
+                page.js("document.querySelector('[data-part=memory-entries]').scrollIntoView(); return 1")
+                page.shot(SHOTS / f"memory-entries-{theme}-{w}.png")
+        page.js("document.documentElement.removeAttribute('data-theme'); return 1")
+        page.size(1280, 900)
+        got = page.js("""const body = document.querySelector('[data-part=memory-entry-body]');
+            body.querySelector('[data-kind=skills] [data-part=memory-entry-more]').click();
+            const all = [...body.querySelectorAll('[data-kind=skills] [data-part=memory-entry-item]')].filter(li => !li.hidden).length;
+            const q = body.querySelector('[data-part=memory-entry-search]'); q.value = 'imess'; q.dispatchEvent(new Event('input'));
+            const hits = [...body.querySelectorAll('[data-part=memory-entry-item]')].filter(li => !li.hidden).map(li => li.querySelector('b').textContent);
+            return {all, hits}""")
+        assert got == {"all": 47, "hits": ["iMessage"]}, got
+        # Open renders it as Markdown; Forget asks, then forgets it.
+        page.js("""const li = [...document.querySelectorAll('[data-part=memory-entry-item]')].find(li => !li.hidden);
+            li.querySelector('[data-part=memory-entry-open]').click();
+            await until(() => document.querySelector('[data-part=entry-home-doc] strong'), 10000); return 1""")
+        assert page.js("return document.querySelector('[data-part=entry-home-doc] strong').textContent") == "imessage"
+        page.press("Escape")
+        page.js("""await until(() => !document.querySelector('[data-part=entry-home-file-pop]'));
+            const li = [...document.querySelectorAll('[data-part=memory-entry-item]')].find(li => !li.hidden);
+            const f = li.querySelector('[data-part=memory-entry-item-forget]'); f.click();
+            await until(() => f.textContent === 'Forget it?'); f.click();
+            await until(() => !li.isConnected, 10000); return 1""")
+        assert not (h / "skills" / "apple" / "imessage").exists()
         assert not page.errors, page.errors
     finally:
         page.close()

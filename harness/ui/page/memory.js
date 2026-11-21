@@ -1,11 +1,15 @@
 // harness/ui/page/memory.js
-// Purpose: Settings > Memory: memory on or off (for new projects), what guests get from memory,
-//   which kinds of fact are kept; then every project Haskap knows (not only the window's), with
-//   "Everywhere" first, searched, sorted and shown a page at a time with Show more (so a hundred
+// Purpose: Settings > Memory: memory for new projects (On | Off: what a project Haskap has not
+//   seen starts with; projects already listed keep their own), what guests get from memory,
+//   which kinds of fact are kept (Kept | Not kept each); then every project Haskap knows (not
+//   only the window's), with "Everywhere" (notes for every project, given to each one with
+//   memory on) first, searched, sorted and shown a page at a time with Show more (so a hundred
 //   projects and more work): each row its name, folder, memory files (facts.md, decisions.md,
-//   notes.md, built from the facts), when it was last used and its switch. A file opens in a
-//   pop-up rendered as Markdown (Edit facts lists each fact with Edit, Delete and Still true); a
-//   row opens the project's pop-up with its files, its switch and Forget this project.
+//   notes.md, built from the facts), when it was last used and its own On | Off ("Same as new
+//   projects" while it never chose). Every choice on this page says its state in words, and its
+//   title what choosing it does (setOnOff); none is a bare switch. A file opens in a pop-up
+//   rendered as Markdown (Edit facts lists each fact with Edit, Delete and Still true); a row
+//   opens the project's pop-up with its files, its On | Off and Forget this project.
 //   Remember something adds a note to a project or everywhere; Forget everything asks in the
 //   page first. Also the switch on Haskap conversation ("Use project memory here") and the start
 //   forms' "Don't use memory for this run" box (memoryRunBox).
@@ -35,6 +39,7 @@ const MEMORY_CSS = `
 .mem-table tr.mem-row{cursor:pointer}
 .mem-table tr.mem-row:hover td{background:var(--accent-soft)}
 .mem-table td.mem-sw,.mem-table td.mem-used{width:1%;white-space:nowrap}
+.mem-table .mem-own{margin-top:3px;font-size:11.5px}.mem-table .mem-own:empty{display:none}
 .mem-table td.mem-files-cell{white-space:nowrap}
 .mem-tools button{white-space:nowrap}
 .mem-files{display:flex;gap:6px;flex-wrap:wrap}
@@ -51,6 +56,14 @@ const MEMORY_CSS = `
 .mem-filelist li:first-child{border-top:0}
 .mem-forget-ask{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
 @media(max-width:700px){.mem-table .mem-used{display:none}.mem-table th,.mem-table td{padding-left:16px;padding-right:12px}}
+/* A phone: each project is a block, its name across, its files and its On | Off under it. */
+@media(max-width:560px){.mem-table thead{display:none}.mem-table,.mem-table tbody{display:block}
+  .mem-table tr.mem-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:center;padding:12px 16px;border-top:1px solid var(--line-soft)}
+  .mem-table td,.mem-table td.mem-sw{display:block;padding:0;border-top:0;width:auto;min-width:0}
+  .mem-table td:first-child{grid-column:1/-1}
+  .mem-table td.mem-files-cell{white-space:normal}
+  .mem-table td.mem-sw{justify-self:end;text-align:right}}
+.set-card[data-part=memory-settings]>.set-status{padding:0 20px 12px}
 `;
 (() => { const s = document.createElement('style'); s.id = 'memory-css'; s.textContent = MEMORY_CSS; document.head.append(s); })();
 
@@ -93,10 +106,12 @@ async function drawMemorySettings(page, mine){
 
   // Memory on for new projects, what guests get, and what is kept.
   const top = setCard(null, null, 'memory-settings'); top.dataset.part = 'memory-settings';
-  const on = setSwitch(!!st.default_on, 'Memory', async next => say(await memorySave({default_on: next}),
-    next ? 'Memory is on for new projects.' : 'Memory is off for new projects.'), 'memory-default-on');
-  on.dataset.part = 'memory-default-on';
-  top.append(setRow('Memory', 'On for new projects too. A project’s own switch is in its row below.', on));
+  const on = setOnOff(!!st.default_on, 'Memory for new projects', async next => say(await memorySave({default_on: next}),
+    next ? 'New projects start with memory on. Projects already listed keep their own setting.'
+      : 'New projects start with memory off. Projects already listed keep their own setting.'),
+    {id: 'memory-default-on', part: 'memory-default-on',
+     action: v => v ? 'New projects start with memory on' : 'New projects start with memory off'});
+  top.append(setRow('Memory for new projects', 'What a project Haskap hasn’t seen before starts with. Each project below has its own On or Off, in its row.', on));
   const guests = el('select'); guests.id = 'memory-guests'; guests.setAttribute('aria-label', 'What guests get from memory');
   guests.dataset.part = 'memory-guests';
   for (const o of st.guest_options || []) { const op = el('option', null, MEMORY_GUEST_WORDS[o.id] || o.name); op.value = o.id; op.selected = o.id === st.guests; guests.append(op); }
@@ -106,10 +121,11 @@ async function drawMemorySettings(page, mine){
   // Which kinds of fact are kept (long: folded).
   const kinds = setFold([el('span', 'set-t', 'What is kept'), el('span', 'set-d', (st.kinds || []).filter(k => k.on).length + ' of ' + (st.kinds || []).length + ' kinds')], [], {id: 'memory-kinds'});
   for (const k of st.kinds || []) {
-    const sw = setSwitch(!!k.on, k.name, async next => { const ok = say(await memorySave({kinds: {[k.id]: next}}), next
+    const sw = setOnOff(!!k.on, k.name, async next => { const ok = say(await memorySave({kinds: {[k.id]: next}}), next
       ? 'Kept from now on: ' + k.name.toLowerCase() + '.' : 'Not kept or given from now on: ' + k.name.toLowerCase() + '. What is already kept stays until you delete it.');
-      if (ok) k.on = next; return ok; });
-    sw.dataset.part = 'memory-kind-' + k.id;
+      if (ok) k.on = next; return ok; },
+      {part: 'memory-kind-' + k.id, on: 'Kept', off: 'Not kept',
+       action: v => (v ? 'Keep ' : 'Stop keeping ') + k.name.toLowerCase()});
     const r = el('div', 'set-kv'); r.append(el('span', null, k.name), sw); kinds.body.append(r);
   }
   top.append(kinds.fold);
@@ -129,8 +145,7 @@ async function drawMemorySettings(page, mine){
   tools.append(q, sort, add);
   const table = el('table', 'mem-table'); table.id = 'memory-table';
   const head = el('thead'), hr = el('tr');
-  for (const [t, cls] of [['Project', ''], ['Files', ''], ['Last used', 'mem-used'], ['', '']]) { const th = el('th', cls || null, t); th.scope = 'col'; hr.append(th); }
-  hr.lastChild.append(el('span', 'sr-only', 'Memory on'));
+  for (const [t, cls] of [['Project', ''], ['Files', ''], ['Last used', 'mem-used'], ['Memory', 'mem-sw-h']]) { const th = el('th', cls || null, t); th.scope = 'col'; hr.append(th); }
   head.append(hr); const body = el('tbody'); body.dataset.part = 'memory-rows';
   table.append(head, body);
   const pager = el('div', 'mem-pager'); pager.id = 'memory-pager'; pager.dataset.part = 'memory-pager';
@@ -195,7 +210,8 @@ async function drawMemorySettings(page, mine){
 function memoryRow(r, reload){
   const tr = el('tr', 'mem-row'); tr.dataset.part = 'memory-project'; tr.dataset.project = r.project; tr.tabIndex = 0;
   tr.setAttribute('aria-label', r.name + (r.everywhere ? '' : ', ' + r.path));
-  const name = el('td'); name.append(el('span', 'set-t', r.name), el('div', 'set-d', r.everywhere ? 'applies to every project' : r.path));
+  const name = el('td'); name.append(el('span', 'set-t', r.name), el('div', 'set-d', r.everywhere
+    ? 'Notes you keep for every project, given to each one with memory on' : r.path));
   const files = el('td', 'mem-files-cell');
   if ((r.files || []).length) {
     const box = el('div', 'mem-files');
@@ -205,17 +221,37 @@ function memoryRow(r, reload){
   } else files.append(el('span', 'set-d', 'nothing yet'));
   const used = el('td', 'mem-used set-d', memoryWhen(r.used));
   const swc = el('td', 'mem-sw');
-  const sw = setSwitch(!!r.on, 'Memory for ' + r.name, async next => {
-    const out = await memorySave({project: r.project, on: next});
-    if (out && out.ok) { r.on = next; announce(next ? 'Memory is on for ' + r.name + '.' : 'Memory is off for ' + r.name + '. Nothing is kept or given.'); return true; }
-    announce((out && out.error) || 'Not saved.'); return false; });
+  // Its own On or Off; one that never chose follows the setting for new projects, and says so.
+  const own = el('div', 'set-d mem-own'); own.dataset.part = 'memory-project-own';
+  const ownWords = () => { own.textContent = r.own || r.everywhere ? '' : 'Same as new projects'; };
+  const sw = memoryProjectChoice(r, next => { r.own = true; ownWords(); announce(memoryChoiceWords(r, next)); },
+    words => announce(words));
   sw.dataset.part = 'memory-project-on';
-  swc.append(sw);
+  ownWords(); swc.append(sw, own);
   tr.append(name, files, used, swc);
   const openIt = () => memoryProjectPop(r, reload);
   tr.onclick = e => { if (e.target.closest('button,a,input')) return; openIt(); };
   tr.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === tr) { e.preventDefault(); openIt(); } };
   return tr;
+}
+
+// What changing project r's memory to `on` did, in words.
+function memoryChoiceWords(r, on){
+  if (r.everywhere) return on ? 'Notes for every project are given to each project with memory on.'
+    : 'Notes for every project are kept, but given to no project.';
+  return on ? 'Memory is on for ' + r.name + '.' : 'Memory is off for ' + r.name + '. Nothing is kept or given.';
+}
+
+// Project r's On | Off (for Everywhere: whether its notes are given), saved at once. done(on) is
+// told a kept change, fail(words) one that was not. Returns: the choice (setOnOff).
+function memoryProjectChoice(r, done, fail){
+  const label = r.everywhere ? 'Notes for every project' : 'Memory for ' + r.name;
+  return setOnOff(!!r.on, label, async next => {
+    const out = await memorySave({project: r.project, on: next});
+    if (out && out.ok) { r.on = next; done(next); return true; }
+    fail((out && out.error) || 'Not saved.'); return false;
+  }, {action: v => r.everywhere ? (v ? 'Give these notes to every project with memory on' : 'Give these notes to no project')
+      : (v ? 'Turn memory on for ' : 'Turn memory off for ') + r.name});
 }
 
 // A memory file's chip: its name; it opens the file in a pop-up. Returns the button.
@@ -267,12 +303,10 @@ async function memoryFilePop(r, name, reload){
 async function memoryProjectPop(r, reload){
   const s = setPop(r.name, {part: 'memory-project-pop'});
   const head = el('div', 'set-kv');
-  const sw = setSwitch(!!r.on, 'Memory for ' + r.name, async next => {
-    const out = await memorySave({project: r.project, on: next});
-    if (out && out.ok) { r.on = next; reload(); return true; }
-    where.textContent = (out && out.error) || 'Not saved.'; return false; });
+  const sw = memoryProjectChoice(r, next => { r.own = true; where.textContent = memoryChoiceWords(r, next); reload(); },
+    words => { where.textContent = words; });
   sw.id = 'memory-project-switch';
-  head.append(el('span', null, (r.everywhere ? 'Applies to every project' : r.path) + (r.used ? ' · last used ' + memoryWhen(r.used) : '')), sw);
+  head.append(el('span', null, (r.everywhere ? 'Notes for every project, given to each one with memory on' : r.path) + (r.used ? ' · last used ' + memoryWhen(r.used) : '')), sw);
   const where = setStatus();
   const list = el('ul', 'mem-filelist'); list.dataset.part = 'memory-files';
   s.body.append(head, list, where);
@@ -320,7 +354,12 @@ function memoryRememberPop(everywhere, rows, reload){
   const whatLab = el('label', 'set-label', 'What to remember'); const t = el('textarea'); t.id = 'memory-remember-text'; t.rows = 4; t.maxLength = 1000;
   t.placeholder = 'For example: we deploy with make ship'; whatLab.append(t);
   const where = setStatus();
-  s.body.append(forLab, whatLab, where);
+  // A note for every project while those are given to none: said before it is kept.
+  const offNote = el('p', 'dim'); offNote.dataset.part = 'memory-remember-off';
+  const noteFor = () => { offNote.textContent = sel.value === '*' && everywhere && !everywhere.on
+    ? 'Notes for every project are off now: this note is kept, but given to no project until you turn them on.' : ''; };
+  sel.onchange = noteFor; noteFor();
+  s.body.append(forLab, whatLab, offNote, where);
   const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = s.close;
   const go = el('button', 'primary', 'Remember'); go.type = 'button'; go.id = 'memory-remember-go';
   go.onclick = async () => {

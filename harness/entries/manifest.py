@@ -612,9 +612,17 @@ class EntryPoint(_Strict):
     # and its page says so. None: the entry's own.
     max_connections: Literal[1, 2] | None = None
     one_connection: str = ""
-    # A long-lived service its entry's page starts and stops (a messaging gateway): run with no
-    # task, under every control of a run, until the person stops it or timeout_s.
+    # A long-lived service (a messaging gateway): Haskap runs it on its own, with no task and
+    # under every control of a run, whenever what it needs is there, until the person turns it
+    # off on its entry's page (harness.entries.services).
     service: bool = False
+    # A service's accounts (some of its entry's ``accounts``): it runs once at least one of them
+    # is connected with who may use it chosen (harness.entries.accounts, a field that ``allows``),
+    # with the ones connected; with none it waits and its page says what to connect. Empty: it
+    # needs no account.
+    service_accounts: tuple[str, ...] = ()
+    # What a person calls the service ("messaging gateway"), for its page's words. "": its id.
+    service_name: str = ""
     # Started by Haskap when one of its entry's scheduled jobs (kept in its home) is due
     # (harness.entries.schedules), with no task, under every control of a run.
     scheduled: bool = False
@@ -644,6 +652,9 @@ class EntryPoint(_Strict):
             if port is None or port.kind != "scan-findings" or not port.required:
                 raise ValueError(f"entry point {self.id!r}: its check's findings must be one "
                                  "of its required outputs, of kind scan-findings")
+        if (self.service_accounts or self.service_name) and not self.service:
+            raise ValueError(f"entry point {self.id!r}: service_accounts and service_name are "
+                             "a service's")
         if (self.max_connections == 1) != bool(self.one_connection.strip()):
             raise ValueError(f"entry point {self.id!r}: max_connections 1 is declared with "
                              "one_connection, the plain reason it takes one connection")
@@ -2000,6 +2011,11 @@ class EntryManifest(_Strict):
         if self.pack is not None and self.pack.accounts_env and not self.accounts:
             raise ValueError("pack.accounts_env holds the keys of the accounts it declares "
                              "(accounts), and it declares none")
+        for p in self.entry_points:
+            extra = [a for a in p.service_accounts if a not in self.accounts]
+            if extra:
+                raise ValueError(f"entry point {p.id!r}: its service_accounts {extra} are not "
+                                 "among the accounts the entry declares")
         if self.network.hosted_search and (self.models is None or self.models.protocol not in (
                 "anthropic-messages", "openai-responses")):
             raise ValueError("network.hosted_search is for an entry whose requests speak "

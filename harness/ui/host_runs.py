@@ -24,8 +24,14 @@
 # POST /api/catalog/<id>/start {task, entry_point, model, second_model, works_on,
 #                               documents, compute, max_usd, memory (false: don't use
 #                               memory for this run), request_id}
-#                                                               starts a run (202 {run_id})
-# GET  /api/entry-runs                    the host runs, newest first
+#                                                               starts a run (202 {run_id});
+#      Haskap's own starts (start() called in-process, never by the page) also give
+#      "purpose": "service" (an entry's long-lived service, harness.entries.services) or
+#      "setup" (a setup step its page shows as an install, ending without a decision)
+# GET  /api/entry-runs                    the host runs, newest first (each with its "purpose":
+#                                           "" for a run the person started, else what Haskap
+#                                           started it for in the background, and what it waits
+#                                           on: questions and browser approvals)
 # GET  /api/entry-runs/<id>               one run's page
 # POST /api/entry-runs/<id>/decide {decision, note}             approve, revise or reject
 # POST /api/entry-runs/<id>/pause         pause before its next step
@@ -80,6 +86,9 @@ MAX_NOTE = 4000
 MAX_DOCUMENTS = 20
 MAX_USD = 1000.0
 DEFAULT_USD = 5.0
+# What a run Haskap starts in the background is for (started.json "purpose"): an entry's
+# long-lived service, its due scheduled jobs, or a setup step its page shows as an install.
+BACKGROUND = ("service", "scheduled", "setup")
 # The model given to the host for an entry that calls no model: the host admits every step
 # on the run's allowance by a priced model, and such an entry has no way out to use it.
 NO_MODEL = "anthropic/claude-haiku-4-5"
@@ -286,7 +295,7 @@ def works_on_options(m, p, project: dict | None) -> list[dict]:
 #   model families), "compute": [{"id", "name",
 #   "startable", "why"}], "max_usd", "approval" (the mode in words), "blockers": [why it
 #   cannot start now]}.
-def start_form(state, entry_id: str) -> tuple[int, dict]:
+def start_form(state, entry_id: str, background: bool = False) -> tuple[int, dict]:
     from harness.ui import entries_routes
 
     e, err = _entry(entry_id)
@@ -297,6 +306,11 @@ def start_form(state, entry_id: str) -> tuple[int, dict]:
     project = _project(state)
     points = []
     for p in m.entry_points:
+        # Its service, its scheduled jobs and its setup steps are Haskap's to start in the
+        # background (harness.entries.services, schedules, setup), never a plan's step or a
+        # person's start.
+        if not background and background_point(p):
+            continue
         task = next((i for i in p.inputs if i.kind == "task"), None)
         points.append({"id": p.id, "summary": p.summary,
                        "task": "none" if task is None else "required" if task.required
@@ -339,6 +353,14 @@ def start_form(state, entry_id: str) -> tuple[int, dict]:
                  "approval": approval, "risk": card["risk"], "blockers": blockers,
                  "memory": memory_of_start(state, project), "web_search": web_search_of(m),
                  "accounts_missing": _accounts_missing(m.id)}
+
+
+# Returns: Whether entry point ``p`` is one only Haskap starts, in the background: a service, a
+#   scheduled entry point, or a setup step (its Python extras).
+def background_point(p) -> bool:
+    from harness.entries import setup
+
+    return setup.background_point(p)
 
 
 # Returns: The entry's accounts the person has not connected, with a Connect in place
@@ -388,8 +410,11 @@ def memory_of_start(state, project: dict | None) -> dict:
 #   (in the run's copy when it has one, else in a folder of its own), then Haskap's checks of
 #   what it made, then the person's decision (as the approval mode decides); asking for changes
 #   runs it again with the person's note, at most REVISIONS times.
-def workflow_of(m, p, task: str, *, shared: bool, model: str, notes: str = "") -> dict:
+def workflow_of(m, p, task: str, *, shared: bool, model: str, notes: str = "",
+                background: bool = False) -> dict:
     code = _code(p) and shared
+    if background:
+        return _background_workflow(m, p, task, model)
     run = {"id": "run", "type": "entry", "label": m.name, "entry": m.id, "entry_point": p.id,
            "task": task, "inputs": ["approve"], "workspace": "shared" if shared else "own"}
     if notes:
@@ -421,6 +446,29 @@ def workflow_of(m, p, task: str, *, shared: bool, model: str, notes: str = "") -
     return {"format": "haskap-host/1", "name": f"{m.name}: {p.id}",
             "description": f"{m.name} ({p.id}) started from its catalog page.",
             "start": "run", "max_steps": 4 * (REVISIONS + 2), "nodes": nodes, "edges": edges}
+
+
+# Returns: The host workflow of a run Haskap starts in the background for entry m (entry point
+#   p): its long-lived service, its due scheduled jobs, or a setup step its page shows as an
+#   install (Python extras from its own lock). The entry in a folder of its own, under every
+#   control of a run (its jail, its grant and spending limit, Haskap's check before each
+#   command, what always asks waiting for the person, its way out, its Activity), then the
+#   end, with its report kept in the run's folder. No "Keep what it made?" step: what such a
+#   run does happens while it runs (it answers, its jobs run, the extra is installed into the
+#   home Haskap keeps for it), so a decision afterwards would keep nothing, and asked at every
+#   tick of its jobs it would wait unseen.
+def _background_workflow(m, p, task: str, model: str) -> dict:
+    run = {"id": "run", "type": "entry", "label": m.name, "entry": m.id, "entry_point": p.id,
+           "task": task, "workspace": "own"}
+    if model:
+        run["model"] = model
+    return {"format": "haskap-host/1", "name": f"{m.name}: {p.id}",
+            "description": f"{m.name} ({p.id}) started by Haskap in the background.",
+            "start": "run", "max_steps": 2,
+            "nodes": [run, {"id": "blocked", "type": "end", "outcome": "external_blocker",
+                            "detail": f"{m.name} ({p.id}) failed or was stopped."}],
+            "edges": [{"from": "run", "to": "end", "when": ["completed"]},
+                      {"from": "run", "to": "blocked"}]}
 
 
 # Copies the attachments att_ids into dest, each as <id>/<its name>, by the attachments'
@@ -514,7 +562,9 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     request_id = str(body.get("request_id") or "")[:128]
     if repeated(request_id):
         return 202, {"run_id": repeated(request_id), "repeated": True}
-    status, form = start_form(state, entry_id)
+    purpose = str(body.get("purpose") or "")
+    purpose = purpose if purpose in BACKGROUND else ""
+    status, form = start_form(state, entry_id, background=bool(purpose))
     if status != 200:
         return status, form
     e, _err = _entry(entry_id)
@@ -574,7 +624,10 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     ui = _ui_dir(state, run_id)
     repo = ""
     record = {"run_id": run_id, "entry": m.id, "entry_point": p.id, "works_on": works,
-              "model": model, "second_model": second, "compute": compute, "max_usd": usd, "request_id": request_id}
+              "model": model, "second_model": second, "compute": compute, "max_usd": usd, "request_id": request_id,
+              # Who started it: the person (""), Haskap for a service (harness.entries.services)
+              # or a setup step its page shows as an install (harness.entries.setup).
+              "purpose": purpose}
     # Project memory: notes for a run on the project, unless "don't use memory for this run"
     # (then nothing is kept from it either: harness.memory.sync passes it over).
     notes = ""
@@ -599,7 +652,8 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
             repo = form["project"]["path"]
         from harness.host import workflow as hw
 
-        wf = workflow_of(m, p, task, shared=bool(repo), model="", notes=notes)
+        wf = workflow_of(m, p, task, shared=bool(repo), model="", notes=notes,
+                         background=bool(record["purpose"]))
         hw.parse(wf)
         _write(ui / "workflow.json", wf)
     except ValueError as exc:
@@ -1408,15 +1462,28 @@ def listing(state) -> dict:
         r = _describe(Path(r["folder"])) or r if r.get("state") == "running" else r
         wf = _read(Path(r["folder"]) / "host" / "workflow.json")
         entry = _entry_node(wf).get("entry") or ""
+        started = _read(Path(r["folder"]).parent / UI_DIR / r["run_id"] / "started.json")
+        started = started if isinstance(started, dict) else {}
         row = {"run_id": r["run_id"], "state": r["state"], "entry": entry,
                "workflow": r.get("workflow", ""), "goal": r.get("goal", ""),
                "started": r.get("started", ""),
-               "outcome": str((r.get("status") or {}).get("outcome") or "")}
+               "outcome": str((r.get("status") or {}).get("outcome") or ""),
+               # A run Haskap started in the background (its service, its scheduled jobs, a
+               # setup step), listed in the sidebar's Background group with what it needs.
+               "purpose": str(started.get("purpose") or ""),
+               "entry_point": str(started.get("entry_point") or ""),
+               "reason": str((r.get("status") or {}).get("reason") or "")}
+        if row["purpose"]:
+            row["entry_name"] = str((_entry_view(entry).get("entry") or {}).get("name")
+                                    or entry) if entry else ""
         if r["state"] in ("running", "waiting", "paused"):
             row["step"] = progress_of(Path(r["folder"]), wf)
         if r["state"] == "running":
-            # The questions its entries wait on your answers to (it waits for you then).
+            # The questions its entries wait on your answers to (it waits for you then), and
+            # its browser waiting for your approval of a login or a payment.
             row["asking"] = len(asking_of(Path(r["folder"])))
+            if browser_approval_of(Path(r["folder"])):
+                row["asking"] += 1
         # Its pull request as last read (the sidebar's toasts), watched while it is open.
         from harness.ui import run_finish
 

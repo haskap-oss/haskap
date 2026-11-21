@@ -3,12 +3,16 @@
 #   is installed; an uninstalled entry shows its facts, Risk and Install alone, and the licence
 #   it asks to be accepted before it is installed, if any: harness.entries.licence_accept,
 #   which an installed one shows too, with who accepted it and when): its own accounts
-#   (harness.entries.accounts), the long-lived services its page starts and stops (entry points
-#   with `service: true`, a messaging gateway), what it keeps in the home Haskap holds for it
-#   (harness.entries.homes: its memory and skill files, its scheduled jobs, the packages it
-#   installed, the Python extras added to it on demand, with what was refused and why), and the
-#   platforms it runs on. Uninstalling hides all of it; what the home holds stays until the
-#   person deletes it from the entry's page (delete_home).
+#   (harness.entries.accounts), its long-lived services (entry points with `service: true`, a
+#   messaging gateway, which Haskap runs on its own: harness.entries.services), what it keeps in
+#   the home Haskap holds for it (harness.entries.homes) as a person reads it (kept: each thing
+#   by kind, Skills, Memory, Sessions, Scheduled jobs and Other, with a readable name, its text
+#   for the page's viewer and Forget one at a time), the packages it installed, the Python
+#   extras added to it on demand (an install its page shows inline, made by a setup step under
+#   every control of a run and never shown as a run: extra_job), with what was refused and why,
+#   what was set up on its page (its setup activity: record, activity) and the platforms it runs
+#   on. Uninstalling hides all of it; what the home holds stays until the person deletes it from
+#   the entry's page (delete_home), never while one of its runs is running.
 # Used by: harness.ui.entry_setup_routes, tests/entries/test_entry_setup.py,
 #   tests/ui/test_entry_setup_ui.py.
 #
@@ -19,10 +23,13 @@
 #                                "extras": {"available": [extra names], "installed": [{"name",
 #                                           "version", "sha256", "for"}], "refused": [{"request",
 #                                           "why", "where", "when"}]}}
-#   (any key left out is empty); without it, the home's Markdown files are its memory. A runner
-#   that adds extras on demand also defines check_extra(entry, home, request) -> {"packages",
-#   "source"}, raising ValueError with the reason for a refusal, and an entry point "extras"
-#   (a task: the request) that installs one in its jail; Setup checks, then starts that run.
+#   (any key left out is empty); without it, the home's Markdown files are its memory. It may
+#   also define home_items(home) -> [{"kind", "id", "name", "detail", "size", "changed",
+#   "needs_idle"}], home_item_text(home, id) -> Markdown and home_forget(home, id) (kept). A
+#   runner that adds extras on demand also defines check_extra(entry, home, request) ->
+#   {"packages", "source"}, raising ValueError with the reason for a refusal, and an entry point
+#   "extras" (a task: the request) that installs one in its jail; Setup checks, then Haskap
+#   runs that step as an install (extra_job says where it stands).
 # Used by: harness.ui.entry_setup_routes (an entry's Setup, Settings' Installed entries row,
 #   Settings > Memory), harness.entries.schedules (the jobs Haskap fires),
 #   tests/entries/test_entry_setup.py, tests/ui/test_entry_setup_ui.py.
@@ -37,6 +44,14 @@ SHOWN_FOLDERS = ("memories", "skills")
 MAX_FILE = 512 * 1024
 # The entry point that installs one Python extra into an entry's home (its task: the request).
 EXTRAS_POINT = "extras"
+
+
+# Returns: Whether entry point ``p`` is one only Haskap starts, in the background: a long-lived
+#   service (harness.entries.services), a scheduled entry point (harness.entries.schedules), or
+#   its setup step (EXTRAS_POINT). Never a plan's step, a guest's suggestion or a person's start.
+def background_point(p) -> bool:
+    return bool(getattr(p, "service", False) or getattr(p, "scheduled", False)
+                or getattr(p, "id", "") == EXTRAS_POINT)
 
 
 def _installed(entry) -> bool:
@@ -140,7 +155,8 @@ def accept_licence(entry, sha256: str) -> dict:
 
 # Returns: The installed entries with something to set up, in the catalog's order: [{"id",
 #   "name", "parts": [what: "accounts", "services", "memory", "schedules", "packages"],
-#   "missing": [account names not connected]}]; [] when there is none.
+#   "missing": [names of accounts it needs that are not connected: never an optional one]}];
+#   [] when there is none.
 def installed_with_setup() -> list[dict]:
     from harness.entries import registry
 
@@ -153,13 +169,17 @@ def installed_with_setup() -> list[dict]:
         if s["home"]:
             parts.append("memory")
         parts += [k for k in ("schedules", "packages") if s[k]]
+        # Optional accounts are not "to connect": one billed to the person's own account (an
+        # extra it can use), and a service's (which runs once any one of them is connected).
+        optional = {a for p in e.manifest.entry_points for a in getattr(p, "service_accounts", ())}
         out.append({"id": e.id, "name": e.manifest.name, "parts": parts,
-                    "missing": [a["name"] for a in s["accounts"] if not a["connected"]]})
+                    "missing": [a["name"] for a in s["accounts"] if not a["connected"]
+                                and not a.get("billed") and a["id"] not in optional]})
     return out
 
 
-# Returns: The installed entries whose home holds memory or skill files, for Settings > Memory:
-#   [{"id", "name", "files": [{"path", "kind": "memory" | "skill"}]}].
+# Returns: The installed entries whose home holds something, for Settings > Memory, each as
+#   kept() gives it.
 def memories() -> list[dict]:
     from harness.entries import registry
 
@@ -167,13 +187,264 @@ def memories() -> list[dict]:
     for e in registry.entries().values():
         if not e.manifest.sandbox.home or not _installed(e):
             continue
-        home = home_path(e)
-        got = listing(e, home)
-        files = [{"path": p, "kind": "memory"} for p in got["memory"]] + \
-            [{"path": p, "kind": "skill"} for p in got["skills"]]
-        if files:
-            out.append({"id": e.id, "name": e.manifest.name, "files": files})
+        k = kept(e)
+        if k["groups"]:
+            out.append(k)
     return out
+
+
+# What a home keeps, by kind, in the order the page lists them.
+KINDS = {"skills": "Skills", "memory": "Memory", "sessions": "Sessions",
+         "jobs": "Scheduled jobs", "other": "Other"}
+_KIND_WORDS = {"skills": ("skill", "skills"), "memory": ("memory file", "memory files"),
+               "sessions": ("session", "sessions"),
+               "jobs": ("scheduled job", "scheduled jobs"),
+               "other": ("other thing", "other things")}
+
+
+def _tree_size(path: Path) -> tuple[int, float]:
+    import os
+
+    total, newest = 0, 0.0
+    for root, _dirs, files in os.walk(path, followlinks=False):
+        for f in files:
+            p = Path(root) / f
+            try:
+                if not p.is_symlink():
+                    st = p.stat()
+                    total += st.st_size
+                    newest = max(newest, st.st_mtime)
+            except OSError:
+                continue
+    return total, newest
+
+
+# Returns: The readable name of a skill file's text ``text`` in folder ``slug``: its first
+#   heading (up to a dash, a colon or a bracket), or its folder in words ("apple-notes" ->
+#   "Apple Notes").
+def readable_skill_name(text: str, slug: str) -> str:
+    import re
+
+    head = re.search(r"^#\s+(.+)$", text, re.M)
+    if head:
+        return re.split(r"\s+[—–-]\s+|:\s|\s+\(", head.group(1).strip(), maxsplit=1)[0][:80]
+    return " ".join(w[:1].upper() + w[1:] for w in re.split(r"[-_\s]+", slug) if w)[:80]
+
+
+def _stat(p: Path) -> tuple[int, float]:
+    try:
+        st = p.stat()
+        return st.st_size, st.st_mtime
+    except OSError:
+        return 0, 0.0
+
+
+# Returns: The items of a home whose adapter gives none of its own (home_items): its memory
+#   and skill files (from its listing) and its scheduled jobs.
+def _plain_items(entry, home: Path) -> list[dict]:
+    got = listing(entry, home)
+    out = []
+    for rel in got["skills"]:
+        p = home / rel
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")[:65536]
+        except OSError:
+            text = ""
+        size, at = _stat(p)
+        out.append({"kind": "skills", "id": "file:" + rel, "detail": "",
+                    "name": readable_skill_name(text, p.parent.name), "size": size,
+                    "changed": at})
+    for rel in got["memory"]:
+        size, at = _stat(home / rel)
+        out.append({"kind": "memory", "id": "file:" + rel, "name": Path(rel).stem,
+                    "detail": "", "size": size, "changed": at})
+    for j in got["schedules"]:
+        out.append({"kind": "jobs", "id": "", "name": j.get("name") or j.get("id"),
+                    "detail": j.get("schedule") or "", "size": 0, "changed": 0.0})
+    return out
+
+
+# Returns: What entry ``entry`` keeps, as Settings > Memory and its Setup show it: {"id",
+#   "name", "size" (its whole home, bytes), "changed" (its newest file's time, or 0),
+#   "summary" ("44 skills, 2 memory files"), "groups": [{"kind", "name", "count", "size",
+#   "items": [{"id" (what Open and Forget name; "" for one that cannot be opened), "name"
+#   (readable), "detail", "size", "changed", "needs_idle" (Forget only while none of its runs
+#   is running)}]}]} in KINDS order, a kind with nothing left out. An adapter's runner may give
+#   the items itself (home_items(home)), with home_item_text(home, id) and home_forget(home,
+#   id); without them, its listing's files.
+def kept(entry) -> dict:
+    home = home_path(entry)
+    out = {"id": entry.id, "name": entry.manifest.name, "size": 0, "changed": 0.0,
+           "summary": "", "groups": []}
+    if home is None:
+        return out
+    items = None
+    try:
+        fn = getattr(_adapter_module(entry), "home_items", None)
+        items = fn(home) if fn is not None else None
+    except Exception:  # noqa: BLE001 - a listing that fails shows the plain files
+        items = None
+    if items is None:
+        items = _plain_items(entry, home)
+    out["size"], out["changed"] = _tree_size(home)
+    for kind, name in KINDS.items():
+        mine = [i for i in items if i.get("kind") == kind]
+        if mine:
+            out["groups"].append({"kind": kind, "name": name, "count": len(mine),
+                                  "size": sum(int(i.get("size") or 0) for i in mine),
+                                  "items": mine})
+    out["summary"] = ", ".join(f"{g['count']} {_KIND_WORDS[g['kind']][g['count'] != 1]}"
+                               for g in out["groups"])
+    return out
+
+
+def _item(entry, item: str) -> dict | None:
+    if not item:
+        return None
+    return next((i for g in kept(entry)["groups"] for i in g["items"] if i.get("id") == item),
+                None)
+
+
+# Returns: (its readable name, its text as Markdown) of what entry ``entry`` keeps as ``item``.
+# Errors: ValueError for an item it does not keep.
+def item_text(entry, item: str) -> tuple[str, str]:
+    found = _item(entry, item)
+    if found is None:
+        raise ValueError("it keeps no such thing now")
+    home = home_path(entry)
+    if item.startswith("file:"):
+        return found["name"], home_file(entry, item[5:])
+    fn = getattr(_adapter_module(entry), "home_item_text", None)
+    if fn is None:
+        raise ValueError("this cannot be shown")
+    return found["name"], str(fn(home, item) or "")[:MAX_FILE]
+
+
+# Forgets what entry ``entry`` keeps as ``item``; ``running``: one of its runs is running now
+# (an item that needs it idle is then refused, saying why).
+# Returns: Its readable name.  Errors: ValueError saying why it was not forgotten.
+def forget_item(entry, item: str, *, running: bool = False) -> str:
+    found = _item(entry, item)
+    if found is None:
+        raise ValueError("it keeps no such thing now")
+    if found.get("needs_idle") and running:
+        raise ValueError(f"{entry.manifest.name} is running now: turn off its services and "
+                         "let its runs end first")
+    home = home_path(entry)
+    if item.startswith("file:"):
+        rel = item[5:]
+        home_file(entry, rel)          # (checks it is one of its shown Markdown files)
+        (home / rel).unlink()
+    else:
+        fn = getattr(_adapter_module(entry), "home_forget", None)
+        if fn is None:
+            raise ValueError("this cannot be forgotten here")
+        fn(home, item)
+    record(entry.id, f"You forgot {found['name']} "
+                     f"({KINDS.get(str(found.get('kind')), 'kept').lower()}).")
+    return found["name"]
+
+
+# ------------------------------------------------------------------ its setup's activity
+
+ACTIVITY = "entry-setup-activity"
+MAX_ACTIVITY = 50
+
+
+def _activity_path(entry_id: str) -> Path:
+    from harness import paths
+
+    return paths.state_dir() / ACTIVITY / f"{entry_id}.jsonl"
+
+
+# Records ``words`` in entry ``entry_id``'s setup activity (what was added, refused or forgotten
+# on its page, and its services turned on or off), once per ``key`` when one is given.
+def record(entry_id: str, words: str, key: str = "") -> None:
+    import json
+    import time
+
+    from harness.paths import guard_write
+
+    path = _activity_path(entry_id)
+    rows = list(reversed(activity(entry_id, MAX_ACTIVITY)))
+    if key and any(r.get("key") == key for r in rows):
+        return
+    rows.append({"at": time.time(), "words": str(words)[:500], "key": key})
+    guard_write(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("".join(json.dumps(r) + "\n" for r in rows[-MAX_ACTIVITY:]),
+                   encoding="utf-8")
+    tmp.replace(path)
+
+
+# Returns: Entry ``entry_id``'s setup activity, newest first (at most ``limit``).
+def activity(entry_id: str, limit: int = 10) -> list[dict]:
+    import json
+
+    try:
+        lines = _activity_path(entry_id).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            out.append(row)
+    return list(reversed(out))[:limit]
+
+
+# Returns: Where adding a Python extra stands, from its setup step ``job`` (a run Haskap
+#   started for it, under every control of a run, never shown as one): {"job", "request",
+#   "state": adding | added | failed, "words"}; recorded in its setup activity once it ends.
+# Errors: ValueError for a job that is not one of its setup steps.
+def extra_job(state, entry, job: str) -> dict:
+    from harness.ui import host_runs
+
+    ui = host_runs._ui_dir(state, job)
+    started = host_runs._read(ui / "started.json") or {}
+    if not isinstance(started, dict) or started.get("entry") != entry.id \
+            or started.get("purpose") != "setup":
+        raise ValueError("no such install")
+    wf = host_runs._read(ui / "workflow.json") or {}
+    task = str(((wf.get("nodes") or [{}])[0] if isinstance(wf, dict) else {}).get("task") or "")
+    d = host_runs._describe(host_runs.root_of(state) / job)
+    st = str((d or {}).get("state") or "")
+    status = (d or {}).get("status") or {}
+    if d is None or st == "running" or (st == "interrupted" and host_runs._busy(job)):
+        return {"job": job, "request": task, "state": "adding",
+                "words": f"Adding {task}: each file is checked against its lock's sha256, and "
+                         "what its lock pins only as source is built here…"}
+    if st == "ended" and status.get("outcome") == "completed":
+        words = f"Added {task}. Each file was checked against its lock's sha256."
+        record(entry.id, words, key=f"extra:{job}")
+        return {"job": job, "request": task, "state": "added", "words": words}
+    why = _step_failure(host_runs.root_of(state) / job) or str(
+        status.get("detail") or "it stopped before it finished")
+    words = f"Could not add {task}: {why}"
+    record(entry.id, words, key=f"extra:{job}")
+    return {"job": job, "request": task, "state": "failed", "words": words}
+
+
+# Returns: Why the setup step in ``folder`` failed, from its entry's outcome ("" when not said).
+def _step_failure(folder: Path) -> str:
+    import json
+
+    try:
+        lines = (folder / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and r.get("event") == "adapter_finished" and r.get("detail"):
+            return str(r["detail"])[:400]
+    return ""
 
 
 # Returns: The text of Markdown file ``rel`` of the entry's home, for its pop-up.
@@ -213,10 +484,16 @@ def add_extra(entry, request: str) -> dict:
 
 
 # Deletes everything the entry's home holds (its memory, skills, jobs, history, packages).
-# Returns: Whether there was anything.
-def delete_home(entry) -> bool:
+# ``running``: one of its runs is running now (its service among them), which would lose what
+# it is doing: refused then, saying why.
+# Returns: Whether there was anything.  Errors: ValueError while it is running.
+def delete_home(entry, *, running: bool = False) -> bool:
     home = home_path(entry)
     if home is None:
         return False
+    if running:
+        raise ValueError(f"{entry.manifest.name} is running now: turn off its services and let "
+                         "its runs end first")
     shutil.rmtree(home)
+    record(entry.id, "You forgot everything it kept.")
     return True
