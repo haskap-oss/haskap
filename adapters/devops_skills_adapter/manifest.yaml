@@ -9,21 +9,26 @@
 # dashboards, alert rules, runbooks) in the working copy; they never reach a cloud account
 # or a cluster, and applying what they write is yours to do.
 #
-# Imported in part (scripts/upstream_import.py --keep): 23 skills of five of its 91 plugins
-# and the licence, all 23 offered. Its agents and commands (other plugins' sub-agent
-# definitions and slash commands) are not imported.
-# Not offered (not imported), each for its reason:
-# * connectivity-triage (incident-response): it diagnoses this Mac's own network, not a
-#   project.
-# * its other plugins: software skills the catalog has elsewhere (Superpowers, Spec Kit) or
-#   outside this pack's subject (languages, LLM apps, trading, payments, blockchain).
+# Imported whole (scripts/upstream_import.py, 2026-11-20): every plugin and the licence. All
+# 185 of its skills are offered: the infrastructure plugins (cloud, Kubernetes, CI/CD,
+# observability, incident response) and the rest of its plugins' skills (backend and
+# frontend patterns, Python and JavaScript, data engineering, LLM applications and
+# fine-tuning, security scanning, payments, blockchain, UI design, startup analysis and
+# more), each a guide its host follows while it writes in the working copy. Its plugins'
+# own agents and commands (sub-agent definitions and slash commands) are not given.
+# What some of its skills reach that a run does not give (each one's note says which): this
+# computer's own network (connectivity-triage), an NVIDIA DGX Spark (the spark-* skills), a
+# posting account (social-publishing, hermes-tweet) and the Superself CLI. Where a skill
+# shows commands for your own project's tools (Helm, Terraform, dbt, Nx, Docker...), its host
+# writes them for you; Haskap installs none of them, and the run has no network.
 schema: 1
 id: devops-skills
 name: Cloud and DevOps Skills
 summary: >-
-  Skills for infrastructure as code: Kubernetes manifests, Helm charts and GitOps, Terraform
-  modules and multi-cloud design, CI/CD pipelines and secrets, Prometheus, Grafana, SLOs and
-  tracing, and incident runbooks and postmortems, written in your project.
+  Seth Hobson's engineering skills: Kubernetes, Helm, Terraform, CI/CD, observability and
+  incident runbooks, plus backend, frontend, Python and JavaScript patterns, data
+  engineering, LLM apps, security scanning, payments, UI design and startup analysis,
+  written in your project.
 outcome: Write my Kubernetes, Terraform or CI setup
 kind: skill-pack
 shelf: software
@@ -71,6 +76,209 @@ pack:
     - {name: grafana-dashboards, path: plugins/observability-monitoring/skills/grafana-dashboards, risk: R0}
     - {name: prometheus-configuration, path: plugins/observability-monitoring/skills/prometheus-configuration, risk: R0}
     - {name: slo-implementation, path: plugins/observability-monitoring/skills/slo-implementation, risk: R0}
+    - {name: screen-reader-testing, path: plugins/accessibility-compliance/skills/screen-reader-testing, risk: R0}
+    - {name: wcag-audit-patterns, path: plugins/accessibility-compliance/skills/wcag-audit-patterns, risk: R0}
+    - {name: multi-reviewer-patterns, path: plugins/agent-teams/skills/multi-reviewer-patterns, risk: R0}
+    - {name: parallel-debugging, path: plugins/agent-teams/skills/parallel-debugging, risk: R0}
+    - {name: parallel-feature-development, path: plugins/agent-teams/skills/parallel-feature-development, risk: R0}
+    - {name: task-coordination-strategies, path: plugins/agent-teams/skills/task-coordination-strategies, risk: R0}
+    - {name: team-communication-protocols, path: plugins/agent-teams/skills/team-communication-protocols, risk: R0}
+    - {name: team-composition-patterns, path: plugins/agent-teams/skills/team-composition-patterns, risk: R0}
+    - {name: fastapi-templates, path: plugins/api-scaffolding/skills/fastapi-templates, risk: R0}
+    - {name: avoid-ai-writing, path: plugins/avoid-ai-writing/skills/avoid-ai-writing, risk: R0}
+    - {name: api-design-principles, path: plugins/backend-development/skills/api-design-principles, risk: R1}
+    - {name: architecture-patterns, path: plugins/backend-development/skills/architecture-patterns, risk: R0}
+    - {name: cqrs-implementation, path: plugins/backend-development/skills/cqrs-implementation, risk: R0}
+    - {name: event-store-design, path: plugins/backend-development/skills/event-store-design, risk: R0}
+    - {name: microservices-patterns, path: plugins/backend-development/skills/microservices-patterns, risk: R0}
+    - {name: projection-patterns, path: plugins/backend-development/skills/projection-patterns, risk: R0}
+    - {name: saga-orchestration, path: plugins/backend-development/skills/saga-orchestration, risk: R0}
+    - {name: temporal-python-testing, path: plugins/backend-development/skills/temporal-python-testing, risk: R0}
+    - {name: workflow-orchestration-patterns, path: plugins/backend-development/skills/workflow-orchestration-patterns, risk: R0}
+    - {name: before-you-build, path: plugins/before-you-build/skills/before-you-build, risk: R0}
+    - {name: block-no-verify-hook, path: plugins/block-no-verify/skills/block-no-verify-hook, risk: R0}
+    - {name: defi-protocol-templates, path: plugins/blockchain-web3/skills/defi-protocol-templates, risk: R0}
+    - {name: nft-standards, path: plugins/blockchain-web3/skills/nft-standards, risk: R0}
+    - {name: solidity-security, path: plugins/blockchain-web3/skills/solidity-security, risk: R0}
+    - {name: web3-testing, path: plugins/blockchain-web3/skills/web3-testing, risk: R0}
+    - {name: brand-landingpage, path: plugins/brand-landingpage/skills/brand-landingpage, risk: R0}
+    - {name: data-storytelling, path: plugins/business-analytics/skills/data-storytelling, risk: R0}
+    - {name: kpi-dashboard-design, path: plugins/business-analytics/skills/kpi-dashboard-design, risk: R0}
+    - {name: context-driven-development, path: plugins/conductor/skills/context-driven-development, risk: R0}
+    - {name: track-management, path: plugins/conductor/skills/track-management, risk: R0}
+    - {name: workflow-patterns, path: plugins/conductor/skills/workflow-patterns, risk: R0}
+    - {name: social-evidence-research, path: plugins/content-marketing/skills/social-evidence-research, risk: R0}
+    - {name: airflow-dag-patterns, path: plugins/data-engineering/skills/airflow-dag-patterns, risk: R0}
+    - {name: data-quality-frameworks, path: plugins/data-engineering/skills/data-quality-frameworks, risk: R0}
+    - {name: dbt-transformation-patterns, path: plugins/data-engineering/skills/dbt-transformation-patterns, risk: R0}
+    - {name: spark-optimization, path: plugins/data-engineering/skills/spark-optimization, risk: R0}
+    - {name: postgresql-table-design, path: plugins/database-design/skills/postgresql-table-design, risk: R0}
+    - {name: auth-implementation-patterns, path: plugins/developer-essentials/skills/auth-implementation-patterns, risk: R0}
+    - {name: bazel-build-optimization, path: plugins/developer-essentials/skills/bazel-build-optimization, risk: R0}
+    - {name: code-review-excellence, path: plugins/developer-essentials/skills/code-review-excellence, risk: R0}
+    - {name: debugging-strategies, path: plugins/developer-essentials/skills/debugging-strategies, risk: R0}
+    - {name: e2e-testing-patterns, path: plugins/developer-essentials/skills/e2e-testing-patterns, risk: R0}
+    - {name: error-handling-patterns, path: plugins/developer-essentials/skills/error-handling-patterns, risk: R0}
+    - {name: git-advanced-workflows, path: plugins/developer-essentials/skills/git-advanced-workflows, risk: R0}
+    - {name: monorepo-management, path: plugins/developer-essentials/skills/monorepo-management, risk: R0}
+    - {name: nx-workspace-patterns, path: plugins/developer-essentials/skills/nx-workspace-patterns, risk: R0}
+    - {name: sql-optimization-patterns, path: plugins/developer-essentials/skills/sql-optimization-patterns, risk: R0}
+    - {name: turborepo-caching, path: plugins/developer-essentials/skills/turborepo-caching, risk: R0}
+    - name: spark-environment-setup
+      path: plugins/dgx-spark-ops/skills/spark-environment-setup
+      risk: R0
+      note: >-
+        It sets up an NVIDIA DGX Spark; a run has no GPU of its own and no network, so it writes
+        the setup for you to run there.
+    - name: spark-memory-thermal-ops
+      path: plugins/dgx-spark-ops/skills/spark-memory-thermal-ops
+      risk: R1
+      note: >-
+        It watches an NVIDIA DGX Spark's memory and heat; a run has no GPU of its own, so it
+        writes the checks for you to run there.
+    - name: spark-training-gotchas
+      path: plugins/dgx-spark-ops/skills/spark-training-gotchas
+      risk: R1
+      note: >-
+        It trains on an NVIDIA DGX Spark; a run has no GPU of its own, so it writes the training
+        setup for you to run there.
+    - {name: architecture-decision-records, path: plugins/documentation-generation/skills/architecture-decision-records, risk: R0}
+    - {name: changelog-automation, path: plugins/documentation-generation/skills/changelog-automation, risk: R0}
+    - {name: openapi-spec-generation, path: plugins/documentation-generation/skills/openapi-spec-generation, risk: R0}
+    - {name: grounded-vault, path: plugins/documentation-standards/skills/grounded-vault, risk: R0}
+    - {name: hads, path: plugins/documentation-standards/skills/hads, risk: R0}
+    - {name: dotnet-backend-patterns, path: plugins/dotnet-contribution/skills/dotnet-backend-patterns, risk: R0}
+    - name: file-conversion
+      path: plugins/file-conversion/skills/file-conversion
+      risk: R0
+      note: >-
+        It converts with the tools it finds installed (FFmpeg, ImageMagick, pandoc,
+        LibreOffice); Haskap installs none of them for this pack, so it uses what this computer
+        has.
+    - {name: angular-migration, path: plugins/framework-migration/skills/angular-migration, risk: R0}
+    - {name: database-migration, path: plugins/framework-migration/skills/database-migration, risk: R0}
+    - {name: dependency-upgrade, path: plugins/framework-migration/skills/dependency-upgrade, risk: R0}
+    - {name: react-modernization, path: plugins/framework-migration/skills/react-modernization, risk: R0}
+    - {name: nextjs-app-router-patterns, path: plugins/frontend-mobile-development/skills/nextjs-app-router-patterns, risk: R0}
+    - {name: react-native-architecture, path: plugins/frontend-mobile-development/skills/react-native-architecture, risk: R0}
+    - {name: react-state-management, path: plugins/frontend-mobile-development/skills/react-state-management, risk: R0}
+    - {name: tailwind-design-system, path: plugins/frontend-mobile-development/skills/tailwind-design-system, risk: R0}
+    - {name: godot-gdscript-patterns, path: plugins/game-development/skills/godot-gdscript-patterns, risk: R0}
+    - {name: unity-ecs-patterns, path: plugins/game-development/skills/unity-ecs-patterns, risk: R0}
+    - name: hermes-tweet
+      path: plugins/hermes-tweet/skills/hermes-tweet
+      risk: R0
+      note: >-
+        It installs and drives Hermes Tweet with your X account; neither is given in a run, so
+        it prepares the research plan and the gated steps for you.
+    - {name: employment-contract-templates, path: plugins/hr-legal-compliance/skills/employment-contract-templates, risk: R0}
+    - {name: gdpr-data-handling, path: plugins/hr-legal-compliance/skills/gdpr-data-handling, risk: R0}
+    - name: connectivity-triage
+      path: plugins/incident-response/skills/connectivity-triage
+      risk: R0
+      note: >-
+        It diagnoses this computer's own network (macOS's tools), which a run, with no network
+        of its own, cannot reach; it explains the checks for you to run.
+    - {name: javascript-testing-patterns, path: plugins/javascript-typescript/skills/javascript-testing-patterns, risk: R0}
+    - {name: modern-javascript-patterns, path: plugins/javascript-typescript/skills/modern-javascript-patterns, risk: R0}
+    - {name: nodejs-backend-patterns, path: plugins/javascript-typescript/skills/nodejs-backend-patterns, risk: R0}
+    - {name: typescript-advanced-types, path: plugins/javascript-typescript/skills/typescript-advanced-types, risk: R0}
+    - {name: embedding-strategies, path: plugins/llm-application-dev/skills/embedding-strategies, risk: R0}
+    - {name: hybrid-search-implementation, path: plugins/llm-application-dev/skills/hybrid-search-implementation, risk: R0}
+    - {name: langchain-architecture, path: plugins/llm-application-dev/skills/langchain-architecture, risk: R0}
+    - {name: llm-evaluation, path: plugins/llm-application-dev/skills/llm-evaluation, risk: R0}
+    - {name: prompt-engineering-patterns, path: plugins/llm-application-dev/skills/prompt-engineering-patterns, risk: R1}
+    - {name: rag-implementation, path: plugins/llm-application-dev/skills/rag-implementation, risk: R0}
+    - {name: similarity-search-patterns, path: plugins/llm-application-dev/skills/similarity-search-patterns, risk: R0}
+    - {name: vector-index-tuning, path: plugins/llm-application-dev/skills/vector-index-tuning, risk: R0}
+    - {name: checkpoint-promotion, path: plugins/llm-finetuning/skills/checkpoint-promotion, risk: R0}
+    - {name: dataset-curation, path: plugins/llm-finetuning/skills/dataset-curation, risk: R0}
+    - {name: eval-harness-first, path: plugins/llm-finetuning/skills/eval-harness-first, risk: R0}
+    - {name: finetuning-method-selection, path: plugins/llm-finetuning/skills/finetuning-method-selection, risk: R0}
+    - {name: grpo-rlvr-training, path: plugins/llm-finetuning/skills/grpo-rlvr-training, risk: R0}
+    - {name: lora-qlora-recipes, path: plugins/llm-finetuning/skills/lora-qlora-recipes, risk: R0}
+    - {name: preference-optimization, path: plugins/llm-finetuning/skills/preference-optimization, risk: R0}
+    - {name: quantized-export, path: plugins/llm-finetuning/skills/quantized-export, risk: R0}
+    - {name: trace-to-training-data, path: plugins/llm-finetuning/skills/trace-to-training-data, risk: R0}
+    - {name: vision-sft, path: plugins/llm-finetuning/skills/vision-sft, risk: R0}
+    - {name: ml-pipeline-workflow, path: plugins/machine-learning-ops/skills/ml-pipeline-workflow, risk: R0}
+    - {name: recsys-pipeline-architect, path: plugins/machine-learning-ops/skills/recsys-pipeline-architect, risk: R0}
+    - {name: billing-automation, path: plugins/payment-processing/skills/billing-automation, risk: R0}
+    - {name: paypal-integration, path: plugins/payment-processing/skills/paypal-integration, risk: R0}
+    - {name: pci-compliance, path: plugins/payment-processing/skills/pci-compliance, risk: R0}
+    - {name: stripe-integration, path: plugins/payment-processing/skills/stripe-integration, risk: R0}
+    - {name: evaluation-methodology, path: plugins/plugin-eval/skills/evaluation-methodology, risk: R0}
+    - {name: pptx-deck-context, path: plugins/pptx-deck-creation/skills/pptx-deck-context, risk: R0}
+    - {name: pptx-quality-gates, path: plugins/pptx-deck-creation/skills/pptx-quality-gates, risk: R0}
+    - {name: pptx-reference-deck-analysis, path: plugins/pptx-deck-creation/skills/pptx-reference-deck-analysis, risk: R1}
+    - {name: pptx-slide-specification, path: plugins/pptx-deck-creation/skills/pptx-slide-specification, risk: R0}
+    - {name: pptx-visual-assets, path: plugins/pptx-deck-creation/skills/pptx-visual-assets, risk: R0}
+    - {name: protect-mcp-setup, path: plugins/protect-mcp/skills/protect-mcp-setup, risk: R0}
+    - {name: async-python-patterns, path: plugins/python-development/skills/async-python-patterns, risk: R0}
+    - {name: python-anti-patterns, path: plugins/python-development/skills/python-anti-patterns, risk: R0}
+    - {name: python-background-jobs, path: plugins/python-development/skills/python-background-jobs, risk: R0}
+    - {name: python-code-style, path: plugins/python-development/skills/python-code-style, risk: R0}
+    - {name: python-configuration, path: plugins/python-development/skills/python-configuration, risk: R0}
+    - {name: python-design-patterns, path: plugins/python-development/skills/python-design-patterns, risk: R0}
+    - {name: python-error-handling, path: plugins/python-development/skills/python-error-handling, risk: R0}
+    - {name: python-observability, path: plugins/python-development/skills/python-observability, risk: R0}
+    - {name: python-packaging, path: plugins/python-development/skills/python-packaging, risk: R0}
+    - {name: python-performance-optimization, path: plugins/python-development/skills/python-performance-optimization, risk: R0}
+    - {name: python-project-structure, path: plugins/python-development/skills/python-project-structure, risk: R0}
+    - {name: python-resilience, path: plugins/python-development/skills/python-resilience, risk: R0}
+    - {name: python-resource-management, path: plugins/python-development/skills/python-resource-management, risk: R0}
+    - {name: python-testing-patterns, path: plugins/python-development/skills/python-testing-patterns, risk: R0}
+    - {name: python-type-safety, path: plugins/python-development/skills/python-type-safety, risk: R0}
+    - {name: uv-package-manager, path: plugins/python-development/skills/uv-package-manager, risk: R0}
+    - {name: backtesting-frameworks, path: plugins/quantitative-trading/skills/backtesting-frameworks, risk: R0}
+    - {name: risk-metrics-calculation, path: plugins/quantitative-trading/skills/risk-metrics-calculation, risk: R0}
+    - {name: anti-reversing-techniques, path: plugins/reverse-engineering/skills/anti-reversing-techniques, risk: R0}
+    - {name: binary-analysis-patterns, path: plugins/reverse-engineering/skills/binary-analysis-patterns, risk: R0}
+    - {name: memory-forensics, path: plugins/reverse-engineering/skills/memory-forensics, risk: R0}
+    - {name: protocol-reverse-engineering, path: plugins/reverse-engineering/skills/protocol-reverse-engineering, risk: R0}
+    - {name: review-agent-setup, path: plugins/review-agent-governance/skills/review-agent-setup, risk: R0}
+    - {name: attack-tree-construction, path: plugins/security-scanning/skills/attack-tree-construction, risk: R0}
+    - {name: sast-configuration, path: plugins/security-scanning/skills/sast-configuration, risk: R0}
+    - {name: security-requirement-extraction, path: plugins/security-scanning/skills/security-requirement-extraction, risk: R0}
+    - {name: stride-analysis-patterns, path: plugins/security-scanning/skills/stride-analysis-patterns, risk: R0}
+    - {name: threat-mitigation-mapping, path: plugins/security-scanning/skills/threat-mitigation-mapping, risk: R0}
+    - {name: bash-defensive-patterns, path: plugins/shell-scripting/skills/bash-defensive-patterns, risk: R0}
+    - {name: bats-testing-patterns, path: plugins/shell-scripting/skills/bats-testing-patterns, risk: R0}
+    - {name: shellcheck-configuration, path: plugins/shell-scripting/skills/shellcheck-configuration, risk: R0}
+    - {name: scan, path: plugins/ship-mate/skills/scan, risk: R0}
+    - {name: signed-audit-trails-recipe, path: plugins/signed-audit-trails/skills/signed-audit-trails-recipe, risk: R0}
+    - {name: ai-debt-detector, path: plugins/skill-forge-essentials/skills/ai-debt-detector, risk: R0}
+    - {name: session-guard, path: plugins/skill-forge-essentials/skills/session-guard, risk: R0}
+    - {name: visual-edit-precision, path: plugins/skill-forge-essentials/skills/visual-edit-precision, risk: R0}
+    - name: social-publishing
+      path: plugins/social-publishing/skills/social-publishing
+      risk: R0
+      note: >-
+        It posts through the SocialClaw API with your SOCIALCLAW_API_KEY; no such key or network
+        is given in a run, so it prepares the posts and the calls for you.
+    - {name: competitive-landscape, path: plugins/startup-business-analyst/skills/competitive-landscape, risk: R0}
+    - {name: market-sizing-analysis, path: plugins/startup-business-analyst/skills/market-sizing-analysis, risk: R0}
+    - {name: startup-financial-modeling, path: plugins/startup-business-analyst/skills/startup-financial-modeling, risk: R0}
+    - {name: startup-metrics-framework, path: plugins/startup-business-analyst/skills/startup-metrics-framework, risk: R0}
+    - {name: team-composition-analysis, path: plugins/startup-business-analyst/skills/team-composition-analysis, risk: R0}
+    - name: superself
+      path: plugins/superself/skills/superself
+      risk: R0
+      note: >-
+        It reads and records project state with the Superself CLI (npm), which Haskap does not
+        install; without it, its host keeps the state in the project's files.
+    - {name: go-concurrency-patterns, path: plugins/systems-programming/skills/go-concurrency-patterns, risk: R0}
+    - {name: memory-safety-patterns, path: plugins/systems-programming/skills/memory-safety-patterns, risk: R0}
+    - {name: rust-async-patterns, path: plugins/systems-programming/skills/rust-async-patterns, risk: R0}
+    - {name: accessibility-compliance, path: plugins/ui-design/skills/accessibility-compliance, risk: R0}
+    - {name: design-system-patterns, path: plugins/ui-design/skills/design-system-patterns, risk: R0}
+    - {name: interaction-design, path: plugins/ui-design/skills/interaction-design, risk: R0}
+    - {name: mobile-android-design, path: plugins/ui-design/skills/mobile-android-design, risk: R0}
+    - {name: mobile-ios-design, path: plugins/ui-design/skills/mobile-ios-design, risk: R0}
+    - {name: react-native-design, path: plugins/ui-design/skills/react-native-design, risk: R0}
+    - {name: responsive-design, path: plugins/ui-design/skills/responsive-design, risk: R0}
+    - {name: visual-design-foundations, path: plugins/ui-design/skills/visual-design-foundations, risk: R0}
+    - {name: web-component-design, path: plugins/ui-design/skills/web-component-design, risk: R0}
 entry_points:
   - id: build
     summary: Writes the infrastructure the task asks for (manifests, charts, modules, pipelines, dashboards, runbooks) in the working copy, following the pack's skills.
@@ -105,7 +313,8 @@ risk:
   tier: R1
   reasons:
     - helm-chart-scaffolding bundles a check script its host may run in the sandbox; every command is checked.
-    - Its other skills are instructions and templates only; nothing reaches a cloud account or a cluster.
+    - A few of its skills bundle scripts its host may run in the sandbox (api-design-principles, prompt-engineering-patterns, pptx-reference-deck-analysis, the DGX Spark checks); every command is checked.
+    - Its other skills are instructions and templates only; nothing reaches a cloud account, a cluster or a posting account.
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
   live: [claude_sub, chatgpt_sub]

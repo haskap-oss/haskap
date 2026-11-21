@@ -24,42 +24,38 @@ from tests.entries.test_skill_packs import _codex_ready
 PACKS = {
     "anthropic-skills": ("https://github.com/anthropics/skills",
                          "e4bb5d960d87126ff3b3a8af1a104b7db67560ba", "Apache-2.0",
-                         "content", "design-copy", "R1", 5),
+                         "content", "design-copy", "R2", 18),
     "humanizer": ("https://github.com/blader/humanizer",
                   "a32f24407364c74c812b43c15926d638bee1e072", "MIT",
                   "content", "design-copy", "R0", 1),
     "pm-skills": ("https://github.com/phuryn/pm-skills",
                   "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef", "MIT",
-                  "research", "plans", "R0", 67),
+                  "research", "plans", "R0", 72),
     "knowledge-work-data": ("https://github.com/anthropics/knowledge-work-plugins",
                             "0e0fcacddcc892eb92a1b7873ff9d68159c47571", "Apache-2.0",
-                            "docs", "data", "R1", 9),
+                            "docs", "data", "R1", 10),
     "devops-skills": ("https://github.com/wshobson/agents",
                       "42203085cfc5736204bf0f6d436dff7e1da0bf3f", "MIT",
-                      "software", "skills", "R1", 23),
+                      "software", "skills", "R1", 185),
     "trail-of-bits-skills": ("https://github.com/trailofbits/skills",
                              "149d7b21f4067765b82e67029730b42d228ef4b4", "CC-BY-SA-4.0",
-                             "secure", "code", "R0", 7),
+                             "secure", "code", "R1", 97),
 }
 # Skills each pack leaves out, by the reasons its manifest gives: never imported (absent from
 # its pinned copy), or imported and kept but not offered.
 NOT_IMPORTED = {
-    "anthropic-skills": {"docx", "xlsx", "pptx", "pdf", "skill-creator", "web-artifacts-builder",
-                         "webapp-testing", "slack-gif-creator", "brand-guidelines",
-                         "doc-coauthoring", "claude-api", "mcp-builder"},
-    "pm-skills": {"live-polls", "live-qa", "code-review", "shipping-artifacts",
-                  "intended-vs-implemented"},
-    "knowledge-work-data": {"data-context-extractor"},
-    "devops-skills": {"connectivity-triage"},
-    "trail-of-bits-skills": {"semgrep", "codeql", "supply-chain-risk-auditor", "rust-review"},
+    # Its folder carries no licence file.
+    "anthropic-skills": {"doc-coauthoring"},
 }
 KEPT_NOT_OFFERED = {
-    "trail-of-bits-skills": {"c-review", "dimensional-analysis", "audit-context-building",
-                             "spec-to-code-compliance"},
+    # Fixtures of code-improver's own tests, not skills of the pack.
+    "trail-of-bits-skills": {"review-pr", "panel-review"},
 }
 # A pack with its own Python: what its lockfile must pin (by hash).
 PYTHON = {
-    "anthropic-skills": {"pillow", "reportlab", "numpy"},
+    "anthropic-skills": {"pillow", "reportlab", "numpy", "openpyxl", "pandas", "markitdown",
+                         "python-pptx", "pypdf", "pdfplumber", "pytesseract", "playwright",
+                         "anthropic", "mcp"},
     "knowledge-work-data": {"pandas", "numpy", "scipy", "statsmodels", "matplotlib", "seaborn",
                             "plotly", "duckdb", "openpyxl", "pyarrow"},
 }
@@ -119,14 +115,23 @@ def test_its_python_is_hash_locked_with_what_its_skills_need(pack_id):
     assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
     pinned = {r.split("==")[0].strip().lower() for r in reqs}
     assert PYTHON[pack_id] <= pinned
-    # Nothing that reaches a hosted service or starts a browser.
-    assert not pinned & {"requests", "httpx", "kaleido", "openai", "anthropic"}
+    # Nothing that reaches a hosted service or starts a browser, but for Anthropic Skills,
+    # whose webapp-testing drives its pinned headless browser and whose mcp-builder's
+    # evaluation asks Anthropic's API through the run's own proxy.
+    if pack_id != "anthropic-skills":
+        assert not pinned & {"requests", "httpx", "kaleido", "openai", "anthropic"}
 
 
+# The data plugin's connectors (remote MCP servers, each on the person's own account) are in
+# its pinned copy but never given: the pack names no MCP server and is no Claude Code plugin,
+# so its host is never pointed at the plugin's .mcp.json.
 def test_the_data_pack_gives_no_connector():
     e = registry.entries()["knowledge-work-data"]
-    assert not list(e.source_dir.rglob(".mcp.json"))
-    assert not (e.source_dir / "data/CONNECTORS.md").exists()
+    assert [p.relative_to(e.source_dir).as_posix()
+            for p in e.source_dir.rglob(".mcp.json")] == ["data/.mcp.json"]
+    assert not e.manifest.pack.mcp and e.manifest.pack.plugin is None
+    assert packs.mcp_servers(e) == {} and packs.plugin_parts(e) == ()
+    assert e.manifest.network.hosts == () and e.manifest.network.web == "none"
 
 
 @pytest.mark.skipif(not _codex_ready(), reason="Codex is not installed or listed, or no sandbox")

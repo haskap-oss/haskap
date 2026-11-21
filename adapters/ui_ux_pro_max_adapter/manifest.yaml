@@ -10,14 +10,31 @@
 # 2026-08-13 the latest), by a few dozen real contributors, and its skill holds real content:
 # a SKILL.md of priority rules, references, and a search tool (Python standard library only,
 # no network) over its own CSV data of 80 styles, 192 palettes, 74 font pairings and 120 UX
-# guidelines. Its other skills (brand, banners, slides) are not offered. It installs nothing.
+# guidelines.
+# Imported whole (scripts/upstream_import.py, 2026-11-20): all 7 of its skills are offered:
+# ui-ux-pro-max, design (logos, icons, corporate identity, slides, banners, social images),
+# design-system (tokens, components, slides), brand, banner-design, slides and ui-styling
+# (shadcn/ui and Tailwind). What they run, all pinned in its installation: Node 24.21.0 (the
+# same release as Haskap's own, nodejs.org's SHASUMS256.txt) for their .cjs scripts, with
+# npm and npx; a hash-locked Python (requirements.in) for design's generation scripts. Its
+# ui-styling skill adds shadcn/ui components with shadcn's own CLI (npx shadcn@latest), which
+# fetches it and the components' packages from the npm registry and shadcn's registry at run
+# time and runs them in the sandbox (network.hosts; part of its risk). design's logo, icon and
+# identity pictures are Gemini's image models (GEMINI_API_KEY, generativelanguage.googleapis.com
+# written into the google-genai client): Haskap stands in for that host and gives the key as a
+# grant token of the run (pack.intercept, pack.tool_routes), so they go through Haskap's proxy
+# on the run's Gemini connection; they work once Haskap's proxy serves Gemini's own
+# generateContent route. banner-design and design name other skills for AI pictures and
+# screenshots (ai-artist, ai-multimodal, chrome-devtools) that are not in this repository:
+# without them it writes the banner as HTML and CSS.
 schema: 1
 id: ui-ux-pro-max
 name: UI/UX Pro Max
 summary: >-
   Makes your app look professional: the agent picks a style, palette, type and layout from
   the skill's own design data and its UX rules (accessibility first), then applies them in
-  your working copy.
+  your working copy; it also designs logos, icons, brand guides, design tokens, banners and
+  slides, and adds shadcn/ui components.
 outcome: Make my app look professional
 kind: skill-pack
 shelf: software
@@ -32,12 +49,59 @@ upstream:
 source:
   path: catalog_upstream/ui-ux-pro-max
 install:
-  method: none
+  # design's generation scripts' Python as a hash-locked environment (requirements.in), and
+  # Node with npm for its .cjs scripts and shadcn's CLI, each platform's own build.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+    linux-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+    darwin-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+        sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+        unpack: tar.xz
+        to: node
+        strip: 1
+    darwin-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+        sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+        unpack: tar.xz
+        to: node
+        strip: 1
 pack:
   hosts: [claude-code, codex, opencode]
   skills:
     # Its search tool runs in its host's sandbox (each command checked).
     - {name: ui-ux-pro-max, path: .claude/skills/ui-ux-pro-max, risk: R1}
+    # Each runs its own scripts (Python, Node) in the sandbox; each command is checked.
+    - {name: design, path: .claude/skills/design, risk: R1}
+    - {name: design-system, path: .claude/skills/design-system, risk: R1}
+    - {name: brand, path: .claude/skills/brand, risk: R1}
+    - {name: banner-design, path: .claude/skills/banner-design, risk: R0}
+    - {name: slides, path: .claude/skills/slides, risk: R0}
+    # shadcn's CLI, fetched from the npm registry at run time, adds components.
+    - {name: ui-styling, path: .claude/skills/ui-styling, risk: R1}
+  tools:
+    node: node/bin/node
+    npm: node/lib/node_modules/npm/bin/npm-cli.js
+    npx: node/lib/node_modules/npm/bin/npx-cli.js
+  python: venv
+  # design's Gemini pictures through Haskap's proxy, on the run's Gemini connection.
+  tool_routes:
+    - {provider: gemini, base_url_env: GOOGLE_GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
+  intercept: [generativelanguage.googleapis.com]
   brief: brief.md
 entry_points:
   - id: polish
@@ -51,6 +115,8 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # shadcn's CLI and the packages it adds (ui-styling): the npm registry and shadcn's own.
+  hosts: [registry.npmjs.org, ui.shadcn.com]
 sandbox:
   workspace: rw
 compute:
@@ -67,9 +133,11 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R1
+  tier: R2
   reasons:
-    - Its host runs the skill's search tool (standard-library Python over its own data) and edits the working copy; each command is checked.
+    - Its host runs the skills' own scripts (Python and Node over their own data) and edits the working copy; each command is checked.
+    - ui-styling fetches shadcn's CLI and component packages from the npm registry at run time and runs them in the sandbox, whose only way out is the registry and shadcn's site.
+    - design's logo, icon and identity pictures are model requests of their own on your Gemini connection, through Haskap's proxy, inside the run's spending limit.
 tests:
   offline: [tests/entries/test_ui_ux_pro_max_pack.py]
   live: [claude_sub, chatgpt_sub]

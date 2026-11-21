@@ -765,6 +765,13 @@ class Broker:
             inside = jail.Forward.intercept_inside
             for k, v in intercept_mod.ca_env(Path(inside)).items():
                 env[k] = v
+            # A client that honours the proxy variables (set above for an entry with hosts of
+            # its own) would CONNECT through the way out to a host stood in for, which the way
+            # out does not carry: it reaches those hosts directly, where the forwarder answers.
+            for name in ("NO_PROXY", "no_proxy"):
+                if name in env:
+                    env[name] = ",".join([env[name], *sorted(
+                        intercept_mod.hosts_in(intercept_dir))])
         transparent = reads_web or intercept_dir is not None
         forward = None if proxy_sock is None else jail.Forward(
             socket=proxy_sock,

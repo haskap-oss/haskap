@@ -1,0 +1,17 @@
+{
+  "name": "haskap-anthropic-skills-node-packages",
+  "private": true,
+  "description": "The Node packages Anthropic Skills' docx, pptx and pdf skills say are preinstalled, locked in package-lock.json (npm install --package-lock-only --ignore-scripts --before 2026-11-06).",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "docx": "*",
+    "jszip": "*",
+    "pdf-lib": "*",
+    "pdfjs-dist": "*",
+    "pptxgenjs": "*",
+    "react": "*",
+    "react-dom": "*",
+    "react-icons": "*",
+    "sharp": "*"
+  }
+}

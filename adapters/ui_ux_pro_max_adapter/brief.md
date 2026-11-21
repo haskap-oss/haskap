@@ -5,10 +5,18 @@ Purpose: What UI/UX Pro Max's host is told before the task: where its search too
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How UI/UX Pro Max runs here
 
-Use its `ui-ux-pro-max` skill. Its search tool is at
-`{source}/.claude/skills/ui-ux-pro-max/scripts/search.py` (read-only); run it with
-`python3`, as its skill describes, wherever it names `${CLAUDE_PLUGIN_ROOT}/...`. It reads only
-its own data files and needs no network and no package. Make the changes in the working copy,
-and finish with a short summary of the design decisions you took and why.
+Its skills are in `{source}/.claude/skills/<skill>/` (read-only). Where a skill names
+`${CLAUDE_PLUGIN_ROOT}/...` or `.claude/skills/...`, use that folder: the ui-ux-pro-max search
+tool is `{source}/.claude/skills/ui-ux-pro-max/scripts/search.py`. `python3` on your PATH is
+the pack's own Python (with google-genai and Pillow for design's generation scripts), and
+`node`, `npm` and `npx` are its own Node: do not install them.
+
+- **Network:** only the npm registry and shadcn's registry, for shadcn's CLI and the packages
+  it adds (`npx shadcn@latest ...`). Nothing else is reachable.
+- **Gemini pictures:** design's logo, icon and identity scripts use `GEMINI_API_KEY`, which is
+  set for this run when it has a Gemini connection; if it is not set, say so and design
+  without them.
+- Make the changes in the working copy, and finish with a short summary of the design
+  decisions you took and why.
 
 ## The task
