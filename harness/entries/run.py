@@ -238,13 +238,18 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     if calls_model:
         from harness.entries.manifest import INTERCEPT_HOSTS
 
+        # A tool's own provider search (OpenRouter's web search and the like) where the run's
+        # search is recorded: counted against the run's searches and recorded by the proxy.
+        tool_search = any((x.controls or {}).get("search") == "recorded"
+                          for x in (m, pack.manifest if pack else None) if x is not None)
         for prov in sorted({r.provider for r in routes_of}
                            | {INTERCEPT_HOSTS[h][0] for h in hosts_of}):
             if prov == provider and token:
                 tool_tokens[prov] = token
                 continue
             tok, gid = _model_grant(m, proxy_state, entry.id, prov, "api_key", call_id,
-                                    images=makes_images, gemini=uses_gemini)
+                                    images=makes_images, gemini=uses_gemini,
+                                    search=tool_search)
             tool_tokens[prov] = tok
             tool_grants.append(gid)
     # A grant of its own for Haskap's search service, for an entry that needs web search
@@ -663,13 +668,15 @@ def _intercept_dir(tmp: Path, hosts, tokens: dict) -> Path:
 
 
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
-                 call_id: str, images: bool = False, gemini: bool = False) -> tuple[str, str]:
+                 call_id: str, images: bool = False, gemini: bool = False,
+                 search: bool = False) -> tuple[str, str]:
     rehosted = m.models.connections.get(connection) == "rehost"
-    # The provider's own web search only where its manifest allows it (recorded by the
+    # The provider's own web search only where its manifest allows it, or for its tools'
+    # own grants (``search``) where its search is recorded (counted and recorded by the
     # proxy), and its own image tool only for an entry that makes images (charged by the
     # proxy, harness.runtime.images); every other provider-hosted tool is refused.
     hosted = frozenset({"web_search"}) if getattr(m.network, "hosted_search", False) \
-        else frozenset()
+        or search else frozenset()
     if images:
         hosted |= {"image_generation"}
     return proxy_state.mint(role=f"entry:{entry_id}", entry_id=entry_id, adapter=provider,

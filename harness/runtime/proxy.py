@@ -225,8 +225,9 @@ HOSTED_TOOLS = ("web_search", "web_fetch", "code_execution", "file_search",
 #   without repeats; [] for a body that is not JSON or asks for none. Anthropic server
 #   tools (web_search_*, web_fetch_*, code_execution_*) and its remote MCP servers;
 #   OpenAI Responses hosted tools (web_search*, file_search, code_interpreter,
-#   image_generation, mcp); Chat Completions' web_search_options.
-def hosted_tools_in(protocol: str, body: bytes) -> list[str]:
+#   image_generation, mcp); Chat Completions' web_search_options; on OpenRouter (``provider``),
+#   every way it searches the web (harness.providers.openrouter.asks_search).
+def hosted_tools_in(protocol: str, body: bytes, provider: str = "") -> list[str]:
     try:
         doc = json.loads(body or b"{}")
     except ValueError:
@@ -257,6 +258,11 @@ def hosted_tools_in(protocol: str, body: bytes) -> list[str]:
         add("mcp")
     if protocol == wire.OPENAI_CHAT and "web_search_options" in doc:
         add("web_search")
+    if protocol == wire.OPENAI_CHAT and provider == "openrouter":
+        from harness.providers import openrouter
+
+        if openrouter.asks_search(doc):
+            add("web_search")
     return found
 
 
@@ -1215,6 +1221,8 @@ class _Handler(BaseHTTPRequestHandler):
         # The provider's own image tool a request may call: {"taken": pictures reserved,
         #   "price": the most one picture costs} (harness.runtime.images.hosted_bound).
         self._hosted_images = None
+        # An OpenRouter request's charges beyond its tokens (harness.providers.openrouter).
+        self._openrouter = None
         try:
             self._post()
         finally:
@@ -1412,7 +1420,7 @@ class _Handler(BaseHTTPRequestHandler):
             # search, code execution...) are invisible to the sandbox and the network
             # rules, so only those the entry is allowed are sent; the request is
             # refused, never quietly changed.
-            call.hosted_tools = hosted_tools_in(protocol, body)
+            call.hosted_tools = hosted_tools_in(protocol, body, provider)
             barred = [t for t in call.hosted_tools if t not in grant.hosted_tools]
             if barred:
                 return self._reject(400, "provider-hosted tools are not allowed for this "
@@ -2136,13 +2144,23 @@ class _Handler(BaseHTTPRequestHandler):
             full = snap.full_name(size.model, provider) if snap is not None else ""
         call.model = full or size.model
         routing_refusal = ""
+        more = self._openrouter = None
         if provider == "openrouter":
-            from harness.providers.openrouter import bound_request
+            # Any model on OpenRouter's pinned price list (an entry's own tools name their
+            # own), its per-request, picture and search charges reserved with its tokens
+            # (harness.providers.openrouter).
+            from harness.providers import openrouter
 
+            if price is None:
+                price = openrouter.price_of(size.model)
+                if price is not None:
+                    call.model = full = "openrouter/" + openrouter._base(size.model)
             try:
-                doc = bound_request(doc, price, input_tokens=size.bound_tokens,
-                                    one_hour=size.one_hour_cache)
+                doc = openrouter.bound_request(
+                    doc, price, input_tokens=size.bound_tokens, one_hour=size.one_hour_cache,
+                    searches=bool(getattr(self, "_hosted_search", None)))
                 body = json.dumps(doc).encode("utf-8")
+                more = self._openrouter = openrouter.charges(doc, len(size.images))
             except ValueError as exc:
                 routing_refusal = str(exc)
         # A request that names no output limit is held to the model's on this connection
@@ -2150,6 +2168,7 @@ class _Handler(BaseHTTPRequestHandler):
         # notes, else models.dev), and only without one to DEFAULT_OUTPUT_LIMIT.
         requested = (size.max_output
                      or _model_output_limit(grant.adapter or provider, full or size.model)
+                     or (more.max_output if more is not None else 0)
                      or prices.DEFAULT_OUTPUT_LIMIT)
         # The configured bound (``HASKAP_MAX_OUTPUT_TOKENS``) lowers the limit
         # before the reservation, which lowers it further to what the
@@ -2168,6 +2187,13 @@ class _Handler(BaseHTTPRequestHandler):
         rate_in = rate_out = 0.0
         if price is not None:
             rate_in, rate_out = price.bound_rates(size.bound_tokens, one_hour=size.one_hour_cache)
+        minimum = prices.MIN_OUTPUT
+        if more is not None:
+            # Pictures (or speech) out at their own rate, and a request that may make pictures
+            # reserved at its whole output limit, as the images route reserves its worst case.
+            rate_out = max(rate_out, more.output_rate)
+            if more.whole:
+                minimum = requested
         # The context one request may carry and the run's input allowance
         # (harness.subscription.token_enforcement): measured, never sent past.
         token_refusal = self._token_check(grant, call, size, requested)
@@ -2192,9 +2218,9 @@ class _Handler(BaseHTTPRequestHandler):
                 # The provider's own searches it may start, at their pinned price.
                 input_usd=size.bound_tokens * rate_in
                 + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0)
-                + self._hosted_images_worst(),
+                + self._hosted_images_worst() + (more.extra_usd if more is not None else 0.0),
                 output_rate=rate_out,
-                requested=requested, minimum=prices.MIN_OUTPUT)
+                requested=requested, minimum=minimum)
         self.state.record_sent({
             "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
             "role": grant.role, "provider": provider, "model": call.model,
@@ -2240,9 +2266,10 @@ class _Handler(BaseHTTPRequestHandler):
         if price is None:
             return key_spend_cap.refusal(None)
         hosted = getattr(self, "_hosted_search", None) or {}
+        more = getattr(self, "_openrouter", None)
         worst = (size.bound_tokens * rate_in + int(requested or 0) * rate_out
                  + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0)
-                 + self._hosted_images_worst())
+                 + self._hosted_images_worst() + (more.extra_usd if more is not None else 0.0))
         return key_spend_cap.refusal(worst)
 
     # Checks a request's measured input against its model's context window (leaving room
@@ -2363,6 +2390,16 @@ class _Handler(BaseHTTPRequestHandler):
                           "output": usage.output}
             cost = price.cost(usage) if price is not None else 0.0
             hosted = getattr(self, "_hosted_search", None)
+            if provider == "openrouter":
+                # What OpenRouter reports it charged (tokens, searches, pictures and the
+                # request together), else its usage at the pinned prices with its charges.
+                from harness.providers import openrouter
+
+                reported = openrouter.reported_cost(doc)
+                cost = reported if reported is not None else openrouter.cost(
+                    price, usage, getattr(self, "_openrouter", None), call.searches,
+                    float((hosted or {}).get("price") or 0.0))
+                hosted = None
             if hosted:
                 # The provider's own searches, at their pinned price (search_service).
                 cost += call.searches * float(hosted.get("price") or 0.0)

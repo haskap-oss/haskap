@@ -1,0 +1,8407 @@
+{
+ "pinned": "2026-11-20",
+ "source": "https://openrouter.ai/api/v1/models?output_modalities=all",
+ "note": "USD per token, or per request (request), per input image (image), per search (web_search), as OpenRouter publishes them.",
+ "models": {
+  "aion-labs/aion-2.0": {
+   "prompt": 8e-07,
+   "completion": 1.6e-06,
+   "input_cache_read": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 32768
+  },
+  "aion-labs/aion-3.0": {
+   "prompt": 3e-06,
+   "completion": 6e-06,
+   "input_cache_read": 7.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 32768
+  },
+  "aion-labs/aion-3.0-mini": {
+   "prompt": 7e-07,
+   "completion": 1.4e-06,
+   "input_cache_read": 1.8e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 32768
+  },
+  "aion-labs/aion-3.5": {
+   "prompt": 3e-06,
+   "completion": 6e-06,
+   "input_cache_read": 7.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 32768
+  },
+  "aion-labs/aion-3.5-mini": {
+   "prompt": 7e-07,
+   "completion": 1.4e-06,
+   "input_cache_read": 1.8e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 32768
+  },
+  "aion-labs/aion-rp-llama-3.1-8b": {
+   "prompt": 8e-07,
+   "completion": 1.6e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "alibaba/happyhorse-1.0": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "alibaba/happyhorse-1.1": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "alibaba/wan-2.6": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "alibaba/wan-2.7": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "alibaba/wan-3.0": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "alibaba/wan-3.0-prime": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "amazon/nova-2-lite-v1": {
+   "prompt": 3e-07,
+   "completion": 2.5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65535
+  },
+  "amazon/nova-lite-v1": {
+   "prompt": 6e-08,
+   "completion": 2.4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 300000,
+   "max_completion": 5120
+  },
+  "amazon/nova-micro-v1": {
+   "prompt": 3.5e-08,
+   "completion": 1.4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 5120
+  },
+  "amazon/nova-premier-v1": {
+   "prompt": 2.5e-06,
+   "completion": 1.25e-05,
+   "input_cache_read": 6.25e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 32000
+  },
+  "amazon/nova-pro-v1": {
+   "prompt": 8e-07,
+   "completion": 3.2e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 300000,
+   "max_completion": 5120
+  },
+  "amazon/titan-embed-image-v1": {
+   "prompt": 8e-07,
+   "completion": 0.0,
+   "image": 6e-05,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 128,
+   "max_completion": 115
+  },
+  "amazon/titan-embed-text-v1": {
+   "prompt": 1e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "amazon/titan-embed-text-v2": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "anthracite-org/magnum-v4-72b": {
+   "prompt": 2.5e-06,
+   "completion": 5e-06,
+   "input_cache_read": 2.5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32768,
+   "max_completion": 4096
+  },
+  "anthropic/claude-fable-5": {
+   "prompt": 1e-05,
+   "completion": 5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-06,
+   "input_cache_write": 1.25e-05,
+   "input_cache_write_1h": 2e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-fable-5.1": {
+   "prompt": 1e-05,
+   "completion": 5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "input_cache_write": 1.25e-05,
+   "input_cache_write_1h": 2e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-fable-5.1:batch": {
+   "prompt": 5e-06,
+   "completion": 2.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.25e-07,
+   "input_cache_write": 6.25e-06,
+   "input_cache_write_1h": 1e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-fable-5.2": {
+   "prompt": 8e-06,
+   "completion": 4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 1e-05,
+   "input_cache_write_1h": 1.6e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-fable-5.2:batch": {
+   "prompt": 4e-06,
+   "completion": 2e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 5e-06,
+   "input_cache_write_1h": 8e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-fable-5:batch": {
+   "prompt": 5e-06,
+   "completion": 2.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "input_cache_write": 6.25e-06,
+   "input_cache_write_1h": 1e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-haiku-4.5": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 1.25e-06,
+   "input_cache_write_1h": 2e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 64000
+  },
+  "anthropic/claude-haiku-4.5:batch": {
+   "prompt": 5e-07,
+   "completion": 2.5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 6.25e-07,
+   "input_cache_write_1h": 1e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 64000
+  },
+  "anthropic/claude-haiku-5.5": {
+   "prompt": 1e-07,
+   "completion": 5e-07,
+   "web_search": 0.01,
+   "input_cache_read": 1e-08,
+   "input_cache_write": 1.25e-07,
+   "input_cache_write_1h": 2e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 100000,
+     "prompt": 5e-07,
+     "completion": 2.5e-06,
+     "input_cache_read": 5e-08,
+     "input_cache_write": 6.25e-07,
+     "input_cache_write_1h": 1e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-haiku-5.5:batch": {
+   "prompt": 5e-08,
+   "completion": 2.5e-07,
+   "web_search": 0.01,
+   "input_cache_read": 5e-09,
+   "input_cache_write": 6.25e-08,
+   "input_cache_write_1h": 1e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 100000,
+     "prompt": 2.5e-07,
+     "completion": 1.25e-06,
+     "input_cache_read": 2.5e-08,
+     "input_cache_write": 3.125e-07,
+     "input_cache_write_1h": 5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-opus-4.1": {
+   "prompt": 1.5e-05,
+   "completion": 7.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.5e-06,
+   "input_cache_write": 1.875e-05,
+   "input_cache_write_1h": 3e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 32000
+  },
+  "anthropic/claude-opus-4.1:batch": {
+   "prompt": 7.5e-06,
+   "completion": 3.75e-05,
+   "web_search": 0.01,
+   "input_cache_read": 7.5e-07,
+   "input_cache_write": 9.375e-06,
+   "input_cache_write_1h": 1.5e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 32000
+  },
+  "anthropic/claude-opus-4.5": {
+   "prompt": 5e-06,
+   "completion": 2.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "input_cache_write": 6.25e-06,
+   "input_cache_write_1h": 1e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 64000
+  },
+  "anthropic/claude-opus-4.5:batch": {
+   "prompt": 2.5e-06,
+   "completion": 1.25e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "input_cache_write": 3.125e-06,
+   "input_cache_write_1h": 5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 64000
+  },
+  "anthropic/claude-opus-4.6": {
+   "prompt": 5e-06,
+   "completion": 2.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "input_cache_write": 6.25e-06,
+   "input_cache_write_1h": 1e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-opus-4.6:batch": {
+   "prompt": 2.5e-06,
+   "completion": 1.25e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "input_cache_write": 3.125e-06,
+   "input_cache_write_1h": 5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-opus-4.7": {
+   "prompt": 5e-06,
+   "completion": 2.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "input_cache_write": 6.25e-06,
+   "input_cache_write_1h": 1e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-opus-4.7:batch": {
+   "prompt": 2.5e-06,
+   "completion": 1.25e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "input_cache_write": 3.125e-06,
+   "input_cache_write_1h": 5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-opus-4.8": {
+   "prompt": 5e-06,
+   "completion": 2.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "input_cache_write": 6.25e-06,
+   "input_cache_write_1h": 1e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-opus-4.8:batch": {
+   "prompt": 2.5e-06,
+   "completion": 1.25e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "input_cache_write": 3.125e-06,
+   "input_cache_write_1h": 5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-opus-5": {
+   "prompt": 5e-06,
+   "completion": 2.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "input_cache_write": 6.25e-06,
+   "input_cache_write_1h": 1e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-opus-5.5": {
+   "prompt": 4e-06,
+   "completion": 2e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 5e-06,
+   "input_cache_write_1h": 8e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-opus-5.5:batch": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 2.5e-06,
+   "input_cache_write_1h": 4e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-opus-5:batch": {
+   "prompt": 2.5e-06,
+   "completion": 1.25e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "input_cache_write": 3.125e-06,
+   "input_cache_write_1h": 5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-sonnet-4.5": {
+   "prompt": 3e-06,
+   "completion": 1.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 3e-07,
+   "input_cache_write": 3.75e-06,
+   "input_cache_write_1h": 6e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 6e-06,
+     "completion": 2.25e-05,
+     "input_cache_read": 6e-07,
+     "input_cache_write": 7.5e-06,
+     "input_cache_write_1h": 1.2e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 64000
+  },
+  "anthropic/claude-sonnet-4.5:batch": {
+   "prompt": 1.5e-06,
+   "completion": 7.5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1.5e-07,
+   "input_cache_write": 1.875e-06,
+   "input_cache_write_1h": 3e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 3e-06,
+     "completion": 1.125e-05,
+     "input_cache_read": 3e-07,
+     "input_cache_write": 3.75e-06,
+     "input_cache_write_1h": 6e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 64000
+  },
+  "anthropic/claude-sonnet-4.6": {
+   "prompt": 3e-06,
+   "completion": 1.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 3e-07,
+   "input_cache_write": 3.75e-06,
+   "input_cache_write_1h": 6e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-sonnet-4.6:batch": {
+   "prompt": 1.5e-06,
+   "completion": 7.5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1.5e-07,
+   "input_cache_write": 1.875e-06,
+   "input_cache_write_1h": 3e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-sonnet-5": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 2.5e-06,
+   "input_cache_write_1h": 4e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-sonnet-5.5": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 2.5e-06,
+   "input_cache_write_1h": 4e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-sonnet-5.5:batch": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 1.25e-06,
+   "input_cache_write_1h": 2e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "anthropic/claude-sonnet-5:batch": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 1.25e-06,
+   "input_cache_write_1h": 2e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "assemblyai/assemblyai-tts-1": {
+   "prompt": 1.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "assemblyai/universal-3-5-pro": {
+   "prompt": 8.33333e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "assemblyai/universal-3-6-pro": {
+   "prompt": 8.33333e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "baai/bge-base-en-v1.5": {
+   "prompt": 5e-09,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "baai/bge-large-en-v1.5": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "baai/bge-m3": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8194,
+   "max_completion": 7374
+  },
+  "baidu/ernie-5.5-flash-preview:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1024000,
+   "max_completion": 921600
+  },
+  "baidu/ernie-light-dt-1.0-intl": {
+   "prompt": 1.13e-06,
+   "completion": 3.94e-06,
+   "input_cache_read": 1.13e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1024000,
+   "max_completion": 131072
+  },
+  "baseten/bison-1": {
+   "prompt": 1e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "baseten/elephant-1": {
+   "prompt": 3.5e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 16384,
+   "max_completion": 14745
+  },
+  "baseten/groundhog-1": {
+   "prompt": 3.5e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 16384,
+   "max_completion": 14745
+  },
+  "baseten/joey-1": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 16384,
+   "max_completion": 14745
+  },
+  "baseten/mammoth-1": {
+   "prompt": 1e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 16384,
+   "max_completion": 14745
+  },
+  "black-forest-labs/flux-3-image": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 9.82035928143713e-06,
+   "image_token": 9.82035928143713e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 46864,
+   "max_completion": 42177
+  },
+  "black-forest-labs/flux-3-image-klein": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.91616766467066e-06,
+   "image_token": 1.91616766467066e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 46864,
+   "max_completion": 42177
+  },
+  "black-forest-labs/flux-3-video": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "black-forest-labs/flux-video-edit": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "black-forest-labs/flux-video-upscale": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "black-forest-labs/flux.2-flex": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.46484375e-05,
+   "image_token": 1.46484375e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 67344,
+   "max_completion": 60609
+  },
+  "black-forest-labs/flux.2-klein-4b": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 3.41796875e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 40960,
+   "max_completion": 36864
+  },
+  "black-forest-labs/flux.2-max": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.708984375e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 46864,
+   "max_completion": 42177
+  },
+  "black-forest-labs/flux.2-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 7.32421875e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 46864,
+   "max_completion": 42177
+  },
+  "bytedance-seed/seed-2-1-turbo": {
+   "prompt": 5e-07,
+   "completion": 2.5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "bytedance-seed/seed-2.0-lite": {
+   "prompt": 2.5e-07,
+   "completion": 2e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 128000,
+     "prompt": 5e-07,
+     "completion": 4e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 131072
+  },
+  "bytedance-seed/seed-2.0-mini": {
+   "prompt": 1e-07,
+   "completion": 4e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 128000,
+     "prompt": 2e-07,
+     "completion": 8e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 131072
+  },
+  "bytedance-seed/seed-audio-1-0": {
+   "prompt": 0.0,
+   "completion": 0.0025,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "bytedance-seed/seedream-4.5": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.0,
+   "image_output": 9.58083832335329e-06,
+   "image_token": 9.58083832335329e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 4096,
+   "max_completion": 3686
+  },
+  "bytedance-seed/seedream-5-0-flash": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.0,
+   "image_output": 4.31137724550898e-06,
+   "image_token": 4.31137724550898e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "bytedance-seed/seedream-5-0-lite": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.0,
+   "image_output": 8.38323353293413e-06,
+   "image_token": 8.38323353293413e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "bytedance-seed/seedream-5-0-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.003,
+   "image_output": 1.07784431137725e-05,
+   "image_token": 1.07784431137725e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "bytedance-seed/seedream-5-5": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.008,
+   "image_output": 4.79041916167665e-06,
+   "image_token": 4.79041916167665e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "bytedance/seedance-2.0": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "bytedance/seedance-2.0-fast": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "bytedance/seedance-2.0-mini": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "bytedance/seedance-2.5": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "bytedance/seedance-2.5-flash": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "bytedance/ui-tars-1.5-7b": {
+   "prompt": 1e-07,
+   "completion": 2e-07,
+   "input_cache_read": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 2048
+  },
+  "canopylabs/orpheus-3b-0.1-ft": {
+   "prompt": 7e-06,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 4096,
+   "max_completion": 3686
+  },
+  "cloudflare/clairic": {
+   "prompt": 1e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "cloudflare/clef": {
+   "prompt": 1.92e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 65537,
+   "max_completion": 58983
+  },
+  "cloudflare/clef-flash": {
+   "prompt": 1.9e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 24576,
+   "max_completion": 22118
+  },
+  "cloudflare/clef-omni": {
+   "prompt": 1.5e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "cognitivecomputations/dolphin-mistral-24b-venice-edition": {
+   "prompt": 2e-07,
+   "completion": 9e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 8192
+  },
+  "cohere/command-a": {
+   "prompt": 2.5e-06,
+   "completion": 1e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 256000,
+   "max_completion": 8192
+  },
+  "cohere/command-a-plus": {
+   "prompt": 3e-07,
+   "completion": 1.5e-06,
+   "input_cache_read": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 192000,
+   "max_completion": 64000
+  },
+  "cohere/command-r-08-2024": {
+   "prompt": 1.5e-07,
+   "completion": 6e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 4000
+  },
+  "cohere/command-r-plus-08-2024": {
+   "prompt": 2.5e-06,
+   "completion": 1e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 4000
+  },
+  "cohere/command-r7b-12-2024": {
+   "prompt": 3.75e-08,
+   "completion": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 4000
+  },
+  "cohere/embed-5-fast": {
+   "prompt": 8e-08,
+   "completion": 0.0,
+   "image_token": 4e-07,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 128000,
+   "max_completion": 115200
+  },
+  "cohere/embed-5-pro": {
+   "prompt": 1.2e-07,
+   "completion": 0.0,
+   "image_token": 4e-07,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 128000,
+   "max_completion": 115200
+  },
+  "cohere/rerank-4-fast": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "cohere/rerank-4-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "cohere/rerank-5-fast": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "cohere/rerank-5-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "cohere/rerank-v3.5": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 4096,
+   "max_completion": 3686
+  },
+  "deepgram/aura-2": {
+   "prompt": 3e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "deepgram/flux-tts": {
+   "prompt": 4.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "deepgram/nova-3": {
+   "prompt": 7.16666666667e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "deepseek/deepseek-chat": {
+   "prompt": 2.574e-07,
+   "completion": 1.0287e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 163840,
+   "max_completion": 16000
+  },
+  "deepseek/deepseek-chat-v3-0324": {
+   "prompt": 2.5e-07,
+   "completion": 1e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 163840,
+   "max_completion": 147456
+  },
+  "deepseek/deepseek-chat-v3.1": {
+   "prompt": 2.5e-07,
+   "completion": 9.5e-07,
+   "input_cache_read": 1.3e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 163840,
+   "max_completion": 147456
+  },
+  "deepseek/deepseek-r1-0528": {
+   "prompt": 5.71e-07,
+   "completion": 2.286e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 163840,
+   "max_completion": 32000
+  },
+  "deepseek/deepseek-v3.1-terminus": {
+   "prompt": 2.7e-07,
+   "completion": 1e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 163840,
+   "max_completion": 147456
+  },
+  "deepseek/deepseek-v3.2": {
+   "prompt": 2.6e-07,
+   "completion": 3.8e-07,
+   "input_cache_read": 1.3e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 163840,
+   "max_completion": 147456
+  },
+  "deepseek/deepseek-v3.2-exp": {
+   "prompt": 2.7e-07,
+   "completion": 4.1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 163840,
+   "max_completion": 147456
+  },
+  "deepseek/deepseek-v4-flash": {
+   "prompt": 9e-08,
+   "completion": 1.8e-07,
+   "input_cache_read": 1.8e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 393216
+  },
+  "deepseek/deepseek-v4-flash-0731": {
+   "prompt": 4.43e-08,
+   "completion": 3e-07,
+   "input_cache_read": 3.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "deepseek/deepseek-v4-flash-0731:batch": {
+   "prompt": 4.8e-08,
+   "completion": 1.44e-07,
+   "input_cache_read": 1.2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 384000
+  },
+  "deepseek/deepseek-v4-flash-vision-exp": {
+   "prompt": 2.156e-07,
+   "completion": 6.468e-07,
+   "input_cache_read": 6.86e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 262144
+  },
+  "deepseek/deepseek-v4-pro": {
+   "prompt": 9e-07,
+   "completion": 1.5e-06,
+   "input_cache_read": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 393216
+  },
+  "deepseek/deepseek-v4-pro-0813": {
+   "prompt": 1.32e-06,
+   "completion": 3.96e-06,
+   "input_cache_read": 4.4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "deepseek/deepseek-v4.1-flash": {
+   "prompt": 5.07e-08,
+   "completion": 2.028e-07,
+   "input_cache_read": 1.014e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 393216
+  },
+  "deepseek/deepseek-v4.1-flash-1017": {
+   "prompt": 1.5e-07,
+   "completion": 6e-07,
+   "input_cache_read": 3e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 393216
+  },
+  "deepseek/deepseek-v4.1-flash-1017:batch": {
+   "prompt": 3.5e-08,
+   "completion": 1.49e-07,
+   "input_cache_read": 2.9e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "deepseek/deepseek-v4.1-flash:batch": {
+   "prompt": 5e-08,
+   "completion": 1.5e-07,
+   "input_cache_read": 4e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 384000
+  },
+  "dots-studio/dots-3-note-preview:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 512000,
+   "max_completion": 460800
+  },
+  "elevenlabs/eleven-flash-v2": {
+   "prompt": 4e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elevenlabs/eleven-flash-v2.5": {
+   "prompt": 4e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elevenlabs/eleven-multilingual-v2": {
+   "prompt": 8e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elevenlabs/eleven-turbo-v2": {
+   "prompt": 4e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elevenlabs/eleven-turbo-v2.5": {
+   "prompt": 4e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elevenlabs/eleven-v3": {
+   "prompt": 8e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elevenlabs/eleven-v3-conversational": {
+   "prompt": 4e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elevenlabs/eleven-v4": {
+   "prompt": 8e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elevenlabs/eleven-v4-turbo": {
+   "prompt": 4e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elevenlabs/scribe-v2": {
+   "prompt": 6.11111111111e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elevenlabs/scribe-v2-medical": {
+   "prompt": 6.11111111111e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "elorian/glimpse": {
+   "prompt": 6e-07,
+   "completion": 3e-06,
+   "input_cache_read": 6e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 256000
+  },
+  "fireworks/ember-1": {
+   "prompt": 3e-06,
+   "completion": 1.5e-05,
+   "input_cache_read": 3e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "fish-audio/drama-3": {
+   "prompt": 1e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "fish-audio/s1": {
+   "prompt": 1.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "fish-audio/s2-pro": {
+   "prompt": 1.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "fish-audio/s2.1-pro": {
+   "prompt": 1.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "fish-audio/s2.1-pro-free:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "fish-audio/transcribe-1": {
+   "prompt": 0.0001,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "fish-audio/transcribe-1-pro": {
+   "prompt": 0.0001,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "google/chirp-3": {
+   "prompt": 0.000266666666667,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "google/gemini-2.5-flash": {
+   "prompt": 3e-07,
+   "completion": 2.5e-06,
+   "image": 3e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 2.5e-06,
+   "input_cache_read": 3e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 1e-06,
+   "input_audio_cache": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65535
+  },
+  "google/gemini-2.5-flash-image": {
+   "prompt": 3e-07,
+   "completion": 2.5e-06,
+   "image": 3e-07,
+   "image_output": 3e-05,
+   "web_search": 0.014,
+   "internal_reasoning": 2.5e-06,
+   "input_cache_read": 3e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 1e-06,
+   "input_audio_cache": 1e-07,
+   "output_modalities": [
+    "image",
+    "text"
+   ],
+   "context": 32768,
+   "max_completion": 8192
+  },
+  "google/gemini-2.5-flash-lite": {
+   "prompt": 1e-07,
+   "completion": 4e-07,
+   "image": 1e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 4e-07,
+   "input_cache_read": 1e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 3e-07,
+   "input_audio_cache": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65535
+  },
+  "google/gemini-2.5-flash-tts": {
+   "prompt": 5e-07,
+   "completion": 1e-05,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "google/gemini-2.5-pro": {
+   "prompt": 1.25e-06,
+   "completion": 1e-05,
+   "image": 1.25e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 1e-05,
+   "input_cache_read": 1.25e-07,
+   "input_cache_write": 3.75e-07,
+   "audio": 1.25e-06,
+   "input_audio_cache": 1.25e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 2.5e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 2.5e-07,
+     "audio": 2.5e-06,
+     "input_audio_cache": 2.5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-2.5-pro-preview": {
+   "prompt": 1.25e-06,
+   "completion": 1e-05,
+   "image": 1.25e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 1e-05,
+   "input_cache_read": 1.25e-07,
+   "input_cache_write": 3.75e-07,
+   "audio": 1.25e-06,
+   "input_audio_cache": 1.25e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 2.5e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 2.5e-07,
+     "audio": 2.5e-06,
+     "input_audio_cache": 2.5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-2.5-pro-tts": {
+   "prompt": 1e-06,
+   "completion": 2e-05,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "google/gemini-3-flash-preview": {
+   "prompt": 5e-07,
+   "completion": 3e-06,
+   "image": 5e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 3e-06,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 1e-06,
+   "input_audio_cache": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3-flash-preview:batch": {
+   "prompt": 2.5e-07,
+   "completion": 1.5e-06,
+   "image": 2.5e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 1.5e-06,
+   "audio": 5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3-pro-image": {
+   "prompt": 2e-06,
+   "completion": 1.2e-05,
+   "image": 2e-06,
+   "image_output": 0.00012,
+   "web_search": 0.014,
+   "internal_reasoning": 1.2e-05,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 3.75e-07,
+   "audio": 2e-06,
+   "input_audio_cache": 2e-07,
+   "output_modalities": [
+    "image",
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 32768
+  },
+  "google/gemini-3-pro-image-preview": {
+   "prompt": 2e-06,
+   "completion": 1.2e-05,
+   "image": 2e-06,
+   "image_output": 0.00012,
+   "web_search": 0.014,
+   "internal_reasoning": 1.2e-05,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 3.75e-07,
+   "audio": 2e-06,
+   "input_audio_cache": 2e-07,
+   "output_modalities": [
+    "image",
+    "text"
+   ],
+   "context": 65536,
+   "max_completion": 32768
+  },
+  "google/gemini-3.1-flash-image": {
+   "prompt": 5e-07,
+   "completion": 3e-06,
+   "image_output": 6e-05,
+   "web_search": 0.014,
+   "output_modalities": [
+    "image",
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 32768
+  },
+  "google/gemini-3.1-flash-image-preview": {
+   "prompt": 5e-07,
+   "completion": 3e-06,
+   "image_output": 6e-05,
+   "web_search": 0.014,
+   "output_modalities": [
+    "image",
+    "text"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "google/gemini-3.1-flash-lite": {
+   "prompt": 2.5e-07,
+   "completion": 1.5e-06,
+   "image": 2.5e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 1.5e-06,
+   "input_cache_read": 2.5e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 5e-07,
+   "input_audio_cache": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.1-flash-lite-image": {
+   "prompt": 2.5e-07,
+   "completion": 1.5e-06,
+   "image_output": 3e-05,
+   "web_search": 0.014,
+   "output_modalities": [
+    "image",
+    "text"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "google/gemini-3.1-flash-lite-preview": {
+   "prompt": 2.5e-07,
+   "completion": 1.5e-06,
+   "image": 2.5e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 1.5e-06,
+   "input_cache_read": 2.5e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 5e-07,
+   "input_audio_cache": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.1-flash-lite:batch": {
+   "prompt": 1.25e-07,
+   "completion": 7.5e-07,
+   "image": 1.25e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 7.5e-07,
+   "input_cache_read": 1.25e-08,
+   "audio": 2.5e-07,
+   "input_audio_cache": 2.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.1-flash-tts-preview": {
+   "prompt": 1e-06,
+   "completion": 2e-05,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 32768,
+   "max_completion": 16384
+  },
+  "google/gemini-3.1-pro-preview": {
+   "prompt": 2e-06,
+   "completion": 1.2e-05,
+   "image": 2e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 1.2e-05,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 3.75e-07,
+   "audio": 2e-06,
+   "input_audio_cache": 2e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 4e-06,
+     "completion": 1.8e-05,
+     "input_cache_read": 4e-07,
+     "audio": 4e-06,
+     "input_audio_cache": 4e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.1-pro-preview-customtools": {
+   "prompt": 2e-06,
+   "completion": 1.2e-05,
+   "image": 2e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 1.2e-05,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 3.75e-07,
+   "audio": 2e-06,
+   "input_audio_cache": 2e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 4e-06,
+     "completion": 1.8e-05,
+     "input_cache_read": 4e-07,
+     "audio": 4e-06,
+     "input_audio_cache": 4e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.1-pro-preview:batch": {
+   "prompt": 1e-06,
+   "completion": 6e-06,
+   "image": 1e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 6e-06,
+   "audio": 1e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 2e-06,
+     "completion": 9e-06,
+     "audio": 2e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.5-flash": {
+   "prompt": 1.5e-06,
+   "completion": 9e-06,
+   "image": 1.5e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 9e-06,
+   "input_cache_read": 1.5e-07,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 3e-06,
+   "input_audio_cache": 3e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.5-flash-lite": {
+   "prompt": 3e-07,
+   "completion": 2.5e-06,
+   "image": 3e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 2.5e-06,
+   "input_cache_read": 3e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 3e-07,
+   "input_audio_cache": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.5-flash-lite:batch": {
+   "prompt": 1.5e-07,
+   "completion": 1.25e-06,
+   "image": 1.5e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 1.25e-06,
+   "input_cache_read": 1.5e-08,
+   "audio": 1.5e-07,
+   "input_audio_cache": 1.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.5-flash:batch": {
+   "prompt": 7.5e-07,
+   "completion": 4.5e-06,
+   "image": 7.5e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 4.5e-06,
+   "input_cache_read": 7.5e-08,
+   "audio": 1.5e-06,
+   "input_audio_cache": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.5-transcribe": {
+   "prompt": 2e-06,
+   "completion": 1.2e-05,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 98304,
+   "max_completion": 32768
+  },
+  "google/gemini-3.6-flash": {
+   "prompt": 7.5e-07,
+   "completion": 3.75e-06,
+   "image": 7.5e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 3.75e-06,
+   "input_cache_read": 7.5e-08,
+   "input_cache_write": 4.16666666666667e-08,
+   "audio": 7.5e-07,
+   "input_audio_cache": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.6-flash:batch": {
+   "prompt": 3.75e-07,
+   "completion": 1.875e-06,
+   "image": 3.75e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 1.875e-06,
+   "input_cache_read": 3.75e-08,
+   "input_cache_write": 4.16666666666667e-08,
+   "audio": 3.75e-07,
+   "input_audio_cache": 3.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.7-flash": {
+   "prompt": 7.5e-07,
+   "completion": 3.75e-06,
+   "image": 7.5e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 3.75e-06,
+   "input_cache_read": 7.5e-08,
+   "input_cache_write": 4.16666666666667e-08,
+   "audio": 7.5e-07,
+   "input_audio_cache": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.7-flash:batch": {
+   "prompt": 3.75e-07,
+   "completion": 1.875e-06,
+   "image": 3.75e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 1.875e-06,
+   "input_cache_read": 3.75e-08,
+   "input_cache_write": 4.16666666666667e-08,
+   "audio": 3.75e-07,
+   "input_audio_cache": 3.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.8-flash": {
+   "prompt": 8.25e-07,
+   "completion": 4.125e-06,
+   "image": 8.25e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 4.125e-06,
+   "input_cache_read": 8.25e-08,
+   "input_cache_write": 4.16666666666667e-08,
+   "audio": 8.25e-07,
+   "input_audio_cache": 8.25e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-3.8-flash-lite-tts": {
+   "prompt": 5e-07,
+   "completion": 6e-06,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 32768,
+   "max_completion": 16384
+  },
+  "google/gemini-3.8-flash-tts": {
+   "prompt": 5e-07,
+   "completion": 9e-06,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 32768,
+   "max_completion": 16384
+  },
+  "google/gemini-3.8-flash:batch": {
+   "prompt": 3.75e-07,
+   "completion": 1.875e-06,
+   "image": 3.75e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 1.875e-06,
+   "input_cache_read": 3.75e-08,
+   "input_cache_write": 4.16666666666667e-08,
+   "audio": 3.75e-07,
+   "input_audio_cache": 3.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/gemini-4-argon": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "image": 2e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 1e-05,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 1.875e-07,
+   "audio": 2e-06,
+   "input_audio_cache": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "google/gemini-4-argon:batch": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "image": 1e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 5e-06,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 1.875e-07,
+   "audio": 1e-06,
+   "input_audio_cache": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "google/gemini-4-carbon": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "image": 2e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 1e-05,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 1.875e-07,
+   "audio": 2e-06,
+   "input_audio_cache": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "google/gemini-4-carbon:batch": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "image": 1e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 5e-06,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 1.875e-07,
+   "audio": 1e-06,
+   "input_audio_cache": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "google/gemini-4-hydrogen": {
+   "prompt": 1.5e-06,
+   "completion": 7.5e-06,
+   "image": 1.5e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 7.5e-06,
+   "input_cache_read": 7.5e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 1.5e-06,
+   "input_audio_cache": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "google/gemini-4-hydrogen:batch": {
+   "prompt": 7.5e-07,
+   "completion": 3.75e-06,
+   "image": 7.5e-07,
+   "web_search": 0.014,
+   "internal_reasoning": 3.75e-06,
+   "input_cache_read": 3.75e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 7.5e-07,
+   "input_audio_cache": 3.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "google/gemini-4-neon": {
+   "prompt": 3e-06,
+   "completion": 1.5e-05,
+   "image": 3e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 1.5e-05,
+   "input_cache_read": 1.5e-07,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 3e-06,
+   "input_audio_cache": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "google/gemini-4-neon:batch": {
+   "prompt": 1.5e-06,
+   "completion": 7.5e-06,
+   "image": 1.5e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 7.5e-06,
+   "input_cache_read": 7.5e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 1.5e-06,
+   "input_audio_cache": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "google/gemini-decision-1": {
+   "prompt": 1e-07,
+   "completion": 0.0,
+   "web_search": 0.014,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "google/gemini-embedding-001": {
+   "prompt": 1.5e-07,
+   "completion": 0.0,
+   "image": 0.0,
+   "audio": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 20000,
+   "max_completion": 18000
+  },
+  "google/gemini-embedding-001:batch": {
+   "prompt": 7.5e-08,
+   "completion": 0.0,
+   "image": 0.0,
+   "audio": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 20000,
+   "max_completion": 18000
+  },
+  "google/gemini-embedding-2": {
+   "prompt": 2e-07,
+   "completion": 0.0,
+   "image": 4.5e-07,
+   "audio": 6.5e-06,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "google/gemini-embedding-2-preview": {
+   "prompt": 2e-07,
+   "completion": 0.0,
+   "image": 4.5e-07,
+   "audio": 6.5e-06,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "google/gemini-embedding-2:batch": {
+   "prompt": 1e-07,
+   "completion": 0.0,
+   "image": 2.25e-07,
+   "audio": 3.25e-06,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "google/gemini-nano-banana-2.1": {
+   "prompt": 1.5e-06,
+   "completion": 7.5e-06,
+   "image_output": 3e-05,
+   "web_search": 0.014,
+   "output_modalities": [
+    "image",
+    "text"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "google/gemini-omni-1.1-flash": {
+   "prompt": 1.5e-06,
+   "completion": 9e-06,
+   "web_search": 0.014,
+   "output_modalities": [
+    "text",
+    "video"
+   ],
+   "context": 131072,
+   "max_completion": 65536
+  },
+  "google/gemini-omni-1.2-flash": {
+   "prompt": 1.5e-06,
+   "completion": 9e-06,
+   "web_search": 0.014,
+   "output_modalities": [
+    "text",
+    "video"
+   ],
+   "context": 131072,
+   "max_completion": 65536
+  },
+  "google/gemma-2-27b-it": {
+   "prompt": 6.5e-07,
+   "completion": 6.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 8192,
+   "max_completion": 2048
+  },
+  "google/gemma-3-12b-it": {
+   "prompt": 5e-08,
+   "completion": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 16384
+  },
+  "google/gemma-3-27b-it": {
+   "prompt": 8e-08,
+   "completion": 4.5e-07,
+   "input_cache_read": 4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "google/gemma-3-4b-it": {
+   "prompt": 5e-08,
+   "completion": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 16384
+  },
+  "google/gemma-4-26b-a4b-it": {
+   "prompt": 6.75e-08,
+   "completion": 2.25e-07,
+   "input_cache_read": 3.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "google/gemma-4-26b-a4b-it:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 32768
+  },
+  "google/gemma-4-31b-it": {
+   "prompt": 2e-07,
+   "completion": 4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 16384
+  },
+  "google/gemma-4-31b-it:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 32768
+  },
+  "google/lyria-3-clip-preview": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text",
+    "audio"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/lyria-3-pro-preview": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text",
+    "audio"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "google/veo-3.1": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "google/veo-3.1-fast": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "google/veo-3.1-lite": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "gryphe/mythomax-l2-13b": {
+   "prompt": 8e-08,
+   "completion": 1.1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 8192,
+   "max_completion": 3686
+  },
+  "hexgrad/kokoro-82m": {
+   "prompt": 9.9e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 4096,
+   "max_completion": 3686
+  },
+  "heygen/avatar-iv": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "heygen/heygen-avatar-6": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "heygen/heygen-avatar-6-turbo": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "heygen/heygen-decision-1": {
+   "prompt": 7e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "heygen/heygen-decision-1-turbo": {
+   "prompt": 4.2000000003e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "heygen/heygen-video-1": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "heygen/heygen-voice-1": {
+   "prompt": 1.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "heygen/heygen-voice-1-turbo": {
+   "prompt": 4e-06,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "heygen/heygen-voice-1-turbo:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "ibm-granite/granite-4.2-8b": {
+   "prompt": 6e-08,
+   "completion": 1.5e-07,
+   "input_cache_read": 1.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "inclusionai/ling-3.0-flash": {
+   "prompt": 2.1e-08,
+   "completion": 6.3e-08,
+   "input_cache_read": 4.2e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 32768
+  },
+  "inclusionai/ling-3.0-flash-vl": {
+   "prompt": 6e-08,
+   "completion": 1.8e-07,
+   "input_cache_read": 1.2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 32768
+  },
+  "inclusionai/ling-3.0-tiny": {
+   "prompt": 1.5e-08,
+   "completion": 4.5e-08,
+   "input_cache_read": 3e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 250000
+  },
+  "inclusionai/ling-3.1-flash": {
+   "prompt": 6e-08,
+   "completion": 1.8e-07,
+   "input_cache_read": 1.2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 262144
+  },
+  "inclusionai/ling-3.2-flash:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 262144
+  },
+  "inference-net/schematron-v2-small": {
+   "prompt": 5e-08,
+   "completion": 2.3e-07,
+   "input_cache_read": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 8192
+  },
+  "inference-net/schematron-v2-turbo": {
+   "prompt": 3e-08,
+   "completion": 1.5e-07,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 8192
+  },
+  "intfloat/e5-base-v2": {
+   "prompt": 5e-09,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "intfloat/e5-large-v2": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "intfloat/multilingual-e5-large": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "jaredpalmer/kev-4b": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "krea/k3-edit": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.02,
+   "image_output": 1.43712574850299e-05,
+   "image_token": 1.43712574850299e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "krea/krea-2-large": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.43712574850299e-05,
+   "image_token": 1.43712574850299e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "krea/krea-2-medium": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 7.18562874251497e-06,
+   "image_token": 7.18562874251497e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "krea/krea-2-medium-turbo": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 3.59281437125749e-06,
+   "image_token": 3.59281437125749e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "kt/midm-k-3.0-pro": {
+   "prompt": 2e-07,
+   "completion": 8e-07,
+   "input_cache_read": 4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 261795,
+   "max_completion": 235615
+  },
+  "kwaivgi/kling-v3.0-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "kwaivgi/kling-v3.0-std": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "kwaivgi/kling-video-o1": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "liquid/d1-ultra": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "input_cache_read": 4.2e-08,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "liquid/d1.1": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "input_cache_read": 2e-08,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "liquid/d1.2": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "liquid/d1.2-ultra": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "liquid/lfm-2.5-24b-a2b": {
+   "prompt": 5e-08,
+   "completion": 7e-07,
+   "input_cache_read": 2.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 8192
+  },
+  "liquid/lfm-3-1.7b": {
+   "prompt": 8e-08,
+   "completion": 2e-07,
+   "input_cache_read": 2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 8192
+  },
+  "liquid/lfm-3-1.7b:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 8192
+  },
+  "mancer/weaver": {
+   "prompt": 3e-07,
+   "completion": 5e-07,
+   "input_cache_read": 3e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 8000,
+   "max_completion": 6000
+  },
+  "meituan/longcat-2.0": {
+   "prompt": 3e-07,
+   "completion": 1.2e-06,
+   "input_cache_read": 6e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048756,
+   "max_completion": 262144
+  },
+  "meta-llama/llama-3.1-70b-instruct": {
+   "prompt": 7.2e-07,
+   "completion": 7.2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 8192
+  },
+  "meta-llama/llama-3.1-8b-instruct": {
+   "prompt": 2e-08,
+   "completion": 4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 16384
+  },
+  "meta-llama/llama-3.2-3b-instruct": {
+   "prompt": 5e-08,
+   "completion": 3.3e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "meta-llama/llama-3.3-70b-instruct": {
+   "prompt": 7.1e-07,
+   "completion": 7.1e-07,
+   "input_cache_read": 7.1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 115200
+  },
+  "meta-llama/llama-4-maverick": {
+   "prompt": 3.5e-07,
+   "completion": 1e-06,
+   "input_cache_read": 1.7e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 524288,
+   "max_completion": 32768
+  },
+  "meta-llama/llama-4-scout": {
+   "prompt": 1e-07,
+   "completion": 3e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1310720,
+   "max_completion": 16384
+  },
+  "meta-llama/llama-guard-4-12b": {
+   "prompt": 1.8e-07,
+   "completion": 1.8e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 163840,
+   "max_completion": 16384
+  },
+  "meta/muse-ember": {
+   "prompt": 1e-07,
+   "completion": 5e-07,
+   "web_search": 0.0025,
+   "input_cache_read": 4e-09,
+   "input_cache_write": 1.25e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "meta/muse-glimmer-30b": {
+   "prompt": 3.5e-07,
+   "completion": 1.5e-06,
+   "input_cache_read": 4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "meta/muse-glimmer-30b:batch": {
+   "prompt": 2.4e-07,
+   "completion": 9.6e-07,
+   "input_cache_read": 3.2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 16384
+  },
+  "meta/muse-image": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 2.39520958083832e-06,
+   "image_token": 2.39520958083832e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "meta/muse-spark-1.1": {
+   "prompt": 1.25e-06,
+   "completion": 4.25e-06,
+   "web_search": 0.0025,
+   "input_cache_read": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "meta/muse-spark-1.2": {
+   "prompt": 1.25e-06,
+   "completion": 4.25e-06,
+   "web_search": 0.0025,
+   "input_cache_read": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "meta/muse-spark-1.2-contributor": {
+   "prompt": 1e-07,
+   "completion": 2e-07,
+   "web_search": 0.0025,
+   "input_cache_read": 2e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "meta/muse-spark-1.3": {
+   "prompt": 1.25e-06,
+   "completion": 4.25e-06,
+   "web_search": 0.0025,
+   "input_cache_read": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "meta/muse-spark-1.3-contributor": {
+   "prompt": 1e-07,
+   "completion": 2e-07,
+   "web_search": 0.0025,
+   "input_cache_read": 2e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "meta/muse-spark-open": {
+   "prompt": 1.25e-06,
+   "completion": 4.25e-06,
+   "input_cache_read": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "meta/muse-voice-transcribe-1.0": {
+   "prompt": 5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "meta/muse-wonder": {
+   "prompt": 4e-06,
+   "completion": 2e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "microsoft/mai-image-2.5": {
+   "prompt": 5e-06,
+   "completion": 0.0,
+   "image_output": 4.7e-05,
+   "image_token": 4.7e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 4096,
+   "max_completion": 1024
+  },
+  "microsoft/mai-image-2.5-pro": {
+   "prompt": 5e-06,
+   "completion": 0.0,
+   "image_output": 0.000108,
+   "image_token": 0.000108,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 4096,
+   "max_completion": 1024
+  },
+  "microsoft/mai-image-2.6": {
+   "prompt": 5e-06,
+   "completion": 0.0,
+   "image_output": 3.8e-05,
+   "image_token": 3.8e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 4096,
+   "max_completion": 1024
+  },
+  "microsoft/mai-image-2.6-flash": {
+   "prompt": 1.75e-06,
+   "completion": 0.0,
+   "image_output": 1.9e-05,
+   "image_token": 1.9e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 4096,
+   "max_completion": 1024
+  },
+  "microsoft/mai-image-2.7": {
+   "prompt": 5e-06,
+   "completion": 0.0,
+   "image_output": 3.4e-05,
+   "image_token": 3.4e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 4096,
+   "max_completion": 1024
+  },
+  "microsoft/mai-image-2.7-flash": {
+   "prompt": 1.75e-06,
+   "completion": 0.0,
+   "image_output": 1e-05,
+   "image_token": 1e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 4096,
+   "max_completion": 1024
+  },
+  "microsoft/mai-transcribe-1.5": {
+   "prompt": 0.36,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "microsoft/mai-transcribe-2": {
+   "prompt": 0.1,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "microsoft/mai-voice-2": {
+   "prompt": 2.2e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "microsoft/mai-voice-2-flash": {
+   "prompt": 1.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "microsoft/mai-voice-2.1": {
+   "prompt": 2.2e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "microsoft/mai-voice-2.1-flash": {
+   "prompt": 1.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "microsoft/microsoft-decision-1": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "microsoft/microsoft-decision-1.1": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "microsoft/phi-4": {
+   "prompt": 7e-08,
+   "completion": 1.4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 16384,
+   "max_completion": 14745
+  },
+  "minimax/hailuo-2.3": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "minimax/hailuo-3": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "minimax/hailuo-3-max": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "minimax/minimax-h3-image": {
+   "prompt": 2.3e-06,
+   "completion": 0.0,
+   "image_output": 3.8e-06,
+   "image_token": 3.8e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 4096,
+   "max_completion": 3686
+  },
+  "minimax/minimax-h3-image-highspeed": {
+   "prompt": 2.3e-06,
+   "completion": 0.0,
+   "image_output": 7.6e-06,
+   "image_token": 7.6e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 4096,
+   "max_completion": 3686
+  },
+  "minimax/minimax-m2.5": {
+   "prompt": 2.7e-07,
+   "completion": 9.5e-07,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 198000,
+   "max_completion": 32768
+  },
+  "minimax/minimax-m2.7": {
+   "prompt": 6e-07,
+   "completion": 1.8e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 196608,
+   "max_completion": 131072
+  },
+  "minimax/minimax-m3": {
+   "prompt": 3e-07,
+   "completion": 1.2e-06,
+   "input_cache_read": 6e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 512000
+  },
+  "minimax/minimax-m3.1-flash": {
+   "prompt": 1.5e-07,
+   "completion": 6e-07,
+   "input_cache_read": 1.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 524288
+  },
+  "minimax/minimax-m3:batch": {
+   "prompt": 2.24e-07,
+   "completion": 8.8e-07,
+   "input_cache_read": 4.48e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 524288,
+   "max_completion": 512000
+  },
+  "minimax/speech-2.8-hd": {
+   "prompt": 0.0001,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "minimax/speech-2.8-turbo": {
+   "prompt": 6e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "mistralai/codestral-2508": {
+   "prompt": 3e-07,
+   "completion": 9e-07,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 256000,
+   "max_completion": 204800
+  },
+  "mistralai/codestral-embed-2505": {
+   "prompt": 1.5e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 6553
+  },
+  "mistralai/devstral-2512": {
+   "prompt": 4e-07,
+   "completion": 2e-06,
+   "input_cache_read": 4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 209715
+  },
+  "mistralai/ministral-14b-2512": {
+   "prompt": 2e-07,
+   "completion": 2e-07,
+   "input_cache_read": 2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 209715
+  },
+  "mistralai/ministral-3b-2512": {
+   "prompt": 1e-07,
+   "completion": 1e-07,
+   "input_cache_read": 1e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 104857
+  },
+  "mistralai/ministral-8b-2512": {
+   "prompt": 1.5e-07,
+   "completion": 1.5e-07,
+   "input_cache_read": 1.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 209715
+  },
+  "mistralai/mistral-embed-2312": {
+   "prompt": 1e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 6553
+  },
+  "mistralai/mistral-large": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "input_cache_read": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 102400
+  },
+  "mistralai/mistral-large-2407": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "input_cache_read": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 104857
+  },
+  "mistralai/mistral-large-2512": {
+   "prompt": 5e-07,
+   "completion": 1.5e-06,
+   "input_cache_read": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 209715
+  },
+  "mistralai/mistral-large-4-0": {
+   "prompt": 7e-07,
+   "completion": 2.1e-06,
+   "input_cache_read": 7e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 262144
+  },
+  "mistralai/mistral-medium-3": {
+   "prompt": 4.4e-07,
+   "completion": 2.2e-06,
+   "input_cache_read": 4.4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 104857
+  },
+  "mistralai/mistral-medium-3-5": {
+   "prompt": 1.5e-06,
+   "completion": 7.5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 209715
+  },
+  "mistralai/mistral-medium-3-5:batch": {
+   "prompt": 7.5e-07,
+   "completion": 3.75e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 209715
+  },
+  "mistralai/mistral-medium-3.1": {
+   "prompt": 4.4e-07,
+   "completion": 2.2e-06,
+   "input_cache_read": 4.4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 104857
+  },
+  "mistralai/mistral-nemo": {
+   "prompt": 2.9e-08,
+   "completion": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 16384
+  },
+  "mistralai/mistral-saba": {
+   "prompt": 2e-07,
+   "completion": 6e-07,
+   "input_cache_read": 2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32768,
+   "max_completion": 26214
+  },
+  "mistralai/mistral-small-24b-instruct-2501": {
+   "prompt": 5e-08,
+   "completion": 8e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32768,
+   "max_completion": 16384
+  },
+  "mistralai/mistral-small-2603": {
+   "prompt": 1.5e-07,
+   "completion": 6e-07,
+   "input_cache_read": 1.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 209715
+  },
+  "mistralai/mistral-small-3.1-24b-instruct": {
+   "prompt": 3.51e-07,
+   "completion": 5.55e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 102400
+  },
+  "mistralai/mistral-small-3.2-24b-instruct": {
+   "prompt": 7.5e-08,
+   "completion": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 256000,
+   "max_completion": 16384
+  },
+  "mistralai/mixtral-8x22b-instruct": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "input_cache_read": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 65536,
+   "max_completion": 52428
+  },
+  "mistralai/pixtral-large-2502": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 102400
+  },
+  "mistralai/voxtral-mini-3b-2507": {
+   "prompt": 1.66667e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "mistralai/voxtral-mini-transcribe": {
+   "prompt": 5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 16384,
+   "max_completion": 13107
+  },
+  "mistralai/voxtral-mini-transcribe-3-0": {
+   "prompt": 5.83333e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 65536,
+   "max_completion": 52428
+  },
+  "mistralai/voxtral-mini-tts-2603": {
+   "prompt": 1.6e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 4096,
+   "max_completion": 3276
+  },
+  "mistralai/voxtral-mini-tts-3-0": {
+   "prompt": 1.3e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 4096,
+   "max_completion": 3276
+  },
+  "mistralai/voxtral-small-24b-2507": {
+   "prompt": 1e-07,
+   "completion": 3e-07,
+   "input_cache_read": 1e-08,
+   "audio": 0.0001,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32768,
+   "max_completion": 26214
+  },
+  "mistralai/voxtral-small-24b-2507-stt": {
+   "prompt": 5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "mistralai/voxtral-small-transcribe-3-0": {
+   "prompt": 6.66667e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 65536,
+   "max_completion": 52428
+  },
+  "mongodb/rerank-2.5": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "mongodb/rerank-2.5-lite": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "mongodb/rerank-3": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "mongodb/rerank-3-lite": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "mongodb/voyage-4": {
+   "prompt": 6e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "mongodb/voyage-4-large": {
+   "prompt": 1.2e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "mongodb/voyage-4-lite": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "mongodb/voyage-code-4": {
+   "prompt": 1.2e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "mongodb/voyage-multimodal-3.5": {
+   "prompt": 1.2e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "moondream/moondream3-preview": {
+   "prompt": 3e-07,
+   "completion": 2.5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32000,
+   "max_completion": 4096
+  },
+  "moondream/moondream3.1-9b-a2b": {
+   "prompt": 3e-07,
+   "completion": 2.5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32000,
+   "max_completion": 4096
+  },
+  "moondream/parakeet-ultra": {
+   "prompt": 1.66667e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "moonshotai/kimi-k2": {
+   "prompt": 5.7e-07,
+   "completion": 2.3e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 98304
+  },
+  "moonshotai/kimi-k2-0905": {
+   "prompt": 6e-07,
+   "completion": 2.5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 98304
+  },
+  "moonshotai/kimi-k2-thinking": {
+   "prompt": 6e-07,
+   "completion": 2.5e-06,
+   "input_cache_read": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 98304
+  },
+  "moonshotai/kimi-k2.5": {
+   "prompt": 5e-07,
+   "completion": 2.5e-06,
+   "input_cache_read": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "moonshotai/kimi-k2.6": {
+   "prompt": 6.5e-07,
+   "completion": 3.41e-06,
+   "input_cache_read": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "moonshotai/kimi-k2.7-code": {
+   "prompt": 6e-07,
+   "completion": 3e-06,
+   "input_cache_read": 1.2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "moonshotai/kimi-k3": {
+   "prompt": 1.92e-07,
+   "completion": 1.6e-05,
+   "input_cache_read": 1.82e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "moonshotai/kimi-k3.1-pro": {
+   "prompt": 2.53e-07,
+   "completion": 8.8e-06,
+   "input_cache_read": 1.8e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "moonshotai/kimi-k3.1-pro:batch": {
+   "prompt": 3.72e-07,
+   "completion": 5.583e-06,
+   "input_cache_read": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "moonshotai/kimi-k3:batch": {
+   "prompt": 2.28e-06,
+   "completion": 1.14e-05,
+   "input_cache_read": 2.28e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 16384
+  },
+  "morph/morph-v3-fast": {
+   "prompt": 8e-07,
+   "completion": 1.2e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 131072
+  },
+  "morph/morph-v3-fast:batch": {
+   "prompt": 4e-07,
+   "completion": 6e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 81920,
+   "max_completion": 38000
+  },
+  "morph/morph-v3-large": {
+   "prompt": 9e-07,
+   "completion": 1.9e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 131072
+  },
+  "morph/morph-v3-large:batch": {
+   "prompt": 4.5e-07,
+   "completion": 9.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 131072
+  },
+  "morph/reflex": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "input_cache_read": 2e-09,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "motif-technologies/motif-3": {
+   "prompt": 3e-07,
+   "completion": 1.2e-06,
+   "input_cache_read": 6e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "nace-ai/drex-max": {
+   "prompt": 6e-08,
+   "completion": 0.0,
+   "input_cache_read": 6e-08,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "nace-ai/drex-max-finance": {
+   "prompt": 6e-08,
+   "completion": 0.0,
+   "input_cache_read": 6e-08,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "nace-ai/drex-v1.5": {
+   "prompt": 4e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "nace-ai/drex-v2.0": {
+   "prompt": 6e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "nex-agi/nex-n2.5-mini": {
+   "prompt": 2.5e-08,
+   "completion": 1e-07,
+   "input_cache_read": 2.5e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "nex-agi/nex-n2.5-pro": {
+   "prompt": 7.5e-08,
+   "completion": 2.5e-07,
+   "input_cache_read": 1.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "nex-agi/nex-n2.6": {
+   "prompt": 1.2e-07,
+   "completion": 4e-07,
+   "input_cache_read": 2.4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "nousresearch/hermes-4-405b": {
+   "prompt": 1e-06,
+   "completion": 3e-06,
+   "input_cache_read": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "nvidia/nemotron-3-embed-1b:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 4096,
+   "max_completion": 3686
+  },
+  "nvidia/nemotron-3-nano-30b-a3b": {
+   "prompt": 6e-08,
+   "completion": 2.4e-07,
+   "input_cache_read": 1.2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 256000,
+   "max_completion": 65536
+  },
+  "nvidia/nemotron-3-super-120b-a12b": {
+   "prompt": 7.5e-08,
+   "completion": 4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 16384
+  },
+  "nvidia/nemotron-3-ultra-550b-a55b": {
+   "prompt": 5e-07,
+   "completion": 2.2e-06,
+   "input_cache_read": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 16384
+  },
+  "nvidia/nemotron-3-ultra-550b-a55b:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65536
+  },
+  "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b": {
+   "prompt": 3.33e-06,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "nvidia/nemotron-3.5-content-safety": {
+   "prompt": 2e-07,
+   "completion": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "nvidia/nemotron-3.5-embed-1b:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "nvidia/nemotron-3.5-embed-8b:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "nvidia/nemotron-3.5-lightning": {
+   "prompt": 7e-08,
+   "completion": 2e-07,
+   "input_cache_read": 4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 235929
+  },
+  "nvidia/nemotron-3.5-lightning:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65536
+  },
+  "nvidia/nemotron-3.5-rerank-8b:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "nvidia/nemotron-3.5-super-vl": {
+   "prompt": 1.5e-07,
+   "completion": 4.7e-07,
+   "input_cache_read": 2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "nvidia/nemotron-3.5-super-vl:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 131072
+  },
+  "nvidia/nemotron-3.5-transcribe": {
+   "prompt": 1.66667e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "nvidia/parakeet-tdt-0.6b-v3": {
+   "prompt": 1.66667e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "openai/gpt-3.5-turbo-0613": {
+   "prompt": 1e-06,
+   "completion": 2e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 4095,
+   "max_completion": 3685
+  },
+  "openai/gpt-3.5-turbo-16k": {
+   "prompt": 3e-06,
+   "completion": 4e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 16385,
+   "max_completion": 4096
+  },
+  "openai/gpt-4": {
+   "prompt": 3e-05,
+   "completion": 6e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 8191,
+   "max_completion": 4096
+  },
+  "openai/gpt-4-turbo:batch": {
+   "prompt": 5e-06,
+   "completion": 1.5e-05,
+   "web_search": 0.01,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 4096
+  },
+  "openai/gpt-4.1": {
+   "prompt": 2e-06,
+   "completion": 8e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1047576,
+   "max_completion": 32768
+  },
+  "openai/gpt-4.1-mini": {
+   "prompt": 4e-07,
+   "completion": 1.6e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1047576,
+   "max_completion": 32768
+  },
+  "openai/gpt-4.1-mini:batch": {
+   "prompt": 2e-07,
+   "completion": 8e-07,
+   "web_search": 0.01,
+   "input_cache_read": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1047576,
+   "max_completion": 32768
+  },
+  "openai/gpt-4.1-nano": {
+   "prompt": 1e-07,
+   "completion": 4e-07,
+   "web_search": 0.01,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1047576,
+   "max_completion": 942818
+  },
+  "openai/gpt-4.1-nano:batch": {
+   "prompt": 5e-08,
+   "completion": 2e-07,
+   "web_search": 0.01,
+   "input_cache_read": 1.25e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1047576,
+   "max_completion": 32768
+  },
+  "openai/gpt-4.1:batch": {
+   "prompt": 1e-06,
+   "completion": 4e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1047576,
+   "max_completion": 32768
+  },
+  "openai/gpt-4o": {
+   "prompt": 2.5e-06,
+   "completion": 1e-05,
+   "input_cache_read": 1.25e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 16384
+  },
+  "openai/gpt-4o-2024-05-13": {
+   "prompt": 5e-06,
+   "completion": 1.5e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 4096
+  },
+  "openai/gpt-4o-2024-08-06": {
+   "prompt": 2.5e-06,
+   "completion": 1e-05,
+   "input_cache_read": 1.25e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 16384
+  },
+  "openai/gpt-4o-2024-11-20": {
+   "prompt": 2.5e-06,
+   "completion": 1e-05,
+   "input_cache_read": 1.25e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 16384
+  },
+  "openai/gpt-4o-mini": {
+   "prompt": 1.5e-07,
+   "completion": 6e-07,
+   "input_cache_read": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 16384
+  },
+  "openai/gpt-4o-mini-2024-07-18": {
+   "prompt": 1.5e-07,
+   "completion": 6e-07,
+   "input_cache_read": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 16384
+  },
+  "openai/gpt-4o-mini-transcribe": {
+   "prompt": 1.25e-06,
+   "completion": 5e-06,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 128000,
+   "max_completion": 115200
+  },
+  "openai/gpt-4o-mini:batch": {
+   "prompt": 7.5e-08,
+   "completion": 3e-07,
+   "web_search": 0.01,
+   "input_cache_read": 3.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 16384
+  },
+  "openai/gpt-4o-transcribe": {
+   "prompt": 2.5e-06,
+   "completion": 1e-05,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 128000,
+   "max_completion": 115200
+  },
+  "openai/gpt-4o:batch": {
+   "prompt": 1.25e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 6.25e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 16384
+  },
+  "openai/gpt-5": {
+   "prompt": 1.25e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.25e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5-image": {
+   "prompt": 1e-05,
+   "completion": 1e-05,
+   "image_output": 4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.25e-06,
+   "output_modalities": [
+    "image",
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5-image-mini": {
+   "prompt": 2.5e-06,
+   "completion": 2e-06,
+   "image_output": 8e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "output_modalities": [
+    "image",
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5-mini": {
+   "prompt": 2.5e-07,
+   "completion": 2e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5-mini:batch": {
+   "prompt": 1.25e-07,
+   "completion": 1e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1.25e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5-nano": {
+   "prompt": 5e-08,
+   "completion": 4e-07,
+   "web_search": 0.01,
+   "input_cache_read": 5e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5-nano:batch": {
+   "prompt": 2.5e-08,
+   "completion": 2e-07,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5-pro": {
+   "prompt": 1.5e-05,
+   "completion": 0.00012,
+   "web_search": 0.01,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5-pro:batch": {
+   "prompt": 7.5e-06,
+   "completion": 6e-05,
+   "web_search": 0.01,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.1": {
+   "prompt": 1.25e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.25e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.1-codex": {
+   "prompt": 1.25e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.3e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.1-codex-max": {
+   "prompt": 1.25e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.25e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.1-codex-mini": {
+   "prompt": 2.5e-07,
+   "completion": 2e-06,
+   "web_search": 0.01,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.1:batch": {
+   "prompt": 6.25e-07,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 6.25e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.2": {
+   "prompt": 1.75e-06,
+   "completion": 1.4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.75e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.2-chat": {
+   "prompt": 1.75e-06,
+   "completion": 1.4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.75e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 32000
+  },
+  "openai/gpt-5.2-codex": {
+   "prompt": 1.75e-06,
+   "completion": 1.4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.75e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.2-pro": {
+   "prompt": 2.1e-05,
+   "completion": 0.000168,
+   "web_search": 0.01,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.2-pro:batch": {
+   "prompt": 1.05e-05,
+   "completion": 8.4e-05,
+   "web_search": 0.01,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.2:batch": {
+   "prompt": 8.75e-07,
+   "completion": 7e-06,
+   "web_search": 0.01,
+   "input_cache_read": 8.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.3-codex": {
+   "prompt": 1.75e-06,
+   "completion": 1.4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.75e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.4": {
+   "prompt": 2.5e-06,
+   "completion": 1.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 5e-06,
+     "completion": 2.25e-05,
+     "input_cache_read": 5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.4-image-2": {
+   "prompt": 8e-06,
+   "completion": 1.5e-05,
+   "image_output": 3e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-06,
+   "output_modalities": [
+    "image",
+    "text"
+   ],
+   "context": 272000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.4-mini": {
+   "prompt": 7.5e-07,
+   "completion": 4.5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.4-mini:batch": {
+   "prompt": 3.75e-07,
+   "completion": 2.25e-06,
+   "web_search": 0.01,
+   "input_cache_read": 3.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.4-nano": {
+   "prompt": 2e-07,
+   "completion": 1.25e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.4-nano:batch": {
+   "prompt": 1e-07,
+   "completion": 6.25e-07,
+   "web_search": 0.01,
+   "input_cache_read": 1e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.4-pro": {
+   "prompt": 3e-05,
+   "completion": 0.00018,
+   "web_search": 0.01,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 6e-05,
+     "completion": 0.00027
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.4-pro:batch": {
+   "prompt": 1.5e-05,
+   "completion": 9e-05,
+   "web_search": 0.01,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 3e-05,
+     "completion": 0.000135
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.4:batch": {
+   "prompt": 1.25e-06,
+   "completion": 7.5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1.25e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2.5e-06,
+     "completion": 1.125e-05,
+     "input_cache_read": 2.5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.5": {
+   "prompt": 5e-06,
+   "completion": 3e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1e-05,
+     "completion": 4.5e-05,
+     "input_cache_read": 1e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.5-pro": {
+   "prompt": 3e-05,
+   "completion": 0.00018,
+   "web_search": 0.01,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 6e-05,
+     "completion": 0.00027
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.5-pro:batch": {
+   "prompt": 1.5e-05,
+   "completion": 9e-05,
+   "web_search": 0.01,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 3e-05,
+     "completion": 0.000135
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.5:batch": {
+   "prompt": 2.5e-06,
+   "completion": 1.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 5e-06,
+     "completion": 2.25e-05,
+     "input_cache_read": 5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-luna": {
+   "prompt": 2e-07,
+   "completion": 1.2e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2e-08,
+   "input_cache_write": 2.5e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-07,
+     "completion": 1.8e-06,
+     "input_cache_read": 4e-08,
+     "input_cache_write": 5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-luna-pro": {
+   "prompt": 2e-07,
+   "completion": 1.2e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2e-08,
+   "input_cache_write": 2.5e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-07,
+     "completion": 1.8e-06,
+     "input_cache_read": 4e-08,
+     "input_cache_write": 5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-luna-pro:batch": {
+   "prompt": 1e-07,
+   "completion": 6e-07,
+   "web_search": 0.01,
+   "input_cache_read": 1e-08,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-07,
+     "completion": 9e-07,
+     "input_cache_read": 2e-08
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-luna:batch": {
+   "prompt": 1e-07,
+   "completion": 6e-07,
+   "web_search": 0.01,
+   "input_cache_read": 1e-08,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-07,
+     "completion": 9e-07,
+     "input_cache_read": 2e-08
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-sol": {
+   "prompt": 4e-06,
+   "completion": 2e-05,
+   "web_search": 0.01,
+   "input_cache_read": 4e-07,
+   "input_cache_write": 5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 8e-06,
+     "completion": 3e-05,
+     "input_cache_read": 8e-07,
+     "input_cache_write": 1e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-sol-pro": {
+   "prompt": 4e-06,
+   "completion": 2e-05,
+   "web_search": 0.01,
+   "input_cache_read": 4e-07,
+   "input_cache_write": 5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 8e-06,
+     "completion": 3e-05,
+     "input_cache_read": 8e-07,
+     "input_cache_write": 1e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-sol-pro:batch": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 4e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-sol:batch": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 4e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-terra": {
+   "prompt": 2e-06,
+   "completion": 1.2e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.8e-05,
+     "input_cache_read": 4e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-terra-pro": {
+   "prompt": 2e-06,
+   "completion": 1.2e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.8e-05,
+     "input_cache_read": 4e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-terra-pro:batch": {
+   "prompt": 1e-06,
+   "completion": 6e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 9e-06,
+     "input_cache_read": 2e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5.6-terra:batch": {
+   "prompt": 1e-06,
+   "completion": 6e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 9e-06,
+     "input_cache_read": 2e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-5:batch": {
+   "prompt": 6.25e-07,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 6.25e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-astra": {
+   "prompt": 1e-05,
+   "completion": 5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-06,
+   "input_cache_write": 1.25e-05,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-05,
+     "completion": 7.5e-05,
+     "input_cache_read": 2e-06,
+     "input_cache_write": 2.5e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-astra-pro": {
+   "prompt": 1e-05,
+   "completion": 5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-06,
+   "input_cache_write": 1.25e-05,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-05,
+     "completion": 7.5e-05,
+     "input_cache_read": 2e-06,
+     "input_cache_write": 2.5e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-astra-pro:batch": {
+   "prompt": 5e-06,
+   "completion": 2.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "input_cache_write": 6.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1e-05,
+     "completion": 3.75e-05,
+     "input_cache_read": 1e-06,
+     "input_cache_write": 1.25e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-astra:batch": {
+   "prompt": 5e-06,
+   "completion": 2.5e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "input_cache_write": 6.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1e-05,
+     "completion": 3.75e-05,
+     "input_cache_read": 1e-06,
+     "input_cache_write": 1.25e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-luna": {
+   "prompt": 1e-07,
+   "completion": 5e-07,
+   "web_search": 0.01,
+   "input_cache_read": 1e-08,
+   "input_cache_write": 1.25e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-07,
+     "completion": 7.5e-07,
+     "input_cache_read": 2e-08,
+     "input_cache_write": 2.5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-luna-decisions": {
+   "prompt": 1e-07,
+   "completion": 0.0,
+   "web_search": 0.01,
+   "input_cache_read": 0.0,
+   "input_cache_write": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 1050000,
+   "max_completion": 945000
+  },
+  "openai/gpt-6-luna-pro": {
+   "prompt": 1e-07,
+   "completion": 5e-07,
+   "web_search": 0.01,
+   "input_cache_read": 1e-08,
+   "input_cache_write": 1.25e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-07,
+     "completion": 7.5e-07,
+     "input_cache_read": 2e-08,
+     "input_cache_write": 2.5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-luna-pro:batch": {
+   "prompt": 5e-08,
+   "completion": 2.5e-07,
+   "web_search": 0.01,
+   "input_cache_read": 5e-09,
+   "input_cache_write": 6.25e-08,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1e-07,
+     "completion": 3.75e-07,
+     "input_cache_read": 1e-08,
+     "input_cache_write": 1.25e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-luna:batch": {
+   "prompt": 5e-08,
+   "completion": 2.5e-07,
+   "web_search": 0.01,
+   "input_cache_read": 5e-09,
+   "input_cache_write": 6.25e-08,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1e-07,
+     "completion": 3.75e-07,
+     "input_cache_read": 1e-08,
+     "input_cache_write": 1.25e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-sol": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 4e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-sol-pro": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 4e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-sol-pro:batch": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 1.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 7.5e-06,
+     "input_cache_read": 2e-07,
+     "input_cache_write": 2.5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6-sol:batch": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 1.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 7.5e-06,
+     "input_cache_read": 2e-07,
+     "input_cache_write": 2.5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.1-sol": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 2e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.1-sol-pro": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 2e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.1-sol-pro:batch": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 1.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 7.5e-06,
+     "input_cache_read": 1e-07,
+     "input_cache_write": 2.5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.1-sol:batch": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 1.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 7.5e-06,
+     "input_cache_read": 1e-07,
+     "input_cache_write": 2.5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.1-terra": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 1.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 7.5e-06,
+     "input_cache_read": 1e-07,
+     "input_cache_write": 2.5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.1-terra-pro": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 1.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 7.5e-06,
+     "input_cache_read": 1e-07,
+     "input_cache_write": 2.5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.1-terra-pro:batch": {
+   "prompt": 5e-07,
+   "completion": 2.5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-08,
+   "input_cache_write": 6.25e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1e-06,
+     "completion": 3.75e-06,
+     "input_cache_read": 5e-08,
+     "input_cache_write": 1.25e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.1-terra:batch": {
+   "prompt": 5e-07,
+   "completion": 2.5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-08,
+   "input_cache_write": 6.25e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1e-06,
+     "completion": 3.75e-06,
+     "input_cache_read": 5e-08,
+     "input_cache_write": 1.25e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.2-astra": {
+   "prompt": 8e-06,
+   "completion": 4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 4e-07,
+   "input_cache_write": 1e-05,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1.6e-05,
+     "completion": 6e-05,
+     "input_cache_read": 8e-07,
+     "input_cache_write": 2e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.2-astra-pro": {
+   "prompt": 8e-06,
+   "completion": 4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 4e-07,
+   "input_cache_write": 1e-05,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1.6e-05,
+     "completion": 6e-05,
+     "input_cache_read": 8e-07,
+     "input_cache_write": 2e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.2-astra-pro:batch": {
+   "prompt": 4e-06,
+   "completion": 2e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 8e-06,
+     "completion": 3e-05,
+     "input_cache_read": 4e-07,
+     "input_cache_write": 1e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.2-astra:batch": {
+   "prompt": 4e-06,
+   "completion": 2e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 8e-06,
+     "completion": 3e-05,
+     "input_cache_read": 4e-07,
+     "input_cache_write": 1e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.2-sol": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 2e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.2-sol-pro": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 2e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.2-sol-pro:batch": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 1.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 7.5e-06,
+     "input_cache_read": 1e-07,
+     "input_cache_write": 2.5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-6.2-sol:batch": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 1.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 7.5e-06,
+     "input_cache_read": 1e-07,
+     "input_cache_write": 2.5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "openai/gpt-audio": {
+   "prompt": 2.5e-06,
+   "completion": 1e-05,
+   "audio": 3.2e-05,
+   "audio_output": 6.4e-05,
+   "output_modalities": [
+    "text",
+    "audio"
+   ],
+   "context": 128000,
+   "max_completion": 16384
+  },
+  "openai/gpt-audio-mini": {
+   "prompt": 6e-07,
+   "completion": 2.4e-06,
+   "audio": 6e-07,
+   "audio_output": 2.4e-06,
+   "output_modalities": [
+    "text",
+    "audio"
+   ],
+   "context": 128000,
+   "max_completion": 16384
+  },
+  "openai/gpt-chat-latest": {
+   "prompt": 5e-06,
+   "completion": 3e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "openai/gpt-image-1": {
+   "prompt": 1e-05,
+   "completion": 1e-05,
+   "image_output": 4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1.25e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 400000,
+   "max_completion": 360000
+  },
+  "openai/gpt-image-1-mini": {
+   "prompt": 2.5e-06,
+   "completion": 2.5e-06,
+   "image_output": 8e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 400000,
+   "max_completion": 360000
+  },
+  "openai/gpt-image-2": {
+   "prompt": 8e-06,
+   "completion": 8e-06,
+   "image_output": 3e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 400000,
+   "max_completion": 360000
+  },
+  "openai/gpt-image-2.5-flare": {
+   "prompt": 8e-06,
+   "completion": 8e-06,
+   "image_output": 3e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 400000,
+   "max_completion": 360000
+  },
+  "openai/gpt-image-2.5-sunburst": {
+   "prompt": 8e-06,
+   "completion": 8e-06,
+   "image_output": 3e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 400000,
+   "max_completion": 360000
+  },
+  "openai/gpt-image-2.6-flare": {
+   "prompt": 8e-06,
+   "completion": 8e-06,
+   "image_output": 3e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-06,
+   "input_cache_write": 1e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 400000,
+   "max_completion": 360000
+  },
+  "openai/gpt-image-2.6-sunburst": {
+   "prompt": 8e-06,
+   "completion": 8e-06,
+   "image_output": 3e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-06,
+   "input_cache_write": 1e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 400000,
+   "max_completion": 360000
+  },
+  "openai/gpt-oss-120b": {
+   "prompt": 9e-08,
+   "completion": 3.6e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "openai/gpt-oss-120b:batch": {
+   "prompt": 2.96e-08,
+   "completion": 1.36e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "openai/gpt-oss-20b": {
+   "prompt": 1.7e-08,
+   "completion": 8.5e-08,
+   "input_cache_read": 8.5e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "openai/gpt-oss-20b:batch": {
+   "prompt": 2.4e-08,
+   "completion": 1.12e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "openai/gpt-oss-safeguard-20b": {
+   "prompt": 7.5e-08,
+   "completion": 3e-07,
+   "input_cache_read": 3.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 65536
+  },
+  "openai/gpt-transcribe": {
+   "prompt": 7.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "openai/o3": {
+   "prompt": 2e-06,
+   "completion": 8e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 100000
+  },
+  "openai/o3-mini:batch": {
+   "prompt": 5.5e-07,
+   "completion": 2.2e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2.75e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 100000
+  },
+  "openai/o3-pro": {
+   "prompt": 2e-05,
+   "completion": 8e-05,
+   "web_search": 0.01,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 100000
+  },
+  "openai/o3:batch": {
+   "prompt": 1e-06,
+   "completion": 4e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 100000
+  },
+  "openai/o4-mini:batch": {
+   "prompt": 5.5e-07,
+   "completion": 2.2e-06,
+   "web_search": 0.01,
+   "input_cache_read": 1.375e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 100000
+  },
+  "openai/text-embedding-3-large": {
+   "prompt": 1.3e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "openai/text-embedding-3-large:batch": {
+   "prompt": 6.5e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "openai/text-embedding-3-small": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "openai/text-embedding-3-small:batch": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "openai/text-embedding-ada-002": {
+   "prompt": 1e-07,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "openai/text-embedding-ada-002:batch": {
+   "prompt": 5e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "openai/whisper-1": {
+   "prompt": 0.0001,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "openai/whisper-large-v3": {
+   "prompt": 7.5e-06,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "openai/whisper-large-v3-turbo": {
+   "prompt": 3.33e-06,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "openrouter/free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": null
+  },
+  "parallel/decisions-fast": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "request": 0.001,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "particle-ai/particle-1": {
+   "prompt": 7e-08,
+   "completion": 5e-07,
+   "input_cache_read": 6e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "particle-ai/particle-1:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "perceptron/perceptron-mk1": {
+   "prompt": 1.5e-07,
+   "completion": 1.5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32768,
+   "max_completion": 8192
+  },
+  "perceptron/perceptron-mk1.5": {
+   "prompt": 1.5e-07,
+   "completion": 1.5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 36864,
+   "max_completion": 8192
+  },
+  "perplexity/pplx-decider-flash-v1.2": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "perplexity/pplx-decider-flash-v1.3:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "perplexity/pplx-decider-v1.2": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "perplexity/pplx-decider-v1.3:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "perplexity/pplx-embed-v1-0.6b": {
+   "prompt": 4e-09,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "perplexity/pplx-embed-v1-4b": {
+   "prompt": 3e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "perplexity/pplx-embed-v2-context-0.6b": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "image_token": 4e-07,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "perplexity/pplx-embed-v2-context-9b": {
+   "prompt": 1.2e-07,
+   "completion": 0.0,
+   "image_token": 4.2e-07,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32000,
+   "max_completion": 28800
+  },
+  "perplexity/sonar": {
+   "prompt": 1e-06,
+   "completion": 1e-06,
+   "web_search": 0.005,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 127072,
+   "max_completion": 114364
+  },
+  "perplexity/sonar-deep-research": {
+   "prompt": 2e-06,
+   "completion": 8e-06,
+   "web_search": 0.005,
+   "internal_reasoning": 3e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 115200
+  },
+  "perplexity/sonar-pro": {
+   "prompt": 3e-06,
+   "completion": 1.5e-05,
+   "web_search": 0.005,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 8000
+  },
+  "perplexity/sonar-pro-search": {
+   "prompt": 3e-06,
+   "completion": 1.5e-05,
+   "web_search": 0.018,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 8000
+  },
+  "perplexity/sonar-reasoning-pro": {
+   "prompt": 2e-06,
+   "completion": 8e-06,
+   "web_search": 0.005,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 115200
+  },
+  "prism-ml/ternary-bonsai-2-27b": {
+   "prompt": 7.5e-08,
+   "completion": 5e-07,
+   "input_cache_read": 3.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 32768
+  },
+  "prism-ml/ternary-bonsai-2-9b": {
+   "prompt": 8e-08,
+   "completion": 1.3e-07,
+   "input_cache_read": 4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 65536
+  },
+  "qwen/qwen-2.5-72b-instruct": {
+   "prompt": 3.6e-07,
+   "completion": 4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32768,
+   "max_completion": 16384
+  },
+  "qwen/qwen-2.5-coder-32b-instruct": {
+   "prompt": 6.6e-07,
+   "completion": 1e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "qwen/qwen-audio-3.0-tts-flash": {
+   "prompt": 1.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "qwen/qwen-audio-3.0-tts-plus": {
+   "prompt": 2e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "qwen/qwen-image-2.1-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.0,
+   "image_output": 1.10179640718563e-05,
+   "image_token": 1.10179640718563e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "qwen/qwen-image-2.1-turbo": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.0,
+   "image_output": 4.40718562874251e-06,
+   "image_token": 4.40718562874251e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "qwen/qwen-image-3": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.003,
+   "image_output": 7.18562874251497e-06,
+   "image_token": 7.18562874251497e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "qwen/qwen-image-3-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.003,
+   "image_output": 9.58083832335329e-06,
+   "image_token": 9.58083832335329e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "qwen/qwen-plus": {
+   "prompt": 2.6e-07,
+   "completion": 7.8e-07,
+   "input_cache_read": 5.2e-08,
+   "input_cache_write": 3.25e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 256000,
+     "prompt": 7.8e-07,
+     "completion": 2.34e-06,
+     "input_cache_read": 1.56e-07,
+     "input_cache_write": 9.75e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 32768
+  },
+  "qwen/qwen2.5-vl-72b-instruct": {
+   "prompt": 8e-07,
+   "completion": 1e-06,
+   "input_cache_read": 4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 115200
+  },
+  "qwen/qwen3-14b": {
+   "prompt": 1.2e-07,
+   "completion": 2.4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 40960,
+   "max_completion": 16384
+  },
+  "qwen/qwen3-235b-a22b-2507": {
+   "prompt": 1.4e-07,
+   "completion": 8e-07,
+   "input_cache_read": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 117964
+  },
+  "qwen/qwen3-235b-a22b-thinking-2507": {
+   "prompt": 4.5e-07,
+   "completion": 3.5e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 128000,
+   "max_completion": 16384
+  },
+  "qwen/qwen3-30b-a3b": {
+   "prompt": 1.2e-07,
+   "completion": 5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 40960,
+   "max_completion": 16384
+  },
+  "qwen/qwen3-30b-a3b-instruct-2507": {
+   "prompt": 1e-07,
+   "completion": 3e-07,
+   "input_cache_read": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "qwen/qwen3-32b": {
+   "prompt": 8e-08,
+   "completion": 2.8e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 16384
+  },
+  "qwen/qwen3-asr-0.6b": {
+   "prompt": 3.33e-06,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "qwen/qwen3-asr-1.7b": {
+   "prompt": 7.5e-06,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "qwen/qwen3-coder": {
+   "prompt": 3e-07,
+   "completion": 1e-06,
+   "input_cache_read": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 65536
+  },
+  "qwen/qwen3-coder-30b-a3b-instruct": {
+   "prompt": 7e-08,
+   "completion": 2.8e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "qwen/qwen3-coder-flash": {
+   "prompt": 1.95e-07,
+   "completion": 9.75e-07,
+   "input_cache_read": 3.9e-08,
+   "input_cache_write": 2.4375e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 32000,
+     "prompt": 3.25e-07,
+     "completion": 1.625e-06,
+     "input_cache_read": 6.5e-08,
+     "input_cache_write": 4.0625e-07
+    },
+    {
+     "min_prompt_tokens": 128000,
+     "prompt": 5.2e-07,
+     "completion": 2.6e-06,
+     "input_cache_read": 1.04e-07,
+     "input_cache_write": 6.5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65536
+  },
+  "qwen/qwen3-coder-next": {
+   "prompt": 1.2e-07,
+   "completion": 8e-07,
+   "input_cache_read": 7e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "qwen/qwen3-embedding-4b": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "qwen/qwen3-embedding-8b": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 40960,
+   "max_completion": 29491
+  },
+  "qwen/qwen3-next-80b-a3b-instruct": {
+   "prompt": 1e-07,
+   "completion": 1.1e-06,
+   "input_cache_read": 7e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "qwen/qwen3-reranker-0.6b": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 32768,
+   "max_completion": 0
+  },
+  "qwen/qwen3-reranker-8b": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "rerank"
+   ],
+   "context": 40960,
+   "max_completion": 0
+  },
+  "qwen/qwen3-tts-1.7b": {
+   "prompt": 2e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 4096,
+   "max_completion": 3686
+  },
+  "qwen/qwen3-vl-235b-a22b-instruct": {
+   "prompt": 2.1e-07,
+   "completion": 1.9e-06,
+   "input_cache_read": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 32768
+  },
+  "qwen/qwen3-vl-30b-a3b-instruct": {
+   "prompt": 1.5e-07,
+   "completion": 6e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 16384
+  },
+  "qwen/qwen3-vl-8b-instruct": {
+   "prompt": 2.5e-07,
+   "completion": 7.5e-07,
+   "input_cache_read": 1.2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "qwen/qwen3.5-122b-a10b": {
+   "prompt": 2.6e-07,
+   "completion": 2.08e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 65536
+  },
+  "qwen/qwen3.5-27b": {
+   "prompt": 1.95e-07,
+   "completion": 1.56e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 65536
+  },
+  "qwen/qwen3.5-35b-a3b": {
+   "prompt": 1.4e-07,
+   "completion": 1e-06,
+   "input_cache_read": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 81920
+  },
+  "qwen/qwen3.5-397b-a17b": {
+   "prompt": 4.5e-07,
+   "completion": 3e-06,
+   "input_cache_read": 2.2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 81920
+  },
+  "qwen/qwen3.5-9b": {
+   "prompt": 1.7e-07,
+   "completion": 2.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "qwen/qwen3.5-flash-02-23": {
+   "prompt": 6.5e-08,
+   "completion": 2.6e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65536
+  },
+  "qwen/qwen3.5-plus-02-15": {
+   "prompt": 2.6e-07,
+   "completion": 1.56e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 256000,
+     "prompt": 3.25e-07,
+     "completion": 1.95e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65536
+  },
+  "qwen/qwen3.5-plus-20260420": {
+   "prompt": 3e-07,
+   "completion": 1.8e-06,
+   "input_cache_write": 3.75e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 256000,
+     "prompt": 3.75e-07,
+     "completion": 2.25e-06,
+     "input_cache_write": 4.6875e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65536
+  },
+  "qwen/qwen3.6-27b": {
+   "prompt": 3.2e-07,
+   "completion": 3.2e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 81920
+  },
+  "qwen/qwen3.6-35b-a3b": {
+   "prompt": 1e-07,
+   "completion": 9e-07,
+   "input_cache_read": 2.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "qwen/qwen3.6-flash": {
+   "prompt": 1.875e-07,
+   "completion": 1.125e-06,
+   "input_cache_write": 2.34375e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 256000,
+     "prompt": 7.5e-07,
+     "completion": 3e-06,
+     "input_cache_write": 9.375e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65536
+  },
+  "qwen/qwen3.6-plus": {
+   "prompt": 3.25e-07,
+   "completion": 1.95e-06,
+   "input_cache_write": 4.0625e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 256000,
+     "prompt": 1.3e-06,
+     "completion": 3.9e-06,
+     "input_cache_write": 1.625e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65536
+  },
+  "qwen/qwen3.7-flash": {
+   "prompt": 3e-08,
+   "completion": 1.3e-07,
+   "input_cache_read": 6e-09,
+   "input_cache_write": 3.8e-08,
+   "overrides": [
+    {
+     "min_prompt_tokens": 32000,
+     "prompt": 1e-07,
+     "completion": 4e-07,
+     "input_cache_read": 2e-08,
+     "input_cache_write": 1.25e-07
+    },
+    {
+     "min_prompt_tokens": 256000,
+     "prompt": 2e-07,
+     "completion": 8e-07,
+     "input_cache_read": 4e-08,
+     "input_cache_write": 2.5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65536
+  },
+  "qwen/qwen3.7-max": {
+   "prompt": 1.475e-06,
+   "completion": 4.425e-06,
+   "input_cache_read": 2.95e-07,
+   "input_cache_write": 1.84375e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 131072
+  },
+  "qwen/qwen3.7-plus": {
+   "prompt": 3.2e-07,
+   "completion": 1.28e-06,
+   "input_cache_read": 6.4e-08,
+   "input_cache_write": 4e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 256000,
+     "prompt": 9.6e-07,
+     "completion": 3.84e-06,
+     "input_cache_read": 1.92e-07,
+     "input_cache_write": 1.2e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 131072
+  },
+  "qwen/qwen3.7-plus:batch": {
+   "prompt": 2.3e-07,
+   "completion": 9.2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 131072
+  },
+  "qwen/qwen3.8-2.4t-a95b": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "input_cache_read": 2.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "qwen/qwen3.8-27b": {
+   "prompt": 6e-08,
+   "completion": 1.96e-06,
+   "input_cache_read": 5.9e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1024000,
+   "max_completion": 235929
+  },
+  "qwen/qwen3.8-27b:batch": {
+   "prompt": 1.6e-07,
+   "completion": 2e-06,
+   "input_cache_read": 4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "qwen/qwen3.8-flash": {
+   "prompt": 1.5e-07,
+   "completion": 4.7e-07,
+   "input_cache_read": 1.6e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 131072
+  },
+  "qwen/qwen3.8-max-0902": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "input_cache_read": 2.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 131072
+  },
+  "qwen/qwen3.8-max-0902:batch": {
+   "prompt": 1.15e-06,
+   "completion": 3.45e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 131072
+  },
+  "qwen/qwen3.8-max-prime": {
+   "prompt": 4e-06,
+   "completion": 1.2e-05,
+   "input_cache_read": 5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 131072
+  },
+  "qwen/qwen3.8-omni-flash": {
+   "prompt": 1.5e-07,
+   "completion": 4.7e-07,
+   "input_cache_read": 1.6e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 131072
+  },
+  "qwen/qwen4-max": {
+   "prompt": 1.425e-06,
+   "completion": 4.275e-06,
+   "input_cache_read": 7.125e-08,
+   "input_cache_write": 1.78125e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 131072
+  },
+  "radixark/daisyrose-27b": {
+   "prompt": 1.5e-07,
+   "completion": 1.875e-06,
+   "input_cache_read": 3.75e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "recraft/recraft-v3": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 9.58083832335329e-06,
+   "image_token": 9.58083832335329e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 9.58083832335329e-06,
+   "image_token": 9.58083832335329e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 5.98802395209581e-05,
+   "image_token": 5.98802395209581e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4-pro-vector": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 7.18562874251497e-05,
+   "image_token": 7.18562874251497e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4-styles": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 8.38323353293413e-06,
+   "image_token": 8.38323353293413e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4-styles-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 2.39520958083832e-05,
+   "image_token": 2.39520958083832e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4-styles-pro-vector": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 2.87425149700599e-05,
+   "image_token": 2.87425149700599e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4-styles-vector": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.19760479041916e-05,
+   "image_token": 1.19760479041916e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4-vector": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.91616766467066e-05,
+   "image_token": 1.91616766467066e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4.1": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 8.38323353293413e-06,
+   "image_token": 8.38323353293413e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4.1-flash": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.67664670658683e-06,
+   "image_token": 1.67664670658683e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4.1-flash-v2": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.67664670658683e-06,
+   "image_token": 1.67664670658683e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4.1-flash-v2:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4.1-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 5.02994011976048e-05,
+   "image_token": 5.02994011976048e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4.1-pro-vector": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 7.18562874251497e-05,
+   "image_token": 7.18562874251497e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4.1-utility": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 8.38323353293413e-06,
+   "image_token": 8.38323353293413e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4.1-utility-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 5.02994011976048e-05,
+   "image_token": 5.02994011976048e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recraft/recraft-v4.1-vector": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.91616766467066e-05,
+   "image_token": 1.91616766467066e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "recursive/flint-v1.0:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "reflection/beam-1.0-501b-a23b": {
+   "prompt": 2.5e-07,
+   "completion": 1e-06,
+   "input_cache_read": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "rekaai/reka-edge": {
+   "prompt": 1e-07,
+   "completion": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 16384,
+   "max_completion": 14745
+  },
+  "rekaai/reka-flash-3": {
+   "prompt": 1e-07,
+   "completion": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "relace/relace-apply-3": {
+   "prompt": 8.5e-07,
+   "completion": 1.25e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 256000,
+   "max_completion": 128000
+  },
+  "relace/relace-search": {
+   "prompt": 1e-06,
+   "completion": 3e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 256000,
+   "max_completion": 128000
+  },
+  "respan/span-01": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "respan/span-01-lite": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "respan/span-01-lite:free": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "respan/span-02": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "ricursiveai/ripple-65b-preview": {
+   "prompt": 1e-07,
+   "completion": 3e-07,
+   "input_cache_read": 2.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "runway/aleph-2": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "runway/gen-4.5": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "sakana/fugu-max": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "web_search": 0.01,
+   "input_cache_read": 2.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "sakana/fugu-ultra": {
+   "prompt": 5e-06,
+   "completion": 3e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1e-05,
+     "completion": 4.5e-05,
+     "input_cache_read": 1e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "sakana/fugu-ultra-v2": {
+   "prompt": 5e-06,
+   "completion": 3e-05,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1e-05,
+     "completion": 4.5e-05,
+     "input_cache_read": 1e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "sakana/sakana-namazu": {
+   "prompt": 9.5e-07,
+   "completion": 4e-06,
+   "web_search": 0.007,
+   "input_cache_read": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 65536
+  },
+  "sao10k/l3-lunaris-8b": {
+   "prompt": 4e-08,
+   "completion": 5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "sao10k/l3.1-euryale-70b": {
+   "prompt": 8.5e-07,
+   "completion": 8.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 16384
+  },
+  "scaledown/classify-1": {
+   "prompt": 4e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 1000000,
+   "max_completion": 900000
+  },
+  "scaledown/extract": {
+   "prompt": 4e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 900000
+  },
+  "scaledown/summarize": {
+   "prompt": 4e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 4000
+  },
+  "sentence-transformers/all-minilm-l12-v2": {
+   "prompt": 5e-09,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "sentence-transformers/all-minilm-l6-v2": {
+   "prompt": 5e-09,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "sentence-transformers/all-mpnet-base-v2": {
+   "prompt": 5e-09,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "sentence-transformers/multi-qa-mpnet-base-dot-v1": {
+   "prompt": 5e-09,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "sentence-transformers/paraphrase-minilm-l6-v2": {
+   "prompt": 5e-09,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "sesame/csm-1b": {
+   "prompt": 7e-06,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 4096,
+   "max_completion": 3686
+  },
+  "sourceful/riverflow-v2-fast": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 4.79041916167665e-06,
+   "image_token": 4.79041916167665e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "sourceful/riverflow-v2-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 3.59281437125749e-05,
+   "image_token": 3.59281437125749e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 8192,
+   "max_completion": 7372
+  },
+  "sourceful/riverflow-v2.5-fast": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 4.55089820359281e-06,
+   "image_token": 4.55089820359281e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "sourceful/riverflow-v2.5-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 3.11377245508982e-05,
+   "image_token": 3.11377245508982e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "sourceful/riverflow-v2.6-pro": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 3.11377245508982e-05,
+   "image_token": 3.11377245508982e-05,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "speechify/simba-3.5": {
+   "prompt": 1.125e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "stepfun/step-3.7-flash": {
+   "prompt": 2e-07,
+   "completion": 1.15e-06,
+   "input_cache_read": 4e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 230400
+  },
+  "stepfun/step-5-preview": {
+   "prompt": 1e-06,
+   "completion": 2.7e-06,
+   "input_cache_read": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 64000
+  },
+  "tbc/mischief-1": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "tencent/hy-image-v3.5-preview": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.6e-06,
+   "image_token": 1.6e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 100000,
+   "max_completion": 90000
+  },
+  "tencent/hy-mt2-1.8b": {
+   "prompt": 4.4e-08,
+   "completion": 1.77e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 8192,
+   "max_completion": 4096
+  },
+  "tencent/hy-mt2-30b-a3b": {
+   "prompt": 7.4e-08,
+   "completion": 2.95e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 8192,
+   "max_completion": 4096
+  },
+  "tencent/hy-mt2-7b": {
+   "prompt": 7.4e-08,
+   "completion": 2.95e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 8192,
+   "max_completion": 4096
+  },
+  "tencent/hy-world-2.1-panorama": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image_output": 1.6e-06,
+   "image_token": 1.6e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 4096,
+   "max_completion": 3686
+  },
+  "tencent/hy3": {
+   "prompt": 1.32e-07,
+   "completion": 5.28e-07,
+   "input_cache_read": 3.3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 128000
+  },
+  "tencent/hy4": {
+   "prompt": 4.17e-07,
+   "completion": 1.2505e-06,
+   "input_cache_read": 2.1e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "tencent/hy4-flash": {
+   "prompt": 3.5e-08,
+   "completion": 1.405e-07,
+   "input_cache_read": 1.5e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 65536
+  },
+  "tencent/hy4-preview": {
+   "prompt": 8.34e-07,
+   "completion": 2.501e-06,
+   "input_cache_read": 4.2e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 64000
+  },
+  "thedrummer/cydonia-24b-v4.1": {
+   "prompt": 3e-07,
+   "completion": 5e-07,
+   "input_cache_read": 1.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 117964
+  },
+  "thedrummer/skyfall-36b-v2": {
+   "prompt": 5.5e-07,
+   "completion": 8e-07,
+   "input_cache_read": 2.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 32768,
+   "max_completion": 29491
+  },
+  "thedrummer/unslopnemo-12b": {
+   "prompt": 4e-07,
+   "completion": 4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1024000,
+   "max_completion": 819200
+  },
+  "thenlper/gte-base": {
+   "prompt": 5e-09,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "thenlper/gte-large": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "embeddings"
+   ],
+   "context": 512,
+   "max_completion": 460
+  },
+  "thinkingmachines/inkling": {
+   "prompt": 1e-06,
+   "completion": 4.05e-06,
+   "input_cache_read": 1.7e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 524288,
+   "max_completion": 471859
+  },
+  "thinkingmachines/inkling-2-small": {
+   "prompt": 3e-07,
+   "completion": 1e-06,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "thinkingmachines/inkling-small": {
+   "prompt": 4.5e-07,
+   "completion": 1.2e-06,
+   "input_cache_read": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 524288,
+   "max_completion": 262144
+  },
+  "thinkingmachines/inkling-small:batch": {
+   "prompt": 3.6e-07,
+   "completion": 9.6e-07,
+   "input_cache_read": 8e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 524288,
+   "max_completion": 262144
+  },
+  "togethercomputer/tev1-4b-experimental": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 32768,
+   "max_completion": 8
+  },
+  "typesafe/jev-1.13": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "typesafe/jev-1.14": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "unbiased/pareto-26.10": {
+   "prompt": 8e-07,
+   "completion": 3.2e-06,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "unbiased/pareto-26.10-preview": {
+   "prompt": 8e-07,
+   "completion": 3.2e-06,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "unbiased/pareto-26.9": {
+   "prompt": 2.5e-06,
+   "completion": 7.5e-06,
+   "input_cache_read": 2.5e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 131072
+  },
+  "undi95/remm-slerp-l2-13b": {
+   "prompt": 3e-07,
+   "completion": 5e-07,
+   "input_cache_read": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 6144,
+   "max_completion": 5529
+  },
+  "upstage/solar-decide": {
+   "prompt": 5e-08,
+   "completion": 0.0,
+   "input_cache_read": 5e-08,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 524288,
+   "max_completion": 471859
+  },
+  "upstage/solar-decide-flash": {
+   "prompt": 5e-08,
+   "completion": 0.0,
+   "input_cache_read": 5e-08,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 524288,
+   "max_completion": 471859
+  },
+  "upstage/solar-mini4": {
+   "prompt": 5e-08,
+   "completion": 2e-07,
+   "input_cache_read": 5e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 524288,
+   "max_completion": 131072
+  },
+  "upstage/solar-pro4": {
+   "prompt": 1.5e-07,
+   "completion": 6e-07,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 524288,
+   "max_completion": 131072
+  },
+  "writer/palmyra-x5": {
+   "prompt": 6e-07,
+   "completion": 6e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1040000,
+   "max_completion": 8192
+  },
+  "x-ai/grok-4.20": {
+   "prompt": 1.25e-06,
+   "completion": 2.5e-06,
+   "web_search": 0.005,
+   "input_cache_read": 2e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 2.5e-06,
+     "completion": 5e-06,
+     "input_cache_read": 4e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 2000000,
+   "max_completion": 1800000
+  },
+  "x-ai/grok-4.20-multi-agent": {
+   "prompt": 1.25e-06,
+   "completion": 2.5e-06,
+   "web_search": 0.005,
+   "input_cache_read": 2e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 2.5e-06,
+     "completion": 5e-06,
+     "input_cache_read": 4e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 2000000,
+   "max_completion": 1800000
+  },
+  "x-ai/grok-4.3": {
+   "prompt": 1.25e-06,
+   "completion": 2.5e-06,
+   "web_search": 0.005,
+   "input_cache_read": 2e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 2.5e-06,
+     "completion": 5e-06,
+     "input_cache_read": 4e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 900000
+  },
+  "x-ai/grok-4.3:batch": {
+   "prompt": 1e-06,
+   "completion": 2e-06,
+   "web_search": 0.005,
+   "input_cache_read": 1.6e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 2e-06,
+     "completion": 4e-06,
+     "input_cache_read": 3.2e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 900000
+  },
+  "x-ai/grok-4.5": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "web_search": 0.005,
+   "input_cache_read": 3e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 4e-06,
+     "completion": 1.2e-05,
+     "input_cache_read": 6e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 500000,
+   "max_completion": 450000
+  },
+  "x-ai/grok-4.6": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "web_search": 0.005,
+   "input_cache_read": 5e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 4e-06,
+     "completion": 1.2e-05,
+     "input_cache_read": 1e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 500000,
+   "max_completion": 450000
+  },
+  "x-ai/grok-4.6:batch": {
+   "prompt": 1.6e-06,
+   "completion": 4.8e-06,
+   "web_search": 0.005,
+   "input_cache_read": 4e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 3.2e-06,
+     "completion": 9.6e-06,
+     "input_cache_read": 8e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 500000,
+   "max_completion": 450000
+  },
+  "x-ai/grok-4.7": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "web_search": 0.005,
+   "input_cache_read": 5e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 4e-06,
+     "completion": 1.2e-05,
+     "input_cache_read": 1e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 500000,
+   "max_completion": 450000
+  },
+  "x-ai/grok-4.7:batch": {
+   "prompt": 1.6e-06,
+   "completion": 4.8e-06,
+   "web_search": 0.005,
+   "input_cache_read": 4e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 3.2e-06,
+     "completion": 9.6e-06,
+     "input_cache_read": 8e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 500000,
+   "max_completion": 450000
+  },
+  "x-ai/grok-imagine-image-2.0": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "image": 0.01,
+   "image_output": 9.58083832335329e-06,
+   "image_token": 9.58083832335329e-06,
+   "output_modalities": [
+    "image"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "x-ai/grok-imagine-video": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "x-ai/grok-imagine-video-1.5": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "x-ai/grok-imagine-video-1.5-lite": {
+   "prompt": 0.0,
+   "completion": 0.0,
+   "output_modalities": [
+    "video"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "x-ai/grok-stt-2.0": {
+   "prompt": 2.77777777778e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "transcription"
+   ],
+   "context": 0,
+   "max_completion": 0
+  },
+  "x-ai/grok-voice-tts-1.0": {
+   "prompt": 1.5e-05,
+   "completion": 0.0,
+   "output_modalities": [
+    "speech"
+   ],
+   "context": 15000,
+   "max_completion": 13500
+  },
+  "xiaomi/mimo-v2.5": {
+   "prompt": 4e-07,
+   "completion": 2e-06,
+   "input_cache_read": 8e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 65536
+  },
+  "xiaomi/mimo-v2.5-pro": {
+   "prompt": 4.8e-07,
+   "completion": 1.8e-06,
+   "input_cache_read": 9.6e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "xiaomi/mimo-v2.6-flash": {
+   "prompt": 1.4e-07,
+   "completion": 2.8e-07,
+   "input_cache_read": 2.8e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "xiaomi/mimo-v2.6-pro": {
+   "prompt": 4.35e-07,
+   "completion": 8.7e-07,
+   "input_cache_read": 3.6e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "xiaomi/mimo-v2.6-pro-ultraspeed": {
+   "prompt": 4.35e-06,
+   "completion": 8.7e-06,
+   "input_cache_read": 3.6e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "z-ai/glm-4.5": {
+   "prompt": 6e-07,
+   "completion": 2.2e-06,
+   "input_cache_read": 1.1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 98304
+  },
+  "z-ai/glm-4.5-air": {
+   "prompt": 1.3e-07,
+   "completion": 8.5e-07,
+   "input_cache_read": 2.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 98304
+  },
+  "z-ai/glm-4.5v": {
+   "prompt": 6e-07,
+   "completion": 1.8e-06,
+   "input_cache_read": 1.1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 65536,
+   "max_completion": 16384
+  },
+  "z-ai/glm-4.6": {
+   "prompt": 5e-07,
+   "completion": 2e-06,
+   "input_cache_read": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 204800,
+   "max_completion": 131072
+  },
+  "z-ai/glm-4.6v": {
+   "prompt": 3e-07,
+   "completion": 9e-07,
+   "input_cache_read": 5.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 131072,
+   "max_completion": 32768
+  },
+  "z-ai/glm-4.7": {
+   "prompt": 4e-07,
+   "completion": 1.75e-06,
+   "input_cache_read": 8e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 204800,
+   "max_completion": 131072
+  },
+  "z-ai/glm-4.7-flash": {
+   "prompt": 6.05e-08,
+   "completion": 4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 200000,
+   "max_completion": 117964
+  },
+  "z-ai/glm-5": {
+   "prompt": 1e-06,
+   "completion": 3.2e-06,
+   "input_cache_read": 2e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 204800,
+   "max_completion": 131072
+  },
+  "z-ai/glm-5-turbo": {
+   "prompt": 1.2e-06,
+   "completion": 4e-06,
+   "input_cache_read": 2.4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 202752,
+   "max_completion": 131072
+  },
+  "z-ai/glm-5.1": {
+   "prompt": 1.19e-06,
+   "completion": 3.74e-06,
+   "input_cache_read": 6e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 204800,
+   "max_completion": 131072
+  },
+  "z-ai/glm-5.2": {
+   "prompt": 6.2e-07,
+   "completion": 2.42e-06,
+   "input_cache_read": 1.4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "z-ai/glm-5.2:batch": {
+   "prompt": 3.22e-07,
+   "completion": 9.89e-07,
+   "input_cache_read": 1.09e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "z-ai/glm-5.3": {
+   "prompt": 6.99e-08,
+   "completion": 1.4e-06,
+   "input_cache_read": 6.89e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "z-ai/glm-5.3-flash": {
+   "prompt": 3.99e-08,
+   "completion": 7.84e-08,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "z-ai/glm-5.3-flash:batch": {
+   "prompt": 2.3e-08,
+   "completion": 6.8e-08,
+   "input_cache_read": 9e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943717
+  },
+  "z-ai/glm-5.3-flashx": {
+   "prompt": 3.7e-07,
+   "completion": 1.25e-06,
+   "input_cache_read": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "z-ai/glm-5.3-flashx-legal": {
+   "prompt": 3.7e-07,
+   "completion": 1.25e-06,
+   "input_cache_read": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "z-ai/glm-5.3-prime": {
+   "prompt": 1.68e-06,
+   "completion": 5.28e-06,
+   "input_cache_read": 3.36e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 131072
+  },
+  "z-ai/glm-5.3:batch": {
+   "prompt": 2.8e-07,
+   "completion": 1.249e-06,
+   "input_cache_read": 6.1e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943717
+  },
+  "z-ai/glm-5v-turbo": {
+   "prompt": 1.2e-06,
+   "completion": 4e-06,
+   "input_cache_read": 2.4e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 202752,
+   "max_completion": 131072
+  },
+  "~anthropic/claude-fable-latest": {
+   "prompt": 8e-06,
+   "completion": 4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 1e-05,
+   "input_cache_write_1h": 1.6e-05,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "~anthropic/claude-haiku-latest": {
+   "prompt": 1e-07,
+   "completion": 5e-07,
+   "web_search": 0.01,
+   "input_cache_read": 1e-08,
+   "input_cache_write": 1.25e-07,
+   "input_cache_write_1h": 2e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 100000,
+     "prompt": 5e-07,
+     "completion": 2.5e-06,
+     "input_cache_read": 5e-08,
+     "input_cache_write": 6.25e-07,
+     "input_cache_write_1h": 1e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "~anthropic/claude-opus-latest": {
+   "prompt": 4e-06,
+   "completion": 2e-05,
+   "web_search": 0.01,
+   "input_cache_read": 2e-07,
+   "input_cache_write": 5e-06,
+   "input_cache_write_1h": 8e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "~anthropic/claude-sonnet-latest": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 2.5e-06,
+   "input_cache_write_1h": 4e-06,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1000000,
+   "max_completion": 128000
+  },
+  "~deepseek/deepseek-flash-latest": {
+   "prompt": 3.6e-08,
+   "completion": 5e-07,
+   "input_cache_read": 1e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "~deepseek/deepseek-pro-latest": {
+   "prompt": 9.99e-08,
+   "completion": 8e-06,
+   "input_cache_read": 9.99e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 393216
+  },
+  "~deepseek/deepseek-v4-flash-latest": {
+   "prompt": 4.4e-08,
+   "completion": 1.32e-07,
+   "input_cache_read": 1.4e-09,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "~google/gemini-flash-latest": {
+   "prompt": 1.5e-06,
+   "completion": 7.5e-06,
+   "image": 1.5e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 7.5e-06,
+   "input_cache_read": 7.5e-08,
+   "input_cache_write": 8.33333333333333e-08,
+   "audio": 1.5e-06,
+   "input_audio_cache": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "~google/gemini-pro-latest": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "image": 2e-06,
+   "web_search": 0.014,
+   "internal_reasoning": 1e-05,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 1.875e-07,
+   "audio": 2e-06,
+   "input_audio_cache": 1e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "~liquid/d1-latest": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "~liquid/d1-ultra-latest": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 65536,
+   "max_completion": 58982
+  },
+  "~moonshotai/kimi-latest": {
+   "prompt": 1.805e-07,
+   "completion": 1.10055e-05,
+   "input_cache_read": 1.8e-07,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  },
+  "~openai/gpt-astra-latest": {
+   "prompt": 8e-06,
+   "completion": 4e-05,
+   "web_search": 0.01,
+   "input_cache_read": 4e-07,
+   "input_cache_write": 1e-05,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 1.6e-05,
+     "completion": 6e-05,
+     "input_cache_read": 8e-07,
+     "input_cache_write": 2e-05
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "~openai/gpt-luna-latest": {
+   "prompt": 1e-07,
+   "completion": 5e-07,
+   "web_search": 0.01,
+   "input_cache_read": 1e-08,
+   "input_cache_write": 1.25e-07,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-07,
+     "completion": 7.5e-07,
+     "input_cache_read": 2e-08,
+     "input_cache_write": 2.5e-07
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "~openai/gpt-mini-latest": {
+   "prompt": 7.5e-07,
+   "completion": 4.5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 7.5e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 400000,
+   "max_completion": 128000
+  },
+  "~openai/gpt-sol-latest": {
+   "prompt": 2e-06,
+   "completion": 1e-05,
+   "web_search": 0.01,
+   "input_cache_read": 1e-07,
+   "input_cache_write": 2.5e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 4e-06,
+     "completion": 1.5e-05,
+     "input_cache_read": 2e-07,
+     "input_cache_write": 5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "~openai/gpt-terra-latest": {
+   "prompt": 1e-06,
+   "completion": 5e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-08,
+   "input_cache_write": 1.25e-06,
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": 2e-06,
+     "completion": 7.5e-06,
+     "input_cache_read": 1e-07,
+     "input_cache_write": 2.5e-06
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1050000,
+   "max_completion": 128000
+  },
+  "~perplexity/pplx-decider-flash-latest": {
+   "prompt": 1e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "~perplexity/pplx-decider-latest": {
+   "prompt": 2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "~typesafe/jev-latest": {
+   "prompt": 4.2e-08,
+   "completion": 0.0,
+   "output_modalities": [
+    "decisions"
+   ],
+   "context": 262144,
+   "max_completion": 235929
+  },
+  "~unbiased/pareto-latest": {
+   "prompt": 8e-07,
+   "completion": 3.2e-06,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "~x-ai/grok-latest": {
+   "prompt": 2e-06,
+   "completion": 6e-06,
+   "web_search": 0.01,
+   "input_cache_read": 5e-07,
+   "input_cache_write": 0.0,
+   "overrides": [
+    {
+     "min_prompt_tokens": 200000,
+     "prompt": 4e-06,
+     "completion": 1.2e-05,
+     "input_cache_read": 1e-06,
+     "input_cache_write": 0.0
+    }
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "context": 500000,
+   "max_completion": 450000
+  },
+  "~z-ai/glm-flash-latest": {
+   "prompt": 3.99e-08,
+   "completion": 7.84e-08,
+   "input_cache_read": 3e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 131072
+  },
+  "~z-ai/glm-latest": {
+   "prompt": 6.99e-08,
+   "completion": 1.4e-06,
+   "input_cache_read": 6.89e-08,
+   "output_modalities": [
+    "text"
+   ],
+   "context": 1048576,
+   "max_completion": 943718
+  }
+ }
+}
