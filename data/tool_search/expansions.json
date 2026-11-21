@@ -3757,6 +3757,14 @@
     "People ask for this when saying \"stress test this plan\" or \"find the blind spots\"."
    ]
   },
+  "scientific-skills/adaptyv": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want protein binding or expression experiments run by the Adaptyv Bio Foundry.",
+    "People ask for this when they need a cost estimate before sending protein sequences to a lab for testing.",
+    "People ask for this when they want to submit designed proteins and get the lab results back."
+   ]
+  },
   "scientific-skills/aeon": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -3764,6 +3772,14 @@
     "People ask for this when running similarity search on temporal or sensor data with scikit-learn compatible tools.",
     "People ask for this when working with univariate or multivariate sequences requiring specialized algorithms.",
     "People ask for this when predicting future values from time-indexed observations."
+   ]
+  },
+  "scientific-skills/alphagenome": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to know what a human genetic variant does to gene regulation.",
+    "People ask for this when they need AlphaGenome scores for a variant across RNA-seq, chromatin and splicing tracks.",
+    "People ask for this when they are ranking non-coding variants by predicted effect."
    ]
   },
   "scientific-skills/analytical-method-validation": {
@@ -3784,6 +3800,14 @@
     "People ask for this when reading, writing or subsetting AnnData objects."
    ]
   },
+  "scientific-skills/arbor": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to improve a model, pipeline or benchmark score through tracked experiments.",
+    "People ask for this when they need a tree of hypotheses with evidence for each change they try.",
+    "People ask for this when they want automated research iterations that keep a held-out check honest."
+   ]
+  },
   "scientific-skills/arboreto": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -3800,6 +3824,14 @@
     "People ask for this when converting between celestial coordinate frames or reading telescope images and tables.",
     "People ask for this when debugging code that uses Astropy for astrophysics calculations.",
     "People ask for this when computing distances, redshifts or physical quantities with unit handling."
+   ]
+  },
+  "scientific-skills/benchling-integration": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to automate their Benchling registry, notebook or inventory.",
+    "People ask for this when they need to pull or push lab data through the Benchling API or SDK.",
+    "People ask for this when they are building a Benchling App or querying Benchling's data warehouse."
    ]
   },
   "scientific-skills/bids": {
@@ -3964,6 +3996,30 @@
     "People ask for this when annotating writing patterns for reflection."
    ]
   },
+  "scientific-skills/dnanexus-integration": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they run genomics pipelines on DNAnexus and want them automated.",
+    "People ask for this when they need to build or debug a DNAnexus app, applet or workflow.",
+    "People ask for this when they want to move data in and out of a DNAnexus project or monitor jobs."
+   ]
+  },
+  "scientific-skills/esm": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want protein embeddings or generated protein sequences from ESM models.",
+    "People ask for this when they need to fold a protein structure with ESMFold.",
+    "People ask for this when they are moving from fair-esm or Forge to the current ESM SDK."
+   ]
+  },
+  "scientific-skills/exa-search": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want a web search focused on research papers and technical pages.",
+    "People ask for this when they need text pulled out of many web pages or PDFs at once.",
+    "People ask for this when they are looking for recent scholarly work on a topic."
+   ]
+  },
   "scientific-skills/experimental-design": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4036,6 +4092,14 @@
     "People ask for this when coordinates move between tools, assemblies or genome and transcript space."
    ]
   },
+  "scientific-skills/genomic-intelligence": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want regulatory features or gene structure predicted from a DNA sequence.",
+    "People ask for this when they need expression predictions from DNA without running models themselves.",
+    "People ask for this when they are annotating a sequence with a hosted DNA language model."
+   ]
+  },
   "scientific-skills/geomaster": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4089,6 +4153,22 @@
     "People ask for this when running local inspections of interval data before upstream processing."
    ]
   },
+  "scientific-skills/hugging-science": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they are looking for scientific datasets or models on Hugging Face.",
+    "People ask for this when they want to compare machine learning resources for biology, chemistry or physics.",
+    "People ask for this when they need a starting dataset or pretrained model for a science problem."
+   ]
+  },
+  "scientific-skills/hypogenic": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want an LLM to generate and test hypotheses from a labelled text dataset.",
+    "People ask for this when they are using HypoGeniC or HypoRefine and need configs or a hypothesis bank.",
+    "People ask for this when they want to reproduce a HypoBench result."
+   ]
+  },
   "scientific-skills/hypothesis-generation": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4132,6 +4212,22 @@
     "People ask for this when exporting STEP, STL or DXF files for 3D printing, CNC or laser cutting of lab fixtures.",
     "People ask for this when making animal behavior rigs, cuvette holders or breadboard adapters that fit standard labware.",
     "People ask for this when a research project needs a physical part designed."
+   ]
+  },
+  "scientific-skills/labarchive-integration": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to read or write LabArchives notebook entries from code.",
+    "People ask for this when they need to automate their LabArchives inventory.",
+    "People ask for this when they are setting up signed requests to the LabArchives API."
+   ]
+  },
+  "scientific-skills/lamindb": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to track biological datasets and models with lineage in LaminDB.",
+    "People ask for this when they need to validate and annotate data against ontologies with Bionty.",
+    "People ask for this when they want reproducible data management for single-cell or omics projects."
    ]
   },
   "scientific-skills/latex-posters": {
@@ -4222,6 +4318,14 @@
     "People ask for this when flagging problematic structures with PAINS, NIBR or ChEMBL structural alerts.",
     "People ask for this when screening a compound library for complexity and using the medchem query language.",
     "People ask for this when triaging molecules for medicinal chemistry quality."
+   ]
+  },
+  "scientific-skills/modal": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to run Python on cloud GPUs without managing servers.",
+    "People ask for this when they need to deploy a model endpoint or schedule batch jobs on Modal.",
+    "People ask for this when they want to scale a training or inference job up on demand."
    ]
   },
   "scientific-skills/molecular-dynamics": {
@@ -4323,6 +4427,14 @@
     "People ask for this when doing flow visualization with seeded particles."
    ]
   },
+  "scientific-skills/optimize-for-gpu": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want their NumPy, pandas or scikit-learn code to run faster on an NVIDIA GPU.",
+    "People ask for this when they need to check that GPU-accelerated scientific code gives the same answers.",
+    "People ask for this when a simulation or image-processing pipeline is too slow on the CPU."
+   ]
+  },
   "scientific-skills/paper-lookup": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4330,6 +4442,22 @@
     "People ask for this when looking up a DOI, PMID or arXiv ID, abstracts, open-access full text or Unpaywall status.",
     "People ask for this when needing reproducible provenance for a literature search across 18 APIs.",
     "People ask for this when finding a paper's citations, Europe PMC records, Zenodo or Figshare repository entries."
+   ]
+  },
+  "scientific-skills/paperclip": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to search and read biomedical papers, trial records or regulatory documents.",
+    "People ask for this when they need full-text search across FDA or EMA documents.",
+    "People ask for this when they want facts extracted from many papers at once."
+   ]
+  },
+  "scientific-skills/parallel-web": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they need current web evidence or deep research on a question.",
+    "People ask for this when they want structured data gathered about a list of companies, people or papers.",
+    "People ask for this when they want a web page watched for changes over time."
    ]
   },
   "scientific-skills/pathogen-variant-surveillance": {
@@ -4420,6 +4548,14 @@
     "People ask for this when finding off-target amplification via Primer-BLAST or in-silico PCR, or designing exon-junction and isoform-specific assays.",
     "People ask for this when adding cloning tails, masking variants or checking multiplex compatibility.",
     "People ask for this when making sure primers amplify only the intended target."
+   ]
+  },
+  "scientific-skills/protocolsio-integration": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to read or export lab protocols from protocols.io.",
+    "People ask for this when they need to check a protocols.io protocol before using it.",
+    "People ask for this when they want a plan for changing their protocols.io records."
    ]
   },
   "scientific-skills/pybamm": {
@@ -4519,6 +4655,14 @@
     "People ask for this when training neural networks across multiple GPUs or TPUs with DDP, FSDP or DeepSpeed.",
     "People ask for this when logging to Weights & Biases, TensorBoard or MLflow and building scalable data pipelines.",
     "People ask for this when removing boilerplate from deep learning training loops."
+   ]
+  },
+  "scientific-skills/pyzotero": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to manage their Zotero library from code.",
+    "People ask for this when they need to add, tag or clean up references and collections in Zotero.",
+    "People ask for this when they want citations exported or reorganised from Zotero."
    ]
   },
   "scientific-skills/qiskit": {
@@ -4746,6 +4890,14 @@
     "People ask for this when simplifying expressions or solving physics equations symbolically."
    ]
   },
+  "scientific-skills/tamarind": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want AlphaFold or other structure prediction without their own GPU.",
+    "People ask for this when they need protein or molecule design tools run in the cloud.",
+    "People ask for this when they want docking or binder design jobs run through Tamarind Bio."
+   ]
+  },
   "scientific-skills/torch-geometric": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -4753,6 +4905,14 @@
     "People ask for this when using message passing layers such as GCN, GAT, GraphSAGE or GIN, heterogeneous graphs and neighbor sampling.",
     "People ask for this when making custom graph datasets for torch_geometric.",
     "People ask for this when doing deep learning on molecules, social networks or knowledge graphs."
+   ]
+  },
+  "scientific-skills/transformers": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to load a Hugging Face model and run it on text, images or audio.",
+    "People ask for this when they need to fine-tune a pretrained model with the Trainer.",
+    "People ask for this when they want text generation or a pipeline for a machine learning task."
    ]
   },
   "scientific-skills/treatment-plans": {
@@ -4798,6 +4958,14 @@
     "People ask for this when choosing an official LaTeX template and checking current page limits or anonymity rules.",
     "People ask for this when adapting academic writing to a target venue or inspecting a submission PDF.",
     "People ask for this when asking what format a journal or conference requires."
+   ]
+  },
+  "scientific-skills/waypoint-bio": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they work with microbiome foundation models such as Waypoint.",
+    "People ask for this when they want to embed or classify microbiome samples with a pretrained model.",
+    "People ask for this when they want to run the Compass benchmark on microbiome tasks."
    ]
   },
   "scientific-skills/zarr-python": {

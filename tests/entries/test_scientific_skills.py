@@ -1,14 +1,15 @@
 # tests/entries/test_scientific_skills.py
 # Purpose: Checks the Scientific Skills pack (K-Dense's scientific-agent-skills, all 177 kept):
-#   117 offered (its OpenRouter ones through the proxy), each left out for its stated
-#   reason (an account or key, a hosted or generative model, a licence that is not open
-#   source, a tool outside Python, or a package with no wheel), every offered skill's licence
-#   open; its scientific Python hash-locked from wheels with PyTorch the CPU-only build and no
+#   138 offered (its OpenRouter, OpenAI and Anthropic calls through the proxy, its services on
+#   the person's connected accounts), each left out for its stated reason (a licence that is
+#   not open source, a tool outside Python, a package published only as source, a web app or
+#   a desktop app), every offered skill's licence open; its scientific Python hash-locked from wheels with PyTorch the CPU-only build and no
 #   CUDA; its public databases through the public-web way out; and, where it is installed, the
 #   real jail: every module the offered skills' scripts import loads from the pinned
 #   environment (but the clients of services that need a key, and one for a model's
 #   weights), a few skills' own work runs offline (RDKit, scanpy, Astropy, the exploratory
-#   data checker), and its public-database client reads a stand-in site through the way out.
+#   data checker), its public-database client reads a stand-in site through the way out, and a
+#   connected account's key and uv reach its jail.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -28,7 +29,10 @@ from harness.entries import broker, install, packs, registry
 # (mp_query.py), IBM Quantum's runtime (inspect_runtime.py), Google Scholar's scraper
 # (search_google_scholar.py), Selenium (etetoolkit's rendering) and transformers (deepchem's
 # transfer learning from a hosted model).
-NOT_INSTALLED = {"mp_api", "qiskit_ibm_runtime", "scholarly", "selenium", "transformers"}
+NOT_INSTALLED = {"mp_api", "qiskit_ibm_runtime", "scholarly", "selenium", "transformers",
+                 # The service clients its account skills install with uv when they run
+                 # (its brief: uv pip install --target), as their own instructions say.
+                 "alphagenome", "grpc", "exa_py", "waypoint_bio"}
 
 
 def _entry() -> registry.Entry:
@@ -44,15 +48,27 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     offered = {s.name for s in m.pack.skills}
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
     # Every skill is kept; those not offered are each named in its manifest with the reason.
-    assert len(kept) == 177 and len(offered) == 117 and offered <= kept
+    assert len(kept) == 177 and len(offered) == 138 and offered <= kept
     header = (e.adapter_dir / "manifest.yaml").read_text()
     for name in kept - offered:
         assert f"# * {name}:" in header or f" {name}," in header or f", {name}:" in header, name
     # Those that ask OpenRouter themselves go through the proxy on the run's grant.
     assert {"generate-image", "infographics", "research-lookup"} <= offered
-    assert m.pack.intercept == ("openrouter.ai",)
-    assert [r.provider for r in m.pack.tool_routes] == ["openrouter"]
-    for gone in ("adaptyv", "benchling-integration", "esm", "matlab", "flowkit",
+    assert m.pack.intercept == ("openrouter.ai", "api.openai.com", "api.anthropic.com")
+    assert [r.provider for r in m.pack.tool_routes] == ["openrouter", "openai", "anthropic"]
+    # Its services' skills, each on the person's account connected in its Setup; those that
+    # spend or order act in the world.
+    from harness.entries import accounts
+
+    assert set(m.accounts) <= set(accounts.ACCOUNTS) and len(m.accounts) == 16
+    risk = {s.name: s.risk for s in m.pack.skills}
+    for name in ("adaptyv", "benchling-integration", "esm", "pyzotero", "alphagenome",
+                 "hugging-science", "transformers", "arbor", "hypogenic", "optimize-for-gpu"):
+        assert name in offered, name
+    assert {n for n, r in risk.items() if r == "R3"} == {"adaptyv", "modal",
+                                                       "dnanexus-integration", "tamarind"}
+    assert m.pack.tools["uv"] == "uv/uv" and m.compute.gpu == "optional"
+    for gone in ("rowan", "matlab", "flowkit",
                  "what-if-oracle", "deepspot-m", "nextflow", "scvi-tools", "pytdc", "vaex",
                  "pyhealth", "13c-metabolic-flux"):
         assert gone not in offered and f" {gone}" in header, gone
@@ -63,7 +79,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
         assert lic is None or not re.search(r"(?i)noncommercial|NC-SA|proprietary",
                                             lic.group(1)), s.name
     assert m.network.web == "public" and m.network.hosts == ()
-    assert m.risk.tier == "R1"
+    assert m.risk.tier == "R3"
 
 
 def test_its_environment_is_hash_locked_wheels_with_cpu_torch():
@@ -241,3 +257,20 @@ def test_its_public_databases_are_read_through_the_public_web_way_out(tmp_path, 
     assert proc.returncode == 0 and proc.stdout.strip() == "go", (proc.stdout, proc.stderr)
     rows = way_out.rows(run)
     assert [r["target"] for r in rows if r["allowed"]] == [f"{name} ({addr}):443"], rows
+
+
+# The real jail, offline: a connected account's key reaches the host's jail under the variable
+# its skill reads (beside the environment, as a grant token does), and uv, which its account
+# skills add their service's client with, runs from PATH.
+@pytest.mark.skipif(not _ready(), reason="Scientific Skills is not installed, or no sandbox")
+def test_a_connected_account_and_uv_reach_its_jail(tmp_path, monkeypatch):
+    from harness.entries import accounts
+
+    monkeypatch.setattr(accounts, "env_for", lambda m: {"BENCHLING_API_KEY": "bk-test-key"})
+    code = ("import os, subprocess\n"
+            "print('key=' + os.environ.get('BENCHLING_API_KEY', ''))\n"
+            "print(subprocess.run(['uv', '--version'], capture_output=True, text=True)"
+            ".stdout.strip())\n")
+    proc = _jailed_python(tmp_path, code)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    assert "key=bk-test-key" in proc.stdout and "uv 0.12.23" in proc.stdout
