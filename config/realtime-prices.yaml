@@ -1,0 +1,35 @@
+# config/realtime-prices.yaml
+# Purpose: The pinned prices of OpenAI's Realtime API (a websocket session through Haskap's
+#   proxy, harness.runtime.realtime), US dollars per million tokens, and the bounds a response's
+#   worst case is reserved at.
+# Used by: harness.runtime.realtime.
+#
+# OpenAI's pricing page, its Realtime & Audio table (developers.openai.com/api/docs/pricing,
+# read 2026-11-20).
+pinned: "2026-11-20"
+source: https://developers.openai.com/api/docs/pricing
+# The most output tokens one response is given (its max_output_tokens, lowered to this when
+# larger or unset; the Realtime API's own most is 4096).
+max_output_tokens: 4096
+# Audio input tokens a second of audio the client appends (24 kHz PCM16: 48,000 bytes a second),
+# Haskap's upper bound for the input a response may carry.
+audio_tokens_per_second: 20
+models:
+  gpt-realtime-2.1: {text_input: 4.00, cached_text_input: 0.40, text_output: 24.00,
+                     audio_input: 32.00, cached_audio_input: 0.40, audio_output: 64.00,
+                     image_input: 5.00}
+  gpt-realtime-2.1-mini: {text_input: 0.60, cached_text_input: 0.06, text_output: 2.40,
+                          audio_input: 10.00, cached_audio_input: 0.30, audio_output: 20.00,
+                          image_input: 0.80}
+  gpt-realtime-2: {text_input: 4.00, cached_text_input: 0.40, text_output: 24.00,
+                   audio_input: 32.00, cached_audio_input: 0.40, audio_output: 64.00,
+                   image_input: 5.00}
+  gpt-realtime-1.5: {text_input: 4.00, cached_text_input: 0.40, text_output: 16.00,
+                     audio_input: 32.00, cached_audio_input: 0.40, audio_output: 64.00,
+                     image_input: 5.00}
+  gpt-realtime-mini: {text_input: 0.60, cached_text_input: 0.06, text_output: 2.40,
+                      audio_input: 10.00, cached_audio_input: 0.30, audio_output: 20.00,
+                      image_input: 0.80}
+  gpt-realtime: {text_input: 4.00, cached_text_input: 0.40, text_output: 16.00,
+                 audio_input: 32.00, cached_audio_input: 0.40, audio_output: 64.00,
+                 image_input: 5.00}

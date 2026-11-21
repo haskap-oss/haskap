@@ -1217,7 +1217,18 @@ class _Handler(BaseHTTPRequestHandler):
     # is; anything else is 404 and sends nothing.
     def do_GET(self) -> None:
         from harness.entries import search_service
+        from harness.runtime import realtime as realtime_mod
 
+        if self.path.split("?", 1)[0] in realtime_mod.ROUTES \
+                and "websocket" in str(self.headers.get("Upgrade") or "").lower():
+            # OpenAI's Realtime API, a websocket session (harness.runtime.realtime).
+            self._steer = self._hosted_search = None
+            self._held_tokens = ""
+            self.state.busy(True)
+            try:
+                return self._realtime()
+            finally:
+                self.state.busy(False)
         if self._openrouter_listing():
             return
         if not search_service.claims_get(self):
@@ -1237,6 +1248,260 @@ class _Handler(BaseHTTPRequestHandler):
             search_service.handle_searxng(self)
         finally:
             self.state.busy(False)
+
+    # Answers OpenAI's Realtime API (a websocket upgrade of GET /v1/realtime?model=...) on a grant
+    # on the OpenAI connection (a tool route's or an intercepted api.openai.com's, or the run's
+    # own): refused unsent without an OpenAI key, while the connection may not send, or for a
+    # model with no pinned price; else a websocket of its own to OpenAI with the key (never the
+    # grant), and the session passed on both ways, each response counted, reserved before it
+    # runs and charged from its usage (harness.runtime.realtime.Meter), each recorded. A response
+    # that cannot be reserved is not let run: the client is told why in an error event.
+    def _realtime(self) -> None:
+        import socket
+        import ssl
+
+        from harness.paths import is_loopback, local_only
+        from harness.runtime import dispatch_gate, key_spend_cap, switchgate
+        from harness.runtime import realtime as rt
+        from harness.subscription import request_limit
+
+        route = self.path.split("?", 1)[0]
+        token = self._presented_token()
+        grant = self.state.grant_for(token) if token else None
+        query = dict(urllib.parse.parse_qsl(self.path.split("?", 1)[1])) if "?" in self.path \
+            else {}
+        model = str(query.get("model") or "")
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider="openai", route=route, status=0, model=f"openai/{model}")
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        if grant.adapter != "openai":
+            return self._reject(403, "OpenAI's Realtime API is reached on an OpenAI grant (a "
+                                     "tool route to OpenAI, or its intercepted address); not "
+                                     "sent", call)
+        refusal = self.state.refusal_of(grant) or self.state.cap_refusal(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        try:
+            decision = dispatch_gate.decide("openai", purpose=dispatch_gate.MODEL,
+                                            auth=grant.auth, mode="client")
+        except switchgate.Unknown as exc:
+            return self._reject(503, f"{exc}; not sent", call)
+        if not decision.ok:
+            return self._refused(providers.adapter("openai"), grant, call, decision)
+        key = self.state.upstream_key("openai")
+        if not key or "openai" in self.state.dropped:
+            return self._reject(403, rt.CONNECT, call)
+        price = rt.price_of(model)
+        if price is None:
+            return self._reject(400, f"no price is pinned for the Realtime model {model or '(none)'}"
+                                     ", so its cost cannot be bounded; not sent", call)
+        client_key = str(self.headers.get("Sec-WebSocket-Key") or "")
+        if not client_key:
+            return self._reject(400, "the websocket request has no Sec-WebSocket-Key", call)
+        # OpenAI's own websocket, with the key.
+        a = providers.adapter("openai")
+        base = UPSTREAM.get("openai") or (a.endpoint("") if a is not None else "")
+        u = urllib.parse.urlsplit(base)
+        if local_only() and not is_loopback(base):
+            return self._reject(403, "this instance only reaches local stand-ins; not sent", call)
+        secure = u.scheme == "https"
+        host, port = u.hostname or "", u.port or (443 if secure else 80)
+        path = u.path.rstrip("/") + "/realtime?" + urllib.parse.urlencode({"model": model})
+        try:
+            up = socket.create_connection((host, port), timeout=30)
+            if secure:
+                up = ssl.create_default_context().wrap_socket(up, server_hostname=host)
+            ukey = rt.new_key()
+            head = (f"GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n"
+                    f"Connection: Upgrade\r\nSec-WebSocket-Key: {ukey}\r\n"
+                    f"Sec-WebSocket-Version: 13\r\nAuthorization: Bearer {key}\r\n"
+                    f"User-Agent: {wire.user_agent()}\r\n\r\n")
+            up.sendall(head.encode())
+            uf = up.makefile("rb")
+            status_line = uf.readline(65536).decode("latin-1")
+            fields = {}
+            while True:
+                ln = uf.readline(65536).decode("latin-1").strip()
+                if not ln:
+                    break
+                k, _, v = ln.partition(":")
+                fields[k.strip().lower()] = v.strip()
+        except (OSError, ssl.SSLError) as exc:
+            return self._reject(502, f"upstream unreachable: {exc}", call)
+        code = int((status_line.split(" ") + ["0", "0"])[1] or 0)
+        if code != 101 or fields.get("sec-websocket-accept") != rt.accept_key(ukey):
+            with contextlib.suppress(OSError):
+                up.close()
+            return self._reject(502 if code in (0, 101) else code,
+                                f"OpenAI refused the Realtime session (HTTP {code})", call)
+        # The client's side: upgraded, with no extension, its "realtime" subprotocol when it
+        # offered one (never one that carries a key).
+        offered = [p.strip() for p in str(self.headers.get("Sec-WebSocket-Protocol") or "")
+                   .split(",") if p.strip() and not p.strip().startswith("openai-insecure")]
+        # A session may be quiet for a while: no read timeout from here on.
+        up.settimeout(None)
+        # (In HTTP/1.1, as a websocket's upgrade is answered, whatever this server's own
+        # version.)
+        self.wfile.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                          "Connection: Upgrade\r\nSec-WebSocket-Accept: "
+                          f"{rt.accept_key(client_key)}\r\n"
+                          + (f"Sec-WebSocket-Protocol: {offered[0]}\r\n" if offered else "")
+                          + "\r\n").encode("latin-1"))
+        self.wfile.flush()
+        self.close_connection = True
+        meter = rt.Meter(model, price)
+        lock = threading.Lock()
+        ledger = self.state.ledger
+        pending: list[dict] = []        # responses reserved, in order, until each is done
+        by_id: dict[str, dict] = {}
+        closed = threading.Event()
+
+        def to_client(op: int, data: bytes) -> None:
+            with lock, contextlib.suppress(OSError):
+                self.connection.sendall(rt.frame(op, data, mask=False))
+
+        def to_up(op: int, data: bytes) -> None:
+            with contextlib.suppress(OSError):
+                up.sendall(rt.frame(op, data, mask=True))
+
+        def tell(words: str) -> None:
+            to_client(rt.TEXT, json.dumps({"type": "error", "error": {
+                "type": "haskap_refused", "message": words}}).encode())
+
+        def reserve(out: int) -> tuple[dict | None, str]:
+            rid = "req-" + secrets.token_hex(6)
+            why = request_limit.take_one(rid, note=grant.note)
+            if why:
+                return None, why
+            worst = meter.worst(out)
+            why = key_spend_cap.refusal(worst)
+            reserved = worst
+            if not why and ledger is not None:
+                _l, reserved, why, _w = ledger.reserve_request(
+                    call_id=grant.call_id, request_id=rid, input_usd=worst, output_rate=0.0,
+                    requested=1, minimum=1)
+            if why:
+                request_limit.untake(rid)
+                if ledger is not None:
+                    ledger.refuse(grant.call_id, why)
+                return None, why
+            self.state.record_sent({
+                "request_id": rid, "call_id": grant.call_id, "grant_id": grant.grant_id,
+                "role": grant.role, "provider": "openai", "model": call.model,
+                "kind": "realtime", "forwarded_output": out,
+                "bound_usd": round(reserved, 6), "refused": ""})
+            return {"rid": rid, "reserved": reserved, "t0": time.monotonic()}, ""
+
+        def settle(r: dict, usage: dict | None, status: int = 200, why: str = "") -> None:
+            spent = meter.done(usage) if usage is not None else None
+            rec = CallRecord(grant_id=grant.grant_id, role=grant.role,
+                             builder_id=grant.builder_id, provider="openai", route=route,
+                             status=status, model=call.model, call_id=grant.call_id,
+                             request_id=r["rid"], billing="api", reason=why)
+            rec._t0 = r["t0"]  # type: ignore[attr-defined]
+            rec.reserved_usd = round(r["reserved"], 6)
+            if usage is not None:
+                rec.usage = {"prompt": int(usage.get("input_tokens") or 0), "cache_read": 0,
+                             "cache_write": 0, "output": int(usage.get("output_tokens") or 0)}
+                rec.calculated_usd = round(spent, 6)
+                rec.exceeded = spent > r["reserved"] + 1e-9
+            else:
+                rec.usage_unknown = True
+            if ledger is not None:
+                ledger.request_done(grant.call_id, r["rid"], spent, grant.role, call.model)
+            key_spend_cap.add(spent if spent is not None else r["reserved"])
+            self.state.record(rec)
+
+        def from_client() -> None:
+            try:
+                while not closed.is_set():
+                    op, data = rt.read_message(self.rfile)
+                    if op == rt.CLOSE:
+                        to_up(rt.CLOSE, data)
+                        break
+                    if op == rt.PING:
+                        to_client(rt.PONG, data)
+                        continue
+                    if op == rt.TEXT:
+                        try:
+                            doc = json.loads(data)
+                        except ValueError:
+                            doc = None
+                        if isinstance(doc, dict):
+                            out = meter.client(doc)
+                            if doc.get("type") == "response.create":
+                                r, why = reserve(out)
+                                if r is None:
+                                    tell(f"{why}; the response was not started")
+                                    continue
+                                with lock:
+                                    pending.append(r)
+                            data = json.dumps(doc).encode()
+                    to_up(op, data)
+            except (EOFError, OSError, rt.FrameError, ValueError):
+                pass
+            finally:
+                closed.set()
+                with contextlib.suppress(OSError):
+                    up.shutdown(socket.SHUT_RDWR)
+
+        reader = threading.Thread(target=from_client, daemon=True)
+        reader.start()
+        try:
+            while not closed.is_set():
+                op, data = rt.read_message(uf)
+                if op == rt.PING:
+                    to_up(rt.PONG, data)
+                    continue
+                if op == rt.TEXT:
+                    try:
+                        doc = json.loads(data)
+                    except ValueError:
+                        doc = None
+                    kind = doc.get("type") if isinstance(doc, dict) else None
+                    resp = doc.get("response") if isinstance(doc, dict) and isinstance(
+                        doc.get("response"), dict) else {}
+                    rid = str(resp.get("id") or "")
+                    if kind == "response.created":
+                        with lock:
+                            r = pending.pop(0) if pending else None
+                        if r is None:
+                            # Started by the server itself (its turn detection): reserved now,
+                            # or cancelled.
+                            r, why = reserve(meter.max_out)
+                            if r is None:
+                                to_up(rt.TEXT, json.dumps({"type": "response.cancel",
+                                                           "response_id": rid}).encode())
+                                tell(f"{why}; the response was cancelled")
+                        if r is not None:
+                            by_id[rid] = r
+                    elif kind == "response.done" and rid in by_id:
+                        usage = resp.get("usage") if isinstance(resp.get("usage"), dict) \
+                            else None
+                        settle(by_id.pop(rid), usage)
+                to_client(op, data)
+                if op == rt.CLOSE:
+                    break
+        except (EOFError, OSError, rt.FrameError, ValueError):
+            pass
+        finally:
+            closed.set()
+            for s in (up, self.connection):
+                with contextlib.suppress(OSError):
+                    s.shutdown(socket.SHUT_RDWR)
+            reader.join(timeout=5)
+            with contextlib.suppress(OSError):
+                up.close()
+            # Responses reserved and not done: what OpenAI billed is unknown, so each keeps its
+            # reservation.
+            with lock:
+                left = list(by_id.values()) + pending
+            for r in left:
+                settle(r, None, status=499, why="the session ended before the response was done")
 
     # Answers a GET of OpenRouter's public model listings (/models, /images/models and a model's
     # /endpoints: what a tool whose openrouter.ai is intercepted reads to choose its parameters)

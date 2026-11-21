@@ -76,6 +76,11 @@ pack:
     - {provider: qwen, base_url_env: QWEN_BASE_URL, key_env: QWEN_API_KEY}
     - {provider: qwen, base_url_env: QWEN_TTS_BASE_URL, key_env: DASHSCOPE_API_KEY}
     - {provider: qwen, base_url_env: COSYVOICE_TTS_BASE_URL, key_env: COSYVOICE_API_KEY}
+  # Its OpenAI Realtime narration (a wss:// websocket to api.openai.com, which it takes only as
+  # a full wss:// address): stood in for in its jail and sent to Haskap's Realtime route on the
+  # run's OpenAI grant (harness.runtime.realtime), paid by the OpenAI API key, each response
+  # reserved and charged inside the run's spending limit.
+  intercept: [api.openai.com]
   # The keys of its picture and voice services' accounts the person connected, where its
   # scripts read them (config.py: ~/.ppt-master/.env), for the run only.
   accounts_env: .ppt-master/.env
@@ -132,7 +137,7 @@ risk:
   reasons:
     - Its host runs ppt-master's Python scripts on the slides it writes, inside the sandbox; each command is checked before it runs.
     - "It reaches the public web through Haskap's way out: its narration sends each slide's notes to Microsoft's free speech service, and its picture search and page fetching read public sites; every connection is recorded."
-    - "Its AI pictures are made with OpenAI's image models (paid by your OpenAI API key, or your OpenRouter key without one), Gemini's (your Gemini API key), OpenRouter's (your OpenRouter key), Z.ai's (your GLM API key) or Alibaba's Qwen (your Qwen API key, which also pays for its Qwen-TTS and CosyVoice narration), each reserved and charged inside the run's spending limit."
+    - "Its AI pictures are made with OpenAI's image models (paid by your OpenAI API key, or your OpenRouter key without one), Gemini's (your Gemini API key), OpenRouter's (your OpenRouter key), Z.ai's (your GLM API key) or Alibaba's Qwen (your Qwen API key, which also pays for its Qwen-TTS and CosyVoice narration), and its OpenAI Realtime narration by your OpenAI API key, each reserved and charged inside the run's spending limit."
     - "With your own fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax, ModelScope, Tencent Cloud TokenHub, Volcengine or ElevenLabs account connected on its page, it makes pictures or narration there: those services bill your account directly, outside Haskap's spending limit, and their keys are in its host's sandbox for the run, where its agent can read them."
 tests:
   offline: [tests/entries/test_ppt_master_pack.py]

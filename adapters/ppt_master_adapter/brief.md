@@ -21,7 +21,8 @@ the packages its scripts need, already installed: do not install anything.
   key), and its `zhipu` and `qwen` backends and its `qwen` and `cosyvoice` narration
   (`ZHIPU_BASE_URL`/`ZHIPU_API_KEY`, `QWEN_BASE_URL`/`QWEN_API_KEY`, `QWEN_TTS_BASE_URL`,
   `COSYVOICE_TTS_BASE_URL`: paid by the person's GLM API key and Qwen API key); use `openai`
-  unless the task names another. The keys of the person's own fal.ai,
+  unless the task names another. Its `openai` narration (OpenAI's Realtime voices) works too,
+  at its own default address, paid by the person's OpenAI API key. The keys of the person's own fal.ai,
   Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax, ModelScope,
   Tencent Cloud TokenHub, Volcengine and ElevenLabs accounts they connected are in its `~/.ppt-master/.env`, where its scripts read
   them: use one of those backends only when the task asks for it, and if its key is missing,
