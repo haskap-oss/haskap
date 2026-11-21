@@ -687,6 +687,15 @@
     "People ask for this when formatting axis labels as percentages, currency or thousands and removing chart clutter."
    ]
   },
+  "knowledge-work-data/data-context-extractor": {
+   "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
+   "lines": [
+    "People ask for this when they want an AI helper that already knows their company's data warehouse, its tables, metrics and terminology, so analysis questions stop starting from zero.",
+    "People ask for this when they ask for a data analysis skill for their own BigQuery, Snowflake, Postgres or Databricks database, built by looking at its schemas and asking the analysts questions.",
+    "People ask for this when analysts keep explaining the same quirks (which table to trust, how revenue is defined, what a status code means) and they want that written down once.",
+    "People ask for this when an existing data skill gives wrong or vague answers and they want to add context about a domain, a metric or a table."
+   ]
+  },
   "knowledge-work-data/data-visualization": {
    "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
    "lines": [
@@ -1326,6 +1335,14 @@
     "People ask for this when analyzing an existing company's business model."
    ]
   },
+  "pm-skills/code-review": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when they ask to review changes or a pull request, find bugs, audit a codebase or check whether a fix is safe to ship; this copy only points to the maintained skill in the AI Shipping Kit.",
+    "People ask for this when they want a second opinion on a change an AI wrote before it goes out.",
+    "People ask for this when they are not sure a bug fix really fixes the problem or whether it breaks something nearby."
+   ]
+  },
   "pm-skills/cohort-analysis": {
    "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
    "lines": [
@@ -1452,6 +1469,14 @@
     "People ask for this when mapping assumptions for a new venture before choosing experiments."
    ]
   },
+  "pm-skills/intended-vs-implemented": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when they want to find where the code does something other than what the docs, spec or comments say; this copy only points to the maintained skill in the AI Shipping Kit.",
+    "People ask for this when they suspect a feature was built differently from how it was described and want the gaps listed.",
+    "People ask for this when they are checking a spec, README or ticket against what the code really does."
+   ]
+  },
   "pm-skills/interview-script": {
    "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
    "lines": [
@@ -1477,6 +1502,24 @@
     "People ask for this when they have a startup idea and want its riskiest business guesses on one page.",
     "People ask for this when wanting problem, solution, key metrics, unique value proposition, unfair advantage, channels, segments, costs and revenue.",
     "People ask for this when testing a business hypothesis the Ash Maurya way rather than with a full business plan."
+   ]
+  },
+  "pm-skills/live-polls": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when they want to run a quick poll in a meeting, workshop or training and decide from the result.",
+    "People ask for this when they need dot-voting on a shortlist, a confidence vote or a fist of five to see if the team is committed.",
+    "People ask for this when they want a word cloud for a retro or kickoff, or a quiz at the end of a training session.",
+    "People ask for this when they ask how to word a poll question and what to do with the answers afterwards."
+   ]
+  },
+  "pm-skills/live-qa": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when they are running questions from the audience at an all-hands, AMA, webinar, product launch, sprint review or talk.",
+    "People ask for this when they want people to ask anonymously and upvote, with someone screening the questions before the room sees them.",
+    "People ask for this when they need every question from a session answered or given an owner, and turned into a FAQ afterwards.",
+    "People ask for this when they ask how to plan, moderate and follow up an audience Q&A."
    ]
   },
   "pm-skills/market-segments": {
@@ -1693,6 +1736,14 @@
     "People ask for this when they have hundreds of comments or app reviews and cannot tell what people love or hate.",
     "People ask for this when wanting feedback grouped into segments with sentiment scores, jobs to be done and satisfaction drivers.",
     "People ask for this when looking for satisfaction patterns and product improvement ideas in a feedback export."
+   ]
+  },
+  "pm-skills/shipping-artifacts": {
+   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
+   "lines": [
+    "People ask for this when they built an app with AI and need to document it so someone else can review it before it ships; this copy only points to the maintained skill in the AI Shipping Kit.",
+    "People ask for this when a reviewer, security team or manager asks for a write-up of what an AI-built app does, uses and stores.",
+    "People ask for this when they want the paperwork that makes an AI-built app ready for a launch review."
    ]
   },
   "pm-skills/sprint-plan": {
