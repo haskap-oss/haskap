@@ -267,6 +267,22 @@ MODEL_ENTRIES = {
 }
 
 
+# What a launch is given of the browser Haskap runs on this computer for a machine's run
+# (harness.runtime.browser_relay.BrowserService's launch side).
+class _StandInRelay:
+    wrapped = False
+
+    def mounts(self):
+        return []
+
+    def env(self):
+        return {"HASKAP_BROWSER_CDP": "http://127.0.0.1:9222"}
+
+    def wrap(self, argv, python):
+        self.wrapped = True
+        return list(argv)
+
+
 @pytest.mark.parametrize("entry_id", sorted(MODEL_ENTRIES))
 def test_a_model_entry_is_launched_for_a_saved_machine_with_what_it_needs(tmp_path, entry_id,
                                                                            monkeypatch):
@@ -302,6 +318,10 @@ def test_a_model_entry_is_launched_for_a_saved_machine_with_what_it_needs(tmp_pa
     (ptmp / "relay.sock").touch()
     (ptmp / "risk.sock").touch()
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir])
+    needs = tuple(m.sandbox.needs) + tuple(host.sandbox.needs)
+    # Its browser runs on this computer (broker._serve_remote starts it); here a stand-in for
+    # what the launch is given of it.
+    relay = _StandInRelay() if "browser" in needs else None
     try:
         got = b._launch({"op": "launch", "entry": entry.id, "machine": "m1",
                          "pack": pack.id if pack else "",
@@ -312,8 +332,10 @@ def test_a_model_entry_is_launched_for_a_saved_machine_with_what_it_needs(tmp_pa
                                   "hidden": [str(p) for p in plan.hidden],
                                   "sealed": [str(p) for p in plan.sealed]},
                          "proxy_socket": "/tmp/relay.sock", "risk_socket": "/tmp/risk.sock"},
-                        remote=True)
-        needs = tuple(m.sandbox.needs) + tuple(host.sandbox.needs)
+                        remote=True, browser=relay)
+        if relay is not None:
+            # Its CDP client is pointed at the relay, its command behind the relay's forwarder.
+            assert got.env["HASKAP_BROWSER_CDP"] == "http://127.0.0.1:9222" and relay.wrapped
         if "display" in needs:
             # Its X server is started there; its jail is told where.
             assert got.env.get("DISPLAY") == ":99"
