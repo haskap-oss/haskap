@@ -4418,6 +4418,15 @@
     "People ask for this when drafting patient documentation, like clinic notes, with a compliant structure and templates."
    ]
   },
+  "scientific-writer/generate-image": {
+   "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
+   "lines": [
+    "People ask for this when they want an AI-generated picture: a photo, illustration, artwork, concept art or a visual for a presentation or document.",
+    "People ask for this when editing or changing an existing image with an AI model such as FLUX or Gemini.",
+    "People ask for this when asking for any general image that is not a technical diagram.",
+    "People ask for this when needing figures for a paper that are artwork rather than flowcharts or schematics."
+   ]
+  },
   "scientific-writer/hypothesis-generation": {
    "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
    "lines": [
@@ -4472,6 +4481,15 @@
     "People ask for this when applying for a federal science grant."
    ]
   },
+  "scientific-writer/research-lookup": {
+   "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
+   "lines": [
+    "People ask for this when looking up current research, recent studies and papers on a topic, with citations.",
+    "People ask for this when checking a fact, statistic or claim against what the literature says now.",
+    "People ask for this when gathering background and supporting evidence while writing a scientific manuscript.",
+    "People ask for this when finding papers worth citing, using a search model that can reason through harder questions."
+   ]
+  },
   "scientific-writer/scientific-critical-thinking": {
    "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
    "lines": [
@@ -4479,6 +4497,15 @@
     "People ask for this when grading evidence with GRADE or Cochrane Risk of Bias.",
     "People ask for this when critically analyzing a scientific claim for flaws.",
     "People ask for this when questioning whether study conclusions hold up."
+   ]
+  },
+  "scientific-writer/scientific-schematics": {
+   "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
+   "lines": [
+    "People ask for this when they want publication-quality scientific diagrams made from a plain-language description.",
+    "People ask for this when drawing neural network architectures, system diagrams, flowcharts or biological pathways for a paper.",
+    "People ask for this when diagrams that must meet the standard of a journal, conference or thesis, with a quality review and regeneration if it falls short.",
+    "People ask for this when asking for a figure for a manuscript without drawing it by hand."
    ]
   },
   "scientific-writer/scientific-slides": {
@@ -5535,6 +5562,60 @@
     "People ask for this when they suspect the compiler removed code that clears sensitive data.",
     "People ask for this when auditing cryptographic or authentication code for leftover secrets.",
     "People ask for this when they need assembly-level evidence that a wipe really happens."
+   ]
+  },
+  "ui-ux-pro-max/banner-design": {
+   "pinned": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
+   "lines": [
+    "People ask for this when they want a banner designed for a social media cover, an ad, a website hero section, an event or print.",
+    "People ask for this when needing several art-direction options for a campaign banner, in styles such as minimalist, gradient, bold type, glassmorphism or retro.",
+    "People ask for this when creating sized assets for Facebook, X, LinkedIn, YouTube, Instagram or Google Display ads.",
+    "People ask for this when asking for a header or cover image with AI-generated visuals."
+   ]
+  },
+  "ui-ux-pro-max/brand": {
+   "pinned": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
+   "lines": [
+    "People ask for this when defining a brand's voice, tone and messaging, and writing it down as guidelines.",
+    "People ask for this when building a style guide with colour palettes, typography and visual identity standards.",
+    "People ask for this when checking that content or an asset is consistent with the brand, or organising and naming brand assets.",
+    "People ask for this when syncing brand guidelines into design tokens and CSS variables."
+   ]
+  },
+  "ui-ux-pro-max/design": {
+   "pinned": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
+   "lines": [
+    "People ask for this when they want one design helper for many jobs: brand identity, logos, corporate identity mockups, banners, icons, slides and social media images.",
+    "People ask for this when asking for a logo generated in a chosen style, or a full set of company stationery and branded mockups.",
+    "People ask for this when creating social photos sized for Instagram, Facebook, LinkedIn, Pinterest, TikTok and others.",
+    "People ask for this when needing a pitch deck or presentation together with brand assets and design tokens."
+   ]
+  },
+  "ui-ux-pro-max/design-system": {
+   "pinned": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
+   "lines": [
+    "People ask for this when creating design tokens in three layers: primitive, semantic and component.",
+    "People ask for this when setting up CSS variables, spacing and typography scales, and a Tailwind theme.",
+    "People ask for this when writing component specifications with states and variants for design-to-code handoff.",
+    "People ask for this when generating brand-compliant slides from a design system."
+   ]
+  },
+  "ui-ux-pro-max/slides": {
+   "pinned": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
+   "lines": [
+    "People ask for this when creating a strategic HTML presentation or pitch deck for marketing.",
+    "People ask for this when slides with charts, built with Chart.js, that tell a data-driven story.",
+    "People ask for this when using layout patterns and copywriting formulas to make each slide persuasive.",
+    "People ask for this when asking for a presentation built as a responsive web page."
+   ]
+  },
+  "ui-ux-pro-max/ui-styling": {
+   "pinned": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
+   "lines": [
+    "People ask for this when building a user interface with shadcn/ui components and Tailwind CSS.",
+    "People ask for this when adding accessible dialogs, dropdowns, forms, tables and navigation in a React, Next.js, Vite, Remix or Astro project.",
+    "People ask for this when setting up dark mode, theme colours and responsive layouts.",
+    "People ask for this when making posters or other canvas-based visual designs, or a consistent styling system across an app."
    ]
   },
   "ui-ux-pro-max/ui-ux-pro-max": {
