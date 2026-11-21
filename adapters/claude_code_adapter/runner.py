@@ -30,7 +30,15 @@
 #   pack.plugin) also has its own agents and hooks linked into that folder from its pinned
 #   source, read-only: its agents are sub-agents under exactly the controls above (their
 #   tools only ever fewer), and its hooks run beside Haskap's, which still check every
-#   command (a deny from either stops a call). Skills an earlier host step wrote into
+#   command (a deny from either stops a call). A pack that is a marketplace of several plugins
+#   (manifest pack.plugins: Trail of Bits') is given one plugin folder per plugin, each by
+#   --plugin-dir under the plugin's own name, as its marketplace installs it
+#   (adapters/_shared/skills.make_pack_plugins): its skills, agents, slash commands, Workflow
+#   scripts and the folders they use, read-only, and its hooks, each command hook run through
+#   Haskap's command check first (adapters/_shared/injail/hook_check.py); with Workflow scripts
+#   its Workflow tool is allowed and every agent a script starts is on the run's model
+#   (CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL); with commands its question tool is refused too, so
+#   no command's allowed-tools brings it back. Skills an earlier host step wrote into
 #   the working copy (harness.host.workspace_skills, copied read-only by Haskap) are offered
 #   the same way, as the plugin "workspace". A pack's MCP servers (harness.entries.packs
 #   .mcp_servers) are its only MCP servers, given by --mcp-config with only their named tools
@@ -83,6 +91,12 @@ PACK_PLUGIN = "skill-pack"
 # The plugin's name for skills an earlier host step wrote into the working copy
 # (harness.host.workspace_skills), offered the same way: "workspace:speckit-plan".
 WORKSPACE_PLUGIN = "workspace"
+# The folder in its scratch holding one plugin folder per plugin of a pack of several
+# (pack.plugins: Trail of Bits'), each under its own name, so its skills, sub-agents, slash
+# commands and Workflow scripts are "<plugin>:<name>" as its marketplace names them.
+PACK_PLUGINS = "pack-plugins"
+# Claude Code's tool that runs a plugin's Workflow scripts (workflows/*.js).
+WORKFLOW_TOOL = "Workflow"
 # The folder in its scratch holding project notes from Haskap's memory (CLAUDE.md).
 NOTES = "haskap-notes"
 
@@ -119,17 +133,35 @@ class _Runner:
             **_meter_hooks(shared)},
             "disableSkillShellExecution": True}
         stream = ctx.scratch / STREAM
-        tools, pack_args, pack_ro = TOOLS, [], ()
+        tools, pack_args, pack_ro, denied, made = TOOLS, [], (), DENIED, None
         if ctx.skills:
+            # A pack of several Claude Code plugins (pack.plugins): each its own plugin, as
+            # its marketplace installs it, its skills among them (skills.make_pack_plugins).
+            made = skills.make_pack_plugins(ctx.pack, ctx.skills, ctx.scratch / PACK_PLUGINS,
+                                            shared)
             plugin = ctx.scratch / PACK_PLUGIN
             (plugin / ".claude-plugin").mkdir(parents=True, exist_ok=True)
             (plugin / ".claude-plugin" / "plugin.json").write_text(
                 json.dumps({"name": ctx.pack or WORKSPACE_PLUGIN}), encoding="utf-8")
-            pack_ro = skills.link(ctx.skills, plugin / "skills")
+            pack_ro = skills.link(made.rest if made else ctx.skills, plugin / "skills")
             # A pack that is a Claude Code plugin: its own agents and hooks too, from its
             # pinned source, as the plugin ships them (harness.entries.packs.plugin_parts).
             pack_ro = (*pack_ro, *skills.link_plugin_parts(ctx.pack, plugin))
             tools, pack_args = (*TOOLS, "Skill"), ["--plugin-dir", str(plugin)]
+            if made is not None:
+                pack_ro = (*pack_ro, *made.ro)
+                for folder in made.folders:
+                    pack_args += ["--plugin-dir", str(folder)]
+                # Its Workflow scripts run through Claude Code's Workflow tool: each agent a
+                # script starts is a sub-agent of this session, under its controls and on the
+                # run's model (CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, below).
+                if made.workflows:
+                    tools = (*tools, WORKFLOW_TOOL)
+                # A command may name tools beyond Haskap's: those Haskap refuses stay refused
+                # (a refusal wins over a command's allowed-tools), its question tool among
+                # them (Haskap's own ask tool is the run's way to ask the person).
+                if made.commands:
+                    denied = (*DENIED, "AskUserQuestion")
         # A pack's MCP servers (MCP for Blender's): given by --mcp-config, only their named
         # tools allowed, and each tool that runs code checked by the same hook first.
         mcp_args, code_tools = _mcp(ctx, settings, hook)
@@ -146,7 +178,7 @@ class _Runner:
                  "--output-format", "stream-json", "--verbose", "--model", bare,
                  "--setting-sources", "", "--settings", json.dumps(settings),
                  *mcp_args[:2], "--strict-mcp-config", "--permission-mode", "dontAsk",
-                 "--allowedTools", ",".join(tools), "--disallowedTools", ",".join(DENIED),
+                 "--allowedTools", ",".join(tools), "--disallowedTools", ",".join(denied),
                  "--max-turns", str(MAX_TURNS), *pack_args, *_notes_args(ctx)]
         # Its stream (every message with its usage) kept whole in its scratch for
         # ``interpret``: a shell started as `exec`, the arguments passed as arguments.
@@ -170,6 +202,9 @@ class _Runner:
                "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
                # Its sub-agents on the run's model, whatever a sub-agent type would choose.
                "CLAUDE_CODE_SUBAGENT_MODEL": bare,
+               # And the agents a pack plugin's Workflow script starts, whatever it asks for.
+               **({"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": bare}
+                  if made is not None and made.workflows else {}),
                # Its MCP tools (Haskap's web tools, a pack's) given whole, never deferred
                # behind ToolSearch, which is not among its allowed tools: ENABLE_TOOL_SEARCH
                # "false loads all tools upfront" (code.claude.com/docs/en/env-vars, read
@@ -209,7 +244,9 @@ class _Runner:
         # skill (or a hook, a command, an agent) to it while it runs.
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro), rw=tuple(rw),
-                          sealed=(ctx.scratch / PACK_PLUGIN,) if ctx.skills else (),
+                          sealed=((ctx.scratch / PACK_PLUGIN,
+                                   *((ctx.scratch / PACK_PLUGINS,) if made is not None else ()))
+                                  if ctx.skills else ()),
                           meter_bound=MAX_TURNS)
 
     def interpret(self, ctx, returncode, outputs, problems):

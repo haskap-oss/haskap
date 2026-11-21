@@ -261,6 +261,9 @@ class _Runner:
         else:
             system_skills.install(ctx.entry.source_dir, home / "skills")
         write_notes(ctx, home)
+        # A pack of several Claude Code plugins: their sub-agents as its agent roles, in its
+        # agents folder, read-only to it (agent_roles); else that folder is covered, empty.
+        roles = agent_roles(ctx, home / "agents")
         # A sound client a program it runs may start (a browser's) keeps its runtime folder in
         # the scratch, never a link to an absolute path there (which what is brought back
         # from a machine refuses).
@@ -274,9 +277,11 @@ class _Runner:
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
                           hidden=(*repo_skill_folders(ctx.workspace),
                                   ctx.scratch / ".agents" / "skills",
-                                  # No agent role of its own (one could name another model).
-                                  home / "agents", ctx.workspace / ".codex" / "agents"),
-                          sealed=(home / "skills",),
+                                  # No agent role of its own (one could name another model):
+                                  # only a pack plugin's, written by Haskap.
+                                  *(() if roles else (home / "agents",)),
+                                  ctx.workspace / ".codex" / "agents"),
+                          sealed=(home / "skills", *((home / "agents",) if roles else ())),
                           model_names={n: bare for n in others})
 
     def interpret(self, ctx, returncode, outputs, problems):
@@ -375,6 +380,35 @@ def models_catalogue(source, bare: str, out: Path) -> tuple[Path, tuple[str, ...
     out.write_text(json.dumps({"models": chosen}), encoding="utf-8")
     others = tuple(sorted({m["slug"] for m in models} - {bare}))
     return out, others
+
+
+# Writes the sub-agents of the plugins of the run's skill pack (pack.plugins,
+#   harness.entries.packs.pack_plugins) as Codex agent roles in ``folder`` (its home's agents
+#   folder, read by codex-rs/agent-roles): one file each, named as Claude Code names it
+#   ("<plugin>:<agent>"), its description and its Markdown body as the role's
+#   developer_instructions, nothing else (no model, no settings: a role runs on the run's
+#   model under this run's controls, as its sub-agents do).
+# Returns: The number of roles written (0 for a run of no such pack).
+def agent_roles(ctx, folder: Path) -> int:
+    from harness.entries import packs, registry
+
+    pack = registry.get(ctx.pack) if getattr(ctx, "pack", "") else None
+    plugins = packs.pack_plugins(pack) if pack is not None else ()
+    n = 0
+    for p in plugins:
+        if p.agents is None:
+            continue
+        for f in sorted(p.agents.glob("*.md")):
+            fm = packs.frontmatter(f)
+            if not fm.get("name") or not fm.get("description"):
+                continue
+            folder.mkdir(parents=True, exist_ok=True)
+            text = "".join(f"{k} = {json.dumps(str(v), ensure_ascii=False)}\n" for k, v in (
+                ("name", f"{p.name}:{fm['name']}"), ("description", fm["description"]),
+                ("developer_instructions", packs.body(f))))
+            (folder / f"{p.name}--{f.stem}.toml").write_text(text, encoding="utf-8")
+            n += 1
+    return n
 
 
 # Writes project notes from Haskap's memory (the "notes" input, harness.entries.step) as its

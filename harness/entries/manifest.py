@@ -1432,6 +1432,14 @@ class Pack(_Strict):
     # Its Claude Code plugin's own agents and hooks (PackPlugin), for a pack that is one and
     #   runs on Claude Code; None for every other pack.
     plugin: PackPlugin | None = None
+    # For a pack that is a marketplace of several Claude Code plugins (Trail of Bits'): the
+    #   folders of its source each holding one plugin (.claude-plugin/plugin.json naming it),
+    #   each offered whole as a plugin of its own under its own name, as its marketplace
+    #   installs it (harness.entries.packs.pack_plugins): its skills, sub-agents, slash
+    #   commands, hooks (each command a hook runs checked by Haskap first) and Workflow
+    #   scripts, read-only. On Codex its sub-agents are agent roles and on OpenCode its
+    #   sub-agents are agents and its commands commands (harness.entries.packs).
+    plugins: tuple[str, ...] = ()
     # Its own account with its vendor, kept for the person by Haskap (PackAccount); None for
     #   a pack with none.
     account: PackAccount | None = None
@@ -1471,6 +1479,17 @@ class Pack(_Strict):
         if self.plugin is not None and "claude-code" not in self.hosts:
             raise ValueError("pack.plugin is a Claude Code plugin's agents and hooks: its "
                              "hosts include claude-code")
+        if self.plugins:
+            if "claude-code" not in self.hosts:
+                raise ValueError("pack.plugins are Claude Code plugins: its hosts include "
+                                 "claude-code")
+            if self.plugin is not None:
+                raise ValueError("a pack names its plugin (pack.plugin) or its plugins "
+                                 "(pack.plugins), not both")
+            for p in self.plugins:
+                _inside(p, "a pack.plugins folder")
+            if len(set(self.plugins)) != len(self.plugins):
+                raise ValueError("pack.plugins names a folder twice")
         unknown = [h for h in self.hosts if h not in PACK_HOSTS]
         if unknown:
             raise ValueError(f"pack.hosts {unknown} are not host agents a pack runs on "
@@ -1537,6 +1556,7 @@ class Pack(_Strict):
                                                   or self.platform_tools
                                                   or self.python or self.container_tools
                                                   or (self.plugin and self.plugin.hooks)
+                                                  or self.plugins
                                                   else ["R0"])
         return max(tiers, key=_TIER_ORDER.index)
 

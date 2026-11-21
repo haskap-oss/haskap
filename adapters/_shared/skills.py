@@ -7,7 +7,8 @@
 #   .sealed), so the host reads every skill exactly as pinned, can change none and can add
 #   none.
 #   A pack that is a Claude Code plugin also has its own agents and hooks linked into that
-#   plugin folder the same way (link_plugin_parts), for Claude Code alone.
+#   plugin folder the same way (link_plugin_parts), for Claude Code alone; a pack of several
+#   plugins (pack.plugins) has one plugin folder made per plugin (make_pack_plugins).
 # Used by: adapters/claude_code_adapter/runner.py (a plugin folder given by --plugin-dir),
 #   adapters/codex_adapter/runner.py ($CODEX_HOME/skills), adapters/opencode_adapter/runner.py
 #   (its "skills" setting).
@@ -15,6 +16,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -49,3 +51,63 @@ def link_plugin_parts(pack_id: str, plugin: Path) -> tuple[Path, ...]:
             place.unlink()
         os.symlink(target, place, target_is_directory=True)
     return tuple(target for _name, target in parts)
+
+
+# A pack of several Claude Code plugins made ready for one run (make_pack_plugins).
+@dataclass(frozen=True)
+class MadePlugins:
+    folders: tuple[Path, ...]       # each plugin's folder, for --plugin-dir
+    ro: tuple[Path, ...]            # what the jail must bind read-only
+    rest: tuple[tuple[str, Path], ...]  # the skills offered that are in none of its plugins
+    workflows: bool                 # some plugin offers Workflow scripts
+    commands: bool                  # some plugin offers slash commands
+
+
+# Makes one plugin folder per plugin of pack ``pack_id`` (manifest pack.plugins,
+#   harness.entries.packs.pack_plugins) under ``under``, as its marketplace would install it:
+#   its plugin.json naming it, a link per skill of ``skills`` that is in it (skills/<name>),
+#   a link to each other entry at its root (its agents, commands, Workflow scripts and every
+#   folder they use, as ${CLAUDE_PLUGIN_ROOT} names them), and its hooks folder made of links
+#   to its own files with its hooks.json Haskap's (packs.checked_hooks: each command hook run
+#   through Haskap's check, injail folder ``shared``). None for a pack without plugins.
+def make_pack_plugins(pack_id: str, skills: tuple[tuple[str, Path], ...], under: Path,
+                      shared: Path) -> MadePlugins | None:
+    import json
+
+    from harness.entries import packs, registry
+
+    pack = registry.get(pack_id) if pack_id else None
+    plugins = packs.pack_plugins(pack) if pack is not None else ()
+    if not plugins:
+        return None
+    by, rest = packs.skills_by_plugin(plugins, skills)
+    folders, ro = [], []
+    for p in plugins:
+        folder = under / p.name
+        (folder / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+        (folder / ".claude-plugin" / "plugin.json").write_text(
+            json.dumps({"name": p.name}), encoding="utf-8")
+        ro += link(by[p.name], folder / "skills")
+        for name, target in p.parts:
+            place = folder / name
+            if place.is_symlink():
+                place.unlink()
+            os.symlink(target, place, target_is_directory=target.is_dir())
+        # Its whole folder, read-only: every entry linked here, and its hooks, are in it.
+        ro.append(p.root)
+        hooks = packs.checked_hooks(p, shared)
+        if hooks is not None:
+            made = folder / "hooks"
+            made.mkdir(exist_ok=True)
+            for entry in sorted(p.hooks.iterdir()):
+                if entry.name == "hooks.json":
+                    continue
+                if (made / entry.name).is_symlink():
+                    (made / entry.name).unlink()
+                os.symlink(entry.resolve(), made / entry.name,
+                           target_is_directory=entry.is_dir())
+            (made / "hooks.json").write_text(json.dumps(hooks, indent=2), encoding="utf-8")
+        folders.append(folder)
+    return MadePlugins(folders=tuple(folders), ro=tuple(dict.fromkeys(ro)), rest=rest,
+                       workflows=any(p.workflows is not None for p in plugins),
+                       commands=any(p.commands is not None for p in plugins))

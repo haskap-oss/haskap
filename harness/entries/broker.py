@@ -1624,7 +1624,11 @@ def _pack_skills(pack_id: str, host_id: str, base: Path | None):
         raise Refused(f"{pack.manifest.name}: {why}")
     try:
         parts = packs.plugin_parts(pack) if host_id == "claude-code" else ()
-        return (*packs.skills(pack), *parts)
+        # A pack of several plugins: each plugin's folder whole (its agents, commands, hooks,
+        # Workflow scripts and what they use) for Claude Code, its agents (and commands) for
+        # Codex and OpenCode, which are given them as agent roles and agents.
+        plugins = tuple((p.name, p.root) for p in packs.pack_plugins(pack))
+        return (*packs.skills(pack), *parts, *plugins)
     except ValueError as exc:
         raise Refused(str(exc)) from exc
 
