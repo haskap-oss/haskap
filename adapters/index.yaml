@@ -93,6 +93,7 @@ entries:
   - opengrep
   - bandit
   - trail-of-bits-skills
+  - codeql
   - osv-scanner
   - guarddog
   - codex-security

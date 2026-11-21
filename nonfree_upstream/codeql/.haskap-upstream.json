@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/github/codeql-cli-binaries",
+  "commit": "7274f981f30c144fac3cd32bfb0ac70e1add9925",
+  "tag": "v2.27.5",
+  "licence": "LicenseRef-GitHub-CodeQL-Terms",
+  "imported": "2026-11-21",
+  "tree_sha256": "6eb78311f2d793d6be65311baecc118a244a0e1b410b966ee876ddc683be6803"
+}

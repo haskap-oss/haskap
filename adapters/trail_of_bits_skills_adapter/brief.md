@@ -34,8 +34,8 @@ PATH:
   Haskap's one way out and is recorded, and every command is checked first.
 - **Not here:** Docker and kind (no container daemon in this sandbox), AFL++ (it publishes no
   build, only its source and a Docker image), ProVerif (published as source only), Burp
-  Suite, and CodeQL (its licence is not open source). Say which steps you could not run and
-  why, and do the rest.
+  Suite, and CodeQL (its licence is not open source: it is the catalog's own CodeQL entry, in
+  its non-free area). Say which steps you could not run and why, and do the rest.
 - Write findings and reports where the task asks; put files the task wants returned in
   `{outputs}`.
 

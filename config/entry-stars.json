@@ -72,6 +72,12 @@
    "repo": "AgriciDaniel/claude-seo",
    "stars": 31004
   },
+  "codeql": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "github/codeql-cli-binaries",
+   "stars": 1024
+  },
   "codex": {
    "forge": "github",
    "read": "2026-11-20",

@@ -29,8 +29,9 @@
 # connection checked, recorded and counted. gh works with the person's GitHub account once
 # they connect it in the entry's Setup (accounts: github).
 # Not installed, each for its reason (the skills that use them say which steps):
-# * CodeQL: its CLI's licence (GitHub's CodeQL Terms and Conditions) is not open source; it
-#   belongs in the non-free area as an entry of its own, which is not made yet.
+# * CodeQL: its CLI's licence (GitHub's CodeQL Terms and Conditions) is not open source, so it
+#   is the catalog's CodeQL entry, in the non-free area (adapters/codeql_adapter), not part of
+#   this pack (main never needs non-free).
 # * AFL++: it publishes no build, only its source and a Docker image, and a run has no
 #   container daemon (Docker, kind).
 # * ProVerif: published only as OCaml source.
@@ -715,8 +716,9 @@ pack:
       path: plugins/static-analysis/skills/codeql
       risk: R1
       note: >-
-        CodeQL is not installed: its licence (GitHub's CodeQL Terms) is not open source. Its other
-        steps (Maven, Rust, make) run here; kind needs Docker, which a run does not have.
+        CodeQL itself is the catalog's CodeQL entry (non-free: its licence is not open source),
+        not part of this pack; its other steps (Maven, Rust, make) run here, and kind needs
+        Docker, which a run does not have.
     - {name: sarif-parsing, path: plugins/static-analysis/skills/sarif-parsing, risk: R1}
     - {name: semgrep, path: plugins/static-analysis/skills/semgrep, risk: R1}
     - {name: supply-chain-risk-auditor, path: plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor, risk: R1}
@@ -777,8 +779,8 @@ pack:
       path: plugins/trailmark/skills/taint-trace
       risk: R1
       note: >-
-        Its CodeQL steps need CodeQL, which is not installed (its licence is not open source); its
-        Semgrep, Clang and Java steps run here.
+        Its CodeQL steps need the catalog's CodeQL entry (non-free: its licence is not open
+        source), not part of this pack; its Semgrep, Clang and Java steps run here.
     - name: trailmark
       path: plugins/trailmark/skills/trailmark
       risk: R1
