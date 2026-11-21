@@ -536,6 +536,10 @@ class Planner(Conversation):
                     s["refused_before"] = said
             self.doc["plan"] = steps
             self.doc["alternatives"] = alternatives
+            # With the Spread models pill on, each step's model (harness.haskap_agents.spread).
+            from harness.haskap_agents import spread
+
+            spread.assign_steps(self.doc)
             self.doc.update(workflow=wf, workflow_sha256=sha, workflow_from="plan",
                             workflow_task_version=version, workflow_notes="")
             self.doc["state"] = "proposed"
@@ -960,8 +964,12 @@ def create(request: str, connection: str, *, spoken: bool = False,
                               "title": str(continues.get("title") or "")[:200],
                               "transcript": str(continues.get("transcript") or "")[
                                   -conversation.HANDOFF_CHARS:]}
+    from harness.haskap_agents import spread
+
+    # The composer's Spread models pill starts as the person left it last.
     conv = Planner.new(connection, root, request=text, spoken=bool(spoken), questions=[],
-                       task=None, plan=[], alternatives=[], runs=[], **extra)
+                       task=None, plan=[], alternatives=[], runs=[],
+                       spread=spread.last_choice(), **extra)
     if extra.get("files") and files.get("copy") is not None:
         place = conv.files_place()
         files["copy"](place)
@@ -992,8 +1000,11 @@ def create_for_call(connection: str, *, root: Path | None = None, project: dict 
     extra: dict = {"effort": str(effort)} if effort else {}
     if isinstance(project, dict) and project.get("path"):
         extra["project"] = {"path": str(project["path"]), "name": str(project.get("name") or "")}
+    from harness.haskap_agents import spread
+
     return Planner.new(connection, root, request="", spoken=True, questions=[], task=None,
-                       plan=[], alternatives=[], runs=[], started_on_call=True, **extra)
+                       plan=[], alternatives=[], runs=[], started_on_call=True,
+                       spread=spread.last_choice(), **extra)
 
 
 # Runs the first turn of conversation ``conv`` (made by ``create``) on its request.
@@ -1469,7 +1480,8 @@ def reject_survey(cid: str, *, root: Path | None = None, opener=None) -> dict:
 
 # Sets ``key`` (tools.SETS) of the run's ``setup`` from an answer's ``value`` (and its label, for
 #   the line the plan shows): model (route/model), machine ("local" or a machine's id), works_on,
-#   memory and spread_reviewers ("on"/"off"), guests (ids, comma-separated, or "none"), max_usd
+#   memory ("on"/"off"; spread_reviewers too, an earlier question's, read as the Spread models
+#   pill by harness.haskap_agents.spread.is_on), guests (ids, comma-separated, or "none"), max_usd
 #   (US dollars; "80 cents", "80c" or "80¢" is $0.80); anything else (or a value that is not one) is kept as a note Haskap reads.
 def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
     v = str(value or "").strip()
@@ -1516,26 +1528,39 @@ def setup_of(doc: dict) -> dict:
 
 
 # Returns: The modifiers Haskap attaches to a run of conversation ``doc``'s plan from its answers
-#   and its plan (harness.host.modifiers: never stored on a saved workflow): spread reviewers
-#   when answered on; a machine for each step the plan places on one (with what Haskap inferred
+#   and its plan (harness.host.modifiers: never stored on a saved workflow): with the Spread
+#   models pill on (harness.haskap_agents.spread.is_on, which reads an earlier plan's "spread
+#   reviewers" answer too), the reviewers spread over other families and each step's model as
+#   Spread picked it (on that step's node, found as a machine's is); a machine for each step the plan places on one (with what Haskap inferred
 #   it needs), on that step's node of workflow ``wf`` (the plan's own steps in order when None;
 #   for Haskap's own workflow, the node that runs the same entry; none when there is no such
 #   node, so the step runs on this PC).
 def modifiers_of(doc: dict, wf: dict | None = None) -> list[dict]:
-    s = setup_of(doc)
+    from harness.haskap_agents import spread
+
     out = []
-    if s.get("spread_reviewers"):
+    on = spread.is_on(doc)
+    if on:
         out.append({"kind": "spread_reviewers", "settings": {"models": []}})
     nodes = [n for n in (wf or {}).get("nodes") or [] if n.get("type") in ("entry", "extracted")]
-    for st in doc.get("plan") or []:
-        if not st.get("machine") or st["machine"] == "local":
-            continue
+
+    def node_of(st: dict) -> str:
         node = _nid(st)
         if wf is not None and not any(n.get("id") == node for n in nodes):
             same = [n["id"] for n in nodes if n.get("entry") == st["entry"]]
-            if len(same) != 1:
-                continue
-            node = same[0]
+            return same[0] if len(same) == 1 else ""
+        return node
+
+    for st in doc.get("plan") or []:
+        if on and st.get("spread") and st.get("model"):
+            node = node_of(st)
+            if node:
+                out.append({"kind": "model", "step": node, "settings": {"model": st["model"]}})
+        if not st.get("machine") or st["machine"] == "local":
+            continue
+        node = node_of(st)
+        if not node:
+            continue
         settings = {"machine": st["machine"]}
         if st.get("needs"):
             settings["needs"] = {k: v for k, v in st["needs"].items() if v not in (None, "")}
@@ -1550,7 +1575,15 @@ def chips_of(doc: dict) -> list[str]:
     from harness.host import modifiers
 
     s = setup_of(doc)
-    out = [modifiers.KINDS[m["kind"]].name for m in modifiers_of(doc) if m["kind"] != "machine"]
+    out = [modifiers.KINDS[m["kind"]].name for m in modifiers_of(doc)
+           if m["kind"] not in ("machine", "model")]
+    # Each step Spread models placed on a model of its own, by the model's name.
+    from harness.haskap_agents import spread
+
+    if spread.is_on(doc):
+        for st in doc.get("plan") or []:
+            if st.get("spread") and st.get("model"):
+                out.append(f"Step {st['n']} on {spread.name_of(st['model'])} (spread)")
     # Each step the plan places on a machine, by name, with what Haskap inferred it needs.
     for st in doc.get("plan") or []:
         if st.get("machine") and st["machine"] != "local":
@@ -1607,8 +1640,28 @@ def get(cid: str, *, root: Path | None = None) -> dict:
 #   ("route/model") and its reasoning ``effort`` ("" for the client's default).
 # Returns: The conversation's view.  Errors: AgentError; hosting.HostUnavailable.
 def set_model(cid: str, connection: str, effort: str = "", *, root: Path | None = None) -> dict:
+    from harness.haskap_agents import spread
+
     conv = _load(Planner, cid, root)
+    before = conv.doc.get("connection")
     conv.set_model(connection, effort)
+    if before != connection and spread.is_on(conv.doc):
+        # Haskap's model changed: with Spread models on, everyone picks again.
+        for line in spread.repick(conv):
+            conv.add("system", line)
+        conv.save()
+    return conv.view()
+
+
+# Turns the composer's Spread models pill on or off for conversation ``cid`` (``on``), kept as
+#   the person's last choice; everyone picks again (harness.haskap_agents.spread.set_on).
+# Returns: The view.  Errors: AgentError.
+def set_spread(cid: str, on: bool, *, root: Path | None = None,
+               available: list[str] | None = None) -> dict:
+    from harness.haskap_agents import spread
+
+    conv = _load(Planner, cid, root)
+    spread.set_on(conv, bool(on), available)
     return conv.view()
 
 

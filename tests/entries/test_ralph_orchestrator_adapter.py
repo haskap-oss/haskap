@@ -314,7 +314,7 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
     assert codex_argv[:len(hosted[1][0].flags) + 1] == ["exec", *hosted[1][0].flags]
     assert 'web_search="disabled"' in codex_argv and "--yolo" in codex_argv
     assert _last(codex_argv, "-m") == "gpt-5.4"
-    assert calls[1]["env"]["OPENAI_API_KEY"].startswith("hx-")
+    assert calls[1]["env"]["HASKAP_CODEX_GRANT"].startswith("hx-")
     # The second reviewer saw neither the first's files nor its verdict in its prompt.
     assert "Floor division" not in calls[1]["prompt"]
     v = json.loads((tmp_path / "out" / "verdict.json").read_text())

@@ -75,6 +75,27 @@ def _model_line(v: dict | None) -> str:
 GUEST_MODEL = "Another model family than Haskap's, chosen when you invite it"
 
 
+# Returns: Agent ``aid``'s roster of models as View agent shows it
+#   (harness.haskap_agents.spread.roster_view); [] when it cannot be read.
+def _roster(aid: str) -> list[dict]:
+    from harness.haskap_agents import spread
+
+    try:
+        return spread.roster_view(aid)
+    except Exception:  # noqa: BLE001 - an unreadable roster: the agent is still listed
+        return []
+
+
+# Returns: A guest's model line: its roster's first model and its plan ("; then N more" when it
+#   has more), else GUEST_MODEL.
+def _guest_model(gid: str) -> str:
+    rows = _roster(gid)
+    if not rows:
+        return GUEST_MODEL
+    more = len(rows) - 1
+    return f"{rows[0]['name']} · {rows[0]['plan']}" + (f"; then {more} more" if more else "")
+
+
 # Returns: What guest ``g`` runs, as View agent's Runs row says it: [{"name", "repo",
 #   "pinned_url", "detail"}] for the catalog skill it runs ("its premortem skill · MIT"), or
 #   [{"text", "detail"}] for an entry this build does not list.
@@ -136,8 +157,8 @@ YOU = "@you"
 #   _custom_skills), "joins", "handle", "profile" (the agent profile whose model
 #   View agent's Change sets: "spec" for Haskap, a custom agent's own id; "" for a guest, whose
 #   model is chosen when it is invited), "own" (a custom agent, which Duplicate and Export work
-#   on), "deletable" (every agent but Haskap: Delete moves it to Trash, agent_trash)}. A
-#   deleted agent is not listed.
+#   on), "deletable" (every agent but Haskap: Delete moves it to Trash, agent_trash), "roster"
+#   (its models in order, which View agent edits: _roster)}. A deleted agent is not listed.
 #   workflow: {"id", "name", "by", "does", "model", "steps": [{"name", "does"}], "checks":
 #   [str], "delivers": [str], "graph"}.
 def library(state) -> dict:
@@ -156,15 +177,15 @@ def library(state) -> dict:
         "model": _model_line(views.get("spec")),
         "runs": [{"text": "Plans with every catalog entry"}],
         "joins": False, "handle": "", "profile": "spec", "own": False,
-        "deletable": False}]
+        "deletable": False, "roster": _roster("haskap")}]
     from harness.catalog import agent_trash
 
     for g in agent_trash.guests():
         agents.append({
             "id": g.id, "name": g.name, "by": MAKER, "version": 0, "does": g.does,
-            "model": GUEST_MODEL, "runs": _guest_runs(g),
+            "model": _guest_model(g.id), "runs": _guest_runs(g),
             "joins": True, "handle": handle_of(g), "profile": "", "own": False,
-            "deletable": True})
+            "deletable": True, "roster": _roster(g.id)})
     you = YOU
     try:
         from harness.catalog import custom
@@ -178,7 +199,7 @@ def library(state) -> dict:
             "does": a.purpose or a.description, "model": _model_line(views.get(a.id)),
             "runs": _custom_runs(a), "skills": _custom_skills(a),
             "joins": False, "handle": "", "profile": a.id, "own": True,
-            "deletable": True})
+            "deletable": True, "roster": _roster(a.id)})
     return {"agents": agents, "workflows": workflows(state, you)}
 
 
