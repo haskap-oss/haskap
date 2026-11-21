@@ -6,7 +6,7 @@
 #     a sealed folder of links (a skill pack's) cannot be written; a hidden folder reached
 #     through a link is refused, and one that is not there is made for the run and removed
 #     after it;
-#   * the real, pinned Codex 0.160.0 in its jail against the Responses stand-in (offline):
+#   * the real, pinned Codex 0.171.0 in its jail against the Responses stand-in (offline):
 #     the working copy's .agents/skills and .codex/skills are not in its first request; the
 #     skills it tries to make during the run (in every place it reads skills from) cannot
 #     be made and are in no later request; and the skills a host step names from the
@@ -246,25 +246,28 @@ def test_a_packs_folder_of_skills_is_read_only_in_the_jail(tmp_path, monkeypatch
         assert not [p for p in folder.iterdir() if p.name.endswith("-made-now")]
 
 
-# The marker the pinned Codex 0.160.0 wrote itself when it installed its bundled skills
-# into a writable $CODEX_HOME (a run before its skills folder was made read-only):
-# Haskap's copy of them must carry the same, or Codex would try to install them again.
-CODEX_0_160_0_MARKER = "4af37f669ff79b4f"
+# The marker the pinned Codex 0.171.0 writes when it installs its bundled skills into a
+# writable $CODEX_HOME: embedded_system_skills_fingerprint (codex-rs/skills/src/lib.rs) over
+# its samples, unchanged in method since 0.160.0, whose binary wrote 4af37f669ff79b4f for
+# that release's set and system_skills.fingerprint gave the same. Haskap's copy must carry
+# it, or Codex would try to install them again.
+CODEX_0_171_0_MARKER = "c97ed5ddabec1e4"
 
 
 def test_the_bundled_skills_are_put_in_place_as_codex_installs_them(tmp_path):
     from adapters.codex_adapter import system_skills
 
     e = registry.entries()["codex"]
-    assert e.manifest.upstream.tag == "rust-v0.160.0"
+    assert e.manifest.upstream.tag == "rust-v0.171.0"
     if not system_skills.samples(e.source_dir).is_dir():
         pytest.skip("the pinned Codex source is not in this checkout")
     assert system_skills.fingerprint(system_skills.samples(e.source_dir)) == \
-        CODEX_0_160_0_MARKER
+        CODEX_0_171_0_MARKER
     dest = system_skills.install(e.source_dir, tmp_path / "skills")
-    assert (dest / system_skills.MARKER).read_text() == CODEX_0_160_0_MARKER + "\n"
+    assert (dest / system_skills.MARKER).read_text() == CODEX_0_171_0_MARKER + "\n"
     assert sorted(p.name for p in dest.iterdir() if p.is_dir()) == [
-        "imagegen", "openai-docs", "review-agent", "skill-creator", "skill-installer"]
+        "create-statusline", "imagegen", "openai-docs", "review-agent", "skill-creator",
+        "skill-installer"]
 
 
 # ------------------------------------------------------------- the pinned Codex, jailed
