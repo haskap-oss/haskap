@@ -5082,7 +5082,11 @@ const HELP = [
     'For a large project, Haskap can send a **repository reader**. It reads the project in a conversation of its own and returns findings with file and line references. It changes nothing and uses Haskap’s model and connection. Its model requests and spending count as the conversation’s. Activity shows what it was asked and its result.',
     'A task holds what to do, its **acceptance criteria** (what the finished work must do; tests, reviews and the completeness check use them) and its **protected files** (files agents may not change; writes to them are blocked).',
     'To change a proposed task or its plan before Start, say what to change in the conversation.',
-    '**Guests** join a conversation when you type @ and their name (or /invite Critic), or when Haskap invites them: the Critic, the Reviewer, the Researcher, the Explainer and others. A guest reads the task and its plan fresh, gives its view and leaves; only its verdict reaches Haskap. Each guest runs on a model from its own list (see Spread models).'],
+    '**Agents in the chat.** Type @ and an agent’s name (or /invite Critic) to bring it in, or Haskap invites one: the Critic, the Reviewer, the Researcher, the Explainer and others. It stays until you let it go, and the strip at the top shows who is here, each with its model, and who is on what. Each agent runs on a model from its own list (see Spread models).',
+    '**How the group takes turns.** One speaks at a time, in this order: you, then the agents you named, then an agent joining in because something landed in its area (a step finishing, a change to its topic, a message about its topic), at most once for each. At most two agents answer each message of yours, unless you ask for more (“everyone”). When you send a message, an agent still answering stops to let you speak, and the agents answer your new message instead.',
+    '**No doubling up.** Before it works, each agent takes a topic, such as “failure modes”. Every agent sees who is on what, so another picks something else or adds to that point. Agents only suggest: a change to the run comes from Haskap as a card, and you apply it.',
+    '**Letting an agent go.** Choose × on its chip, or say “@critic you can go” or “everyone can go”. A quiet line says it left. Typing @critic again brings it back with what it knew. An agent you haven’t used in 20 minutes is never mentioned in the chat: a notice in the corner asks whether to remove it, since keeping it up to date uses your plan’s usage. Nothing is removed unless you choose Remove.',
+    '**On a call** the same order holds: an agent raises its hand (its tile says so) and speaks when Haskap gives it the floor, and your voice cuts anyone off.'],
    links: [['Spread models', 'help', 'spread']]},
   {id: 'plan', sub: true, q: 'The proposed plan', a: [
     'When the task is ready, the conversation shows the **Proposed plan**: the goal, the steps the workflow runs, the workflow, and how it runs, from your answers to Haskap’s questions. **Start run** starts it. Then one line in the conversation says what was started, with **Open the run**.',
@@ -6799,8 +6803,14 @@ function updateComposer(){
     const v = (typeof agentViews !== 'undefined' && agentViews.get(view.id)) || {};
     // Haskap's questions open above the box (page/new_planner.js npSurvey): Send waits for them.
     const asking = typeof npSurveyOpen === 'function' && npSurveyOpen(view.id);
-    inp.placeholder = asking ? 'Answer the questions above to go on' : 'Message Haskap, or type @ to bring an agent into this chat';
-    if (v.speaking) {
+    const group = ((v.here || {}).agents || []).length > 0;
+    inp.placeholder = asking ? 'Answer the questions above to go on'
+      : group ? 'Message Haskap and the agents here, or type @ to bring one in'
+      : 'Message Haskap, or type @ to bring an agent into this chat';
+    // An agent of the group chat (not Haskap) speaks: you go first. With something typed, the
+    // control sends it (that agent stops to let you speak); with nothing typed, it stops the agent.
+    const agentsTalking = !!(v.floor && v.floor.busy && v.floor.speaker !== 'haskap');
+    if (v.speaking && !(agentsTalking && inp.value.trim())) {
       const stopping = agentStopping.has(view.id);
       send.disabled = false; sendMode(stopping ? 'stopping' : 'stop');
       send.title = stopping ? 'Stopping this turn…' : 'Stop generating. Your message is kept to retry.';
@@ -6810,7 +6820,9 @@ function updateComposer(){
       const blocked = filesBlockSend(where);
       send.disabled = sending || !!blocked || !Object.keys(v).length || asking;
       if (blocked) hint.textContent = blocked;
-      send.title = asking ? 'Answer the questions above first' : 'Send (Enter). Shift+Enter for a new line';
+      send.title = asking ? 'Answer the questions above first'
+        : v.speaking ? 'Send (Enter). The agent speaking stops to let you speak'
+        : 'Send (Enter). Shift+Enter for a new line';
     }
     send.setAttribute('aria-busy', String(sending));
     if (refocusSend && !send.disabled && [document.body, null].includes(document.activeElement)) { refocusSend = false; send.focus(); }

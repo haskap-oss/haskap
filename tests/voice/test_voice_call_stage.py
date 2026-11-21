@@ -46,8 +46,9 @@ def test_a_guest_has_no_stage_tools_and_asks_haskap_to_show(tmp_path):
     c.invite("critic")
     c.route("Critic, what do you think?", spoken=True)
     critic = made[1]
-    # Only its own tools: reading the catalog and its verdict. Nothing of the stage or the call.
-    assert set(critic.listed) == {"list_entries", "read_entry", "give_verdict"}
+    # Only its own tools: reading the catalog, claiming its topic and its verdict. Nothing of the
+    # stage or the call.
+    assert set(critic.listed) == {"list_entries", "read_entry", "claim_topic", "give_verdict"}
     assert "You only speak" in critic.texts[0] and "Haskap, can you bring up" in critic.texts[0]
     # It asked out loud; Haskap, as host, showed it.
     st = c.view()["call"]["stage"]

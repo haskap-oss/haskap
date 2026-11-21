@@ -1129,6 +1129,14 @@ def _note_ledger(plan, folder: Path) -> None:
         ledger.sync_run(str(plan["conversation"]), folder)
     except Exception:  # noqa: BLE001 - the ledger is Haskap's notes, never the page's
         return
+    # A step that finished lands in the area of the conversation's agents whose topic it is
+    # about: each may join in once (harness.haskap_agents.groupchat.watch_run, in the background).
+    try:
+        from harness.haskap_agents import groupchat
+
+        groupchat.watch_run(str(plan["conversation"]), folder)
+    except Exception:  # noqa: BLE001 - the group chat never fails the run page
+        return
 
 
 # Returns: What run ``folder`` of entry ``entry_id`` needs connected that is not
