@@ -63,6 +63,11 @@
 #   * its computer use on the pinned desktop driver (install.toolchains: cua_driver, first on
 #     its PATH and named by HERMES_CUA_DRIVER_CMD), on the virtual display of its own jail
 #     (sandbox.needs: display);
+#   * every source build (an extra its lock pins only as source, by extras.py or by its own
+#     installer's uv) on the pinned build toolchain (install.toolchains: zig, cmake, ninja;
+#     build_toolchain): its cc and c++ are the pinned Zig's, CMake's generator the pinned
+#     Ninja, its toolchain file build-toolchain.cmake; in its extras run the computer's own
+#     compilers and build tools are hidden from its jail (LaunchPlan.system_build_tools);
 #   * every terminal command, any text it types into a process its terminal started
 #     (process_manage), and the Python its code execution and browser tools run (execute_code,
 #     browser_exec: shown to the check as `python3 -c ...`) checked first by Haskap's safety
@@ -114,6 +119,8 @@ OWN_INSTALLER = ("installs", "cache/uv", "cache/partials")
 # The folder of its installation holding the build tools of the extras its lock pins only as
 # source (manifest install.data and install.extra: each wheel by its pin).
 BUILD_WHEELS = "build-wheels"
+# The folder of the run's compiler programs (the pinned Zig's: build_toolchain).
+BUILD_BIN = "build-bin"
 # Its entry point that installs one Python extra (its page's Setup starts it).
 EXTRAS_POINT = "extras"
 EXTRAS_LOG = "extras-refused.jsonl"
@@ -289,6 +296,54 @@ def extras_layer(ctx, python: Path, scratch: Path) -> tuple[Path, Path, dict]:
     return layer, pip_bin, env
 
 
+# The pinned build toolchain of a source build (config/toolchains.yaml: zig, cmake, ninja;
+# manifest install.toolchains): programs named as a build looks for them, each running Zig's.
+ZIG_PROGRAMS = {"cc": "cc", "gcc": "cc", "clang": "cc", "c++": "c++", "g++": "c++",
+                "clang++": "c++", "ar": "ar", "ranlib": "ranlib"}
+
+
+# Returns: (the folders for its PATH: the run's compiler programs, each `zig cc`, `zig c++`,
+#   `zig ar` or `zig ranlib` of the pinned Zig, then the pinned CMake's and Ninja's; the
+#   variables that name them to a build: CC, CXX, AR, LDSHARED for setuptools; CMake's
+#   generator Ninja; Zig's cache, kept in the home's extras folder so its libc and libc++ are
+#   built once), for ``ctx`` with its scratch ``scratch`` and home ``kept``. Nothing when the
+#   entry names no pinned Zig.
+def build_toolchain(ctx, scratch: Path, kept: Path) -> tuple[list[str], dict]:
+    from harness.runtime import toolchains
+
+    names = ctx.entry.manifest.install.toolchains
+    if "zig" not in names:
+        return [], {}
+    decl = toolchains.declared()
+
+    def program(name: str) -> Path:
+        return toolchains.pinned_tool_home(name) / str((decl.get(name) or {}).get("binary", name))
+
+    zig = program("zig")
+    bin_dir = scratch / BUILD_BIN
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name, sub in ZIG_PROGRAMS.items():
+        f = bin_dir / name
+        f.write_text(f"#!/bin/sh\nexec {shlex.quote(str(zig))} {sub} \"$@\"\n", encoding="utf-8")
+        f.chmod(0o755)
+    folders = [str(bin_dir)]
+    env = {"CC": str(bin_dir / "cc"), "CXX": str(bin_dir / "c++"), "AR": str(bin_dir / "ar"),
+           "HASKAP_RANLIB": str(bin_dir / "ranlib"),
+           # CMake's toolchain file (it reads this variable from the environment): the same
+           # programs, and the build option a pinned package needs with them.
+           "CMAKE_TOOLCHAIN_FILE": str(HERE / "build-toolchain.cmake"),
+           "LDSHARED": f"{bin_dir / 'cc'} -pthread -shared",
+           "LDCXXSHARED": f"{bin_dir / 'c++'} -pthread -shared",
+           "ZIG_GLOBAL_CACHE_DIR": str(kept / "python-extras" / "zig-cache"),
+           "ZIG_LOCAL_CACHE_DIR": str(kept / "python-extras" / "zig-cache")}
+    if "cmake" in names:
+        folders.append(str(program("cmake").parent))
+    if "ninja" in names:
+        folders.append(str(program("ninja").parent))
+        env.update(CMAKE_GENERATOR="Ninja", CMAKE_MAKE_PROGRAM=str(program("ninja")))
+    return folders, env
+
+
 # Returns: The lines of text file ``path`` ([] when there is none).
 def _lines(path: Path) -> list[str]:
     try:
@@ -410,14 +465,16 @@ class _Runner:
         from harness.runtime import toolchains
 
         tools = [toolchains.pinned_tool_home(n) for n in ctx.entry.manifest.install.toolchains]
+        build_bin, build_env = build_toolchain(ctx, s, kept)
         env = {
             "HOME": str(home), "TMPDIR": str(tmp), "LANG": "C.UTF-8", "TERM": "dumb",
             "NO_COLOR": "1", "SHELL": "/bin/bash",
             # Its pinned tools (computer use's desktop driver) first.
             # Its pip (installing its Python extras from its uv.lock) and the scripts its
             # extras brought first.
+            # Then the pinned build toolchain (its cc and c++ are Zig's; CMake and Ninja).
             "PATH": ":".join([str(pip_bin), str(layer.parent / "bin"), *(str(t) for t in tools),
-                              "/usr/bin", "/bin"]),
+                              *build_bin, "/usr/bin", "/bin"]),
             # Computer use's desktop driver: the pinned one (its documented override).
             **({"HERMES_CUA_DRIVER_CMD": str(toolchains.pinned_tool_home("cua_driver")
                                              / "cua-driver")}
@@ -445,9 +502,9 @@ class _Runner:
             # build tools only from its installation's pinned copies, never an index (both are
             # uv settings its installer passes on: pm/index_config.py).
             "UV_NO_INDEX": "1", "UV_FIND_LINKS": str(ctx.install_dir / BUILD_WHEELS),
-            # A source build's compilers: the system's in its jail (its Python names clang).
-            "CC": "cc", "CXX": "c++", "LDSHARED": "cc -pthread -shared",
-            "LDCXXSHARED": "c++ -pthread -shared",
+            # A source build's compilers and build programs: the pinned toolchain, never the
+            # computer's own (build_toolchain).
+            **build_env,
         }
         from harness.entries import install
 
@@ -457,7 +514,10 @@ class _Runner:
                               *((Path(task),) if task else ()),
                               *tools, *((interpreter,) if interpreter else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, s, kept),
-                          sealed=(conf, allow, dotenv))
+                          sealed=(conf, allow, dotenv),
+                          # Its extras run builds with the pinned toolchain alone: the
+                          # computer's own compilers are hidden from its jail.
+                          system_build_tools=point != EXTRAS_POINT)
 
     # Returns: For solve, completed when it exited 0 and its last event is a result with exit
     #   code 0 and no error, every output present; for gateway and cron, completed when it

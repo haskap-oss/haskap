@@ -85,9 +85,13 @@ licence.
   or `adapters/hermes_agent_adapter/build-tools.lock`): setuptools, wheel, pluggy, hatchling and
   tomlkit (MIT; setuptools' vendored packages carry their own licences), packaging
   (Apache-2.0 or BSD-2-Clause), cffi (MIT-0), pycparser (BSD-3-Clause), trove-classifiers
-  (Apache-2.0) and pathspec (MPL-2.0). The Python extras a person or a tool adds later come from
-  its uv.lock alone, into its home (some built from their pinned source there), and are not part
-  of Haskap.
+  (Apache-2.0) and pathspec (MPL-2.0). Those builds run on a pinned build toolchain downloaded
+  with it (`config/toolchains.yaml` zig, cmake, ninja, each by sha256 for every platform): Zig
+  0.17.1 (MIT; its bundled libc headers, libc++ and compiler-rt under their own permissive
+  licences, LLVM's Apache-2.0 with LLVM Exceptions among them), Kitware's CMake 4.4.4
+  (BSD-3-Clause) and Ninja 1.13.2 (Apache-2.0). The Python extras a person or a tool adds later
+  come from its uv.lock alone, into its home (some built from their pinned source there), and are
+  not part of Haskap.
 
 **Chrome for Testing** 156.0.8078.80 (the browser Haskap's browser relay runs for an entry that
 needs one: Hermes Agent, browser-use), Google's build for testing, from Playwright's CDN copy, the

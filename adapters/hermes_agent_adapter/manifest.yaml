@@ -117,8 +117,9 @@ install:
         unpack: file
         to: build-wheels/cffi-2.1.1-cp314-cp314-macosx_11_0_arm64.whl
   # Computer use's desktop driver (cua-driver 0.52.0, the build its own package lock pins), put
-  # first on its PATH in its jail.
-  toolchains: [cua_driver]
+  # first on its PATH in its jail; and the pinned build toolchain of the extras it builds from
+  # source (Zig as its C and C++ compiler, CMake, Ninja), never the computer's own.
+  toolchains: [cua_driver, zig, cmake, ninja]
 entry_points:
   - id: solve
     summary: Does the task it is given in the working copy, with all of its tools.

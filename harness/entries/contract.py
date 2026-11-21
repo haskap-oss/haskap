@@ -96,6 +96,11 @@ class LaunchPlan:
     # Folders inside its ``rw`` places it may read but never change (a skill pack's folder
     # of links): each bound again read-only after every other bind.
     sealed: tuple[Path, ...] = ()
+    # False: the computer's own compilers and build tools (cc, gcc, g++, clang, ld, as, ar,
+    # cmake, make, ninja, ... in /usr/bin and /usr/local/bin, and the system's C headers and
+    # compiler libraries) are hidden from its jail, so a build in it uses only the pinned
+    # toolchain it is given (harness.entries.broker, _without_build_tools).
+    system_build_tools: bool = True
     # The orchestrator's agents that each run in a jail of their own, with only their own
     # connection's grant and way out (harness.entries.agent_jails): the orchestrator's jail
     # holds neither, only a relay wrapper that asks Haskap to start one. () for most.

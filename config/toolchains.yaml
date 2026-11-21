@@ -333,6 +333,86 @@ cua_driver:
     sha256: 19e5e652db83cc0324e7a3898ee875b87b265ad7e1c09fd862ef78869480f61d
     binary: cua-driver
     checked: "2026-11-20"        # against Hermes Agent v0.23.3's pm/lock.json
+# The build toolchain of an entry's source builds (Hermes Agent's extras its lock pins only as
+# source: harness.entries' extras run, adapters/hermes_agent_adapter/extras.py), so a build never
+# depends on the computer having a compiler: Zig 0.17.1 as its C and C++ compiler, archiver and
+# linker (`zig cc`, `zig c++`, `zig ar`, `zig ranlib`; Zig carries its own libc headers and
+# libc++), Kitware's CMake 4.4.4 and Ninja 1.13.2 as CMake's build program. Each archive is
+# pinned by sha256 for every platform: Zig's from ziglang.org's download index (index.json "shasum"),
+# CMake's from Kitware's cmake-4.4.4-SHA-256.txt (equal to GitHub's asset digest), Ninja's from
+# GitHub's asset digest for the release. Installed with an entry that names them
+# (install.toolchains), readable in its jail; nothing here is run when installed. Zig is MIT (its
+# bundled libc headers and libc++ under their own permissive licences), CMake BSD-3-Clause, Ninja
+# Apache-2.0.
+zig:
+  version: "0.17.1"
+  url: https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+  sha256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+  unpack: tar.xz
+  binary: zig-x86_64-linux-0.17.1/zig
+  licence: MIT
+  checked: "2026-11-20"          # against ziglang.org/download/index.json
+  aarch64:
+    url: https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz
+    sha256: a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+    binary: zig-aarch64-linux-0.17.1/zig
+    checked: "2026-11-20"        # against ziglang.org/download/index.json
+  darwin-arm64:
+    url: https://ziglang.org/download/0.17.1/zig-aarch64-macos-0.17.1.tar.xz
+    sha256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
+    binary: zig-aarch64-macos-0.17.1/zig
+    checked: "2026-11-20"        # against ziglang.org/download/index.json
+  darwin-x64:
+    url: https://ziglang.org/download/0.17.1/zig-x86_64-macos-0.17.1.tar.xz
+    sha256: 9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7
+    binary: zig-x86_64-macos-0.17.1/zig
+    checked: "2026-11-20"        # against ziglang.org/download/index.json
+cmake:
+  version: "4.4.4"
+  url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-linux-x86_64.tar.gz
+  sha256: e5bb807f7728cb60cd8b27ebc97a2edb469b68655f21e844a600c3575b76f5bb
+  unpack: tar.gz
+  binary: cmake-4.4.4-linux-x86_64/bin/cmake
+  licence: BSD-3-Clause
+  checked: "2026-11-20"          # Kitware's SHA-256.txt and the GitHub asset digest agree
+  aarch64:
+    url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-linux-aarch64.tar.gz
+    sha256: a1b6cc63636a0e55c63257cf3315a8a5f129e42fade25db1afea4ff8ab06f25e
+    binary: cmake-4.4.4-linux-aarch64/bin/cmake
+    checked: "2026-11-20"        # Kitware's SHA-256.txt and the GitHub asset digest agree
+  darwin-arm64:
+    url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-macos-universal.tar.gz
+    sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
+    binary: cmake-4.4.4-macos-universal/CMake.app/Contents/bin/cmake
+    checked: "2026-11-20"        # Kitware's SHA-256.txt and the GitHub asset digest agree
+  darwin-x64:
+    url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-macos-universal.tar.gz
+    sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
+    binary: cmake-4.4.4-macos-universal/CMake.app/Contents/bin/cmake
+    checked: "2026-11-20"        # Kitware's SHA-256.txt and the GitHub asset digest agree
+ninja:
+  version: "1.13.2"
+  url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip
+  sha256: 5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6
+  unpack: zip
+  binary: ninja
+  licence: Apache-2.0
+  checked: "2026-11-20"          # against the GitHub release asset's digest
+  aarch64:
+    url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux-aarch64.zip
+    sha256: fd2cacc8050a7f12a16a2e48f9e06fca5c14fc4c2bee2babb67b58be17a607fc
+    binary: ninja
+    checked: "2026-11-20"        # against the GitHub release asset's digest
+  darwin-arm64:
+    url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip
+    sha256: c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b
+    binary: ninja
+    checked: "2026-11-20"        # against the GitHub release asset's digest
+  darwin-x64:
+    url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip
+    sha256: c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b
+    binary: ninja
+    checked: "2026-11-20"        # against the GitHub release asset's digest
 # The CAD tools: installed by every `./setup.sh` with the other toolchains (again: `./setup.sh
 # install cad`), into their own folder under the toolchains (never .venv), by
 # harness/cad/install.py. config/cad/requirements.txt is the complete transitive wheel lock:
