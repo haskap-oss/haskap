@@ -37,7 +37,8 @@
 //   }
 //   handle: {refresh(), setBusy(bool), focus(), value(), clear(), endVoice(), destroy()}
 // Talking puts the words in the box at the cursor (page/voice.js, on this computer); nothing is
-// ever sent by itself.
+// ever sent by itself. Until the chosen speech model is downloaded and checked, the round button
+// and the call button say "Getting voice ready…" (with none downloaded, they point to Settings).
 
 (function () {
   const CSS = `
@@ -58,6 +59,11 @@
 .cmp-voice-call{background:color-mix(in srgb,var(--st-completed) 30%,var(--raised))} .cmp-voice-call svg{stroke:var(--ink)}
 .cmp-voice-call:hover{background:color-mix(in srgb,var(--st-completed) 45%,var(--raised))}
 .cmp-voice-end:hover{background:var(--accent-hover)}
+/* Voice getting ready (the chosen speech model downloading or being checked): the round button
+   and the call button are dimmed and say so in their tooltips; a link to Settings when none. */
+.box .send[data-mode=voice][data-voice-ready=preparing] .cmp-mic{opacity:.5}
+.cmp-voice-call:disabled{opacity:.5;cursor:default}
+.cmp-voice-go{flex-basis:100%;text-align:center;font-size:12.5px}
 .cmp-wave{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;min-height:26px;margin:0 0 8px}
 .cmp-wave > i{width:4px;height:8px;border-radius:min(2px,var(--r-cap));background:var(--accent);animation:cmpWave 1s ease-in-out infinite}
 .cmp-wave > i:nth-child(2){animation-delay:.12s} .cmp-wave > i:nth-child(3){animation-delay:.24s}
@@ -174,7 +180,38 @@
       send.setAttribute('aria-label', talk ? 'Voice' : 'Send');
       if (talk) { send.title = 'Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself'; send.disabled = false; }
       else if (send.title.startsWith('Voice')) send.title = 'Send (Enter). Shift+Enter for a new line';
+      paintReady();
     }
+
+    // Whether the microphone can listen (page/voice.js watchReady): until the chosen speech model
+    // is downloaded and checked, the round button and the call button say "Getting voice
+    // ready…"; with none downloaded they point to Settings, Voice and look.
+    let ready = {state: 'unknown'};
+    function paintReady() {
+      const st = ready.state;
+      send.dataset.voiceReady = st;
+      if (send.dataset.mode === 'voice')
+        send.title = st === 'preparing' || st === 'none' ? 'Voice: ' + (ready.detail || 'Getting voice ready…')
+          : 'Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself';
+      const ring = ctl && ctl.querySelector('[data-voice-btn=call]');
+      if (ring) {
+        ring.disabled = st === 'preparing';
+        const words = st === 'preparing' ? (ready.detail || 'Getting voice ready…')
+          : st === 'none' ? 'Download a speech model in Settings first' : 'Start a voice call';
+        ring.setAttribute('aria-label', words); ring.title = st === 'ready' || st === 'unknown' ? 'Start a voice call with Haskap' : words;
+        ring.dataset.ready = st;
+      }
+      if (wave) {
+        let go = wave.querySelector('.cmp-voice-go');
+        if (st === 'none' && !go) {
+          go = make('a', 'cmp-voice-go', 'Open Settings to download a speech model');
+          go.href = (window.HaskapVoice && window.HaskapVoice.settingsAddress) || '#settings/look/voice';
+          go.dataset.part = 'composer-voice-settings'; go.onclick = () => endVoice(); wave.append(go);
+        } else if (st !== 'none' && go) go.remove();
+      }
+    }
+    const unwatchReady = window.HaskapVoice && window.HaskapVoice.watchReady
+      ? window.HaskapVoice.watchReady(r => { ready = r || {state: 'unknown'}; paintReady(); }) : null;
 
     // Voice mode.
     function startVoice() {
@@ -198,7 +235,12 @@
       if (opts.call && opts.call.available()) {
         const ring = make('button', 'cmp-voice-btn cmp-voice-call'); ring.type = 'button'; ring.dataset.voiceBtn = 'call';
         ring.setAttribute('aria-label', 'Start a voice call'); ring.title = 'Start a voice call with Haskap';
-        ring.append(icon(PHONE)); ring.onclick = () => { endVoice(); opts.call.start(); };
+        ring.append(icon(PHONE));
+        ring.onclick = () => {
+          if (ready.state === 'preparing') return;
+          if (ready.state === 'none') { endVoice(); location.hash = (window.HaskapVoice && window.HaskapVoice.settingsAddress) || '#settings/look/voice'; return; }
+          endVoice(); opts.call.start();
+        };
         ctl.append(ring);
       }
       ctl.append(end); send.after(ctl);
@@ -207,6 +249,7 @@
       for (let i = 0; i < 5; i++) wave.append(make('i'));
       said = make('span', 'cmp-wave-said'); wave.append(said);
       inner.prepend(wave);
+      paintReady();
       // What voice.js says (no microphone, not installed, writing…) shows beside the wave.
       const src = voice.el.querySelector('.vc-said');
       if (src) { observer = new MutationObserver(() => { said.textContent = /^Listening/.test(src.textContent) ? '' : src.textContent; });
@@ -434,7 +477,7 @@
       clear() { input.value = ''; input.dispatchEvent(new Event('input', {bubbles: true})); },
       endVoice, startVoice, closeMention,
       destroy() {
-        endVoice(); closeMention(); closeMenu(); closeApproval(); if (unwatch) unwatch(); if (chip) chip.remove();
+        endVoice(); closeMention(); closeMenu(); closeApproval(); if (unwatch) unwatch(); if (unwatchReady) unwatchReady(); if (chip) chip.remove();
         if (pill) pill.remove();
         send.removeEventListener('click', onSendClick, true); box.removeEventListener('keydown', onKey, true);
         input.removeEventListener('input', onInput); input.removeEventListener('click', openMention);

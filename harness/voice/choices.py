@@ -1,22 +1,29 @@
 # harness/voice/choices.py
-# Purpose: The speech models one may choose for voice input: the pinned list, which one is in use, installing one when chosen, falling back to the default, and removing one.
+# Purpose: The speech models one may choose for voice input: the pinned list with each one's state, downloading one in the background (and cancelling it), picking a downloaded one, deleting one, checking its files before use, and whether the microphone is ready.
 # Used by: harness.voice.route (Settings, Voice and look, Voice: /api/voice/status and the
-#   ops "choose", "remove" of /api/voice/transcribe), harness.voice.transcribe (the model in use;
-#   the fallback), tests/voice/test_voice_choices.py.
+#   ops "download", "cancel", "choose", "remove" of /api/voice/transcribe), harness.voice.transcribe
+#   (the model in use; the fallback; the check before use), harness.voice.speech,
+#   tests/voice/test_voice_choices.py, tests/voice/test_voice_models.py.
 #
 # config/toolchains.yaml pins them (section voice): voice.model is the default, Whisper base,
-# installed with the engine by ./setup.sh install voice (harness.voice.install); voice.choices
-# are the others, each pinned the same way (its Hugging Face revision, each file's size and
-# sha256) and installed only when the person chooses it. Each goes into a folder of its own,
-# install_root()/voice-model-<id>-<digest>/ (model/, runtime.json, the marker), where digest
-# covers the choice's pins and its kind's LAYOUT; it counts only when its marker equals that
-# digest. Installing one downloads its files beside the destination, checks each by size and
-# sha256 (or copies the same bytes from an earlier folder), transcribes the pinned check clip
-# with the installed engine in the confined driver (it must hear the clip's words), and only
-# then renames the folder into place. One model is in use at a time: the one named in
-# <config_dir>/voice.json ({"model": <id>}), when it is pinned and installed, else the default.
-# A chosen model that fails to load is recorded there as failed and the default is used until
-# the person chooses again. Nothing updates itself and nothing is downloaded when someone talks.
+# installed with the engine by ./setup.sh install voice (harness.voice.install), or by its
+# Download in Settings, which runs the same installer; voice.choices are the others (Whisper's
+# other sizes, and Parakeet), each pinned the same way (its Hugging Face revision, each file's
+# size and sha256) and downloaded only when the person presses Download. Each goes into a folder
+# of its own, install_root()/voice-model-<id>-<digest>/ (model/, runtime.json, the marker), where
+# digest covers the choice's pins and its kind's LAYOUT; it counts only when its marker equals
+# that digest. Downloading one runs in the background: its files arrive beside the destination,
+# each checked by size and sha256 as it arrives (or the same bytes copied from an earlier
+# folder), the installed engine transcribes the pinned check clip with it in the confined driver
+# (it must hear the clip's words), and only then is the folder renamed into place; Cancel stops
+# it at its next block and nothing of it is kept. A download never changes the model in use: a
+# model must be downloaded before it can be picked. One model is in use at a time: the one named
+# in <config_dir>/voice.json ({"model": <id>}), when it is pinned and installed, else the
+# default. Before a model is first used its files are checked against their pins again (each
+# file hashed once per its size and modification time): the microphone says "Getting voice
+# ready…" until that is done. A chosen model whose files are not the pinned ones, or that fails
+# to load, is recorded as failed and the default is used until the person picks it again.
+# Nothing updates itself and nothing is downloaded when someone talks.
 
 from __future__ import annotations
 
@@ -202,15 +209,23 @@ def in_use(decl: dict | None = None) -> tuple[Choice | None, str]:
     return chosen, ""
 
 
-# ---------------------------------------------------------------- installing one
 
-# The installs started from Settings: id -> {"state": "installing"|"failed", "done", "total",
-#   "error"}; an install that finished is removed (it is then installed).
+# ---------------------------------------------------------------- downloading one
+
+# The downloads started from Settings: id -> {"state": "installing"|"failed", "done", "total",
+#   "error", "cancelling"}; one that finished or was cancelled is removed (it is then installed,
+#   or as it was before).
 _INSTALLS: dict[str, dict] = {}
+_CANCELS: dict[str, threading.Event] = {}
 _LOCK = threading.Lock()
 
 
-# Returns: A copy of the install state of each choice being installed or that failed.
+# The person cancelled a download.
+class Cancelled(Exception):
+    pass
+
+
+# Returns: A copy of the download state of each model being downloaded or whose download failed.
 def installs() -> dict[str, dict]:
     with _LOCK:
         return {k: dict(v) for k, v in _INSTALLS.items()}
@@ -228,7 +243,8 @@ def _earlier_copy(name: str, size: int, sha256: str, skip: Path) -> Path | None:
 
 
 # Installs a pinned non-default model into its own folder unless it is installed already.
-# Inputs: progress(done_bytes) is called as the files arrive.
+# Inputs: progress(done_bytes) is called as the files arrive (it may raise, Cancelled, to stop:
+#   nothing is left behind then).
 # Returns: A line for the person.
 # Errors: harness.runtime.toolchain_install.InstallError when the engine is not installed, a file
 #   is not the pinned one, or the self-check does not hear the check clip's words (nothing is
@@ -302,42 +318,99 @@ def self_check(c: Choice, rt: runtime.Runtime, home: Path) -> str:
     return got["text"]
 
 
-# Starts installing a choice in the background, then makes it the one in use.
-# Returns: Its install state. Errors: ChoiceError for an unknown id, the default, or another
-#   model being installed.
-def start_install(cid: str) -> dict:
+# Installs voice input itself (the engine and the default model) through its installer.
+# Inputs: progress as install_choice's. Returns: A line for the person.
+def install_engine(progress=None) -> str:
+    from harness.voice import install
+
+    return install.install_voice(progress=progress)
+
+
+# Returns: The bytes voice input itself downloads (its model files and check clip); 0 when not
+#   pinned completely.
+def engine_size() -> int:
+    from harness.voice import install
+
+    try:
+        return sum(f[3] for f in install.wanted(runtime.declared()))
+    except Exception:  # noqa: BLE001 - a section that is not complete has no size to say
+        return 0
+
+
+# Starts downloading a model in the background through Haskap's installer: the default (Whisper
+# base) installs voice input itself with it; another installs voice input first when it is not
+# installed yet, then the model into its own folder. A download never changes the model in use:
+# the person picks it once it is downloaded (voice input's first install makes the default the
+# one in use, as there was none).
+# Returns: Its download state. Errors: ChoiceError for an unknown id, one already downloaded, or
+#   another model being downloaded.
+def start_download(cid: str) -> dict:
     c = find(cid)
     if c is None:
         raise ChoiceError(f"{cid!r} is not one of the speech models Haskap offers.")
-    if c.default:
-        raise ChoiceError(f"{c.name} is installed with voice input itself.")
+    if installed(c):
+        raise ChoiceError(f"{c.name} is downloaded already.")
+    engine = runtime.find() is None
+    total = (engine_size() if engine else 0) + (0 if c.default else c.size)
     with _LOCK:
         busy = [k for k, v in _INSTALLS.items() if v.get("state") == "installing"]
         if busy and busy != [cid]:
-            raise ChoiceError("Another speech model is being installed; wait for it to finish.")
+            other = find(busy[0])
+            raise ChoiceError(f"{other.name if other else 'Another speech model'} is being "
+                              "downloaded; wait for it to finish, or cancel it.")
         if busy:
             return dict(_INSTALLS[cid])
-        _INSTALLS[cid] = {"state": "installing", "done": 0, "total": c.size, "error": ""}
+        _INSTALLS[cid] = {"state": "installing", "done": 0, "total": total, "error": "",
+                          "cancelling": False}
+        stop = _CANCELS[cid] = threading.Event()
 
-    def seen(n: int) -> None:
+    def seen(n: int, base: int = 0) -> None:
+        if stop.is_set():
+            raise Cancelled()
         with _LOCK:
-            _INSTALLS[cid]["done"] = min(n, c.size)
+            if cid in _INSTALLS:
+                _INSTALLS[cid]["done"] = min(base + n, total)
 
     def work() -> None:
         try:
-            install_choice(cid, progress=seen)
-            set_chosen(cid)
+            first = 0
+            if engine:
+                install_engine(progress=seen)
+                first = engine_size()
+            if not c.default:
+                install_choice(cid, progress=lambda n: seen(n, first))
+        except Cancelled:
+            with _LOCK:
+                _INSTALLS.pop(cid, None)
+                _CANCELS.pop(cid, None)
+            return
         except Exception as exc:  # noqa: BLE001 - every failure is shown to the person
             with _LOCK:
-                _INSTALLS[cid] = {"state": "failed", "done": 0, "total": c.size,
-                                  "error": _plain(exc)}
+                _INSTALLS[cid] = {"state": "failed", "done": 0, "total": total,
+                                  "error": _plain(exc), "cancelling": False}
+                _CANCELS.pop(cid, None)
             return
         with _LOCK:
             _INSTALLS.pop(cid, None)
+            _CANCELS.pop(cid, None)
 
     threading.Thread(target=work, name=f"voice-install-{cid}", daemon=True).start()
     with _LOCK:
-        return dict(_INSTALLS[cid])
+        return dict(_INSTALLS.get(cid) or {"state": "installing", "done": 0, "total": total})
+
+
+# Cancels the download of a model under way: it stops at its next block, and nothing of it is
+# kept. Returns: Its state. Errors: ChoiceError when it is not being downloaded.
+def cancel(cid: str) -> dict:
+    c = find(cid)
+    with _LOCK:
+        st = _INSTALLS.get(cid)
+        if not st or st.get("state") != "installing" or cid not in _CANCELS:
+            name = c.name if c else repr(cid)
+            raise ChoiceError(f"{name} is not being downloaded.")
+        _CANCELS[cid].set()
+        st["cancelling"] = True
+        return dict(st)
 
 
 # Returns: A failure of an install in words for the person.
@@ -348,25 +421,28 @@ def _plain(exc: Exception) -> str:
     return (text[:1].upper() + text[1:])[:400] or "It could not be installed."
 
 
-# Chooses a model: makes an installed one the one in use, or starts installing it.
-# Returns: {"state": "chosen"} or the install state ({"state": "installing", ...}).
-# Errors: ChoiceError.
+# Picks a downloaded model: it is the one in use from then on.
+# Returns: {"state": "chosen"}. Errors: ChoiceError when it is not pinned, still downloading or
+#   not downloaded (a model must be downloaded before it can be picked).
 def choose(cid: str) -> dict:
     c = find(cid)
     if c is None:
         raise ChoiceError(f"{cid!r} is not one of the speech models Haskap offers.")
-    if installed(c):
-        set_chosen(cid)
-        with _LOCK:
+    if not installed(c):
+        st = installs().get(cid) or {}
+        if st.get("state") == "installing":
+            raise ChoiceError(f"{c.name} is still downloading; pick it once it is downloaded.")
+        raise ChoiceError(f"{c.name} is not downloaded. Download it first, then pick it.")
+    set_chosen(cid)
+    with _LOCK:
+        if (_INSTALLS.get(cid) or {}).get("state") == "failed":
             _INSTALLS.pop(cid, None)
-        return {"state": "chosen"}
-    if c.default:
-        raise ChoiceError(f"Voice input is not installed. Run {runtime.INSTALL_HINT}.")
-    return start_install(cid)
+    return {"state": "chosen"}
 
 
-# Removes a non-default model's files; if it was in use, the default is used from then on.
-# Errors: ChoiceError for an unknown id, the default, or one being installed.
+# Deletes a downloaded model's files. The default stays (it is part of voice input itself), and
+#   the model in use is not deleted (pick another first).
+# Errors: ChoiceError for an unknown id, the default, the one in use, or one being downloaded.
 def remove(cid: str) -> None:
     c = find(cid)
     if c is None:
@@ -375,7 +451,11 @@ def remove(cid: str) -> None:
         raise ChoiceError(f"{c.name} is Haskap's default and stays installed.")
     with _LOCK:
         if (_INSTALLS.get(cid) or {}).get("state") == "installing":
-            raise ChoiceError(f"{c.name} is being installed; wait for it to finish.")
+            raise ChoiceError(f"{c.name} is being downloaded; cancel it instead.")
+    cur, _ = in_use()
+    if cur is not None and cur.id == cid:
+        raise ChoiceError(f"{c.name} is in use. Pick another model first, then delete it.")
+    with _LOCK:
         _INSTALLS.pop(cid, None)
     root = toolchains.install_root()
     for home in root.glob(f"{PREFIX}{c.id}-*") if root.is_dir() else []:
@@ -388,17 +468,150 @@ def remove(cid: str) -> None:
             private_json.write_json(settings_file(), {**doc, "version": 1, "model": DEFAULT_ID})
 
 
-# Returns: What Settings shows: each pinned model with its words, size and whether it is
-#   installed, being installed or in use; the one in use; a message when it is not the one chosen.
+# ---------------------------------------------------------------- ready to listen
+
+# Each model's file check before it is used: (id, each file's path, size and mtime) ->
+#   {"state": "checking" | "ok" | "bad", "error"}.
+_CHECKS: dict[tuple, dict] = {}
+# Where Settings shows the speech models (the page's address).
+SETTINGS_ADDRESS = "#settings/look/voice"
+NONE_WORDS = ("No speech model is downloaded yet. Download one in Settings, Voice and look, and "
+              "it runs on this computer.")
+
+
+# Returns: "" when each of a model's files (the engine's Model, as model_of gives it) is still
+#   the pinned one, by size and sha256 (each file hashed once per its size and modification
+#   time); else why not.
+def check_files(c: Choice, model: runtime.Model) -> str:
+    for part, pin in c.files.items():
+        path = getattr(model, part, None)
+        try:
+            if path is None or not Path(path).is_file():
+                return f"its {part} file is missing"
+            if Path(path).stat().st_size != int(pin["size"]):
+                return f"its {part} file is not the pinned size"
+            if runtime._checked_digest(Path(path)) != str(pin["sha256"]).lower():
+                return f"its {part} file is not the pinned one"
+        except OSError as exc:
+            return f"its {part} file cannot be read ({exc.strerror or exc})"
+    return ""
+
+
+# Returns: The key of a model's file check: its id and each file's path, size and mtime (None
+#   when a file cannot be read).
+def _check_key(c: Choice, model: runtime.Model) -> tuple | None:
+    out: list = [c.id]
+    for part in c.files:
+        path = Path(getattr(model, part))
+        try:
+            st = path.stat()
+        except (OSError, TypeError):
+            return None
+        out.append((str(path), st.st_size, st.st_mtime_ns))
+    return tuple(out)
+
+
+# Starts checking a model's files in the background (the check's result is kept under key).
+def _start_check(key: tuple, c: Choice, model: runtime.Model) -> None:
+    def work() -> None:
+        try:
+            why = check_files(c, model)
+        except Exception as exc:  # noqa: BLE001 - a check that breaks is a failed check
+            why = f"it could not be checked ({exc})"
+        with _LOCK:
+            _CHECKS[key] = {"state": "bad" if why else "ok", "error": why}
+
+    threading.Thread(target=work, name=f"voice-check-{c.id}", daemon=True).start()
+
+
+# Returns: Whether the microphone can listen now, for the mic and call buttons and Settings:
+#   {"state": "ready" | "preparing" | "none", "model" (the name in use, or downloading), "detail"
+#   (the words they say), "settings" (where to download one, when "none")}. "preparing" ("Getting
+#   voice ready…") while the chosen model is being downloaded or its files are being checked
+#   against their pins before it is first used; "none" when no model is downloaded (or the one
+#   left is not the pinned one). A chosen model whose files are not the pinned ones is recorded
+#   as failed, and the default is used.
+def readiness() -> dict:
+    rt = runtime.find()
+    going = next(((k, v) for k, v in installs().items() if v.get("state") == "installing"), None)
+    if rt is None:
+        if going is not None:
+            c = find(going[0])
+            pct = int(100 * int(going[1].get("done") or 0) / max(1, int(going[1].get("total") or 1)))
+            name = c.name if c else "the speech model"
+            return {"state": "preparing", "model": name, "settings": SETTINGS_ADDRESS,
+                    "detail": f"Getting voice ready… ({name} is downloading, {min(pct, 100)}%)"}
+        return {"state": "none", "model": "", "detail": NONE_WORDS, "settings": SETTINGS_ADDRESS}
+    try:
+        own = runtime.owner_model()
+    except runtime.OwnerModelError as exc:
+        return {"state": "none", "model": "", "settings": SETTINGS_ADDRESS,
+                "detail": f"Your own speech model is not used: {exc}."}
+    if own is not None:
+        return {"state": "ready", "model": own.name, "detail": "Voice: ready.", "settings": ""}
+    for _ in range(3):
+        cur, _notice = in_use()
+        if cur is None:
+            break
+        model = model_of(cur, rt)
+        key = _check_key(cur, model)
+        with _LOCK:
+            st = dict(_CHECKS.get(key) or {}) if key is not None else {
+                "state": "bad", "error": "a file of it is missing"}
+            if key is not None and not st:
+                _CHECKS[key] = {"state": "checking", "error": ""}
+        if key is not None and not st:
+            _start_check(key, cur, model)
+            st = {"state": "checking"}
+        if st["state"] == "checking":
+            return {"state": "preparing", "model": cur.name, "settings": "",
+                    "detail": f"Getting voice ready… (checking {cur.name})"}
+        if st["state"] == "ok":
+            return {"state": "ready", "model": cur.name, "detail": "Voice: ready.", "settings": ""}
+        if cur.default:
+            return {"state": "none", "model": cur.name, "settings": SETTINGS_ADDRESS,
+                    "detail": f"{cur.name} cannot be used: {st.get('error')}. Run "
+                              f"{runtime.INSTALL_HINT} again."}
+        mark_failed(cur.id, f"{cur.name} is not the pinned model: {st.get('error')}")
+    return {"state": "none", "model": "", "detail": NONE_WORDS, "settings": SETTINGS_ADDRESS}
+
+
+# ---------------------------------------------------------------- what Settings shows
+
+# The Whisper sizes in the order Settings lists them; other models follow in their pins' order.
+SIZES = ("tiny", "base", "small", "medium", "large", "turbo")
+
+
+# Returns: Where a model goes in Settings' list: the Whisper sizes in SIZES' order, then the rest.
+def _rank(c: Choice, at: int) -> tuple:
+    size = c.id.removeprefix("whisper-")
+    return (0, SIZES.index(size), at) if c.kind == "whisper" and size in SIZES else (1, 0, at)
+
+
+# Returns: What Settings shows: each pinned model (Whisper's sizes first, smallest first) with
+#   its words, its size (read from its pinned files), its state ("downloaded", "downloading" with
+#   a percent, "failed" with why, "not_downloaded") and whether it is the one in use; the one in
+#   use; a message when it is not the one chosen; whether the microphone is ready.
 def overview() -> dict:
     cur, notice = in_use()
     states = installs()
     rows = []
-    for c in catalogue():
+    cat = catalogue()
+    for c in sorted(cat, key=lambda x: _rank(x, cat.index(x))):
         st = states.get(c.id) or {}
+        have = installed(c)
+        state = ("downloaded" if have else "downloading" if st.get("state") == "installing"
+                 else "failed" if st.get("state") == "failed" else "not_downloaded")
+        total = int(st.get("total") or 0)
         rows.append({"id": c.id, "name": c.name, "summary": c.summary, "good_at": c.good_at,
                      "languages": c.languages, "size": c.size, "memory_mb": c.memory_mb,
                      "licence": c.licence, "source": c.source, "default": c.default,
-                     "installed": installed(c), "in_use": cur is not None and cur.id == c.id,
+                     "kind": c.kind, "installed": have, "state": state,
+                     "percent": (min(100, int(100 * int(st.get("done") or 0) / total))
+                                 if total and state == "downloading" else 0),
+                     "cancelling": bool(st.get("cancelling")),
+                     "error": str(st.get("error") or "") if state == "failed" else "",
+                     "in_use": cur is not None and cur.id == c.id and have,
                      "install": st or None})
-    return {"choices": rows, "in_use": cur.id if cur else "", "notice": notice}
+    return {"choices": rows, "in_use": cur.id if cur else "", "notice": notice,
+            "ready": readiness()}
