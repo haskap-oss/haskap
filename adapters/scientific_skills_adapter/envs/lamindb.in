@@ -1,0 +1,11 @@
+# adapters/scientific_skills_adapter/envs/lamindb.in
+# Purpose: lamindb: LaminDB with bionty and IPython as its SKILL.md pins them: an environment of its own (install.environments "lamindb", envs/lamindb/ of
+#   the installation), as its skill makes one, compiled into lamindb.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       lamindb.in -o lamindb.lock
+#   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+# Used by: maintainers, when a pin moves.
+lamindb==2.10.0
+bionty==2.5.0
+ipython==9.17.1

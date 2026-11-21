@@ -1,0 +1,13 @@
+# adapters/scientific_skills_adapter/envs/cirq-google.in
+# Purpose: cirq's Google device and service support (cirq-google), which pins a protobuf other
+#   than the scientific Python's: an environment of its own (install.environments
+#   "cirq-google", envs/cirq-google/ of the installation) with Cirq, compiled into
+#   cirq-google.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       cirq-google.in -o cirq-google.lock
+# Used by: maintainers, when a pin moves.
+cirq-core
+cirq-google
+matplotlib
+pandas

@@ -14,8 +14,11 @@
 # jail, and their keys are grant tokens of the run.
 # Its skills' scripts run on one hash-locked scientific Python environment (requirements.in:
 # 451 wheels, PyTorch on the CPU), first on its host's PATH; its LaTeX skills on the pinned
-# TinyTeX (the same pins as Scientific Writer's) with pdftoppm; uv (Haskap's own pin) for the
-# packages a skill tells its agent to add (a service's SDK), fetched from PyPI when it runs.
+# TinyTeX (the same pins as Scientific Writer's) with pdftoppm. The packages a skill tells its
+# agent to install (a service's SDK, pinned by its SKILL.md) are installed with it, each skill's
+# in a hash-locked environment of its own (install.environments; envs/<name>.in says what and
+# why), so nothing is installed from PyPI while it runs (uv, Haskap's own pin, is on its PATH
+# with its offline switch set, for `uv run` and `uv venv`).
 # Its public databases and services (UniProt, NCBI, Ensembl, ChEMBL, PubChem, KEGG, Reactome,
 # OpenAlex, CrossRef, arXiv, bioRxiv, the Materials Project's public data, the 1000 Genomes,
 # CELLxGENE and IDC open data, and some 80 more) are far more hosts than a manifest names
@@ -137,7 +140,8 @@ install:
         size: 231296
         unpack: deb
         to: poppler
-      # uv 0.12.23 (Haskap's own pin, config/toolchains.yaml), for the packages a skill adds:
+      # uv 0.12.23 (Haskap's own pin, config/toolchains.yaml), offline (pack.env), for the
+      # `uv run` and `uv venv` its skills' commands use:
       # GitHub's sha256 of the release asset.
       - url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-unknown-linux-gnu.tar.gz
         sha256: 9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6
@@ -150,6 +154,36 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   source_use: path
+  # The service SDKs its skills tell their agent to install, each in an environment of its own
+  # as its skill makes one (envs/<name>.in says what and why), at envs/<name>/ of the
+  # installation: every wheel by its hash, a package published only as source (dxpy, Adaptyv
+  # Bio's SDK) built in the install's jail on the pinned Zig, paperclip's wheel by its sha256.
+  # Nothing is installed from PyPI while it runs.
+  environments:
+    adaptyv: {lockfile: envs/adaptyv.lock, builds: envs/adaptyv.builds,
+              build_requirements: envs/hatchling-build.lock}
+    alphagenome: {lockfile: envs/alphagenome.lock}
+    benchling: {lockfile: envs/benchling.lock}
+    cirq-google: {lockfile: envs/cirq-google.lock}
+    dnanexus: {lockfile: envs/dnanexus.lock, builds: envs/dnanexus.builds,
+               build_requirements: envs/setuptools-build.lock}
+    esm: {lockfile: envs/esm.lock}
+    exa: {lockfile: envs/exa.lock}
+    # The optional plugins and companions its skills add beside the scientific Python
+    # (Qiskit's add-ons, PennyLane's and Cirq's device plugins, the spike sorters, the BIDS
+    # converters and more): a layer the main `python3` imports from too.
+    extras: {lockfile: envs/extras.lock, layered: true, builds: envs/extras.builds,
+             build_requirements: envs/extras-build.lock}
+    hypogenic: {lockfile: envs/hypogenic.lock}
+    lamindb: {lockfile: envs/lamindb.lock}
+    modal: {lockfile: envs/modal.lock}
+    paperclip: {lockfile: envs/paperclip.lock, builds: envs/paperclip.builds}
+    pennylane: {lockfile: envs/pennylane.lock}
+    pyzotero: {lockfile: envs/pyzotero.lock}
+    scholarly: {lockfile: envs/scholarly.lock}
+    tamarind: {lockfile: envs/tamarind.lock}
+    transformers: {lockfile: envs/transformers.lock}
+    waypoint: {lockfile: envs/waypoint.lock}
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -291,7 +325,7 @@ pack:
       risk: R2
       note: >-
         It uses your AlphaGenome API key once you connect it in this entry's Setup; its client
-        installs with uv.
+        is installed with this entry.
     - name: arbor
       path: skills/arbor
       risk: R2
@@ -307,13 +341,13 @@ pack:
       risk: R3
       note: >-
         It runs jobs on your DNAnexus account (billed to it) once you connect it in this entry's
-        Setup; its dx tools install with uv.
+        Setup; its dx tools are installed with this entry.
     - name: esm
       path: skills/esm
       risk: R2
       note: >-
         It uses EvolutionaryScale's Forge with your account, or open ESM weights from Hugging
-        Face; its client installs with uv.
+        Face; its client is installed with this entry.
     - name: exa-search
       path: skills/exa-search
       risk: R2
@@ -334,7 +368,7 @@ pack:
       risk: R2
       note: >-
         Its model calls go through Haskap's proxy on your OpenAI or Anthropic connection; it
-        installs with uv.
+        is installed with this entry.
     - name: labarchive-integration
       path: skills/labarchive-integration
       risk: R2
@@ -346,7 +380,7 @@ pack:
       risk: R2
       note: >-
         It uses your LaminDB instance once you connect your account in this entry's Setup; lamindb
-        installs with uv.
+        is installed with this entry.
     - name: modal
       path: skills/modal
       risk: R3
@@ -379,7 +413,7 @@ pack:
       risk: R2
       note: >-
         It reads and organises your Zotero library once you connect it in this entry's Setup;
-        pyzotero installs with uv.
+        pyzotero is installed with this entry.
     - name: tamarind
       path: skills/tamarind
       risk: R3
@@ -391,12 +425,13 @@ pack:
       risk: R2
       note: >-
         It downloads models from Hugging Face when it runs (gated ones with your token);
-        transformers installs with uv.
+        transformers is installed with this entry.
     - name: waypoint-bio
       path: skills/waypoint-bio
       risk: R2
       note: >-
-        It downloads its models from Hugging Face when it runs; its packages install with uv.
+        It downloads its models from Hugging Face when it runs; its packages
+        are installed with this entry.
   # Its own programs on its host's PATH: TeX (with the helpers it starts itself, such as
   # mktexpk drawing a font at a size) and pdftoppm.
   tools:
@@ -448,6 +483,11 @@ pack:
     # Its libraries' own switches: no telemetry, no update checks.
     MPLBACKEND: Agg
     DO_NOT_TRACK: "1"
+    # Nothing installed from a package index while it runs: its packages are pinned and
+    # installed with it (install.environments).
+    UV_OFFLINE: "1"
+    UV_NO_INDEX: "1"
+    PIP_NO_INDEX: "1"
 # The person's accounts with the services its skills use, connected in this entry's Setup.
 accounts: [benchling, dnanexus, genomic-intelligence, labarchives, lamin, modal, paperclip,
            parallel, tamarind, zotero, protocols-io, alphagenome, exa, adaptyv, huggingface,
@@ -490,7 +530,7 @@ risk:
   tier: R3
   reasons:
     - "With your accounts connected, some skills spend or order on your behalf: Adaptyv Bio experiments, and jobs billed on Modal, DNAnexus and Tamarind Bio. Each command is checked first."
-    - Its skills run the scripts they bundle on its scientific Python and TeX, and packages they add with uv from PyPI; each command is checked first.
+    - Its skills run the scripts they bundle on its scientific Python and TeX, and the service SDKs their SKILL.md pins, installed with it (each wheel checked against its hash); each command is checked first.
     - "Its public databases are read through the public-web way out (network.web: public): what it looks up is seen by those services, as when the skills are run by hand."
     - Its pictures and research lookups are model requests of their own on your OpenRouter connection, through Haskap's proxy, inside the run's spending limit.
 tests:

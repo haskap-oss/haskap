@@ -1,0 +1,14 @@
+# adapters/scientific_skills_adapter/envs/waypoint.in
+# Purpose: waypoint-bio: Waypoint Bio's models as its SKILL.md pins them (Transformers 4.57.6, PEFT 0.18.1, Hub below 1), PyTorch on the CPU; and transformers' ONNX export (optimum-onnx), which needs Transformers below 4.58: an environment of its own (install.environments "waypoint", envs/waypoint/ of
+#   the installation), as its skill makes one, compiled into waypoint.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       waypoint.in -o waypoint.lock
+#   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.11.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+waypoint-bio==1.0.2
+transformers==4.57.6
+peft==0.18.1
+huggingface-hub<1
+optimum-onnx

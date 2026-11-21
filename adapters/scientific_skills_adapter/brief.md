@@ -1,7 +1,8 @@
 <!-- adapters/scientific_skills_adapter/brief.md
-Purpose: What the Scientific Skills pack's host is told before the task: its pinned Python and
-  how to add a package a skill names, and how the person's connected accounts reach it.
-  {install} and {outputs} are filled in per run; this comment is left out.
+Purpose: What the Scientific Skills pack's host is told before the task: its pinned Python, the
+  environments its service skills' packages are already installed in (nothing is installed
+  while it runs), and how the person's connected accounts reach it. {install} and {outputs}
+  are filled in per run; this comment is left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # Scientific Skills here
 
@@ -11,11 +12,40 @@ their descriptions.
 - **Its scientific Python is the `python3` on your PATH** (NumPy, pandas, SciPy, RDKit, scanpy,
   Biopython, PyTorch on the CPU and some 450 more), read-only. Its TeX (`pdflatex`,
   `xelatex`, `latexmk`) and `pdftoppm` are on your PATH too.
-- **A package a skill tells you to install** (a service's SDK such as `alphagenome`,
-  `pyzotero`, `lamindb`, `exa-py`, `transformers`): install it beside the pinned environment
-  with `uv pip install --python python3 --target .pydeps <package>`, then run your script with
-  `PYTHONPATH=.pydeps python3 ...`. Packages come from PyPI through Haskap's one way out, each
-  connection recorded, and every command is checked first.
+- **A skill that installs its own packages has them already**, at the versions its SKILL.md
+  pins, each in an environment of its own under `{install}/envs/` (read-only). Where the skill
+  says to make a virtual environment and `uv pip install` or `pip install` into it, skip both
+  and use that environment's programs instead:
+
+  | Skill | Use |
+  | --- | --- |
+  | adaptyv | `{install}/envs/adaptyv/bin/python` (adaptyv-sdk at its commit) |
+  | alphagenome | `{install}/envs/alphagenome/bin/python` |
+  | benchling-integration | `{install}/envs/benchling/bin/python` (benchling-sdk 1.25.0, Biopython) |
+  | dnanexus-integration | `{install}/envs/dnanexus/bin/dx` and `.../bin/python` (dxpy 0.415.0) |
+  | esm | `{install}/envs/esm/bin/python` (esm 3.4.1.post1) |
+  | exa-search | `{install}/envs/exa/bin/python` and `.../bin/dotenv` |
+  | hypogenic | `{install}/envs/hypogenic/bin/python`, its commands in the same folder |
+  | lamindb | `{install}/envs/lamindb/bin/python` and `.../bin/lamin` |
+  | modal | `{install}/envs/modal/bin/python` and `.../bin/modal` |
+  | paperclip | `{install}/envs/paperclip/bin/paperclip` |
+  | pyzotero | `{install}/envs/pyzotero/bin/python` |
+  | tamarind | `{install}/envs/tamarind/bin/python`, its CLI in the same folder |
+  | transformers | `{install}/envs/transformers/bin/python` (Transformers 5.18, PyTorch on the CPU) |
+  | waypoint-bio | `{install}/envs/waypoint/bin/python` |
+  | hugging-science | `{install}/envs/transformers/bin/python` (its pins, with gradio-client) |
+  | cirq | `{install}/envs/cirq-google/bin/python` for cirq-google (Google's devices) |
+  | pennylane | `{install}/envs/pennylane/bin/python` for its device plugins (Qiskit, Cirq, IonQ, Braket) |
+  | citation-management | `{install}/envs/scholarly/bin/python` for its Google Scholar search |
+  | transformers' ONNX export | `{install}/envs/waypoint/bin/python` (optimum-onnx needs Transformers 4.57) |
+
+  The optional plugins and companions other skills add (Qiskit's add-ons and IBM Runtime,
+  Cirq's IonQ, AQT and Pasqal plugins, bbknn, pingouin, lifelines, the spike sorters, the BIDS
+  converters, pydicom's decoders, mlflow, captum, sb3-contrib, mp-api and more) are already
+  importable from `python3` itself.
+
+  Nothing is installed from PyPI while it runs: a package that is in none of these is not
+  available here, so say which and carry on without it.
 - **Accounts**: a service skill works with the person's account once they connect it in this
   entry's Setup; its key is then already in the variable the skill names (for example
   `BENCHLING_API_KEY`, `HF_TOKEN`). Never print a key or write it to a file. If it is not set,
