@@ -87,7 +87,7 @@ def test_plan_answer_invite_mention_and_its_workflow(ui, scripted):
     status, headers, body = raw(ui, "GET", f"/api/agents/c/{cid}/workflow")
     assert status == 200 and "attachment" in headers["Content-Disposition"]
     assert json.loads(body) == v["workflow"]
-    assert v["setup"]["model"] == CLAUDE and v["setup"]["spread_reviewers"] is True
+    assert v["setup"]["model"] == CLAUDE and v["setup"]["memory"] is True
     assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": []})[0] == 400
     # @Critic brings the Critic in: it joins, gives its verdict, leaves; Haskap replies.
     assert call(ui, "POST", f"/api/agents/c/{cid}/say",

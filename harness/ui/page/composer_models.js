@@ -45,8 +45,14 @@
 //                                 reads the lists judged for that agent; save(row) then saves the
 //                                 choice instead (a Promise of {ok, error}); effort: false leaves
 //                                 Effort out (an agent that keeps none)
+//                                 adding: true (with exclude: ["route|model"], label) picks a model
+//                                 to add to a list (an agent's roster): none is ticked, the listed
+//                                 ones are dimmed "On the list", and the choice goes to save(row)
 //   effort(cid) -> string         the effort chosen for cid ('' for the client's default; on the
 //                                 home, sent with the first message)
+//   several(cid) -> bool          more than one connection is connected (from the last lists read)
+//   spreadOn(cid) -> bool         the Spread models pill's state for cid (the home: the last choice)
+//   setSpread(cid, on) -> Promise sets it (POST /api/composer/spread): {ok, spread} | {ok: false, error}
 
 (function () {
   const STYLE = `
@@ -171,7 +177,7 @@
   const keepFolds = () => { try { localStorage.setItem(FOLD_KEY, JSON.stringify(folds)); } catch (e) { /* kept for this page only */ } };
 
   // The row in use and its section: the conversation's model on its connection.
-  function rowOf(v) {
+  function rowOfView(v) {
     const cur = (v && v.current) || {};
     const sec = ((v && v.plans) || []).find(p => p.route === cur.route);
     const row = sec ? ((sec.listing || {}).models || []).find(r => r.model === cur.model) : null;
@@ -184,7 +190,7 @@
     // Not read yet: read once (a read that failed is not asked again from here, so a label
     // drawn again after it never starts another read; opening the picker reads anew).
     if (!v) { if (!failed.has(cid || '')) load(cid); return ''; }
-    const at = rowOf(v), e = effortOf(cid), cur = v.current || {};
+    const at = rowOfView(v), e = effortOf(cid), cur = v.current || {};
     // Its row's name in the client's list ("Opus 5.5"); not in the list, the name the server
     // kept for it (harness.ui.model_picker._name); never its id, which is only in the tooltip.
     const base = (at && at.row && at.row.name) || String(cur.name || '');
@@ -201,7 +207,7 @@
   }
   // The chip's tooltip: the plan's full name and the model's id.
   function title(cid) {
-    const v = seen.get(cid || ''), at = v ? rowOf(v) : null;
+    const v = seen.get(cid || ''), at = v ? rowOfView(v) : null;
     const plan = (at && at.sec && at.sec.name) || ((v && v.current) || {}).plan || '';
     return [plan, modelId(cid)].filter(Boolean).join(' · ');
   }
@@ -274,7 +280,11 @@
   function fill(holder, o) {
     addStyle(); o = o || {};
     const cid = o.profile ? AGENT + o.profile : o.cid || '';
-    holder.classList.add('cmp-models'); holder.setAttribute('aria-label', 'Select a model');
+    // Adding to a list (o.adding, an agent's roster): nothing is "in use" and every row can be
+    // chosen, but the ones already listed (o.exclude, "route|model").
+    const adding = !!o.adding, listed = new Set(o.exclude || []);
+    const rowOf = v => (adding ? null : rowOfView(v));
+    holder.classList.add('cmp-models'); holder.setAttribute('aria-label', o.label || 'Select a model');
     let busy = false, failedRead = false, live = false, view = null, query = '', active = null, placed = false;
     // The sections and groups folded (true) or opened (false) while this pop-up is open.
     const here = {};
@@ -339,6 +349,14 @@
       // Only the picker's own reasons (plain words) are shown; anything else is said plainly.
       if (!r || !r.ok) { said.textContent = r && r.error && (r.kind === 'picker' || r.kind === 'busy') ? r.error
         : 'Couldn’t change the model right now. Try again.'; draw(v); return; }
+      if (adding) {
+        // Added to a list: nothing the composer shows changed.
+        listed.add(row.route + '|' + row.model);
+        if (typeof o.onChange === 'function') o.onChange(r.current);
+        draw(v);
+        if (typeof then === 'function') then();
+        return;
+      }
       if (!cid) homeEffort = effort || '';
       const sec = (v.plans || []).find(p => p.route === row.route) || {};
       v.current = Object.assign({}, r.current, {plan: sec.name || '', plan_short: sec.short || ''}, cid ? {} : {effort: effort || ''});
@@ -402,6 +420,11 @@
         b.setAttribute('aria-disabled', 'true'); b.dataset.unavailable = 'true';
         const t = make('span', 'cmp-mm-tag', r.tag || 'Unavailable'); t.dataset.off = 'true'; t.dataset.part = 'composer-model-tag'; l1.append(t);
         if (r.reason) b.title = r.reason;
+      } else if (adding && listed.has(sec.route + '|' + r.model)) {
+        // Already on the list being added to.
+        b.setAttribute('aria-disabled', 'true'); b.dataset.listed = 'true';
+        const t = make('span', 'cmp-mm-tag', 'On the list'); t.dataset.off = 'true'; t.dataset.part = 'composer-model-tag'; l1.append(t);
+        b.title = 'Already on this list';
       }
       w.append(l1);
       if (r.description) w.append(make('span', 'cmp-mm-desc', r.description));
@@ -662,5 +685,26 @@
     read(false);
   }
 
-  window.HaskapModelPicker = {label, title, modelId, load, fill, effort: cid => effortOf(cid || '')};
+  // Whether more than one connection is connected (the Spread models pill shows only then), from
+  // the last lists read for cid ('' the home); false until read.
+  const several = cid => !!((seen.get(cid || '') || {}).several);
+  // Whether the Spread models pill is on for cid (its conversation's own choice; on the home, the
+  // person's last choice), as last read.
+  const spreadOn = cid => !!((seen.get(cid || '') || {}).spread);
+  // Sets the pill for cid (POST /api/composer/spread; '' the home: for new conversations).
+  // Returns {ok, spread} or {ok: false, error}.
+  async function setSpread(cid, on) {
+    cid = cid || '';
+    const r = await send('/api/composer/spread', {conversation: cid, on: !!on})
+      .catch(e => ({ok: false, error: String((e && e.message) || 'Could not reach Haskap.')}));
+    if (r && r.ok) {
+      const v = seen.get(cid); if (v) v.spread = !!r.spread;
+      // The last choice is the home's too (a new conversation starts with it).
+      const home = seen.get(''); if (home) home.spread = !!r.spread;
+    }
+    return r || {ok: false, error: ''};
+  }
+
+  window.HaskapModelPicker = {label, title, modelId, load, fill, effort: cid => effortOf(cid || ''),
+    several, spreadOn, setSpread};
 })();

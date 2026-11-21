@@ -1,7 +1,8 @@
 // harness/ui/page/myagents.js
 // Purpose: Agents and workflows (the sidebar's page, #agent-profiles): every agent and workflow as
-//   a card; View agent (with Change for its model, Delete, and Duplicate and Export for an agent
-//   of the person's, and the skills it carries); View workflow and View graph; the split button's
+//   a card; View agent (with Change for its model, its models in order to reorder, add and remove
+//   (its roster, which the composer's Spread models pill picks from), Delete, and Duplicate and
+//   Export for an agent of the person's, and the skills it carries); View workflow and View graph; the split button's
 //   New agent and New workflow (made through Haskap, in a conversation that opens with Haskap's own
 //   message: page/new_planner.js), Import and Export; and the import and export dialogs.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html renderProfilesPage
@@ -212,6 +213,25 @@ const AW_CSS = `
 .aw-agent .aw-change:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:min(4px,var(--r-cap))}
 .aw-maker{color:var(--link)}
 .aw-agent .aw-acts2 .aw-del{margin-left:auto}
+/* View agent's roster: its models in order, each with a grip, Move up, Move down and Remove. */
+.aw-roster{display:grid;gap:8px;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.aw-roster h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
+.aw-roster-lead{margin:0;font-size:13px;color:var(--dim);text-wrap:pretty}
+.aw-roster-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:min(12px,var(--r-cap));overflow:hidden;background:var(--raised)}
+.aw-roster-row{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 6px 4px 12px;border-top:1px solid var(--line-soft);font-size:14px}
+.aw-roster-row:first-child{border-top:0}
+.aw-roster-row[data-dragging=true]{opacity:.5}
+.aw-roster-row[data-over=true]{box-shadow:inset 0 2px 0 var(--accent)}
+.aw-roster-grip{color:var(--dim);cursor:grab;user-select:none}
+.aw-roster-words{flex:1;min-width:0;overflow-wrap:anywhere}
+.aw-roster-n{color:var(--dim)}.aw-roster-plan{color:var(--dim);font-size:12.5px}
+.aw-roster .aw-roster-btn{width:32px;min-width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:min(8px,var(--r-cap));background:transparent;color:var(--dim);font-size:15px;display:grid;place-items:center;cursor:pointer}
+.aw-roster .aw-roster-btn:hover:not(:disabled){background:var(--line-soft);color:var(--ink)}
+.aw-roster .aw-roster-btn:disabled{opacity:.35;cursor:default}
+.aw-roster .aw-roster-btn:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
+.aw-roster-none{padding:10px 12px;font-size:13.5px;color:var(--dim)}
+.aw-roster > button{justify-self:start}
+.aw-roster-said{margin:0;font-size:12.5px;color:var(--dim)}.aw-roster-said:empty{display:none}
 .aw-card{position:relative}
 .aw-card .aw-card-more{position:absolute;top:10px;right:10px;width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:var(--r-box);
   background:none;color:var(--dim);font-size:16px;line-height:1;display:grid;place-items:center;cursor:pointer}
@@ -335,17 +355,30 @@ function awViewAgent(a, opts){
       change.dataset.part = 'agent-change-model'; change.setAttribute('aria-label', 'Change ' + a.name + '’s model');
       change.setAttribute('aria-haspopup', 'dialog'); change.setAttribute('aria-expanded', 'false');
       dd.append(' ', change);
-      awModelMenu(a, change, s.wrap.querySelector('.sheet'), model => {
+      awModelMenu(a, change, s.wrap.querySelector('.sheet'), (model, x) => {
         a.model = model; line.textContent = model;
         const card = document.querySelector('#agent-card-' + CSS.escape(a.id) + ' .aw-model'); if (card) card.textContent = model;
+        if (x && roster) roster.set(x.roster || []);
       });
     }
   }
+  let roster = null;
   const by = row('Made by', awMaker(a.by), a.own && a.version ? ' · version ' + a.version : ''); by.dataset.part = 'agent-by';
   if (a.joins && a.handle) {
     const dd = row('Joins', 'Type ', el('span', 'mono', '@' + a.handle), ' in any conversation'); dd.dataset.part = 'agent-joins';
   }
   s.body.append(dl);
+  // Its models, in order (its roster): reorder, add from the picker, remove.
+  if (window.HaskapModelPicker) {
+    roster = awRoster(a, s.wrap.querySelector('.sheet'), x => {
+      // Haskap's and an agent of the person's Model line is the roster's first model.
+      if (!x || !x.model) return;
+      a.model = x.model;
+      const ln = s.body.querySelector('[data-part=agent-model-line]'); if (ln) ln.textContent = x.model;
+      const card = document.querySelector('#agent-card-' + CSS.escape(a.id) + ' .aw-model'); if (card) card.textContent = x.model;
+    });
+    s.body.append(roster.el);
+  }
   // A quiet footer: an agent of the person's has Duplicate and Export; every agent but Haskap has
   // Delete.
   const acts = el('div', 'aw-acts2'); acts.dataset.part = 'agent-actions';
@@ -368,6 +401,87 @@ function awViewAgent(a, opts){
   }
   if (acts.children.length) s.body.append(acts);
   setTimeout(() => { if (!s.wrap.isConnected) return; if (opts && opts.model && change) change.click(); else close.focus(); }, 0);
+}
+
+// View agent's roster: agent a's models in order (a.roster, harness.haskap_agents.spread), each
+// row "1 · Opus 5.5 · Claude Max" (", pay per use" for a key) with a drag handle, Move up, Move
+// down and Remove, then Add a model (the composer's picker, in adding mode: the models already
+// listed dimmed). Every change is saved at once (POST /api/agents/<id>/roster) and the list drawn
+// from the answer; a refusal is said under it and the list put back. After a save the agent's
+// library row is read again and given to onSaved (its Model line). Returns {el, set(rows)}.
+function awRoster(a, sheetEl, onSaved){
+  const sec = el('section', 'aw-roster'); sec.dataset.part = 'agent-roster';
+  const title = a.id === 'haskap' ? 'Haskap’s models, in order' : 'Its models, in order';
+  const head = el('h4', null, title); head.id = 'agent-roster-head-' + a.id;
+  const lead = el('p', 'aw-roster-lead', 'Without Spread models, ' + (a.id === 'haskap' ? 'Haskap' : 'it')
+    + ' uses the first one that’s available. With Spread models on (by the message box), each agent takes the first one '
+    + 'whose model family no other agent in the conversation is using. A pay-per-use model is only used when it’s on this list.');
+  const ol = el('ol', 'aw-roster-list'); ol.dataset.part = 'agent-roster-list'; ol.setAttribute('aria-labelledby', head.id);
+  const said = el('p', 'aw-roster-said'); said.setAttribute('role', 'status'); said.dataset.part = 'agent-roster-said';
+  const add = el('button', 'ghost small', 'Add a model'); add.type = 'button'; add.dataset.part = 'agent-roster-add';
+  add.setAttribute('aria-haspopup', 'dialog'); add.setAttribute('aria-expanded', 'false');
+  let rows = (a.roster || []).slice(), busy = false, dragFrom = -1;
+  const key = r => r.route + '|' + r.model;
+  // Saves `next` (the whole list in order); the answer's list is drawn, a refusal said.
+  async function save(next, focusAt){
+    if (busy) return {ok: false, error: ''};
+    busy = true; said.textContent = '';
+    const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/roster', 'POST',
+      {models: next.map(x => ({route: x.route, model: x.model}))});
+    busy = false;
+    if (!r || !r.ok) { said.textContent = customWhy(r) || 'Not saved. Try again.'; draw(); return {ok: false, error: said.textContent}; }
+    rows = r.roster || []; a.roster = rows; draw(focusAt);
+    said.textContent = 'Saved.';
+    const lib = await api('/api/agents/library').catch(() => null);
+    const x = ((lib && lib.agents) || []).find(y => y.id === a.id);
+    if (x && typeof onSaved === 'function') onSaved(x);
+    return {ok: true};
+  }
+  const move = (i, j, focus) => { if (j < 0 || j >= rows.length || i === j) return;
+    const next = rows.slice(); const [x] = next.splice(i, 1); next.splice(j, 0, x); save(next, focus ? {i: j, what: focus} : null); };
+  function draw(focusAt){
+    ol.textContent = '';
+    if (!rows.length) {
+      const li = el('li', 'aw-roster-none', a.joins ? 'None yet: it runs on another model family than Haskap’s, chosen when it joins.'
+        : 'None yet.');
+      li.dataset.part = 'agent-roster-none'; ol.append(li);
+    }
+    rows.forEach((r, i) => {
+      const li = el('li', 'aw-roster-row'); li.dataset.part = 'agent-roster-row'; li.dataset.ref = r.ref || key(r);
+      li.draggable = true;
+      const grip = el('span', 'aw-roster-grip', '⠿'); grip.setAttribute('aria-hidden', 'true'); grip.title = 'Drag to reorder';
+      const words = el('span', 'aw-roster-words');
+      words.append(el('span', 'aw-roster-n', (i + 1) + ' · '), el('span', 'aw-roster-name', r.name || r.model),
+        el('span', 'aw-roster-plan', ' · ' + (r.plan || r.route) + (r.paid ? ', pay per use' : '')));
+      const btn = (text, label, what, go, off) => { const b = el('button', 'aw-roster-btn', text); b.type = 'button';
+        b.setAttribute('aria-label', label); b.title = label; b.dataset.part = 'agent-roster-' + what; b.disabled = !!off; b.onclick = go; return b; };
+      const up = btn('↑', 'Move ' + (r.name || r.model) + ' up', 'up', () => move(i, i - 1, 'up'), i === 0);
+      const down = btn('↓', 'Move ' + (r.name || r.model) + ' down', 'down', () => move(i, i + 1, 'down'), i === rows.length - 1);
+      const rm = btn('×', 'Remove ' + (r.name || r.model), 'remove', () => save(rows.filter((_, k) => k !== i)));
+      li.append(grip, words, up, down, rm);
+      li.addEventListener('dragstart', e => { dragFrom = i; li.dataset.dragging = 'true';
+        try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); } catch (x) { /* some browsers */ } });
+      li.addEventListener('dragend', () => { delete li.dataset.dragging; dragFrom = -1; });
+      li.addEventListener('dragover', e => { if (dragFrom >= 0) { e.preventDefault(); li.dataset.over = 'true'; } });
+      li.addEventListener('dragleave', () => { delete li.dataset.over; });
+      li.addEventListener('drop', e => { e.preventDefault(); delete li.dataset.over; const from = dragFrom; dragFrom = -1; if (from >= 0) move(from, i); });
+      ol.append(li);
+    });
+    if (focusAt) {
+      // The moved model's own button keeps the focus (or its other one at the end of the list).
+      const li = ol.children[focusAt.i];
+      const b = li && (li.querySelector('[data-part=agent-roster-' + focusAt.what + ']:not(:disabled)')
+        || li.querySelector('.aw-roster-btn:not(:disabled)'));
+      if (b) b.focus();
+    }
+  }
+  awAnchoredMenu(add, sheetEl, 'Add a model to ' + a.name + '’s list', 'agent-roster-menu', (menu, close) => {
+    window.HaskapModelPicker.fill(menu, {cid: '', close, adding: true, effort: false, label: 'Add a model',
+      exclude: rows.map(key), save: row => save([...rows, {route: row.route, model: row.model}])});
+  });
+  draw();
+  sec.append(head, lead, ol, add, said);
+  return {el: sec, set(next){ rows = (next || []).slice(); a.roster = rows; draw(); }};
 }
 
 // Delete for agent a (every agent but Haskap), as a conversation is deleted (page/trash.js
@@ -424,6 +538,33 @@ function awUndoToast(a){
 // (GET /api/agents/library) and gives it to onSaved. Escape, a click outside or Change again
 // closes it.
 function awModelMenu(a, btn, sheetEl, onSaved){
+  const saved = async () => {
+    const lib = await api('/api/agents/library').catch(() => null);
+    const x = ((lib && lib.agents) || []).find(y => y.id === a.id);
+    if (x && x.model) onSaved(x.model, x);
+  };
+  // An agent of the person's: its primary, with the backups it has saved, as they are.
+  const save = async row => {
+    const d = await api('/api/agent-profiles').catch(() => null);
+    const p = ((d && d.profiles) || []).find(x => x.id === a.profile);
+    if (!p) return {ok: false, error: 'Couldn’t read this agent’s saved models. Try again.'};
+    const backups = (((p.saved || {}).backups) || []).map(b => ({route: b.route, model: b.model}))
+      .filter(b => !(b.route === row.route && b.model === row.model));
+    const r = await customSend('/api/agent-profiles/' + encodeURIComponent(a.profile), 'PUT',
+      {primary: {route: row.route, model: row.model}, backups});
+    return r && r.ok ? {ok: true} : {ok: false, error: customWhy(r) || ''};
+  };
+  awAnchoredMenu(btn, sheetEl, a.name + '’s model', 'agent-model-menu', (menu, close) => {
+    const own = a.profile !== 'spec';
+    window.HaskapModelPicker.fill(menu, {cid: '', close, onChange: saved,
+      ...(own ? {profile: a.profile, save, effort: false} : {})});
+  });
+}
+
+// A model picker pop-up (the composer's, filled by fill(menu, close)) opened by button `btn`
+// under it (above it when there is no room), inside the pop-up's sheet `sheetEl`; Escape, a click
+// outside or the button again closes it. `label` names it, `part` is its data-part.
+function awAnchoredMenu(btn, sheetEl, label, part, fill){
   let menu = null;
   const outside = e => { if (menu && !menu.contains(e.target) && !btn.contains(e.target)) shut(false); };
   const place = () => {
@@ -441,31 +582,13 @@ function awModelMenu(a, btn, sheetEl, onSaved){
     document.removeEventListener('mousedown', outside, true); removeEventListener('resize', place);
     uiMenuClose(was); if (back) btn.focus();
   }
-  const saved = async () => {
-    const lib = await api('/api/agents/library').catch(() => null);
-    const x = ((lib && lib.agents) || []).find(y => y.id === a.id);
-    if (x && x.model) onSaved(x.model);
-  };
-  // An agent of the person's: its primary, with the backups it has saved, as they are.
-  const save = async row => {
-    const d = await api('/api/agent-profiles').catch(() => null);
-    const p = ((d && d.profiles) || []).find(x => x.id === a.profile);
-    if (!p) return {ok: false, error: 'Couldn’t read this agent’s saved models. Try again.'};
-    const backups = (((p.saved || {}).backups) || []).map(b => ({route: b.route, model: b.model}))
-      .filter(b => !(b.route === row.route && b.model === row.model));
-    const r = await customSend('/api/agent-profiles/' + encodeURIComponent(a.profile), 'PUT',
-      {primary: {route: row.route, model: row.model}, backups});
-    return r && r.ok ? {ok: true} : {ok: false, error: customWhy(r) || ''};
-  };
   btn.onclick = e => {
     if (uiMenuRepeat(e)) return;
     if (menu) { shut(true); return; }
-    menu = el('div', 'cmp-model-menu aw-model-menu'); menu.dataset.part = 'agent-model-menu';
-    menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', a.name + '’s model');
+    menu = el('div', 'cmp-model-menu aw-model-menu'); menu.dataset.part = part;
+    menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', label);
     sheetEl.append(menu); place(); btn.setAttribute('aria-expanded', 'true');
-    const own = a.profile !== 'spec';
-    window.HaskapModelPicker.fill(menu, {cid: '', close: () => shut(true), onChange: saved,
-      ...(own ? {profile: a.profile, save, effort: false} : {})});
+    fill(menu, () => shut(true));
     uiMenuOpen(menu, btn);
     menu.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); shut(true); } });
     document.addEventListener('mousedown', outside, true); addEventListener('resize', place);

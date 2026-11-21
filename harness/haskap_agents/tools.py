@@ -233,8 +233,9 @@ RESEARCH_SCHEMA = _obj({
 
 # What one survey question sets of the run's setup (harness.haskap_agents.planner.SETS): its
 # answer's option value (or the person's own words, under Other) becomes that setting.
+# (Spreading models over families is the composer's Spread models pill, not a question.)
 SETS = ("model", "second_model", "machine", "works_on", "memory", "guests",
-        "spread_reviewers", "max_usd", "licence", "install", "other")
+        "max_usd", "licence", "install", "other")
 SURVEY_SCHEMA = _obj({
     "questions": {"type": "array", "minItems": 1, "maxItems": 8, "items": _obj({
         "question": _STR,
@@ -244,7 +245,7 @@ SURVEY_SCHEMA = _obj({
                                  "step whose entry takes two, route/model, or none), machine (where it runs: \"local\" or a "
                                  "machine's id), works_on (project, documents, empty), memory "
                                  "(\"on\" or \"off\"), guests (guest ids, comma-separated, or "
-                                 "\"none\"), spread_reviewers (\"on\" or \"off\"), max_usd (a "
+                                 "\"none\"), max_usd (a "
                                  "number of US dollars), licence (whether the person's work "
                                  "is within the licence of `entry`, an entry whose licence "
                                  "limits its use: Haskap words the question and its options), "
@@ -310,8 +311,8 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
         Spec("ask_questions", "Ask the person your questions before you propose the plan, "
              "together, as numbered choices (your recommended one first; they can always type "
              "their own answer). Ask here what the run needs: the model and connection, where "
-             "it runs, what it works on, project memory, which guests check the plan, spread "
-             "reviewers, and the spending limit, each question saying what it sets. One "
+             "it runs, what it works on, project memory, which guests check the plan "
+             "and the spending limit, each question saying what it sets. One "
              "survey per turn; end your turn after asking: the answers come as the person's "
              "next message.", SURVEY_SCHEMA, conv.ask),
         Spec("propose_task", "Propose the task (goal, kill criteria, numbered assumptions) and "

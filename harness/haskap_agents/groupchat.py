@@ -7,8 +7,10 @@
 #   guest is a host agent given a skill from the catalog (the Critic: the Premortem pack's
 #   premortem skill; the Red team and the Assumption auditor: the Plan Critique pack's
 #   red-team-review and assumption-audit; the Explainer: the Explain Simply pack's
-#   explain-simply), run on a connection of another model family than the planner's where
-#   one is connected (Haskap's cross-family rule). Each mention is a cold start: a new
+#   explain-simply), run on the first available model of its roster, or with the composer's
+#   Spread models pill on, of a model family no one here uses yet (harness.haskap_agents.spread;
+#   with no roster, on a connection of another model family than the planner's where one is
+#   connected, Haskap's cross-family rule). Each mention is a cold start: a new
 #   session that sees only the task, its plan and the alternatives, the facts Haskap
 #   verified about the project (never the person's decisions or notes unless Settings,
 #   Memory says so), and the person's message, never the conversation. A guest advises only: its tools read the catalog and
@@ -39,7 +41,7 @@ import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.haskap_agents import catalog_view, hosting, tools
+from harness.haskap_agents import catalog_view, hosting, spread, tools
 from harness.haskap_agents.conversation import (
     LIMIT_KINDS,
     TURN_SECONDS,
@@ -201,12 +203,17 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
             raise AgentError(f"the {g.name} is already here")
         if len(guests) >= MAX_GUESTS:
             raise AgentError(f"a conversation can have at most {MAX_GUESTS} guests")
-        pick = hosting.choose_guest(conv.doc["connection"], available, connection)
+        # Its roster, with the conversation's Spread models pill (harness.haskap_agents.spread).
+        pick = spread.choose_guest(conv.doc, g.id, available, connection)
         guests.append({"id": g.id, "name": g.name, "invited_at": _now(), **pick})
-    # A system line, as a conversation says who comes and goes; where it runs is on its row.
-    conv.add("system", f"{g.name} joined the conversation", guest=g.id,
+    # A system line, as a conversation says who comes and goes; where it runs is on its row
+    # (and in the line when Spread chose it); a quiet line when it stays on its first model.
+    conv.add("system", spread.join_line(g.name, pick), guest=g.id,
              connection=pick["connection"], cross_family=bool(pick["cross_family"]),
-             note=str(pick.get("note") or ""))
+             note=str(pick.get("note") or ""), why=str(pick.get("why") or ""))
+    stays = spread.stays_line(g.name, pick)
+    if stays:
+        conv.add("system", stays, guest=g.id, spread=True)
     conv.save()
     return conv.view()
 
@@ -400,6 +407,7 @@ def retry(cid: str, card_id: str, *, root: Path | None = None, opener=None) -> d
         raise AgentError("there is no guest's turn to retry here")
     row = next((x for x in conv.doc.get("guests") or [] if x["id"] == card.get("guest")), None)
     rejoined = row is None
+    before = len(conv.doc.get("messages") or [])
     if rejoined:
         # It left after its turn, as every guest does: it comes back for the retry, then leaves.
         invite(cid, str(card.get("guest") or ""), root=root)
@@ -422,7 +430,7 @@ def retry(cid: str, card_id: str, *, root: Path | None = None, opener=None) -> d
                     # Nothing was sent: it did not come back after all.
                     conv.doc["guests"] = [x for x in conv.doc.get("guests") or []
                                           if x["id"] != row["id"]]
-                    conv.doc["messages"] = conv.doc["messages"][:-1]
+                    conv.doc["messages"] = conv.doc["messages"][:before]
             conv.save()
             return conv.view()
         new = _speak(conv, row, str(card.get("asked") or ""), opener)

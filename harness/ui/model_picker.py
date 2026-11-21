@@ -20,7 +20,8 @@
 #         "route" and "maker"; a list that cannot be read now is the last one read, else
 #         Haskap's pinned one (client_models.pinned_list); and, where no plan is named and the
 #         card offers the choice, plan_choice: {label ("Which ChatGPT plan?"), href (the
-#         card)}}], "pins": [{route, model}] (the starred models, newest first), "several"}
+#         card)}}], "pins": [{route, model}] (the starred models, newest first), "several",
+#         "spread" (the Spread models pill: the conversation's, else the last choice)}
 #      With profile=<agent profile id> (View agent's Change, page/myagents.js), the same lists
 #        judged for that agent's needs, and "current" its saved primary (never a conversation's).
 # POST /api/composer/model {route, model, effort, conversation}
@@ -28,6 +29,10 @@
 #        conversation ``conversation`` (when given) moves to it; 400 {"error"} when the model is
 #        not one the connection lists or Haskap cannot use it; 409 while that conversation's turn
 #        runs.
+# POST /api/composer/spread {on, conversation}
+#        200 {"ok", "spread"}: the composer's Spread models pill (harness.haskap_agents.spread)
+#        for that conversation (everyone there picks again), or for new ones without one; kept
+#        as the person's last choice. 409 while that conversation's turn runs.
 # POST /api/composer/pin {route, model, pinned}
 #        200 {"ok", "pins"}: the model starred (pinned true) or not; 400 {"error"} without one.
 #        Kept with the person's other model choices, in Haskap's state (PINS), not the browser.
@@ -446,7 +451,50 @@ def models(route: str = "", cid: str = "", refresh: bool = False, cached: bool =
     by = {p["route"]: p for p in plans}
     if cur in by:
         current = {**current, "plan": by[cur]["name"], "plan_short": by[cur]["short"]}
-    return {"current": current, "plans": plans, "pins": pins(), "several": len(plans) > 1}
+    return {"current": current, "plans": plans, "pins": pins(), "several": len(plans) > 1,
+            "spread": spread_state("" if profile != PROFILE else cid)}
+
+
+# Returns: Whether the composer's Spread models pill is on: conversation ``cid``'s own state
+#   (harness.haskap_agents.spread.is_on), or on the home (no conversation) the person's last
+#   choice, which a new conversation starts with.
+def spread_state(cid: str = "") -> bool:
+    from harness.haskap_agents import spread
+
+    if cid:
+        from harness.haskap_agents import planner
+
+        with contextlib.suppress(Exception):
+            return spread.is_on(planner.get(cid))
+    return spread.last_choice()
+
+
+# Returns: (status, POST /api/composer/spread's answer): the Spread models pill set ``on`` for
+#   conversation ``conversation`` (everyone there picks again) or, with none, for new
+#   conversations; either way kept as the person's last choice. 200 {"ok", "spread"}; 404 for a
+#   conversation that is not one; 409 while its turn runs; 400 without ``on``.
+def spread_choose(body: dict) -> tuple[int, dict]:
+    from harness.haskap_agents import spread
+
+    on, cid = body.get("on"), str(body.get("conversation") or "")
+    if not isinstance(on, bool):
+        return 400, {"error": "Say whether to spread the models.", "kind": "picker"}
+    if not cid:
+        spread.keep_choice(on)
+        return 200, {"ok": True, "spread": spread.last_choice()}
+    from harness.haskap_agents import planner
+    from harness.ui import agents_routes
+
+    if not agents_routes._ID.match(cid):
+        return 404, {"error": "no such conversation"}
+    busy = agents_routes._busy(cid)
+    if busy is not None:
+        return busy
+    try:
+        v = planner.set_spread(cid, on)
+    except Exception as exc:  # noqa: BLE001 - said in plain words
+        return 400, {"error": str(exc), "kind": "picker"}
+    return 200, {"ok": True, "spread": spread.is_on(v)}
 
 
 # Returns: (status, POST /api/composer/model's answer).
@@ -506,8 +554,12 @@ def get(handler, path: str, query: dict) -> bool:
     return True
 
 
-# Answers POST /api/composer/model and /api/composer/pin. Returns: True when it answered.
+# Answers POST /api/composer/model, /api/composer/pin and /api/composer/spread. Returns: True when
+#   it answered.
 def post(handler, path: str, body: dict) -> bool:
+    if path == "/api/composer/spread":
+        handler._json(*spread_choose(body))
+        return True
     if path == "/api/composer/pin":
         route, model = str(body.get("route") or ""), str(body.get("model") or "")
         if not route or not model or len(route) > 100 or len(model) > 300 or "|" in route:
