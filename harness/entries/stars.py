@@ -9,7 +9,8 @@
 # The rule for the default installs: an entry installs with Haskap when its repository has at
 # least DEFAULT_STARS stars, and in each shelf group the most-starred entry does too, so no group
 # starts with nothing installed. The rest stay in the Catalog, greyed, with Install. An entry
-# whose stars were not read is not installed by default and is ordered last in its group, in
+# whose stars were not read, or that has no repository to read them from (a vendor-terms entry,
+# recorded with forge null), is not installed by default and is ordered last in its group, in
 # adapters/index.yaml's order.
 
 from __future__ import annotations
@@ -47,9 +48,12 @@ def data(path: Path | None = None) -> dict:
     return got
 
 
-# Returns: Entry ``entry_id``'s star count, or None when it was not read.
+# Returns: Entry ``entry_id``'s star count, or None when it was not read, or when it has no
+#   repository to read (a vendor-terms entry, recorded with forge null).
 def count(entry_id: str) -> int | None:
     row = (data().get("entries") or {}).get(entry_id) or {}
+    if not row.get("forge"):
+        return None
     n = row.get("stars")
     return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
 

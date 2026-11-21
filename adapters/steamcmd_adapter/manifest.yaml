@@ -174,6 +174,17 @@ risk:
     - "With your Steam account signed in, it can upload builds to your game's branches and set a build live, which reaches your players: that acts in the world. Every SteamCMD command is checked first."
     - "SteamCMD updates itself from Valve's servers on its first run and whenever Valve publishes a new build, so the program that runs is newer than the pinned bootstrapper: Haskap records the version it updated to after every run, and it runs only in the sandbox, with its own folder."
     - "It runs Valve's own program, which is not open source, under the Steam Subscriber Agreement; Haskap asks before a plan uses it whether your Steam account and Steamworks agreement cover the work."
+# SteamCMD runs from its own account folder here (your Steam sign-in) on the pinned
+# 32-bit runtime installed here; a machine has neither.
+exceptions:
+  - {connection: api_key, compute: [machine], reason: "SteamCMD runs with your Steam sign-in and its 32-bit runtime, which Haskap keeps only on this computer, not on a machine."}
+  - {connection: openrouter, compute: [machine], reason: "SteamCMD runs with your Steam sign-in and its 32-bit runtime, which Haskap keeps only on this computer, not on a machine."}
+  - {connection: local, compute: [machine], reason: "SteamCMD runs with your Steam sign-in and its 32-bit runtime, which Haskap keeps only on this computer, not on a machine."}
+  - {connection: claude_sub, compute: [machine], reason: "SteamCMD runs with your Steam sign-in and its 32-bit runtime, which Haskap keeps only on this computer, not on a machine."}
+  - {connection: chatgpt_sub, compute: [machine], reason: "SteamCMD runs with your Steam sign-in and its 32-bit runtime, which Haskap keeps only on this computer, not on a machine."}
+  - {connection: kimi_sub, compute: [machine], reason: "SteamCMD runs with your Steam sign-in and its 32-bit runtime, which Haskap keeps only on this computer, not on a machine."}
+  - {connection: glm_sub, compute: [machine], reason: "SteamCMD runs with your Steam sign-in and its 32-bit runtime, which Haskap keeps only on this computer, not on a machine."}
+  - {connection: copilot_sub, compute: [machine], reason: "SteamCMD runs with your Steam sign-in and its 32-bit runtime, which Haskap keeps only on this computer, not on a machine."}
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_steamcmd.py]
   live: [claude_sub, chatgpt_sub]
