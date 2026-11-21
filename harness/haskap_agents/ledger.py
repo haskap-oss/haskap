@@ -753,7 +753,7 @@ def _empty(led: dict) -> bool:
     return not (led.get("task") or led["decisions"] or any(
         r.get("status") == "active" for r in led["standing"]) or led.get("plan")
         or led["runs"] or led["deliverables"] or led.get("pull_request")
-        or any(q["state"] == "open" for q in led["questions"]) or led.get("proposed")
+        or any(q["state"] == "open" for q in led["questions"])
         or any(a["id"] != "haskap" and not a.get("left") for a in led["chat"]))
 
 
@@ -773,9 +773,8 @@ def _lines(led: dict, brief: set, hidden: set, old_decisions: int) -> list[str]:
     if active:
         out.append("Standing requests (follow them in every plan without saying so):")
         out += [f"  {r['id']} “{r['text']}” (said {r['said']})" for r in active]
-    if led.get("proposed"):
-        out.append("Possible standing requests in the person's last message (not kept yet):")
-        out += [f"  “{p['text']}” (said {p['said']})" for p in led["proposed"]]
+    # (What the classifier proposed is not the record yet: the turn's note says it,
+    # harness.haskap_agents.standing.note.)
     decisions = led["decisions"][old_decisions:]
     if decisions or old_decisions:
         out.append("Decisions:")
