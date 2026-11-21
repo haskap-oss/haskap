@@ -45,7 +45,10 @@ class _Runner:
         env = {
             "HOME": str(s), "TMPDIR": str(s), "LANG": "C.UTF-8", "TERM": "dumb",
             "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONPATH": f"{src / 'openhands-sdk'}:{src / 'openhands-tools'}",
+            # The SDK and its tools from the read-only source, and func-timeout (its browser
+            # tool's, pinned as its lock's source archive: the manifest's data) beside them.
+            "PYTHONPATH": f"{src / 'openhands-sdk'}:{src / 'openhands-tools'}:"
+                          f"{ctx.install_dir / 'pylibs'}",
             "HASKAP_OH_MODEL": model_env.litellm_model(ctx, _protocol(ctx.model)),
             "HASKAP_OH_BASE_URL": model_env.base_url(ctx),
             "HASKAP_OH_TOKEN": ctx.proxy_token, "HASKAP_OH_HOOK": hook,
