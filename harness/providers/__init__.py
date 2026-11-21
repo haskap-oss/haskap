@@ -386,6 +386,20 @@ _ADAPTERS: tuple[Adapter, ...] = (
         notes=(("Runs through the pinned Claude Code, unmodified, against Z.ai's Anthropic-"
                 "compatible coding endpoint; usage counts against the plan's quota."),),
         regions=ZAI_CODING_REGIONS),
+    # Google's Gemini API, billed per token: chat through its documented OpenAI-compatible
+    # endpoint (ai.google.dev/gemini-api/docs/openai: base_url .../v1beta/openai/, the key as
+    # a Bearer token, its model list at .../models). An entry's own Gemini client (its
+    # generateContent, Google Search grounding, pictures and speech) reaches the native API
+    # through Haskap's Gemini route (harness.runtime.gemini) on the same key.
+    Adapter(
+        id="gemini", name="Gemini API", card="gemini", card_label="API",
+        protocols=(wire.OPENAI_CHAT,),
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        env="GEMINI_API_KEY",
+        check_url="https://generativelanguage.googleapis.com/v1beta/openai/models",
+        key_prefix=4, client_prefix="openai",
+        notes=("Pay per use on Google's Gemini API: billed per token to your Google Cloud "
+               "billing account.",)),
     # Qwen models on Alibaba Cloud Model Studio, billed per token (QWEN_API_REGIONS).
     Adapter(
         id="qwen", name="Qwen API", card="qwen", card_label="API",
@@ -439,6 +453,10 @@ CARDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("glm", "GLM (Z.ai)", (
         ("GLM is used for programming and text work. Tasks that need images go to models that "
          "read them (Anthropic, OpenAI and Kimi models)."),)),
+    ("gemini", "Gemini (Google)", (
+        ("A Gemini API key from Google AI Studio, billed to the Google Cloud project it "
+         "belongs to. Entries that use Gemini themselves (Google Search grounding, pictures, "
+         "speech) use it too, within your spending cap."),)),
     ("qwen", "Qwen (Alibaba Cloud)", (
         ("A Model Studio key works only in the region it was made in, and is billed to that "
          "Alibaba Cloud account."),)),
