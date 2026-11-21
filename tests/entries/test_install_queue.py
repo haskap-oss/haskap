@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from harness.entries import install, install_queue, registry, sizes
+from harness.entries import install, install_queue, registry, sizes, upstream
 from tests.support.install_standin import InstallStandIn
 
 GODOGEN, TYPST = "godogen", "typst"
@@ -130,6 +130,8 @@ def test_the_installer_says_its_phase_and_a_download_s_bytes(tmp_path, monkeypat
     e = registry.get("bandit")
     monkeypatch.setattr(install, "installed", lambda entry: None)
     monkeypatch.setattr(registry.Entry, "source_refusal", lambda self: "")
+    # Its pinned source is taken as fetched, so a checkout without it fetches nothing.
+    monkeypatch.setattr(upstream, "missing_source", lambda root: False)
     monkeypatch.setattr(install, "METHODS", {**install.METHODS, "pip-venv": lambda entry, **kw:
                                              (install._say("", 50, 100), "made")[1]})
     told = []

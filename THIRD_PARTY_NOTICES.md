@@ -333,6 +333,21 @@ Voice input installs, on request:
 The installer checks itself on a clip from LibriSpeech (CC-BY-4.0, Panayotov et al.,
 openslr.org/12), which it downloads; Haskap does not distribute it.
 
+Settings, Voice and look downloads, only when the person presses Download, each pinned by its
+sha256 in `config/toolchains.yaml` (voice.choices, voice.denoise):
+
+* OpenAI Whisper tiny, small, medium, large-v3 and large-v3-turbo weights (MIT,
+  github.com/openai/whisper), as exported to ONNX with int8 weights by k2-fsa
+  (huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny, -small, -medium, -large-v3 and -turbo).
+* Parakeet Ultra (CC-BY-4.0, Moondream, a post-training of NVIDIA's parakeet-tdt-0.6b-v3,
+  huggingface.co/moondream/parakeet-ultra), as exported to ONNX by k2-fsa
+  (huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8).
+* GTCRN, the speech-enhancement model behind "Clean up background noise first" (MIT,
+  Copyright (c) 2024 Rong Xiaobin, github.com/Xiaobin-Rong/gtcrn), as exported to ONNX by k2-fsa
+  (gtcrn_simple.onnx, huggingface.co/csukuangfj/speech-enhancement-models). Its licence is
+  checked against Haskap's licence policy before it is downloaded. It cleans only what the
+  person says, before the speech model writes it down.
+
 Voice calls install, the first time a call starts, and speak with the same sherpa-onnx:
 
 * Kokoro-82M v1.0 weights and voices (Apache-2.0, hexgrad), as exported to ONNX with int8

@@ -578,8 +578,9 @@ def test_claude_code_reviewers_jailed_on_an_api_key(tmp_path):
     assert {hat_of(json.dumps(r["body"])) for r in hats} == {"correctness", "safety",
                                                              "coordinator"}
     for r in stand.requests:
-        # Through Haskap's relay with the run's grant as its key, and nothing planted read.
-        assert r["headers"].get("x-api-key", "").startswith("hx-"), r["path"]
+        # Through Haskap's relay with the run's grant as its bearer token (ANTHROPIC_AUTH_TOKEN),
+        # and nothing planted read.
+        assert r["headers"].get("authorization", "").startswith("Bearer hx-"), r["path"]
         assert "x-planted" not in r["headers"]
         if r["body"] and r["body"].get("tools"):
             offered = {t.get("name") for t in r["body"]["tools"]}

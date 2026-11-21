@@ -11,7 +11,10 @@
 # MAX_CHUNK seconds. The engine runs in a new confined process per clip (harness.runtime.confined_driver:
 # Landlock, seccomp with no network, its CPU, memory, wall time and output limits), reading the
 # engine and model folders and nothing of Haskap's data; the audio goes in on its stdin and is
-# never written to disk. Nothing leaves this computer.
+# never written to disk. Nothing leaves this computer. With "Clean up background noise first" on
+# (harness.voice.denoise), the same confined process first cleans the clip with the pinned
+# speech-enhancement model, and the speech model reads the cleaned clip; a chosen model's files
+# are checked against their pins before it is used (harness.voice.choices.check_files).
 #
 # Transcription by a provider is not built: none of Haskap's connections offers it yet, so
 # source="provider" is refused in words (VoiceError kind "not_built").
@@ -163,24 +166,35 @@ def choose_model(rt: runtime.Runtime) -> runtime.Model:
     if own is not None:
         return own
     chosen, _notice = choices.in_use()
-    return rt.model if chosen is None or chosen.default else choices.model_of(chosen, rt)
+    if chosen is None or chosen.default:
+        return rt.model
+    model = choices.model_of(chosen, rt)
+    # Checked against its pins before it is used (each file hashed once per size and mtime): a
+    # model whose files changed is not used, and the default is.
+    why = choices.check_files(chosen, model)
+    if why:
+        choices.mark_failed(chosen.id, f"{chosen.name} is not the pinned model: {why}")
+        return rt.model
+    return model
 
 
 # Returns: The confined driver of voice input on Haskap's interpreter, reading the engine and
 #   model folders (and the owner's model files).
-def driver(rt: runtime.Runtime, model: runtime.Model):
+def driver(rt: runtime.Runtime, model: runtime.Model, clean: Path | None = None):
     from harness.runtime import confined_driver as confined
 
     return confined.Driver(files=((HERE / "driver.py", "haskap_voice_driver.py"),),
                            python=Path(sys.executable), flags=("-I", "-S", "-B"),
-                           shown=(rt.home, *model.files()), mark=RESULT_MARK, name="voice")
+                           shown=(rt.home, *model.files(), *((clean,) if clean else ())),
+                           mark=RESULT_MARK, name="voice")
 
 
-# Runs the confined driver on the clip's chunks with model.
+# Runs the confined driver on the clip's chunks with model; with clean (the noise filter's model
+#   file), the driver cleans the clip with it first and the speech model reads the cleaned clip.
 # Returns: The driver's answer ({"ok", "text", "language"} or {"ok": False, "error", "stage"}).
 # Errors: VoiceError "failed" when the engine cannot be confined here.
 def _run(clip: Clip, model: runtime.Model, rt: runtime.Runtime, language: str,
-         cancel: threading.Event | None) -> dict:
+         cancel: threading.Event | None, clean: Path | None = None) -> dict:
     from harness.runtime import confined_driver as confined
 
     pcm = clip.samples if sys.byteorder == "little" else array.array("h", clip.samples)
@@ -194,10 +208,13 @@ def _run(clip: Clip, model: runtime.Model, rt: runtime.Runtime, language: str,
            "rate": clip.rate, "chunks": chunks(clip, CHUNK_SECONDS.get(model.kind, (MIN_CHUNK,
                                                                                   MAX_CHUNK))),
            "threads": min(4, os.cpu_count() or 1), "pcm": base64.b64encode(pcm.tobytes()).decode()}
+    if clean is not None:
+        req["denoise"] = {"kind": "gtcrn", "model": str(clean)}
     try:
         return confined.request(req, cwd=rt.home, writable=[],
-                                readable=[rt.home, *model.files()], limits=limits(model),
-                                cancel=cancel, driver=driver(rt, model))
+                                readable=[rt.home, *model.files(), *((clean,) if clean else ())],
+                                limits=limits(model), cancel=cancel,
+                                driver=driver(rt, model, clean))
     except confined.Unavailable as exc:
         raise VoiceError("failed", f"The speech engine cannot be confined here, so it does not "
                                    f"run: {exc}") from None
@@ -215,22 +232,45 @@ def speech_only(text: str) -> str:
     return left if any(ch.isalnum() for ch in left) else ""
 
 
+# Returns: The noise filter's model file to clean a clip with: denoise None follows the switch
+#   (harness.voice.denoise.in_use; never for an install's own check, use_owner False); False
+#   none; True the installed model whatever the switch says (Try it); a Path that file (the
+#   filter's own install check).
+# Errors: VoiceError "unavailable" when True and it is not downloaded or not the pinned file.
+def _cleaner(denoise, use_owner: bool) -> Path | None:
+    from harness.voice import denoise as filt
+
+    if denoise is None:
+        return filt.in_use() if use_owner else None
+    if denoise is False:
+        return None
+    if denoise is True:
+        f = filt.model_file()
+        why = filt.check_file(f) if f is not None else "it is not downloaded"
+        if why:
+            raise VoiceError("unavailable", f"The noise filter cannot be used: {why}.")
+        return f
+    return Path(denoise)
+
+
 # Turns a clip into text on this computer.
 # Inputs: data is the WAV file's bytes; source "local" (the only one built); language a
 #   Whisper language code, or "" to let the model tell; cancel stops the engine; rt is the
 #   installation (runtime.find() when None); use_owner=False keeps to rt's model (the pinned
-#   default, or the model being checked by an install), with no fallback.
+#   default, or the model being checked by an install), with no fallback; denoise as _cleaner
+#   (by default the noise filter cleans the clip first when its switch is on: speech
+#   recognition only).
 # A model chosen in Settings that gives no text (it does not load, or stops at a limit) is
 #   recorded as failed (harness.voice.choices.mark_failed) and the clip is turned into text with
 #   the default instead; the answer's "notice" says so in plain words.
-# Returns: {"text", "language", "audio_seconds", "seconds", "model", "own_model", "silent"},
-#   and "notice" after a fallback.
+# Returns: {"text", "language", "audio_seconds", "seconds", "model", "own_model", "silent",
+#   "cleaned" (whether the noise filter cleaned it)}, and "notice" after a fallback.
 # Errors: VoiceError (its kind says why): not installed, not a clip this reads, too long, the
 #   owner's model unusable, a provider asked for, or the engine gave no text (stopped at a
 #   limit, crashed, confinement unavailable here).
 def transcribe(data: bytes, *, source: str = "local", language: str = "",
                cancel: threading.Event | None = None, rt: runtime.Runtime | None = None,
-               use_owner: bool = True) -> dict:
+               use_owner: bool = True, denoise=None) -> dict:
     if source == "provider":
         raise VoiceError("not_built", "Transcription by a provider is not built: none of "
                                       "Haskap's connections offers it yet. Voice input runs on "
@@ -243,16 +283,17 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
     if rt is None:
         raise VoiceError("unavailable", runtime.preflight()["detail"])
     model = choose_model(rt) if use_owner else rt.model
+    clean = _cleaner(denoise, use_owner)
     base = {"audio_seconds": round(clip.seconds, 2), "model": model.name,
-            "own_model": model.owner}
+            "own_model": model.owner, "cleaned": clean is not None}
     if not chunks(clip):
         return {"text": "", "language": "", "silent": True,
                 "seconds": round(time.monotonic() - started, 3), **base}
-    got = _run(clip, model, rt, language, cancel)
+    got = _run(clip, model, rt, language, cancel, clean)
     if not got.get("ok") and language and not (cancel is not None and cancel.is_set()):
         # A language the model does not know (a browser's rarer code): let it tell instead.
         language = ""
-        got = _run(clip, model, rt, language, cancel)
+        got = _run(clip, model, rt, language, cancel, clean)
     notice = ""
     if not got.get("ok") and use_owner and not model.owner and model.id and \
             model != rt.model and not (cancel is not None and cancel.is_set()):
@@ -263,7 +304,7 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
                   "You can choose a speech model again in Settings, Voice and look.")
         model = rt.model
         base.update({"model": model.name, "own_model": False})
-        got = _run(clip, model, rt, language, cancel)
+        got = _run(clip, model, rt, language, cancel, clean)
     if not got.get("ok"):
         raise VoiceError("failed", "The speech engine gave no text: "
                                    + str(got.get("error") or "no answer")[:400])

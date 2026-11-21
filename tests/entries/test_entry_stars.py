@@ -44,6 +44,16 @@ def test_every_listed_entry_has_its_stars_and_the_day_they_were_read():
     assert set(rows) <= set(registry.entries()), "stars of an entry no longer listed"
 
 
+def test_an_entry_with_no_repository_is_last_and_never_a_default():
+    # A vendor-terms entry (its upstream is its maker's terms page) is recorded with no forge:
+    # it counts as unread, so it is ordered last and setup does not install it by default.
+    rows = json.loads(stars.DATA.read_text())["entries"]
+    for i in ("android-sdk", "steamcmd"):
+        assert rows[i]["forge"] is None and rows[i]["why"], i
+        assert stars.count(i) is None, i
+    assert not {"android-sdk", "steamcmd"} & set(stars.defaults(registry.entries()))
+
+
 def test_a_group_is_ordered_by_stars_most_first_and_unread_last(monkeypatch):
     monkeypatch.setattr(stars, "count", {"a": 10, "b": 300, "c": None, "d": 300, "e": None}.get)
     assert stars.order(["a", "b", "c", "d", "e"]) == ["b", "d", "a", "c", "e"]
