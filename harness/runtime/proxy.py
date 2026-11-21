@@ -33,6 +33,7 @@ import functools
 import http.client
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -217,6 +218,11 @@ HOLD_POLL_S = 0.25
 
 # The provider-hosted tools a request can ask for, by the name Haskap gives each: tools
 # the provider runs itself, so neither the sandbox nor the network rules see them.
+# OpenRouter's public model listings a tool may read through the proxy (_openrouter_listing):
+# its models, its picture models, and one model's endpoints.
+_OPENROUTER_LISTING = re.compile(
+    r"^/(models|images/models)(/[A-Za-z0-9._:~-]+){0,3}/?$")
+
 HOSTED_TOOLS = ("web_search", "web_fetch", "code_execution", "file_search",
                 "image_generation", "mcp")
 
@@ -1190,6 +1196,8 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         from harness.entries import search_service
 
+        if self._openrouter_listing():
+            return
         if not search_service.claims_get(self):
             payload = b'{"error": {"message": "not found"}}'
             with contextlib.suppress(OSError):
@@ -1207,6 +1215,55 @@ class _Handler(BaseHTTPRequestHandler):
             search_service.handle_searxng(self)
         finally:
             self.state.busy(False)
+
+    # Answers a GET of OpenRouter's public model listings (/models, /images/models and a model's
+    # /endpoints: what a tool whose openrouter.ai is intercepted reads to choose its parameters)
+    # on a grant on the OpenRouter connection while that connection may send: fetched from
+    # OpenRouter with no key (they are public and cost nothing), and recorded.
+    # Returns: Whether the GET was one (answered here); False leaves it to do_GET.
+    def _openrouter_listing(self) -> bool:
+        from harness.paths import is_loopback, local_only
+        from harness.runtime import dispatch_gate, switchgate
+
+        route = self.path.split("?", 1)[0]
+        if not _OPENROUTER_LISTING.match(route):
+            return False
+        token = self._presented_token()
+        grant = self.state.grant_for(token) if token else None
+        if grant is None or grant.adapter != "openrouter" or self.state.refusal_of(grant):
+            return False
+        call = CallRecord(grant_id=grant.grant_id, role=grant.role, builder_id=grant.builder_id,
+                          provider="openrouter", route=route, status=0)
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        try:
+            ok = dispatch_gate.decide("openrouter", purpose=dispatch_gate.MODEL,
+                                      auth=grant.auth, mode="client").ok
+        except switchgate.Unknown:
+            ok = False
+        a = providers.adapter("openrouter")
+        base = UPSTREAM.get("openrouter") or (a.endpoint("") if a is not None else "")
+        if not ok or not base or (local_only() and not is_loopback(base)):
+            self._reject(403, "OpenRouter may not be reached now; not sent", call)
+            return True
+        req = urllib.request.Request(base + self.path, headers={
+            "Accept": "application/json", "User-Agent": "Haskap"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                status, out = r.status, r.read(16 * 1024 * 1024)
+        except urllib.error.HTTPError as e:
+            status, out = e.code, e.read(1024 * 1024)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            self._reject(502, f"upstream unreachable: {exc}", call)
+            return True
+        call.status, call.calculated_usd = status, 0.0
+        self.state.record(call)
+        with contextlib.suppress(OSError):
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+        return True
 
     # Handles one model request (_post), with this thread marked busy until it is
     # recorded, so a stopping proxy can end it and wait for it (cut_upstream).
@@ -1278,6 +1335,10 @@ class _Handler(BaseHTTPRequestHandler):
             # An entry's own Gemini client (harness.runtime.gemini): paid by the Gemini API
             # key, whatever the run's own connection is.
             return self._gemini(grant, route, got)
+        if route == "/images" and grant is not None and grant.adapter == "openrouter":
+            # OpenRouter's own Image API, from a tool whose openrouter.ai is intercepted
+            # (harness.runtime.openrouter_images).
+            return self._image_native(grant, route)
         if route in images_mod.ROUTES:
             # An entry's images (harness.runtime.images): paid by the connection that makes
             # them, whatever the run's own connection is.
@@ -1608,6 +1669,8 @@ class _Handler(BaseHTTPRequestHandler):
             req = images_mod.read(raw, kind)
         except images_mod.ImageError as exc:
             return self._reject(400, f"the request could not be read: {exc}", call)
+        if provider == "openrouter":
+            return self._image_openrouter(grant, call, req, kind)
         price = images_mod.price_of(provider, req.model)
         call.model = f"{provider}/{req.model}"
         if price is None:
@@ -1681,6 +1744,205 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
                                           else None) or ("text/event-stream" if req.stream
                                                          else "application/json"))
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    # Answers an Images API request whose paying connection is OpenRouter (no OpenAI key): sent
+    # as one OpenRouter chat request per picture asked for (harness.runtime.openrouter_images),
+    # answered in the Images API's shape. Refused unsent for a model OpenRouter's pinned list has
+    # no picture price for, or for what its picture models cannot do (a mask).
+    def _image_openrouter(self, grant: Grant, call: CallRecord, req, kind: str) -> None:
+        from harness.runtime import openrouter_images as ori
+
+        model = ori.model_for(req.model)
+        call.model = f"openrouter/{model or req.model}"
+        if not model:
+            return self._reject(400, f"no price is pinned for the image model {req.model} on "
+                                     "OpenRouter, so its cost cannot be bounded; not sent", call)
+        try:
+            plan = ori.plan(req, req.body, req.content_type, model)
+        except (ori.ImageError, ValueError) as exc:
+            return self._reject(400, f"{exc}; not sent", call)
+
+        def settle(outs):
+            docs, spent, failed = [], 0.0, None
+            for status, out in outs:
+                try:
+                    doc = json.loads(out)
+                except (ValueError, TypeError):
+                    doc = None
+                cost = ori.cost_of(model, doc) if isinstance(doc, dict) else None
+                if status == 200 and isinstance(doc, dict):
+                    docs.append(doc)
+                    spent += plan.worst_each if cost is None else cost
+                else:
+                    failed = failed or (status, out)
+                    spent += cost if cost is not None else (
+                        0.0 if status in NOT_PROCESSED else plan.worst_each)
+            if failed and not docs:
+                return failed[0], failed[1], "application/json", spent
+            return (200, ori.answer(docs, req.stream),
+                    "text/event-stream" if req.stream else "application/json", spent)
+
+        return self._paid_pictures(grant, call, plan.worst_each, list(plan.requests),
+                                   "/chat/completions", settle, images_asked=req.n,
+                                   images_given=req.given)
+
+    # Answers OpenRouter's own Image API (POST /images, a tool's intercepted openrouter.ai) on a
+    # grant on the OpenRouter connection: read for its model and counts, refused unsent without a
+    # pinned picture price, passed on as sent, charged at the cost OpenRouter reports (its worst
+    # case when it reports none).
+    def _image_native(self, grant: Grant | None, route: str) -> None:
+        from harness.runtime import openrouter_images as ori
+
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider="openrouter", route=route, status=0)
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        refusal = self.state.cap_refusal(grant)
+        if refusal:
+            return self._reject(400, refusal, call)
+        refusal = self._picture_payer_refusal(grant, "openrouter")
+        if refusal:
+            return self._reject(403, refusal, call)
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        try:
+            req = ori.read_native(raw)
+        except ori.ImageError as exc:
+            return self._reject(400, f"{exc}; not sent", call)
+        call.model = f"openrouter/{req.model}"
+
+        def settle(outs):
+            status, out = outs[0]
+            cost = ori.native_cost(out)
+            return status, out, "application/json", (
+                cost if cost is not None else 0.0 if status in NOT_PROCESSED else req.worst)
+
+        return self._paid_pictures(grant, call, req.worst, [raw], ori.NATIVE_ROUTE, settle,
+                                   images_asked=req.n, images_given=req.given)
+
+    # Returns: Why ``provider`` may not pay for a grant's pictures now (its key not held, or its
+    #   connection's dispatch decision), or "".
+    def _picture_payer_refusal(self, grant: Grant, provider: str) -> str:
+        from harness.runtime import dispatch_gate, switchgate
+
+        if not self.state.upstream_key(provider) or provider in self.state.dropped:
+            from harness.runtime import images as images_mod
+
+            return images_mod.CONNECT
+        try:
+            d = dispatch_gate.decide(provider, purpose=dispatch_gate.MODEL, auth=grant.auth,
+                                     mode="client")
+        except switchgate.Unknown as exc:
+            return f"{exc}; not sent"
+        return "" if d.ok else d.reason.rstrip(".") + ". Not sent."
+
+    # Sends picture requests ``bodies`` to OpenRouter's ``path`` for ``grant``, in order: each
+    # counted against the run's request limit, all reserved together at ``worst_each`` apiece
+    # inside the run's spending limit and the day's cap on keys, then sent with the OpenRouter
+    # key (stopping at the first that fails); ``settle`` turns the answers ([(status, bytes)])
+    # into (status, body, content type, dollars spent). A request sent with no answer is charged
+    # at its worst case. Recorded once, and answered.
+    def _paid_pictures(self, grant: Grant, call: CallRecord, worst_each: float, bodies: list,
+                       path: str, settle, *, images_asked: int, images_given: int) -> None:
+        from harness.runtime import key_spend_cap, switchgate
+        from harness.subscription import request_limit
+
+        call.provider, call.billing = "openrouter", "api"
+        call.call_id = grant.call_id
+        call.request_id = "req-" + secrets.token_hex(6)
+        ids = [call.request_id] + ["req-" + secrets.token_hex(6) for _ in bodies[1:]]
+        taken: list[str] = []
+
+        def give_back(keep: int = 0) -> None:
+            for rid in taken[keep:]:
+                request_limit.untake(rid)
+
+        for rid in ids:
+            refusal = request_limit.take_one(rid, note=grant.note)
+            if refusal:
+                give_back()
+                return self._reject(400, refusal, call)
+            taken.append(rid)
+        worst = worst_each * len(bodies)
+        refusal = key_spend_cap.refusal(worst)
+        reserved = None
+        ledger = self.state.ledger
+        if not refusal and ledger is not None:
+            _limit, reserved, refusal, _waited = ledger.reserve_request(
+                call_id=grant.call_id, request_id=call.request_id, input_usd=worst,
+                output_rate=0.0, requested=1, minimum=1)
+        self.state.record_sent({
+            "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
+            "role": grant.role, "provider": "openrouter", "model": call.model, "kind": "images",
+            "images_asked": images_asked, "images_given": images_given,
+            "bound_usd": round(reserved if reserved is not None else worst, 6),
+            "refused": refusal})
+        call.reserved_usd = round(reserved, 6) if reserved is not None else None
+        if refusal:
+            give_back()
+            if ledger is not None:
+                ledger.refuse(grant.call_id, refusal)
+            return self._reject(400, refusal, call)
+        key = self.state.upstream_key("openrouter") or ""
+        outs: list = []
+        lost = 0
+        saved, self.path = self.path, path
+        try:
+            for body in bodies:
+                try:
+                    status, out, _headers = self._forward("openrouter", key, body, stream=False,
+                                                          auth=grant.auth)
+                except (switchgate.Refused, switchgate.Unknown) as exc:
+                    if not outs:
+                        give_back()
+                        if ledger is not None:
+                            ledger.request_done(grant.call_id, call.request_id, 0.0)
+                        return self._reject(503 if isinstance(exc, switchgate.Unknown) else 403,
+                                            f"{exc}; not sent", call)
+                    break
+                except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+                    lost = 1
+                    if not outs:
+                        if ledger is not None:
+                            ledger.request_done(grant.call_id, call.request_id, None)
+                        key_spend_cap.add(worst_each)
+                        give_back(1)
+                        return self._reject(502, f"upstream unreachable: {exc}", call)
+                    break
+                if not isinstance(out, bytes):
+                    try:
+                        out = out.read()
+                    finally:
+                        with contextlib.suppress(Exception):
+                            out.close()
+                outs.append((status, out))
+                if status != 200:
+                    break
+        finally:
+            self.path = saved
+        give_back(len(outs) + lost)
+        status, out, kind, spent = settle(outs)
+        spent += lost * worst_each
+        call.status = status
+        call.calculated_usd = round(spent, 6)
+        call.exceeded = bool(reserved is not None and spent > reserved + 1e-9)
+        if ledger is not None:
+            ledger.request_done(grant.call_id, call.request_id, spent, grant.role, call.model)
+        key_spend_cap.add(spent)
+        self.state.record(call)
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)

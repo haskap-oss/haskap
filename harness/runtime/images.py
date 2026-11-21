@@ -1,7 +1,8 @@
 # harness/runtime/images.py
 # Purpose: Images an entry makes, through Haskap's proxy: OpenAI's Images API (/images/generations
 #   as JSON, /images/edits as JSON or multipart with the pictures it is given), on the run's
-#   grant, paid by the connection that can make images (an OpenAI API key), whatever provider the
+#   grant, paid by the connection that can make images (an OpenAI API key, else an OpenRouter
+#   key through harness.runtime.openrouter_images), whatever provider the
 #   run's text model is on. Each request is read for its model, how many pictures it asks for and
 #   how many it gives, reserved at its worst case from the pinned prices
 #   (config/image-prices.yaml) inside the run's API spending limit, and charged from the usage
@@ -26,11 +27,13 @@ import yaml
 ROUTES = ("/images/generations", "/images/edits")
 PRICES_FILE = Path(__file__).resolve().parents[2] / "config" / "image-prices.yaml"
 # The connections that make images, in the order one is chosen, and each one's name.
-PAYERS = ("openai",)
-PAYER_NAMES = {"openai": "your OpenAI API key"}
+# An OpenRouter key makes them with OpenRouter's picture models, at the prices of its pinned
+# list (harness.runtime.openrouter_images).
+PAYERS = ("openai", "openrouter")
+PAYER_NAMES = {"openai": "your OpenAI API key", "openrouter": "your OpenRouter key"}
 # What an entry says when no connection that makes images is connected (never silently off).
-CONNECT = ("Images are made with an OpenAI API key, and none is connected: connect one in "
-           "Settings, Model providers, to make images.")
+CONNECT = ("Images are made with an OpenAI API key or an OpenRouter key, and neither is "
+           "connected: connect one in Settings, Model providers, to make images.")
 
 
 class ImageError(ValueError):
