@@ -271,7 +271,7 @@
 .g-panel dl{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;margin:12px 0 0}
 .g-panel dt{color:var(--dim);font-size:12.5px} .g-panel dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .g-panel .g-sub{color:var(--dim);font-size:12.5px;margin-top:3px}
-.g-panel .g-note{margin-top:10px;padding:8px 10px;border-radius:var(--r-box);background:var(--panel);border-left:3px solid var(--pend);font-size:13px}
+.g-panel .g-note{margin-top:10px;padding:8px 10px;border-radius:var(--r-box);background:var(--panel);border-left:3px solid var(--pend);font-size:13px;white-space:pre-line}
 .g-panel .g-note.t-err{border-left-color:var(--st-failed)} .g-panel .g-note.t-warn{border-left-color:var(--st-warning)}
 .g-panel h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
 .g-panel ul{margin:0;padding-left:18px} .g-panel li{margin:3px 0}

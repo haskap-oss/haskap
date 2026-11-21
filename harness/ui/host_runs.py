@@ -1714,6 +1714,36 @@ _NODE_STATE = {"completed": "completed", "passed": "completed", "accept": "compl
                "revise": "completed", "cannot_verify": "warning"}
 
 
+# Adds one live signal to a step's "What it is doing now" lines. Model requests in a row to the
+# same model become one line ("Asking gpt-6-luna · 3 requests · 1,200 tokens in, 300 out")
+# instead of one near-identical line per request; any other signal is its own line.
+# Inputs: lines is the step's list so far, each {"text"} or, for a run of model requests,
+#   {"model", "n", "tin", "tout", "refused"} (changed in place); ev a harness.entries.signals event.
+def _doing_now(lines: list[dict], ev: dict) -> None:
+    if ev.get("kind") != "model" or ev.get("safety"):
+        lines.append({"text": str(ev.get("text") or "")})
+        return
+    model = str(ev.get("model") or "").split("/", 1)[-1] or "the model"
+    last = lines[-1] if lines and lines[-1].get("model") == model else None
+    if last is None:
+        last = {"model": model, "n": 0, "tin": 0, "tout": 0, "refused": False}
+        lines.append(last)
+    last["n"] += 1
+    last["tin"] += int(ev.get("tokens_in") or 0)
+    last["tout"] += int(ev.get("tokens_out") or 0)
+    last["refused"] = int(ev.get("status") or 0) >= 400
+
+
+# Returns: One "What it is doing now" line, as the details panel shows it.
+def _doing_line(x: dict) -> str:
+    if "model" not in x:
+        return x["text"]
+    out = f"Asking {x['model']} · {x['n']} request{'s' if x['n'] != 1 else ''}"
+    if x["tin"] or x["tout"]:
+        out += f" · {x['tin']:,} tokens in, {x['tout']:,} out"
+    return out + (" · the last one was refused" if x["refused"] else "")
+
+
 # Returns: (status, GET /api/entry-runs/<id>/graph): the run's workflow drawn as its plan was
 #   (harness.ui.plan_graph.of_workflow), live: each step's state from its records (working,
 #   completed, failed, waiting for you), each entry's own steps as its live signals follow them
@@ -1752,10 +1782,10 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
     g = plan_graph.of_workflow(wf, states)
     dgroups = dv.of_run(folder)["groups"]
     made = {d["node"]: d for grp in dgroups for d in grp["deliverables"]}
-    recent: dict[str, list[str]] = {}
+    recent: dict[str, list[dict]] = {}
     for ev in live["events"]:
         if ev.get("node") and ev["kind"] in ("model", "tool", "command", "file", "note", "check"):
-            recent.setdefault(ev["node"], []).append(ev["text"])
+            _doing_now(recent.setdefault(ev["node"], []), ev)
     for n in g["nodes"]:
         nid = n["id"]
         node = nid[3:] if nid.startswith("wf:") else nid.split("/", 1)[0]
@@ -1766,7 +1796,7 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
         if own and step.get("current") == own or nid == "wf:" + node:
             lines = recent.get(node, [])[-5:]
             if lines:
-                n["detail"] = "What it is doing now:\n" + "\n".join(lines)
+                n["detail"] = "What it is doing now:\n" + "\n".join(map(_doing_line, lines))
             d = made.get(node)
             if d and d["items"]:
                 n["result"] = (f"{len(d['items'])} {d['kind_name'].lower()} so far" if d["set"]
