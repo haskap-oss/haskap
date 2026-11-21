@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "branch_coverage": "61/61",
+  "branch_coverage": "66/66",
   "missing": [],
   "forbidden": [],
   "undeclared": [],
@@ -157,9 +157,32 @@
         "model.reply:retry:failed_rate_limit",
         "model.reply:retry:failed_retryable",
         "model.reply:retry:http_5xx",
-        "model.reply:retry:incomplete_other",
+        "model.reply:retry:incomplete_content_filter",
         "turn.end:completed",
         "turn.next:final"
+      ]
+    },
+    {
+      "case": "incomplete",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:stop:incomplete_other",
+        "turn.end:failed"
+      ]
+    },
+    {
+      "case": "content-filter-exhausted",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:retry:incomplete_content_filter",
+        "model.reply:stop:incomplete_content_filter",
+        "turn.end:failed"
       ]
     },
     {
@@ -252,6 +275,17 @@
       ]
     },
     {
+      "case": "hook-denied",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:stop:http_fatal",
+        "turn.end:failed"
+      ]
+    },
+    {
       "case": "status-exhausted",
       "ok": true,
       "problems": [],
@@ -272,6 +306,7 @@
         "context.check:compact",
         "context.compaction:retry",
         "context.compaction:summarised",
+        "context.compaction:trimmed",
         "exec.output:whole",
         "exec.result:exited_zero",
         "hook.pre_tool_use:allowed",
@@ -281,6 +316,25 @@
         "tool.dispatch:unified_exec",
         "turn.end:completed",
         "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "compaction-fails",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "context.check:compact",
+        "context.compaction:failed",
+        "exec.output:whole",
+        "exec.result:exited_zero",
+        "hook.pre_tool_use:allowed",
+        "model.profile:direct",
+        "model.reply:completed",
+        "tool.arguments:valid",
+        "tool.dispatch:unified_exec",
+        "turn.end:failed",
         "turn.next:tool_calls"
       ]
     },
@@ -387,7 +441,7 @@
       ]
     },
     {
-      "case": "code-mode-ask",
+      "case": "code-mode-message",
       "ok": true,
       "problems": [],
       "exit_status": "completed",
@@ -395,7 +449,8 @@
         "context.check:below_limit",
         "model.profile:code_mode",
         "model.reply:completed",
-        "tool.dispatch:user_input_async",
+        "tool.arguments:invalid",
+        "tool.dispatch:send_message_async",
         "turn.end:completed",
         "turn.next:final",
         "turn.next:tool_calls"

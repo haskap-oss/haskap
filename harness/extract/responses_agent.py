@@ -2,8 +2,11 @@
 # Purpose: The reference executor for an extracted agent that speaks OpenAI's Responses API
 #   (Codex CLI's turn): the ops of its flow (build the first input items from the profile
 #   of the chosen model, take a model turn with the transport and stream retry policies of
-#   the spec, route on what the model sent, run the tool calls in order through the spec's
-#   hooks and tools, check the context window and compact it, end), on top of
+#   the spec, an error rule's item (the content filter's guidance) added to the history
+#   before its retry, route on what the model sent, run the tool calls in order through the
+#   spec's hooks and tools, check the context window and compact it (a compaction error
+#   retried, ended or, overflowing, retried with the oldest history item left out), end; the
+#   last-message file its end leaves: last_message), on top of
 #   harness.extract.executor's walk of the flow. Every prompt, tool schema, request field,
 #   output format and error text it uses is read from the spec; the tools themselves run as
 #   the spec names them: commands through bash as unified exec runs them (sessions, yield,
@@ -160,7 +163,7 @@ class _Scan:
             self.i += 1
         self.err("EOF while parsing a string")
 
-    # Returns: the object starting here, each member as (value, start, end).
+    # Returns: the object starting here, each member as (value, start, end, the key's end).
     def obj(self) -> dict:
         self.i += 1
         out: dict = {}
@@ -175,6 +178,7 @@ class _Scan:
                 self.i += 1
                 self.err("key must be a string")
             key = self.string()
+            key_end = self.i
             c = self.peek()
             if not c:
                 self.err("EOF while parsing an object")
@@ -183,7 +187,7 @@ class _Scan:
                 self.err("expected `:`")
             self.i += 1
             start = self.i
-            out[key] = (self.value(), start, self.i)
+            out[key] = (self.value(), start, self.i, key_end)
             c = self.peek()
             if not c:
                 self.err("EOF while parsing an object")
@@ -247,9 +251,11 @@ def _typed(v, rust: str) -> bool:
 
 
 # Returns: The arguments ``text`` holds as a struct with ``fields`` ({name: {type, required,
-#   optional, default}}) reads them: unknown keys ignored, defaults filled.
-# Errors: ArgsError with serde_json's message for bad JSON, a wrong type or a missing field.
-def parse_args(text: str, fields: dict) -> dict:
+#   optional, default}}) reads them: unknown keys ignored (refused when ``deny_unknown``, as
+#   serde's deny_unknown_fields does), defaults filled.
+# Errors: ArgsError with serde_json's message for bad JSON, a wrong type, an unknown field
+#   (``deny_unknown``) or a missing field.
+def parse_args(text: str, fields: dict, *, deny_unknown: bool = False) -> dict:
     s = _Scan(text)
     s.ws()
     if s.peek() != "{":
@@ -260,9 +266,12 @@ def parse_args(text: str, fields: dict) -> dict:
         s.i += 1
         s.err("trailing characters")
     out = {}
-    for name, (value, _start, end) in members.items():
+    for name, (value, _start, end, key_end) in members.items():
         f = fields.get(name)
         if f is None:
+            if deny_unknown:
+                raise ArgsError(f"unknown field `{name}`, {_one_of(list(fields))} "
+                                f"at {_pos(text, key_end)}")
             continue
         if value is None and f.get("optional"):
             out[name] = None
@@ -278,6 +287,18 @@ def parse_args(text: str, fields: dict) -> dict:
             raise ArgsError(f"missing field `{name}` at {_pos(text, s.i)}")
         out[name] = f.get("default")
     return out
+
+
+# Returns: serde's words for the fields a struct expects (its OneOf).
+def _one_of(names: list[str]) -> str:
+    quoted = [f"`{n}`" for n in names]
+    if not quoted:
+        return "there are no fields"
+    if len(quoted) == 1:
+        return f"expected {quoted[0]}"
+    if len(quoted) == 2:
+        return f"expected {quoted[0]} or {quoted[1]}"
+    return "expected one of " + ", ".join(quoted)
 
 
 # --- unified exec ---------------------------------------------------------------------------
@@ -512,16 +533,19 @@ class ResponsesExecutor(Executor):
     def _history(self) -> list:
         return self.state["history"]
 
-    # Returns: the request body of the next model request (``compact``: the compaction one).
-    def _body(self, *, compact: bool = False) -> dict:
+    # Returns: the request body of the next model request (``compact``: the compaction one,
+    #   over ``history`` when given: the turn's with items left out).
+    def _body(self, *, compact: bool = False, history: list | None = None) -> dict:
         p = self.profile
         body = {"model": self.slug}
         if p["instructions_placement"] == "instructions":
             body["instructions"] = self._t(p["instructions"])
-        body["input"] = json.loads(json.dumps(self._history()))
+        body["input"] = json.loads(json.dumps(self._history() if history is None else history))
         if compact:
-            # A compaction request offers no tools: in code mode, its tool list item stays,
-            # with no tools in it.
+            # A compaction request offers no tools: in code mode its tool list item is left
+            # out (or, as the spec says, kept with no tools in it).
+            if self.meta["compaction"].get("tool_list") == "left_out":
+                body["input"] = [i for i in body["input"] if i.get("type") != "additional_tools"]
             for item in body["input"]:
                 if item.get("type") == "additional_tools":
                     item["tools"] = []
@@ -552,6 +576,12 @@ class ResponsesExecutor(Executor):
 
     # Returns: ("ok"|"retry"|"fatal", the error kind) for Reply ``r``.
     def _classify(self, r: Reply) -> tuple[str, str]:
+        rule = self._rule(r)
+        return rule["then"], rule["kind"]
+
+    # Returns: the spec's rule (metadata.haskap.retry.errors) Reply ``r`` falls under
+    #   ({"then": "ok", "kind": "completed"} for a completed answer).
+    def _rule(self, r: Reply) -> dict:
         errs = self.meta["retry"]["errors"]
         if r.status != 200:
             code = str((r.error or {}).get("code") or "")
@@ -563,20 +593,27 @@ class ResponsesExecutor(Executor):
                     continue
                 if "codes" in rule and code not in rule["codes"] and typ not in rule["codes"]:
                     continue
-                return rule["then"], rule["kind"]
-            return errs["http_otherwise"]["then"], errs["http_otherwise"]["kind"]
+                return rule
+            return errs["http_otherwise"]
         if r.failed is not None:
             code = str(r.failed.get("code") or "")
             for rule in errs["failed"]:
                 if code in rule["codes"]:
-                    return rule["then"], rule["kind"]
-            return errs["failed_otherwise"]["then"], errs["failed_otherwise"]["kind"]
+                    return rule
+            return errs["failed_otherwise"]
         if r.incomplete:
-            rule = errs["incomplete"].get(r.incomplete, errs["incomplete"]["*"])
-            return rule["then"], rule["kind"]
+            return errs["incomplete"].get(r.incomplete, errs["incomplete"]["*"])
         if not r.completed:
-            return errs["closed_early"]["then"], errs["closed_early"]["kind"]
-        return "ok", "completed"
+            return errs["closed_early"]
+        return {"then": "ok", "kind": "completed"}
+
+    # Returns: whether Reply ``r`` overflowed the context window by one of ``codes`` (on a
+    #   failed response or an HTTP 400).
+    @staticmethod
+    def _overflowed(r: Reply, codes) -> bool:
+        if r.failed is not None:
+            return str(r.failed.get("code") or "") in codes
+        return r.status == 400 and str((r.error or {}).get("code") or "") in codes
 
     # Returns: an output item as it is kept in history (and sent back).
     def _echo(self, item: dict) -> dict:
@@ -637,6 +674,11 @@ class ResponsesExecutor(Executor):
                                     if p.get("type") == "output_text")
             elif item.get("type") not in ("reasoning", "message"):
                 self._record([("output.item", "not_offered")])
+        # An error whose rule records an item (the content filter's guidance) adds it to the
+        # history before the retry is decided.
+        record = self._rule(r).get("record")
+        if record is not None:
+            self._history().append(self._render_leaf(json.loads(json.dumps(record))))
         if verdict == "retry":
             self.state["stream_retries"] += 1
             if self.state["stream_retries"] > policy["max_retries"]:
@@ -686,15 +728,28 @@ class ResponsesExecutor(Executor):
     def _op_compact(self, node, h) -> None:
         comp = self.meta["compaction"]
         tries = 0
+        # The history the compaction request is built from: the turn's, until an overflow
+        # leaves its oldest item (after the request's prefix) out.
+        local = None
+        prefix = int(self.profile.get("prefix_items", 0))
         while True:
-            r = self._send(self._body(compact=True), "context.compaction")
+            r = self._send(self._body(compact=True, history=local), "context.compaction")
             verdict, kind = self._classify(r)
             if verdict == "ok":
                 break
+            hist = self._history() if local is None else local
+            # (The compaction prompt is one more item of its input.)
+            if comp.get("trim_codes") and self._overflowed(r, comp["trim_codes"]) \
+                    and len(hist) - prefix + 1 > 1:
+                self._record([("context.compaction", "trimmed")])
+                local = _without_first(hist, prefix)
+                tries = 0
+                continue
+            if verdict == "fatal" or tries >= self.meta["retry"]["stream"]["max_retries"]:
+                self._record([("context.compaction", "failed")])
+                raise _Failed(kind, "compaction failed")
             self._record([("context.compaction", "retry")])
             tries += 1
-            if tries > self.meta["retry"]["stream"]["max_retries"]:
-                raise _Failed(kind, "compaction failed")
             self.sleep(self.meta["retry"]["stream"]["base_delay_ms"] * 2 ** (tries - 1) / 1000)
         self._record([("context.compaction", "summarised")])
         summary = ""
@@ -978,6 +1033,15 @@ class ResponsesExecutor(Executor):
         parse_args(call.get("arguments") or "", tool["argument_fields"] or {})
         return tool["answer"]
 
+    # Tool: send_message_to_user_async (accepted at once, the turn going on; an empty message
+    # is refused).
+    def _tool_send_message_async(self, call: dict, tool: dict) -> str:
+        args = parse_args(call.get("arguments") or "", tool["argument_fields"] or {},
+                          deny_unknown=bool(tool.get("deny_unknown_fields")))
+        if not str(args.get("message") or "").strip():
+            return tool["empty"]
+        return tool["answer"]
+
     # Runs a script's nested tool call, recording no arms (the model sees only the script's
     # output). Returns: its code-mode result. Errors: code_mode._NestedError.
     def _nested_call(self, name: str, kind: str, payload):
@@ -999,8 +1063,39 @@ class _ToolFailed(Exception):
     """A tool call failed with the text the model is shown."""
 
 
+# Returns: ``history`` without its item at ``index`` and, when that item is a call or a call's
+#   output, its counterpart (as Codex's history drops its oldest item:
+#   core/src/context_manager/history.rs remove_first_item).
+def _without_first(history: list, index: int) -> list:
+    out = list(history)
+    if index >= len(out):
+        return out
+    removed = out.pop(index)
+    call_id = removed.get("call_id")
+    t = str(removed.get("type") or "")
+    if call_id is not None and t.endswith("call") != t.endswith("_output"):
+        mate = (lambda i: str(i.get("type") or "").endswith("_output")) if t.endswith("call") \
+            else (lambda i: str(i.get("type") or "").endswith("call"))
+        out = [i for i in out if not (i.get("call_id") == call_id and mate(i))]
+    return out
+
+
 def _chunk_id() -> str:
     return "".join(random.choice("0123456789abcdef") for _ in range(6))
+
+
+# Returns: What the original's last-message file holds after a turn of ``doc`` that ended with
+#   ``exit_status`` (its end node's ``last_message``): ``submission`` (the last agent message),
+#   a fixed text (''), or None when the file is not written.
+def last_message(doc: dict, exit_status: str, submission: str) -> str | None:
+    for c in (doc.get("$referenced_components") or {}).values():
+        h = (c.get("metadata") or {}).get("haskap") or {}
+        if c.get("component_type") == "EndNode" and h.get("exit_status") == exit_status:
+            rule = h.get("last_message")
+            if rule == "last_agent_message":
+                return submission
+            return rule if isinstance(rule, str) else None
+    return None
 
 
 # Returns: The Result of running ``doc`` on ``inputs`` with ``model`` (a ScriptedResponses),

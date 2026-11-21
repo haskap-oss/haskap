@@ -18,8 +18,9 @@
 #   risk check through the spec's PreToolUse hook (the entry's own hook script, which it
 #   refuses to start without), and its commands inherit the jail's environment as Codex's
 #   default policy passes it on (no variable naming a key, secret or token, so never the
-#   grant token). It writes the entry's summary output when the turn completed, as the
-#   original's -o does, and its trajectory to the node's record folder; it exits 0 when the
+#   grant token). It writes the entry's summary output as the original's -o does (the spec's
+#   end node says what: for Codex the last agent message when the turn completed, an empty
+#   file when it failed), and its trajectory to the node's record folder; it exits 0 when the
 #   turn completed, else 1 (2 when it could not start).
 # Used by: harness.host.extracted (staged into a node's folder and started by the entry
 #   broker under the entry's own Python, or the system's python3 for a Responses agent).
@@ -249,6 +250,13 @@ def _write_trajectory(req: dict, info: dict, messages: list) -> None:
         indent=1, ensure_ascii=False), encoding="utf-8")
 
 
+# Writes ``text`` to the last-message file ``req`` names, when it names one and ``text`` is
+# not None (the original writes none).
+def _write_last_message(req: dict, text: str | None) -> None:
+    if req.get("last_message") and text is not None:
+        Path(req["last_message"]).write_text(text, encoding="utf-8")
+
+
 # Runs a staged Responses agent (Codex CLI's turn) once. Returns: the exit status.
 def main_responses(staged: Path, req: dict) -> int:
     from harness.extract import agentspec, responses_agent
@@ -283,6 +291,7 @@ def main_responses(staged: Path, req: dict) -> int:
     except Exception as exc:  # noqa: BLE001 - recorded, and the run fails
         info.update(exit_status="failed", error=f"{type(exc).__name__}: {exc}"[:2000],
                     requests=model.sent, models=model.models)
+        _write_last_message(req, responses_agent.last_message(doc, "failed", ""))
         _write_trajectory(req, info, ex.state.get("history", []))
         print(f"{doc.get('name') or doc.get('id')}: failed ({info['error']})")
         return 1
@@ -293,8 +302,9 @@ def main_responses(staged: Path, req: dict) -> int:
                 requests=model.sent, models=model.models)
     if done:
         info["summary"] = submission
-        if req.get("last_message"):
-            Path(req["last_message"]).write_text(submission, encoding="utf-8")
+    # The last-message file as the original leaves it (its end node's: the last agent message
+    # when it completed; an empty file when it failed, for Codex).
+    _write_last_message(req, responses_agent.last_message(doc, result.exit_status, submission))
     _write_trajectory(req, info, ex.state.get("history", []))
     print(f"{doc.get('name') or doc.get('id')}: {result.exit_status}"
           + (f" ({result.error})" if result.error else ""))

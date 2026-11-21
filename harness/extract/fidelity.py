@@ -531,7 +531,7 @@ def run_wire_case(cfg: ExtractionConfig, suite: WireSuite, doc: dict, case: Wire
         mine_requests = model.requests
         mine_paths = {str(home): "<codex_home>", str(ws): "<cwd>",
                       str(base / "extracted"): "<run>"}
-        last_mine = result.submission if result.exit_status == "completed" else None
+        last_mine = responses_agent.last_message(doc, result.exit_status, result.submission)
         files = wire.snapshot(ws)
     problems: list[str] = []
     a = wire.normalize(o.requests, o.paths)
