@@ -91,6 +91,10 @@ entry_points:
     uses: change
     inputs:
       - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: model, kind: 3d-model, glob: model.glb}
       - {name: scene, kind: 3d-model, glob: scene.blend}

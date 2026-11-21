@@ -59,6 +59,9 @@
 #   terminal, is not among its allowed tools.
 #   Project notes from Haskap's memory (the "notes" input) are a CLAUDE.md in its scratch,
 #   given by --append-system-prompt-file; the working copy and its own CLAUDE.md are untouched.
+#   Files from the person's Library (the "library" input) are a folder outside the working
+#   copy, bound read-only and named in its task by harness.entries.run; --add-dir lets it open
+#   them.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -198,7 +201,8 @@ class _Runner:
                  "--setting-sources", "", "--settings", json.dumps(settings),
                  *mcp_args[:2], "--strict-mcp-config", "--permission-mode", "dontAsk",
                  "--allowedTools", ",".join(tools), "--disallowedTools", ",".join(denied),
-                 "--max-turns", str(MAX_TURNS), *pack_args, *_notes_args(ctx)]
+                 "--max-turns", str(MAX_TURNS), *pack_args, *_notes_args(ctx),
+                 *_library_args(ctx)]
         # Its stream (every message with its usage) kept whole in its scratch for
         # ``interpret``: a shell started as `exec`, the arguments passed as arguments.
         if plan:
@@ -351,6 +355,14 @@ def _ask_timeout_ms() -> int:
 #   folder of its scratch, never the working copy, and added to its system prompt by its
 #   documented flag, so the person's own CLAUDE.md is neither read differently nor changed;
 #   [] for a run with none.
+# Returns: The arguments that let it read the files from the person's Library it is given
+#   (its "library" input: a folder outside its working copy, which harness.entries.run binds
+#   read-only and names in its task): --add-dir, so its own permissions let it open them.
+def _library_args(ctx) -> list[str]:
+    folder = ctx.inputs.get("library")
+    return ["--add-dir", str(folder)] if folder is not None else []
+
+
 def _notes_args(ctx) -> list[str]:
     notes = ctx.inputs.get("notes")
     if notes is None:

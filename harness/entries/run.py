@@ -17,6 +17,9 @@
 #   checked against the support matrix like the first, revoked with it; its jail still has
 #   one way out, which carries both (the Claude plan's allow-list route and the proxy, for
 #   the ChatGPT plan's relay or a key).
+#   Files from the person's Library (an entry point's "library" input, manifest.LIBRARY_INPUT)
+#   are named in its task with what each is and bound read-only in its jail, outside every
+#   place it writes, whatever its adapter binds.
 # Used by: harness.loop (the adapter step), harness.cli (`harness entries run`),
 #   tests/entries.
 #
@@ -117,6 +120,34 @@ class Controls:
         self.paused = threading.Event()
 
 
+# Returns: The folder of files from the person's Library entry point ``point`` is given in
+#   ``inputs`` (its input manifest.LIBRARY_INPUT, a folder Haskap staged), resolved; None when
+#   it declares no such input or is given none.
+# Errors: EntryRefused for one that is not a folder, or is a link.
+def library_folder(point, inputs: dict) -> Path | None:
+    from harness.entries.manifest import LIBRARY_INPUT
+
+    given = inputs.get(LIBRARY_INPUT)
+    if given is None or not any(p.name == LIBRARY_INPUT for p in point.inputs):
+        return None
+    path = Path(given)
+    if path.is_symlink() or not path.is_dir():
+        raise EntryRefused("its files from your Library are not a folder Haskap made")
+    return path.resolve()
+
+
+# Returns: What the task says of the files from the person's Library in ``folder``: where each
+#   one is, read-only and outside the working copy, and what it is ("a spreadsheet").
+def library_note(folder: Path) -> str:
+    from harness.record import library_inputs
+
+    files = sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink())
+    lines = [f"- {p} ({library_inputs.words_of({'name': p.name})})" for p in files]
+    return ("Files from the person's Library, read-only (outside your working copy: they are "
+            "never part of your change; copy one into it only if the task asks):\n"
+            + "\n".join(lines))
+
+
 # Runs ``entry_point_id`` of ``entry_id`` and waits for it.
 # Inputs: proxy_state and provider: the run's ProxyState and the provider route its
 #   grant goes to; proxy_port is the run's proxy port; workspace, outputs_dir, scratch
@@ -205,6 +236,16 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                encoding="utf-8")
             inputs = {**inputs, "task": briefed}
         m = entry.manifest
+    # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
+    # copies harness.host.graph staged outside the working copy): named in the task, each with
+    # what it is, and bound read-only in its jail (below, after its runner's plan).
+    library = library_folder(point, inputs)
+    if library is not None and inputs.get("task") is not None:
+        scratch.mkdir(parents=True, exist_ok=True)
+        noted = scratch / "library-task.md"
+        noted.write_text(Path(inputs["task"]).read_text(encoding="utf-8").rstrip() + "\n\n"
+                         + library_note(library) + "\n", encoding="utf-8")
+        inputs = {**inputs, "task": noted}
     from harness.entries import install
 
     installed = install.installed(entry)
@@ -321,6 +362,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             plan = runner.prepare(ctx)
         except ValueError as exc:
             raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
+        if library is not None and library not in plan.ro:
+            # Its Library files: read-only at the path the task names, whatever its runner
+            # binds (never one of its writable places: the copies are outside them).
+            from dataclasses import replace as _replace_library
+
+            if any(library == Path(w) or Path(w) in library.parents for w in plan.rw):
+                raise EntryRefused(f"{m.name} would be able to change its files from your "
+                                   "Library: they must be outside every place it writes")
+            plan = _replace_library(plan, ro=(*plan.ro, library))
         if routes_of and tool_tokens:
             # Its tools' routes: the run's proxy as each one's address, the run's grant on that
             # provider as its key (the tool's own documented variables), unless set already.

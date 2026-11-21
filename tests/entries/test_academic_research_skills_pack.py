@@ -129,7 +129,8 @@ def test_each_entry_point_starts_one_skill_with_its_outputs_of_the_right_kinds()
     m = _entry().manifest
     assert [p.id for p in m.entry_points] == list(POINTS)
     for p in m.entry_points:
-        assert p.uses == "change" and [(i.name, i.kind) for i in p.inputs] == [("task", "task")]
+        assert p.uses == "change" and [(i.name, i.kind) for i in p.inputs] == [
+            ("task", "task"), ("library", "files")]
         kinds = {o.name: (o.kind, o.glob) for o in p.outputs}
         report = "report" if p.id == "research" else "document"
         assert kinds == {"change": ("files", ""), "report": (report, "report.md")}, p.id

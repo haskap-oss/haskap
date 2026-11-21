@@ -2,17 +2,24 @@
 # Purpose: Library items handed to a run: the kind of an item's file (harness.entries.kinds),
 #   finding items by words, kind and age, which input of a step's entry point takes an item
 #   (its manifest's declared inputs), the plain refusal when no step takes one, the read-only
-#   copies a run is given, and staging those copies into one step's inputs folder.
+#   copies a run is given, staging those copies into one step's inputs folder, and the copies
+#   Haskap's document readers read in a conversation.
 # Used by: harness.ui.library_view (each item's kind), harness.ui.plan_runs (matching a plan's
 #   steps, the copies at Start), harness.ui.agents_routes (items sent with a message),
 #   harness.haskap_agents.tools (find_library), harness.haskap_agents.planner (the
-#   conversation's items), harness.host.graph (staging a step's copies), harness.ui.plan_graph
-#   (a step's Takes), tests/record/test_library_inputs.py.
+#   conversation's items, and their copies for its readers), harness.host.graph (staging a
+#   step's copies), harness.entries.run (what each file is, in the task), harness.ui.plan_graph
+#   (a step's Takes), tests/record/test_library_inputs.py,
+#   tests/entries/test_library_files_in_jail.py.
 #
 # An item is matched by kind, never by its name: a step takes it when its entry point declares
 # an input of that kind, or of a kind it satisfies (kinds.satisfies), or a folder of any files
-# (an input of kind "files"). A file whose kind Haskap has no name for (a spreadsheet, an
-# archive) is taken only by such a files input. Items are always copied: the run's copy is in
+# (an input of kind "files"), else its input of files from the person's Library (the input
+# named "library", harness.entries.manifest.LIBRARY_INPUT: every host agent, the skill packs
+# that run on them, and the coding agents that read files declare it). A file whose kind
+# Haskap has no name for (a spreadsheet, an archive) is taken only by such a files input; a
+# step with none (a scanner of the working copy) takes nothing. Items are always copied: the
+# run's copy is in
 # its own folder (read-only files), the step's copy is made again from it
 # in the step's inputs folder, and the adapter binds that folder read-only. The Library's own
 # file is never given to a run.
@@ -241,16 +248,21 @@ def lookup(ids, rows: list[dict] | None = None) -> list[dict]:
 
 # Returns: The name of the input of entry point ``point`` (harness.entries.manifest.EntryPoint)
 #   that takes an item of kind ``kind`` ("" for a file with no kind): its first input of that
-#   kind or of a kind it satisfies, else its first input of any files; "" when none takes it.
+#   kind or of a kind it satisfies, else its first input of any files, else its input of files
+#   from the person's Library (manifest.LIBRARY_INPUT: an agent that reads files, given them
+#   beside its work); "" when none takes it.
 def port_for(point, kind: str) -> str:
     from harness.entries import kinds
+    from harness.entries.manifest import LIBRARY_INPUT
 
     ports = [p for p in getattr(point, "inputs", ()) if p.kind != "task"]
+    own = [p for p in ports if p.name != LIBRARY_INPUT]
     if kind:
-        hit = next((p for p in ports if kinds.satisfies(kind, p.kind)), None)
+        hit = next((p for p in own if kinds.satisfies(kind, p.kind)), None)
         if hit is not None:
             return hit.name
-    hit = next((p for p in ports if p.kind == "files"), None)
+    hit = next((p for p in own if p.kind == "files"), None) or next(
+        (p for p in ports if p.name == LIBRARY_INPUT), None)
     return hit.name if hit is not None else ""
 
 
@@ -378,6 +390,72 @@ def copy_for_run(items: list[dict], dest: Path, rows: list[dict] | None = None) 
         shutil.rmtree(dest, ignore_errors=True)
         raise
     return list(items)
+
+
+# The prefix of the id a Library item has among a conversation's attached files (its first 16
+#   hex digits after it), so Haskap's readers name it as an attachment: @attachments/<id>/<name>.
+READ_PREFIX = "lib-"
+
+
+# Copies each of ``items`` (as brief gives them) that Haskap's document readers read into
+#   ``dest`` (a conversation's folder of read-only copies of its attached files,
+#   harness.haskap_agents.planner.Planner.files_place), as <dest>/lib-<id>/<name>, read-only
+#   (0444), its bytes checked to be the item's: under the same limits an attached file has
+#   (harness.documents.attachments: its size, and a kind the readers read: PDF, Word,
+#   OpenDocument, spreadsheets, CSV, SQLite, text; never a picture, an archive or a file of
+#   another kind).
+# Returns: (the conversation's file rows of those copied: {"id", "name", "kind", "path",
+#   "picture", "library"}, [(name, why it cannot be read)] for the others).
+def copy_for_reading(items: list[dict], dest: Path,
+                     rows: list[dict] | None = None) -> tuple[list[dict], list[tuple[str, str]]]:
+    from harness.documents import attachments
+
+    if not items:
+        return [], []
+    rows = index() if rows is None else rows
+    by_id = {r["id"]: r for r in rows}
+    limits = attachments.Limits()
+    done, refused = [], []
+    for it in items:
+        row = by_id.get(it["id"])
+        src = Path(str((row or {}).get("path") or ""))
+        name = safe_name(it["name"])
+        if row is None or src.is_symlink() or not src.is_file():
+            refused.append((name, "it is no longer in the Library"))
+            continue
+        if src.stat().st_size > limits.max_bytes:
+            refused.append((name, (f"it is larger than {limits.max_bytes // (1024 * 1024)} MB, "
+                                   "the most an attached file may be")))
+            continue
+        try:
+            with src.open("rb") as f:
+                head = f.read(65536)
+            kind = attachments.kind_of(name, head, limits)
+        except (OSError, attachments.AttachmentError) as exc:
+            refused.append((name, str(exc)))
+            continue
+        if kind in ("image", "archive"):
+            refused.append((name, "the readers read no " + ("picture" if kind == "image"
+                                                            else "archive")))
+            continue
+        fid = READ_PREFIX + it["id"][:16]
+        folder = Path(dest) / fid
+        target = folder / name
+        try:
+            if not target.is_file():
+                folder.mkdir(parents=True, exist_ok=True)
+                _copy_ro(src, target)
+            if _sha(target) != it["id"]:
+                target.unlink()
+                refused.append((name, "it changed in the Library since it was added"))
+                continue
+        except OSError as exc:
+            refused.append((name, f"it could not be copied ({type(exc).__name__})"))
+            continue
+        done.append({"id": fid, "name": name, "kind": kind,
+                     "path": f"{attachments.VIEW_PREFIX}{fid}/{name}", "picture": "",
+                     "library": it["id"]})
+    return done, refused
 
 
 # Copies a step's Library items (``library``: its node's [{"item", "name", "port"}]) from the

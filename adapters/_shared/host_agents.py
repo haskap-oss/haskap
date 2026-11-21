@@ -218,10 +218,16 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
     # Its own adapter needs a task to build its command; the orchestrator gives its own.
     placeholder = scratch / "task.md"
     placeholder.write_text("(the orchestrator gives this agent its task)\n", encoding="utf-8")
+    # The orchestrator's files from the person's Library (its "library" input, outside every
+    # working copy): its agents may read them too, read-only (Claude Code's --add-dir).
+    library = ctx.inputs.get("library")
     host_ctx = dataclasses.replace(
         ctx, entry=entry, entry_point=point, install_dir=installed, scratch=scratch,
-        inputs={"task": placeholder}, skills=(), pack="")
+        inputs={"task": placeholder, **({"library": library} if library is not None else {})},
+        skills=(), pack="")
     plan = entry_run.load_runner(entry).prepare(host_ctx)
+    if library is not None and Path(library) not in plan.ro:
+        plan = dataclasses.replace(plan, ro=(*plan.ro, Path(library)))
     if (hooks or pin_model or rendered_skills) and host != "claude-code":
         raise ValueError(f"added hooks, a pinned model and rendered skills are for Claude "
                          f"Code, not {host}")
