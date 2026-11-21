@@ -8,8 +8,9 @@
 #   wrong. A guest comes in by @mention and leaves after its verdict, each said as a system line;
 #   its reply is under its name, with no "Guest" tag or verdict badge; there is no Guests panel
 #   and no memory switch on the page. As the mockup draws them: your messages on the right, the
-#   others on the left with a round mark (H, or the guest's first letter); system lines as pills;
-#   the question in the display face, a line between its numbered answers.
+#   others on the left with a round mark (Haskap's logo, or the guest's first letter); system
+#   lines as pills; the question in the display face under a tag saying who asks, a line between
+#   its numbered answers.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for
 #   screenshots.
 #
@@ -81,7 +82,7 @@ START = """const i = await until(() => document.getElementById('input'), 30000);
   await new Promise(r => setTimeout(r, 300)); return 1"""
 PANEL = """const p = document.getElementById('np-survey'), inner = document.querySelector('#composer .inner');
   const v = document.querySelector('[data-part=composer-voice] button');
-  return {first: inner.firstElementChild === p, text: p.innerText,
+  return {first: inner.firstElementChild === p, text: p.innerText, tag: p.querySelector('[data-part=np-ask-tag]').innerText,
           count: p.querySelector('[data-part=np-survey-count]').innerText,
           nums: [...p.querySelectorAll('.np-survey-num')].map(x => x.innerText),
           other: !!p.querySelector('[data-part=np-survey-other]'),
@@ -142,6 +143,8 @@ def test_questions_come_in_a_panel_and_the_answers_set_up_the_plan(world, tmp_pa
     finally:
         page.close()
     assert first["first"] and first["reject"] and first["other"], first
+    # (Who asks: every question in this panel says, Haskap's too.)
+    assert first["tag"] == "Haskap asks", first["tag"]
     assert first["count"] == "1 of 3" and first["nums"] == ["1", "2", "3"], first
     assert "Which model should it run on?" in first["text"]
     assert "Recommended: the strongest you have" in first["text"]

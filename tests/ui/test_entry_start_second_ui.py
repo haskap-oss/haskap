@@ -101,7 +101,7 @@ def test_a_second_connection_is_chosen_and_sent_only_where_it_is_taken(journey, 
             const real = window.fetch;
             window.fetch = (url, init) => { if (String(url).includes('/start') && init && init.body) window.__starts.push(JSON.parse(init.body)); return real(url, init); };
             document.getElementById('plan-start').click();
-            await until(() => location.hash.startsWith('#entryrun/'), 15000); return 1""")
+            await until(() => window.__starts.length && document.querySelector('[data-part=run-strip]:not([hidden])'), 15000); return 1""")
         starts = page.js("return window.__starts || []")
         assert not page.errors, page.errors
     finally:
