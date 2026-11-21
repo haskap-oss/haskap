@@ -5,20 +5,18 @@
 //   page is its title in the page's left gutter (page/title_gutter.js) and the same parts as a
 //   conversation's run: the status strip, its quiet notes, your notes to a step through the
 //   composer and Haskap's proposals to put one of your agents in (Apply, Not now), its questions
-//   in the question panel, and last, Haskap's card for where the run is and what you can do (the
-//   decision it waits for, a browser's login to approve, why it stopped, what it needs connected
-//   with Connect in place (its entry's account or a connection in Model providers) and Run it
-//   again, Resume on a new limit or another machine, Look at what it made, Explain this). Here
+//   in the question panel, and last, Haskap's card for where the run is and what you can do (one
+//   per scenario, and the finish card that follows its pull request: page/run_cards.js). Here
 //   too are the panels both kinds of run open beside the chat: Workflow (its live graph),
 //   Deliverables (by entry, sets with their progress, search and one Show menu, one viewer, Open
 //   in a pop-up, Download; its results in their viewers, Haskap's checks of them, and publishing
-//   an approved change to GitHub: push the branch, open the pull request, mark it ready and merge
-//   it, each only when you press it) and Activity (every signal of the run, newest first:
-//   harness.entries.signals; its totals and the estimate against what it used; what happened step
-//   by step; what it printed).
+//   an approved change to GitHub by hand: push the branch, open the pull request, mark it ready
+//   and merge it, each only when you press it) and Activity (every signal of the run, newest
+//   first: harness.entries.signals; its totals and the estimate against what it used; what
+//   happened step by step; what it printed).
 // Used by: index.html render (view kind "entryrun"), page/catalog.js and page/entry_setup.js
-//   (opened after Start and from the entry's runs), page/conversation_run.js (the panels and
-//   Haskap's card); reads GET /api/entry-runs/<id> and POSTs its decide, pause, resume, stop and
+//   (opened after Start and from the entry's runs), page/conversation_run.js (the panels),
+//   page/run_cards.js (entryRunAct); reads GET /api/entry-runs/<id> and POSTs its decide, pause, resume, stop and
 //   again (harness.ui.host_runs); publishing reads GET /api/entry-runs/<id>/publish and POSTs one
 //   step to it; results come from /api/run/<id>/results (page/results.js resultCard).
 
@@ -573,175 +571,6 @@ async function entryRunAct(v, action, body, say, again){
   const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/' + action, body || {}).catch(err => reachError(err));
   say.textContent = out.error || out.words || '';
   again();
-}
-
-// Haskap's last message in the Chat: where the run is now and what you can do, as its words and
-// plain buttons. While it waits for you: the question, why (your approval mode), what to change
-// and Approve, Ask for changes, Reject; a browser stopped before a login: Approve or Decline;
-// paused or stopped: why, a new spending limit when it ran out, where the rest runs, Resume; ended:
-// how, with Look at what it made and, for a plan, Start it again with changes. Haskap's "needs you"
-// reasons (harness.host.needs_you) and Explain this (its level chosen on the card) go with it.
-// The questions its entry asks are not here: they are pages of the question panel above the chat
-// box (page/new_planner.js npAskPanel). select(panel) opens one of the run's panels.
-// Returns: the message's body (data-part entry-run-state), or null while nothing is to be said.
-function entryRunStateMsg(v, getNote, setNote, say, again, select){
-  const box = el('div', 'er-state'); box.dataset.part = 'entry-run-state'; box.dataset.state = v.state;
-  const c = v.needs_you;
-  const lead = el('div', 'er-state-lead');
-  if (c) { lead.append(el('b', null, sentence(c.title))); if (c.what && !c.title.includes(c.what)) lead.append(' ' + sentence(c.what)); }
-  else if (v.state === 'ended') lead.textContent = sentence(v.detail || entryRunStateWords(v.state, v.outcome));
-  else if (v.state === 'paused') lead.textContent = v.reason === 'budget' ? 'It reached its spending limit: ' + sentence(v.detail) + ' Raise the limit to go on.'
-    : 'Paused before its next step. Resume it when you are ready.';
-  else if (v.state === 'interrupted') lead.textContent = 'It stopped without reaching a safe point. Resuming runs the step it was on again.';
-  else if (v.state === 'stopped') lead.textContent = 'You stopped it, with its whole sandbox. Resuming runs the step it was on again.';
-  else if (v.state === 'not_started') { lead.className = 'problem'; lead.textContent = 'It did not start. What it printed is in Activity.'; }
-  else if (v.state === 'running' && (v.asking || []).length && v.pause_asked) lead.textContent = 'After you answer, it stays paused until you resume it.';
-  else if (v.state === 'running' && v.pause_asked) lead.textContent = 'It pauses when the step running now ends.';
-  else if (v.state === 'starting') lead.append(uiWorkingLine('span', 'Starting…'));
-  else if (v.state === 'waiting' && v.can.decide) lead.textContent = sentence(v.question || 'Approve this work?');
-  if (lead.childNodes.length) box.append(lead);
-  if (c) {
-    const why = (c.why || []).filter(w => !c.title.includes(w));
-    if (why.length) { const ul = el('ul', 'er-why'); ul.dataset.part = 'needs-you'; for (const w of why) ul.append(el('li', null, sentence(w))); box.append(ul); }
-  }
-  if (v.state === 'ended' && v.applied) box.append(el('p', null, 'The change is on branch ' + v.applied.branch + ' of ' + v.applied.repo + '. Your working tree was not touched.'));
-  if (v.busy && v.state !== 'running' && v.state !== 'starting') box.append(uiWorkingLine('p', 'Haskap is acting on your last choice…'));
-  if (v.refused) { const p = el('p', 'problem', 'Your last choice was refused: ' + sentence(v.refused)); p.dataset.part = 'entry-run-refused'; box.append(p); }
-  const ba = v.browser_approval;
-  if (ba) {
-    // Its browser was stopped before a login, a payment or a purchase: only your answer lets it
-    // go on (no approval mode answers it).
-    const d = el('div', 'er-decide'); d.dataset.part = 'entry-run-browser-approval';
-    d.append(el('p', null, sentence(ba.question)));
-    d.append(el('p', 'dim', 'The run is held until you answer. Declining sends nothing; the entry is told it was not done.'));
-    const row = el('div', 'er-actions');
-    for (const [dec, words, cls] of [['approve', 'Approve', 'primary small'], ['decline', 'Decline', 'ghost small danger']]) {
-      const b = el('button', cls, words); b.type = 'button'; b.dataset.decision = dec;
-      b.onclick = () => { for (const x of row.querySelectorAll('button')) x.disabled = true;
-        entryRunAct(v, 'approve-action', {id: ba.id, decision: dec}, say, again); };
-      row.append(b);
-    }
-    d.append(row); box.append(d);
-  }
-  if (v.can.decide) {
-    const d = el('div', 'er-decide'); d.dataset.part = 'entry-run-decide';
-    const am = v.approval_mode || {};
-    if (am.why) d.append(el('p', 'dim', 'Your approval mode' + (am.mode_name ? ' (' + am.mode_name + ')' : '') + ': ' + sentence(am.why) + ' Its deliverables are in Deliverables: read them first.'));
-    if (v.not_reviewed) { const nr = el('p', 'problem', 'Not reviewed: ' + sentence(v.not_reviewed)); nr.dataset.part = 'entry-run-not-reviewed'; d.append(nr); }
-    const ta = el('textarea'); ta.value = getNote(); ta.oninput = () => setNote(ta.value); ta.dataset.part = 'entry-run-note'; ta.maxLength = 4000; ta.rows = 2;
-    ta.placeholder = 'What to change, if you ask for changes'; ta.setAttribute('aria-label', 'What to change, if you ask for changes');
-    d.append(ta);
-    const row = el('div', 'er-actions');
-    for (const [dec, words, cls] of [['approve', 'Approve', 'primary small'], ['revise', 'Ask for changes', 'ghost small'], ['reject', 'Reject', 'ghost small danger']]) {
-      const b = el('button', cls, words); b.type = 'button'; b.dataset.decision = dec;
-      b.onclick = () => {
-        if (dec === 'revise' && !ta.value.trim()) { say.textContent = 'Say what to change in the box above Ask for changes.'; ta.focus(); return; }
-        for (const x of row.querySelectorAll('button')) x.disabled = true;
-        entryRunAct(v, 'decide', {decision: dec, note: ta.value}, say, () => { setNote(''); again(); });
-      };
-      row.append(b);
-    }
-    d.append(row); box.append(d);
-  }
-  // What it needs connected that is not, with Connect in place: its entry's own account (its
-  // Connect pop-up) or a connection in Model providers (its Connect pop-up); once connected,
-  // Resume or Run it again below goes on.
-  const needs = entryRunConnect(v, again);
-  if (needs) box.append(needs);
-  const row = el('div', 'er-actions');
-  if (v.can_again && !(v.connect || []).length) {
-    const b = el('button', 'primary small', 'Run it again'); b.type = 'button'; b.dataset.part = 'entry-run-again';
-    b.onclick = async () => { b.disabled = true; say.textContent = 'Starting it again…';
-      const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/again', {}).catch(e => reachError(e));
-      if (out && out.run_id) { open('entryrun', out.run_id); return; }
-      say.textContent = (out && out.error) || 'It could not be started again.'; b.disabled = false; };
-    row.append(b);
-  }
-  if (v.can.resume) {
-    let usd = null;
-    if (v.reason === 'budget') { usd = el('input'); usd.type = 'number'; usd.min = '0.01'; usd.step = '0.5'; usd.value = String((Number(v.max_usd) || 5) * 2);
-      usd.setAttribute('aria-label', 'New spending limit (US dollars)'); usd.dataset.part = 'entry-run-usd'; row.append(usd); }
-    // Where the steps still to run go: this computer, or a machine every one can run on
-    // (the others say why); offered only when there is a choice.
-    let where = null;
-    const places = v.compute || [];
-    if (places.length > 1) {
-      where = el('select'); where.dataset.part = 'entry-run-compute'; where.setAttribute('aria-label', 'Where the rest runs');
-      for (const p of places) { const o = el('option', null, p.name + (p.startable ? '' : ' (' + sentence(p.why).replace(/\.$/, '') + ')'));
-        o.value = p.id; o.disabled = !p.startable; where.append(o); }
-      const now = v.where ? v.where.id : 'local';
-      where.value = places.some(p => p.id === now && p.startable) ? now : ((places.find(p => p.startable) || {}).id || '');
-      row.append(where);
-    }
-    const b = el('button', 'primary small', usd ? 'Raise the limit and resume' : 'Resume'); b.type = 'button'; b.dataset.control = 'resume';
-    b.onclick = () => { b.disabled = true;
-      entryRunAct(v, 'resume', {...(usd ? {max_usd: usd.value} : {}), ...(where && where.value ? {compute: where.value} : {})}, say, again); };
-    row.append(b);
-  }
-  if (v.state === 'ended' && v.outcome !== 'completed' && v.plan && v.plan.conversation) {
-    // In its conversation: say what to change to Haskap, in the chat box below.
-    const b = el('button', 'ghost small', 'Start it again with changes'); b.type = 'button'; b.dataset.part = 'entry-run-restart';
-    b.onclick = () => { if (view.kind === 'planner' && view.id === v.plan.conversation) { const i = $('#input'); if (i) { i.focus(); i.placeholder = 'Say what to change, and Haskap plans the next round'; } }
-      else open('planner', v.plan.conversation); };
-    row.append(b);
-  }
-  if (v.state === 'ended' || (c && (c.options || []).some(o => o.id === 'results'))) {
-    const b = el('button', 'ghost small', 'Look at what it made'); b.type = 'button'; b.dataset.part = 'entry-run-look';
-    b.onclick = () => select('deliverables'); row.append(b);
-  }
-  const ex = v.explain || {};
-  if (c && ex.enabled) {
-    const b = el('button', 'link small', 'Explain this'); b.type = 'button'; b.dataset.part = 'needs-you-ask';
-    b.title = 'Explains it with the Explain Simply skill, on a small model of this run’s connection, on its spending limit (choose how much it says beside it)';
-    b.disabled = !!v.busy;
-    // How much it says, chosen here (the choice is kept as the next card's default).
-    const lvl = el('select', 'small'); lvl.setAttribute('aria-label', 'How to explain it'); lvl.dataset.part = 'needs-you-level';
-    for (const l of ex.levels || []) { const o = el('option', null, l.name); o.value = l.id; lvl.append(o); }
-    lvl.value = ex.level || 'short';
-    lvl.onchange = () => { ex.level = lvl.value; post('/api/run-help', {explain: {level: lvl.value}}).catch(() => null); };
-    b.onclick = async () => { b.disabled = true; say.textContent = 'Asking…';
-      const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/explain', {level: lvl.value || 'short'}).catch(e => reachError(e));
-      say.textContent = (out && (out.error || out.words)) || ''; setTimeout(again, 1500); };
-    if ((ex.levels || []).length) row.append(lvl);
-    row.append(b);
-  }
-  if (row.childElementCount) box.append(row);
-  for (const x of (v.explanations || []).slice(-2)) {
-    // An explanation is the explain-simply skill's Markdown (its headings and bold labels).
-    const p = x.status === 'explained' ? md(x.text) : el('p', 'problem', 'It could not be explained: ' + sentence(x.why || 'no answer'));
-    if (x.status === 'explained') p.classList.add('er-explained');
-    p.dataset.part = 'needs-you-said';
-    box.append(p);
-  }
-  if (!box.childElementCount && !say.textContent) return null;
-  box.append(say);
-  return box;
-}
-
-// Returns: run v's Connect in place (data-part entry-run-connect): one line per account or
-// connection it needs that is not connected, each with Connect; null when it needs none.
-// again() redraws the page after a change.
-function entryRunConnect(v, again){
-  const list = v.connect || [];
-  if (!list.length) return null;
-  const box = el('div'); box.dataset.part = 'entry-run-connect';
-  const who = (v.entry && v.entry.name) || 'This run';
-  for (const n of list) {
-    const r = el('div', 'es-inline'); r.dataset.part = 'entry-run-connect-row'; r.dataset.kind = n.kind;
-    const b = el('button', 'small primary', 'Connect'); b.type = 'button'; b.dataset.part = 'entry-run-connect-button';
-    if (n.kind === 'account') {
-      r.dataset.account = n.account.id;
-      r.append(el('span', null, who + ' needs your ' + n.account.name + ', which isn’t connected.'));
-      b.onclick = () => entryAccountPop(n.account, acc => { if (acc && acc.connected) again(); });
-    } else {
-      r.dataset.route = n.id;
-      r.append(el('span', null, who + ' needs ' + n.name + ', which isn’t connected.'));
-      b.onclick = async () => { await openConnect(n.id); };
-    }
-    r.append(b); box.append(r);
-  }
-  box.append(el('p', 'dim', v.can.resume ? 'Connect it, then Resume.' : v.can_again ? 'Connect it, then run it again.' : 'Connect it, then start it again.'));
-  return box;
 }
 
 // Haskap's checks of its results: each check (the review by another model family, quotations,

@@ -678,8 +678,16 @@ def run_event(folder: Path) -> dict | None:
                 checks = [d for d in p.get("done") or []]
                 if p.get("last_failure"):
                     checks.append("last failure: " + str(p["last_failure"].get("error") or ""))
+                state = p["pr"].get("state")
+                # As Haskap last read it from GitHub (harness.ui.run_finish watches it).
+                w = publish.watched(folder)
+                if w.get("phase"):
+                    from harness.ui import run_finish
+
+                    state = run_finish.PHASE_WORDS.get(str(w["phase"]), state)
+                    checks = run_finish.ledger_checks(w) + checks
                 ev["pull_request"] = {"repo": p.get("repo"), "number": p["pr"].get("number"),
-                                      "url": p["pr"].get("url"), "state": p["pr"].get("state"),
+                                      "url": p["pr"].get("url"), "state": state,
                                       "draft": p["pr"].get("draft"), "branch": p.get("branch"),
                                       "checks": checks}
     return ev

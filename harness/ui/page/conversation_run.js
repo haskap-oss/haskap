@@ -6,9 +6,9 @@
 //   Deliverables and Activity open from the strip as a panel beside the chat, the chat staying in
 //   view (a full-screen sheet with Close at phone width). The run's progress is quiet one-line
 //   notes among the messages ("✓ gitleaks finished · 40 s"), with a divider where it started and
-//   one for each later round ("Round 2": Ask for changes, or a new run of the plan); where the run
-//   is now and what you can do (the decision it waits for, Connect in place, Resume) is
-//   Haskap's last card; what Haskap showed (a deliverable in its own viewer, with Open in
+//   one for each later round ("Round 2": Ask for changes, a Fix it, or a new run of the plan);
+//   where the run is now and what you can do is Haskap's last card, one per scenario, and the
+//   finish card that follows its pull request (page/run_cards.js crCard); what Haskap showed (a deliverable in its own viewer, with Open in
 //   Deliverables) and proposed (a change to the running plan, with Apply and Not now) is drawn
 //   beneath its reply. A run started from an entry's page, with no conversation, has a page of
 //   its own made of the same parts (page/entry_run.js renderEntryRun).
@@ -16,7 +16,7 @@
 //   page/entry_run.js (renderEntryRun: crRun, crNotes, crStrip), page/plan.js (Start run, Open
 //   the run: crOpenPanel); reads GET /api/entry-runs/<id> and its live, deliverables, change,
 //   graph and proposal (harness.ui.host_runs), and POSTs its pause, resume, stop, answer and
-//   proposal.
+//   proposal; the card's presses go through page/run_cards.js.
 
 const CONV_RUN_CSS = `
 .cr-strip{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:9px 12px;margin:0 0 14px;
@@ -60,8 +60,10 @@ const CONV_RUN_CSS = `
 `;
 (() => { const s = document.createElement('style'); s.id = 'conversation-run-css'; s.textContent = CONV_RUN_CSS; document.head.append(s); })();
 
-// How often a run under way is read again, in milliseconds.
-const CR_POLL = 2000;
+// How often a run under way is read again, in milliseconds; and one whose pull request Haskap
+// watches (the finish card's stages that can still change).
+const CR_POLL = 2000, CR_POLL_PR = 4000;
+const CR_WATCHED = ['approving', 'opening', 'open', 'draft', 'review', 'ready', 'failed', 'changes', 'conflict', 'fixing'];
 // The panels beside the chat, in order.
 const CR_PANELS = [['workflow', 'Workflow'], ['deliverables', 'Deliverables'], ['activity', 'Activity']];
 // Each conversation's run parts, by conversation id: {cid, live (the latest run's crRun), past
@@ -130,6 +132,9 @@ function crNotes(v, events, proposals, live){
       note(e.at, '✓ Your note reached ' + crStepName(v, e.node) + (e.via === 'proxy' ? ' in its next model request' : ''));
     }
   }
+  // A step sent back by a check and fixed ("✗ 1 of 6 tests failed · sent back to Claude Code
+  // (try 1 of 2)", then "✓ Claude Code fixed it": harness.ui.run_finish.retries_of).
+  for (const r of v.retries || []) note(r.at, r.text, r.tone || '');
   for (const p of proposals || []) {
     if (!p.decided_at || p.status === 'not_now') continue;
     if (p.status === 'approved') note(p.decided_at, '✓ ' + ((p.kind || 'agent') === 'agent' ? 'You added ' + p.name + ' after ' + p.after_name
@@ -323,15 +328,17 @@ function crRun(rid, hooks){
     const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish,
       (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you,
       (v.explanations || []).length, (v.estimate || {}).actual, (v.connect || []).map(n => n.id || n.account.id), v.can_again, v.progress, v.rounds,
-      me.proposals.map(p => p.id + p.status)]);
+      me.proposals.map(p => p.id + p.status), v.finish, v.decision, v.budget, v.plan_limit, v.failure, v.left, v.scheduled, (v.retries || []).length]);
     const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && (live.notes || []).map(n => n.id), v.progress]);
     if (key !== lastKey) {
       lastKey = key;
       entryRunEvents(happened, v); entryRunChecks(checksBox, v); entryRunEstimate(estimate, v); entryRunPublish(publishBox, v, me.again);
       output.textContent = '';
       if (v.output) output.append(el('h3', null, 'What it printed'), el('pre', 'er-output', v.output));
-      if (hooks.stateInto) hooks.stateInto(entryRunStateMsg(v, () => note, n => { note = n; }, me.said, me.again, select, {questions: false}));
+      // Haskap's last card: one per scenario (page/run_cards.js).
+      if (hooks.stateInto) hooks.stateInto(crCard(v, {say: me.said, again: me.again, select, getNote: () => note, setNote: n => { note = n; }}));
     }
+    crAfterRead(v, me);
     const dk = JSON.stringify([live && live.files, live && live.count, v.state]);
     if (dk !== dvKey) { dvKey = dk; erDeliverables(delivered, rid).then(o => { if (o && o.ready !== me.dvReady) { me.dvReady = o.ready || 0; if (hooks.strip) crStrip(hooks.strip, me.v, me.act, me); } }); }
     const finished = v.events.filter(x => x.event === 'adapter_finished').length;
@@ -343,7 +350,9 @@ function crRun(rid, hooks){
     }
     if (key + lk !== liveKey) { liveKey = key + lk; if (hooks.strip) crStrip(hooks.strip, v, me.act, me); if (hooks.changed) hooks.changed(me); }
     const going = ['running', 'starting', 'waiting', 'paused'].includes(v.state) || v.busy || (v.connect || []).length;
-    if (hooks.poll !== false && going) setTimeout(tick, CR_POLL);
+    // Its pull request, watched by Haskap, changes the finish card in place: read less often.
+    const watching = (v.finish && CR_WATCHED.includes(v.finish.stage)) || v.scheduled;
+    if (hooks.poll !== false && (going || watching)) setTimeout(tick, going ? CR_POLL : CR_POLL_PR);
   };
   me.tick = tick;
   tick();

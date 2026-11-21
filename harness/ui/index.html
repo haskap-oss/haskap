@@ -2842,9 +2842,13 @@ async function loadSidebar(quiet){
   // Haskap's conversations (harness.ui.agents_routes sidebar): kept from the last read
   // when this one failed.
   if (agents && Array.isArray(agents.planner)) plannerRows = agents.planner;
-  if (hostRuns && Array.isArray(hostRuns.runs))
+  if (hostRuns && Array.isArray(hostRuns.runs)) {
     entryRunRows = Object.fromEntries(hostRuns.runs.map(x => [x.run_id, {state: x.state, outcome: x.outcome, goal: x.goal || '',
-      step: x.step || null, asking: x.asking || 0}]));
+      step: x.step || null, asking: x.asking || 0, pr: x.pr || null}]));
+    // A pull request that became ready or failed while you are elsewhere: a corner toast
+    // (page/run_cards.js), named with the conversation its run is in.
+    if (typeof crPrToasts === 'function') crPrToasts(hostRuns.runs, rid => plannerRows.find(c => (c.runs || []).some(r => r.run_id === rid)) || null);
+  }
   const k = JSON.stringify([sessions, convs, plannerRows, entryRunRows, view.kind, view.id, new Date().toDateString()]);
   if (quiet && k === sidebarKey) return;
   sidebarKey = k;
@@ -2988,7 +2992,7 @@ function finishSeen(kind, id){
 }
 // A dismissable toast saying that it finished (removed after 20 s unless held); clicking it opens the item.
 function toast(it){
-  const t = el('div', 'toast'); t.setAttribute('role', 'status');
+  const t = el('div', 'toast'); t.setAttribute('role', 'status'); if (it.part) t.dataset.part = it.part;
   const body = el('div', 'tb');
   // A conversation whose run moved on says where the run is now ("Finished").
   const word = it.runState ? String(it.meta || '').split(' · ')[0] : 'Haskap answered';

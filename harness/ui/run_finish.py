@@ -1,0 +1,1340 @@
+# harness/ui/run_finish.py
+# Purpose: How a run ends in its conversation: one card per scenario, each with one clear first
+#   button, and the simple finish, one card that changes in place (Done with Approve and Ask for
+#   changes; Approved, the pull request open and GitHub's checks running; Ready, with Merge;
+#   failed a check, someone asked for changes or a merge conflict, with Fix it and Show me;
+#   merged). Approve opens the pull request through the existing publishing
+#   (harness.host.publish) unless Settings says otherwise; Haskap then watches the pull request's
+#   checks, reviews and mergeability through the GitHub connection, on an interval with backoff,
+#   only while it is open, changing the same card, keeping its state in the conversation's ledger
+#   and honouring a standing "merge it when it's green". Fix it runs a small follow-up round that
+#   pushes to the same pull request with what GitHub said. Nothing is posted to GitHub without the
+#   person's press, except what a standing request asked for.
+# Used by: harness.ui.host_runs (view parts, listing, routes), harness.ui.entries_routes
+#   (GET/POST /api/finish-settings), page/run_cards.js, page/running_settings.js,
+#   tests/ui/test_run_finish.py and the browser tests of the cards.
+#
+# Kept per run, in the window's folder for it (harness.ui.host_runs._ui_dir):
+#   finish.json     the person's presses on the card: {"approved_at", "open_pr" (Approve opens
+#                   the pull request), "request_id", "error", "recovery", "left_at" (Stop here),
+#                   "merge_error"}
+#   scheduled.json  a resume or a new round to start at a time (Go on at <reset time>):
+#                   {"at", "do": resume | rerun, "said"}
+# Kept in the run's publishing folder (harness.host.publish WATCH): watch.json, the pull request
+#   as last read: {"number", "url", "repo", "branch", "base", "head_sha", "phase" (pending |
+#   draft | review | ready | failed | changes | conflict | merged | closed | fixing), "checks":
+#   {"total", "done", "failed": [{"name", "url", "summary"}]}, "changes": [{"who", "body",
+#   "url"}], "unknowns", "all_ok", "read_at", "next_at", "interval", "error", "errors",
+#   "merged_by" (you | standing), "standing" (the request's words), "fix_run", "follow_up"}.
+# Settings: <config dir>/finish.json {"open_pr": bool} (When you approve, open a pull request;
+#   on unless turned off).
+#
+# Routes: POST /api/entry-runs/<id>/finish {"action": approve | merge | fix | leave | rerun |
+#   schedule | switch | retry_open, ...}; GET and POST /api/finish-settings.
+
+from __future__ import annotations
+
+import contextlib
+import json
+import math
+import re
+import threading
+import time
+from pathlib import Path
+
+SETTINGS = "finish.json"
+INTENT = "finish.json"
+SCHEDULED = "scheduled.json"
+# How often an open pull request is read: first after FIRST_POLL seconds, then each read that
+# finds nothing new waits half as long again, up to MAX_POLL while GitHub's checks run and
+# WAIT_POLL while it waits for the person; a read that fails waits twice as long, up to
+# ERROR_POLL.
+FIRST_POLL = 15.0
+MAX_POLL = 300.0
+WAIT_POLL = 900.0
+ERROR_POLL = 1800.0
+# How often the watcher wakes to see what is due, in seconds.
+TICK = 1.0
+# The most characters of what GitHub said that a Fix it round's writing step is given.
+MAX_FIX_NOTE = 6000
+# Where a note from Haskap starts in a step's task (a later round replaces it).
+NOTE_MARK = "\n\n## From Haskap: "
+# The phases in which the pull request waits for the person (read slowly).
+WAITING = ("ready", "failed", "changes", "conflict", "review", "draft")
+# The phases after which nothing more is read.
+DONE = ("merged", "closed", "fixing")
+# A standing request that asks for a merge once the checks pass.
+MERGE_GREEN = re.compile(r"\bmerge\b.*\b(green|checks?\s+(all\s+)?pass(es|ed)?|passes|passing)\b",
+                         re.IGNORECASE)
+_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$")
+
+
+def _read(path: Path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write(path: Path, data) -> None:
+    from harness.host import graph
+
+    graph.write_json(Path(path), data)
+
+
+def _now() -> float:
+    return time.time()
+
+
+# ------------------------------------------------------------------ settings
+
+# Returns: The finish settings: {"open_pr": whether Approve opens the pull request}.
+def settings() -> dict:
+    from harness.runtime import private_json
+
+    got = _read(private_json.config_dir() / SETTINGS)
+    return {"open_pr": not (isinstance(got, dict) and got.get("open_pr") is False)}
+
+
+# Saves the finish settings from body {"open_pr": bool}.
+# Returns: (200, {"ok", "settings"}) or (400, {"error"}).
+def save_settings(body) -> tuple[int, dict]:
+    from harness.runtime import private_json
+
+    if not isinstance(body, dict) or not isinstance(body.get("open_pr"), bool):
+        return 400, {"error": "Say whether Approve opens a pull request."}
+    with private_json.locked("finish.lock"):
+        private_json.write_json(private_json.config_dir() / SETTINGS,
+                                {"version": 1, "open_pr": body["open_pr"], "saved_at": _now()})
+    return 200, {"ok": True, "settings": settings()}
+
+
+# ------------------------------------------------------------------ a run's facts
+
+def _ui(state, rid: str) -> Path:
+    from harness.ui import host_runs
+
+    return host_runs._ui_dir(state, rid)
+
+
+def _folder(state, rid: str) -> Path | None:
+    from harness.ui import host_runs
+
+    return host_runs.run_dir(state, rid)
+
+
+def _intent(state, rid: str) -> dict:
+    got = _read(_ui(state, rid) / INTENT)
+    return got if isinstance(got, dict) else {}
+
+
+def _set_intent(state, rid: str, **fields) -> dict:
+    got = {**_intent(state, rid), **fields}
+    _write(_ui(state, rid) / INTENT, got)
+    return got
+
+
+def _audit(folder: Path) -> list[dict]:
+    from harness.record.jsonl import read_jsonl
+
+    try:
+        return [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+    except (OSError, ValueError):
+        return []
+
+
+def _first(text, n: int = 240) -> str:
+    line = next((ln.strip() for ln in str(text or "").splitlines() if ln.strip()), "")
+    return line if len(line) <= n else line[:n - 1] + "…"
+
+
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:] if text else text
+
+
+# Returns: "a", "a and b", "a, b and c".
+def _and(items: list[str]) -> str:
+    items = [x for x in items if x]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] \
+        if items else ""
+
+
+# Returns: The name a run is said by on its card: its plan's title, else its entry's name.
+def _title(v: dict) -> str:
+    return str(((v.get("plan") or {}).get("title")) or ((v.get("entry") or {}).get("name"))
+               or "")
+
+
+# Returns: The name of node ``nid`` of the run's flow (v["flow"]), else the id.
+def _step_name(v: dict, nid: str) -> str:
+    s = next((x for x in v.get("flow") or [] if x.get("id") == nid), None)
+    if s:
+        return "your decision" if s.get("type") == "person" else str(s.get("entry")
+                                                                     or s.get("label") or nid)
+    return {"check": "Haskap's checks"}.get(nid, nid)
+
+
+# Returns: What a decision the run waits for is: {"kind": "step", "next" (the step it goes on
+#   to)} when steps still follow it (the approval mode asks before a step), else {"kind":
+#   "finish"} (the end of the run: the simple finish's Done).
+def decision_of(v: dict) -> dict | None:
+    if v.get("state") != "waiting" or v.get("reason") != "person":
+        return None
+    node = str((v.get("status") or {}).get("node") or "")
+    flow = v.get("flow") or []
+    at = next((k for k, s in enumerate(flow) if s.get("id") == node), -1)
+    after = [s for s in flow[at + 1:] if s.get("type") in ("entry", "agent", "extracted")] \
+        if at >= 0 else []
+    if after:
+        return {"kind": "step", "next": str(after[0].get("label") or after[0].get("entry")
+                                            or after[0].get("id"))}
+    return {"kind": "finish"}
+
+
+# Returns: The person's last decision on the run (approve | revise | reject), from its
+#   records, or "".
+def _last_decision(folder: Path) -> str:
+    rows = [r for r in _audit(folder) if r.get("event") == "host_step"
+            and r.get("node_type") == "person"]
+    out = str((rows[-1] if rows else {}).get("outcome") or "")
+    return {"accept": "approve"}.get(out, out)
+
+
+# ------------------------------------------------------------------ the Done sentence
+
+_SUMMARY: dict[str, tuple[str, dict]] = {}
+# The gate's checks a person does not know by name: said after the others, or only counted.
+QUIET_CHECKS = frozenset({"efficacy", "fail to pass", "denylist paths", "protected files",
+                          "max diff files", "max diff lines", "verdict freshness",
+                          "reviewer coverage", "test change analysis", "dependency scan"})
+
+
+# Returns: What a check is called in a sentence ("required_check:tests" -> "tests").
+def _check_name(check: str) -> str:
+    name = str(check or "").replace("required_check:", "").replace("_", " ").strip()
+    return {"build": "the build", "tests": "tests", "lint": "the lint"}.get(name, name)
+
+
+# Returns: The Done card's facts of run ``folder`` (view ``v``): {"title", "changed": {"files",
+#   "added", "removed"} or None, "made" (its deliverables' names, for a run that changed no
+#   code), "checks" (one sentence), "review" (one sentence, or ""), "all_passed"}. Cached
+#   while its records do not change.
+def summary(folder: Path, v: dict) -> dict:
+    try:
+        st = (Path(folder) / "audit.jsonl").stat()
+        sig = f"{st.st_size}:{st.st_mtime_ns}"
+    except OSError:
+        sig = ""
+    got = _SUMMARY.get(str(folder))
+    if got and got[0] == sig and sig:
+        return got[1]
+    out = _summary(folder, v)
+    if len(_SUMMARY) > 200:
+        _SUMMARY.clear()
+    _SUMMARY[str(folder)] = (sig, out)
+    return out
+
+
+def _summary(folder: Path, v: dict) -> dict:
+    from harness.host import deliverables, needs_you
+
+    changed, made = None, []
+    with contextlib.suppress(Exception):    # a change that cannot be read is not said
+        ch = deliverables.change_of(folder)
+        files = ch.get("files") or []
+        if files:
+            changed = {"files": len(files), "added": int(ch.get("added") or 0),
+                       "removed": int(ch.get("removed") or 0)}
+    if changed is None:
+        with contextlib.suppress(Exception):
+            for g in deliverables.of_run(folder)["groups"]:
+                made += [str(d["name"]) for d in g["deliverables"] if not d.get("pending")]
+    ok, bad = [], []
+    record = needs_you._candidate(Path(folder))
+    for f in record.get("findings") or ():
+        if not isinstance(f, dict) or f.get("check") in ("human_approval", "reviewer_consensus"):
+            continue
+        (ok if f.get("passed") else bad).append(_check_name(str(f.get("check"))))
+    review = ""
+    latest: dict[tuple, dict] = {}
+    for r in _audit(folder):
+        if r.get("event") == "host_result_check":
+            latest[(r.get("node"), r.get("check"))] = r
+    for r in latest.values():
+        check, status = str(r.get("check") or ""), str(r.get("status") or "")
+        if check == "review":
+            who = str(r.get("model") or "").split("/")[-1]
+            found = [str(i.get("finding")) for i in r.get("items") or ()
+                     if isinstance(i, dict) and i.get("finding")]
+            name = f"Reviewer ({who})" if who else "The reviewer"
+            if status == "passed":
+                review = name + " passed it" + (
+                    f" with one small suggestion: {_first(found[0], 200)}" if len(found) == 1
+                    else f" with {len(found)} small suggestions, the first: {_first(found[0], 160)}"
+                    if found else ".")
+                review = review if review.endswith(".") else review.rstrip(".") + "."
+            elif status in ("failed", "blocked"):
+                review = name + " did not pass it" + (f": {_first(found[0], 200)}"
+                                                      if found else "") + "."
+            elif status == "not_reviewed":
+                review = "No model of another family was connected to review it."
+            continue
+        name = _step_name(v, str(r.get("node") or "")) if check == "findings" else {
+            "quotes": "the quotations", "measure": "the measurement"}.get(check, check)
+        (ok if status == "passed" else bad).append(name)
+    reviews = record.get("reviews") if isinstance(record.get("reviews"), dict) else {}
+    if not review and reviews:
+        said = [(role.replace("_", " "), r.get("verdict"), str(r.get("model") or ""))
+                for role, r in reviews.items() if isinstance(r, dict)]
+        if said and all(x[1] == "pass" for x in said):
+            review = ("Reviewers passed it." if len(said) > 1
+                      else f"Reviewer ({said[0][2].split('/')[-1]}) passed it.")
+        elif said:
+            review = _and([f"the {x[0]} {'passed' if x[1] == 'pass' else 'blocked'} it"
+                           for x in said])
+            review = _cap(review) + "."
+    ok, bad = list(dict.fromkeys(ok)), list(dict.fromkeys(bad))
+    # The checks a person knows by name first (the tests, the build, a check step's entry), the
+    # gate's own bookkeeping last; past three, the rest are counted.
+    ok.sort(key=lambda x: x in QUIET_CHECKS)
+    if len(ok) > 3:
+        ok = ok[:2] + [f"{len(ok) - 2} other checks"]
+    checks = ""
+    if ok:
+        checks = _cap(_and(ok)) + " passed."
+    if bad:
+        checks += (" " if checks else "") + _cap(_and(bad)) + " did not pass."
+    if not checks:
+        checks = "Haskap's checks passed." if any(
+            r.get("event") == "host_step" and r.get("node_type") == "check"
+            and r.get("outcome") == "passed" for r in _audit(folder)) else ""
+    return {"title": _title(v), "changed": changed, "made": made[:6], "checks": checks,
+            "review": review, "all_passed": not bad and "did not pass" not in review}
+
+
+# ------------------------------------------------------------------ the finish card
+
+# Returns: The pull request part of the finish card from the watch (watch.json) and the
+#   journal record of the pull request (pr): {"number", "url", "base", "checks", "failed",
+#   "changes", "unknowns", "follow_up"}.
+def _pr_part(pr: dict, watch: dict) -> dict:
+    checks = watch.get("checks") or {}
+    return {"number": pr.get("number"), "url": pr.get("url") or watch.get("url") or "",
+            "base": watch.get("base") or pr.get("base") or "",
+            "checks": {"total": int(checks.get("total") or 0),
+                       "done": int(checks.get("done") or 0)},
+            "failed": (checks.get("failed") or [None])[0],
+            "changes": (watch.get("changes") or [None])[0],
+            "unknowns": list(watch.get("unknowns") or []),
+            "follow_up": bool(pr.get("follow_up")), "read": bool(watch.get("read_at")),
+            "merged_by": watch.get("merged_by") or "", "standing": watch.get("standing") or "",
+            "error": watch.get("error") or ""}
+
+
+# Returns: The finish card of run ``rid`` (view ``v``), or None while the run is not at its
+#   end: {"stage": done | approving | opening | not_opened | open | draft | review | ready |
+#   failed | changes | conflict | fixing | merged | closed | kept | rejected, "title", and
+#   by stage the Done facts (summary), "pr" (_pr_part), "why", "branch", "fix_run",
+#   "open_pr" (Approve opens a pull request)}.
+def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
+    from harness.host import publish
+
+    intent = _intent(state, rid)
+    dec = decision_of(v)
+    base = {"title": _title(v), "open_pr": settings()["open_pr"]}
+    if dec and dec["kind"] == "finish" and (v.get("can") or {}).get("decide"):
+        return {"stage": "done", **base, **summary(folder, v)}
+    last = _last_decision(folder)
+    if v.get("state") == "ended" and last == "reject":
+        return {"stage": "rejected", **base}
+    if not v.get("applied"):
+        if intent.get("approved_at") and (v.get("busy") or v.get("state") == "running"):
+            return {"stage": "approving", **base}
+        return None
+    pub = v.get("publish") or {}
+    watch = publish.watched(folder)
+    pr = next((r for r in reversed(publish.journal(folder)) if r.get("event") == "pr_opened"),
+              None)
+    if pr:
+        phase = str(watch.get("phase") or "pending")
+        if (pub.get("merged") or {}).get("number") and phase != "merged":
+            phase = "merged"
+        out = {"stage": "open" if phase == "pending" else phase, **base,
+               "pr": _pr_part(pr, watch)}
+        if phase == "fixing":
+            out["fix_run"] = str(watch.get("fix_run") or "")
+        return out
+    if intent.get("open_pr"):
+        if intent.get("error"):
+            return {"stage": "not_opened", **base, "why": str(intent["error"]),
+                    "recovery": str(intent.get("recovery") or "")}
+        return {"stage": "opening", **base}
+    applied = v.get("applied") or {}
+    why = "" if pub.get("github") else str(pub.get("why") or "")
+    return {"stage": "kept", **base, "branch": str(applied.get("branch") or ""),
+            "repo": str(applied.get("repo") or ""), "why": why}
+
+
+# ------------------------------------------------------------------ the other scenarios
+
+# Returns: What finishing a run paused at its spending limit needs: {"limit", "spent", "more"
+#   (what the rest should cost, from the run's estimate: its steps still to run, else what its
+#   steps cost so far each), "raise_to" (a whole number of dollars that covers it)}, or None.
+def budget_of(folder: Path, v: dict) -> dict | None:
+    if not (v.get("state") == "paused" and v.get("reason") == "budget"):
+        return None
+    from harness.ui import run_changes
+
+    limit = float(v.get("max_usd") or 0)
+    spent = float(v.get("spent_usd") if v.get("spent_usd") is not None else limit)
+    done = run_changes.ran(folder)
+    node = str((v.get("status") or {}).get("node") or "")
+    left = [s for s in v.get("flow") or [] if s.get("type") in ("entry", "agent", "extracted")
+            and (s["id"] not in done or s["id"] == node)]
+    before = ((v.get("estimate") or {}).get("before") or {})
+    est = {str(s.get("node")): s.get("usd") for s in before.get("steps") or ()
+           if isinstance(s, dict)}
+    more = 0.0
+    known = [est.get(s["id"]) for s in left if isinstance(est.get(s["id"]), dict)]
+    if known and len(known) == len(left):
+        more = sum(float(u.get("high") or u.get("median") or 0) for u in known)
+    if more <= 0:
+        ran = [s for s in v.get("flow") or [] if s["id"] in done and s["id"] != node]
+        each = spent / max(1, len(ran)) if spent else limit / max(1, len(v.get("flow") or [1]))
+        more = each * max(1, len(left))
+    more = max(0.5, round(more, 2))
+    raise_to = max(math.ceil(spent + more), math.floor(limit) + 1)
+    return {"limit": limit, "spent": spent, "more": more, "raise_to": raise_to}
+
+
+# Returns: The usage limit of route ``route`` now (harness.providers.accounts.limit_of).
+def _limit(route: str) -> dict:
+    from harness.providers import accounts
+
+    return accounts.limit_of(route)
+
+
+# Returns: How connection ``route`` is named to the person.
+def _route_name(route: str) -> str:
+    try:
+        from harness import providers
+
+        a = providers.adapter(route)
+        return str(getattr(a, "card_label", "") or getattr(a, "name", "") or route)
+    except Exception:  # noqa: BLE001 - an unknown connection is named by its id
+        return route
+
+
+# Returns: Another connected model, on a connection other than ``route`` and not at its
+#   limit, as {"ref", "name"}, or None.
+def _other(route: str) -> dict | None:
+    try:
+        from harness.haskap_agents import hosting
+
+        refs = hosting.offered_refs()
+    except Exception:  # noqa: BLE001 - connections that cannot be read offer nothing
+        return None
+    for ref in refs:
+        r = ref.split("/", 1)[0]
+        if r == route or "/" not in ref:
+            continue
+        try:
+            if _limit(r).get("limited"):
+                continue
+        except Exception:  # noqa: BLE001, S112 - a limit that cannot be read is not offered
+            continue
+        return {"ref": ref, "name": _route_name(r)}
+    return None
+
+
+# Returns: The plan usage limit a stopped run met: {"route", "route_name", "reset_at",
+#   "reset_words", "other" ({"ref", "name"} or None), "resume" (the run can resume)}, or None
+#   when no connection it uses is at a limit with a reset time.
+def plan_limit_of(folder: Path, v: dict) -> dict | None:
+    st = v.get("state")
+    if st not in ("paused", "interrupted", "stopped", "ended") or v.get("reason") == "budget" \
+            or (st == "ended" and v.get("outcome") == "completed"):
+        return None
+    models = [str(v.get("model") or "")] + [str(s.get("model") or "") for s in v.get("flow")
+                                            or []]
+    for route in dict.fromkeys(m.split("/", 1)[0] for m in models if "/" in m):
+        try:
+            lim = _limit(route)
+        except Exception:  # noqa: BLE001, S112 - a limit that cannot be read says nothing
+            continue
+        reset = lim.get("reset_at")
+        if lim.get("limited") and isinstance(reset, int | float) and reset > _now():
+            from harness.ui import clock
+
+            return {"route": route, "route_name": _route_name(route), "reset_at": reset,
+                    "reset_words": clock.text(reset), "other": _other(route),
+                    "resume": bool((v.get("can") or {}).get("resume"))}
+    return None
+
+
+# Returns: Why a run that ended without finishing stopped, for its card: {"step" (the step that
+#   failed, by name), "node", "reason" (plain), "title"}, or None.
+def failure_of(folder: Path, v: dict) -> dict | None:
+    if v.get("state") != "ended" or v.get("outcome") == "completed":
+        return None
+    if _last_decision(folder) == "reject":
+        return None
+    steps = [r for r in _audit(folder) if r.get("event") == "host_step"
+             and r.get("node_type") in ("entry", "agent", "extracted", "check")]
+    bad = next((r for r in reversed(steps) if r.get("outcome") in ("failed", "stopped",
+                                                                    "blocked")), None)
+    c = v.get("needs_you") or {}
+    why = [w for w in c.get("why") or [] if w]
+    node = str((bad or {}).get("node") or "")
+    name = _step_name(v, node) if node else ""
+    reason = why[0] if why else _first((bad or {}).get("detail") or v.get("detail") or "", 300)
+    # (The title names the step already: "step build failed: X" says X.)
+    reason = re.sub(r"^step \S+ (failed|stopped|blocked): ", "", reason)
+    title = (f"{_cap(name)} failed" if name and name != "Haskap's checks"
+             else "Haskap's checks did not pass" if name else "It stopped before it finished")
+    return {"step": name, "node": node, "reason": _cap(reason.rstrip(".")) + "." if reason
+            else "", "title": title}
+
+
+# Returns: The quiet notes of a step sent back and fixed: [{"at", "text", "tone"}] for each
+#   send-back ("✗ 1 of 6 tests failed · sent back to Claude Code (try 1 of 2)") and each fix
+#   after one ("✓ Claude Code fixed it"), from the run's host_step records and its workflow's
+#   edges.
+def retries_of(folder: Path, v: dict) -> list[dict]:
+    wf = _read(Path(folder) / "host" / "workflow.json") or {}
+    edges = [e for e in wf.get("edges") or [] if isinstance(e, dict)]
+    seen, sent, waiting, out = set(), {}, {}, []
+    for r in _audit(folder):
+        if r.get("event") != "host_step":
+            continue
+        nid, nxt, how = str(r.get("node") or ""), str(r.get("next") or ""), str(
+            r.get("outcome") or "")
+        if r.get("node_type") != "person" and nxt and nxt in seen and how in (
+                "revise", "failed", "blocked"):
+            sent[nxt] = sent.get(nxt, 0) + 1
+            cap = next((int(e["max"]) for e in edges if str(e.get("from")) == nid
+                        and str(e.get("to")) == nxt and isinstance(e.get("max"), int)), 0)
+            what = _first(r.get("detail") or "", 160).rstrip(".") or f"{_step_name(v, nid)} sent it back"
+            out.append({"at": str(r.get("ts") or ""), "tone": "bad",
+                        "text": f"✗ {what} · sent back to {_step_name(v, nxt)}"
+                                + (f" (try {sent[nxt]} of {cap})" if cap else "")})
+            waiting[nid] = nxt
+        elif nid in waiting and how in ("accept", "passed", "completed"):
+            out.append({"at": str(r.get("ts") or ""), "tone": "",
+                        "text": f"✓ {_step_name(v, waiting.pop(nid))} fixed it"})
+        seen.add(nid)
+    return out
+
+
+# Returns: The parts this module adds to a run's view (GET /api/entry-runs/<id>): "decision",
+#   "finish", "budget", "plan_limit", "failure", "retries", "left" (the person chose Stop
+#   here), "scheduled". Never fails the view: a part that cannot be read is None.
+def view_parts(state, rid: str, folder: Path, v: dict) -> dict:
+    out: dict = {}
+    for key, fn in (("decision", lambda: decision_of(v)),
+                    ("finish", lambda: finish_of(state, rid, folder, v)),
+                    ("budget", lambda: budget_of(folder, v)),
+                    ("plan_limit", lambda: plan_limit_of(folder, v)),
+                    ("failure", lambda: failure_of(folder, v)),
+                    ("retries", lambda: retries_of(folder, v))):
+        try:
+            out[key] = fn()
+        except Exception:  # noqa: BLE001 - a part that cannot be read is left out, never a crash
+            out[key] = None
+    intent = _intent(state, rid)
+    out["left"] = bool(intent.get("left_at"))
+    sch = _read(_ui(state, rid) / SCHEDULED)
+    out["scheduled"] = sch if isinstance(sch, dict) else None
+    ensure(state, rid, folder, intent=intent, scheduled=out["scheduled"])
+    return out
+
+
+# Returns: The pull request of run folder for the sidebar (its toasts): {"number", "phase",
+#   "check" (the failing check's name), "who" (who asked for changes)}, or None.
+def listing_pr(folder: Path) -> dict | None:
+    from harness.host import publish
+
+    w = publish.watched(folder)
+    if not w.get("number") or not w.get("phase"):
+        return None
+    failed = ((w.get("checks") or {}).get("failed") or [{}])[0] or {}
+    who = ((w.get("changes") or [{}])[0] or {}).get("who") or ""
+    return {"number": w["number"], "phase": w["phase"], "check": failed.get("name") or "",
+            "who": who}
+
+
+# ------------------------------------------------------------------ GitHub
+
+# Returns: (client, token) of the connected GitHub account.
+# Errors: GitHubError when GitHub is not connected.
+def _github(state):
+    from harness.github.auth import load_token
+    from harness.github.client import GitHubError
+
+    client = state._client()
+    token, _source = load_token()
+    if not token:
+        raise GitHubError("GitHub is not connected", kind="auth",
+                          recovery="connect GitHub, then try again")
+    return client, token
+
+
+def _git_base(state) -> str:
+    from harness.ui import host_runs
+
+    return host_runs._git_base(state)
+
+
+# Returns: The latest pull request record of run folder's journal, or None.
+def _pr_rec(folder: Path) -> dict | None:
+    from harness.host import publish
+
+    return next((r for r in reversed(publish.journal(folder)) if r.get("event") == "pr_opened"),
+                None)
+
+
+# Returns: The phase of a pull request read from GitHub (harness.github.publishing.read_pr):
+#   merged, closed, conflict, failed, changes, draft, review, pending or ready, and its merge
+#   preconditions for the head Haskap pushed (head).
+def phase_of(read: dict, head: str) -> tuple[str, list[dict]]:
+    from harness.github.publishing import preconditions
+
+    pr = read["pr"]
+    pre = preconditions(read["raw"], head, "", {}, read["checks"], read["reviews"])
+    if pr.get("merged"):
+        return "merged", pre
+    if pr.get("state") == "closed":
+        return "closed", pre
+    if pr.get("mergeable") is False or pr.get("mergeable_state") == "dirty":
+        return "conflict", pre
+    if read["checks"]["state"] == "failure":
+        return "failed", pre
+    if read["reviews"]["state"] == "changes_requested":
+        return "changes", pre
+    if pr.get("draft"):
+        return "draft", pre
+    if read["checks"]["state"] == "pending" or pr.get("mergeable") is None:
+        return "pending", pre
+    if read["reviews"]["state"] == "review_required":
+        return "review", pre
+    if any(p["ok"] is False for p in pre):
+        return "pending", pre
+    return "ready", pre
+
+
+# Returns: The checks on a pull request's head for its card: {"total", "done", "failed":
+#   [{"name", "url", "summary"}]}.
+def _checks_part(read: dict) -> dict:
+    from harness.github import feedback
+
+    runs, sts = read.get("raw_checks") or [], read.get("raw_statuses") or []
+    total = len(runs) + len(sts)
+    done = sum(1 for r in runs if r.get("status") == "completed") + sum(
+        1 for s in sts if s.get("state") != "pending")
+    failed = [{"name": i["name"], "url": i.get("url") or "",
+               "summary": _first(i.get("title") or i.get("summary") or "", 200)}
+              for i in feedback.items_of({}, runs, sts, None)]
+    return {"total": total, "done": done, "failed": failed}
+
+
+# Returns: The reviewers who asked for changes, each by their latest review: [{"who", "body",
+#   "url"}].
+def _changes_part(reviews: list[dict]) -> list[dict]:
+    latest: dict[str, dict] = {}
+    for r in reviews:
+        who = str((r.get("user") or {}).get("login") or "")
+        if r.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            latest[who] = r
+    return [{"who": w, "body": _first(r.get("body") or "", 300),
+             "url": str(r.get("html_url") or "")}
+            for w, r in latest.items() if r.get("state") == "CHANGES_REQUESTED"]
+
+
+# Reads run ``rid``'s pull request from GitHub and keeps what it found (watch.json): its phase,
+# checks, reviews and mergeability, when to read it next, and the ledger's record of it; then
+# honours a standing "merge it when it's green". Nothing is posted to GitHub here but that merge.
+# Returns: The watch as kept, or {} when the run has no pull request.
+def poll(state, rid: str, *, now: float | None = None, client=None) -> dict:
+    from harness.github.client import GitHubError
+    from harness.github.publishing import read_pr
+    from harness.host import publish
+
+    now = _now() if now is None else now
+    folder = _folder(state, rid)
+    pr = _pr_rec(folder) if folder is not None else None
+    if pr is None:
+        return {}
+    old = publish.watched(folder)
+    if old.get("phase") in DONE:
+        return old
+    watch = {**old, "number": pr.get("number"), "url": pr.get("url"), "repo": pr.get("repo"),
+             "branch": pr.get("branch"), "head_sha": pr.get("head_sha"),
+             "follow_up": bool(pr.get("follow_up"))}
+    try:
+        if client is None:
+            client, _token = _github(state)
+        read = read_pr(client, str(pr["repo"]), int(pr["number"]))
+        phase, pre = phase_of(read, str(pr.get("head_sha") or ""))
+        reviews = client.reviews(str(pr["repo"]), int(pr["number"])) \
+            if read["reviews"]["state"] == "changes_requested" else []
+    except GitHubError as exc:
+        errors = int(old.get("errors") or 0) + 1
+        wait = min(ERROR_POLL, FIRST_POLL * (2 ** errors))
+        watch.update(error=str(exc)[:300], errors=errors, next_at=now + wait, interval=wait)
+        _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
+        return watch
+    changed = phase != old.get("phase")
+    cap = WAIT_POLL if phase in WAITING else MAX_POLL
+    wait = FIRST_POLL if changed else min(cap, float(old.get("interval") or FIRST_POLL) * 1.5)
+    watch.update(phase=phase, base=read["pr"].get("base") or "", checks=_checks_part(read),
+                 changes=_changes_part(reviews), mergeable=read["pr"].get("mergeable"),
+                 unknowns=[p["unknown"] for p in pre if p["ok"] is None and p.get("unknown")],
+                 all_ok=all(p["ok"] is True for p in pre), read_at=now, next_at=now + wait,
+                 interval=wait, error="", errors=0,
+                 pr_head=str(read["pr"].get("head_sha") or ""))
+    _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
+    _note_ledger(state, rid, watch)
+    if phase == "ready" and watch["all_ok"]:
+        merged = _standing_merge(state, rid, folder, pr, watch, client)
+        if merged:
+            watch = merged
+    return watch
+
+
+# Returns: The conversation run ``rid`` was started from, or "".
+def _conversation(state, rid: str) -> str:
+    started = _read(_ui(state, rid) / "started.json")
+    plan = (started or {}).get("plan") if isinstance(started, dict) else None
+    return str((plan or {}).get("conversation") or "") if isinstance(plan, dict) else ""
+
+
+# Keeps the pull request's state in the ledger of the conversation run rid was started from.
+def _note_ledger(state, rid: str, watch: dict) -> None:
+    cid = _conversation(state, rid)
+    if not cid:
+        return
+    with contextlib.suppress(Exception):    # the ledger is Haskap's notes, never the watch's
+        from harness.haskap_agents import ledger
+
+        ledger.update(cid, {"kind": "pull_request", "run_id": rid, "repo": watch.get("repo"),
+                            "number": watch.get("number"), "url": watch.get("url"),
+                            "state": PHASE_WORDS.get(str(watch.get("phase")), "open"),
+                            "branch": watch.get("branch"), "checks": ledger_checks(watch)})
+
+
+# What each phase is called in the ledger.
+PHASE_WORDS = {"pending": "open, checks running", "draft": "open as a draft",
+               "review": "open, waiting for a review", "ready": "ready to merge",
+               "failed": "open, a check failed", "changes": "open, changes asked for",
+               "conflict": "open, in conflict with its base", "merged": "merged",
+               "closed": "closed without merging", "fixing": "open, being fixed"}
+
+
+# Returns: The watch's checks and reviews in words, for the ledger.
+def ledger_checks(watch: dict) -> list[str]:
+    c = watch.get("checks") or {}
+    out = [f"{c.get('done', 0)} of {c.get('total', 0)} checks done"] if c.get("total") else []
+    out += [f"failed: {f['name']}" for f in c.get("failed") or []]
+    out += [f"{x['who']} asked for changes" for x in watch.get("changes") or []]
+    if watch.get("merged_by") == "standing":
+        out.append("merged because you asked to merge it when it is green")
+    return out
+
+
+# Returns: The standing request of conversation cid that asks to merge once the checks pass,
+#   or None.
+def merge_request(cid: str) -> dict | None:
+    if not cid:
+        return None
+    try:
+        from harness.haskap_agents import ledger
+
+        return next((r for r in ledger.standing(cid) if MERGE_GREEN.search(str(r.get("text")))),
+                    None)
+    except Exception:  # noqa: BLE001 - a ledger that cannot be read asks for nothing
+        return None
+
+
+# Returns: The merge method to use on repository full: the first one it allows.
+def _method(client, full: str) -> str:
+    from harness.github.client import merge_methods
+    from harness.github.publishing import MERGE_METHODS
+
+    allowed = merge_methods(client.repo(full))
+    return next((m for m in MERGE_METHODS if allowed.get(m) is not False), MERGE_METHODS[0])
+
+
+# Merges run rid's pull request because a standing request asked for it, once every merge
+# precondition holds; says so on the card and in the ledger.
+# Returns: The watch after the merge, or None when nothing was merged.
+def _standing_merge(state, rid, folder, pr, watch, client) -> dict | None:
+    from harness.github.client import GitHubError
+    from harness.host import publish
+
+    cid = _conversation(state, rid)
+    req = merge_request(cid)
+    if req is None or watch.get("standing_tried") == watch.get("pr_head"):
+        return None
+    try:
+        _client, token = _github(state)
+        publish.act(folder, {"action": "merge", "confirm": True,
+                             "commit": publish.view(folder, git_base=_git_base(state))["commit"],
+                             "request_id": f"standing-merge-{str(pr.get('head_sha'))[:12]}",
+                             "method": _method(client, str(pr["repo"])),
+                             "head": pr.get("head_sha")},
+                    client=client, token=token, git_base=_git_base(state),
+                    by=f"your standing request ({str(req.get('text'))[:60]})")
+    except GitHubError as exc:
+        watch.update(standing_tried=watch.get("pr_head"), error=str(exc)[:300])
+        _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
+        return None
+    watch.update(phase="merged", merged_by="standing", standing=str(req.get("text"))[:200],
+                 standing_said=str(req.get("said") or ""))
+    _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
+    _note_ledger(state, rid, watch)
+    with contextlib.suppress(Exception):
+        from harness.haskap_agents import ledger
+
+        ledger.update(cid, {"kind": "decision", "key": f"merged:{rid}", "by": "haskap",
+                            "source": "standing",
+                            "text": f"Merged pull request #{pr.get('number')} once its checks "
+                                    f"passed, as you asked on {req.get('said')}"})
+    return watch
+
+
+# ------------------------------------------------------------------ the person's presses
+
+# Approve on the Done card: the decision goes to the run (harness.ui.host_runs.decide, which
+# notes it here: approved), and the pull request is opened once the change is on its branch.
+# Returns: (202, {"ok", "open_pr"}) or the decision's refusal.
+def approve(state, rid: str) -> tuple[int, dict]:
+    from harness.ui import host_runs
+
+    if _folder(state, rid) is None:
+        return 404, {"error": "There is no such run."}
+    code, out = host_runs.decide(state, rid, {"decision": "approve"})
+    if code != 202:
+        return code, out
+    return 202, {"ok": True, "open_pr": bool(_intent(state, rid).get("open_pr"))}
+
+
+# The person approved run rid's last decision (the card, by voice, wherever it was given:
+# harness.ui.host_runs.decide calls this before the run goes on): when their settings say so and
+# the project is on GitHub, its pull request is opened once the approved change is on its branch
+# (advance). An approval before a step that others follow opens nothing.
+def approved(state, rid: str, v: dict) -> None:
+    from harness.host import publish
+
+    if (decision_of(v) or {}).get("kind") != "finish":
+        return
+    folder = _folder(state, rid)
+    if folder is None:
+        return
+    run = _read(folder / "host" / "run.json") or {}
+    want = settings()["open_pr"] and publish.has_github_origin(run.get("repo") or "",
+                                                               git_base=_git_base(state))
+    _set_intent(state, rid, approved_at=_now(), open_pr=bool(want), error="", recovery="",
+                request_id=f"card-open-{rid}")
+    ensure(state, rid, folder)
+
+
+# Opens run rid's pull request once its approved change is on its branch (Approve's press),
+# with the drafted title and description, ready for review.
+# Returns: True when it is open (or was), False while it waits or failed (the reason kept).
+def open_pr(state, rid: str) -> bool:
+    from harness.github.client import GitHubError
+    from harness.host import publish
+
+    folder = _folder(state, rid)
+    intent = _intent(state, rid)
+    if folder is None or not intent.get("open_pr") or intent.get("error"):
+        return False
+    pub = publish.view(folder, git_base=_git_base(state))
+    if pub.get("pr"):
+        return True
+    if pub.get("why") or not pub.get("github"):
+        _set_intent(state, rid, error=str(pub.get("why") or "it cannot be published"))
+        return False
+    d = pub.get("draft") or {}
+    req = {"action": "open_pr", "confirm": True, "commit": pub["commit"],
+           "request_id": str(intent.get("request_id") or f"card-open-{rid}"),
+           "title": d.get("title") or "", "body": d.get("body") or "", "draft": False}
+    try:
+        client, token = _github(state)
+        publish.act(folder, req, client=client, token=token, git_base=_git_base(state),
+                    by="the person (Approve)")
+    except GitHubError as exc:
+        _set_intent(state, rid, error=str(exc)[:600], recovery=str(exc.recovery or "")[:300])
+        return False
+    now = _now()
+    _write(folder / "host" / publish.PUBLISH / publish.WATCH,
+           {**{k: v for k, v in publish.watched(folder).items()
+               if k not in ("phase", "fix_run", "merged_by")},
+            "phase": "pending", "next_at": now + FIRST_POLL, "interval": FIRST_POLL})
+    return True
+
+
+# Merge on the Ready card: merges run rid's pull request through the publishing rules
+# (harness.host.publish: every precondition, the approved head as GitHub's sha), accepting
+# exactly what the card said GitHub does not show.
+# Returns: (200, {"ok", "words"}) or (404 | 409, {"error"}).
+def merge(state, rid: str) -> tuple[int, dict]:
+    from harness.github.client import GitHubError
+    from harness.host import publish
+
+    folder = _folder(state, rid)
+    pr = _pr_rec(folder) if folder is not None else None
+    if pr is None:
+        return 404, {"error": "This run has no pull request."}
+    watch = publish.watched(folder)
+    try:
+        client, token = _github(state)
+        publish.act(folder, {"action": "merge", "confirm": True,
+                             "commit": publish.view(folder, git_base=_git_base(state))["commit"],
+                             "request_id": f"card-merge-{str(pr.get('head_sha'))[:12]}",
+                             "method": _method(client, str(pr["repo"])),
+                             "head": pr.get("head_sha"),
+                             "acknowledge_unknown": list(watch.get("unknowns") or [])},
+                    client=client, token=token, git_base=_git_base(state), by="the person")
+    except GitHubError as exc:
+        _set_intent(state, rid, merge_error=str(exc)[:600])
+        return 409, {"error": str(exc), "recovery": exc.recovery, "kind": exc.kind}
+    watch.update(phase="merged", merged_by="you")
+    _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
+    _set_intent(state, rid, merge_error="")
+    _note_ledger(state, rid, watch)
+    return 200, {"ok": True, "words": f"Merged #{pr.get('number')}."}
+
+
+# Returns: run folder's workflow with ``note`` given to node ``node`` (else the first step that
+#   is not a check), replacing an earlier note from Haskap.
+def with_note(wf: dict, note: str, node: str = "") -> dict:
+    wf = json.loads(json.dumps(wf))
+    steps = [n for n in wf.get("nodes") or [] if isinstance(n, dict)
+             and n.get("type") in ("entry", "agent", "extracted") and n.get("check") is None]
+    if not note or not steps:
+        return wf
+    target = next((n for n in steps if n.get("id") == node), steps[0])
+    task = str(target.get("task") or "").split(NOTE_MARK)[0]
+    target["task"] = task + NOTE_MARK + note
+    return wf
+
+
+# Starts a new round of run rid as it was started (its record, its workflow as it is now, its
+# project or documents), with ``note`` given to a step, on ``model`` when given; a follow-up
+# round (Fix it) also starts from ``start_ref`` and names the pull request it fixes (follow).
+# The new run is recorded on the conversation, so it is that conversation's next round.
+# Returns: (202, {"run_id"}) or (404 | 409 | 422 | 500, {"error"}).
+def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = "",
+             follow: dict | None = None, start_ref: str = "", goal: str = "") -> tuple[int, dict]:
+    import shutil
+
+    from harness.ui import host_runs
+
+    folder = _folder(state, rid)
+    if folder is None:
+        return 404, {"error": "There is no such run."}
+    old = _ui(state, rid)
+    rec = _read(old / "started.json")
+    wf = _read(folder / "host" / "workflow.json") or _read(old / "workflow.json")
+    settings_ = _read(folder / "host" / "run.json") or {}
+    if not isinstance(rec, dict) or not isinstance(wf, dict):
+        return 409, {"error": "This run cannot be started again: its records cannot be read."}
+    keep = ("entry", "entry_point", "works_on", "model", "second_model", "compute", "max_usd",
+            "memory", "search", "memory_notes", "test_command", "plan", "modifiers")
+    new = host_runs.new_run_id()
+    ui = _ui(state, new)
+    record = {**{k: rec[k] for k in keep if k in rec}, "run_id": new, "request_id": "",
+              "again_of": rid}
+    if model:
+        record["model"] = model
+    if follow:
+        record["follow_up"] = follow
+    works = str(rec.get("works_on") or "")
+    repo = ""
+    try:
+        host_runs._write(ui / "started.json", {**record, "at": _now(), "prepared": False})
+        host_runs._write(ui / "workflow.json", with_note(wf, note, node))
+        if works == "documents":
+            shutil.copytree(old / "documents", ui / "documents", symlinks=False)
+            repo = str(ui / "documents")
+        elif works == "project":
+            repo = str(settings_.get("repo") or "")
+    except OSError as exc:
+        return 500, {"error": f"The round could not be prepared: {type(exc).__name__}."}
+    compute = str(record.get("compute") or "local")
+    extra: tuple[str, ...] = ()
+    if follow:
+        extra = ("--start-ref", start_ref, "--follow-up", json.dumps(follow))
+    code, out = host_runs.launch(
+        state, new, record, model=str(record.get("model") or "") or host_runs.NO_MODEL,
+        usd=float(record.get("max_usd") or 0) or host_runs.DEFAULT_USD,
+        goal=(goal or str(settings_.get("goal") or ""))[:200], repo=repo,
+        second=str(record.get("second_model") or ""),
+        machine="" if compute in ("", "local", "this_pc") else compute,
+        search=record.get("search") is not False, modifiers=record.get("modifiers") or None,
+        test_command=str(record.get("test_command") or ""), extra=extra)
+    plan = record.get("plan") if isinstance(record.get("plan"), dict) else None
+    if code == 202 and plan and plan.get("conversation"):
+        with contextlib.suppress(Exception):    # the round runs even when it is not recorded
+            from harness.haskap_agents import planner
+
+            planner.record_run(str(plan["conversation"]), {
+                "run_id": new, "at": _now(), "folder": str(host_runs.root_of(state) / new),
+                "task_version": plan.get("task_version"), "workflow": "",
+                "connection": record.get("model") or "", "max_usd": record.get("max_usd"),
+                "works_on": works, "memory": record.get("memory"), "again_of": rid,
+                **({"fixes": follow.get("number")} if follow else {})})
+    return code, out
+
+
+# Fix it on a pull request that failed a check, was asked for changes or is in conflict: a small
+# round 2 that starts from the pull request's head, its writing step given what GitHub says (the
+# failed checks' output, the review comments; harness.github.feedback), and pushes to the same
+# pull request once it is approved.
+# Returns: (202, {"run_id"}) or (404 | 409, {"error"}).
+def fix(state, rid: str) -> tuple[int, dict]:
+    from harness.github import feedback
+    from harness.github.client import GitHubError
+    from harness.github.publishing import read_pr
+    from harness.host import publish
+
+    folder = _folder(state, rid)
+    pr = _pr_rec(folder) if folder is not None else None
+    if pr is None:
+        return 404, {"error": "This run has no pull request."}
+    watch = publish.watched(folder)
+    if watch.get("phase") == "fixing":
+        return 409, {"error": "A round to fix it is already under way."}
+    full, n = str(pr["repo"]), int(pr["number"])
+    try:
+        client, token = _github(state)
+        read = read_pr(client, full, n)
+        fb = feedback.read(client, full, read["raw"], read["raw_checks"], read["raw_statuses"])
+        reviews = client.reviews(full, n)
+    except GitHubError as exc:
+        return 409, {"error": str(exc), "recovery": exc.recovery}
+    head = str(read["pr"].get("head_sha") or "")
+    if head != str(pr.get("head_sha") or ""):
+        return 409, {"error": f"Someone else pushed to #{n} since Haskap did, so it is not "
+                              "changed from here. Read it on GitHub."}
+    items = [i for i in fb["items"] if i.get("selectable") is not False]
+    asked = _changes_part(reviews)
+    extra = "\n".join(f"Review by @{x['who']} asking for changes: {x['body']}"
+                      for x in asked if x["body"])
+    conflict = any(i["kind"] == "conflicts" for i in fb["items"])
+    merge_base = ""
+    if conflict:
+        # The base as GitHub has it now, brought into the round's working copy merged with the
+        # pull request's head, the conflicts marked in the files (harness.host.cli).
+        try:
+            merge_base = _fetch_base(state, folder, full, str(read["pr"].get("base") or ""),
+                                     token)
+        except GitHubError as exc:
+            return 409, {"error": str(exc), "recovery": exc.recovery}
+        extra = (extra + "\n" if extra else "") + (
+            f"GitHub says this pull request conflicts with {read['pr'].get('base')}. Its newest "
+            "commits are merged into your copy: the files with conflict markers (<<<<<<<, "
+            "=======, >>>>>>>) hold both versions. Resolve each so both changes fit together, "
+            "keeping what each meant, and remove the markers.")
+    if not items and not extra:
+        return 409, {"error": f"GitHub shows nothing to fix on #{n} now."}
+    note = feedback.words(n, head, items, note=extra, cap=MAX_FIX_NOTE) if items else (
+        f"Address this feedback from GitHub on pull request #{n} (commit {head[:12]}).\n\n"
+        + extra)
+    applied = _read(folder / "host" / "applied.json") or {}
+    follow = {"run_id": rid, "repo": full, "branch": pr.get("branch"), "number": n,
+              "url": pr.get("url"), "head_sha": head, "base_branch": read["pr"].get("base"),
+              **({"merge_base": merge_base} if merge_base else {})}
+    what = (items[0].get("name") if items and items[0].get("name") else
+            f"{asked[0]['who']}'s review" if asked else "the conflict")
+    code, out = relaunch(state, rid, note=note, follow=follow,
+                         start_ref=str(applied.get("commit") or ""),
+                         goal=f"Fix #{n}: {what}")
+    if code == 202:
+        watch.update(phase="fixing", fix_run=out["run_id"])
+        _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
+        _note_ledger(state, rid, watch)
+    return code, out
+
+
+# Fetches pull request base ``base`` of repository ``full`` as GitHub has it now into the commit
+# store of run folder (refs/haskap/base/<its commit>), on the connected account: a read of
+# GitHub, nothing is sent to it.
+# Returns: The base's head commit.  Errors: GitHubError when it cannot be fetched.
+def _fetch_base(state, folder: Path, full: str, base: str, token: str) -> str:
+    from harness.github import branches
+    from harness.github.auth import git_auth_env, redact
+    from harness.github.client import GitHubError
+    from harness.github.remote import git_url
+    from harness.host import publish
+    from harness.runtime import host_git
+
+    if not base or branches.problem(base):
+        raise GitHubError(f"the pull request's base {base!r} cannot be read", kind="input")
+    store = publish.commit_store(folder)
+    got = host_git.run(store, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                       git_url(full, base=_git_base(state)),
+                       f"refs/heads/{base}:refs/haskap/bases/{base}",
+                       extra_env=git_auth_env(token) if token else None)
+    sha = host_git.run(store, "rev-parse", "--verify", "--quiet",
+                       f"refs/haskap/bases/{base}^{{commit}}").stdout.strip()
+    if got.returncode or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise GitHubError(f"could not read {base} from GitHub: "
+                          f"{redact(got.stderr.strip(), token)[:200]}", kind="network",
+                          recovery="check the connection to GitHub, then try again")
+    host_git.run(store, "update-ref", f"refs/haskap/base/{sha}", sha)
+    return sha
+
+
+# Finish it on another connection now (a plan at its usage limit): a run that can resume has
+# its steps still to run moved to ``model`` and resumes; another starts again on it.
+# Returns: (202, {...}) or (400 | 404 | 409, {"error"}).
+def switch(state, rid: str, model: str) -> tuple[int, dict]:
+    from harness.ui import host_runs, run_changes
+
+    folder = _folder(state, rid)
+    if folder is None:
+        return 404, {"error": "There is no such run."}
+    why = run_changes.model_refusal(model)
+    if why:
+        return 400, {"error": why}
+    code, v = host_runs.view(state, rid)
+    if code != 200:
+        return code, v
+    if not (v.get("can") or {}).get("resume"):
+        return relaunch(state, rid, model=model)
+    done = {str(r.get("node") or "") for r in _audit(folder) if r.get("event") == "host_step"}
+    wf = _read(folder / "host" / "workflow.json") or {}
+    for n in wf.get("nodes") or []:
+        if isinstance(n, dict) and n.get("type") in run_changes.STEP_TYPES \
+                and str(n.get("id")) not in done:
+            n["model"] = model
+    _write(folder / "host" / "workflow.json", wf)
+    return host_runs.resume(state, rid, {})
+
+
+# Go on at <reset time>: the run resumes (or, ended, starts again) at ``at`` (advance does it).
+# Returns: (200, {"ok", "scheduled"}) or (400 | 404, {"error"}).
+def schedule(state, rid: str, at) -> tuple[int, dict]:
+    from harness.ui import clock, host_runs
+
+    if _folder(state, rid) is None:
+        return 404, {"error": "There is no such run."}
+    if not isinstance(at, int | float) or isinstance(at, bool) or at < _now() - 60:
+        return 400, {"error": "Choose when it goes on."}
+    code, v = host_runs.view(state, rid)
+    if code != 200:
+        return code, v
+    sch = {"at": float(at), "do": "resume" if (v.get("can") or {}).get("resume") else "rerun",
+           "said": clock.text(at)}
+    _write(_ui(state, rid) / SCHEDULED, sch)
+    ensure(state, rid)
+    return 200, {"ok": True, "scheduled": sch}
+
+
+# The card's presses (POST /api/entry-runs/<id>/finish {"action", ...}).
+# Returns: (status, body).
+def act(state, rid: str, body) -> tuple[int, dict]:
+    body = body if isinstance(body, dict) else {}
+    action = str(body.get("action") or "")
+    if action == "approve":
+        return approve(state, rid)
+    if action == "merge":
+        return merge(state, rid)
+    if action == "fix":
+        return fix(state, rid)
+    if action == "leave":
+        if _folder(state, rid) is None:
+            return 404, {"error": "There is no such run."}
+        _set_intent(state, rid, left_at=_now())
+        with contextlib.suppress(OSError):
+            (_ui(state, rid) / SCHEDULED).unlink()
+        return 200, {"ok": True, "words": "Left as it is."}
+    if action == "rerun":
+        note = str(body.get("note") or "")[:MAX_FIX_NOTE]
+        return relaunch(state, rid, note=note, node=str(body.get("node") or ""))
+    if action == "schedule":
+        return schedule(state, rid, body.get("at"))
+    if action == "switch":
+        return switch(state, rid, str(body.get("model") or ""))
+    if action == "retry_open":
+        intent = _intent(state, rid)
+        if not intent.get("open_pr"):
+            return 409, {"error": "Approve did not ask for a pull request."}
+        _set_intent(state, rid, error="", recovery="")
+        return (200, {"ok": True}) if open_pr(state, rid) else (
+            409, {"error": _intent(state, rid).get("error") or "It is not open yet."})
+    return 400, {"error": "Choose what to do."}
+
+
+# ------------------------------------------------------------------ the watcher
+
+_WATCHED: dict[str, object] = {}
+_LOCK = threading.Lock()
+_THREAD: list[threading.Thread] = []
+# Off in unit tests that drive advance() themselves.
+AUTO = True
+
+
+# Watches run rid while something is due for it: a pull request to open after Approve, an
+# open pull request to read, or a scheduled resume.
+def ensure(state, rid: str, folder: Path | None = None, *, intent: dict | None = None,
+           scheduled: dict | None = None) -> None:
+    from harness.host import publish
+
+    if not _RUN_ID.match(rid or ""):
+        return
+    folder = folder or _folder(state, rid)
+    if folder is None:
+        return
+    intent = _intent(state, rid) if intent is None else intent
+    sch = scheduled if scheduled is not None else _read(_ui(state, rid) / SCHEDULED)
+    phase = publish.watched(folder).get("phase")
+    pending = intent.get("open_pr") and not intent.get("error") and _pr_rec(folder) is None
+    live = _pr_rec(folder) is not None and phase not in DONE
+    if not (pending or live or isinstance(sch, dict)):
+        return
+    with _LOCK:
+        _WATCHED[rid] = state
+        if AUTO and not (_THREAD and _THREAD[0].is_alive()):
+            t = threading.Thread(target=_loop, name="pull-request-watch", daemon=True)
+            _THREAD[:] = [t]
+            t.start()
+
+
+# Does what is due for run rid now: opens its pull request once Approve's change is on its
+# branch, reads its open pull request when its interval has passed, starts a scheduled resume.
+# Returns: Whether anything is still to watch for it.
+def advance(state, rid: str, *, now: float | None = None) -> bool:
+    from harness.host import publish
+    from harness.ui import host_runs
+
+    now = _now() if now is None else now
+    folder = _folder(state, rid)
+    if folder is None:
+        return False
+    more = False
+    sch = _read(_ui(state, rid) / SCHEDULED)
+    if isinstance(sch, dict):
+        more = True
+        if float(sch.get("at") or 0) <= now:
+            with contextlib.suppress(OSError):
+                (_ui(state, rid) / SCHEDULED).unlink()
+            if sch.get("do") == "resume":
+                host_runs.resume(state, rid, {})
+            else:
+                relaunch(state, rid)
+            more = False
+    intent = _intent(state, rid)
+    if intent.get("open_pr") and not intent.get("error") and _pr_rec(folder) is None:
+        # (Read from the run's records only, not its whole view: this runs every tick while
+        # the host acts on the approval.)
+        if host_runs._busy(rid):
+            return True
+        desc = host_runs._describe(folder) or {}
+        if desc.get("applied"):
+            open_pr(state, rid)
+        elif desc.get("state") in ("ended", "interrupted"):
+            _set_intent(state, rid, error="The approved change was not put on a branch, so "
+                                          "there is nothing to open a pull request for.")
+            return more
+        else:
+            return True
+    if _pr_rec(folder) is not None:
+        w = publish.watched(folder)
+        if w.get("phase") in DONE:
+            return more
+        if float(w.get("next_at") or 0) <= now:
+            w = poll(state, rid, now=now)
+        more = more or w.get("phase") not in DONE
+    return more
+
+
+# Watches every run of the host runs folder that has something due (its pull request still open,
+# one still to open after an Approve, a scheduled resume): called when the server starts, so the
+# watch goes on with no page open.
+def watch_all(state) -> None:
+    from harness.host import runs
+    from harness.ui import host_runs
+
+    for r in runs.list_runs(host_runs.root_of(state))[:200]:
+        ensure(state, r["run_id"], Path(r["folder"]))
+
+
+# The watcher's loop: every TICK seconds, advance each watched run; a run with nothing left to
+# watch is dropped; the loop ends when none is left.
+def _loop() -> None:
+    while True:
+        time.sleep(TICK)
+        with _LOCK:
+            todo = list(_WATCHED.items())
+            if not todo:
+                _THREAD.clear()
+                return
+        for rid, state in todo:
+            try:
+                keep = advance(state, rid)
+            except Exception:  # noqa: BLE001 - one run's failure never stops the watcher
+                keep = True
+            if not keep:
+                with _LOCK:
+                    if _WATCHED.get(rid) is state:
+                        del _WATCHED[rid]
+
+
+# Where a run keeps what its browser shows while it waits for an approval (a PNG per approval,
+# written by harness.runtime.browser_relay), and the most bytes one is served.
+SCREENS = "browser-screens"
+MAX_SCREEN = 8 * 1024 * 1024
+_APPROVAL_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+# Returns: The picture of what run rid's browser shows while approval ``aid`` waits (PNG
+#   bytes), or None when there is none.
+def screen(state, rid: str, aid: str) -> bytes | None:
+    folder = _folder(state, rid)
+    if folder is None or not _APPROVAL_ID.match(aid or ""):
+        return None
+    p = folder / SCREENS / f"{aid}.png"
+    try:
+        if p.is_symlink() or not p.is_file() or p.stat().st_size > MAX_SCREEN:
+            return None
+        return p.read_bytes()
+    except OSError:
+        return None
+
+
+# Answers this module's routes. Returns: True when it answered.
+def get(handler, path: str, query: dict) -> bool:
+    if path == "/api/finish-settings":
+        handler._json(200, settings())
+        return True
+    m = re.match(r"^/api/entry-runs/([^/]+)/screen$", path)
+    if m:
+        got = query.get("id") if isinstance(query, dict) else ""
+        aid = str((got[0] if isinstance(got, list) and got else got) or "")
+        data = screen(handler.state, m.group(1), aid)
+        if data is None:
+            handler._json(404, {"error": "There is no picture of its screen."})
+        else:
+            handler._send(200, data, "image/png")
+        return True
+    return False
+
+
+def post(handler, path: str, body) -> bool:
+    if path == "/api/finish-settings":
+        handler._json(*save_settings(body))
+        return True
+    m = re.match(r"^/api/entry-runs/([^/]+)/finish$", path)
+    if m:
+        handler._json(*act(handler.state, m.group(1), body))
+        return True
+    return False
+
+
+__all__ = ("act", "advance", "approve", "approved", "budget_of", "decision_of", "ensure",
+           "failure_of", "finish_of", "fix", "listing_pr", "merge", "open_pr", "phase_of",
+           "plan_limit_of", "poll", "relaunch", "retries_of", "save_settings", "schedule",
+           "settings", "summary", "switch", "view_parts", "watch_all", "with_note")

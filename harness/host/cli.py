@@ -42,6 +42,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -118,6 +119,12 @@ def add_parser(sub) -> None:
                         "{kind, step, settings} (harness.host.modifiers), or @file holding one")
     r.add_argument("--modifiers-by", choices=("haskap", "person"), default="haskap",
                    help="who attached the modifiers (Haskap, from your answers, or you)")
+    r.add_argument("--start-ref", default="", metavar="SHA",
+                   help="the commit of --repo the working copy starts from (default its "
+                        "checked-out commit): a follow-up round starts from the change it fixes")
+    r.add_argument("--follow-up", default="", metavar="JSON",
+                   help="the pull request a follow-up round fixes ({run_id, repo, branch, "
+                        "number, url, head_sha, base_branch}; harness.host.publish)")
     sr = a.add_parser("steer", help="write a note into a running step's next model request")
     sr.add_argument("run_id")
     sr.add_argument("--text", required=True)
@@ -476,6 +483,28 @@ def _print(doc: dict) -> None:
     print(json.dumps(doc, indent=1, sort_keys=True))
 
 
+# A follow-up round that fixes a merge conflict: lays the pull request's head merged with its
+# base's head (``follow["merge_base"]``, kept in the commit store of the run that pushed it, under
+# ``root``) into the working copy, the conflicts marked in the files, with HEAD still the head:
+# the round's steps resolve them, and its final commit has both as parents (harness.host.publish).
+# Returns: Whether it was done.
+def _merge_base_in(workspace, root: Path, follow: dict) -> bool:
+    from harness.runtime import host_git
+
+    merge, old = str(follow.get("merge_base") or ""), str(follow.get("run_id") or "")
+    store = Path(root) / old / "host" / "publish" / "commits.git"
+    if workspace is None or not re.fullmatch(r"[0-9a-f]{40}", merge) or not old \
+            or "/" in old or old in (".", "..") or not (store / "HEAD").is_file():
+        return False
+    if host_git.run(workspace, "fetch", "-q", "--no-tags", "--end-of-options", str(store),
+                    f"refs/haskap/base/{merge}").returncode:
+        return False
+    tree = host_git.run(workspace, "merge-tree", "--write-tree", "HEAD", merge)
+    oid = (tree.stdout.split() or [""])[0] if tree.returncode in (0, 1) else ""
+    return bool(re.fullmatch(r"[0-9a-f]{40}", oid)) and host_git.run(
+        workspace, "read-tree", "-u", "--reset", oid).returncode == 0
+
+
 # `harness host run`: makes the run folder, its working copy and records, then drives the
 # workflow until it ends, waits for a person, or is paused.
 # Returns: 0 when it ended completed or waits/paused; 1 for another outcome; 2 refused.
@@ -541,6 +570,30 @@ def _run(args) -> int:
             print(f"not running: the working copy cannot be made: {exc}", file=sys.stderr)
             return 2
     base = ""
+    start_ref = str(getattr(args, "start_ref", "") or "")
+    if start_ref:
+        from harness.runtime import host_git
+
+        if workspace is None or not (workspace / ".git").is_dir() \
+                or not re.fullmatch(r"[0-9a-f]{40}", start_ref) \
+                or host_git.run(workspace, "checkout", "-q", "--detach", start_ref).returncode:
+            print(f"not running: the working copy cannot start from {start_ref[:12]}",
+                  file=sys.stderr)
+            return 2
+    follow = None
+    if getattr(args, "follow_up", ""):
+        try:
+            follow = json.loads(args.follow_up)
+        except ValueError:
+            follow = None
+        if not isinstance(follow, dict) or not start_ref:
+            print("not running: --follow-up is a JSON object, with --start-ref",
+                  file=sys.stderr)
+            return 2
+        if follow.get("merge_base") and not _merge_base_in(workspace, root, follow):
+            print("not running: the pull request's base could not be brought into the working "
+                  "copy", file=sys.stderr)
+            return 2
     if workspace is not None and (workspace / ".git").is_dir():
         from harness.runtime import host_git
 
@@ -566,6 +619,11 @@ def _run(args) -> int:
                 # How this run goes (never part of its workflow).
                 "modifiers": mods,
                 "modifiers_by": str(getattr(args, "modifiers_by", "") or "haskap")}
+    if follow is not None:
+        # The pull request this round fixes (harness.host.publish pushes to it).
+        settings["follow_up"] = {k: follow.get(k) for k in (
+            "run_id", "repo", "branch", "number", "url", "head_sha", "base_branch",
+            "merge_base")}
     graph.write_json(host_dir / RUN_FILE, settings)
     audit.record(events.RunStart(objective=args.goal or wf.name, ticket_path="", config="",
                                  resumed_from="", workflow_sha256=hw.sha256(wf),

@@ -1237,13 +1237,15 @@ def licence_question(entry_id: str, alternative: str = "") -> tuple[dict | None,
     if alternative and alt is None:
         return None, f"{alternative!r} is not a listed entry whose licence is free"
     allows, limit = areas.terms(m.upstream.licence)
+    # (The first answer confirms and names what it uses, "Yes, use CodeQL"; the free
+    # alternative, when there is one, is the other clear answer: the run's licence card.)
     if limit == "non-commercial":
-        opts = [{"label": "Yes, it is non-commercial", "detail": allows + ".",
+        opts = [{"label": f"Yes, use {m.name}: it is non-commercial", "detail": allows + ".",
                  "value": "non-commercial"},
                 {"label": "No, it is commercial", "detail": f"The plan will not use {m.id}.",
                  "value": "commercial"}]
     else:
-        opts = [{"label": "Yes, its licence allows this work", "detail": "",
+        opts = [{"label": f"Yes, use {m.name}", "detail": "Its licence allows this work.",
                  "value": "allowed"},
                 {"label": "No, or I do not know", "detail": f"The plan will not use {m.id}.",
                  "value": "not allowed"}]

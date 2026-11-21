@@ -3,7 +3,8 @@
 #   (page/conversation_run.js, page/new_planner.js, page/plan.js): Start run on Haskap's plan
 #   card stays in the same conversation, whose top shows the run's status strip (where it is,
 #   "step 2 of 2", its spend of its limit, amber while it waits for you); its progress is quiet
-#   one-line notes under a "Run started" divider, and Haskap's last card says what you can do;
+#   one-line notes under a "Run started" divider, and Haskap's last card says what you can do (the
+#   finish card: Done, with Approve);
 #   Workflow, Deliverables and Activity open beside the chat from the strip and close again, the
 #   chat staying in view (a full-screen sheet with Close at phone width); an old run page's
 #   address opens the conversation with that run's panel; the sidebar has one row for the
@@ -103,7 +104,7 @@ def test_a_plan_started_in_a_conversation_stays_in_it(journey, tmp_path, monkeyp
         assert [p for p, _ in got["panels"]] == ["workflow", "deliverables", "activity"]
         assert got["notes"][:2] == ["✓ gitleaks finished · 1 s", "✓ Haskap’s checks passed"], got["notes"]
         assert got["dividers"] == ["Run started"], got["dividers"]
-        assert "Keep it?" in got["card"] and "Approve" in got["card"], got["card"]
+        assert "is done. Everything passed." in got["card"] and "Approve" in got["card"], got["card"]
         assert "haskap.png" in got["logo"], got["logo"]
         assert not page.js("return !!document.querySelector('.er-av') || /(^|\\n)H(\\n|$)/.test(document.getElementById('thread').innerText)")
         # Workflow beside the chat: the chat stays in view, to its left.

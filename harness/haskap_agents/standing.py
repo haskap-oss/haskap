@@ -34,7 +34,9 @@ from harness.haskap_agents import ledger, tools
 CUES = (r"\balways\b", r"\bfrom now on\b", r"\bnever\b", r"\bevery time\b", r"\beach time\b",
         r"\bby default\b", r"\bwhenever\b", r"\bgoing forward\b", r"\bin (the )?future\b",
         r"\bfrom here on\b", r"\bfor all (future )?(tasks|runs|plans|steps)\b",
-        r"\bevery (run|plan|step|task)\b")
+        r"\bevery (run|plan|step|task)\b",
+        # "Merge it when it's green" (harness.ui.run_finish honours it).
+        r"\bmerge\b.*\b(when|once)\b.*\b(green|checks? pass)")
 # Sentences with a cue that are not requests: describing the past, or hedged.
 NOT_REQUESTS = (r"\bnot always\b", r"\balmost (always|never)\b", r"\bnever mind\b",
                 r"\b(always|never) (been|was|were|had|did|knew|thought)\b",

@@ -4847,6 +4847,15 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
 
     state.conversation_sweeper = conversation_care.Sweeper(state)
     state.conversation_sweeper.start()
+    # The pull requests runs opened that are still open, a pull request still to open after an
+    # Approve and a scheduled resume: watched again from now (harness.ui.run_finish), with no
+    # page open needed.
+    try:
+        from harness.ui import run_finish
+
+        run_finish.watch_all(state)
+    except Exception as exc:  # noqa: BLE001 - the page's reads start the watch then
+        print(f"watching pull requests failed: {type(exc).__name__}", file=sys.stderr)
     # The project context index (harness.context.project_indexer): its first pass in the
     # background, then when woken after a change (UIState.wake_context) and every minute;
     # never on a page read.

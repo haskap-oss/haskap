@@ -40,11 +40,23 @@
 #     completed step is a host_published event in the run's audit log. A repeated request id
 #     returns what it did; a retry after a failure reuses what exists (the stored commit, the
 #     pushed branch, the open pull request).
+#   * A follow-up round (the conversation's Fix it on a pull request: harness.ui.run_finish)
+#     is a run whose settings name the pull request it fixes (run.json "follow_up": {"run_id"
+#     of the run that last pushed it, "repo", "branch", "number", "url", "head_sha" (the head
+#     it fixes), "base_branch"}). It started from that head's checked tree, so its final commit
+#     has the head as its parent (the trees are checked equal), and it is pushed to the same
+#     branch as a fast-forward only while GitHub still shows the branch at that head; the same
+#     pull request is then adopted, never another opened, and its title and description are
+#     left as they are. A round that fixes a merge conflict also names the base's head it
+#     brought in ("merge_base", fetched into the first run's commit store by
+#     harness.ui.run_finish), which is its final commit's second parent.
 #
 # Files, in the run's host folder:
 #   publish/journal.jsonl  every request and step, in order
 #   publish/commits.git    the commit store: the final commit pushed to GitHub
 #   publish/lock           held while one request is carried out
+#   publish/watch.json     the pull request as Haskap last read it from GitHub, written by
+#                          harness.ui.run_finish (watched); read by the ledger and the card
 
 from __future__ import annotations
 
@@ -83,6 +95,7 @@ HOST_DIR = "host"
 PUBLISH = "publish"
 JOURNAL = "journal.jsonl"
 STORE = "commits.git"
+WATCH = "watch.json"
 ACTIONS = ("push", "open_pr", "mark_ready", "merge")
 # GitHub's limits on a pull request's title and body.
 MAX_TITLE = 256
@@ -132,6 +145,23 @@ def journal(run_dir: Path) -> list[dict]:
             if isinstance(r, dict):
                 out.append(r)
     return out
+
+
+# Returns: The pull request as Haskap last read it from GitHub (publish/watch.json, written by
+#   harness.ui.run_finish), or {} before it was read.
+def watched(run_dir: Path) -> dict:
+    got = _read(Path(run_dir) / HOST_DIR / PUBLISH / WATCH)
+    return got if isinstance(got, dict) else {}
+
+
+# Returns: The pull request a follow-up round fixes (run.json "follow_up"), or None for a run
+#   that is not one.
+def follow_up_of(settings: dict) -> dict | None:
+    fu = (settings or {}).get("follow_up")
+    if not isinstance(fu, dict) or not fu.get("branch") or not _SHA.fullmatch(
+            str(fu.get("head_sha") or "")):
+        return None
+    return fu
 
 
 # Appends one record to the run's journal (with its time), fsynced.
@@ -472,6 +502,9 @@ def view(run_dir: Path, *, git_base: str = GITHUB_WEB) -> dict:
            "last_failure": ({k: failed.get(k) for k in ("action", "error", "kind", "recovery",
                                                         "base_head")}
                             if failed and failed.get("event") == "failed" else None)}
+    fu = follow_up_of(f["settings"])
+    out["follow_up"] = ({k: fu.get(k) for k in ("number", "url", "branch", "head_sha")}
+                        if fu else None)
     out["can"] = {"push": ok and not pushed,
                   "open_pr": ok and not pr,
                   "mark_ready": ok and bool(pr_view and pr_view["draft"] and not merged),
@@ -531,6 +564,7 @@ def _prepare(run_dir: Path, f: dict, viewer, records: list[dict]) -> dict:
     cand, applied = f["candidate"], f["applied"]
     done = _last(records, "prepared", commit=applied["commit"])
     ident = git_identity.require((done or {}).get("identity"), viewer)
+    fu = follow_up_of(f["settings"])
     if done is None:
         d = draft(run_dir, f)
         epoch = int(time.time())
@@ -539,11 +573,24 @@ def _prepare(run_dir: Path, f: dict, viewer, records: list[dict]) -> dict:
         if not _SHA.fullmatch(parent):
             raise refuse("the run's base commit is not recorded, so the change cannot be put "
                          "on it", "internal", "run the task again on a Git repository")
-        final = predicted_commit(applied["tree"], parent, message, ident, epoch)
+        parents = [parent]
+        if fu:
+            # A follow-up round: on the pull request's head, whose tree the round started from;
+            # one that brought the base in (a conflict fixed) also has the base's head as its
+            # second parent, so GitHub sees the base merged.
+            parents = [str(fu["head_sha"])] + ([str(fu["merge_base"])]
+                                                if _SHA.fullmatch(str(fu.get("merge_base") or ""))
+                                                else [])
+        final = _predicted(applied["tree"], parents, message, ident, epoch)
         done = {"event": "prepared", "commit": applied["commit"], "tree": applied["tree"],
-                "parent": parent, "message": message, "identity": ident, "epoch": epoch,
-                "final_commit": final}
+                "parent": parents[0], "parents": parents, "message": message,
+                "identity": ident, "epoch": epoch, "final_commit": final}
     store = commit_store(run_dir)
+    parents = list(done.get("parents") or [done["parent"]])
+    if fu:
+        _fetch_head(run_dir, store, fu, str(cand.get("base") or ""), str(cand.get("frozen") or ""))
+        for extra in parents[1:]:
+            _fetch_from_old(run_dir, store, fu, f"refs/haskap/base/{extra}", extra)
     final = done["final_commit"]
     have = git_identity.commit_facts(store, final)
     if not have:
@@ -555,7 +602,8 @@ def _prepare(run_dir: Path, f: dict, viewer, records: list[dict]) -> dict:
             raise refuse(f"could not copy the checked change into the commit store: "
                          f"{got.stderr.strip()[:200]}", "internal", "try again")
         made = host_git.run(store, "-c", "commit.gpgSign=false", "commit-tree", done["tree"],
-                            "-p", done["parent"], "-m", done["message"].rstrip("\n"),
+                            *[x for p in parents for x in ("-p", p)],
+                            "-m", done["message"].rstrip("\n"),
                             extra_env=git_identity.commit_env(done["identity"],
                                                               f"@{int(done['epoch'])} +0000"))
         sha = made.stdout.strip()
@@ -570,13 +618,57 @@ def _prepare(run_dir: Path, f: dict, viewer, records: list[dict]) -> dict:
     if have.get("tree") != applied["tree"]:
         raise refuse(f"commit {final[:12]} does not hold the checked tree", "tree_mismatch",
                      "nothing was published")
-    if have.get("parents") != [done["parent"]] or have.get("message") != done["message"]:
+    if have.get("parents") != parents or have.get("message") != done["message"]:
         raise refuse(f"commit {final[:12]} is not the approved change on the run's base",
                      "approval_mismatch", "nothing was published")
     git_identity.refuse_other_author(have, done["identity"])
     if _last(records, "prepared", commit=applied["commit"]) is None:
         _append(run_dir, {k: v for k, v in done.items() if k != "ts"})
     return done
+
+
+# Returns: The id git gives the commit with this tree, parents, message and author and committer
+#   at epoch, UTC (harness.github.publishing.predicted_commit, for one or more parents).
+def _predicted(tree: str, parents: list[str], message: str, identity: dict, epoch: int) -> str:
+    if len(parents) == 1:
+        return predicted_commit(tree, parents[0], message, identity, epoch)
+    who = f"{identity['name']} <{identity['email']}> {int(epoch)} +0000"
+    body = (f"tree {tree}\n" + "".join(f"parent {p}\n" for p in parents)
+            + f"author {who}\ncommitter {who}\n\n{message}").encode()
+    return hashlib.sha1(b"commit %d\0" % len(body) + body).hexdigest()
+
+
+# Copies ``ref`` (commit ``sha``) of the commit store of the run that pushed the pull request a
+# follow-up round fixes (a sibling folder) into this run's store, unless it holds it already.
+# Errors: PublishRefused ("internal") when it cannot be read.
+def _fetch_from_old(run_dir: Path, store: Path, fu: dict, ref: str, sha: str) -> None:
+    if git_identity.commit_facts(store, sha):
+        return
+    old = str(fu.get("run_id") or "")
+    src = Path(run_dir).parent / old / HOST_DIR / PUBLISH / STORE
+    if not old or "/" in old or old in (".", "..") or not (src / "HEAD").is_file():
+        raise refuse("the commit store of the run that opened the pull request cannot be "
+                     "read", "internal", "nothing was published")
+    got = host_git.run(store, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                       "--end-of-options", str(src), f"{ref}:refs/haskap/heads/{sha}")
+    if got.returncode or not git_identity.commit_facts(store, sha):
+        raise refuse(f"could not copy {sha[:12]} into the commit store: "
+                     f"{got.stderr.strip()[:200]}", "internal", "nothing was published")
+
+
+# Puts the head a follow-up round fixes into its commit store, from the commit store of the
+# run that pushed it (a sibling folder), and checks that the round started from exactly that
+# head's tree (its base, in its frozen candidate repository).
+# Errors: PublishRefused ("internal", "approval_mismatch") when it cannot be read or differs.
+def _fetch_head(run_dir: Path, store: Path, fu: dict, base: str, frozen: str) -> None:
+    head = str(fu["head_sha"])
+    _fetch_from_old(run_dir, store, fu, f"refs/haskap/final/{head}", head)
+    had = host_git.run(store, "rev-parse", "--verify", "--quiet", f"{head}^{{tree}}")
+    began = host_git.run(frozen or "/nonexistent", "rev-parse", "--verify", "--quiet",
+                         f"{base}^{{tree}}")
+    if had.returncode or began.returncode or had.stdout.strip() != began.stdout.strip():
+        raise refuse(f"this round did not start from pull request #{fu.get('number')}'s head "
+                     f"{head[:12]}", "approval_mismatch", "nothing was published")
 
 
 # Records one completed step as a host_published event in the run's audit log.
@@ -680,6 +772,10 @@ def _carry_out(run_dir: Path, req: dict, action: str, rid: str, *, client, token
 # Pushes the final commit to the head branch (a push, or the first part of open_pr), then for
 # open_pr adopts this run's open pull request on it or opens one with the approved text.
 def _push_and_open(run_dir, f, req, action, rid, full, records, *, client, token, git_base):
+    fu = follow_up_of(f["settings"])
+    if fu:
+        return _push_follow_up(run_dir, f, fu, action, rid, full, records, client=client,
+                               token=token, git_base=git_base)
     branch = str(req.get("branch") or f["applied"]["branch"])
     bad = branches.problem(branch)
     if bad:
@@ -779,6 +875,65 @@ def _push_and_open(run_dir, f, req, action, rid, full, records, *, client, token
                             "text_sha256": text_sha256(title, body)})
     _audit_event(run_dir, "open_pr", repo=full, branch=branch, commit=final,
                  number=int(pr.get("number") or 0), url=str(pr.get("html_url") or ""))
+    return rec
+
+
+# A follow-up round's push and open_pr: its final commit pushed to the pull request's branch as
+# a fast-forward from the head it fixes (only while GitHub shows the branch there; a branch
+# that moved is never overwritten), then that same pull request adopted, its words unchanged.
+def _push_follow_up(run_dir, f, fu, action, rid, full, records, *, client, token, git_base):
+    branch, number = str(fu["branch"]), int(fu.get("number") or 0)
+    if fu.get("repo") and fu["repo"] != full:
+        raise refuse(f"pull request #{number} is on {fu['repo']}, not {full}", "pr_mismatch",
+                     "nothing was published")
+    repo = client.repo(full)
+    viewer = client.viewer()
+    if not repo.can_push:
+        raise refuse(f"@{viewer.login} cannot push to {full}", "permission",
+                     "use a token with write access to this repository")
+    prepared = _prepare(run_dir, f, viewer, records)
+    final = prepared["final_commit"]
+    pushed = _last(records, "pushed", branch=branch, final_commit=final)
+    if pushed is None:
+        remote = client.branch_sha(full, branch)
+        if remote not in (fu["head_sha"], final):
+            raise refuse(f"{branch} on GitHub is no longer at {str(fu['head_sha'])[:12]}, the head "
+                         "this round fixed; it is not overwritten", "branch_taken",
+                         "read the pull request on GitHub, then ask for another round")
+        if remote != final:
+            client.check_connection()
+            out = host_git.run(commit_store(run_dir), "push", "--porcelain", "--no-verify",
+                               git_url(full, base=git_base), f"{final}:refs/heads/{branch}",
+                               extra_env=git_auth_env(token) if token else None)
+            if out.returncode:
+                raise push_failed(out, branch, token)
+            if client.branch_sha(full, branch) != final:
+                raise refuse(f"GitHub does not show {final[:12]} on {branch} after the push",
+                             "api", "retry; nothing is pushed twice")
+        pushed = _append(run_dir, {"event": "pushed", "request_id": rid, "repo": full,
+                                   "branch": branch, "final_commit": final,
+                                   "base": str(fu.get("base_branch") or ""),
+                                   "follow_up": number, "fixes": fu["head_sha"],
+                                   "reused": remote == final, "identity": prepared["identity"]})
+        _audit_event(run_dir, "push", repo=full, branch=branch, commit=final)
+    if action == "push":
+        return pushed
+    pr = client.open_pull_for(full, branch)
+    if pr is None or int(pr.get("number") or 0) != number:
+        raise refuse(f"pull request #{number} is no longer open on {branch}", "pr_closed",
+                     "the fix is pushed to the branch; open a pull request for it on GitHub")
+    why = pr_not_ours(pr, full=full, head=branch, sha=final,
+                      base=str(fu.get("base_branch") or (pr.get("base") or {}).get("ref") or ""),
+                      recorded=[])
+    if why:
+        raise refuse(f"pull request #{number} is not the one this round fixed: {why}",
+                     "pr_mismatch", "read the pull request on GitHub before going on")
+    rec = _append(run_dir, {"event": "pr_opened", "request_id": rid, "repo": full,
+                            "branch": branch, "base": str((pr.get("base") or {}).get("ref") or ""),
+                            "number": number, "url": pr.get("html_url"),
+                            "node_id": pr.get("node_id"), "draft": bool(pr.get("draft")),
+                            "head_sha": final, "title": pr.get("title"), "adopted": True,
+                            "follow_up": True})
     return rec
 
 

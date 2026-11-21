@@ -80,6 +80,13 @@ MAX_PAGE_LIMIT = 200
 MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
 # How long one approval also lets that action's own requests through.
 APPROVED_FOR_S = 30.0
+# While a login, payment or purchase waits for the person, what the page shows is pictured
+# every SCREEN_EVERY seconds (for at most SCREEN_FOR) into the run's browser-screens folder,
+# beside its record, one PNG per approval: the run's card shows it (Watch its screen,
+# harness.ui.run_finish.screen). Only the relay's own session takes it; the entry never sees it.
+SCREENS = "browser-screens"
+SCREEN_EVERY = 2.0
+SCREEN_FOR = 600.0
 START_TIMEOUT = 30.0
 # The browser's jail runs in a systemd user scope of its own held to this memory (no swap) and
 # to this many processes and threads (harness.runtime.memory_limit); one that cannot be given
@@ -752,8 +759,46 @@ class BrowserService:
         row = {"kind": "approval", "status": "asked", "id": aid, "action": action,
                "url": url, "what": what, "target": target}
         self.record.add(row)
+        self._picture(aid, str(held.get("session") or ""))
         self.on_event({"event": "browser_approval", **{k: v for k, v in row.items()
                                                        if k not in ("kind", "status")}})
+
+    # Pictures what the page shows while approval ``aid`` waits (SCREEN_EVERY, for at most
+    # SCREEN_FOR): a PNG written whole (a temporary file renamed over it, 0600, never through a
+    # link) into the run's browser-screens folder. ``sid`` is the relay's session on the page
+    # that asked, else its first page's.
+    def _picture(self, aid: str, sid: str) -> None:
+        if self.record.path is None:
+            return
+        folder = self.record.path.parent / SCREENS
+        if not sid:
+            sid = next((s for s, info in list(self._own.items()) if info.get("type") == "page"), "")
+        if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", aid):
+            return
+
+        def loop() -> None:
+            end = time.monotonic() + SCREEN_FOR
+            while not self._closed.is_set() and time.monotonic() < end:
+                with self._lock:
+                    if aid not in self._approvals:
+                        return
+                got = self._call("Page.captureScreenshot", {"format": "png"}, sid, timeout=10)
+                data = (got.get("result") or {}).get("data") if isinstance(got, dict) else None
+                if data:
+                    with contextlib.suppress(OSError, ValueError):
+                        folder.mkdir(mode=0o700, exist_ok=True)
+                        if not folder.is_symlink():
+                            tmp = folder / f".{aid}.png.tmp"
+                            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+                                         | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                            try:
+                                os.write(fd, base64.b64decode(data))
+                            finally:
+                                os.close(fd)
+                            os.replace(tmp, folder / f"{aid}.png")
+                self._closed.wait(SCREEN_EVERY)
+
+        threading.Thread(target=loop, name=f"browser-screen-{aid}", daemon=True).start()
 
     # The person's answer to approval ``aid``: approved, what it held is sent on (a page's
     # action done again as it was asked; a held request continued), and the action's own
