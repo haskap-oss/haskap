@@ -1228,12 +1228,14 @@ def advance(state, rid: str, *, now: float | None = None) -> bool:
             more = False
     intent = _intent(state, rid)
     if intent.get("open_pr") and not intent.get("error") and _pr_rec(folder) is None:
-        code, v = host_runs.view(state, rid)
-        if code == 200 and v.get("busy"):
+        # (Read from the run's records only, not its whole view: this runs every tick while
+        # the host acts on the approval.)
+        if host_runs._busy(rid):
             return True
-        if code == 200 and v.get("applied"):
+        desc = host_runs._describe(folder) or {}
+        if desc.get("applied"):
             open_pr(state, rid)
-        elif code == 200 and v.get("state") in ("ended", "interrupted", "stopped"):
+        elif desc.get("state") in ("ended", "interrupted"):
             _set_intent(state, rid, error="The approved change was not put on a branch, so "
                                           "there is nothing to open a pull request for.")
             return more
@@ -1247,6 +1249,17 @@ def advance(state, rid: str, *, now: float | None = None) -> bool:
             w = poll(state, rid, now=now)
         more = more or w.get("phase") not in DONE
     return more
+
+
+# Watches every run of the host runs folder that has something due (its pull request still open,
+# one still to open after an Approve, a scheduled resume): called when the server starts, so the
+# watch goes on with no page open.
+def watch_all(state) -> None:
+    from harness.host import runs
+    from harness.ui import host_runs
+
+    for r in runs.list_runs(host_runs.root_of(state))[:200]:
+        ensure(state, r["run_id"], Path(r["folder"]))
 
 
 # The watcher's loop: every TICK seconds, advance each watched run; a run with nothing left to
@@ -1321,7 +1334,7 @@ def post(handler, path: str, body) -> bool:
     return False
 
 
-__all__ = ("act", "advance", "approve", "approved", "budget_of", "decision_of", "ensure", "failure_of",
-           "finish_of", "fix", "listing_pr", "merge", "open_pr", "phase_of", "plan_limit_of",
-           "poll", "relaunch", "retries_of", "save_settings", "schedule", "settings",
-           "summary", "switch", "view_parts", "with_note")
+__all__ = ("act", "advance", "approve", "approved", "budget_of", "decision_of", "ensure",
+           "failure_of", "finish_of", "fix", "listing_pr", "merge", "open_pr", "phase_of",
+           "plan_limit_of", "poll", "relaunch", "retries_of", "save_settings", "schedule",
+           "settings", "summary", "switch", "view_parts", "watch_all", "with_note")

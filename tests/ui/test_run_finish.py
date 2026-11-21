@@ -565,6 +565,22 @@ def test_a_non_free_tools_licence_asks_confirm_or_the_free_alternative():
 
 
 @needs_sandbox
+def test_the_watch_goes_on_when_the_server_starts_again(tmp_path, monkeypatch):
+    w, g = _waiting(tmp_path, monkeypatch)
+    _open(w, g)
+    monkeypatch.setattr(run_finish, "_WATCHED", {})
+    run_finish.watch_all(g["state"])
+    assert list(run_finish._WATCHED) == [w.run_id]
+    # Merged: nothing left to watch, even after a restart.
+    publish._append(w.run_dir, {"event": "merged", "number": 1})
+    watch = publish.watched(w.run_dir)
+    graph.write_json(w.run_dir / "host" / publish.PUBLISH / publish.WATCH, {**watch, "phase": "merged"})
+    monkeypatch.setattr(run_finish, "_WATCHED", {})
+    run_finish.watch_all(g["state"])
+    assert run_finish._WATCHED == {}
+
+
+@needs_sandbox
 def test_an_approval_given_anywhere_opens_the_pull_request(tmp_path, monkeypatch):
     # (By voice, or the run page's decision: the same as Approve on the card.)
     w, g = _waiting(tmp_path, monkeypatch)
