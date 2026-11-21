@@ -799,6 +799,29 @@ class Broker:
         elif "container-engine" in _needs(entry.manifest) and remote:
             raise Refused(f"{entry.manifest.name} starts containers of its own, which Haskap "
                           "serves only on this computer so far")
+        if "container-daemon" in sandbox_needs:
+            # A real container daemon for the containers its skills build and run (sandbox.needs
+            # "container-daemon": harness.runtime.podman_engine), a sandbox of its own outside
+            # this jail: its socket bound in as the Docker socket, the pinned Docker CLI, kind
+            # and Podman (as its client) on the PATH.
+            owner = pack_m if pack_m is not None and "container-daemon" in _needs(pack_m) \
+                else entry.manifest
+            if remote:
+                raise Refused(f"{owner.name} builds and runs containers, which Haskap serves "
+                              "only on this computer so far")
+            if engine is not None:
+                raise Refused(f"{entry.manifest.name} needs two container engines")
+            engine = self._daemon_for(owner, proxy_sock, rw)
+            mounts.append(("--bind", str(engine.path), DOCKER_INSIDE))
+            for k, v in _daemon_env().items():
+                env.setdefault(k, v)
+            more = _daemon_tools()
+            mounts += more
+            if any(m[0] == "--symlink" for m in more):
+                from harness.entries.packs import TOOLS_INSIDE
+
+                if TOOLS_INSIDE not in env["PATH"].split(":"):
+                    env["PATH"] = f"{TOOLS_INSIDE}:{env['PATH']}"
         if reads_web and root is not None:
             raise Refused(f"{entry.manifest.name} reads the public web, which Haskap gives "
                           "only to an entry on this computer's system places so far")
@@ -1013,6 +1036,28 @@ class Broker:
         return container_engine.Engine(
             images, work, way_out=way, risk=check, socket_dir=self.private_tmp,
             memory_mb=int(entry.manifest.compute.memory_mb))
+
+    # Returns: The container daemon for manifest ``m`` (sandbox.needs "container-daemon"):
+    #   harness.runtime.podman_engine's, its work under the run's own writable place (thrown away
+    #   with the run), its image store the entry's own (kept between its runs), its only route
+    #   out the run's way out (``proxy_sock``, or none), the run's writable places (``rw``) the
+    #   only files of the run its containers may bind, held to the manifest's memory limit.
+    # Errors: Refused when it cannot run here or does not start (its log's end said).
+    def _daemon_for(self, m, proxy_sock, rw):
+        from harness import paths
+        from harness.runtime import podman_engine
+
+        why = podman_engine.problem()
+        if why:
+            raise Refused(f"{m.name} builds and runs containers, and {why}")
+        work = Path(self.writable[0]) / "container-daemon" / m.id
+        try:
+            return podman_engine.PodmanEngine(
+                work, paths.data_dir() / "container-storage" / m.id, way_out=proxy_sock,
+                writable=[p for p in rw if _within(p, self.writable)],
+                memory_mb=int(m.compute.memory_mb or 4096), socket_dir=self.private_tmp)
+        except podman_engine.DaemonError as exc:
+            raise Refused(f"{m.name}'s container daemon could not start: {exc}") from exc
 
     # Returns: The container engine for skill pack ``pack``'s container tools
     #   (pack.container_tools), serving the socket its host's container tool asks: it starts
@@ -1717,6 +1762,38 @@ def _pack_tool_mounts(req: dict, base: Path | None):
         out += [("--ro-bind", str(tool), str(tool)),
                 *(("--symlink", str(tool), f"{packs.TOOLS_INSIDE}/{name}") for name in ctools)]
     return pack, out
+
+
+# Returns: The settings a jail with the container daemon gets: the Docker CLI and Podman (as its
+#   remote client) pointed at its socket, the Docker CLI's classic builder (the daemon builds;
+#   no BuildKit container is pulled), and kind on Podman's provider.
+def _daemon_env() -> dict[str, str]:
+    return {"DOCKER_HOST": f"unix://{DOCKER_INSIDE}", "CONTAINER_HOST": f"unix://{DOCKER_INSIDE}",
+            "DOCKER_BUILDKIT": "0", "KIND_EXPERIMENTAL_PROVIDER": "podman"}
+
+
+# The pinned programs a jail with the container daemon is given, by command name, and the pinned
+# tool each is (config/toolchains.yaml).
+DAEMON_TOOLS = {"docker": "docker_cli", "kind": "kind", "podman": "podman"}
+
+
+# Returns: The jail arguments giving the container daemon's pinned programs (DAEMON_TOOLS) by
+#   name: each pinned tool's folder read-only, and a link in packs.TOOLS_INSIDE. A tool not
+#   installed is left out (the daemon's own Podman always is: it would not have started).
+def _daemon_tools() -> list[tuple[str, ...]]:
+    from harness.entries.packs import TOOLS_INSIDE
+    from harness.runtime import toolchains
+
+    out: list[tuple[str, ...]] = []
+    for name, tool in DAEMON_TOOLS.items():
+        found = toolchains.pinned_tool(tool)
+        if found is None:
+            continue
+        home = toolchains.pinned_tool_home(tool).resolve()
+        if ("--ro-bind", str(home), str(home)) not in out:
+            out.append(("--ro-bind", str(home), str(home)))
+        out.append(("--symlink", str(found.resolve()), f"{TOOLS_INSIDE}/{name}"))
+    return out
 
 
 # Returns: For a launch of a skill pack whose account holds a self-updating program

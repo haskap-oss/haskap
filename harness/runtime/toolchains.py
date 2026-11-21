@@ -547,8 +547,11 @@ def entry_python(version: str) -> Path | None:
 # The pinned single tools an entry's jail may be given (config/toolchains.yaml: a url, sha256,
 # unpack ("zip", "tar.gz" or "tar.xz") and binary per platform): the browser relay's browser, the
 # desktop driver of computer use, and the build toolchain of an entry's source builds (Zig as its
-# C and C++ compiler, CMake, Ninja).
-PINNED_TOOLS = ("relay_browser", "cua_driver", "zig", "cmake", "ninja")
+# C and C++ compiler, CMake, Ninja); and the container daemon a run that builds and runs its own
+# containers talks to (harness.runtime.podman_engine: rootless Podman with its pieces, the Docker
+# CLI and kind given to the run).
+PINNED_TOOLS = ("relay_browser", "cua_driver", "zig", "cmake", "ninja", "podman", "docker_cli",
+                "kind")
 
 
 # Returns: The folder of pinned tool ``name`` (<name>-<version>-<platform>).

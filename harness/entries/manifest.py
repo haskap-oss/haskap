@@ -982,9 +982,12 @@ class Sandbox(_Strict):
     # filesystem; "gpu", the GPU's device nodes (the same as compute.gpu "required");
     # "browser", a browser in a jail of its own, reached only through Haskap's relay on its
     # control channel (``browser``; harness.runtime.browser_relay); "service-stack", a
-    # skill pack's stack of services on its pinned images (``stack``).
-    needs: tuple[Literal["display", "container", "gpu", "container-engine", "browser",
-                         "service-stack"], ...] = ()
+    # skill pack's stack of services on its pinned images (``stack``); "container-daemon", a
+    # real container daemon for the containers its skills build and run (the pinned rootless
+    # Podman in a sandbox of its own, with the Docker CLI and kind: harness.runtime
+    # .podman_engine).
+    needs: tuple[Literal["display", "container", "gpu", "container-engine", "container-daemon",
+                         "browser", "service-stack"], ...] = ()
     # The pinned browser an entry that needs one is given (Chrome Headless Shell), as a path
     # inside its installation; only with that need. "": the browser Haskap pins for its relay on
     # every platform (config/toolchains.yaml relay_browser), installed with the entry.
@@ -1043,6 +1046,9 @@ class Sandbox(_Strict):
         if "container-engine" in self.needs and "container" in self.needs:
             raise ValueError("an entry runs on a container image itself, or starts "
                              "containers of its own, not both")
+        if "container-daemon" in self.needs and ({"container", "container-engine"}
+                                                 & set(self.needs)):
+            raise ValueError("an entry with the container daemon has no other container need")
         if self.browser and "browser" not in self.needs:
             raise ValueError("only an entry that needs a browser names a pinned sandbox.browser "
                              "(a path in its installation)")
