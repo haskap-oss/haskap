@@ -2827,7 +2827,9 @@ let sidebarAsked = 0, sidebarShown = 0;
 const NEEDS_CAP = 5;
 let needsAll = false;
 // Reads GET /api/runs, /api/sessions and /api/conversations (titles and Projects, page/projects.js)
-// and redraws the sidebar (paintSidebar), toasting the items that finished since the last read;
+// and redraws the sidebar (paintSidebar), toasting the items that finished since the last read
+// (runs Haskap started in the background among them: their own Background group, and Needs your
+// attention when they wait on you) and entries' services' notices (entryServiceNotices);
 // quiet (the poll) draws nothing when nothing changed since the last drawing.
 async function loadSidebar(quiet){
   // /api/conversations is asked here, not through page/projects.js: the first call is made while the

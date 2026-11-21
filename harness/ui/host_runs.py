@@ -28,7 +28,10 @@
 #      Haskap's own starts (start() called in-process, never by the page) also give
 #      "purpose": "service" (an entry's long-lived service, harness.entries.services) or
 #      "setup" (a setup step its page shows as an install, ending without a decision)
-# GET  /api/entry-runs                    the host runs, newest first
+# GET  /api/entry-runs                    the host runs, newest first (each with its "purpose":
+#                                           "" for a run the person started, else what Haskap
+#                                           started it for in the background, and what it waits
+#                                           on: questions and browser approvals)
 # GET  /api/entry-runs/<id>               one run's page
 # POST /api/entry-runs/<id>/decide {decision, note}             approve, revise or reject
 # POST /api/entry-runs/<id>/pause         pause before its next step
