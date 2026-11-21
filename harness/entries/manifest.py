@@ -1449,8 +1449,12 @@ class Pack(_Strict):
     # (skill-creator's `claude -p`): "claude-code" gives `claude`, the pinned Claude Code
     # under Haskap's controls (adapters/_shared/injail/nested_claude.py), its model requests
     # on the pack's "anthropic" tool route (a grant of the run; on the Claude plan, answered
-    # by the plan's own client when the route is ``plan``).
-    clients: tuple[Literal["claude-code"], ...] = ()
+    # by the plan's own client when the route is ``plan``). "codex" gives `codex`, the pinned
+    # Codex under Haskap's controls (adapters/_shared/injail/nested_codex.py: `codex exec`,
+    # `codex app-server` on stdio and `codex login status`), its model requests on the pack's
+    # "openai" tool route (on the ChatGPT plan, answered by the plan's own client when the route
+    # is ``plan``).
+    clients: tuple[Literal["claude-code", "codex"], ...] = ()
 
     @field_validator("accounts_env")
     @classmethod
@@ -1519,6 +1523,10 @@ class Pack(_Strict):
                                                      for r in self.tool_routes):
             raise ValueError("pack.clients claude-code reaches Anthropic's models on the "
                              "pack's anthropic tool route: name one")
+        if "codex" in self.clients and not any(r.provider == "openai"
+                                               for r in self.tool_routes):
+            raise ValueError("pack.clients codex reaches OpenAI's models on the pack's openai "
+                             "tool route: name one")
         return self
 
     # The highest risk tier of the skills it offers; a pack whose host runs its tools is R1

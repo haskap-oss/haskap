@@ -43,7 +43,8 @@
 #   Burp Suite entry, in the non-free area (adapters/burp_suite_adapter), which gives this pack's
 #   burpsuite-project-parser skill with it.
 # * Its plugins' slash commands, sub-agents and Workflow scripts (Claude Code's Workflow tool),
-#   and second-opinion's Codex or Antigravity sign-ins: its host does those steps itself.
+#   and second-opinion's Antigravity: its host does those steps itself. second-opinion's Codex
+#   review is the pinned Codex in the sandbox on the run's grant (pack.clients codex).
 schema: 1
 id: trail-of-bits-skills
 name: Trail of Bits Skills
@@ -819,8 +820,9 @@ pack:
       path: plugins/second-opinion/skills/second-opinion
       risk: R0
       note: >-
-        It asks Codex or Antigravity for a second review with their own sign-ins; neither is
-        given in the run, so it reports that and reviews the change itself.
+        Its Codex review runs the pinned Codex in the sandbox on this run's grant (your ChatGPT
+        plan, or your OpenAI key), every command it runs checked first. Antigravity is not
+        given in the run, so a review asked of it is reported as skipped.
     - {name: semgrep-rule-creator, path: plugins/semgrep-rule-creator/skills/semgrep-rule-creator, risk: R1}
     - {name: semgrep-rule-variant-creator, path: plugins/semgrep-rule-variant-creator/skills/semgrep-rule-variant-creator, risk: R1}
     - name: spec-to-code-compliance
@@ -1016,6 +1018,16 @@ pack:
       llvm-ar: llvm/bin/llvm-ar
   python: venv
   brief: brief.md
+  # OpenAI's models for second-opinion's `codex exec`, on a grant of the run: the run's proxy
+  # and a grant token under names Codex itself does not read (a Codex host's own
+  # OPENAI_API_KEY is its own grant). On the ChatGPT plan its requests are answered by the
+  # plan's own client (plan: true); elsewhere by the person's OpenAI key connection.
+  tool_routes:
+    - {provider: openai, base_url_env: SKILLS_OPENAI_BASE_URL,
+       key_env: SKILLS_OPENAI_API_KEY, plan: true}
+  # second-opinion's `codex`: the pinned Codex, under Haskap's controls, on that route
+  # (adapters/_shared/injail/nested_codex.py).
+  clients: [codex]
   # Its tools' own switches: no telemetry, update checks or first-run messages; Valgrind's
   # tools from its installation; Cargo's parallel build jobs capped to fit its memory; AFL++
   # without the system settings only root can change.

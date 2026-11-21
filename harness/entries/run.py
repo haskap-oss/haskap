@@ -242,6 +242,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     # cap and recorded like its client's (harness.entries.manifest's header).
     routes_of, hosts_of = _tool_routes(m, pack)
     tool_tokens, tool_grants = {}, []
+    # The providers whose tool routes are answered by the run's own plan (ToolRoute.plan).
+    plan_routes: set[str] = set()
     if calls_model:
         from harness.entries.manifest import INTERCEPT_HOSTS
 
@@ -255,11 +257,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                            | {INTERCEPT_HOSTS[h][0] for h in hosts_of}):
             if prov == provider and token:
                 tool_tokens[prov] = token
+                if PLAN_FAMILY.get(connection) == prov:
+                    plan_routes.add(prov)
                 continue
             # A route of the run's own plan's family that asks for it (ToolRoute.plan): its
             # calls answered by the plan's own client, re-hosted, on a grant of the run.
             on_plan = (PLAN_FAMILY.get(connection) == prov
                        and any(r.provider == prov and r.plan for r in routes_of))
+            if on_plan:
+                plan_routes.add(prov)
             tok, gid = (_model_grant(m, proxy_state, entry.id, _plan_route(connection),
                                      connection, call_id, rehost_on=connection)
                         if on_plan else
@@ -322,6 +328,22 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             plan = _replace_routes(plan, env={**route_env(routes_of, tool_tokens),
                                               **dict(plan.env)})
+        if pack is not None and pack.manifest.pack is not None \
+                and "codex" in pack.manifest.pack.clients:
+            # Its scripts' nested Codex (pack.clients codex, harness.entries.broker): how the
+            # run reaches OpenAI's models, for its placeholder sign-in, and Haskap's search
+            # and fetch, given to it as MCP tools when the run holds a search grant.
+            from dataclasses import replace as _replace_nested
+
+            from adapters._shared import search_env
+
+            web = search_env.for_run(ctx)
+            if search_refusal:
+                web.pop(search_env.URL_ENV, None)
+            plan = _replace_nested(plan, env={
+                **web, **dict(plan.env),
+                "HASKAP_NESTED_CODEX_ACCOUNT": ("chatgpt" if "openai" in plan_routes
+                                                else "apikey")})
         if pack is not None and pack.manifest.pack is not None \
                 and pack.manifest.pack.accounts_env:
             # Its tools' own keys (the accounts it declares that the person connected): in a
