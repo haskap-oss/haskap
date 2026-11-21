@@ -11,14 +11,18 @@
 # software-agent SDK's, which is what runs here, as the SDK's own standalone example runs it
 # (shim/haskap_openhands.py). Every part used is MIT; no enterprise code is in the SDK, and
 # every dependency its lock installs is checked to be open source
-# (tests/entries/test_openhands_adapter.py). Its browser tool is not offered (the SDK's CLI
-# mode), so its browser library never starts a browser.
+# (tests/entries/test_openhands_adapter.py). Its browser tool is on: its browser library
+# (browser-use) connects to the browser Haskap runs for the run in a jail of its own behind its
+# relay (the pinned Chrome of config/toolchains.yaml relay_browser, harness.runtime
+# .browser_relay), where every page is at a public address, counted, recorded, and a login,
+# payment or purchase waits for your approval.
 schema: 1
 id: openhands
 name: OpenHands
 summary: >-
-  OpenHands' coding agent: it reads the repository, runs commands in its terminal and edits
-  files until the task is done, on the model you choose.
+  OpenHands' coding agent: it reads the repository, runs commands in its terminal, edits
+  files and browses the web in a headless browser until the task is done, on the model you
+  choose.
 outcome: Make this change to my code
 kind: own-client
 shelf: software
@@ -39,6 +43,18 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   source_use: path
+  data:
+    # func-timeout 4.3.5 (LGPL-2.1), which its browser tool imports: its lock pins it as a
+    # source archive alone (uv.lock: this URL, sha256 and size), and it is pure Python, so its
+    # package folder is unpacked as published (nothing built or run) into pylibs/, on its
+    # PYTHONPATH beside the SDK (runner.py).
+    - url: https://files.pythonhosted.org/packages/b3/0d/bf0567477f7281d9a3926c582bfef21bff7498fc0ffd3e9de21811896a0b/func_timeout-4.3.5.tar.gz
+      sha256: 74cd3c428ec94f4edfba81f9b2f14904846d5ffccc27c92433b8b5939b5575dd
+      size: 44264
+      unpack: tar.gz
+      to: pylibs
+      strip: 1
+      only: [func_timeout-4.3.5/func_timeout, func_timeout-4.3.5/LICENSE]
 entry_points:
   - id: solve
     summary: Makes the change the task asks for in the working copy.
@@ -64,6 +80,8 @@ network:
   search: none
 sandbox:
   workspace: rw
+  # Its browser tool's browser, in a jail of its own behind Haskap's relay.
+  needs: [browser]
 compute:
   local: true
   machine: true
@@ -80,9 +98,11 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R1
+  tier: R2
   reasons:
-    - It runs commands and edits files in the working copy; each command is checked before it runs, and it reaches only Haskap's proxy.
+    - It runs commands and edits files in the working copy; each command is checked before it runs, and it reaches only Haskap's proxy and its browser.
+    - "Acts on public websites through its browser tool: reads pages, clicks, types and fills forms in a headless browser. Every page it opens must be at a public address, counts against the run's page-visit limit and is recorded; a login, a payment or a purchase waits for your approval, every time."
+    - The browser runs in a jail of its own, reached only through Haskap's relay.
 tests:
   offline: [tests/entries/test_openhands_adapter.py]
   live: [claude_sub, chatgpt_sub]
@@ -95,7 +115,7 @@ usage:
 # (openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py: run, stuck detection;
 # agent/agent.py: step; agent/response_dispatch.py: finish) and its default tools
 # (openhands-tools/openhands/tools/preset/default.py), as this adapter runs it
-# (shim/haskap_openhands.py: get_default_agent(cli_mode=True), browser off,
+# (shim/haskap_openhands.py: get_default_agent(), its browser at Haskap's relay,
 # max_iteration_per_run 60). One agent: each iteration is one model request and its tool
 # calls, run one at a time; it ends with its finish tool (or a reply with no tool call), when
 # its stuck detector stops it, or at 60 iterations.

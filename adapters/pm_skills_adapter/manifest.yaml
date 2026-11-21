@@ -6,10 +6,10 @@
 # entry, which does the work under the host's adapter and Haskap's controls. It installs
 # nothing; its skills are instructions and templates only.
 #
-# Imported whole (scripts/upstream_import.py): all 72 of its skills and the licence, all 72
+# Imported whole (scripts/upstream_import.py): all 72 of its skills and the licence, 69
 # offered: discovery, strategy, execution, market research, data and analytics,
-# go-to-market, marketing and growth, its toolkit and its AI-shipping notes. Its reading
-# lists link to the author's articles; the skills work without them. Its skills that research the market
+# go-to-market, marketing and growth, and its toolkit. Its reading lists link to the author's
+# articles; the skills work without them. Its skills that research the market
 # (competitor-analysis, competitive-battlecard, market-sizing) do it through their host's web
 # search and page reading, which are Haskap's, on the run's limits. live-polls and live-qa
 # choose, word and plan a poll or a Q&A and write up what it decided, for the person to run
@@ -18,9 +18,10 @@
 # step of running the room through AskOne's own MCP server needs the person's AskOne
 # administrator sign-in, which Haskap does not give a run (it gives no remote MCP server),
 # so the run prepares the poll and the person runs it. draft-nda and privacy-policy are
-# drafts that say a lawyer must review them. code-review, intended-vs-implemented and
-# shipping-artifacts (pm-ai-shipping) moved to phuryn/product-engineering: these copies say
-# where they went and then help with the task as they would without it.
+# drafts that say a lawyer must review them.
+# Kept but not offered: code-review, intended-vs-implemented and shipping-artifacts
+# (pm-ai-shipping) are notices that the skills moved to phuryn/product-engineering; they do
+# not do the work themselves.
 schema: 1
 id: pm-skills
 name: PM Skills
@@ -116,9 +117,6 @@ pack:
     - {name: grammar-check, path: pm-toolkit/skills/grammar-check, risk: R0}
     - {name: privacy-policy, path: pm-toolkit/skills/privacy-policy, risk: R0}
     - {name: review-resume, path: pm-toolkit/skills/review-resume, risk: R0}
-    - {name: code-review, path: pm-ai-shipping/skills/code-review, risk: R0}
-    - {name: intended-vs-implemented, path: pm-ai-shipping/skills/intended-vs-implemented, risk: R0}
-    - {name: shipping-artifacts, path: pm-ai-shipping/skills/shipping-artifacts, risk: R0}
 entry_points:
   - id: plan
     summary: Does the product work the task asks (a PRD, stories, a strategy, research, a launch plan), following the pack's skills, in the working copy.

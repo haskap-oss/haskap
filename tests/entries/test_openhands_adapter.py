@@ -54,6 +54,11 @@ def test_its_lock_leaves_out_only_what_it_says():
             if r.strip() and not r.lstrip().startswith("#") and "==" in r}
     assert "func-timeout" not in pins and "lmnr-claude-code-proxy" not in pins
     assert {"litellm", "lmnr", "libtmux", "browser-use"} <= pins
+    # func-timeout comes from its lock's own source archive, by its sha256.
+    data = _entry().manifest.install.data
+    sha = "74cd3c428ec94f4edfba81f9b2f14904846d5ffccc27c92433b8b5939b5575dd"
+    assert [d.sha256 for d in data] == [sha]
+    assert sha in (_entry().source_dir / "uv.lock").read_text()
 
 
 @pytest.mark.skipif(install.installed(registry.get("openhands")) is None,
@@ -164,3 +169,7 @@ def test_the_jail_runs_its_agent_and_its_hook_refuses_what_haskap_refuses(tmp_pa
     assert all("hx-" in str(s["auth"]) for s in ScriptedModel.seen)
     assert "safety check did not allow" in json.dumps(ScriptedModel.seen[2]["body"])
     assert _entry().source_refusal() == ""
+    # Its browser tool is offered, on the relay's browser (its manifest needs one).
+    tools = json.dumps(ScriptedModel.seen[0]["body"].get("tools") or [])
+    assert "browser_navigate" in tools and "browser_click" in tools
+    assert "browser" in _entry().manifest.sandbox.needs

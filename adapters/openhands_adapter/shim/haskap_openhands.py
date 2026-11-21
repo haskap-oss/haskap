@@ -1,7 +1,10 @@
 # adapters/openhands_adapter/shim/haskap_openhands.py
 # Purpose: Runs OpenHands' own default coding agent (openhands.tools.preset.default
-#   .get_default_agent in its CLI mode: its terminal, file editor and task tracker, no
-#   browser) on the task, in the working copy, as the SDK's own standalone example does:
+#   .get_default_agent: its terminal, file editor, task tracker and browser) on the task, in
+#   the working copy, as the SDK's own standalone example does. Its browser tool is given the
+#   browser Haskap runs for the run behind its relay (HASKAP_BROWSER_CDP,
+#   harness.runtime.browser_relay) as its documented cdp_url (a browser-use BrowserProfile
+#   field), so its browser library connects to that browser and never starts one of its own:
 #   an LLM, a Conversation on the local workspace, the task sent, the conversation run.
 #   Its model is Haskap's proxy (HASKAP_OH_BASE_URL, the run's grant as its key, never a
 #   key), its iterations bounded, and every command its terminal runs checked first by
@@ -18,6 +21,7 @@ from pathlib import Path
 
 from openhands.sdk import LLM, Conversation
 from openhands.sdk.hooks import HookConfig, HookDefinition, HookMatcher
+from openhands.sdk.tool import Tool
 from openhands.tools.preset.default import get_default_agent
 from pydantic import SecretStr
 
@@ -27,7 +31,19 @@ def main(argv: list[str]) -> int:
     llm = LLM(usage_id="agent", model=os.environ["HASKAP_OH_MODEL"],
               base_url=os.environ["HASKAP_OH_BASE_URL"],
               api_key=SecretStr(os.environ["HASKAP_OH_TOKEN"]), num_retries=2)
-    agent = get_default_agent(llm=llm, cli_mode=True)
+    cdp = os.environ.get("HASKAP_BROWSER_CDP", "")
+    # Its CLI mode (no browser) only where the run has no browser of Haskap's.
+    agent = get_default_agent(llm=llm, cli_mode=not cdp)
+    if cdp:
+        from openhands.tools.browser_use import BrowserToolSet
+
+        # Its browser tool's own options: the relay's browser by its CDP address. Its executor
+        # looks for a browser program before it reads cdp_url; the relay's is never started
+        # from here, so it is named by a path that runs nothing.
+        agent = agent.model_copy(update={"tools": [
+            Tool(name=t.name, params={**t.params, "cdp_url": cdp,
+                                      "executable_path": "/nonexistent/haskap-relay-browser"})
+            if t.name == BrowserToolSet.name else t for t in agent.tools]})
     hooks = HookConfig(pre_tool_use=[HookMatcher(matcher="terminal", hooks=[
         HookDefinition(command=os.environ["HASKAP_OH_HOOK"], timeout=120)])])
     conversation = Conversation(
