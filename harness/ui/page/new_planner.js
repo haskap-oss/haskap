@@ -253,7 +253,7 @@ async function npFollowJob(job, out){
 async function renderNewPlanner(id){
   if (id) return renderAgentConversation(id);
   const mine = renderSeq;
-  $('#title').textContent = 'Haskap';
+  $('#title').textContent = '';
   const page = el('div', 'np-page'); page.dataset.part = 'new-planner';
   page.append(el('h2', null, 'Plan with Haskap'),
     el('p', 'np-lead', 'Haskap runs on your plan’s own client. It asks at most five questions, '
@@ -597,7 +597,7 @@ document.addEventListener('keydown', e => { if (npSurveyKeys) npSurveyKeys(e); }
 // #planner/<id>: one conversation, drawn from GET /api/agents/c/<id>, read again while a turn runs.
 async function renderAgentConversation(cid){
   const mine = renderSeq;
-  $('#title').textContent = 'Haskap';
+  $('#title').textContent = '';
   const page = el('div', 'np-page'); page.dataset.part = 'agent-conversation'; page.dataset.id = cid;
   $('#thread').append(page);
   const conns = (await api('/api/agents').catch(() => ({}))).connections || [];

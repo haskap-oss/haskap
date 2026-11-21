@@ -95,7 +95,9 @@ const CATALOG_CSS = `
 .cat-seg button{flex:none;min-height:30px;margin:0;padding:0 12px;border:0;border-radius:min(7px,var(--r-cap));background:transparent;color:var(--dim);
   font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;transition:none}
 .cat-seg button:hover:not(:disabled){color:var(--ink);background:transparent}
-.cat-seg button[aria-pressed=true]{background:var(--raised);color:var(--ink);box-shadow:var(--shadow-sm),0 0 0 1px var(--line-soft)}
+/* The chosen one is tinted and ringed in the theme's accent, so it reads in every theme (a raised
+   surface alone can match the panel). */
+.cat-seg button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 18%,var(--raised));color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
 .cat-seg button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .cat-filter-note{margin:0;color:var(--dim);font-size:13px}
 .cat-filter-note:empty{display:none}

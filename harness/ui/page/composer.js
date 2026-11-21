@@ -123,7 +123,8 @@
   const PHONE = ['M5 4h3l2 5-2.5 1.5a11 11 0 0 0 5 5L14 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z'];
   const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   // An agent's @ handle: its name's words joined, each capitalised (Assumption auditor: @AssumptionAuditor).
-  const handleOf = name => String(name || '').split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join('');
+  // A name's @ handle, always lowercase ("Critic" → critic, "Red Team" → red-team).
+  const handleOf = name => String(name || '').trim().toLowerCase().split(/\s+/).filter(Boolean).join('-');
 
   let joinersCache = null;
   function defaultMentions() {
@@ -260,7 +261,7 @@
     }
     function pickMention(h) {
       const pos = input.selectionStart;
-      const before = input.value.slice(0, pos).replace(/@[\w-]*$/, '@' + (h.handle || handleOf(h.name)) + ' ');
+      const before = input.value.slice(0, pos).replace(/@[\w-]*$/, '@' + String(h.handle || handleOf(h.name)).toLowerCase() + ' ');
       input.value = before + input.value.slice(pos); input.focus(); input.selectionStart = input.selectionEnd = before.length;
       closeMention(); input.dispatchEvent(new Event('input', {bubbles: true}));
     }

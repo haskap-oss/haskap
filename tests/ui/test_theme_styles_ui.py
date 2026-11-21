@@ -754,3 +754,34 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
     assert all(x["body"]["system"] == theme_maker.instructions() for x in srv.posts)
     assert srv.posts[0]["body"]["messages"][0]["content"][0]["text"] == "Make a theme for: cozy autumn library"
     assert "Settings, Models" in none and opened == "#settings/models", none
+
+
+# The Catalog's All · Agents · Skill packs: in every theme, light and dark, the chosen one stands
+# apart from the bar it sits on (its own fill and ring in the theme's accent), never a near match.
+SEG_PICK = """await until(() => document.querySelector('[data-part=catalog-filter] [aria-pressed=true]'), 20000);
+  // (A colour may come back as color(srgb r g b / a), its channels 0 to 1, or as rgb()/rgba().)
+  const rgba = s => { const a = s.match(/[\\d.]+/g).map(Number); const k = s.startsWith('color(') ? 255 : 1;
+    return [a[0] * k, a[1] * k, a[2] * k, a[3] ?? 1]; };
+  const blend = (el) => { let layers = []; for (let e = el; e; e = e.parentElement) layers.unshift(rgba(getComputedStyle(e).backgroundColor));
+    const c = layers.reduce((b, f) => [0, 1, 2].map(i => f[i] * f[3] + b[i] * (1 - f[3])), [0, 0, 0]);
+    return 'rgb(' + c.map(Math.round).join(', ') + ')'; };
+  const on = document.querySelector('[data-part=catalog-filter] [aria-pressed=true]');
+  const off = document.querySelector('[data-part=catalog-filter] [aria-pressed=false]');
+  return {on: blend(on), off: blend(off), ring: getComputedStyle(on).boxShadow, ink: getComputedStyle(on).color};"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_catalog_filter_shows_its_choice_in_every_theme(served, tmp_path, scheme):
+    page = _open(served, tmp_path, "/#catalog", scheme=scheme)
+    got = {}
+    try:
+        for theme in BUILTIN:
+            page.js(f"HaskapAppearance.choose({json.dumps(theme)}); await new Promise(r => setTimeout(r, 150)); return 1")
+            got[theme] = page.js(SEG_PICK)
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    for theme, g in got.items():
+        assert _contrast(g["on"], g["off"]) >= 1.15 or "inset" in g["ring"], (theme, scheme, g)
+        assert "inset" in g["ring"], (theme, scheme, g)
+        assert _contrast(g["ink"], g["on"]) >= 4.5, (theme, scheme, g)

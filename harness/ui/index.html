@@ -6784,7 +6784,7 @@ function updateComposer(){
     const v = (typeof agentViews !== 'undefined' && agentViews.get(view.id)) || {};
     // Haskap's questions open above the box (page/new_planner.js npSurvey): Send waits for them.
     const asking = typeof npSurveyOpen === 'function' && npSurveyOpen(view.id);
-    inp.placeholder = asking ? 'Answer the questions above to go on' : 'Message Haskap, or @Critic';
+    inp.placeholder = asking ? 'Answer the questions above to go on' : 'Message Haskap, or @critic';
     if (v.speaking) {
       const stopping = agentStopping.has(view.id);
       send.disabled = false; sendMode(stopping ? 'stopping' : 'stop');

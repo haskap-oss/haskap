@@ -99,12 +99,12 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
               foot: [...m.querySelectorAll('.foot2 button')].length,
               overflow: document.documentElement.scrollWidth - innerWidth}""")
         assert doc["rows"] == ["Runs", "Model", "Made by", "Joins"], doc
-        assert doc["title"] == "Critic" and doc["handle"] == "@Critic" and doc["close"] == "Close", doc
+        assert doc["title"] == "Critic" and doc["handle"] == "@critic" and doc["close"] == "Close", doc
         assert doc["does"].startswith("Assumes the plan already failed"), doc
         assert doc["runs"].startswith("Premortem") and "its premortem skill · MIT" in doc["runs"], doc
         assert doc["link"].startswith("https://github.com/") and doc["mark"], doc
         assert doc["model"] == "Another model family than Haskap's, chosen when you invite it", doc
-        assert doc["by"] == "@haskap-oss" and doc["joins"] == "Type @Critic in any conversation", doc
+        assert doc["by"] == "@haskap-oss" and doc["joins"] == "Type @critic in any conversation", doc
         assert doc["byLink"] == "https://github.com/haskap-oss", doc
         assert doc["acts"] == ["Delete"] and not doc["change"] and not doc["gone"] and doc["foot"] == 0, doc
         for gone in ("Its instructions", "Tools from the tool library", "What it may do",
