@@ -34,6 +34,15 @@ TRANSLATE = {**TASK, "title": "Translate the report", "goal": "The report in Fre
              "alternatives": []}
 
 
+# A plan whose one step is a scanner of the working copy: it reads no file it is given.
+SCAN_ONLY = {**TASK, "title": "Check for secrets", "goal": "No secrets in the code",
+             "plan": [{"entry": "gitleaks", "entry_point": "scan", "does": "check for secrets"}],
+             "alternatives": []}
+# A plan whose one step is a coding agent (Claude Code's skill pack): it reads the files.
+BUILD = {**TASK, "plan": [{"entry": "superpowers", "does": "plan and build the fix"}],
+         "alternatives": []}
+
+
 # Puts run outputs in the window's runs folder: the Library's items. Returns: {name: id}.
 def _library(state, files: dict) -> dict:
     run_dir = state.runs_root / "run-lib"
@@ -111,7 +120,7 @@ def test_a_library_item_goes_to_the_steps_that_take_it_read_only(ui, world):  # 
 def test_an_item_no_step_takes_is_said_plainly_and_start_waits(ui, world):  # noqa: F811
     state = world["state"]
     ids = _library(state, {"budget.xlsx": b"PK\x03\x04 a spreadsheet"})
-    cid = _planned(ui, world, TASK, [ids["budget.xlsx"]])
+    cid = _planned(ui, world, SCAN_ONLY, [ids["budget.xlsx"]])
     status, f = call(ui, "GET", f"/api/agents/c/{cid}/plan")
     said = ("Nothing in this plan takes a spreadsheet (budget.xlsx). Ask Haskap to change the "
             "plan, or remove it.")
@@ -139,3 +148,20 @@ def test_a_gone_item_is_refused_when_it_is_sent(ui, world):  # noqa: F811
                        {"request": "Use it", "connection": CLAUDE, "request_id": "rq-bad",
                         "library": "not a list"})
     assert status == 422 and out["kind"] == "library", out
+
+
+def test_a_coding_agent_takes_any_library_file_beside_its_work(ui, world):  # noqa: F811
+    state = world["state"]
+    ids = _library(state, {"budget.xlsx": b"PK\x03\x04 a spreadsheet"})
+    cid = _planned(ui, world, BUILD, [ids["budget.xlsx"]])
+    _status, f = call(ui, "GET", f"/api/agents/c/{cid}/plan")
+    assert f["library"][0]["steps"] == [1] and f["library"][0]["taken"], f["library"]
+    assert not any("Nothing in this plan" in b for b in f["blockers"]), f["blockers"]
+    # It is not documents to work on: the run works on the project, as Haskap's setup chose.
+    assert "documents" not in [o["id"] for o in f["works_on"]]
+    status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
+                       {"task_version": f["task_version"], "request_id": "rq-lib-build"})
+    assert status == 202, out
+    wf = json.loads((host_runs._ui_dir(state, out["run_id"]) / "workflow.json").read_text())
+    step = next(n for n in wf["nodes"] if n.get("entry") == "superpowers")
+    assert [(x["name"], x["port"]) for x in step["library"]] == [("budget.xlsx", "library")]

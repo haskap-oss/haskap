@@ -45,7 +45,7 @@
 #    questions: [{key, text, state: open|answered, answer, at}],
 #    chat: [{id, name, model, connection, joined, left, claim: {topic, at}}],
 #    seen: {connection, memory},
-#    library: [{id, name, words, by: person|haskap, said}]   (the Library items held for the
+#    library: [{id, name, words, by: person|haskap, read, said}]   (the Library items held for the
 #                                    next run),
 #    inputs: [{run_id, node, step, entry, item, name, item_kind, port, at, said}],
 #    workspace: {files, bytes, lines: [...]} | null   (what is in Haskap's own workspace,
@@ -539,6 +539,7 @@ def _claim(led: dict, ev: dict, at: float) -> bool:
 def _library(led: dict, ev: dict, at: float) -> bool:
     rows = [{"id": str(x.get("id") or ""), "name": str(x.get("name") or ""),
              "words": str(x.get("words") or ""), "by": str(x.get("by") or "person"),
+             "read": str(x.get("read") or ""),
              "said": said(x["at"]) if isinstance(x.get("at"), int | float) else ""}
             for x in ev.get("items") or [] if isinstance(x, dict) and x.get("id")]
     if rows == led["library"]:
@@ -880,7 +881,9 @@ def _lines(led: dict, brief: set, hidden: set, old_decisions: int) -> list[str]:
         out.append("From the person's Library, for the next run (each step whose entry takes its "
                    "kind is given a read-only copy):")
         out += [f"  {x['name']} ({x['words']}), added by {'you' if x['by'] == 'haskap' else 'the person'}"
-                + (f" on {x['said']}" if x.get("said") else "") for x in led["library"]]
+                + (f" on {x['said']}" if x.get("said") else "")
+                + (f"; read it with read_document as {x['read']}" if x.get("read") else "")
+                for x in led["library"]]
     if led.get("inputs"):
         out.append("Inputs from the Library:")
         out += [f"  {r['run_id']}, " + (f"step {r['step']} " if r.get("step") else "")

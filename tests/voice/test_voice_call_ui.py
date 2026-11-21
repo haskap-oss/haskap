@@ -222,9 +222,13 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path):
         assert page.js("return document.querySelector('.vc-cap b').textContent") == "Haskap"
         # Its clip is decoded and playing (WebAudio), not skipped.
         _until(page, "!!(window.HaskapCall.current().playing && window.HaskapCall.current().playing.node)")
-        # The stage draws the chat's own Proposed plan card, to look at only (inert).
-        _until(page, "!!document.querySelector('.vc-shown [data-part=plan-card]')", 20000)
-        assert page.js("return document.querySelector('.vc-shown').inert") is True
+        # The stage draws the chat's own Proposed plan card, its buttons working as in the chat
+        # (its copy's ids its own: the chat's card keeps #plan-start).
+        _until(page, "!!document.querySelector('.vc-shown [data-part=plan-card] [data-part=plan-start]')", 20000)
+        assert page.js("return document.querySelector('.vc-shown').inert") is False
+        _until(page, "document.querySelector('.vc-shown [data-part=plan-start]').id !== 'plan-start'"
+                     " || !document.querySelector('[data-part=np-messages] #plan-start')", 10000)
+        assert page.js("return document.querySelectorAll('[id=plan-start]').length") <= 1
         assert page.js("return !!document.querySelector('.vc-strip .vc-tile')")
         _shot(page, "sharing")
         # Talking over Haskap: it stops at once, and the pill says why.

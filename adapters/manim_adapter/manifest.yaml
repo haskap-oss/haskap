@@ -97,6 +97,10 @@ entry_points:
     uses: change
     inputs:
       - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
     outputs:
       # Its scene (a Python file) stays in the working copy, to be changed and rendered again.
       - {name: video, kind: video, glob: "*.mp4"}

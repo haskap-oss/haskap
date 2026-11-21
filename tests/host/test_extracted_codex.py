@@ -91,7 +91,7 @@ def test_the_host_offers_codexs_extracted_agent_and_keeps_its_settings():
         assert "is Haskap's" in "; ".join(hx.settings_problems(agent, {name: "x"})), name
     c = hx.credit(agent)
     assert c["commit"] == agent.entry.manifest.pin == "ccf9be8cc458bd6b8336fe84d68d8893f2691a5e"
-    assert c["tag"] == "rust-v0.160.0" and c["licence"] == "Apache-2.0"
+    assert c["tag"] == "rust-v0.171.0" and c["licence"] == "Apache-2.0"
     assert c["prompts"] == "extracted, unmodified" and "responses_agent" in c["run_by"]
     # A protocol the host does not run is still refused.
     other = hx.Agent(entry=agent.entry, id="x", path=agent.path,
@@ -130,7 +130,7 @@ def test_the_runner_launches_codexs_own_plan_on_the_system_python(tmp_path):
     # and binds, plus the staged folder and the in-jail helpers read-only and the record
     # folder writable.
     assert plan.env == own.env and plan.chdir == own.chdir
-    assert [k for k, v in plan.env.items() if v == ctx.proxy_token] == ["OPENAI_API_KEY"]
+    assert [k for k, v in plan.env.items() if v == ctx.proxy_token] == ["HASKAP_CODEX_GRANT"]
     assert set(own.ro) <= set(plan.ro) and staged in plan.ro
     assert set(plan.rw) == {*own.rw, folder / hx.RECORD}
     root = harness_root()
@@ -154,7 +154,7 @@ def test_the_runner_launches_codexs_own_plan_on_the_system_python(tmp_path):
                                "code_mode_host_program": str(binary.parent
                                                              / "codex-code-mode-host")}
     assert req["client"] == {"kind": "responses", "url": "http://127.0.0.1:18080/responses",
-                             "key_env": "OPENAI_API_KEY"}
+                             "key_env": "HASKAP_CODEX_GRANT"}
     assert req["last_message"] == str(ctx.outputs_dir / "last_message.md")
     assert req["trajectory"] == str(folder / hx.RECORD / hx.RECORD_FILE)
     with pytest.raises(ValueError, match="Haskap's"):
@@ -214,7 +214,7 @@ def test_without_the_command_check_the_agent_does_not_start(tmp_path, monkeypatc
     req = {"inputs": {"task": TASK}, "settings": {"model": "openai/gpt-5.5",
                                                   "cwd": str(tmp_path)},
            "client": {"kind": "responses", "url": "http://127.0.0.1:9/responses",
-                      "key_env": "OPENAI_API_KEY"},
+                      "key_env": "HASKAP_CODEX_GRANT"},
            "trajectory": str(tmp_path / "t.json"), "last_message": "", "shared": str(shared),
            "credit": {}}
     monkeypatch.delenv("HASKAP_RISK_SOCKET", raising=False)
@@ -307,7 +307,7 @@ def test_codexs_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(
     assert (run_dir / summary["path"]).read_text() == SCRIPT[-1]["say"]
     assert result["agent_outputs"] == {"exit_status": "completed", "summary": SCRIPT[-1]["say"]}
     assert result["credit"]["commit"] == "ccf9be8cc458bd6b8336fe84d68d8893f2691a5e"
-    assert result["credit"]["tag"] == "rust-v0.160.0"
+    assert result["credit"]["tag"] == "rust-v0.171.0"
     assert result["credit"]["prompts"] == "extracted, unmodified"
     evs = events.parse_all(
         [events.RunStart(objective="o", ticket_path="", config="",

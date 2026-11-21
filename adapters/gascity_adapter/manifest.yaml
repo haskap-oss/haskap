@@ -193,6 +193,10 @@ entry_points:
     argv: [python3, -I, shim/haskap_gascity_collaborate.py]
     inputs:
       - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
       # The command the Refinery runs on each rebased branch before it merges (exit 0
       # passes), checked by Haskap's safety check first. Without it the Refinery merges
       # without tests, and Haskap's own result checks judge the merged change either way.

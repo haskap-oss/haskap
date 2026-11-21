@@ -108,7 +108,8 @@ def _context(rec: dict, instructions: str, tool_ids: dict) -> list:
 
 _IMPL = {"exec_command": "unified_exec", "write_stdin": "write_stdin",
          "apply_patch": "apply_patch", "exec": "code_mode_exec", "wait": "code_mode_wait",
-         "request_user_input_async": "user_input_async"}
+         "request_user_input_async": "user_input_async",
+         "send_message_to_user_async": "send_message_async"}
 
 # The argument structs the handlers read (serde), by tool: codex-rs/core/src/tools/handlers/
 # unified_exec.rs ExecCommandArgs + ExecCommandEnvironmentArgs, unified_exec/write_stdin.rs.
@@ -142,6 +143,9 @@ _FIELDS = {
         "terminate": {"type": "bool", "default": False},
     },
     "request_user_input_async": {"questions": {"type": "any", "required": True}},
+    # core/src/tools/handlers/send_message_to_user_async.rs SendMessageToUserAsyncArgs
+    # (deny_unknown_fields).
+    "send_message_to_user_async": {"message": {"type": "string", "required": True}},
 }
 
 
@@ -212,6 +216,15 @@ def _tool_component(tid: str, schema: dict, src: Path) -> dict:
     elif name == "request_user_input_async":
         h["runs"] = "accepted at once; headless, no answer ever arrives"
         h["answer"] = '{"accepted":true}'
+    elif name == "send_message_to_user_async":
+        h["runs"] = ("accepted at once, the turn going on (the message is shown as the agent's; "
+                     "any reply would come as a new user message, and headless none comes)")
+        h["deny_unknown_fields"] = True
+        h["empty"] = "message must not be empty"
+        h["answer"] = '{"accepted":true}'
+        h["source"] = _require(src, "core/src/tools/handlers/send_message_to_user_async.rs",
+                               "#[serde(deny_unknown_fields)]", "message must not be empty",
+                               'r#"{"accepted":true}"#')
     return spec.component("ServerTool", tid, name, schema.get("description") or "",
                           haskap=h, inputs=inputs, outputs=[spec.prop("output", "string")])
 
@@ -258,7 +271,11 @@ def build(entry) -> dict:
         # catalogue's (or prompt.md for the fallback) without the plan-tool guidance, as
         # codex-rs/prompts/src/update_plan_instructions.rs renders it (update_plan is off).
         want = declarations.codex_without_update_plan(declared)
-        sent = body["input"][1]["content"][0]["text"] if lite else body.get("instructions")
+        # Where it is sent: the request's instructions field, or (0.171.0, every model) the
+        # first developer message of the input, after the tool list item in code mode.
+        in_field = "instructions" in body
+        sent = body["instructions"] if in_field else body["input"][1 if lite else 0][
+            "content"][0]["text"]
         if sent != want:
             problems.append(f"{slug}: the instructions sent are not the declared ones")
         templates[f"instructions.{slug}"] = sent
@@ -278,9 +295,13 @@ def build(entry) -> dict:
         request = {k: v for k, v in body.items()
                    if k not in ("model", "instructions", "input", "tools", "prompt_cache_key",
                                 "client_metadata")}
+        # The items every request starts with that are not history (core/src/client.rs: the
+        # tool list in code mode and the system prompt, rebuilt for each request).
+        prefix = (1 if lite else 0) + (0 if in_field else 1)
         profiles[slug if slug in catalogue else "fallback"] = {
             "kind": kind, "instructions": f"instructions.{slug}",
-            "instructions_placement": "developer_message" if lite else "instructions",
+            "instructions_placement": "instructions" if in_field else "developer_message",
+            "prefix_items": prefix,
             "tools": offered, "tools_placement": "additional_tools" if lite else "tools",
             "context": cid, "request": request, "headers": rec["headers"],
             "context_window": info.context_window if info else 272000,
@@ -313,10 +334,25 @@ def build(entry) -> dict:
     compact_prompt = (src / "prompts/templates/compact/prompt.md").read_text(encoding="utf-8")
     summary_prefix = (src / "prompts/templates/compact/summary_prefix.md").read_text(
         encoding="utf-8")
+    # The guidance a response stopped by the content filter adds to the history before it is
+    # retried (core/src/responses_retry.rs, core/src/context/content_filter_guidance.rs): the
+    # model's own (model_messages.content_filter_guidance) or the built-in text.
+    mm_src = (src / "prompts/src/model_messages.rs").read_text(encoding="utf-8")
+    m_cf = re.search(r'const CONTENT_FILTER_GUIDANCE: &str = "((?:[^"\\]|\\.)*)";', mm_src)
+    if not m_cf:
+        raise SpecBuildError("prompts/src/model_messages.rs no longer says CONTENT_FILTER_GUIDANCE")
+    for slug in catalogue:
+        own = (catalogue[slug].settings.get("model_messages") or {}).get(
+            "content_filter_guidance")
+        if own and own.strip():
+            problems.append(f"{slug}: a guidance of its own for the content filter (not modelled)")
     if problems:
         raise SpecBuildError("source and wire disagree:\n" + "\n".join(problems))
     templates["compaction.prompt"] = compact_prompt
     templates["compaction.summary_prefix"] = summary_prefix
+    templates["content_filter.guidance"] = ("<content_filter_guidance>\n"
+                                            + json.loads(f'"{m_cf.group(1)}"')
+                                            + "\n</content_filter_guidance>")
 
     # --- code facts the loop relies on (each still in the pinned source) ----------------------
     where = {
@@ -329,7 +365,23 @@ def build(entry) -> dict:
         "errors": _require(src, "codex-api/src/api_bridge.rs", "server_is_overloaded",
                            "usage_limit_reached", "insufficient_quota"),
         "failed": _require(src, "codex-api/src/sse/responses_error.rs",
-                           "context_length_exceeded", "rate_limit_exceeded"),
+                           "parse_terminal_provider_error", "rate_limit_exceeded"),
+        # The codes terminal on a failed response and an HTTP error alike (0.171.0).
+        "terminal": _require(src, "codex-api/src/error.rs", '("context_length_exceeded", None'),
+        # Which errors are retried, and how (protocol/src/error.rs, retry_policy).
+        "retry_kinds": _require(src, "protocol/src/error.rs", "RetryPolicy::ServerDirected",
+                                "CodexErrorDetails::ResponseIncomplete(_)",
+                                "fn is_runtime_auth_denial("),
+        "content_filter": _require(src, "core/src/responses_retry.rs",
+                                   "CodexErrorDetails::ContentFilter",
+                                   "ContentFilterGuidance {"),
+        "compact_retry": _require(src, "core/src/compact.rs", "history.remove_first_item();",
+                                  "let Some(delay) = e.retry_delay(retries) else {"),
+        "prompt_prefix": _require(src, "core/src/client.rs", "BaseInstructionsFragment(",
+                                  "input.splice(0..0, prefix);",
+                                  "item.clear_encrypted_content();"),
+        "last_message": _require(src, "exec/src/event_processor.rs",
+                                 "last_agent_message.unwrap_or_default()"),
         "sse": _require(src, "codex-api/src/sse/responses.rs",
                         "stream closed before response.completed"),
         "registry": _require(src, "core/src/tools/registry.rs", "unsupported call: {",
@@ -432,30 +484,77 @@ def build(entry) -> dict:
                               "kept, calls already received are run first)",
                    "source": where["retry_policy"]},
         "errors": {
+            # After the transport's resends (a status of 500 or more), how the stream policy
+            # takes an HTTP error (codex-api/src/api_bridge.rs, then protocol/src/error.rs
+            # retry_policy): 400 (any body) and 429 never again; 503 overloaded or out of
+            # policy capacity, and 429, are server-directed (again only when the server says
+            # when: a Retry-After, which the stand-in never sends); a 401 or 403 runtime
+            # denial, the 403 codes that end a turn and 404 model_not_found never again;
+            # any other status again.
             "http": [
                 {"status": 400, "then": "fatal", "kind": "http_400"},
-                {"status": 429, "then": "fatal", "kind": "http_429"},
-                {"status": 503, "codes": ["server_is_overloaded"], "then": "fatal",
-                 "kind": "http_503_overloaded"},
+                {"status": 429, "then": "fatal", "kind": "http_429",
+                 "with_retry_after": "retry"},
+                {"status": 503, "codes": ["server_is_overloaded", "policy_capacity_unavailable"],
+                 "then": "fatal", "kind": "http_503_overloaded", "with_retry_after": "retry"},
+                {"status": 401, "codes": ["runtime_assertion_invalid", "runtime_instance_paused",
+                                          "runtime_instance_revoked",
+                                          "invalid_agent_instance_assertion"],
+                 "then": "fatal", "kind": "http_fatal"},
+                {"status": 403, "codes": ["runtime_assertion_invalid", "runtime_instance_paused",
+                                          "runtime_instance_revoked",
+                                          "invalid_agent_instance_assertion",
+                                          "inference_hook_denied", "model_not_found",
+                                          "misalignment_policy_violation",
+                                          "invalid_workspace_selected",
+                                          "codex_workspace_access_denied",
+                                          "access_program_not_enabled"],
+                 "then": "fatal", "kind": "http_fatal"},
+                {"status": 404, "codes": ["model_not_found"], "then": "fatal",
+                 "kind": "http_fatal"},
                 {"status_at_least": 500, "then": "retry", "kind": "http_5xx"},
             ],
             "http_otherwise": {"then": "retry", "kind": "http_status"},
+            # A failed response (codex-api/src/sse/responses_error.rs and error.rs
+            # parse_terminal_provider_error, then retry_policy).
             "failed": [
                 {"codes": ["context_length_exceeded"], "then": "fatal",
                  "kind": "failed_context_length"},
-                {"codes": ["insufficient_quota", "credit_balance_exhausted",
-                           "organization_spend_limit_exceeded", "project_spend_limit_exceeded",
-                           "usage_not_included", "cyber_policy", "bio_policy",
-                           "misalignment_policy_violation", "invalid_prompt",
-                           "server_is_overloaded"], "then": "fatal", "kind": "failed_fatal"},
+                {"codes": ["inference_hook_denied", "invalid_access_program",
+                           "unsupported_access_program", "content_policy_violation",
+                           "access_program_not_enabled", "budget_reached", "audio_too_large",
+                           "audio_too_short", "invalid_audio", "invalid_audio_data",
+                           "invalid_audio_format", "missing_audio_sample_rate",
+                           "flex_unavailable", "model_not_found", "insufficient_quota",
+                           "credit_balance_exhausted", "organization_spend_limit_exceeded",
+                           "project_spend_limit_exceeded", "usage_not_included", "cyber_policy",
+                           "bio_policy", "misalignment_policy_violation", "invalid_prompt"],
+                 "then": "fatal", "kind": "failed_fatal"},
+                {"codes": ["server_is_overloaded", "policy_capacity_unavailable"],
+                 "then": "fatal", "kind": "failed_fatal", "with_retry_after": "retry"},
                 {"codes": ["rate_limit_exceeded", "slow_down"], "then": "retry",
                  "kind": "failed_rate_limit"},
             ],
             "failed_otherwise": {"then": "retry", "kind": "failed_retryable"},
+            # An incomplete response (codex-api/src/sse/responses.rs): interrupted asks for a
+            # follow-up; stopped by the content filter, retried with the guidance added to the
+            # history first (``record``); for any other reason, the turn ends.
             "incomplete": {"interrupted": {"then": "ok", "kind": "incomplete_interrupted"},
-                           "*": {"then": "retry", "kind": "incomplete_other"}},
+                           "content_filter": {
+                               "then": "retry", "kind": "incomplete_content_filter",
+                               "record": {"type": "message", "id": {"$id": "msg"},
+                                          "role": "developer",
+                                          "content": [{"type": "input_text",
+                                                       "text": {"$text":
+                                                                "content_filter.guidance"}}]},
+                               "source": where["content_filter"]},
+                           "*": {"then": "fatal", "kind": "incomplete_other"}},
             "closed_early": {"then": "retry", "kind": "closed_early"},
-            "sources": [where["errors"], where["failed"], where["sse"]],
+            "with_retry_after": ("a server-directed error is retried only when the server gave "
+                                 "a Retry-After; the extracted agent's model client reads no "
+                                 "headers, so it takes the verdict without one"),
+            "sources": [where["errors"], where["failed"], where["terminal"], where["sse"],
+                        where["retry_kinds"]],
         },
     }
     dispatch = {
@@ -537,21 +636,37 @@ def build(entry) -> dict:
         "prompt_item": {"type": "message", "role": "user",
                         "content": [{"type": "input_text", "text": compact_prompt}]},
         "summary_prefix": "compaction.summary_prefix",
-        "request": "the turn's request with no tools (in code mode: the tool list item, "
-                   "empty), parallel_tool_calls false, and the compaction "
-                   "prompt as one more user message",
+        "request": "the turn's request with no tools (in code mode, no tool list item either), "
+                   "parallel_tool_calls false, and the compaction prompt as one more user "
+                   "message",
+        "tool_list": "left_out",
+        "on_error": ("as a model reply: a retried error is tried again (the stream policy's "
+                     "retries, counted afresh for the compaction), any other ends the turn; one "
+                     "that overflows the context window (a code of ``trim_codes``, on a failed "
+                     "response or an HTTP 400) is tried again at once with the oldest history "
+                     "item after the request's prefix left out (with its call or output), its "
+                     "retries counted afresh, while more than that prompt is left"),
+        "trim_codes": ["context_length_exceeded"],
+        "retry_source": where["compact_retry"],
         "replacement": "the first context items again, every user message of the turn (the "
                        "task), then one user message: the summary prefix, a new line, and "
                        "the model's last message",
         "source": where["compact"],
     }
+    # What of an output item is kept and sent back (protocol/src/models.rs ResponseItem, each
+    # optional field when it came; to a provider that is not OpenAI, core/src/client.rs clears
+    # every encrypted_content but a reasoning item's, the encrypted function arguments and the
+    # internal metadata passthrough).
     history_items = {
-        "message": {"fields": ["type", "id", "role", "content"],
-                    "content_fields": ["type", "text"]},
+        "message": {"fields": ["type", "status", "id", "role", "content", "phase"],
+                    "content_fields": ["type", "text", "annotations", "logprobs"]},
         "reasoning": {"fields": ["type", "id", "summary", "content", "encrypted_content"],
                       "defaults": {"content": None}},
-        "function_call": {"fields": ["type", "id", "name", "arguments", "call_id"]},
-        "custom_tool_call": {"fields": ["type", "id", "call_id", "name", "input"]},
+        "function_call": {"fields": ["type", "status", "id", "name", "namespace", "arguments",
+                                     "call_id"]},
+        "custom_tool_call": {"fields": ["type", "id", "status", "call_id", "name", "namespace",
+                                        "input"]},
+        "source": where["prompt_prefix"],
     }
 
     inputs = [spec.prop("task", "string", "What to change, as the person wrote it.")]
@@ -610,7 +725,9 @@ def build(entry) -> dict:
         spec.node("ToolNode", "context", name="first input items",
                   haskap={"op": "init_context",
                           "items": "metadata.haskap.contexts[profile.context]: the tool list "
-                                   "(code mode), the system prompt (code mode), the skills and "
+                                   "(code mode) and the system prompt (the request's prefix, "
+                                   "profile.prefix_items: rebuilt for every request), the "
+                                   "skills and "
                                    "permissions (and collaboration mode) developer message, the "
                                    "environment context and the task",
                           "source": where["turn"]}),
@@ -651,11 +768,14 @@ def build(entry) -> dict:
                           "errors": {"records": []}}),
         spec.node("EndNode", "completed", branch_name="completed", outputs=outputs,
                   haskap={"op": "finish", "exit_status": "completed", "process_exit": "0",
-                          "writes": "last_message.md: the last agent message ('' if none)"}),
+                          "writes": "last_message.md: the last agent message ('' if none)",
+                          "last_message": "last_agent_message"}),
+        # codex exec opens its -o file before the turn starts and writes the last agent
+        # message, '' when there is none (exec/src/lib.rs, event_processor.rs).
         spec.node("EndNode", "failed", branch_name="failed", outputs=outputs,
                   haskap={"op": "finish", "exit_status": "failed", "process_exit": "1",
-                          "writes": "nothing (last_message.md is not written)",
-                          "haskap_outcome": "failed"}),
+                          "writes": "last_message.md, empty", "last_message": "",
+                          "source": where["last_message"], "haskap_outcome": "failed"}),
     ]
     edges = [
         spec.edge("start", "context"),
@@ -678,8 +798,12 @@ def build(entry) -> dict:
         _arm("stop:http_429"), _arm("retry:http_503_overloaded"),
         _arm("stop:http_503_overloaded"), _arm("retry:failed_retryable"),
         _arm("retry:failed_rate_limit"), _arm("stop:failed_context_length"),
-        _arm("stop:failed_fatal"), _arm("retry:closed_early"), _arm("retry:incomplete_other"),
+        _arm("stop:failed_fatal"), _arm("retry:closed_early"),
+        _arm("stop:incomplete_other"), _arm("retry:incomplete_content_filter"),
+        _arm("stop:incomplete_content_filter"), _arm("stop:http_fatal"),
         _arm("follow_up:incomplete_interrupted")]
+    offered_impls = {t["metadata"]["haskap"]["implementation"] for t in tools}
+    no_model = "no model of the pinned catalogue is offered {}"
     bps = [
         {"id": "model.profile", "nodes": ["start"], "source": where["models"],
          "observe": {"wire": "the first request's shape"},
@@ -696,7 +820,11 @@ def build(entry) -> dict:
         {"id": "tool.dispatch", "nodes": ["tools"], "source": where["registry"],
          "observe": {"wire": "the call's output"},
          "arms": [_arm("unified_exec"), _arm("write_stdin"), _arm("apply_patch"),
-                  _arm("code_mode_exec"), _arm("code_mode_wait"), _arm("user_input_async"),
+                  _arm("code_mode_exec"), _arm("code_mode_wait"),
+                  _arm("user_input_async", "user_input_async" in offered_impls,
+                       no_model.format("request_user_input_async")),
+                  _arm("send_message_async", "send_message_async" in offered_impls,
+                       no_model.format("send_message_to_user_async")),
                   _arm("unsupported"), _arm("unsupported_custom")]},
         {"id": "code_mode.script", "nodes": ["tools"], "source": where["code_mode"],
          "observe": {"wire": "the status line of an exec or wait output"},
@@ -739,8 +867,8 @@ def build(entry) -> dict:
          "observe": {"wire": "the next request is the compaction request"},
          "arms": [_arm("below_limit"), _arm("compact")]},
         {"id": "context.compaction", "nodes": ["compact"], "source": where["compact"],
-         "observe": {"wire": "the compaction request's reply"},
-         "arms": [_arm("summarised"), _arm("retry")]},
+         "observe": {"wire": "the compaction request's reply, and the request after it"},
+         "arms": [_arm("summarised"), _arm("retry"), _arm("trimmed"), _arm("failed")]},
         {"id": "turn.end", "nodes": ["completed", "failed"], "source": where["turn"],
          "observe": {"wire": "the process's exit status"},
          "arms": [_arm("completed"), _arm("failed")]},

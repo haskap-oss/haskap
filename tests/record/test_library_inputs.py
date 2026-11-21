@@ -74,18 +74,24 @@ def test_a_plan_gives_each_item_to_every_step_that_takes_it_and_says_what_none_t
         {"id": "s2", "type": "entry", "entry": "superpowers", "entry_point": "plan-and-build",
          "library": [{"item": "f" * 64, "name": "planted", "port": "x"}]},
         {"id": "s3", "type": "entry", "entry": "d2", "entry_point": "render"},
+        {"id": "s4", "type": "entry", "entry": "gitleaks", "entry_point": "scan"},
         {"id": "check", "type": "check", "of": ["s1"]}]}
     out, refused = library_inputs.attach(wf, items)
     by = {n["id"]: n for n in out["nodes"]}
-    # Both go to every step with a files input; a step that takes only the task gets none, and
-    # anything a workflow already said is dropped (only the matching writes it).
+    # Both go to every step with a files input (its own, else its input of files from the
+    # Library: a host agent's skill pack reads them beside its work); a scanner of the working
+    # copy gets none, and anything a workflow already said is dropped (only the matching
+    # writes it).
     assert [x["name"] for x in by["s1"]["library"]] == ["weekly-report.pdf", "budget.xlsx"]
     assert {x["port"] for x in by["s1"]["library"]} == {"documents"}
     assert by["s1"]["library"][0]["kind"] == "pdf" and by["s3"]["library"][1]["port"] == "sources"
-    assert "library" not in by["s2"] and "library" not in by["check"] and refused == []
-    assert "library" in wf["nodes"][1]          # (the workflow given is not changed)
-    # A plan whose steps take only the task: refused, plainly.
-    task_only = {"nodes": [wf["nodes"][1]]}
+    assert [(x["name"], x["port"]) for x in by["s2"]["library"]] == [
+        ("weekly-report.pdf", "library"), ("budget.xlsx", "library")]
+    assert "library" not in by["s4"] and "library" not in by["check"] and refused == []
+    # (The workflow given is not changed.)
+    assert wf["nodes"][1]["library"][0]["name"] == "planted"
+    # A plan whose steps cannot read files: refused, plainly.
+    task_only = {"nodes": [wf["nodes"][3]]}
     out, refused = library_inputs.attach(task_only, items[1:])
     assert [r["name"] for r in refused] == ["budget.xlsx"] and "library" not in out["nodes"][0]
     assert library_inputs.refusal(refused) == (
@@ -170,7 +176,8 @@ def test_the_ledger_records_each_item_as_an_input_of_its_step(tmp_path):
          "entry": "pdf-math-translate", "item": "a" * 64, "name": "weekly-report.pdf",
          "item_kind": "pdf", "port": "documents"}], root=tmp_path)
     assert led["library"] == [{"id": "a" * 64, "name": "weekly-report.pdf", "words": "a PDF",
-                               "by": "haskap", "said": ledger.said(1_795_000_000.0)}]
+                               "by": "haskap", "read": "",
+                               "said": ledger.said(1_795_000_000.0)}]
     row = led["inputs"][0]
     assert {k: row[k] for k in ("run_id", "step", "entry", "name", "port", "item_kind")} == {
         "run_id": "host-1", "step": 1, "entry": "pdf-math-translate",
@@ -223,13 +230,13 @@ def test_find_library_finds_items_by_words_kind_and_age(lib):
 
 def test_haskap_finds_an_item_and_adds_it_to_the_next_run_saying_which(lib, tmp_path):
     rid = lib["weekly-report.pdf"]["id"]
-    op, made = opener([[("call", "find_library", {"words": "report", "kind": "pdf"}),
+    op, made = opener([[("names",), ("call", "find_library", {"words": "report", "kind": "pdf"}),
                         ("call", "find_library", {"attach": rid}),
                         ("call", "find_library", {"attach": "0" * 64}),
                         ("text", "I added weekly-report.pdf, last week's report.")]])
     view = planner.start("Use last week's report", CLAUDE, root=tmp_path / "convs", opener=op)
     s = made[0]
-    assert "find_library" in s.names()
+    assert "find_library" in s.listed
     found = json.loads(s.results[0]["content"][0]["text"])
     assert [i["name"] for i in found["items"]] == ["weekly-report.pdf"] and not s.results[0]["isError"]
     said = s.results[1]["content"][0]["text"]
@@ -247,3 +254,73 @@ def test_haskap_finds_an_item_and_adds_it_to_the_next_run_saying_which(lib, tmp_
     assert after["library"] == [] and after["messages"][-1]["text"] == (
         "Removed from this conversation: weekly-report.pdf")
     assert ledger.of(view["id"], root=tmp_path / "convs")["library"] == []
+
+
+COSTS = b"item,usd\nrent,1200\nfood,450\n"
+
+
+# Records costs.csv as another run output of ``lib``'s run. Returns: its item.
+def _costs(tmp_path) -> dict:
+    run_dir = tmp_path / "runs" / "run-lib"
+    (run_dir / "rec" / "costs.csv").write_bytes(COSTS)
+    artifacts.record(run_dir, name="costs.csv", kind="files", step="build", store="rec/costs.csv")
+    return next(library_inputs.brief(r) for r in library_inputs.index() if r["name"] == "costs.csv")
+
+
+def test_library_items_are_copied_for_haskaps_readers_under_an_attachments_limits(lib, tmp_path,
+                                                                                monkeypatch):
+    from harness.documents import attachments
+
+    costs = _costs(tmp_path)
+    items = [costs, library_inputs.brief(lib["weekly-report.pdf"]),
+             library_inputs.brief(lib["chart.png"])]
+    done, refused = library_inputs.copy_for_reading(items, tmp_path / "conv.files")
+    assert [(f["name"], f["kind"]) for f in done] == [("costs.csv", "text"),
+                                                      ("weekly-report.pdf", "pdf")]
+    row = done[0]
+    assert row["id"] == "lib-" + costs["id"][:16] and row["library"] == costs["id"]
+    assert row["path"] == f"@attachments/{row['id']}/costs.csv" and row["picture"] == ""
+    copy = tmp_path / "conv.files" / row["id"] / "costs.csv"
+    assert copy.read_bytes() == COSTS and stat.S_IMODE(copy.stat().st_mode) == 0o444
+    assert refused == [("chart.png", "the readers read no picture")]
+    # The size limit of an attached file holds too.
+    real = attachments.Limits
+    monkeypatch.setattr(attachments, "Limits", lambda: real(max_bytes=10))
+    _, big = library_inputs.copy_for_reading([costs], tmp_path / "other.files")
+    assert big == [("costs.csv", "it is larger than 0 MB, the most an attached file may be")]
+
+
+def test_haskap_reads_what_is_in_a_library_item_it_added(lib, tmp_path):
+    costs = _costs(tmp_path)
+    root = tmp_path / "convs"
+    # (Haskap's readers are always offered, for its own workspace too: harness.haskap_agents.
+    # workspace_tools. So the session that added the item reads it, without a new one.)
+    op, made = opener([[("names",), ("call", "find_library", {"attach": costs["id"]}),
+                        ("text", "I added costs.csv.")],
+                       [("names",),
+                        ("call", "read_document", {"path": f"@attachments/lib-{costs['id'][:16]}"
+                                                           "/costs.csv"}),
+                        ("text", "Rent is the biggest cost.")]])
+    view = planner.start("Plan from my costs", CLAUDE, root=root, opener=op)
+    first = made[0]
+    said = first.results[0]["content"][0]["text"]
+    assert "read_document (path @attachments/lib-" in said and " now." in said
+    assert "read_document" in first.listed
+    # Recorded as one of the conversation's attached files, and in its ledger.
+    [f] = [f for f in view["files"] if f.get("library")]
+    assert f["library"] == costs["id"] and f["name"] == "costs.csv"
+    assert view["library"][0]["read"] == f["path"]
+    assert "read it with read_document as " + f["path"] in ledger.text(view["id"], root=root)
+    # Its next turn, in the same session: it reads the spreadsheet's rows.
+    planner.say(view["id"], "What costs the most?", root=root, opener=op)
+    assert len(made) == 1
+    second = made[0]
+    assert "read_document" in second.listed and "query_data" in second.listed
+    read = second.results[1]
+    assert not read["isError"], read
+    assert "3 rows x 2 columns" in read["content"][0]["text"]
+    assert "2 | rent | 1200" in read["content"][0]["text"]
+    # Removed: no longer one of its files, and its copy is gone.
+    after = planner.remove_library(view["id"], costs["id"], root=root)
+    assert not [f for f in after["files"] if f.get("library")]
+    assert not (root / f"{view['id']}.files" / f"lib-{costs['id'][:16]}").exists()

@@ -39,6 +39,10 @@ entry_points:
     argv: [python, -m, haskap_bernstein_compete]
     inputs:
       - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
       # The command that tests an attempt, run in its worktree (exit 0 passes), checked by
       # Haskap's safety check first. Without it attempts are scored by the review alone.
       - {name: tests, kind: task, required: false}

@@ -1,5 +1,5 @@
 # harness/voice/call.py
-# Purpose: The voice call of a conversation with Haskap: who is on it and with which voice, taking turns (one member speaks at a time), what the person says heard and turned into text, each reply said aloud as it is made, the person talking over a member (barge-in), inviting and removing members, what is shared on the stage, and the actions members ask the person to approve.
+# Purpose: The voice call of a conversation with Haskap: who is on it and with which voice, taking turns (one member speaks at a time), what the person says heard and turned into text, each reply said aloud as it is made, the person talking over a member (barge-in), inviting and removing members, what is shared on the stage, the actions members ask the person to approve, and approvals and run changes the person says (said back in one sentence, done only on their yes).
 # Used by: harness.voice.call_route (the page's /api/voice/call), harness.haskap_agents (the
 #   call's tools and the line a member is told while a call is on: harness.voice.call_tools),
 #   tests/voice/test_voice_call.py.
@@ -36,6 +36,13 @@
 # with cue marks in its speech that move the stage as it talks; the person can page, stop,
 # open it in the chat and draw. Guests only speak. Each share, deck and ink layer is recorded
 # in the chat; showing only shows.
+#
+# Approvals and run changes by voice (harness.voice.call_actions): "approve it", "go on", "raise
+# the limit to 7 dollars", "fix it", "merge it", "move tests to PC 2", "stop the run". Haskap
+# says in one sentence what it is about to do ("I'll approve “Fix login” and open the pull
+# request. Shall I?") and waits: only a clear yes does it, through the same server path as the
+# card's button (so every control applies the same way); no leaves it; an unclear answer is
+# asked again. The sentence also shows on the stage with Yes and No.
 #
 # The engine (speak, hear, transcribe) is harness.voice.speech.LocalEngine (make_engine); the
 # members' turns are Agents (planner and groupchat). Tests give stand-ins of both.
@@ -281,6 +288,9 @@ class Call:
         self.inks: dict[str, dict] = {}
         self.ink_used = 0
         self.later: list[tuple[str, dict]] = []
+        # An action said by voice that waits for the person's yes (call_actions.pending), or
+        #   None; "new" while Haskap's tool asked for it in the turn running now (said after it).
+        self.pending: dict | None = None
 
     # ---------------------------------------------------------------- the record
 
@@ -308,6 +318,8 @@ class Call:
                 "key": self.ink_key(),
                 "inks": {k: {"elements": v.get("elements") or []} for k, v in self.inks.items()},
                 "requests": [r for r in self.requests.values() if r["state"] == "waiting"],
+                "confirm": ({"id": self.pending["id"], "text": self.pending["say"]}
+                            if self.pending else None),
                 "talk": {"member": talk["member"], "utterance": talk["id"]} if talk else None},
                 "events": [e for e in self.events if e["seq"] > after], "seq": self.seq}
 
@@ -412,6 +424,8 @@ class Call:
                     continue
                 if job[0] == "heard":
                     self._heard(job[1])
+                elif job[0] == "confirm":
+                    self._confirmed(job[1], job[2])
                 elif job[0] == "text":
                     self.route(job[1], spoken=job[2])
             except Exception as exc:  # noqa: BLE001 - said on the call, never lost
@@ -571,6 +585,8 @@ class Call:
             self.title = text[:120]
         if spoken:
             self.emit("caption", member="you", name="You", text=text)
+        if self.voice_action(text, spoken):
+            return
         invite, remove = self.commands(text)
         if invite or remove:
             self.agents.edit(self.cid, lambda c: c.add(
@@ -661,6 +677,7 @@ class Call:
         finally:
             self._set_state(m, "waiting")
         self._say_new(m, before, "planner")
+        self._ask_new()
         self.follow_invites()
 
     # Haskap replies to the guests names who just spoke, said aloud.
@@ -674,6 +691,7 @@ class Call:
         finally:
             self._set_state(m, "waiting")
         self._say_new(m, before, "planner")
+        self._ask_new()
         self.follow_invites()
 
     # Guest gid speaks once on text, said aloud (joined: it had raised its hand and was given
@@ -749,6 +767,133 @@ class Call:
         for t in texts:
             self.speak(m, t)
         return bool(texts)
+
+    # ---------------------------------------------------------------- actions said by voice
+
+    # The person's words on the call as a message of the chat (spoken, or typed in its chat).
+    def _person_says(self, text: str, spoken: bool) -> None:
+        self.agents.edit(self.cid, lambda c: c.add(
+            "person", text, **({"spoken": True} if spoken else {})))
+        self.emit("chat")
+
+    # Haskap says text aloud, kept in the chat as its message (spoken, with its voice).
+    def haskap_say(self, text: str) -> None:
+        m = self.member("haskap")
+        vname = getattr(getattr(m, "voice", None), "name", "")
+        self.agents.edit(self.cid, lambda c: c.add(
+            "planner", text, spoken=True, **({"voice": vname} if vname else {})))
+        self.emit("chat")
+        self.speak(m, text)
+
+    # What the person said or typed, when it answers an action waiting for their yes or says
+    #   one (harness.voice.call_actions): yes does it through the button's own path, no leaves
+    #   it, an unclear short answer is asked again; a new action is said back in one sentence
+    #   and waits. Returns: whether text was that (else it goes on as talk).
+    def voice_action(self, text: str, spoken: bool) -> bool:
+        from harness.voice import call_actions as ca
+
+        with self.mu:
+            p = self.pending
+            if p is not None and time.time() - p["at"] > ca.PENDING_SECONDS:
+                self.pending = p = None
+        if p is not None:
+            said = ca.answer(text)
+            if said:
+                self._person_says(text, spoken)
+                self._settle(p, said == "yes")
+                return True
+            intent = ca.parse(text)
+            if intent is None and len(_words(text)) <= ca.UNCLEAR_WORDS:
+                self._person_says(text, spoken)
+                with self.mu:
+                    p["asked"] += 1
+                self.haskap_say("Sorry, I didn't catch a yes or a no. " + p["say"])
+                return True
+            with self.mu:
+                if self.pending is p:
+                    self.pending = None
+            self.emit("confirm", confirm=None)
+            if intent is None:
+                said = p["say"].replace(" Shall I?", "")
+                self.emit("notice", text="Nothing was done. " + (
+                    said.replace("I'll ", "Haskap didn't ", 1) if said.startswith("I'll ")
+                    else "Say it again when you want it."))
+                return False
+        intent = ca.parse(text)
+        if intent is None:
+            return False
+        planned = ca.plan(self, intent)
+        if not planned["ok"] and intent.get("soft"):
+            return False          # "go on" with nothing to go on: talk ("go on, explain")
+        self._person_says(text, spoken)
+        self._propose(planned, speak=True)
+        return True
+
+    # Haskap says back what intent (call_actions.parse's) would do, and it waits for the
+    #   person's yes; or says why it cannot be done now. doc: the conversation's record (a turn
+    #   writing it now passes its own); speak False from Haskap's tool (said after its turn).
+    # Returns: call_actions.plan's answer.
+    def ask_to_do(self, intent: dict, *, doc: dict | None = None, speak: bool = True) -> dict:
+        from harness.voice import call_actions as ca
+
+        return self._propose(ca.plan(self, intent, doc), speak=speak)
+
+    # Keeps planned (call_actions.plan's) waiting for the person's yes when it can be done, and
+    #   says it (speak) or leaves it to be said after the turn. Returns: planned.
+    def _propose(self, planned: dict, *, speak: bool) -> dict:
+        from harness.voice import call_actions as ca
+
+        if planned["ok"]:
+            p = ca.pending(planned)
+            p["new"] = not speak
+            with self.mu:
+                self.pending = p
+            self.emit("confirm", confirm={"id": p["id"], "text": p["say"]})
+        if speak:
+            self.haskap_say(planned["say"])
+        return planned
+
+    # Says the sentence Haskap's tool asked for in the turn just ended.
+    def _ask_new(self) -> None:
+        with self.mu:
+            p = self.pending
+            if p is None or not p.get("new"):
+                return
+            p["new"] = False
+        self.haskap_say(p["say"])
+
+    # The person answered pending action p: yes takes it (call_actions.execute), no leaves it.
+    def _settle(self, p: dict, yes: bool) -> None:
+        from harness.voice import call_actions as ca
+
+        with self.mu:
+            if self.pending is not p:
+                return
+            self.pending = None
+        self.emit("confirm", confirm=None)
+        if not yes:
+            self.haskap_say("Okay, I won't.")
+            return
+        ok, words = ca.execute(self, p["do"])
+        self.emit("acted", ok=ok, text=words, route=str(p["do"].get("route") or ""))
+        self.haskap_say(words)
+
+    # The person pressed Yes or No on the stage for pending action pid. Returns: whether it is
+    #   the one waiting (it is answered on the call's own thread, in turn).
+    def confirm(self, pid: str, yes: bool) -> bool:
+        with self.mu:
+            if self.pending is None or self.pending["id"] != str(pid or ""):
+                return False
+        self._put(("confirm", str(pid), bool(yes)))
+        return True
+
+    def _confirmed(self, pid: str, yes: bool) -> None:
+        with self.mu:
+            p = self.pending
+        if p is None or p["id"] != pid:
+            return
+        self._person_says("Yes" if yes else "No", False)
+        self._settle(p, yes)
 
     # ---------------------------------------------------------------- speaking
 
@@ -952,14 +1097,15 @@ class Call:
                 self.later[:0] = lines
 
     # Returns: The key of the ink layer over what is shown now: the item ("plan", "run:<id>",
-    #   ...), a deck's slide ("deck:<id>:<n>"), or "board" when nothing is shown.
+    #   "graph:<run>", "pr:<run>", "deliverable:<run>.<its hash>", ...), a deck's slide
+    #   ("deck:<id>:<n>"), or "board" when nothing is shown.
     def ink_key(self, st: dict | None = None, slide: int | None = None) -> str:
         st = self.stage if st is None else st
         if not st or st.get("kind") == "board":
             return "board"
         if st.get("kind") == "deck":
             return f"deck:{st.get('deck')}:{slide if slide is not None else self.slide}"
-        ref = st.get("run_id") or st.get("file") or st.get("answer") or ""
+        ref = st.get("ref") or st.get("run_id") or st.get("file") or st.get("answer") or ""
         return st["kind"] + (f":{ref}" if ref else "")
 
     # Haskap shows item (what the chat would show as a card; None for nothing). conv: the
@@ -1045,7 +1191,8 @@ class Call:
     #   a data: address), after Haskap's or the person's ink changed.
     def set_ink(self, key: str, elements: list, png: str = "") -> None:
         if not isinstance(elements, list) or not re.fullmatch(
-                r"board|plan|options|(?:run|change):[\w-]{1,80}|file:[0-9a-f]{8,64}"
+                r"board|plan|options|(?:run|change|graph|pr):[\w.-]{1,128}"
+                r"|deliverable:[\w.-]{1,160}|file:[0-9a-f]{8,64}"
                 r"|deck:[0-9a-f]{10}:\d{1,2}", key or ""):
             raise ValueError("not an ink layer")
         with self.mu:

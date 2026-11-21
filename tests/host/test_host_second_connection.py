@@ -36,7 +36,9 @@ def _reviewers_entry():
                                                max_connections=2),
                         # What a machine must give it (harness.machines.fit): any platform.
                         platforms=tuple(PLATFORMS),
-                        compute=SimpleNamespace(memory_mb=1024, gpu="none"))
+                        compute=SimpleNamespace(memory_mb=1024, gpu="none", machine=True, local=True),
+                        sandbox=SimpleNamespace(needs=()),
+                        exception=lambda connection, compute: None)
     return SimpleNamespace(id="reviewers", manifest=m)
 
 

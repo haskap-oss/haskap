@@ -561,6 +561,14 @@ class Install(_Strict):
         return self
 
 
+# The input name reserved for files from the person's Library (harness.record.library_inputs):
+# an entry point that declares it ({name: library, kind: files, required: false}) is given
+# the read-only copies of the Library items its step takes there, which harness.entries.run
+# binds read-only, outside the working copy, and names in the task. Nothing else is ever bound
+# to it (no earlier step's outputs, no documents to work on).
+LIBRARY_INPUT = "library"
+
+
 class Port(_Strict):
     name: str
     kind: str
@@ -627,6 +635,10 @@ class EntryPoint(_Strict):
             _inside(self.brief, f"entry point {self.id!r}'s brief")
         if not self.outputs:
             raise ValueError(f"entry point {self.id!r} produces nothing")
+        lib = next((p for p in self.inputs if p.name == LIBRARY_INPUT), None)
+        if lib is not None and (lib.kind != "files" or lib.required or lib.glob):
+            raise ValueError(f"entry point {self.id!r}: its {LIBRARY_INPUT!r} input takes only "
+                             "files from the person's Library: kind files, not required, no glob")
         if self.check is not None:
             port = next((p for p in self.outputs if p.name == self.check.findings), None)
             if port is None or port.kind != "scan-findings" or not port.required:
