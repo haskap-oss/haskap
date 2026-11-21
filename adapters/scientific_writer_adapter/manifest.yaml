@@ -8,17 +8,22 @@
 # hosts'.
 #
 # Imported (scripts/upstream_import.py, re-imported at the same pin on 2026-11-20): 19 skill
-# folders and the licence. Offered: 17 of them. research-lookup (Perplexity's Sonar through
+# folders and the licence. Offered: 18 of them. research-lookup (Perplexity's Sonar through
 # OpenRouter), generate-image and scientific-schematics (OpenRouter's image models) and
 # markitdown's AI conversion call openrouter.ai themselves, with the address written into
 # their scripts: Haskap stands in for openrouter.ai in the host's jail (pack.intercept) and
 # gives them OPENROUTER_API_KEY as a grant token of the run (pack.tool_routes), so each request
 # goes through Haskap's proxy on the run's OpenRouter connection, under its spending limit,
-# and is recorded; no OpenRouter key is ever in the jail. Kept but not offered:
-# * scholar-evaluation: its SKILL.md has no front matter naming it, so a host could not be told
-#   when to use it (Scientific Skills offers its own).
+# and is recorded; no OpenRouter key is ever in the jail. scholar-evaluation's SKILL.md has no
+# front matter naming it: Haskap derives its name and description from its first heading and
+# paragraph and gives its host a copy of the folder with them (harness.entries.packs
+# .derived_skill), the pinned source unchanged. Kept but not offered:
 # * paper-2-web: it runs Paper2All (YuhangChen1/Paper2All), a separate project it clones and
-#   installs at run time, with a 48 GB GPU for its videos; Paper2All is not imported here.
+#   installs at run time. Paper2All cannot be imported: at its only published commit
+#   (0639654f6dc023c0372de5e7f0484e03e5b25c25, checked 2026-11-20) it has no licence (no
+#   licence file at its root, none named in its README; only its bundled hallo2 folder is MIT),
+#   so it may not be redistributed, in catalog_upstream/ or nonfree_upstream/. It is offered
+#   once Paper2All publishes a licence that allows redistribution.
 # Not imported: document-skills (Anthropic's proprietary licence: not open source).
 #
 # What its skills need, all pinned in its installation:
@@ -148,6 +153,9 @@ pack:
     - {name: research-lookup, path: skills/research-lookup, risk: R1}
     - {name: generate-image, path: skills/generate-image, risk: R1}
     - {name: scientific-schematics, path: skills/scientific-schematics, risk: R1}
+    # Its SKILL.md has no front matter: its name and description are derived by Haskap from
+    # its first heading and paragraph. It runs its scoring script.
+    - {name: scholar-evaluation, path: skills/scholar-evaluation, risk: R1}
     - {name: clinical-decision-support, path: skills/clinical-decision-support, risk: R1}
     - {name: clinical-reports, path: skills/clinical-reports, risk: R1}
     - {name: treatment-plans, path: skills/treatment-plans, risk: R1}

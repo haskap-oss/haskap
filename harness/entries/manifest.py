@@ -498,6 +498,13 @@ class ToolRoute(_Strict):
     provider: str
     base_url_env: str
     key_env: str
+    # On a run on the sign-in plan of this provider's own family (the Claude plan for
+    # "anthropic", the ChatGPT plan for "openai": PLAN_FAMILY), its calls are answered by that
+    # plan's own client, re-hosted (harness.entries.rehost) on a grant of the run like any
+    # other, so a tool that needs that family's model works on the plan alone, never with the
+    # host's own sign-in and never with a key in the jail. Off: such a run reaches the
+    # provider's key connection, as on every other run.
+    plan: bool = False
 
     @model_validator(mode="after")
     def _sound(self) -> ToolRoute:
@@ -510,7 +517,16 @@ class ToolRoute(_Strict):
                 raise ValueError(f"a tool route's variable {name!r} is not one it may set")
         if self.base_url_env == self.key_env:
             raise ValueError("a tool route names two variables")
+        if self.plan and self.provider not in PLAN_FAMILY.values():
+            raise ValueError(f"a tool route on a plan reaches a plan's own family "
+                             f"({', '.join(sorted(PLAN_FAMILY.values()))}), not "
+                             f"{self.provider!r}")
         return self
+
+
+# The sign-in plans whose own client answers a tool route's calls of the plan's family
+# (ToolRoute.plan), by the plan's connection kind.
+PLAN_FAMILY = {"claude_sub": "anthropic", "chatgpt_sub": "openai"}
 
 
 # Returns: ``routes`` and ``hosts`` when each is sound: no variable set twice, each host one
@@ -622,6 +638,12 @@ class Network(_Strict):
     # (the person's own dev server), every connection recorded (harness.entries.way_out).
     # "none" (the default): no target. The target URL is taken from the run's "target" input.
     target: Literal["none", "app"] = "none"
+    # Whether it reaches hosts named by the run's own inputs (the remote MCP servers the person
+    # or the plan gives GPT Researcher: its adapter's LaunchPlan.hosts), through the same single
+    # way out: exactly those hosts, each on port 443 only, never a model provider's, recorded
+    # with the run (adapter_control hosts_allowed) and each connection counted
+    # (harness.entries.run). False (the default): only its own hosts.
+    input_hosts: bool = False
 
     # Returns: ``v`` when every entry is a plain, distinct host name that is not a model
     #   provider's. Errors: ValueError naming the problem.
@@ -1340,6 +1362,12 @@ class Pack(_Strict):
     #   mode 0600 in the run's private scratch, and removed when the run ends; never in an
     #   environment, never logged. "" for a pack whose tools take none.
     accounts_env: str = ""
+    # Host agents whose pinned client its scripts start as a command inside its host's jail
+    # (skill-creator's `claude -p`): "claude-code" gives `claude`, the pinned Claude Code
+    # under Haskap's controls (adapters/_shared/injail/nested_claude.py), its model requests
+    # on the pack's "anthropic" tool route (a grant of the run; on the Claude plan, answered
+    # by the plan's own client when the route is ``plan``).
+    clients: tuple[Literal["claude-code"], ...] = ()
 
     @field_validator("accounts_env")
     @classmethod
@@ -1402,6 +1430,12 @@ class Pack(_Strict):
             raise ValueError(f"pack.env may not set {sorted(bad)}: only its tools' own "
                              "settings, never Haskap's, a path, a proxy, a key or a token")
         _model_tools(self.tool_routes, self.intercept)
+        if len(set(self.clients)) != len(self.clients):
+            raise ValueError("pack.clients names a client twice")
+        if "claude-code" in self.clients and not any(r.provider == "anthropic"
+                                                     for r in self.tool_routes):
+            raise ValueError("pack.clients claude-code reaches Anthropic's models on the "
+                             "pack's anthropic tool route: name one")
         return self
 
     # The highest risk tier of the skills it offers; a pack whose host runs its tools is R1

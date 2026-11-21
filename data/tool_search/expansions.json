@@ -5076,6 +5076,15 @@
     "People ask for this when finding papers worth citing, using a search model that can reason through harder questions."
    ]
   },
+  "scientific-writer/scholar-evaluation": {
+   "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
+   "lines": [
+    "People ask for this when scoring a research paper or proposal on set quality criteria, with structured feedback.",
+    "People ask for this when checking whether a manuscript is ready to submit to a particular journal or conference.",
+    "People ask for this when rating the methods, analysis and writing of academic work dimension by dimension.",
+    "People ask for this when wanting a numbered quality score to go with a qualitative peer review."
+   ]
+  },
   "scientific-writer/scientific-critical-thinking": {
    "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
    "lines": [

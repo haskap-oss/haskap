@@ -244,6 +244,15 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
                 by=e["by"], posted=str(e.get("posted") or ""), via=e["via"],
                 request_id=str(e.get("request_id") or ""),
                 grant_id=str(e.get("grant") or ""), point=str(e.get("point") or "")))
+        elif kind == "adapter_question":
+            record(events.AdapterQuestion(
+                **common, entry_id=entry, question_id=str(e["question_id"]),
+                status=e["status"], question=str(e.get("question") or ""),
+                choices=[str(c) for c in e.get("choices") or ()],
+                answer=str(e.get("answer") or ""),
+                choice=e.get("choice") if isinstance(e.get("choice"), int) else None,
+                by=str(e.get("by") or ""), why=str(e.get("why") or ""),
+                grant_id=str(e.get("grant_id") or "")))
         elif kind == "adapter_grant_revoked":
             record(events.AdapterGrantRevoked(**common, **{
                 k: e[k] for k in ("entry_id", "grant_id", "grant_role", "use", "requests",

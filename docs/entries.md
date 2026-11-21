@@ -376,7 +376,14 @@ zipline-reloaded, axe-core and Lighthouse CI there).
   given too it researches both (`hybrid`); with no search connection it reads only your
   documents, through the plugin that searches nothing. It ranks passages by keyword instead
   of embeddings. It reads PDF, text and HTML; its other formats need a library published
-  only as source. Run live on the Claude plan on 2026-11-14 with limits of 3 searches and 3
+  only as source. It asks MCP servers you give it too (the `mcp` input, or an ```` ```mcp ````
+  block of the task: GPT Researcher's own server configs, or `{"mcpServers": ...}`): its
+  command line takes none, so its adapter's shim hands them to its `GPTResearcher`
+  (`mcp_configs`). A local server's command is checked by Haskap's safety check before its MCP
+  client starts it in the sandbox; a remote one (https or wss, port 443) is reached through
+  its one way out, which then allows exactly those hosts (`network.input_hosts`), recorded as
+  `hosts_allowed` with each connection counted. Its risk is High for this: an MCP server's
+  tools do whatever that server does. Run live on the Claude plan on 2026-11-14 with limits of 3 searches and 3
   pages: 3 searches ran and 2 more were refused unsent, 3 pages were opened (two PDFs), and
   the quote check found both of the report's quotations, one a sentence of a page it had
   read.
@@ -1464,6 +1471,32 @@ one run can go differently without changing its workflow.
   note was taken in the turn it was in, and it did what the note asked. Through the proxy
   (Codex and mini-swe-agent on the ChatGPT plan, the same day) the note arrived in the next
   request, and Codex did what it asked.
+
+**It asks you, and waits** (`harness/entries/ask_person.py`). An entry can ask you a question
+in the middle of its run and wait for your answer, for its own back-and-forth modes (Academic
+Research Skills' Socratic dialogues and its consent questions, a skill that says to check with
+the user). Every run has a socket for it, bound into its jail at `/run/haskap-ask.sock`; its
+tool, `ask_person` (`adapters/_shared/injail/haskap_ask_mcp.py`), is given to Claude Code,
+Codex, OpenCode and Hermes Agent as the MCP server `haskap-ask`, and works as a command for an
+entry's own program (`--ask "..." [--choice ...]`). The question, with choices or not, is a
+question card on the run page (answer with a choice, your own words, or a choice with a note;
+or `harness host answer <run> [--choice N] [--text ...]`). While it waits:
+
+* the run is held as a pause holds it: its model requests wait unsent at the proxy and its
+  whole jail is stopped; its grants are kept alive, and the time does not count against its
+  time limit;
+* your answer is given back to the tool as your own words and recorded: an `adapter_question`
+  event (asked, then answered, unanswered or withdrawn, with the answer) and the run folder's
+  `questions/done/<id>.json`;
+* if you also press Pause, it stays paused after you answer, until you resume it;
+* with no answer within the hour (`HASKAP_ENTRY_QUESTION_MAX_S`), the tool is told none came
+  and the run goes on; the entry's own instructions say what an unanswered question means, and
+  Haskap's briefs say never to answer for you;
+* Stop ends it as always; a question still waiting is withdrawn, and recorded so.
+
+Each host's own limit on one MCP tool call is set past that hour (Claude Code's
+`MCP_TOOL_TIMEOUT`, Codex's `tool_timeout_sec`, Hermes Agent's `timeout`; OpenCode's own is 12
+hours).
 
 Where a note cannot reach an entry while it runs, its manifest says so under
 `injection.exceptions` with a plain reason. Today these are Bernstein and Ralph

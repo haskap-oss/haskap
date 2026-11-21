@@ -60,6 +60,10 @@ class RunContext:
     # why when no search connection can be used for the run.
     search_token: str = ""
     search_refusal: str = ""
+    # Whether the run can ask the person a question and wait for the answer (Haskap's ask
+    # socket, bound in at harness.entries.ask_person.SOCKET_INSIDE): offered to its host agent
+    # as an MCP tool (adapters/_shared/ask_tool.py).
+    asks: bool = False
 
 
 
@@ -129,6 +133,11 @@ class LaunchPlan:
     # first (adapters/_shared/injail/checked_shell.py). Only that exact program is taken, and
     # only on this computer so far (a run on a machine is refused). None for most.
     login_shell: Path | None = None
+    # For an entry whose manifest reaches hosts its run's inputs name (network.input_hosts:
+    # the remote MCP servers given to GPT Researcher): those host names, each reached on port
+    # 443 only through its one way out, and recorded with the run (harness.entries.run). ()
+    # for most.
+    hosts: tuple[str, ...] = ()
 
 
 # One agent an orchestrator starts that runs in a jail of its own (a run with two

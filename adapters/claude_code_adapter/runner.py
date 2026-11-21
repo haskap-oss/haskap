@@ -40,6 +40,10 @@
 #   Haskap's search and fetch, and is given them as MCP tools (mcp__haskap-web__search and
 #   mcp__haskap-web__fetch) the same way, on the run's search and fetch limits, each search
 #   and page recorded; its own WebSearch and WebFetch stay off.
+#   It can ask the person a question and wait for the answer, the run held meanwhile
+#   (mcp__haskap-ask__ask_person: adapters/_shared/ask_tool.py), its MCP tool calls allowed as
+#   long as a question waits (MCP_TOOL_TIMEOUT); its own AskUserQuestion, which needs a
+#   terminal, is not among its allowed tools.
 #   Project notes from Haskap's memory (the "notes" input) are a CLAUDE.md in its scratch,
 #   given by --append-system-prompt-file; the working copy and its own CLAUDE.md are untouched.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
@@ -173,7 +177,11 @@ class _Runner:
                "ENABLE_TOOL_SEARCH": "false",
                **({"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"} if ctx.skills else {}),
                **({"HASKAP_CODE_TOOLS": json.dumps(code_tools), "MCP_TIMEOUT": "90000"}
-                  if mcp_args else {})}
+                  if mcp_args else {}),
+               # Its MCP tools may take as long as a question to the person waits
+               # (adapters/_shared/ask_tool.py): MCP_TOOL_TIMEOUT, in milliseconds.
+               **({"MCP_TOOL_TIMEOUT": str(_ask_timeout_ms())}
+                  if any(a.startswith("mcp__haskap-ask__") for a in mcp_args) else {})}
         rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch]
         if plan:
             config = cc.config_dir()
@@ -245,12 +253,12 @@ def _meter_hooks(shared: Path) -> dict:
 #   to ``settings``. ([], {}) for a run with none.
 # Errors: ValueError when the pack's server is not installed as pinned.
 def _mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
-    from adapters._shared import web_tool
+    from adapters._shared import ask_tool, web_tool
     from harness.entries import packs, registry
 
     pack = registry.get(ctx.pack) if ctx.pack else None
     servers = {**(packs.mcp_servers(pack) if pack is not None else {}),
-               **web_tool.servers(ctx)}
+               **web_tool.servers(ctx), **ask_tool.servers(ctx)}
     if not servers:
         return [], {}
     config = ctx.scratch / "pack-mcp.json"
@@ -268,6 +276,14 @@ def _mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
 
 # Its earlier name (a pack's servers alone), kept for the tests that call it so.
 _pack_mcp = _mcp
+
+
+# Returns: The longest one MCP tool call may take, in milliseconds: as long as a question to
+#   the person may wait, and a margin (adapters/_shared/ask_tool.py).
+def _ask_timeout_ms() -> int:
+    from adapters._shared import ask_tool
+
+    return ask_tool.tool_timeout_s() * 1000
 
 
 # Returns: ["--append-system-prompt-file", <its CLAUDE.md>] for a run given project notes from

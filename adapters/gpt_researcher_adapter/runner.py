@@ -10,16 +10,26 @@
 #   embeddings (CONTEXT_FILTER=keyword: no embeddings endpoint is needed), its three models the
 #   run's model at Haskap's proxy with the run's grant token, the PDF and Word copies off,
 #   and every telemetry, tracing and model-map download off.
+#   MCP servers the person or the plan gives it (the "mcp" input, or an ```mcp block of the
+#   task; mcp_servers) are given to its GPTResearcher by its shim (shim/haskap_gptr_main.py:
+#   its command line takes no MCP settings), its MCP retriever on: a local server is started
+#   by its MCP client inside its jail, its command checked first by Haskap's safety check from
+#   the shim (risky_commands: environment-shim); a remote one is reached through its one way out, which
+#   allows exactly the hosts the servers name (LaunchPlan.hosts, port 443, recorded with the
+#   run).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
 from adapters._shared import model_env, offline, search_env
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
+SHARED = HERE.parent / "_shared" / "injail"
 # The document types its loader reads here (gpt_researcher/document/document.py): PDF, text
 # and HTML. Its other types (Markdown, Word, PowerPoint, CSV, Excel, EPUB) are read through
 # unstructured, which needs langdetect, published only as source and so not installed
@@ -38,6 +48,122 @@ def _protocol(model: str) -> str:
 
 # The notes its retriever plugin keeps of the searches it made, in its scratch.
 SEARCH_NOTES = "haskap-searches.jsonl"
+# The MCP servers it was given, as its shim reads them, in its scratch.
+MCP_FILE = "haskap-mcp.json"
+MAX_SERVERS = 16
+# An ```mcp fenced block of the task: its MCP servers, given in the task's own words.
+_FENCE = re.compile(r"```mcp[ \t]*\n(.*?)\n```", re.DOTALL)
+_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+# What a local server's environment may never set: where programs and libraries are found.
+_ENV_REFUSED = ("PATH", "PYTHONPATH", "PYTHONHOME", "NODE_OPTIONS", "HOME", "TMPDIR")
+
+
+# Returns: (the question without its ```mcp block, the MCP servers it is given, each in GPT
+#   Researcher's own config format: {"name", and "command", "args", "env" for a local server
+#   started in its jail, or "connection_url" (https or wss, on port 443), "connection_type",
+#   "connection_headers", "connection_token" for a remote one}), from the run's "mcp" input
+#   (a JSON file) or an ```mcp block of the task: a list of such servers, or {"mcpServers":
+#   {name: {"command", "args", "env"} | {"url", "headers"}}} as other MCP clients write them.
+# Errors: ValueError naming what is wrong (given twice, not JSON, a server neither local nor
+#   remote, a remote one not on https or wss port 443, a host that is not a plain name).
+def mcp_servers(ctx, question: str) -> tuple[str, list[dict]]:
+    raw = None
+    given = ctx.inputs.get("mcp")
+    if given is not None:
+        raw = Path(given).read_text(encoding="utf-8")
+    found = _FENCE.search(question)
+    if found:
+        if raw is not None:
+            raise ValueError("its MCP servers are given twice (the mcp input and the task)")
+        raw = found.group(1)
+        question = (question[:found.start()] + question[found.end():]).strip()
+    if raw is None or not raw.strip():
+        return question, []
+    try:
+        doc = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError(f"its MCP servers are not JSON ({exc})") from None
+    if isinstance(doc, dict):
+        named = doc.get("mcpServers", doc.get("servers"))
+        if not isinstance(named, dict):
+            raise ValueError(  # noqa: TRY004 - what the person gave, read
+                "its MCP servers are a list, or {\"mcpServers\": {name: ...}}")
+        doc = [{**({"connection_url": v.get("url")} if isinstance(v, dict) and v.get("url")
+                   else {}),
+                **({"connection_headers": v.get("headers")}
+                   if isinstance(v, dict) and v.get("headers") else {}),
+                **{k: v[k] for k in ("command", "args", "env") if isinstance(v, dict) and k in v},
+                "name": str(k)} for k, v in named.items()]
+    if not isinstance(doc, list) or not all(isinstance(s, dict) for s in doc):
+        raise ValueError("its MCP servers are a list of servers")
+    if len(doc) > MAX_SERVERS:
+        raise ValueError(f"it takes at most {MAX_SERVERS} MCP servers")
+    out = [_server(s, i) for i, s in enumerate(doc)]
+    names = [s["name"] for s in out]
+    if len(set(names)) != len(names):
+        raise ValueError("its MCP servers' names must differ")
+    return question, out
+
+
+# Returns: MCP server ``s`` (the ``i``-th) checked, with only the fields GPT Researcher reads.
+# Errors: ValueError naming what is wrong with it.
+def _server(s: dict, i: int) -> dict:
+    from urllib.parse import urlsplit
+
+    name = str(s.get("name") or f"mcp_server_{i + 1}")
+    if not _NAME.match(name):
+        raise ValueError(f"MCP server name {name!r} is not a plain name")
+    url, command = s.get("connection_url"), s.get("command")
+    if bool(url) == bool(command):
+        raise ValueError(f"MCP server {name}: give either its command (a server started in the "
+                         "sandbox) or its connection_url (a remote server), not both or neither")
+    if command:
+        args = s.get("args") or []
+        if isinstance(args, str):
+            args = args.split()
+        env = s.get("env") or {}
+        if not isinstance(command, str) or "\0" in command or not isinstance(args, list) \
+                or not all(isinstance(a, str) for a in args) or not isinstance(env, dict):
+            raise ValueError(f"MCP server {name}: its command, args and env are text")
+        bad = [k for k in env if not isinstance(k, str) or not _ENV_NAME.match(k)
+               or k in _ENV_REFUSED or k.startswith(("LD_", "HASKAP_"))
+               or not isinstance(env[k], str)]
+        if bad:
+            raise ValueError(f"MCP server {name}: its env may not set {sorted(map(str, bad))}")
+        return {"name": name, "command": command, "args": list(args), "env": dict(env)}
+    parts = urlsplit(str(url))
+    host = (parts.hostname or "").lower()
+    if parts.scheme.lower() not in ("https", "wss") or (parts.port not in (None, 443)):
+        raise ValueError(f"MCP server {name}: a remote server is reached on https or wss, port "
+                         f"443 only, not {url}")
+    from harness.entries.manifest import _HOST, MODEL_HOSTS
+
+    if not _HOST.match(host) or host in MODEL_HOSTS:
+        raise ValueError(f"MCP server {name}: {host or url!r} is not a host it may reach")
+    out = {"name": name, "connection_url": str(url)}
+    ctype = s.get("connection_type")
+    if ctype:
+        if ctype not in ("streamable_http", "http", "websocket", "sse"):
+            raise ValueError(f"MCP server {name}: connection_type {ctype!r} is not one it reads")
+        out["connection_type"] = ctype
+    headers = s.get("connection_headers")
+    if headers:
+        if not isinstance(headers, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                                    for k, v in headers.items()):
+            raise ValueError(f"MCP server {name}: its headers are names and text")
+        out["connection_headers"] = dict(headers)
+    if s.get("connection_token"):
+        out["connection_token"] = str(s["connection_token"])
+    return out
+
+
+# Returns: The host names of the remote servers among ``servers``, in order, each once.
+def remote_hosts(servers: list[dict]) -> tuple[str, ...]:
+    from urllib.parse import urlsplit
+
+    return tuple(dict.fromkeys((urlsplit(s["connection_url"]).hostname or "").lower()
+                               for s in servers if s.get("connection_url")))
 
 
 # Returns: The folder of documents to research: the ``documents`` input, else the
@@ -120,7 +246,17 @@ class _Runner:
         source = ctx.entry.source_dir
         python = ctx.install_dir / "venv" / "bin" / "python"
         report_source = ("hybrid" if docs is not None else "web") if web else "local"
-        argv = (str(python), str(source / "cli.py"), question,
+        # The MCP servers it is given (the mcp input, or an ```mcp block of the task), checked;
+        # its command line takes none, so its shim gives them to GPTResearcher.
+        question, servers = mcp_servers(ctx, question)
+        mcp_file = None
+        if servers:
+            mcp_file = ctx.scratch / MCP_FILE
+            mcp_file.parent.mkdir(parents=True, exist_ok=True)
+            mcp_file.write_text(json.dumps(servers, indent=1), encoding="utf-8")
+        hosts = remote_hosts(servers)
+        argv = (str(python), str(HERE / "shim" / "haskap_gptr_main.py"), str(source / "cli.py"),
+                question,
                 "--report_type", "research_report", "--report_source", report_source,
                 "--tone", "objective", "--no-pdf", "--no-docx")
         llm, client_env = _llm(ctx)
@@ -136,7 +272,17 @@ class _Runner:
             **({"DOC_PATH": str(docs)} if docs is not None else {}),
             **search_env.for_run(ctx),
             **({"HASKAP_SEARCH_NOTES": str(ctx.scratch / SEARCH_NOTES)} if web else {}),
-            "CONTEXT_FILTER": "keyword", "MCP_STRATEGY": "disabled",
+            # Its MCP retriever, on the servers it was given (its documented default strategy,
+            # "fast": one round of tool calls on the question), else off.
+            "CONTEXT_FILTER": "keyword", "MCP_STRATEGY": "fast" if servers else "disabled",
+            **({"HASKAP_GPTR_MCP": str(mcp_file), "HASKAP_SHARED": str(SHARED)}
+               if mcp_file is not None else {}),
+            # Its remote MCP servers through its one way out (the hosts it was given, port
+            # 443); its model and Haskap's services on loopback, never through it.
+            **({"HTTPS_PROXY": f"http://127.0.0.1:{ctx.proxy_port}",
+                "https_proxy": f"http://127.0.0.1:{ctx.proxy_port}",
+                "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+               if hosts else {}),
             "CURATE_SOURCES": "false", "IMAGE_GENERATION_ENABLED": "false",
             "FAST_LLM": llm, "SMART_LLM": llm, "STRATEGIC_LLM": llm,
             # No telemetry, tracing or downloads (LangSmith, unstructured's analytics,
@@ -154,11 +300,13 @@ class _Runner:
 
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [ctx.install_dir, source, HERE / "shim", ctx.workspace,
-              *((interpreter,) if interpreter else ())]
+              *((interpreter,) if interpreter else ()),
+              # Haskap's safety check client, for its shim to ask before a local MCP server.
+              *((SHARED,) if mcp_file is not None else ())]
         if docs is not None and docs != ctx.workspace:
             ro.append(docs)
         return LaunchPlan(argv=argv, env=env, chdir=ctx.outputs_dir, ro=tuple(ro),
-                          rw=(ctx.outputs_dir, ctx.scratch))
+                          rw=(ctx.outputs_dir, ctx.scratch), hosts=hosts)
 
     # Returns: Completed when it exited cleanly with its report, and the report cites at
     #   least one of the documents it was given or of the links its searches returned (a

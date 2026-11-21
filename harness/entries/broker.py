@@ -638,6 +638,15 @@ class Broker:
             # at their places in the copy (named by its manifest; the copy is in a folder the
             # run may write), so nothing in the copy links out of it.
             mounts += _workdir_mounts(pack_entry, str(req.get("workdir") or ""), rw)
+        if pack_m is not None and pack_m.pack is not None and pack_m.pack.clients:
+            # The host agents' clients its scripts start as commands (pack.clients: skill-
+            # creator's `claude -p`), under Haskap's controls, on the pack's tool route.
+            if remote:
+                raise Refused(f"{pack_m.name}'s scripts start the pinned Claude Code, which "
+                              "Haskap gives only on this computer so far")
+            more, client_env = _client_mounts(pack_entry, self.base)
+            pack_mounts = [*pack_mounts, *more]
+            env.update(client_env)
         if pack_mounts:
             from harness.entries.packs import TOOLS_INSIDE
 
@@ -712,6 +721,17 @@ class Broker:
 
             sock = self._tmp_path(meter_sock)
             mounts.append(("--bind", str(sock), meter_service.SOCKET_INSIDE))
+            if remote:
+                tunnelled.append(sock)
+        ask_sock = str(req.get("ask_socket") or "")
+        if ask_sock:
+            # The run's socket its tool asks the person through, waiting for the answer
+            # (harness.entries.ask_person); on a machine, through the tunnel home.
+            from harness.entries import ask_person
+
+            sock = self._tmp_path(ask_sock)
+            mounts.append(("--bind", str(sock), ask_person.SOCKET_INSIDE))
+            env[ask_person.SOCKET_ENV] = ask_person.SOCKET_INSIDE
             if remote:
                 tunnelled.append(sock)
         skills_sock = str(req.get("skills_socket") or "")
@@ -1656,6 +1676,41 @@ def _pack_tool_mounts(req: dict, base: Path | None):
         out += [("--ro-bind", str(tool), str(tool)),
                 *(("--symlink", str(tool), f"{packs.TOOLS_INSIDE}/{name}") for name in ctools)]
     return pack, out
+
+
+# Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts the host
+#   agents' clients its manifest names (pack.clients): for "claude-code", the pinned Claude
+#   Code's folder read-only at its own path, its sha256 checked first, and `claude` in
+#   packs.TOOLS_INSIDE a link to adapters/_shared/injail/nested_claude.py, told the binary,
+#   the pack's anthropic tool route's variables and Haskap's quiet settings for it
+#   (harness.subscription.claude_code.QUIET); ([], {}) for a pack with none.
+# Errors: Refused when the pinned Claude Code is not installed, or is not the published build.
+def _client_mounts(pack, base: Path | None = None) -> tuple[list[tuple[str, ...]],
+                                                           dict[str, str]]:
+    p = pack.manifest.pack if pack is not None else None
+    if p is None or "claude-code" not in p.clients:
+        return [], {}
+    from harness.entries import packs
+    from harness.paths import harness_root
+    from harness.subscription import claude_code as cc
+
+    found = cc.installed()
+    if found is None:
+        raise Refused(f"{pack.manifest.name}'s scripts run the pinned Claude Code, which is not "
+                      "installed (install Claude Code from the Catalog)")
+    why = cc.binary_refusal(found)
+    if why:
+        raise Refused(why)
+    home = Path(found.get("home") or Path(found["binary"]).parent).resolve()
+    wrapper = (base or harness_root()) / "adapters" / "_shared" / "injail" / "nested_claude.py"
+    route = next(r for r in p.tool_routes if r.provider == "anthropic")
+    quiet = {k: v for k, v in cc.QUIET.items()}
+    env = {"HASKAP_NESTED_CLAUDE": str(Path(found["binary"]).resolve()),
+           "HASKAP_NESTED_CLAUDE_ROUTE": json.dumps([route.base_url_env, route.key_env]),
+           "HASKAP_NESTED_CLAUDE_ENV": json.dumps(quiet)}
+    return [("--ro-bind", str(home), str(home)),
+            ("--ro-bind", str(wrapper.parent.resolve()), str(wrapper.parent.resolve())),
+            ("--symlink", str(wrapper.resolve()), f"{packs.TOOLS_INSIDE}/claude")], env
 
 
 # Returns: The jail arguments binding each of pack ``pack``'s working-copy packages

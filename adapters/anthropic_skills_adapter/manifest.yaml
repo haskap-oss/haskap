@@ -29,13 +29,22 @@
 # Network (network.hosts): web-artifacts-builder and mcp-builder install npm and Python
 # packages for the projects they make (the npm registry, PyPI); nothing else. algorithmic-art's
 # page loads p5.js from cdnjs when you open it in your browser.
-# mcp-builder's evaluation harness asks Anthropic's API itself (the anthropic SDK): where the
-# run's host is Claude Code on an Anthropic API key, that host's own ANTHROPIC_BASE_URL and key
-# (Haskap's proxy, a grant of the run) are what it finds; on a sign-in plan no key is given
-# (a key in the jail would take over the host's own sign-in), so its evaluation does not run.
-# skill-creator's description tuning runs `claude -p` (a second Claude Code outside its host's
-# checks), which a run does not give; its other steps (draft, test with its host's sub-agents,
-# review, package) work.
+# Anthropic's models for its own tools, on a grant of the run (pack.tool_routes, provider
+# anthropic): SKILLS_ANTHROPIC_BASE_URL and SKILLS_ANTHROPIC_API_KEY are the run's proxy and a
+# grant token, never a key, under names Claude Code itself does not read (an ANTHROPIC_API_KEY
+# in a Claude Code host's own environment would take over its sign-in). On an Anthropic API
+# key the grant is the run's on that key; on the Claude plan its requests are answered by the
+# plan's own client, re-hosted (ToolRoute.plan, harness.entries.rehost), so they work on a
+# sign-in plan without touching the host's sign-in; on another connection they need an
+# Anthropic key connected. Each request is metered under the run's spending cap and recorded.
+# * mcp-builder's evaluation harness (the anthropic SDK) is run with ANTHROPIC_BASE_URL and
+#   ANTHROPIC_API_KEY set from those, for that command alone (the brief says how).
+# * skill-creator's `claude -p` (its trigger tests and description tuning) is `claude` on the
+#   host's PATH: the pinned Claude Code inside the same jail under Haskap's controls (its own
+#   tools approved by name, web search and fetch off, every command checked by Haskap's hook,
+#   no settings of the person's or the project's; adapters/_shared/injail/nested_claude.py),
+#   on the same route (pack.clients). It needs Claude Code installed, and runs on this
+#   computer.
 schema: 1
 id: anthropic-skills
 name: Anthropic Skills
@@ -214,15 +223,15 @@ pack:
       path: skills/mcp-builder
       risk: R1
       note: >-
-        Its evaluation harness asks Anthropic's API itself: it runs where the run's host is
-        Claude Code on an Anthropic API key, through Haskap's proxy; on a sign-in plan it is
-        not run.
+        Its evaluation harness asks Anthropic's models through Haskap's proxy on the run's
+        grant: on an Anthropic key, or on the Claude plan through the plan's own client; on
+        other connections it needs an Anthropic key connected.
     - name: skill-creator
       path: skills/skill-creator
       risk: R1
       note: >-
-        Its description tuning runs claude -p, a second Claude Code outside its host's checks,
-        which a run does not give; its other steps work.
+        Its claude -p runs the pinned Claude Code inside the run's sandbox under Haskap's
+        controls, on the run's grant for Anthropic's models; it needs Claude Code installed.
     - {name: claude-api, path: skills/claude-api, risk: R0}
     - {name: academy-guide, path: skills/academy-guide, risk: R0}
     - {name: discernment-nudge, path: skills/discernment-nudge, risk: R0}
@@ -252,6 +261,13 @@ pack:
     TESSDATA_PREFIX: "{install}/tesseract/usr/share/tesseract-ocr/5/tessdata"
     # Playwright's pinned headless Chrome, in the installation.
     PLAYWRIGHT_BROWSERS_PATH: "{install}/browsers"
+  # Anthropic's models for mcp-builder's evaluation and skill-creator's claude -p (the header
+  # says how), on the Claude plan through the plan's own client.
+  tool_routes:
+    - {provider: anthropic, base_url_env: SKILLS_ANTHROPIC_BASE_URL,
+       key_env: SKILLS_ANTHROPIC_API_KEY, plan: true}
+  # skill-creator's `claude`: the pinned Claude Code, under Haskap's controls, on that route.
+  clients: [claude-code]
   brief: brief.md
 entry_points:
   - id: design
@@ -291,6 +307,7 @@ risk:
     - Its skills run their own scripts and the programs it pins (LibreOffice, pandoc, qpdf, Node, Python, a headless browser) in the sandbox; every command is checked.
     - web-artifacts-builder and mcp-builder install npm and Python packages from their registries at run time and run them in the sandbox, whose only way out is those registries.
     - Its other skills are instructions only.
+    - mcp-builder's evaluation and skill-creator's tests ask Anthropic's models through Haskap's proxy on the run's grant, under its spending cap; skill-creator starts a second Claude Code inside the sandbox, under the same checks.
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
   live: [claude_sub, chatgpt_sub]
@@ -299,7 +316,8 @@ tests:
 # then expressed on one page, algorithmic-art's philosophy then a seeded p5.js sketch with its
 # own controls, theme-factory's ten themes (or a new one), and internal-comms' formats for
 # status updates, newsletters and FAQs. Your agent picks skills by their descriptions; their
-# questions to you cannot be asked in a run, so it works from the task.
+# questions to you are asked on the run page (harness.entries.ask_person), the run waiting for
+# your answer.
 graph:
   rows:
     - id: direction

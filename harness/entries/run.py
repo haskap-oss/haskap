@@ -5,6 +5,9 @@
 #   and the risk-check service in the run's private /tmp, asks the entry's adapter what
 #   to start, has the supervisor's broker (harness.entries.broker) start it in its own
 #   jail, keeps the grant alive while it runs, pauses, resumes or stops it on request,
+#   holds it (as a pause does, its grants kept alive) while a question it asked the person
+#   waits for their answer (harness.entries.ask_person: the person's own pause still holds it
+#   after they answer; the question's own time limit, not the pause limit, applies to it),
 #   then collects and checks its outputs and asks the adapter how it ended. Each grant's
 #   revocation is emitted (adapter_grant_revoked: what it was for, how many requests it
 #   carried, and why it ended) before adapter_finished.
@@ -246,14 +249,23 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # search is recorded: counted against the run's searches and recorded by the proxy.
         tool_search = any((x.controls or {}).get("search") == "recorded"
                           for x in (m, pack.manifest if pack else None) if x is not None)
+        from harness.entries.manifest import PLAN_FAMILY
+
         for prov in sorted({r.provider for r in routes_of}
                            | {INTERCEPT_HOSTS[h][0] for h in hosts_of}):
             if prov == provider and token:
                 tool_tokens[prov] = token
                 continue
-            tok, gid = _model_grant(m, proxy_state, entry.id, prov, "api_key", call_id,
-                                    images=makes_images, gemini=uses_gemini,
-                                    search=tool_search, speech=makes_speech)
+            # A route of the run's own plan's family that asks for it (ToolRoute.plan): its
+            # calls answered by the plan's own client, re-hosted, on a grant of the run.
+            on_plan = (PLAN_FAMILY.get(connection) == prov
+                       and any(r.provider == prov and r.plan for r in routes_of))
+            tok, gid = (_model_grant(m, proxy_state, entry.id, _plan_route(connection),
+                                     connection, call_id, rehost_on=connection)
+                        if on_plan else
+                        _model_grant(m, proxy_state, entry.id, prov, "api_key", call_id,
+                                     images=makes_images, gemini=uses_gemini,
+                                     search=tool_search, speech=makes_speech))
             tool_tokens[prov] = tok
             tool_grants.append(gid)
     # A grant of its own for Haskap's search service, for an entry that needs web search
@@ -295,7 +307,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             connection=connection, model=model, proxy_port=broker.PROXY_PORT,
             proxy_token=token, risk_socket=broker.RISK_INSIDE if risky else "",
             skills=skills, pack=pack.id if pack else "", more=more,
-            search_token=search_token, search_refusal=search_refusal)
+            search_token=search_token, search_refusal=search_refusal,
+            # Every run can ask the person a question and wait for the answer
+            # (harness.entries.ask_person, its socket bound in by the broker).
+            asks=True)
         try:
             plan = runner.prepare(ctx)
         except ValueError as exc:
@@ -343,6 +358,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         mine = [c for c in used if c not in apart]
         # The connection its own client reaches through the plan's allow-list route ("" for
         # none), and whether any other needs the proxy beside it.
+        # Hosts its run's own inputs name (its remote MCP servers), for an entry whose manifest
+        # reaches them (network.input_hosts): through its one way out beside its own, recorded.
+        given_hosts = _input_hosts(m, pack, plan)
+        if given_hosts:
+            pack_hosts = tuple(dict.fromkeys((*pack_hosts, *given_hosts)))
+            emit({"event": "adapter_control", "control": "hosts_allowed",
+                  "hosts": list(given_hosts), "grant_id": grant_id,
+                  "reason": "the run's inputs name " + ", ".join(given_hosts)})
         gate_conn = next((c for c in mine if _through_gate(m, c)), "")
         proxied = any(not _through_gate(m, c) for c in mine)
         gated = bool(gate_conn)
@@ -416,6 +439,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     bound=int(plan.meter_bound),
                     record=(Path(checker.run_dir) / meter_service.RECORD
                             if getattr(checker, "run_dir", None) else None), parent=tmp))
+            # The person asked a question by its tool, the run held until they answer
+            # (harness.entries.ask_person): kept in the run's folder, where its page reads it.
+            from harness.entries import ask_person
+
+            asking = stack.enter_context(ask_person.serve(
+                Path(getattr(checker, "run_dir", None) or scratch),
+                entry_id=(pack or entry).id,
+                step=str(getattr(steering, "step", "") or ""), parent=tmp))
             agents = (_agent_jails(stack, plan.agent_jails, grant_of, tmp, emit, proxy_port,
                                    broker_path, risk if risky else None, exec_record, base,
                                    gates)
@@ -457,6 +488,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # an entry whose browser runs in a jail of its own (the broker starts it).
                 **({"browser": browser.request} if browser is not None else {}),
                 **({"meter_socket": _as_tmp(meter.path, tmp)} if meter is not None else {}),
+                # The socket its tool asks the person through (harness.entries.ask_person).
+                "ask_socket": _as_tmp(asking.path, tmp),
                 # Its tools' hard-coded model hosts, stood in for in its jail (manifest
                 # intercept): the run's own authority and routes (harness.entries.intercept).
                 **({"intercept_dir": _as_tmp(_intercept_dir(tmp, hosts_of, tool_tokens), tmp)}
@@ -497,7 +530,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                                    [grant_id, *second_grants, *tool_grants,
                                                     *searching],
                                                    gates),
-                                      browser=browser,
+                                      browser=browser, asking=asking,
                                       # Its public-web limit, reached, stops it; so does the
                                       # request bound Haskap counts itself.
                                       stop_when=lambda: next(
@@ -512,6 +545,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                       "requests": counted["requests"], "bound": counted["bound"],
                       "reason": f"{counted['requests']} of at most {counted['bound']}",
                       "grant_id": grant_id})
+        # A question still waiting when it ended was withdrawn as its service closed.
+        for ev in asking.drain():
+            emit({**ev, "grant_id": grant_id})
         ran = True
     finally:
         # Every grant is revoked whatever happened, and each is recorded with what it
@@ -710,8 +746,10 @@ def _intercept_dir(tmp: Path, hosts, tokens: dict) -> Path:
 
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                  call_id: str, images: bool = False, gemini: bool = False,
-                 search: bool = False, speech: bool = False) -> tuple[str, str]:
-    rehosted = m.models.connections.get(connection) == "rehost"
+                 search: bool = False, speech: bool = False, rehost_on: str = "") -> tuple[str, str]:
+    # (``rehost_on``: a tool route's calls answered by plan ``connection``'s own client,
+    # ToolRoute.plan, whatever the entry's own route on that plan is.)
+    rehosted = bool(rehost_on) or m.models.connections.get(connection) == "rehost"
     # The provider's own web search only where its manifest allows it, or for its tools'
     # own grants (``search``) where its search is recorded (counted and recorded by the
     # proxy), and its own image tool only for an entry that makes images (charged by the
@@ -724,6 +762,37 @@ def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                             call_id=call_id, ttl=proxy_grant_ttl(), hosted_tools=hosted,
                             rehost=connection if rehosted else "", images=images,
                             gemini=gemini, speech=speech)
+
+
+# Returns: The hosts ``plan`` (LaunchPlan.hosts) asks its way out to reach, each a plain host
+#   name that is not a model provider's, at most MAX_HOSTS with its manifest's own; () for a
+#   plan that names none.
+# Errors: EntryRefused when it names hosts and neither manifest ``m`` nor its pack's reaches
+#   hosts its run's inputs name (network.input_hosts), or one is not such a host.
+def _input_hosts(m, pack, plan) -> tuple[str, ...]:
+    from harness.entries.manifest import _HOST, MAX_HOSTS, MODEL_HOSTS
+
+    hosts = tuple(dict.fromkeys(str(h).strip().lower() for h in (plan.hosts or ())))
+    if not hosts:
+        return ()
+    nets = [m.network, *([pack.manifest.network] if pack is not None else [])]
+    if not any(getattr(n, "input_hosts", False) for n in nets):
+        raise EntryRefused(f"{m.name} may reach only its own hosts, not ones its run names")
+    bad = [h for h in hosts if not _HOST.match(h) or h in MODEL_HOSTS]
+    if bad:
+        raise EntryRefused(f"{m.name} cannot reach {', '.join(bad)}: only plain host names, "
+                           "never a model provider's (its model requests go through Haskap)")
+    if len(hosts) + len(m.network.hosts) > MAX_HOSTS:
+        raise EntryRefused(f"{m.name} may reach at most {MAX_HOSTS} hosts")
+    return hosts
+
+
+# Returns: The provider route a plan connection's re-hosted requests are answered on
+#   (harness.entries.rehost.PLANS: "claude-code" for the Claude plan).
+def _plan_route(connection: str) -> str:
+    from harness.entries import rehost
+
+    return rehost.PLANS[connection][0]
 
 
 # Mints the search grant of entry ``entry_id`` (manifest ``m``) for its run on provider route
@@ -1129,7 +1198,7 @@ class _Live:
 def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str,
                      controls: Controls, timeout_s: int, emit, also=None,
                      hold=None, browser: _BrowserRun | None = None,
-                     stop_when=None, tick=None) -> dict:
+                     stop_when=None, tick=None, asking=None) -> dict:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect(broker_path)
         f = s.makefile("rwb", buffering=0)
@@ -1169,6 +1238,9 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
         pause_max = pause_max_s()
         paused = False
         paused_at = 0.0
+        # Since when it has been held by the person's pause or its browser's approval (the
+        # holds pause_max limits); a question it asked has its own limit (ask_person).
+        limited_since: float | None = None
         why = ""
         stop_sent = False
         lines_seen = 0
@@ -1193,7 +1265,15 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 said = browser.tick(grant_id)
                 if said is not None:
                     f.write(json.dumps(said).encode() + b"\n")
-            want = controls.paused.is_set() or (browser is not None and browser.holding())
+            if asking is not None:
+                # Its questions to the person: asked, answered, unanswered (each recorded).
+                for ev in asking.drain():
+                    emit({**ev, "grant_id": grant_id})
+            limited = controls.paused.is_set() or (browser is not None and browser.holding())
+            limited_since = (limited_since or now) if limited else None
+            # A question waiting for the person holds it as a pause does.
+            asks = asking is not None and asking.waiting()
+            want = limited or asks
             if want != paused and not stop_sent:
                 paused = want
                 if paused and hold is not None:
@@ -1207,6 +1287,8 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                     hold(False)
                 emit({"event": "adapter_control", "control": "pause" if paused else "resume",
                       "grant_id": grant_id,
+                      **({"reason": "it waits for your answer to its question"}
+                         if paused and asks and not limited else {}),
                       **({"max_s": pause_max} if paused
                          else {"paused_s": round(now - paused_at, 1)})})
                 if paused:
@@ -1214,7 +1296,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                     paused_at = now
                 else:
                     deadline += now - paused_at
-            if not why and paused and now - paused_at >= pause_max:
+            if not why and limited_since is not None and now - limited_since >= pause_max:
                 why = (f"stopped: it stayed paused for {pause_max} s, the longest an entry "
                        "may be held")
             if not why and controls.stop.is_set():

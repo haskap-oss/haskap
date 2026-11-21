@@ -54,7 +54,9 @@
 #   needs the web (manifest network.fetch or search "haskap") is also given Haskap's web
 #   tools the same way (adapters/_shared/web_tool.py). So is every run of it whose settings
 #   allow Haskap's search (its manifest needs it): fetch and search as MCP tools, on the run's
-#   limits, each recorded; its own web search stays off.
+#   limits, each recorded; its own web search stays off. Every run can ask the person a
+#   question and wait for the answer, the run held meanwhile (Haskap's ask tool, the same
+#   way: adapters/_shared/ask_tool.py), its tool_timeout_sec as long as a question waits.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -132,12 +134,12 @@ def _toml_list(items) -> str:
 #   for a run with none.
 # Errors: ValueError when the pack's server is not installed as pinned.
 def _mcp(ctx, hook: str) -> tuple[list[str], list[str], dict]:
-    from adapters._shared import web_tool
+    from adapters._shared import ask_tool, web_tool
     from harness.entries import packs, registry
 
     pack = registry.get(ctx.pack) if ctx.pack else None
     servers = {**(packs.mcp_servers(pack) if pack is not None else {}),
-               **web_tool.servers(ctx)}
+               **web_tool.servers(ctx), **ask_tool.servers(ctx)}
     over: list[str] = []
     for name, s in servers.items():
         k = f"mcp_servers.{name}"
@@ -146,7 +148,8 @@ def _mcp(ctx, hook: str) -> tuple[list[str], list[str], dict]:
                  f"{k}.env_vars={_toml_list(MCP_ENV_PASSED)}",
                  f"{k}.cwd={_toml(ctx.workspace)}", f"{k}.required=true",
                  f"{k}.startup_timeout_sec={MCP_STARTUP_S}",
-                 f"{k}.tool_timeout_sec={MCP_TOOL_S}",
+                 # (Haskap's question to the person waits as long as its answer takes.)
+                 f"{k}.tool_timeout_sec={max(MCP_TOOL_S, int(s.get('tool_timeout_s') or 0))}",
                  f"{k}.enabled_tools={_toml_list(s['tools'])}",
                  *(f'{k}.tools.{t}.approval_mode="approve"' for t in s["tools"])]
     code = {f"mcp__{name}__{t}": arg for name, s in servers.items()

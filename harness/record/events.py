@@ -3173,8 +3173,9 @@ class AdapterControl(AuditEvent):
     (with why); or a connection its jail's allow-list gate refused (gate_refused: the
     target and why); or what the run noted of its way out and limits as it ran (its
     requests counted by Haskap's meter, its memory, the hosts and public web pages it
-    reached and the web limit, its browser's limit and approvals), each with ``reason`` in
-    words; or a hold at one of its own steps' boundaries (step_boundary: the step it
+    reached and the web limit, its browser's limit and approvals, the hosts its run's inputs
+    named that its way out allowed: hosts_allowed), each with ``reason`` in words; or a hold
+    at one of its own steps' boundaries (step_boundary: the step it
     finished, in ``reason``) for Haskap or the person to step in (harness.entries.steering)."""
 
     EVENT = "adapter_control"
@@ -3184,7 +3185,7 @@ class AdapterControl(AuditEvent):
     control: Literal["pause", "resume", "stop", "gate_refused", "requests_counted",
                      "memory_limit", "memory_used", "hosts_reached", "web_reached",
                      "web_limit", "browser_limit", "browser_approval", "browser_answer",
-                     "step_boundary", "spending_cap"]
+                     "step_boundary", "spending_cap", "hosts_allowed"]
     reason: str = ""
     grant_id: str
 
@@ -3280,9 +3281,32 @@ class AdapterSteering(AuditEvent):
     point: str = ""
 
 
+class AdapterQuestion(AuditEvent):
+    """A running entry asked the person a question with its tool (harness.entries
+    .ask_person), the run held while it waited: the question (``question_id``, its text and
+    its ``choices``' labels), and how it stood: ``asked``; ``answered``, with the person's
+    ``answer`` as given back to the entry (``choice``: the index of the choice taken, or None
+    for words of their own) and who answered (``by``); ``unanswered``, when its time ran out;
+    or ``withdrawn``, when the run ended or the entry stopped waiting first (``why``)."""
+
+    EVENT = "adapter_question"
+    ticket_id: str
+    state: str
+    entry_id: str
+    question_id: str
+    status: Literal["asked", "answered", "unanswered", "withdrawn"]
+    question: str
+    choices: list[str] = Field(default_factory=list)
+    answer: str = ""
+    choice: int | None = None
+    by: str = ""
+    why: str = ""
+    grant_id: str = ""
+
+
 EVENTS.update({cls.EVENT: cls for cls in (AdapterStarted, AdapterControl, AdapterFinished,
                                           AdapterGrantRevoked, AdapterSignal,
-                                          AdapterSteering)})
+                                          AdapterSteering, AdapterQuestion)})
 
 
 # ------------------------------------------------------------------ the LangGraph host

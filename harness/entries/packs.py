@@ -16,6 +16,10 @@
 # A pack that is a Claude Code plugin may also give Claude Code its plugin's own agents and
 # hooks the same way (plugin_parts): an agent may only have fewer tools than its host allows,
 # and a hook only adds its own refusal beside Haskap's checks (plugin_problems).
+# A skill whose SKILL.md has no front matter naming and describing it (Scientific Writer's
+# scholar-evaluation) is offered all the same: Haskap derives its name and description from its
+# first heading and paragraph and gives the host its own copy of the folder with that front
+# matter first (derived_skill, under Haskap's cache), the pinned source left as it is.
 
 from __future__ import annotations
 
@@ -131,6 +135,9 @@ def choose_host(pack: registry.Entry, connection: str, model: str,
 #   resolved), in the manifest's order.
 # Errors: ValueError for a folder that is missing, has no SKILL.md, or leads out of the
 #   pack's source.
+#   A skill whose SKILL.md has no front matter naming and describing it is given as
+#   Haskap's copy of its folder with that front matter derived (derived_skill), never by
+#   editing the pinned source.
 def skills(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
     m = pack.manifest
     if m.pack is None or pack.source_dir is None:
@@ -143,8 +150,102 @@ def skills(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
             raise ValueError(f"{m.name}: skill {s.name} leads out of its source ({s.path})")
         if not (folder / "SKILL.md").is_file():
             raise ValueError(f"{m.name}: skill {s.name} has no SKILL.md at {s.path}")
-        out.append((s.name, folder))
+        out.append((s.name, derived_skill(pack, s.name, folder) or folder))
     return tuple(out)
+
+
+# Returns: The name and description a SKILL.md with no front matter is given (``derived``):
+#   the name its first heading makes (lower-case words joined by dashes: "# Scholar
+#   Evaluation" is "scholar-evaluation") and the first paragraph after it that is not a
+#   heading, at most DERIVED_DESCRIPTION characters; {} when it has no heading or no such
+#   paragraph.
+DERIVED_DESCRIPTION = 1024
+
+
+def derived(text: str) -> dict:
+    lines = text.splitlines()
+    head = next((i for i, ln in enumerate(lines) if re.match(r"^#\s+\S", ln)), None)
+    if head is None:
+        return {}
+    name = re.sub(r"[^a-z0-9]+", "-", lines[head].lstrip("#").strip().lower()).strip("-")
+    paras = "\n".join(lines[head + 1:]).split("\n\n")
+    para = next((p for p in paras if p.strip() and not p.lstrip().startswith(("#", "```",
+                                                                            "<!--"))), "")
+    description = " ".join(para.split())[:DERIVED_DESCRIPTION]
+    if not name or not description:
+        return {}
+    return {"name": name[:64], "description": description}
+
+
+# Returns: The front matter a host is given for the SKILL.md at ``path``: its own when it names
+#   and describes the skill, else what Haskap derives from its first heading and paragraph
+#   (``derived``), else its own as it is.
+def given_frontmatter(path: Path) -> dict:
+    fm = frontmatter(path)
+    if fm.get("name") and str(fm.get("description") or "").strip():
+        return fm
+    got = derived(Path(path).read_text(encoding="utf-8", errors="replace"))
+    return {**fm, **{k: v for k, v in got.items() if not fm.get(k)}} if got else fm
+
+
+# The folder under Haskap's cache that holds its copies of skills given derived front matter.
+DERIVED_DIR = "derived-skills"
+
+
+# Returns: For skill ``name`` of ``pack`` at ``folder``, whose SKILL.md has no front matter
+#   naming and describing it, Haskap's copy of the folder with that front matter put first
+#   in its SKILL.md (given_frontmatter), the rest of the text and every other file as pinned:
+#   made once under the cache (by the pack's pin and the SKILL.md's sha256, so a new pin or
+#   text makes a new copy), never written into the pinned source. None for a skill with its
+#   own front matter, or one nothing can be derived for (``problems`` says so).
+def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
+    import hashlib
+    import os
+    import secrets
+    import shutil
+
+    from harness.paths import cache_dir
+
+    skill_md = Path(folder) / "SKILL.md"
+    own = frontmatter(skill_md)
+    if own.get("name") and str(own.get("description") or "").strip():
+        return None
+    fm = given_frontmatter(skill_md)
+    if not fm.get("name") or not str(fm.get("description") or "").strip():
+        return None
+    raw = skill_md.read_bytes()
+    text = raw.decode("utf-8", errors="replace")
+    if text.startswith("---"):
+        # Front matter of its own that names or describes nothing: what follows it is kept.
+        _h, sep, rest = text[3:].partition("\n---")
+        text = rest.split("\n", 1)[1] if sep and "\n" in rest else text
+    body = ("---\n" + yaml.safe_dump({"name": fm["name"], "description": fm["description"]},
+                                     sort_keys=False, allow_unicode=True, width=1 << 16)
+            + "---\n\n" + text)
+    pin = (pack.manifest.pin or "unpinned")[:12]
+    where = (cache_dir() / DERIVED_DIR / pack.id / pin
+             / f"{name}-{hashlib.sha256(raw).hexdigest()[:12]}")
+    target = where / "SKILL.md"
+    try:
+        if target.is_file() and not target.is_symlink() \
+                and target.read_text(encoding="utf-8") == body:
+            return where.resolve()
+    except OSError:
+        pass
+    where.parent.mkdir(parents=True, exist_ok=True)
+    tmp = where.with_name(f".{where.name}.{secrets.token_hex(4)}.tmp")
+    shutil.copytree(folder, tmp, symlinks=False, ignore_dangling_symlinks=True)
+    (tmp / "SKILL.md").write_text(body, encoding="utf-8")
+    old = where.with_name(f".{where.name}.{secrets.token_hex(4)}.old")
+    if where.exists():
+        os.replace(where, old)
+    try:
+        os.replace(tmp, where)
+    except OSError:
+        # Another process made it first: its copy is the same.
+        shutil.rmtree(tmp, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+    return where.resolve()
 
 
 # Returns: The frontmatter of a SKILL.md (the YAML between its first two "---" lines), {}

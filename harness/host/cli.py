@@ -154,6 +154,16 @@ def add_parser(sub) -> None:
     ap.add_argument("--decision", choices=("approve", "decline"), required=True)
     ap.add_argument("--id", default="", help="the approval asked for (default: the one waiting)")
     ap.add_argument("--runs-root", default="")
+    aq = a.add_parser("answer", help="answer a question a running host run's entry asked you "
+                                     "(the run is held until you do)")
+    aq.add_argument("run_id", help="a host run's id, or the folder of another run waiting")
+    aq.add_argument("--id", default="", help="the question (default: the one waiting, when "
+                                             "only one does)")
+    aq.add_argument("--choice", type=int, default=None,
+                    help="the number of the choice you take, counting from 1")
+    aq.add_argument("--text", default="", help="your answer in your own words (with --choice, "
+                                               "a note sent with it)")
+    aq.add_argument("--runs-root", default="")
     pb = a.add_parser("publish", help="publish a host run's approved change to GitHub, one "
                                       "step at a time (each only when you ask for it)")
     pb.add_argument("run_id")
@@ -664,6 +674,40 @@ def _approve_action(args) -> int:
     return 0
 
 
+# `harness host answer`: the person's answer to a question a running run's entry asked them
+# (harness.entries.ask_person), which the run is held for. With no --id, the one question
+# waiting, when only one does; --choice counts from 1.
+# Returns: 0 when answered, 2 for no such run, nothing waiting, or an answer it cannot take.
+def _answer(args) -> int:
+    from harness.entries import ask_person
+    from harness.host import graph
+
+    run_dir = runs_root(args.runs_root) / args.run_id
+    given = Path(args.run_id)
+    if not (run_dir / graph.HOST_DIR / RUN_FILE).is_file() and given.is_absolute() \
+            and ask_person.pending(given):
+        # The folder of a run that is not a host run (`harness entries run`), named whole.
+        run_dir = given
+    elif not (run_dir / graph.HOST_DIR / RUN_FILE).is_file():
+        print(f"no host run {args.run_id}", file=sys.stderr)
+        return 2
+    waiting = ask_person.pending(run_dir)
+    qid = args.id or (waiting[0]["id"] if len(waiting) == 1 else "")
+    if not qid:
+        print("not answered: " + ("nothing waits for an answer" if not waiting else
+                                  "more than one question waits; name one with --id ("
+                                  + ", ".join(q["id"] for q in waiting) + ")"), file=sys.stderr)
+        return 2
+    choice = None if args.choice is None else args.choice - 1
+    try:
+        got = ask_person.answer(run_dir, qid, args.text, choice, by="owner")
+    except ValueError as exc:
+        print(f"not answered: {exc}", file=sys.stderr)
+        return 2
+    _print(got)
+    return 0
+
+
 # `harness host resume`: drives a run on from its checkpoint, with the person's decision
 # when it waits for one.
 def _resume(args) -> int:
@@ -827,6 +871,8 @@ def cmd_host(args: argparse.Namespace) -> int:
         return _explain(args)
     if act == "approve-action":
         return _approve_action(args)
+    if act == "answer":
+        return _answer(args)
     if act in ("steer", "hold"):
         from harness.entries import steering
 
