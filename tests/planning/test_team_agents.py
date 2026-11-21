@@ -576,6 +576,7 @@ def test_the_vision_recovery_tells_missing_credentials_from_a_connection_not_off
     assert {link["anchor"] for link in r["links"]} == {"#settings/models/openai",
                                                        "#settings/models/anthropic",
                                                        "#settings/models/kimi",
+                                                       "#settings/models/gemini",
                                                        "#settings/models/openrouter"}
     tw.routes(monkeypatch, connected=("glm-coding",), openai=tw.route("openai", "not_permitted",
                                                               "Turned off in Model providers.",

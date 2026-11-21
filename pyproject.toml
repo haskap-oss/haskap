@@ -42,6 +42,11 @@ dependencies = [
     # Open Agent Spec (Apache-2.0 OR UPL-1.0), the interchange format a host workflow
     # is imported from and exported to (harness.host.agentspec). No extras.
     "pyagentspec==26.3.1",
+    # Haskap's conversation memory (harness.haskap_agents.recall): LangMem (MIT, LangChain), its
+    # rolling summary (langmem.short_term) and its memory search tool over a LangGraph store
+    # Haskap keeps in SQLite. Its pinned source is system_upstream/langmem (0.0.30). Its model
+    # calls go through the conversation's own connection; it is given no provider of its own.
+    "langmem==0.0.30",
 ]
 
 [project.optional-dependencies]

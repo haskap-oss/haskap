@@ -75,6 +75,7 @@ KINDS = {
     "api_key:kimi": ("kimi/kimi-k2.5", "codex"),
     "api_key:glm": ("glm/glm-5.3", "codex"),
     "api_key:qwen": ("qwen/qwen3.8-max", "codex"),
+    "api_key:gemini": ("gemini/gemini-4-argon", "codex"),
     "openrouter": ("openrouter/anthropic/claude-haiku-5.5", "codex"),
     "local": ("local/qwen3-coder", "codex"),
 }
