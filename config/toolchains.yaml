@@ -463,6 +463,59 @@ ninja:
     sha256: c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b
     binary: ninja
     checked: "2026-11-20"        # against the GitHub release asset's digest
+# The container daemon a run that builds and runs containers of its own talks to
+# (harness.runtime.podman_engine, sandbox.needs "container-daemon": Trail of Bits Skills' Docker
+# and kind steps): rootless Podman, run by Haskap outside the run's jail in a user and network
+# namespace of its own, with its pieces as podman-static builds them, statically linked: crun
+# (and runc), conmon, netavark with aardvark-dns, passt/pasta, fuse-overlayfs with fusermount3,
+# catatonit (Podman Apache-2.0; crun, passt and fuse-overlayfs GPL-2.0-or-later; libfuse
+# LGPL-2.1). newuidmap and newgidmap are not pinned: they map more than one id only when
+# installed setuid root, which only an administrator can do, so the daemon runs with this
+# account's one id mapped (containers' files owned by it, other owners kept as ignored chown
+# errors). Linux only.
+podman:
+  version: "6.1.4"
+  url: https://github.com/mgoltzsche/podman-static/releases/download/v6.1.4/podman-linux-amd64.tar.gz
+  sha256: 9dd51073fac5a1742f88cf3caff5554615cb4d67ba554d25e8807be635547af5
+  unpack: tar.gz
+  binary: podman-linux-amd64/usr/local/bin/podman
+  licence: Apache-2.0
+  checked: "2026-11-21"          # against the GitHub release asset's digest
+  aarch64:
+    url: https://github.com/mgoltzsche/podman-static/releases/download/v6.1.4/podman-linux-arm64.tar.gz
+    sha256: c106d09d7524209ce01eb3a02a7e621e9c55ec31d0fada48439cf77aa07afdb6
+    binary: podman-linux-arm64/usr/local/bin/podman
+    checked: "2026-11-21"        # against the GitHub release asset's digest
+# The Docker CLI a run's Docker steps call (Moby's static build; only its `docker` client is used,
+# against the Podman daemon's Docker-compatible socket). Apache-2.0.
+docker_cli:
+  version: "29.10.0"
+  url: https://download.docker.com/linux/static/stable/x86_64/docker-29.10.0.tgz
+  sha256: 7c1ebadc65c716cdc6d35fc78759ed0e4317debf43c21dd12f066f2006999def
+  unpack: tar.gz
+  binary: docker/docker
+  licence: Apache-2.0
+  checked: "2026-11-21"          # downloaded and hashed (Docker publishes no checksum for it)
+  aarch64:
+    url: https://download.docker.com/linux/static/stable/aarch64/docker-29.10.0.tgz
+    sha256: 6e5159e8b5615e0c0c2954a2a1a2a12bc65f5d9b603595dba24a10cb367408cd
+    binary: docker/docker
+    checked: "2026-11-21"        # downloaded and hashed
+# kind (Kubernetes in Docker), run with Podman's provider (KIND_EXPERIMENTAL_PROVIDER=podman).
+# Apache-2.0.
+kind:
+  version: "0.33.0"
+  url: https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+  sha256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+  unpack: file
+  binary: kind
+  licence: Apache-2.0
+  checked: "2026-11-21"          # against the GitHub release asset's digest
+  aarch64:
+    url: https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-arm64
+    sha256: 20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2
+    binary: kind
+    checked: "2026-11-21"        # against the GitHub release asset's digest
 # The CAD tools: installed by every `./setup.sh` with the other toolchains (again: `./setup.sh
 # install cad`), into their own folder under the toolchains (never .venv), by
 # harness/cad/install.py. config/cad/requirements.txt is the complete transitive wheel lock:

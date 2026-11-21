@@ -101,6 +101,8 @@ window.HaskapApprovalMode = (() => {
       e.preventDefault(); for (const o of opts) o.tabIndex = -1; opts[to].tabIndex = 0; opts[to].focus();
     });
     holder.append(list, said);
+    // What asks whatever the mode (approval_settings.ALWAYS_ASKS), said where the mode is chosen.
+    if (v.always_asks) { const note = make('p', 'cmp-apm-note', v.always_asks); note.dataset.part = 'composer-approval-always'; holder.append(note); }
     const first = opts.find(o => o.tabIndex === 0) || opts[0];
     if (first) setTimeout(() => first.focus(), 0);
   }

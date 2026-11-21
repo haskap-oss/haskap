@@ -324,10 +324,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if routes_of and tool_tokens:
             # Its tools' routes: the run's proxy as each one's address, the run's grant on that
             # provider as its key (the tool's own documented variables), unless set already.
-            from dataclasses import replace as _replace_routes
-
-            plan = _replace_routes(plan, env={**route_env(routes_of, tool_tokens),
-                                              **dict(plan.env)})
+            plan = with_routes(m.name, plan, routes_of, tool_tokens)
         if pack is not None and pack.manifest.pack is not None \
                 and "codex" in pack.manifest.pack.clients:
             # Its scripts' nested Codex (pack.clients codex, harness.entries.broker): how the
@@ -593,6 +590,19 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                   "limit_mb": int(memory.get("limit_mb") or 0),
                   "peak_mb": int(memory.get("peak_mb") or 0),
                   "exceeded": bool(memory.get("oom")), "grant_id": grant_id})
+        updated = exited.get("self_update") or {}
+        if updated:
+            # What its self-updating program (SteamCMD) updated itself to in this run, in the
+            # run's record (harness.entries.vendor_signins.record_update).
+            emit({"event": "adapter_control", "control": "self_update",
+                  "reason": (f"it updated itself to version {updated.get('version')}"
+                             if updated.get("changed") else "it is at version "
+                             f"{updated.get('version')}") if updated.get("version") else
+                  "it left no version record",
+                  "version": str(updated.get("version") or ""),
+                  "changed": bool(updated.get("changed")),
+                  "files": {str(k): str(v) for k, v in (updated.get("files") or {}).items()},
+                  "grant_id": grant_id})
         if browser is not None:
             # What its browser downloaded, handed on into its outputs folder (checked by kind
             # when it is collected), however it ended; an approval it waited for is withdrawn.
@@ -741,6 +751,23 @@ def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write("".join(f"{k}={v}\n" for k, v in sorted(keys.items())))
     return target
+
+
+# Returns: ``plan`` with its tools' routes (route_env) in its environment. A route's variable
+#   that the host's runner sets to something else (its own grant or address) would hide the
+#   route's, so its tools would reach their provider on the host's grant, not their own: that
+#   is refused, never run so (host runners keep their own grant under a name of their own:
+#   adapters/codex_adapter/runner.KEY_ENV).
+# Errors: EntryRefused naming each such variable (``name`` is the entry's).
+def with_routes(name: str, plan, routes, tokens: dict):
+    from dataclasses import replace
+
+    routed = route_env(routes, tokens)
+    clash = sorted(k for k, v in routed.items() if k in plan.env and plan.env[k] != v)
+    if clash:
+        raise EntryRefused(f"{name} cannot run this: its host sets {', '.join(clash)} itself, "
+                           "which its tools read as their own route to their provider")
+    return replace(plan, env={**routed, **dict(plan.env)})
 
 
 # Returns: The variables each tool route is given: its base-URL variable the run's proxy in

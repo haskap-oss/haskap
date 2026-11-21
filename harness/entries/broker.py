@@ -616,6 +616,13 @@ class Broker:
                     if whole and not Path(v).exists():
                         continue
                 env.setdefault(k, v)
+            # The companion packs it uses where the person installed them (pack.companions:
+            # the Android SDK for Game Dev Skills' Godot), their tools after its own and their
+            # settings never over its own.
+            more, companion_env = _companions(pack_entry, self.base, pack_mounts)
+            pack_mounts = [*pack_mounts, *more]
+            for k, v in companion_env.items():
+                env.setdefault(k, v)
             if pack_m.pack.account is not None and not remote:
                 # Its own account with its vendor (harness.entries.vendor_signins): Haskap's folder
                 # for it, read-write in the jail at its own path, its tools pointed at it by
@@ -625,8 +632,26 @@ class Broker:
 
                 where = accounts.ensure(pack_m.id).resolve()
                 mounts.append(("--bind", str(where), str(where)))
-                for k, v in accounts.env(pack_m.pack.account, where).items():
+                acct = pack_m.pack.account
+                acct_inst = None
+                if acct.seed or any("{install}" in v for v in acct.env.values()):
+                    found = install.installed(pack_entry)
+                    if found is None:
+                        raise Refused(f"{pack_m.name} is not installed as pinned")
+                    acct_inst = found.resolve()
+                    # A self-updating program's own folder (SteamCMD's), seeded once from
+                    # its pinned bootstrapper, then its own, read-write in that folder.
+                    accounts.seed(acct, where, acct_inst)
+                for k, v in accounts.env(acct, where, acct_inst).items():
                     env.setdefault(k, v)
+                from harness.entries.packs import TOOLS_INSIDE
+
+                # Its programs in that folder, by name (each through its launcher there).
+                taken = {Path(m[2]).name for m in pack_mounts if m[0] == "--symlink"}
+                for name, launcher in accounts.launchers(acct, where).items():
+                    if name not in taken:
+                        pack_mounts = [*pack_mounts,
+                                       ("--symlink", str(launcher), f"{TOOLS_INSIDE}/{name}")]
                 # The vendor's own folders under a home (pack.account home: Unity's licence,
                 # SteamCMD's login), from that folder, read-write at their places in the
                 # jail's home.
@@ -779,6 +804,29 @@ class Broker:
         elif "container-engine" in _needs(entry.manifest) and remote:
             raise Refused(f"{entry.manifest.name} starts containers of its own, which Haskap "
                           "serves only on this computer so far")
+        if "container-daemon" in sandbox_needs:
+            # A real container daemon for the containers its skills build and run (sandbox.needs
+            # "container-daemon": harness.runtime.podman_engine), a sandbox of its own outside
+            # this jail: its socket bound in as the Docker socket, the pinned Docker CLI, kind
+            # and Podman (as its client) on the PATH.
+            owner = pack_m if pack_m is not None and "container-daemon" in _needs(pack_m) \
+                else entry.manifest
+            if remote:
+                raise Refused(f"{owner.name} builds and runs containers, which Haskap serves "
+                              "only on this computer so far")
+            if engine is not None:
+                raise Refused(f"{entry.manifest.name} needs two container engines")
+            engine = self._daemon_for(owner, proxy_sock, rw)
+            mounts.append(("--bind", str(engine.path), DOCKER_INSIDE))
+            for k, v in _daemon_env().items():
+                env.setdefault(k, v)
+            more = _daemon_tools()
+            mounts += more
+            if any(m[0] == "--symlink" for m in more):
+                from harness.entries.packs import TOOLS_INSIDE
+
+                if TOOLS_INSIDE not in env["PATH"].split(":"):
+                    env["PATH"] = f"{TOOLS_INSIDE}:{env['PATH']}"
         if reads_web and root is not None:
             raise Refused(f"{entry.manifest.name} reads the public web, which Haskap gives "
                           "only to an entry on this computer's system places so far")
@@ -993,6 +1041,28 @@ class Broker:
         return container_engine.Engine(
             images, work, way_out=way, risk=check, socket_dir=self.private_tmp,
             memory_mb=int(entry.manifest.compute.memory_mb))
+
+    # Returns: The container daemon for manifest ``m`` (sandbox.needs "container-daemon"):
+    #   harness.runtime.podman_engine's, its work under the run's own writable place (thrown away
+    #   with the run), its image store the entry's own (kept between its runs), its only route
+    #   out the run's way out (``proxy_sock``, or none), the run's writable places (``rw``) the
+    #   only files of the run its containers may bind, held to the manifest's memory limit.
+    # Errors: Refused when it cannot run here or does not start (its log's end said).
+    def _daemon_for(self, m, proxy_sock, rw):
+        from harness import paths
+        from harness.runtime import podman_engine
+
+        why = podman_engine.problem()
+        if why:
+            raise Refused(f"{m.name} builds and runs containers, and {why}")
+        work = Path(self.writable[0]) / "container-daemon" / m.id
+        try:
+            return podman_engine.PodmanEngine(
+                work, paths.data_dir() / "container-storage" / m.id, way_out=proxy_sock,
+                writable=[p for p in rw if _within(p, self.writable)],
+                memory_mb=int(m.compute.memory_mb or 4096), socket_dir=self.private_tmp)
+        except podman_engine.DaemonError as exc:
+            raise Refused(f"{m.name}'s container daemon could not start: {exc}") from exc
 
     # Returns: The container engine for skill pack ``pack``'s container tools
     #   (pack.container_tools), serving the socket its host's container tool asks: it starts
@@ -1466,11 +1536,13 @@ class Broker:
                                  + "\n")
                                 .encode())
             got.unmake()
+            updated = _self_update_record(req, self.base)
             send({"event": "exited", "returncode": code,
                   "stopped": stopped.is_set() or bool(ended["why"]),
                   "output": b"".join(tail).decode("utf-8", "replace")[-4000:],
                   **({"stack_events": stack_events, "stack_problems": stack_problems}
                      if stack_events or stack_problems else {}),
+                  **({"self_update": updated} if updated else {}),
                   **({"why": ended["why"]} if ended["why"] else {}),
                   **({"memory": memory} if memory is not None else {})})
 
@@ -1648,6 +1720,14 @@ def _pack_tool_mounts(req: dict, base: Path | None):
     pack = registry.get(str(req["pack"]), base)
     if pack is None:
         raise Refused(f"no skill pack {req['pack']!r}")
+    from harness.entries import licence_accept
+
+    # A licence the person must accept first (install.accept) is accepted, as pinned, before
+    # it runs, whatever is installed (harness.entries.licence_accept).
+    try:
+        licence_accept.require(pack)
+    except licence_accept.NotAccepted as exc:
+        raise Refused(str(exc)) from exc
     try:
         root, found = packs.tools(pack)
     except ValueError as exc:
@@ -1691,6 +1771,97 @@ def _pack_tool_mounts(req: dict, base: Path | None):
         out += [("--ro-bind", str(tool), str(tool)),
                 *(("--symlink", str(tool), f"{packs.TOOLS_INSIDE}/{name}") for name in ctools)]
     return pack, out
+
+
+# Returns: The settings a jail with the container daemon gets: the Docker CLI and Podman (as its
+#   remote client) pointed at its socket, the Docker CLI's classic builder (the daemon builds;
+#   no BuildKit container is pulled), and kind on Podman's provider.
+def _daemon_env() -> dict[str, str]:
+    return {"DOCKER_HOST": f"unix://{DOCKER_INSIDE}", "CONTAINER_HOST": f"unix://{DOCKER_INSIDE}",
+            "DOCKER_BUILDKIT": "0", "KIND_EXPERIMENTAL_PROVIDER": "podman"}
+
+
+# The pinned programs a jail with the container daemon is given, by command name, and the pinned
+# tool each is (config/toolchains.yaml).
+DAEMON_TOOLS = {"docker": "docker_cli", "kind": "kind", "podman": "podman"}
+
+
+# Returns: The jail arguments giving the container daemon's pinned programs (DAEMON_TOOLS) by
+#   name: each pinned tool's folder read-only, and a link in packs.TOOLS_INSIDE. A tool not
+#   installed is left out (the daemon's own Podman always is: it would not have started).
+def _daemon_tools() -> list[tuple[str, ...]]:
+    from harness.entries.packs import TOOLS_INSIDE
+    from harness.runtime import toolchains
+
+    out: list[tuple[str, ...]] = []
+    for name, tool in DAEMON_TOOLS.items():
+        found = toolchains.pinned_tool(tool)
+        if found is None:
+            continue
+        home = toolchains.pinned_tool_home(tool).resolve()
+        if ("--ro-bind", str(home), str(home)) not in out:
+            out.append(("--ro-bind", str(home), str(home)))
+        out.append(("--symlink", str(found.resolve()), f"{TOOLS_INSIDE}/{name}"))
+    return out
+
+
+# Returns: For a launch of a skill pack whose account holds a self-updating program
+#   (pack.account version_files: SteamCMD), the record of what it updated itself to in this run
+#   (harness.entries.vendor_signins.record_update: the version, each file's sha256, whether it
+#   changed), kept beside its account folder; None for any other launch, or when it cannot be
+#   read.
+def _self_update_record(req: dict, base: Path | None) -> dict | None:
+    if not req.get("pack"):
+        return None
+    try:
+        pack = registry.get(str(req["pack"]), base)
+        acct = pack.manifest.pack.account if pack is not None and pack.manifest.pack else None
+        if acct is None or not acct.version_files:
+            return None
+        from harness.entries import vendor_signins
+
+        return vendor_signins.record_update(pack.id, acct, vendor_signins.folder(pack.id))
+    except (OSError, ValueError):
+        return None
+
+
+# Returns: (the jail arguments, the environment) giving pack ``pack``'s runs its companion packs
+#   (manifest pack.companions) that are here: each one installed as pinned and, when it asks for
+#   a licence to be accepted (install.accept), accepted as pinned (harness.entries.
+#   licence_accept); its installation read-only at its own path, each of its tools a link in
+#   packs.TOOLS_INSIDE unless ``taken`` (the pack's own jail arguments) already links that name,
+#   and its settings (its pack.env, "{install}" filled in). One not installed or not accepted is
+#   left out, so the pack runs as it does without it. ([], {}) for a pack with none.
+def _companions(pack, base: Path | None,
+                taken: list[tuple[str, ...]]) -> tuple[list[tuple[str, ...]], dict[str, str]]:
+    p = pack.manifest.pack if pack is not None else None
+    if p is None or not p.companions:
+        return [], {}
+    from harness.entries import licence_accept, packs
+
+    names = {Path(m[2]).name for m in taken if m[0] == "--symlink"}
+    out: list[tuple[str, ...]] = []
+    env: dict[str, str] = {}
+    for cid in p.companions:
+        other = registry.get(cid, base)
+        if other is None or other.manifest.pack is None or not licence_accept.accepted(other):
+            continue
+        try:
+            root, found = packs.tools(other)
+        except ValueError:
+            continue
+        if root is None or other.source_refusal():
+            continue
+        out.append(("--ro-bind", str(root), str(root)))
+        for name, prog in found:
+            if name not in names:
+                names.add(name)
+                out.append(("--symlink", str(prog), f"{packs.TOOLS_INSIDE}/{name}"))
+        for k, v in other.manifest.pack.env.items():
+            v = v.replace("{install}", str(root))
+            if not (v.startswith(str(root) + "/") and not Path(v).exists()):
+                env.setdefault(k, v)
+    return out, env
 
 
 # Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts the host

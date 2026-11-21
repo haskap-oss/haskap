@@ -36,9 +36,11 @@ def link(skills: tuple[tuple[str, Path], ...], folder: Path) -> tuple[Path, ...]
 # Puts a skill pack's own Claude Code plugin parts (harness.entries.packs.plugin_parts: its
 # agents, its hooks and the folders its hooks run programs from) in ``plugin``, the plugin
 # folder Claude Code is given, one link each named as Claude Code reads it, leading to its
-# folder in the pack's pinned source; nothing for a run of no pack, or a pack with none.
+# folder in the pack's pinned source; its hooks folder made of links to its own files with
+# Haskap's hooks.json, every command hook run through Haskap's check first (checked_hooks_folder,
+# injail folder ``shared``); nothing for a run of no pack, or a pack with none.
 # Returns: The folders the jail must bind read-only, in order.
-def link_plugin_parts(pack_id: str, plugin: Path) -> tuple[Path, ...]:
+def link_plugin_parts(pack_id: str, plugin: Path, shared: Path) -> tuple[Path, ...]:
     if not pack_id:
         return ()
     from harness.entries import packs, registry
@@ -49,8 +51,32 @@ def link_plugin_parts(pack_id: str, plugin: Path) -> tuple[Path, ...]:
         place = plugin / name
         if place.is_symlink():
             place.unlink()
-        os.symlink(target, place, target_is_directory=True)
+        if name == "hooks":
+            checked_hooks_folder(target, place, shared)
+        else:
+            os.symlink(target, place, target_is_directory=True)
     return tuple(target for _name, target in parts)
+
+
+# Makes ``place`` the hooks folder Claude Code reads for hooks folder ``hooks`` of a pack's
+#   pinned source: a link to each of its own files and folders (the programs its hooks run, as
+#   ${CLAUDE_PLUGIN_ROOT}/hooks/... names them), and Haskap's hooks.json, its own with every
+#   command hook run through Haskap's check first (harness.entries.packs.checked_hooks_of:
+#   adapters/_shared/injail/hook_check.py in ``shared``).
+def checked_hooks_folder(hooks: Path, place: Path, shared: Path) -> None:
+    import json
+
+    from harness.entries import packs
+
+    place.mkdir(parents=True, exist_ok=True)
+    for entry in sorted(hooks.iterdir()):
+        if entry.name == "hooks.json":
+            continue
+        if (place / entry.name).is_symlink():
+            (place / entry.name).unlink()
+        os.symlink(entry.resolve(), place / entry.name, target_is_directory=entry.is_dir())
+    (place / "hooks.json").write_text(json.dumps(packs.checked_hooks_of(hooks, shared),
+                                                 indent=2), encoding="utf-8")
 
 
 # A pack of several Claude Code plugins made ready for one run (make_pack_plugins).
@@ -95,18 +121,8 @@ def make_pack_plugins(pack_id: str, skills: tuple[tuple[str, Path], ...], under:
             os.symlink(target, place, target_is_directory=target.is_dir())
         # Its whole folder, read-only: every entry linked here, and its hooks, are in it.
         ro.append(p.root)
-        hooks = packs.checked_hooks(p, shared)
-        if hooks is not None:
-            made = folder / "hooks"
-            made.mkdir(exist_ok=True)
-            for entry in sorted(p.hooks.iterdir()):
-                if entry.name == "hooks.json":
-                    continue
-                if (made / entry.name).is_symlink():
-                    (made / entry.name).unlink()
-                os.symlink(entry.resolve(), made / entry.name,
-                           target_is_directory=entry.is_dir())
-            (made / "hooks.json").write_text(json.dumps(hooks, indent=2), encoding="utf-8")
+        if p.hooks is not None:
+            checked_hooks_folder(p.hooks, folder / "hooks", shared)
         folders.append(folder)
     return MadePlugins(folders=tuple(folders), ro=tuple(dict.fromkeys(ro)), rest=rest,
                        workflows=any(p.workflows is not None for p in plugins),

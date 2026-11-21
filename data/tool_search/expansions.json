@@ -5293,6 +5293,16 @@
     "People ask for this when wanting developer slides instead of PowerPoint."
    ]
   },
+  "steamcmd/steam-publish": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want to upload their game's build to Steam with SteamCMD.",
+    "People ask for this when they need Steamworks app and depot build scripts (app_build and depot_build .vdf files) written or checked.",
+    "People ask for this when steamcmd says \"Failed to get application info\" or their upload goes to the wrong branch.",
+    "People ask for this when they want a beta branch for testers, or to set a Steam build live for players.",
+    "People ask for this when they are getting a game through Steam's store review, Coming Soon page or Steam Deck checks."
+   ]
+  },
   "superpowers/brainstorming": {
    "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
    "lines": [

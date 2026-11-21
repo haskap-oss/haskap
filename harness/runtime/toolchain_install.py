@@ -271,7 +271,15 @@ def install_pinned_tool(name: str) -> Path:
         came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         unpacked = Path(tmp) / "unpacked"
         unpacked.mkdir()
-        if decl.get("unpack") == "zip":
+        if decl.get("unpack") == "file":
+            # A program published as one file (kind): kept as its binary, made runnable.
+            target = (unpacked / decl["binary"]).resolve()
+            if unpacked.resolve() not in target.parents:
+                _refuse(f"refused: {name}'s binary is not a path inside its folder")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(archive, target)
+            os.chmod(target, 0o755)
+        elif decl.get("unpack") == "zip":
             with zipfile.ZipFile(archive) as z:
                 for info in z.infolist():
                     target = (unpacked / info.filename).resolve()

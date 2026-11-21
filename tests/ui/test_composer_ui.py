@@ -319,7 +319,8 @@ return {head: head ? head.innerText : '', headFirst: m.firstElementChild === hea
         modes: [...m.querySelectorAll('[role=option]')].map(o => ({id: o.dataset.mode, name: o.querySelector('b').innerText,
           more: (o.querySelector('.cmp-apm-default') || {}).innerText || '', text: o.querySelector('small').innerText,
           selected: o.getAttribute('aria-selected'), tick: getComputedStyle(o.querySelector('.cmp-apm-tick')).visibility})),
-        lines: [...m.querySelectorAll('p')].filter(p => p.offsetHeight).map(p => p.innerText),
+        lines: [...m.querySelectorAll('p:not(.cmp-apm-note)')].filter(p => p.offsetHeight).map(p => p.innerText),
+        always: (m.querySelector('[data-part=composer-approval-always]') || {}).innerText || '',
         fills: [...m.querySelectorAll('[role=option]')].map(o => getComputedStyle(o).backgroundColor),
         focus: document.activeElement.dataset.mode || '', left: r.left, right: r.right, top: r.top, bottom: r.bottom,
         width: r.width, chipRight: cr.right, boxTop: br.top, boxWidth: br.width, iw: innerWidth,
@@ -332,12 +333,9 @@ return {label: c.getAttribute('aria-label'), title: c.title, word: w.innerText, 
         width: c.offsetWidth};"""
 
 WORDS = {
-    "ask": ("Ask every time", "Nothing is approved until you approve it."),
-    "auto_checks": ("Approve when Haskap's checks pass",
-                    "A result is approved for you when every one of Haskap's checks on it passed. "
-                    "If any check failed or did not finish, Haskap asks you."),
-    "full_auto": ("Full auto", "Every result is approved for you, whatever the checks found. What the "
-                               "checks found and the approval are still recorded with the run."),
+    "ask": ("Ask", "I ask you before I keep anything."),
+    "auto_checks": ("Checks pass", "I keep it for you when all my checks pass. If one fails, I ask."),
+    "full_auto": ("Full auto", "I keep everything for you and tell you what the checks found."),
 }
 
 
@@ -390,7 +388,7 @@ def test_the_approval_chip(world, tmp_path, width, height):  # noqa: F811
         assert at["composer-approval"]["left"] - at["composer-model"]["right"] > 20, bar
         assert max(b["mid"] for b in bar) - min(b["mid"] for b in bar) <= 3, bar     # one row: nothing wraps
         chip = page.js(CHIP)
-        assert chip["label"] == "Approval mode: Ask every time" and "Ask every time" in chip["title"]
+        assert chip["label"] == "Approval mode: Ask" and "Ask" in chip["title"]
         assert chip["word"] == "Ask" and chip["mode"] == "ask" and chip["expanded"] == "false"
         assert chip["shown"] is (width > 420), chip                                   # icon only on a phone
         # A composer of its own (the run page's): the model, then the chip, then the button.
@@ -418,6 +416,8 @@ def test_the_approval_chip(world, tmp_path, width, height):  # noqa: F811
         assert menu["fills"][1] == menu["fills"][2] == "rgba(0, 0, 0, 0)", menu
         # Nothing but the heading and the rows: when a change applies, R3 and GitHub are in Help.
         assert menu["lines"] == [], menu
+        # What always asks, said where the mode is chosen.
+        assert menu["always"].startswith("Some things always ask you") and "Very high" in menu["always"], menu
         assert menu["focus"] == "ask" and menu["left"] >= 0 and menu["right"] <= menu["iw"], menu
         _placed(menu, width)
         assert page.js(CHIP)["expanded"] == "true"
@@ -438,9 +438,9 @@ def test_the_approval_chip(world, tmp_path, width, height):  # noqa: F811
         assert page.js("return (await api('/api/approval-mode')).mode") == "auto_checks"
         menu = page.js(MENU)
         assert [m["selected"] for m in menu["modes"]] == ["false", "true", "false"]
-        assert menu["lines"][-1] == "Saved: Approve when Haskap's checks pass."
+        assert menu["lines"][-1] == "Saved: Checks pass."
         chip = page.js(CHIP)
-        assert chip["word"] == "Checks pass" and chip["label"] == "Approval mode: Approve when Haskap's checks pass"
+        assert chip["word"] == "Checks pass" and chip["label"] == "Approval mode: Checks pass"
         # Escape closes it and gives focus back to the chip; the pop-up is gone once its close has faded.
         page.press("Escape")
         chip = page.js(CHIP)

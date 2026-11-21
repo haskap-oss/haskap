@@ -100,6 +100,8 @@ const CATALOG_CSS = `
 .cat-seg button[aria-pressed=true],.cat-seg button[aria-pressed=true]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 18%,var(--raised));color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
 .cat-seg button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .cat-filter-note{margin:0;color:var(--dim);font-size:13px}
+/* A notice in an entry's View workflow: what to know before using it. */
+.cat-notice{margin:10px 0 0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warning) 40%,var(--line));border-radius:var(--r-box);background:color-mix(in srgb,var(--st-warning) 7%,transparent);font-size:13px;line-height:1.5}
 .cat-filter-note:empty{display:none}
 /* A skill pack's Use it, in its View workflow: three ways to use it, or Install first. */
 .cat-use{display:grid;gap:10px;margin:18px 0 0;padding:14px 0 0;border-top:1px solid var(--line-soft);min-width:0}
@@ -329,6 +331,12 @@ function catalogCard(e){
       catalogFollow(c, e, ins, box, go, j);
     };
     ins.onclick = go;
+    if (e.licence_accept && !e.licence_accept.accepted) {
+      // A licence to accept first (its Setup, in its pop-up): Install opens it to read.
+      ins.textContent = 'Read licence to install'; ins.dataset.needsLicence = '1';
+      ins.setAttribute('aria-label', 'Read and accept ' + e.licence_accept.title + ' to install ' + e.name);
+      ins.onclick = () => catalogPopOpen(e.id, 'workflow', true);
+    }
     acts.append(ins);
     if (e.install) catalogFollow(c, e, ins, box, go, e.install);
   }
@@ -608,12 +616,14 @@ function catalogWorkflow(body, e){
   }
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
+  // What a person should know before using it (its manifest's notices), each in a notice box.
+  for (const n of e.notices || []) { const p = el('p', 'cat-notice', n); p.dataset.part = 'catalog-notice'; p.setAttribute('role', 'note'); page.append(p); }
   catalogSetup(page, e);
   // A skill pack: Use it.
   if (e.kind === 'skill-pack') { const use = el('section', 'cat-use'); use.dataset.part = 'catalog-use'; page.append(use); catalogUse(use, e); }
-  // Its Setup (accounts, services, scheduled jobs, what it keeps), only once it is installed
-  // (page/entry_setup.js).
-  if (e.installed && typeof drawEntrySetup === 'function') {
+  // Its Setup (accounts, services, scheduled jobs, what it keeps), only once it is installed,
+  // and before then the licence it asks to be accepted first, if any (page/entry_setup.js).
+  if ((e.installed || e.licence_accept) && typeof drawEntrySetup === 'function') {
     const setupBox = el('div'); setupBox.dataset.part = 'catalog-setup'; page.append(setupBox); drawEntrySetup(setupBox, e);
   }
   body.append(page, foot);
@@ -642,11 +652,13 @@ function catalogAccount(dd, a){
   dd.append(state);
   const cmd = a.signed_in ? a.signout : a.signin;
   if (!cmd) { if (!a.signed_in) dd.append(el('p', 'cat-risk-about', 'Install it first; then its sign-in command is shown here.')); return; }
-  dd.append(el('p', 'cat-risk-about', a.signed_in ? 'To sign out, run this in your own terminal:' : 'To sign in, run this in your own terminal (it opens your browser):'));
+  dd.append(el('p', 'cat-risk-about', a.signed_in ? 'To sign out, run this in your own terminal:' : 'To sign in, run this in your own terminal and answer its own questions there (some open your browser, some ask for a code such as Steam Guard’s):'));
   const code = el('code', 'mono', cmd); code.dataset.part = 'catalog-account-command';
   const copy = el('button', 'ghost small', 'Copy'); copy.type = 'button';
   copy.addEventListener('click', () => { try { navigator.clipboard.writeText(cmd); copy.textContent = 'Copied'; } catch (_) {} });
   dd.append(code, copy);
+  // A program that updates itself (SteamCMD): the version it last updated itself to.
+  if (a.updated_to) { const u = el('p', 'cat-risk-about', 'It updated itself to version ' + a.updated_to + (a.updated_at ? ' (recorded ' + String(a.updated_at).replace('T', ' ').replace('+00:00', ' UTC') + ')' : '') + '.'); u.dataset.part = 'catalog-account-updated'; dd.append(u); }
 }
 
 // A skill pack's Use it (into box), in its View workflow: Ask Haskap to use it (a new conversation

@@ -39,7 +39,13 @@ PATH:
   are switched off for you.
 - **ProVerif 2.05** (on Linux): `proverif` and `proveriftotex`, built from its source with
   OCaml when this pack was installed (its GTK simulator, `proverif_interact`, is not built).
-- **Not here:** Docker and kind (no container daemon in this sandbox), Burp Suite (the catalog's own Burp Suite entry, in its non-free area, runs the
+- **Docker and kind** (Linux): `docker`, `kind` and `podman` are on your PATH, talking to a
+  rootless Podman daemon Haskap runs beside this sandbox (`DOCKER_HOST`). `docker build` uses the
+  classic builder (no BuildKit), `kind` uses Podman's provider. Images are pulled through
+  Haskap's one way out; containers get it as their proxy (`HTTPS_PROXY` is set in them) and have
+  no other route out, and they can bind only this run's own folders. The daemon maps one user
+  id, so an image's files are all owned by root inside its containers.
+- **Not here:** Burp Suite (the catalog's own Burp Suite entry, in its non-free area, runs the
   Burp skill with it), and CodeQL (its licence is not open source: it is the catalog's own CodeQL entry, in
   its non-free area). Say which steps you could not run and why, and do the rest.
 - Write findings and reports where the task asks; put files the task wants returned in

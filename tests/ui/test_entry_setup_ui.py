@@ -9,7 +9,9 @@
 #   Settings > System has the one Installed entries row linking to it; Settings > Memory shows its
 #   memory under its name below Haskap's own; and the Connect in place (entryAccountsInline) for
 #   an account a plan's entry can use but is not connected opens the same Connect pop-up and goes
-#   once it is connected. Every token is a stand-in; the host is never run.
+#   once it is connected. An entry that asks for a licence first (the Android SDK) shows it with
+#   Accept before it is installed, and who accepted it and when after. Every token is a
+#   stand-in; the host is never run.
 # Used by: pytest (scripts/run_tests.py collects it). A browser test: run this file alone.
 
 from __future__ import annotations
@@ -181,6 +183,38 @@ def test_the_connect_in_place_opens_the_connect_pop_up(journey, tmp_path, monkey
             await until(() => !document.querySelector('#inline-probe [data-part=entry-account-inline]'), 10000);
             return 1""")
         assert accounts.connected("discord")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# An entry that asks for a licence to be accepted before it is installed (the Android SDK):
+# its card's Install says to read it, its pop-up's Setup shows the licence text with Accept
+# before it is installed, and Accept records who accepted it and when (shown in place).
+def test_a_licence_is_read_and_accepted_before_install(journey, tmp_path, monkeypatch):
+    from harness.entries import licence_accept, registry
+
+    monkeypatch.setattr(setup, "_installed", lambda e: False)
+    real = install_queue.state_of
+    monkeypatch.setattr(install_queue, "state_of", lambda e: {**real(e), "installed": False,
+                                                              "state": "not_installed"})
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#catalog/android-sdk'; return 1")
+        page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup-licence]'),"
+                " 15000); return 1")
+        got = page.js("""const g = document.querySelector('[data-part=entry-setup-licence]');
+            return {accepted: g.dataset.accepted, text: g.querySelector('[data-part=entry-licence-text]').textContent,
+                    button: !!g.querySelector('[data-part=entry-licence-accept]'), words: g.innerText}""")
+        assert got["accepted"] == "0" and got["button"], got
+        assert "Android Software Development Kit License Agreement" in got["text"]
+        assert "only after you read and accept" in got["words"], got
+        page.js("""document.querySelector('[data-part=entry-licence-accept]').click();
+            await until(() => document.querySelector('[data-part=entry-setup-licence][data-accepted="1"]'), 10000);
+            return 1""")
+        who = page.js("return document.querySelector('[data-part=entry-licence-who]').textContent")
+        assert who.startswith("Accepted by ") and " on " in who, who
+        assert licence_accept.accepted(registry.get("android-sdk"))
         assert not page.errors, page.errors
     finally:
         page.close()

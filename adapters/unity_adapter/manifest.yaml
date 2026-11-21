@@ -507,7 +507,10 @@ pack:
     name: Unity account
     home: [.local/share/unity3d, .config/unity3d, Library/Unity]
     signin: "HOME={account}/home {install}/hub/usr/lib/unityhub/unityhub"
-    state_file: home/.local/share/unity3d/Unity/licenses/*.xml
+    # Signed in once Unity Hub has activated the named-user licence (Unity Personal's, and a
+    # Pro or Enterprise seat's) on Linux: UnityEntitlementLicense.xml, or a floating licence,
+    # in ~/.config/unity3d/Unity/licenses/ (both folders above are bound either way).
+    state_file: home/.config/unity3d/Unity/licenses/*.xml
     state_key: ""
 entry_points:
   - id: build

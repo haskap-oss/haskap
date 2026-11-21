@@ -111,6 +111,7 @@
 .cmp-apm-words{min-width:0;overflow-wrap:anywhere}.cmp-apm-words b{font-weight:600}.cmp-apm-default{color:var(--dim);font-weight:400}
 .cmp-apm-words small{display:block;color:var(--dim);font-size:12.5px;line-height:1.4;margin-top:2px}
 .cmp-apm-said{margin:2px 10px 4px;font-size:12px;color:var(--dim)}.cmp-apm-said:empty{display:none}
+.cmp-apm-note{margin:4px 10px 6px;padding-top:8px;border-top:1px solid var(--line-soft);font-size:12px;line-height:1.45;color:var(--dim)}
 .cmp-approval-menu .problem{margin:2px 10px}
 `;
   function addStyle() {

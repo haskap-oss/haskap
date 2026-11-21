@@ -34,7 +34,9 @@ entry_points:
     timeout_s: 3600
 models:
   protocol: openai-responses
-  env: {key: OPENAI_API_KEY}
+  # Its grant token, under a name of its own (its provider names it: env_key), so a skill pack
+  # whose tools read OpenAI's own OPENAI_API_KEY (a tool route) gets its own grant there.
+  env: {key: HASKAP_CODEX_GRANT}
   connections:
     api_key: proxy
     openrouter: rehost
