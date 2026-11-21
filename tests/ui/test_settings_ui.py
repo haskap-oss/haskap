@@ -189,7 +189,8 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert ai["nav"] == ai["titles"] == ["Models", "Machines", "Memory", "Voice and look", "Access & devices", "System"]
     assert "Approval" not in ai["nav"] and "Appearance" not in ai["nav"]
     assert ai["current"] == "Models"
-    assert "gemini" not in ai["text"].lower() and "google" not in ai["text"].lower()
+    # The Gemini API is a key connection (202d71e1): offered once, among the others to connect.
+    assert ai["text"].count("Gemini API") == 1, ai["text"]
     assert access["lead"] == ai["leads"]["access"]
     assert access["focus"] == "settings-heading"
     for word in ("PC 1", "PC 2", "this computer", "sign-in link"):
