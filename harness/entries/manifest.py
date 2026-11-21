@@ -234,6 +234,57 @@ class Download(_Strict):
         return self
 
 
+# A Python environment of an entry's own beside its main one (install.environments), for
+# what cannot share the main one: a package whose release needs another numpy or PyTorch, a
+# service's SDK pinned with its own stack, or a package published only as source. Built at
+# install time into envs/<name>/ of the installation (harness.entries.install
+# _environments_into): its lockfile's wheels only, each checked against its hash, then each
+# archive its ``builds`` names fetched by its sha256 and built into a wheel in a jail with no
+# network on the pinned Zig, CMake and Ninja (harness.entries.py_source_build), its build
+# requirements from ``build_requirements`` (wheels by hash, installed into a copy of the
+# environment used for the build only). Part of the pin (lock_sha256).
+class PyEnvironment(_Strict):
+    lockfile: str
+    # Its Python version ("3.12"); "": the installation's own (install.python).
+    python: str = ""
+    builds: str = ""
+    build_requirements: str = ""
+    # Whether it is a layer over the main environment: each finds the other's packages after
+    #   its own (a .pth file in each naming the other's site-packages, by a path relative to
+    #   it), so its lockfile holds only what the main one lacks, compiled with the main
+    #   lockfile as its constraints (a library's plugins beside the scientific stack), and the
+    #   main `python3` imports them too. Its Python is the main one's.
+    layered: bool = False
+    # Shared libraries its Python loads by their full path as it starts, before any package
+    #   asks for them by name (a .pth file in it): for a package that loads a library by name
+    #   from the system's library path, where the library is in fact the pinned interpreter's
+    #   (tellurium's libroadrunner and libpython) or a wheel's (openslide-python and the
+    #   openslide-bin wheel's libopenslide). Once loaded, the dynamic linker finds it by name.
+    #   Each is "{prefix}/<path>" (the interpreter's own folder) or "{site}/<path>" (the
+    #   environment's site-packages). Nothing changes the library path itself.
+    preload: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _files(self) -> PyEnvironment:
+        for what, v in (("lockfile", self.lockfile), ("builds", self.builds),
+                        ("build_requirements", self.build_requirements)):
+            if v:
+                _inside(v, f"an environment's {what}")
+        if self.build_requirements and not self.builds:
+            raise ValueError("an environment's build_requirements are for its builds")
+        if self.layered and self.python:
+            raise ValueError("a layered environment runs on the main one's Python")
+        for lib in self.preload:
+            where, _, rest = lib.partition("/")
+            if where not in ("{prefix}", "{site}") or not rest or ".." in Path(rest).parts \
+                    or not re.fullmatch(r"[A-Za-z0-9_./+-]+", rest) or ".so" not in rest:
+                raise ValueError(f"an environment's preload is a shared library under "
+                                 f"{{prefix}}/ or {{site}}/: {lib!r}")
+        if self.python and not re.fullmatch(r"3\.\d{1,2}", self.python):
+            raise ValueError(f"an environment's python is a version such as 3.12: {self.python!r}")
+        return self
+
+
 # A program a release install builds from its pinned source, for a platform its project
 # publishes no build for (AFL++, published only as source; LÖVE on Linux ARM): the source is
 # one of the platform's downloads, unpacked into ``source`` (checked against its sha256 like
@@ -358,6 +409,16 @@ class Install(_Strict):
     #   computer use's desktop driver), installed with it for this machine and readable in its
     #   jail; its adapter puts them where it looks for them.
     toolchains: tuple[str, ...] = ()
+    # pip-venv and a release with a lockfile: more Python environments of its own, by name
+    #   (PyEnvironment), each at envs/<name>/ of the installation.
+    environments: dict[str, PyEnvironment] = Field(default_factory=dict)
+    # pip-venv and a release with a lockfile: the packages its main environment needs that
+    #   their projects publish only as source, as an environment's ``builds`` (and their build
+    #   requirements' lockfile): built at install time in a jail with no network on the pinned
+    #   Zig, CMake and Ninja (harness.entries.source_build), installed into the main
+    #   environment.
+    source_builds: str = ""
+    source_build_requirements: str = ""
 
     @field_validator("toolchains")
     @classmethod
@@ -373,6 +434,23 @@ class Install(_Strict):
     def _complete(self) -> Install:
         if self.method in ("pip-venv", "npm-ci") and not self.lockfile:
             raise ValueError(f"install.method {self.method} needs a lockfile")
+        if self.source_build_requirements and not self.source_builds:
+            raise ValueError("install.source_build_requirements are for its source_builds")
+        for v in (self.source_builds, self.source_build_requirements):
+            if v:
+                _inside(v, "install.source_builds")
+        if self.source_builds and not (self.method == "pip-venv"
+                                       or (self.method == "release" and self.lockfile)):
+            raise ValueError("install.source_builds are for install.method pip-venv or a "
+                             "release with a lockfile")
+        if self.environments:
+            if not (self.method == "pip-venv" or (self.method == "release" and self.lockfile)):
+                raise ValueError("install.environments are for install.method pip-venv or a "
+                                 "release with a lockfile")
+            bad = [n for n in self.environments
+                   if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", n)]
+            if bad:
+                raise ValueError(f"install.environments names {bad} are not folder names")
         if self.method == "release" and self.lockfile and not self.python:
             raise ValueError("a release's Python environment needs a pinned python version")
         if self.method == "pip-venv" and not self.python:

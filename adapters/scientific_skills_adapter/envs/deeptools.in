@@ -1,0 +1,6 @@
+# adapters/scientific_skills_adapter/envs/deeptools.in
+# Purpose: deeptools: deepTools 4.0.0 as its SKILL.md pins it, with deeptoolsintervals (C, only source); built from source in the install's jail (deeptools.builds): deeptoolsintervals
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override deeptools-overrides.txt deeptools.in -o deeptools.lock
+# Used by: maintainers, when a pin moves.
+deepTools==4.0.0
+deeptoolsintervals

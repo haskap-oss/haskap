@@ -1,0 +1,5 @@
+# adapters/scientific_skills_adapter/envs/vaex-overrides.txt
+# Purpose: The packages of vaex.in published only as source, kept out of the wheel lock and built from their archives instead (vaex.builds).
+# Used by: maintainers, when a pin moves.
+aplus ; sys_platform == "never"
+annoy ; sys_platform == "never"

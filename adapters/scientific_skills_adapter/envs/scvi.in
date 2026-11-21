@@ -1,0 +1,10 @@
+# adapters/scientific_skills_adapter/envs/scvi.in
+# Purpose: scvi-tools: scvi-tools 1.5.1 with scanpy 1.12.4 and igraph, as its SKILL.md pins them, PyTorch on the CPU; docrep is only source; built from source in the install's jail (scvi.builds): docrep
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override scvi-overrides.txt scvi.in -o scvi.lock
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+scvi-tools==1.5.1
+scanpy==1.12.4
+igraph
+six
+docrep

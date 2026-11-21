@@ -54,6 +54,8 @@ from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci, npm_run
 
 MARKER = ".haskap-entry.json"
+# The folder of an installation holding its other Python environments (install.environments).
+ENVS = "envs"
 # The marker's record of where this installation's source and downloads were fetched from:
 # {"source": "upstream" | "mirror", "downloads": {sha256: "upstream" | "mirror" | "store"}}.
 FETCHED = "fetched_from"
@@ -138,13 +140,15 @@ def lock_sha256(entry: Entry) -> str:
                 (entry.source_dir / m.node_lockfile).read_bytes()).hexdigest()
         if m.node_packages:
             pinned["node_packages_sha256"] = _node_packages_sha256(entry)
+        if m.environments or m.source_builds:
+            pinned["environments"] = _environments_pin(entry)
         return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
     if not m.lockfile:
         return ""
     lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
     interpreter = _pinned_interpreter(m.python)
     if not m.data and not m.build and not interpreter and not m.extra and not m.record_source \
-            and not m.node_packages:
+            and not m.node_packages and not m.environments and not m.source_builds:
         # (Unchanged for an environment without data files, a build or a pinned interpreter,
         # so no existing pin moves.)
         return lock
@@ -166,6 +170,9 @@ def lock_sha256(entry: Entry) -> str:
     if m.node_packages:
         # Its Node packages: the adapter's lock (and package.json) pin them.
         pinned["node_packages_sha256"] = _node_packages_sha256(entry)
+    if m.environments or m.source_builds:
+        # Its other Python environments: each one's lockfiles, Python and source builds.
+        pinned["environments"] = _environments_pin(entry)
     if m.build:
         # The build scripts selected change what the installation holds, so they pin it too
         # (the scripts' own code is in the pinned source commit).
@@ -176,6 +183,49 @@ def lock_sha256(entry: Entry) -> str:
         pinned["build_env_files"] = sorted(
             hashlib.sha256(f.read_bytes()).hexdigest() for f in _build_env_files(entry))
     return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
+
+
+# Returns: What pins ``entry``'s other Python environments (install.environments), by name:
+#   each file's sha256, its Python (and the pinned interpreter it is built from), and for one
+#   with source builds the pinned build tools and the CMake toolchain file they are given.
+def _environments_pin(entry: Entry) -> dict:
+    m = entry.manifest.install
+    out: dict = {}
+    for name, env in sorted(m.environments.items()):
+        version = env.python or m.python
+        one: dict = {"python": version, "interpreter": _pinned_interpreter(version)}
+        if env.layered:
+            one["layered"] = True
+        if env.preload:
+            one["preload"] = list(env.preload)
+        for what in ("lockfile", "builds", "build_requirements"):
+            rel = getattr(env, what)
+            if rel:
+                one[what] = hashlib.sha256((entry.adapter_dir / rel).read_bytes()).hexdigest()
+        if env.builds:
+            from harness.entries import py_source_build
+
+            decl = toolchains.declared()
+            one["build_tools"] = {t: (decl.get(t) or {}).get("sha256", "")
+                                  for t in py_source_build.TOOLS}
+            one["cmake_toolchain"] = hashlib.sha256(
+                py_source_build.CMAKE_TOOLCHAIN.read_bytes()).hexdigest()
+        out[name] = one
+    if m.source_builds:
+        # Its main environment's own source builds.
+        from harness.entries import py_source_build
+
+        decl = toolchains.declared()
+        out["(main)"] = {
+            "builds": hashlib.sha256((entry.adapter_dir / m.source_builds).read_bytes()
+                                     ).hexdigest(),
+            "build_requirements": hashlib.sha256(
+                (entry.adapter_dir / m.source_build_requirements).read_bytes()).hexdigest()
+            if m.source_build_requirements else "",
+            "build_tools": {t: (decl.get(t) or {}).get("sha256", "") for t in py_source_build.TOOLS},
+            "cmake_toolchain": hashlib.sha256(py_source_build.CMAKE_TOOLCHAIN.read_bytes()
+                                              ).hexdigest()}
+    return out
 
 
 # Returns: This computer's platform as a release names it (manifest.PLATFORMS):
@@ -291,9 +341,14 @@ def _data_present(entry: Entry, dest: Path) -> bool:
 #   without a Python environment. Its jail must be able to read it: the environment's own
 #   python is a link to it.
 def interpreter_root(installed_dir: Path) -> Path | None:
-    cfg = Path(installed_dir) / "venv" / "pyvenv.cfg"
+    return _venv_home(Path(installed_dir) / "venv")
+
+
+# Returns: The prefix of the interpreter the environment ``venv`` runs on (the ``home`` its
+#   pyvenv.cfg records, one level up, as recorded), or None when it records none.
+def _venv_home(venv: Path) -> Path | None:
     try:
-        lines = cfg.read_text(encoding="utf-8").splitlines()
+        lines = (Path(venv) / "pyvenv.cfg").read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
     for line in lines:
@@ -301,6 +356,20 @@ def interpreter_root(installed_dir: Path) -> Path | None:
         if key.strip() == "home" and value.strip():
             return Path(value.strip()).parent
     return None
+
+
+# Returns: The prefixes of the interpreters an installation's environments run on: its main
+#   environment's (interpreter_root) and each of its other environments' (envs/<name>/,
+#   install.environments), each once, in that order.
+def interpreter_roots(installed_dir: Path) -> list[Path]:
+    found = [interpreter_root(installed_dir),
+             *(_venv_home(cfg.parent)
+               for cfg in sorted((Path(installed_dir) / ENVS).glob("*/pyvenv.cfg")))]
+    out: list[Path] = []
+    for root in found:
+        if root is not None and root not in out:
+            out.append(root)
+    return out
 
 
 # Installs ``entry`` unless it is installed as pinned.
@@ -427,6 +496,7 @@ def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         work = Path(tmp) / "env"
         _venv_into(entry, uv, work, Path(tmp), index_url)
+        _environments_into(entry, uv, work, Path(tmp), index_url, data_url)
         fetched: dict[str, str] = {}
         _fetch_data(entry, work, Path(tmp), data_url, fetched)
         if entry.manifest.install.node_packages:
@@ -481,6 +551,130 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
             _refuse(f"refused: installing changed {entry.source_dir}")
     elif m.source_use == "path" and m.record_source:
         _record_source(entry, work / "venv")
+
+
+# Builds ``entry``'s other Python environments (install.environments) at ``work``/envs/<name>
+# with the pinned ``uv``: each from its lockfile's wheels only, each checked against its hash;
+# then, for one with ``builds``, each source archive fetched (from ``downloads_url`` at the
+# same path when given, as a release's downloads are) and checked against its sha256, built
+# into a wheel in a jail with no network on the pinned Zig, CMake and Ninja
+# (harness.entries.py_source_build) in a copy of the environment that also holds its build
+# requirements, and installed into the environment with no index. ``tmp`` holds the copies.
+# Errors: InstallError when uv fails, a download is not as pinned or a build fails.
+def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "",
+                       downloads_url: str = "") -> None:
+    m = entry.manifest.install
+    if not m.environments and not m.source_builds:
+        return
+    from harness.entries import py_source_build
+
+    base = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
+            "UV_CACHE_DIR": str(tmp / "uv-cache"),
+            "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never"}
+    index = ["--index-url", index_url] if index_url else []
+
+    def uv_run(name: str, *args: str) -> None:
+        proc = subprocess.run([str(uv), *args],
+                              env=subprocess_env(base, harness_tools=False),
+                              capture_output=True, text=True, timeout=3600, check=False)
+        if proc.returncode != 0:
+            _refuse(f"refused: installing {entry.manifest.name}'s {name} environment failed: "
+                    + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+
+    def venv(name: str, where: Path, python: str, *locks: Path, layered: bool = False) -> None:
+        uv_run(name, "venv", "--quiet", "--relocatable", "--python", python, str(where))
+        if layered:
+            _layer_over(where, work / "venv")
+        for lock in locks:
+            uv_run(name, "pip", "install", "--quiet", "--python", str(where / "bin" / "python"),
+                   "--require-hashes", "--no-deps", "--only-binary", ":all:", *index,
+                   "-r", str(lock))
+
+    # Its main environment's own source builds (install.source_builds) first, into the main
+    # environment already made; then each other environment, made here.
+    jobs: list[tuple[str, object, Path]] = []
+    if m.source_builds:
+        from harness.entries.manifest import PyEnvironment
+
+        jobs.append(("main", PyEnvironment(lockfile=m.lockfile, builds=m.source_builds,
+                                           build_requirements=m.source_build_requirements),
+                     work / "venv"))
+    jobs += [(name, env, work / ENVS / name) for name, env in sorted(m.environments.items())]
+    for n, (name, env, dest) in enumerate(jobs):
+        python = python_for(env.python or m.python)
+        if dest != work / "venv":
+            _say(f"Installing its {name} environment", n, len(jobs))
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            venv(name, dest, python, entry.adapter_dir / env.lockfile, layered=env.layered)
+            if env.preload:
+                _preload_in(dest, env.preload)
+            if env.layered:
+                # And the main environment finds the layer's packages after its own, so the
+                # main `python3` imports a plugin the layer holds.
+                _layer_over(work / "venv", dest, f"_haskap_layer_{name}.pth")
+        if not env.builds:
+            continue
+        try:
+            archives = py_source_build.read_builds(entry.adapter_dir / env.builds)
+        except py_source_build.BuildError as exc:
+            _refuse(f"refused: {exc}")
+        sources = tmp / f"sources-{name}"
+        sources.mkdir()
+        for a in archives:
+            _fetch(a.url, a.sha256, sources / a.filename, downloads_url)
+        # The build's own copy of the environment, with its build requirements beside: what
+        # it builds is installed into both, so a later archive may build on an earlier one,
+        # and the environment kept holds no build tool.
+        builder = tmp / f"build-{name}"
+        locks = [entry.adapter_dir / env.lockfile]
+        if env.build_requirements:
+            locks.append(entry.adapter_dir / env.build_requirements)
+        venv(name, builder, python, *locks, layered=env.layered)
+        # The interpreter the copy runs on, read-only in the jail where its python links to.
+        interpreter = _venv_home(builder)
+        try:
+            wheels = py_source_build.build_into(
+                builder, archives, sources, uv=Path(uv), interpreter=interpreter, tmp=tmp,
+                say=_say, readable=(work / "venv",) if env.layered else ())
+        except (py_source_build.BuildError, OSError, subprocess.TimeoutExpired) as exc:
+            _refuse(f"refused: {entry.manifest.name}'s {name} environment: {exc}")
+        uv_run(name, "pip", "install", "--quiet", "--python", str(dest / "bin" / "python"),
+               "--no-deps", "--no-index", "--offline", *map(str, wheels))
+
+
+# Makes environment ``env`` a layer over ``main``: a .pth file (``pth``) in its site-packages
+# naming the main one's site-packages by a path relative to it (Python joins a relative .pth
+# line to the folder the file is in), so the main one's packages are found after its own
+# wherever the installation is moved. Called both ways for a layered environment.
+def _layer_over(env: Path, main: Path, pth: str = "_haskap_main_environment.pth") -> None:
+    sites = sorted(env.glob("lib/python3*/site-packages"))
+    mains = sorted(main.glob("lib/python3*/site-packages"))
+    if len(sites) != 1 or len(mains) != 1 or sites[0].parent.name != mains[0].parent.name:
+        _refuse(f"refused: a layered environment needs the main one's Python ({main})")
+    (sites[0] / pth).write_text(
+        os.path.relpath(mains[0], sites[0]) + "\n", encoding="utf-8")
+
+
+# The .pth file of an environment's preloaded libraries (PyEnvironment.preload); its one line: Python
+# runs a .pth line that starts with "import" as it starts (site.addpackage), with ``sitedir``
+# the folder the file is in.
+PRELOAD_PTH = "_haskap_preload.pth"
+
+
+# Writes environment ``env``'s preload .pth: each of ``libs`` ("{prefix}/..." under the
+# interpreter's own folder, "{site}/..." under its site-packages) loaded by its full path with
+# ctypes as its Python starts, so a package that later loads it by name finds it loaded.
+def _preload_in(env: Path, libs: tuple[str, ...]) -> None:
+    sites = sorted(env.glob("lib/python3*/site-packages"))
+    if len(sites) != 1:
+        _refuse(f"refused: {env} has no single site-packages to preload its libraries from")
+    parts = []
+    for lib in libs:
+        where, _, rest = lib.partition("/")
+        base = "sys.base_prefix" if where == "{prefix}" else "sitedir"
+        parts.append(f"ctypes.CDLL(os.path.join({base}, {rest!r}), mode=ctypes.RTLD_GLOBAL)")
+    (sites[0] / PRELOAD_PTH).write_text(
+        "import ctypes, os, sys; " + "; ".join(parts) + "\n", encoding="utf-8")
 
 
 # Records ``entry``'s upstream folder as environment ``venv``'s install of the project (its
@@ -1096,6 +1290,7 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             # Its wheels come from the package index (``index_url`` is the downloads'
             # mirror here, not an index).
             _venv_into(entry, uv, work, Path(tmp))
+            _environments_into(entry, uv, work, Path(tmp), "", index_url)
         _write_marker(entry, work, sources)
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)

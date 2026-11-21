@@ -212,6 +212,11 @@ _ADDED: tuple[Kind, ...] = (
     Kind("deck", "Slide deck", "evidence", "agent",
          "A presentation the step made, as a PowerPoint file (.pptx).", ("pptx",),
          media="application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    # A Word document a step makes (a catalog entry's report as .docx): checked to be one
+    # (check_file); offered as a file to open or download.
+    Kind("word", "Word document", "evidence", "agent",
+         "A document the step made, as a Word file (.docx).", ("docx",),
+         media="application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
     # Sound and moving pictures a step makes (a catalog entry's speech, a short video),
     # each checked to start as its format does (check_file).
     Kind("audio", "Audio", "evidence", "agent",
@@ -426,6 +431,8 @@ def _media_problem(kid: str, ext: str, path: Path, head: bytes) -> str:
         return "" if _is_svg(head) else f"{path.name} is not an SVG picture (no <svg element)"
     if kid == "deck":
         return _deck_problem(path)
+    if kid == "word":
+        return _word_problem(path)
     if kid in ("3d-model", "image", "pdf", "audio", "video") and not _starts_as(ext, head):
         return f"{path.name} is not a .{ext} file (its first bytes are not that format's)"
     return ""
@@ -443,6 +450,21 @@ def _deck_problem(path: Path) -> str:
         return f"{path.name} is not a PowerPoint deck (not a ZIP container)"
     if not {"[Content_Types].xml", "ppt/presentation.xml"} <= names:
         return f"{path.name} is not a PowerPoint deck (no ppt/presentation.xml)"
+    return ""
+
+
+# Returns: Why the file at ``path`` is not a Word document, or "": a ZIP container (its names
+#   read, nothing unpacked) holding [Content_Types].xml and word/document.xml.
+def _word_problem(path: Path) -> str:
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+    except (zipfile.BadZipFile, OSError, ValueError):
+        return f"{path.name} is not a Word document (not a ZIP container)"
+    if not {"[Content_Types].xml", "word/document.xml"} <= names:
+        return f"{path.name} is not a Word document (no word/document.xml)"
     return ""
 
 

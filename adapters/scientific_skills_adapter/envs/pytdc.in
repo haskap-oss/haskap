@@ -1,0 +1,25 @@
+# adapters/scientific_skills_adapter/envs/pytdc.in
+# Purpose: pytdc: PyTDC 1.1.15 with setuptools 80.9.0, as its SKILL.md pins them, on Python 3.11 (its pinned cellxgene-census needs a tiledbsoma with no 3.12 build); PyTDC is only source; built from source in the install's jail (pytdc.builds): PyTDC
+#   Compiled: uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override pytdc-overrides.txt pytdc.in -o pytdc.lock
+# Used by: maintainers, when a pin moves.
+setuptools==80.9.0
+accelerate==0.33.0
+dataclasses<1.0,>=0.6
+datasets<2.20.0
+evaluate==0.4.2
+fuzzywuzzy<1.0,>=0.18.0
+huggingface_hub<1.0,>=0.20.3
+numpy<2.0.0,>=1.26.4
+openpyxl<4.0.0,>=3.0.10
+pandas<3.0.0,>=2.1.4
+requests<3.0.0,>=2.31.0
+scikit-learn>=1.2.2
+seaborn<1.0.0,>=0.12.2
+tqdm<5.0.0,>=4.65.0
+transformers<4.51.0,>=4.43.0
+cellxgene-census==1.15.0
+gget<1.0.0,>=0.28.4
+pydantic<3.0.0,>=2.6.3
+rdkit<2024.3.1,>=2023.9.5
+tiledbsoma<2.0.0,>=1.7.2
+PyTDC

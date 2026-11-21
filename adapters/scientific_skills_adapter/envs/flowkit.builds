@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/flowkit.builds
+# Purpose: The archives flowkit's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.py_source_build); their build requirements in flowkit-build.lock.
+# Used by: maintainers, when a pin moves.
+https://files.pythonhosted.org/packages/67/61/5af8df9c7c2c96bd1a2cb758b278d467300e5f4714769ba70e4351da1a4f/flowio-1.4.0.tar.gz --hash=sha256:c205efcecd1da7da29a1a55c30e09daa7fc132b997cd88910ef06a490755ecf7

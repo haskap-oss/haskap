@@ -1,0 +1,8 @@
+# adapters/scientific_skills_adapter/envs/deeptools-build.in
+# Purpose: The build requirements of deeptools.builds, installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... deeptools-build.in -o deeptools-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel
+setuptools-scm
+numpy

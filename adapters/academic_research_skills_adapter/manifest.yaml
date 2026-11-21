@@ -39,10 +39,15 @@
 # so each call is paid by the person's OpenAI or Gemini key, reserved and charged under the
 # run's spending cap, its hosted web searches counted and recorded; no key is ever in the jail.
 # ARS asks the person's consent before anything is sent, through the ask tool below.
-# Not offered: DOCX (no Pandoc is pinned) and PDF (Haskap's tectonic is its Author tools' own,
-# offline, without ARS's apa7 class and fonts): Markdown output, as ARS does without them. Its
-# update check is off (ARS_UPDATE_CHECK=0); its scripts run on the system Python as its
-# plugin's do.
+# Its DOCX and PDF output (docs/SETUP.md's optional Pandoc and tectonic): Pandoc 3.13 and
+# Tectonic 0.17.0 (the same pin as Haskap's own), each the project's own Linux build checked
+# against the sha256 GitHub records for its release asset, on its host's PATH (pack.tools).
+# Tectonic fetches the TeX packages a document uses (ARS's apa7 class among them) from its
+# versioned bundle (TeX Live 2022, tlextras-2022.0r0) through its one way out
+# (network.hosts: relay.fullyjustified.net and data1b.fullyjustified.net), each connection
+# recorded. Times New Roman and Courier New, which ARS's template names, are Microsoft's and
+# not installed: the brief says to use the TeX Gyre faces in the bundle instead. Its update
+# check is off (ARS_UPDATE_CHECK=0); its scripts run on the system Python as its plugin's do.
 #
 # Its checkpoints and dialogues: the person answers them during the run through Haskap's
 # ask_person tool (harness.entries.ask_person), the run held while it waits: every checkpoint,
@@ -74,7 +79,38 @@ upstream:
 source:
   path: nonfree_upstream/academic-research-skills
 install:
-  method: none
+  # Pandoc's own build (jgm/pandoc 3.13, 2026-10-26) and Tectonic's (0.17.0), by the sha256
+  # GitHub records for each release asset.
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-linux-amd64.tar.gz
+      sha256: 38aa33b325a2bc96a4c39409631212db55702f564250bcdbead180b3bf646389
+      size: 36101020
+      unpack: tar.gz
+      to: pandoc
+      strip: 1
+    linux-arm64:
+      url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-linux-arm64.tar.gz
+      sha256: 21e1d4ba09bd0b334590d204580fd4f6629b21be4ab6a32b26cc98982e9e0c68
+      size: 38662042
+      unpack: tar.gz
+      to: pandoc
+      strip: 1
+  extra:
+    linux-x64:
+      - url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz
+        sha256: 8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7
+        size: 10151914
+        unpack: tar.gz
+        to: tectonic
+    linux-arm64:
+      - url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-unknown-linux-musl.tar.gz
+        sha256: b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8
+        size: 9926834
+        unpack: tar.gz
+        to: tectonic
+  program: pandoc/bin/pandoc
 pack:
   # Claude Code first: it is the Claude plan's own client, and the plugin's own; Codex is the
   # ChatGPT plan's.
@@ -107,6 +143,10 @@ pack:
   intercept: [api.openai.com, generativelanguage.googleapis.com]
   # One brief for every entry point, naming the skill each starts ({entry_point}).
   brief: brief.md
+  # Its DOCX and PDF output's programs, on its host's PATH.
+  tools:
+    pandoc: pandoc/bin/pandoc
+    tectonic: tectonic/tectonic
 entry_points:
   - id: pipeline
     summary: >-
@@ -177,6 +217,9 @@ network:
   # Its cross-model calls on Gemini's native API (generateContent with Google Search
   # grounding), through Haskap's Gemini route, its searches counted and recorded.
   gemini: true
+  # Tectonic's TeX packages, from its versioned bundle (its PDF output), through its one way
+  # out, each connection recorded.
+  hosts: [relay.fullyjustified.net, data1b.fullyjustified.net]
 sandbox:
   workspace: rw
 compute:

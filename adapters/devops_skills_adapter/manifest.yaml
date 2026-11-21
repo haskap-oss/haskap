@@ -47,6 +47,7 @@ install:
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
+  brief: brief.md
   skills:
     - {name: deployment-pipeline-design, path: plugins/cicd-automation/skills/deployment-pipeline-design, risk: R0}
     - {name: github-actions-templates, path: plugins/cicd-automation/skills/github-actions-templates, risk: R0}
@@ -321,7 +322,8 @@ tests:
 # Its own steps, from its skills (catalog_upstream/devops-skills/plugins/*/skills/): each
 # skill's patterns and templates (its references/ and assets/), applied to the project in the
 # working copy, then each skill's own best-practice and security checklist. Your agent picks
-# skills by their descriptions; their questions to you cannot be asked in a run.
+# skills by their descriptions; their questions to you are asked on the run page
+# (harness.entries.ask_person, brief.md), the run waiting for your answer.
 graph:
   rows:
     - id: read

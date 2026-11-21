@@ -4,6 +4,9 @@
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
 # catalog_upstream/frontend-slides, are offered read-only to a host agent entry, which does the work under the
 # host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+# Its brief (brief.md): where the skill asks, it asks the person on the run page (Haskap's
+# ask_person tool, harness.entries.ask_person), and its style previews are served in its jail
+# for the person to open from the run's page (sandbox.preview) before they pick one.
 schema: 1
 id: frontend-slides
 name: Frontend Slides
@@ -35,6 +38,7 @@ pack:
       note: >-
         Its PDF export, its Vercel deploy (they need the network) and PowerPoint conversion
         (it needs python-pptx) do not work in the sandbox; the HTML deck does.
+  brief: brief.md
 entry_points:
   - id: slides
     summary: Writes the deck as a single HTML file in the working copy.
@@ -50,6 +54,8 @@ network:
   search: none
 sandbox:
   workspace: rw
+  # Its three style previews, served in its jail and opened by the person from the run's page.
+  preview: true
 compute:
   local: true
   machine: true
@@ -82,8 +88,8 @@ usage:
 # three single-slide style previews (a preset, a bold template, a wildcard) and a pick; Phase 3
 # the deck on its fixed 1920x1080 stage, verified for overflow and overlap; Mode C's rules for
 # an existing deck). Its PowerPoint conversion (Phase 4: python-pptx) and sharing (Phase 6:
-# Vercel, PDF) cannot run here. Nobody is there to pick a preview in a run, so the agent
-# picks. One agent, on your host agent.
+# Vercel, PDF) cannot run here. Its questions and its style pick are asked of you on the run
+# page (brief.md), the previews opened from it. One agent, on your host agent.
 graph:
   rows:
     - id: understand
@@ -94,8 +100,9 @@ graph:
           label: Slide designer
           note: Your coding agent
           does: >-
-            Decides whether it is a new deck or an existing HTML deck to improve, and takes the
-            purpose, length, content and density (speaker-led or reading-first) from the task.
+            Decides whether it is a new deck or an existing HTML deck to improve, and asks you
+            the purpose, length, content and density (speaker-led or reading-first) the task
+            does not already say.
     - id: style
       label: Choose a style
       steps:
@@ -107,8 +114,8 @@ graph:
           when_tag: If a new deck
           does: >-
             Writes three different one-slide previews (one of its presets, one of its bold
-            templates and a wildcard) and, with no one there to choose, takes the one that fits
-            best.
+            templates and a wildcard), which you open from the run's page, and asks you which
+            one to use (with no answer, it takes the one that fits best).
     - id: build
       label: Build the deck
       steps:

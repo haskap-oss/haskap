@@ -1,0 +1,8 @@
+# adapters/scientific_skills_adapter/envs/ete-build.in
+# Purpose: The build requirements of ete.builds, installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... ete-build.in -o ete-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel
+cython
+numpy

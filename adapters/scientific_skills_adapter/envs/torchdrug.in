@@ -1,0 +1,15 @@
+# adapters/scientific_skills_adapter/envs/torchdrug.in
+# Purpose: torchdrug: TorchDrug 0.2.1 with its SKILL.md's pins (PyTorch 2.0.0 here on the CPU, NumPy 1.26.4, SciPy 1.13.1, rdkit-pypi, fair-esm), on Python 3.10, the newest it supports; torch-scatter and torch-cluster are the PyG project's own builds for PyTorch 2.0.0
+#   Compiled: uv pip compile --python-version 3.10 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 torchdrug.in -o torchdrug.lock
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.0.0%2Bcpu-cp310-cp310-linux_x86_64.whl
+torch-scatter @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_scatter-2.1.2%2Bpt20cpu-cp310-cp310-linux_x86_64.whl
+torch-cluster @ https://data.pyg.org/whl/torch-2.0.0%2Bcpu/torch_cluster-1.6.3%2Bpt20cpu-cp310-cp310-linux_x86_64.whl
+torchdrug==0.2.1
+numpy==1.26.4
+scipy==1.13.1
+rdkit-pypi==2022.9.5
+fair-esm==2.0.0
+decorator==5.1.1
+setuptools<81
+wheel

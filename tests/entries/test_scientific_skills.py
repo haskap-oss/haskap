@@ -1,6 +1,6 @@
 # tests/entries/test_scientific_skills.py
 # Purpose: Checks the Scientific Skills pack (K-Dense's scientific-agent-skills, all 177 kept):
-#   138 offered (its OpenRouter, OpenAI and Anthropic calls through the proxy, its services on
+#   155 offered (its OpenRouter, OpenAI and Anthropic calls through the proxy, its services on
 #   the person's connected accounts), each left out for its stated reason (a licence that is
 #   not open source, a tool outside Python, a package published only as source, a web app or
 #   a desktop app), every offered skill's licence open; its scientific Python hash-locked from wheels with PyTorch the CPU-only build and no
@@ -9,7 +9,10 @@
 #   environment (but the clients of services that need a key, and one for a model's
 #   weights), a few skills' own work runs offline (RDKit, scanpy, Astropy, the exploratory
 #   data checker), its public-database client reads a stand-in site through the way out, and a
-#   connected account's key and uv reach its jail.
+#   connected account's key reaches its jail. The service SDKs its skills install are pinned in
+#   hash-locked environments of their own (install.environments), installed with it: none is
+#   fetched from a package index while it runs (uv and pip offline in its jail), and its brief
+#   names each skill's environment.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -24,15 +27,50 @@ import pytest
 
 from harness.entries import broker, install, packs, registry
 
-# Modules the offered skills' scripts import only for what needs an account, a key or a
-# model's weights, which the environment does not install: the Materials Project's client
-# (mp_query.py), IBM Quantum's runtime (inspect_runtime.py), Google Scholar's scraper
-# (search_google_scholar.py), Selenium (etetoolkit's rendering) and transformers (deepchem's
-# transfer learning from a hosted model).
-NOT_INSTALLED = {"mp_api", "qiskit_ibm_runtime", "scholarly", "selenium", "transformers",
-                 # The service clients its account skills install with uv when they run
-                 # (its brief: uv pip install --target), as their own instructions say.
+# Modules the offered skills' scripts import that the main environment and its extras layer
+# do not hold: Selenium (etetoolkit's rendering), transformers (deepchem's transfer learning
+# from a hosted model) and scholarly (citation-management's Google Scholar search), the last
+# two each in an environment of its own.
+NOT_INSTALLED = {"selenium", "transformers", "scholarly",
+                 # The service clients its account skills use, each in its own environment
+                 # (install.environments), as their own instructions make one.
                  "alphagenome", "grpc", "exa_py", "waypoint_bio"}
+
+# The environment each skill that installs its own packages runs them from, and a module each
+# one must hold (SKILL.md's own pins, envs/<name>.in).
+SERVICE_ENVS = {"adaptyv": ("adaptyv", "adaptyv"), "alphagenome": ("alphagenome", "alphagenome"),
+                "benchling-integration": ("benchling", "benchling_sdk"),
+                "dnanexus-integration": ("dnanexus", "dxpy"), "esm": ("esm", "esm"),
+                "exa-search": ("exa", "exa_py"), "hypogenic": ("hypogenic", "hypogenic"),
+                "lamindb": ("lamindb", "lamindb"), "modal": ("modal", "modal"),
+                "paperclip": ("paperclip", "gxl_paperclip"), "pyzotero": ("pyzotero", "pyzotero"),
+                "tamarind": ("tamarind", "tamarind"),
+                "transformers": ("transformers", "transformers"),
+                "waypoint-bio": ("waypoint", "waypoint_bio"),
+                "hugging-science": ("transformers", "gradio_client"),
+                "cirq": ("cirq-google", "cirq_google"),
+                "pennylane": ("pennylane", "pennylane_qiskit"),
+                "citation-management": ("scholarly", "scholarly"),
+                # The skills whose packages are only source or need another NumPy, PyTorch or
+                # Python: each on its own environment.
+                "13c-metabolic-flux": ("mfa", "mfapy"), "deeptools": ("deeptools", "deeptools"),
+                "etetoolkit": ("ete", "ete4"), "flowkit": ("flowkit", "flowkit"),
+                "histolab": ("histolab", "histolab"),
+                "opentrons-integration": ("opentrons", "opentrons"),
+                "phylogenetics": ("phylo", "ete3"), "pyhealth": ("pyhealth", "pyhealth"),
+                "pytdc": ("pytdc", "tdc"), "scvelo": ("velocity", "scvelo"),
+                "scvi-tools": ("scvi", "scvi"), "tellurium": ("tellurium", "tellurium"),
+                "torchdrug": ("torchdrug", "torchdrug"), "vaex": ("vaex", "vaex"),
+                "datalad": ("datalad", "datalad"), "timesfm-forecasting": ("timesfm", "timesfm")}
+# Its layer of optional plugins over the main environment, and modules the main python3 then
+# imports from it.
+EXTRAS = ("qiskit_ibm_runtime", "qiskit_algorithms", "qiskit_machine_learning", "qiskit_nature",
+          "qiskit_optimization", "docplex", "qiskit_addon_cutting", "qiskit_addon_sqd",
+          "cirq_ionq", "cirq_aqt", "cirq_pasqal", "qutip_qip", "qutip_qtrl", "bbknn", "annoy",
+          "tiledbsoma_ml", "bidscoin", "dcm2bids", "heudiconv", "kilosort", "mountainsort5",
+          "isosplit6", "ibllib", "bombcell", "skops", "pylibjpeg", "pingouin", "lifelines",
+          "pystac_client", "planetary_computer", "odc.stac", "momepy", "gensim", "captum",
+          "mlflow", "sb3_contrib", "mp_api", "invoke")
 
 
 def _entry() -> registry.Entry:
@@ -48,7 +86,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     offered = {s.name for s in m.pack.skills}
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
     # Every skill is kept; those not offered are each named in its manifest with the reason.
-    assert len(kept) == 177 and len(offered) == 138 and offered <= kept
+    assert len(kept) == 177 and len(offered) == 155 and offered <= kept
     header = (e.adapter_dir / "manifest.yaml").read_text()
     for name in kept - offered:
         assert f"# * {name}:" in header or f" {name}," in header or f", {name}:" in header, name
@@ -68,9 +106,10 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     assert {n for n, r in risk.items() if r == "R3"} == {"adaptyv", "modal",
                                                        "dnanexus-integration", "tamarind"}
     assert m.pack.tools["uv"] == "uv/uv" and m.compute.gpu == "optional"
-    for gone in ("rowan", "matlab", "flowkit",
-                 "what-if-oracle", "deepspot-m", "nextflow", "scvi-tools", "pytdc", "vaex",
-                 "pyhealth", "13c-metabolic-flux"):
+    # Nothing from a package index while it runs: its packages are installed with it.
+    assert {m.pack.env[k] for k in ("UV_OFFLINE", "UV_NO_INDEX", "PIP_NO_INDEX")} == {"1"}
+    for gone in ("rowan", "what-if-oracle", "deepspot-m", "nextflow", "pathml", "pufferlib",
+                 "tiledbvcf"):
         assert gone not in offered and f" {gone}" in header, gone
     # Every offered skill's own licence (its front matter) is an open one.
     for s in m.pack.skills:
@@ -96,6 +135,41 @@ def test_its_environment_is_hash_locked_wheels_with_cpu_torch():
     assert not names & NOT_INSTALLED
 
 
+# Each service SDK a skill installs is in a hash-locked environment of its own, at its
+# SKILL.md's pin; a package published only as source is built from its archive by sha256, and
+# the brief tells the host which environment each skill uses instead of installing anything.
+def test_its_service_sdks_are_hash_locked_environments_installed_with_it():
+    e = _entry()
+    envs = e.manifest.install.environments
+    assert {name for name, _mod in SERVICE_ENVS.values()} | {"extras"} == set(envs)
+    assert envs["extras"].layered and not any(e.layered for n, e in envs.items()
+                                              if n != "extras")
+    for name, env in envs.items():
+        text = (e.adapter_dir / env.lockfile).read_text()
+        pins = [ln for ln in text.splitlines() if ln and not ln[0].isspace() and ln[0] != "#"]
+        assert pins and all(("==" in ln or " @ https://download-r2.pytorch.org/whl/cpu/" in ln
+                             or " @ https://data.pyg.org/whl/" in ln)
+                            and ln.rstrip().endswith("\\") for ln in pins), name
+        assert "--hash=sha256:" in text, name
+        if env.builds:
+            from harness.entries import py_source_build
+
+            assert py_source_build.read_builds(e.adapter_dir / env.builds), name
+    pins = {n: (e.adapter_dir / envs[n].lockfile).read_text() for n in envs}
+    assert "\nbenchling-sdk==1.25.0 " in pins["benchling"]
+    assert "\nmodal==1.6.0 " in pins["modal"] and "\nhypogenic==0.3.5 " in pins["hypogenic"]
+    assert "\nlamindb==2.10.0 " in pins["lamindb"] and "\nesm==3.4.1.post1 " in pins["esm"]
+    assert "\ntransformers==5.18.0 " in pins["transformers"]
+    assert "\nwaypoint-bio==1.0.2 " in pins["waypoint"]
+    assert "dxpy-0.415.0.tar.gz" in (e.adapter_dir / envs["dnanexus"].builds).read_text()
+    assert "cdf207819ed5a58e0c127453626d2bce125c8064" in (
+        e.adapter_dir / envs["adaptyv"].builds).read_text()
+    brief = (e.adapter_dir / e.manifest.pack.brief).read_text()
+    assert "uv pip install --python python3 --target" not in brief
+    for skill, (name, _mod) in SERVICE_ENVS.items():
+        assert f"| {skill} | `{{install}}/envs/{name}/bin/" in brief, skill
+
+
 def _ready() -> bool:
     from tests.entries.test_run_entry import _bwrap_works
 
@@ -108,6 +182,9 @@ def _imports() -> set[str]:
     e = _entry()
     found: set[str] = set()
     for s in e.manifest.pack.skills:
+        if s.name in SERVICE_ENVS:
+            # Its scripts run on its own environment, checked in its jail below.
+            continue
         folder = e.source_dir / s.path
         local = {p.stem for p in folder.rglob("*.py")} | {p.name for p in folder.rglob("*")
                                                           if p.is_dir()}
@@ -260,17 +337,33 @@ def test_its_public_databases_are_read_through_the_public_web_way_out(tmp_path, 
 
 
 # The real jail, offline: a connected account's key reaches the host's jail under the variable
-# its skill reads (beside the environment, as a grant token does), and uv, which its account
-# skills add their service's client with, runs from PATH.
+# its skill reads (beside the environment, as a grant token does); every service skill's own
+# environment loads its SDK there; and uv runs from PATH, offline.
 @pytest.mark.skipif(not _ready(), reason="Scientific Skills is not installed, or no sandbox")
-def test_a_connected_account_and_uv_reach_its_jail(tmp_path, monkeypatch):
+def test_a_connected_account_and_its_service_environments_reach_its_jail(tmp_path, monkeypatch):
     from harness.entries import accounts
 
     monkeypatch.setattr(accounts, "env_for", lambda m: {"BENCHLING_API_KEY": "bk-test-key"})
+    inst = install.installed(_entry())
+    pairs = sorted(set(SERVICE_ENVS.values()))
     code = ("import os, subprocess\n"
             "print('key=' + os.environ.get('BENCHLING_API_KEY', ''))\n"
             "print(subprocess.run(['uv', '--version'], capture_output=True, text=True)"
-            ".stdout.strip())\n")
+            ".stdout.strip())\n"
+            "print('offline=' + os.environ.get('UV_OFFLINE', ''))\n"
+            f"for name, mod in {pairs!r}:\n"
+            f"    py = '{inst}/envs/' + name + '/bin/python'\n"
+            "    r = subprocess.run([py, '-c', 'import ' + mod], capture_output=True, text=True)\n"
+            "    print(name, 'ok' if r.returncode == 0 else 'bad ' + r.stderr[-1500:].replace(chr(10), ' | '))\n"
+            f"for mod in {EXTRAS!r}:\n"
+            "    r = subprocess.run(['python3', '-c', 'import ' + mod], capture_output=True,\n"
+            "                       text=True)\n"
+            "    print('extra', mod, 'ok' if r.returncode == 0 else 'bad ' + r.stderr[-1500:].replace(chr(10), ' | '))\n")
     proc = _jailed_python(tmp_path, code)
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert "key=bk-test-key" in proc.stdout and "uv 0.12.23" in proc.stdout
+    assert "offline=1" in proc.stdout
+    for name, _mod in pairs:
+        assert f"{name} ok" in proc.stdout, proc.stdout
+    for mod in EXTRAS:
+        assert f"extra {mod} ok" in proc.stdout, proc.stdout

@@ -1,0 +1,12 @@
+# adapters/scientific_skills_adapter/envs/paperclip.in
+# Purpose: paperclip: the requirements of its wheel (paperclip.builds), which paperclip.gxl.ai publishes outside PyPI: an environment of its own (install.environments "paperclip", envs/paperclip/ of
+#   the installation), as its skill makes one, compiled into paperclip.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       paperclip.in -o paperclip.lock
+#   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+# Used by: maintainers, when a pin moves.
+click>=8.1.0
+pyyaml>=6.0
+requests>=2.31.0
+rookiepy>=0.5.0

@@ -1,0 +1,6 @@
+# adapters/scientific_skills_adapter/envs/phylo-build.in
+# Purpose: The build requirements of phylo.builds, installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... phylo-build.in -o phylo-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel

@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/ete.builds
+# Purpose: The archives ete's environment builds from source, each by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.py_source_build); their build requirements in ete-build.lock.
+# Used by: maintainers, when a pin moves.
+https://files.pythonhosted.org/packages/fa/53/0ceedd63e4c872f668188a5de786a00b6b8854cb285a3dc69cd107c62038/ete4-4.4.0.tar.gz --hash=sha256:0306ab66c2a1685946f94a4912718a5812dfc3059070300fc25d0e2b881bb8d1

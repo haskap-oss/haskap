@@ -1,0 +1,11 @@
+# adapters/scientific_skills_adapter/envs/esm.in
+# Purpose: esm: EvolutionaryScale's ESM as its SKILL.md pins it (PyTorch 2.11 here on the CPU, Transformers 4.57.6): an environment of its own (install.environments "esm", envs/esm/ of
+#   the installation), as its skill makes one, compiled into esm.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       esm.in -o esm.lock
+#   Each the newest release two weeks before it was pinned, within its bounds; wheels only.
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.11.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+esm==3.4.1.post1
+transformers==4.57.6

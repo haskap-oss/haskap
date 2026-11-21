@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/phylo-overrides.txt
+# Purpose: The packages of phylo.in published only as source, kept out of the wheel lock and built from their archives instead (phylo.builds).
+# Used by: maintainers, when a pin moves.
+ete3 ; sys_platform == "never"
