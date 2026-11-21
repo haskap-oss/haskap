@@ -218,8 +218,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     # Whether its tools use Gemini themselves (network.gemini, its own or its pack's).
     uses_gemini = bool(getattr(m.network, "gemini", False)
                        or (pack is not None and getattr(pack.manifest.network, "gemini", False)))
+    # Whether it makes speech with OpenAI's voices (network.speech, its own or its pack's).
+    makes_speech = bool(getattr(m.network, "speech", False)
+                        or (pack is not None and getattr(pack.manifest.network, "speech", False)))
     token, grant_id = (_model_grant(m, proxy_state, entry.id, provider, connection, call_id,
-                                    images=makes_images, gemini=uses_gemini)
+                                    images=makes_images, gemini=uses_gemini,
+                                    speech=makes_speech)
                        if calls_model else ("", ""))
     # A second connection's grant: the same admitted call, so the same budget and bounds.
     more, second_grants = (), []
@@ -249,7 +253,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 continue
             tok, gid = _model_grant(m, proxy_state, entry.id, prov, "api_key", call_id,
                                     images=makes_images, gemini=uses_gemini,
-                                    search=tool_search)
+                                    search=tool_search, speech=makes_speech)
             tool_tokens[prov] = tok
             tool_grants.append(gid)
     # A grant of its own for Haskap's search service, for an entry that needs web search
@@ -669,7 +673,7 @@ def _intercept_dir(tmp: Path, hosts, tokens: dict) -> Path:
 
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                  call_id: str, images: bool = False, gemini: bool = False,
-                 search: bool = False) -> tuple[str, str]:
+                 search: bool = False, speech: bool = False) -> tuple[str, str]:
     rehosted = m.models.connections.get(connection) == "rehost"
     # The provider's own web search only where its manifest allows it, or for its tools'
     # own grants (``search``) where its search is recorded (counted and recorded by the
@@ -682,7 +686,7 @@ def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
     return proxy_state.mint(role=f"entry:{entry_id}", entry_id=entry_id, adapter=provider,
                             call_id=call_id, ttl=proxy_grant_ttl(), hosted_tools=hosted,
                             rehost=connection if rehosted else "", images=images,
-                            gemini=gemini)
+                            gemini=gemini, speech=speech)
 
 
 # Mints the search grant of entry ``entry_id`` (manifest ``m``) for its run on provider route

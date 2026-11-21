@@ -177,6 +177,27 @@ def test_edge_voices_and_youtube_links_are_its_own():
         "https://m.youtube.com/watch?v=x") and not m.is_youtube("https://example.org/watch")
 
 
+# OpenAI's own voices are its "openai" provider at Haskap's speech route (paid by an OpenAI API
+# key, harness.runtime.speech): its two voices and model by default, or the ones named.
+def test_openai_voices_are_its_openai_provider_at_the_speech_route():
+    m = _mod()
+    got = m.parse_task("voices: openai\nnotes\n")
+    assert (got["tts"], got["voices"], got["openai_model"]) == (
+        "openai", ["echo", "shimmer"], "tts-1-hd")
+    tts = m.conversation(got)["text_to_speech"]["openai"]
+    assert tts == {"default_voices": {"question": "echo", "answer": "shimmer"},
+                   "model": "tts-1-hd"}
+    named = m.parse_task("voices: openai alloy, nova, gpt-4o-mini-tts\nnotes\n")
+    assert (named["voices"], named["openai_model"]) == (["alloy", "nova"], "gpt-4o-mini-tts")
+    # Kokoro's voices keep Kokoro.
+    assert m.conversation(m.parse_task("notes\n"))["text_to_speech"]["openai"]["model"] == \
+        "kokoro"
+    net = registry.load_one("podcastfy").manifest.network
+    assert net.speech is True and net.gemini is True
+    with pytest.raises(ValueError, match="two of OpenAI's voices"):
+        m.parse_task("voices: openai af_heart, echo\nnotes\n")
+
+
 @pytest.mark.parametrize("text, why", [
     ("url: file:///etc/passwd\n", "not a web page"),
     ("voices: edge alloy, echo\nnotes\n", "two Edge voices"),

@@ -1,0 +1,22 @@
+# config/speech-prices.yaml
+# Purpose: The pinned prices of speech an entry makes through Haskap's proxy (/audio/speech,
+#   harness.runtime.speech), and the bounds its worst case is reserved at.
+# Used by: harness.runtime.speech.
+#
+# OpenAI's speech models, as its pricing page gives them (read 2026-11-20): tts-1 and tts-1-hd
+# per million characters of input; gpt-4o-mini-tts per million text input tokens and audio
+# output tokens. Its speech API reads at most 4096 characters a request.
+pinned: "2026-11-20"
+sources:
+  openai: https://developers.openai.com/api/docs/pricing
+max_input_chars: 4096
+# Haskap's bound on how slowly speech reads at speed 1 (characters a second): a request's longest
+# audio is its characters at this rate, divided by its speed.
+slowest_chars_per_second: 8
+# gpt-4o-mini-tts's audio tokens a second: OpenAI's estimate of $0.015 a minute at $12 per
+# million audio tokens (1,250 a minute).
+audio_tokens_per_second: 20.84
+openai:
+  tts-1: {per_million_chars: 15.00}
+  tts-1-hd: {per_million_chars: 30.00}
+  gpt-4o-mini-tts: {text_input: 0.60, audio_output: 12.00}

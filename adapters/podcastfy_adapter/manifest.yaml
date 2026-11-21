@@ -123,6 +123,9 @@ network:
   web: public
   # Its topic search: Gemini with Google Search grounding, through Haskap's Gemini route.
   gemini: true
+  # Its OpenAI voices (voices: openai): OpenAI's speech API through Haskap's speech route, paid
+  # by an OpenAI API key per character.
+  speech: true
 # Its own accounts (harness.entries.accounts), connected on its page's Setup: ElevenLabs for its
 # ElevenLabs voices, its key written only into the run's own .env.
 accounts: [elevenlabs]
@@ -152,6 +155,7 @@ risk:
   reasons:
     - Sends the material it is given to the run's model, through Haskap's proxy, and reads the pages a task names through Haskap's fetch; reads its speech on this computer by default.
     - "Reaches the public web through Haskap's way out for a YouTube link's transcript and, when asked for Edge voices, sends the script to Microsoft's read-aloud service; every connection is recorded, and it posts nothing."
+    - "When asked for OpenAI's voices, sends the script to OpenAI's speech API through Haskap's proxy, paid by your OpenAI API key within the run's spending limit."
 tests:
   offline: [tests/entries/test_podcastfy_adapter.py]
   live: [claude_sub, chatgpt_sub]

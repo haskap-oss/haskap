@@ -597,6 +597,11 @@ class Network(_Strict):
     # searches counted and recorded (harness.runtime.gemini). Its tools find it at the proxy
     # (a tool route to "gemini", or its intercepted host).
     gemini: bool = False
+    # Whether it makes speech with OpenAI's voices: its requests to OpenAI's speech API
+    # (/audio/speech) go through Haskap's proxy on its grant, paid by an OpenAI API key whatever
+    # the run's text model is, reserved and charged inside the run's spending limit per
+    # character or per second of audio (harness.runtime.speech).
+    speech: bool = False
     # The hosts the entry must reach itself (a vulnerability database, a package registry),
     # each on port 443 only, through the same single way out of its jail as the model proxy
     # (harness.entries.way_out): an allow-list of exactly these names.
