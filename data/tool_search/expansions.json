@@ -1390,7 +1390,7 @@
   "devops-skills/review-agent-setup": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
-    "People ask for this when they want an AI agent that reviews pull requests to need a human's approval before posting a review, comment, merge or CI change.",
+    "People ask for this when they want an AI agent that reviews pull requests to wait for a human's approval before it posts a review or comment, merges, or edits CI settings.",
     "People ask for this when setting up Cedar-enforced gates in Claude Code with an approval trail that can be checked later.",
     "People ask for this when they need to limit what a review bot can do on its own.",
     "People ask for this when asking how to get signed evidence of who approved each agent action."
