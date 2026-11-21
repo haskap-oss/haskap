@@ -19,8 +19,9 @@ const LIBPICK_CSS = `
 .lp-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px 6px}
 .lp-head h2{margin:0;font-size:16px}
 .lp-tools{display:flex;flex-wrap:wrap;gap:8px;padding:6px 16px 10px;border-bottom:1px solid var(--line-soft)}
-.lp-tools input[type=search]{flex:1 1 200px;min-width:0}
-.lp-tools select{flex:0 1 auto;min-width:0}
+.lp-tools input[type=search]{flex:1 1 200px;width:auto;min-width:0}
+.lp-tools select{flex:0 1 auto;width:auto;min-width:0}
+@media (max-width:520px){.lp-tools select{flex:1 1 40%}}
 .lp-list{list-style:none;margin:0;padding:6px 8px;overflow:auto;flex:1 1 auto;min-height:120px}
 .lp-item{display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;align-items:start;padding:8px;border-radius:min(8px,var(--r-cap));cursor:pointer}
 .lp-item:hover{background:color-mix(in srgb,var(--accent-soft) 55%,transparent)}
@@ -148,6 +149,7 @@ function drawLibraryChips(box, where){
 function libraryUseInConversation(item){
   addDraftLibrary('new', [{id: item.id, name: item.name, kind_name: item.input_kind_name || item.label || 'File', size: item.size}]);
   open('none');
-  setTimeout(() => { drawFiles(); updateComposer(); const i = document.getElementById('input'); if (i) i.focus(); }, 0);
+  // Once the new conversation's page is drawn: the chip, and the box to say what to do with it.
+  setTimeout(() => { drawFiles(); updateComposer(); const i = document.getElementById('input'); if (i) i.focus(); }, 150);
   announce('New conversation with ' + item.name + ' from your Library. Say what to do with it.');
 }

@@ -375,7 +375,9 @@ function hostPlanLibrary(f, cid, refill, picture){
       rm.onclick = async () => { rm.disabled = true;
         const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/library-remove', {item: it.id}).catch(e => reachError(e));
         if (!r || r.error) { rm.disabled = false; li.append(el('span', 'warn-note', ' ' + ((r && r.error) || 'It could not be removed.'))); return; }
-        announce(it.name + ' removed.'); refill(); };
+        announce(it.name + ' removed.'); refill();
+        // The conversation says it was removed (page/new_planner.js reads it again).
+        if (typeof npRefresh === 'function' && npRefresh) npRefresh(); };
       li.append(' ', rm);
     }
     ul.append(li);
