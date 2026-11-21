@@ -13,6 +13,12 @@
 #   hosting.py       a connection -> the host agent's session; cross-family guest choice
 #   tools.py         the MCP tools (re-hosting's MCP server, answered here)
 #   conversation.py  one conversation: record on disk, one turn at a time, transcripts
+#   ledger.py        a conversation's ledger, kept by code and given at the top of every turn:
+#                    of, update, text, standing, forget, sync, sync_run (its header has the API
+#                    and the stored shape)
+#   standing.py      the person's standing requests: found, confirmed (remember_request),
+#                    followed by the plan's steps, ended (forget_request, plain words)
+#   recall.py        the rolling summary (LangMem) and the searchable archive (search_memory)
 #   planner.py       Haskap's API: start (create, first_turn), say, answer, get, listing,
 #                    close, record_run; plan_to_workflow and checked (no model)
 #   groupchat.py     guests: roster, invite, dismiss, mention, post (the chat box)

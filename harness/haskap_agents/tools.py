@@ -5,7 +5,9 @@
 #   machines a step can run on) and the few actions each role may take: Haskap's planner asks one
 #   clarifying question, proposes a task with its plan, proposes a host workflow of its own
 #   for that plan, proposes an agent of the person's own (agent_tool), suggests a guest, or keeps what the person asked it to remember
-#   (remember_tool, when it uses project memory); a guest gives its verdict card. Each action
+#   (remember_tool, when it uses project memory); a guest gives its verdict card. (The
+#   standing-request and search_memory tools are their own modules': harness.haskap_agents.
+#   standing and recall.) Each action
 #   is checked here and recorded on the conversation (harness.haskap_agents.conversation,
 #   groupchat); a refused call is answered with why, so the model can fix it in the same
 #   turn. A conversation started with files also gets two read-only readers over copies of
@@ -190,6 +192,10 @@ PLAN_STEP = _obj({"entry": _STR, "entry_point": _STR, "does": _STR,
                              "description": "Ids of facts from what Haskap remembers about "
                              "the project (\"m12\") this step needs; Haskap adds their text "
                              "to the step's task"},
+                  "standing": {"type": "array", "items": {"type": "string"},
+                               "description": "Ids of the person's standing requests from "
+                               "the ledger (\"r1\") this step follows; Haskap records on the "
+                               "step what they asked and when"},
                   "machine": {**_STR, "description": (
                       "Run this step on a machine: its id from list_machines (\"local\" for "
                       "this PC), only when check_fit says it fits; the person sees it among the "

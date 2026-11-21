@@ -36,11 +36,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from pathlib import Path
 
-from harness.haskap_agents import catalog_view, conversation, tools
+from harness.haskap_agents import (
+    catalog_view,
+    conversation,
+    ledger,
+    recall,
+    standing,
+    tools,
+)
 from harness.haskap_agents.conversation import (
     MAX_QUESTIONS,
     AgentError,
@@ -242,6 +250,10 @@ class Planner(Conversation):
         out.append(tools.agent_tool(self.propose_agent))
         if self.uses_memory():
             out.append(tools.remember_tool(self.remember))
+        # The person's standing requests, and the archive of the conversation
+        # (harness.haskap_agents.standing, recall).
+        out += standing.specs(self)
+        out.append(recall.search_spec(self))
         if self.doc.get("files"):
             out += tools.file_tools(self.files_place())
         from harness.voice import call_tools
@@ -255,6 +267,14 @@ class Planner(Conversation):
         from harness.voice import call_tools
 
         return call_tools.note(self.id, "Haskap")
+
+    # Returns: What Haskap's code did and noticed of the person's standing requests in their
+    #   last message (harness.haskap_agents.standing.note), for this turn.
+    def memory_note(self) -> str:
+        try:
+            return standing.note(self, getattr(self, "_standing_done", ""))
+        except Exception:  # noqa: BLE001 - a note, never a reason the turn fails
+            return ""
 
     # The folder of read-only copies of the files attached to the conversation (as the
     # agent names them, @attachments/<id>/<name>).
@@ -464,6 +484,7 @@ class Planner(Conversation):
         steps, why = catalog_view.check_plan(a.get("plan"), kind)
         problems += why
         problems += self._step_memory(a.get("plan"), steps)
+        problems += standing.on_steps(self, a.get("plan"), steps)
         problems += step_machines(a.get("plan"), steps)
         with self.mu:
             problems += licence_problems(self.doc, steps)
@@ -707,6 +728,10 @@ class Planner(Conversation):
                 self.doc["state"] = "proposed"
             else:
                 self.doc["state"] = "open"
+        # Haskap had its turn to confirm what the classifier noticed in the person's message.
+        self._standing_done = ""
+        with contextlib.suppress(Exception):
+            ledger.update(self.id, {"kind": "proposed_clear"}, root=self.root)
 
     # Appends a message ``who`` said (Conversation.add). In a conversation started by a voice
     #   call (``create_for_call``), the first thing the person says is its request, and so its
@@ -726,7 +751,11 @@ class Planner(Conversation):
             qs = self.doc.get("questions") or []
             if qs and qs[-1].get("answer") is None:
                 qs[-1]["answer"] = text
-        self.add("person", text, **({"spoken": True} if spoken else {}))
+        msg = self.add("person", text, **({"spoken": True} if spoken else {}))
+        # A standing request it sets or ends (harness.haskap_agents.standing).
+        self._standing_done = ""
+        with contextlib.suppress(Exception):
+            self._standing_done = standing.on_person_message(self, text, msg["at"])
 
 
 # ----------------------------------------------------------------- the API
@@ -1012,6 +1041,16 @@ def record_run(cid: str, rec: dict, *, root: Path | None = None) -> dict:
         runs = conv.doc.setdefault("runs", [])
         if not any(r.get("run_id") == rec.get("run_id") for r in runs):
             runs.append(dict(rec))
+    with contextlib.suppress(Exception):    # the ledger never stops a run being recorded
+        rid = str(rec.get("run_id") or "")
+        ledger.update_many(cid, [
+            {"kind": "run", "run_id": rid, "state": "starting",
+             "model": str(rec.get("connection") or ""), "max_usd": rec.get("max_usd")},
+            {"kind": "decision", "key": f"run:{rid}", "by": "person", "source": "start",
+             "text": f"Started the plan (task version {rec.get('task_version')}) as run {rid}"
+             + (f" on {rec.get('connection')}" if rec.get("connection") else "")
+             + (f", at most ${float(rec['max_usd']):.2f}" if isinstance(
+                 rec.get("max_usd"), int | float) else "")}], root=root)
     conv.save()
     return conv.view()
 
