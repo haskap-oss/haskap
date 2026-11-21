@@ -29,7 +29,7 @@ EVERYWHERE = ("uv-", "rustc-1.99.1", "rust-std-1.99.1", "cargo-1.99.1", "go1.27.
               "cmake-4.4.4", "ninja-")
 # What is still not given, as the manifest says (and the skills' notes): no build, no daemon,
 # not open source.
-STILL_MISSING = ("CodeQL", "AFL++", "ProVerif", "Burp Suite", "Docker")
+STILL_MISSING = ("CodeQL", "ProVerif", "Burp Suite", "Docker")
 
 
 def _pack() -> registry.Entry:
@@ -158,3 +158,29 @@ def test_the_jail_runs_each_tool_from_path(tmp_path):
                  "GNU Make 4.4.1", "cargo 1.99.1", "go1.27.4", "25.0.5", "3.9.16", "9.0.319",
                  "ruby 3.4.5", "v24.21.0", "2.105.0", "uv 0.12.23", "4.4.4", "1.13.2"):
         assert said in out, said
+
+
+AFL_TARGET = ("#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\n"
+              "int main(void) { char b[64] = {0}; ssize_t n = read(0, b, 63);\n"
+              "  if (n > 2 && b[0] == 'H' && b[1] == 'X') puts(\"deep\");\n  return 0; }\n")
+
+
+# The real jail, offline: AFL++ (built from its pinned source at install) instruments a program
+# with afl-clang-fast and fuzzes it for a few seconds with afl-fuzz, which writes its stats.
+@pytest.mark.skipif(not _jail_ready() or not install.platform_key().startswith("linux"),
+                    reason="trail-of-bits-skills or bubblewrap is not installed")
+def test_the_jail_fuzzes_with_afl_built_from_source(tmp_path):
+    ws = tmp_path / "run" / "ws"
+    (ws / "in").mkdir(parents=True)
+    (ws / "target.c").write_text(AFL_TARGET)
+    (ws / "in" / "seed").write_text("abc")
+    proc = _jailed(tmp_path, (
+        "set -e; afl-fuzz -h 2>&1 | head -2; "
+        "afl-clang-fast -o target target.c; "
+        "AFL_NO_UI=1 AFL_NO_AFFINITY=1 afl-fuzz -V 6 -i in -o out -- ./target > fuzz.log 2>&1 "
+        "|| (tail -30 fuzz.log; exit 1); "
+        "grep -E '^(execs_done|afl_version)' out/default/fuzzer_stats"))
+    assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
+    assert "afl_version" in proc.stdout and "5.03c" in proc.stdout
+    done = [ln for ln in proc.stdout.splitlines() if ln.startswith("execs_done")]
+    assert done and int(done[0].split(":")[1]) > 0

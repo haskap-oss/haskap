@@ -120,8 +120,13 @@ def lock_sha256(entry: Entry) -> str:
     m = entry.manifest.install
     if m.method == "release":
         # Defaults left out, so a field added later with its default moves no pin.
-        pinned = m.model_dump(include={"release", "program", "data", "extra"},
+        pinned = m.model_dump(include={"release", "program", "data", "extra", "builds"},
                               exclude_defaults=True)
+        if m.builds:
+            # What its builds run with: the pinned tools they name, by their sha256.
+            from harness.entries import source_build
+
+            pinned["build_tools"] = source_build.tools_pin(entry)
         if m.lockfile:
             # A release with a Python environment of its own: its lockfile pins it too.
             pinned["lockfile_sha256"] = hashlib.sha256(
@@ -1056,6 +1061,13 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             got = fetched / str(n)
             sources[d.sha256] = _fetch(d.url, d.sha256, got, index_url, d.size)
             _place(d, got, work)
+        # What it builds from its pinned source here (install.builds), each in a sandbox of
+        # its own with no network, on pinned tools only (harness.entries.source_build).
+        for b in m.builds.get(here, ()):
+            from harness.entries import source_build
+
+            _say(f"Building {b.name} from its source")
+            source_build.build(entry, b, work, dest, Path(tmp))
         prog = program(entry, work)
         if not prog.is_file() or prog.is_symlink():
             _refuse(f"refused: {entry.manifest.name}'s download holds no {m.program}")

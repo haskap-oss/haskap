@@ -32,9 +32,13 @@ PATH:
   `uv`, crates.io, npm, the Go module proxy, Maven Central, Solidity compilers for
   solc-select, Semgrep's rule registry, Lean's Mathlib cache). Every connection goes through
   Haskap's one way out and is recorded, and every command is checked first.
-- **Not here:** Docker and kind (no container daemon in this sandbox), AFL++ (it publishes no
-  build, only its source and a Docker image), ProVerif (published as source only), Burp
-  Suite, and CodeQL (its licence is not open source: it is the catalog's own CodeQL entry, in
+- **AFL++ 5.03c** (on Linux): built from its source when this pack was installed, `afl-fuzz`,
+  `afl-clang-fast`, `afl-clang-lto`, `afl-cmin`, `afl-tmin` and the rest on your PATH; its
+  binary-only modes (QEMU, Unicorn, Frida) are not built. The sandbox cannot run
+  `afl-system-config`, and does not need to: AFL++'s own CPU-frequency and crash-handler checks
+  are switched off for you.
+- **Not here:** Docker and kind (no container daemon in this sandbox), ProVerif (published as
+  source only), Burp Suite, and CodeQL (its licence is not open source: it is the catalog's own CodeQL entry, in
   its non-free area). Say which steps you could not run and why, and do the rest.
 - Write findings and reports where the task asks; put files the task wants returned in
   `{outputs}`.

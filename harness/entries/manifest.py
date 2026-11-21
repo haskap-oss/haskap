@@ -234,6 +234,59 @@ class Download(_Strict):
         return self
 
 
+# A program a release install builds from its pinned source, for a platform its project
+# publishes no build for (AFL++, published only as source; LÖVE on Linux ARM): the source is
+# one of the platform's downloads, unpacked into ``source`` (checked against its sha256 like
+# any other), built in place by ``steps`` inside a sandbox of its own with no network
+# (harness.entries.source_build), on pinned compilers and build tools only: the
+# installation's own folders named in ``path`` (a pack's pinned LLVM, Rust or Make), then
+# the pinned tools of config/toolchains.yaml named in ``toolchains`` (Zig as the C and C++
+# compiler, CMake, Ninja). The computer's own compilers are hidden from it. Its installation
+# folder is the sandbox's only writable place besides its scratch, seen at the path it
+# will have once installed, so what it records of its own place is right.
+class Build(_Strict):
+    # What it builds, as the person reads it ("AFL++ 5.03c").
+    name: str
+    # The installation's folder holding its unpacked source (a download's ``to``), where
+    #   ``steps`` run.
+    source: str
+    # Installation folders put first on its PATH, in order (its pinned compilers and tools).
+    path: tuple[str, ...] = ()
+    # Pinned tools of config/toolchains.yaml (harness.runtime.toolchains.PINNED_TOOLS) it
+    #   builds with; "zig" gives cc, c++, ar and ranlib as the pinned Zig's, named by CC,
+    #   CXX and AR; "ninja" is CMake's generator.
+    toolchains: tuple[str, ...] = ()
+    # Its build system's own documented settings ("{install}" is the installation, "{source}"
+    #   its source folder), never where programs, packages or settings come from.
+    env: dict[str, str] = Field(default_factory=dict)
+    # The commands, in order, each a program found on its PATH and its arguments;
+    #   "{install}" and "{source}" are filled in.
+    steps: tuple[tuple[str, ...], ...]
+    # What it must have made (paths in the installation), checked once it is done.
+    makes: tuple[str, ...]
+
+    @model_validator(mode="after")
+    def _sound(self) -> Build:
+        from harness.runtime.toolchains import PINNED_TOOLS
+
+        _inside(self.source, "a build's source")
+        for p in (*self.path, *self.makes):
+            _inside(p, "a build's path or what it makes")
+        bad = [t for t in self.toolchains if t not in PINNED_TOOLS]
+        if bad or len(set(self.toolchains)) != len(self.toolchains):
+            raise ValueError(f"a build's toolchains name pinned tools once each: {bad}")
+        if not self.steps or any(not s or "/" in s[0] for s in self.steps):
+            raise ValueError("a build's steps are commands found on its PATH, by name")
+        if not self.makes:
+            raise ValueError("a build names what it makes, so a build that made nothing fails")
+        for name in self.env:
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", name) or name in _BUILD_ENV_REFUSED \
+                    or name.startswith(("LD_", "DYLD_", "HASKAP_", "PYTHON")):
+                raise ValueError(f"a build's env may not set {name!r}: it would change where "
+                                 "its programs, packages or settings come from")
+        return self
+
+
 class Install(_Strict):
     # "none": nothing to install, only for a skill pack (its skills are read from its
     #   pinned source; its host entry is installed on its own).
@@ -298,6 +351,9 @@ class Install(_Strict):
     #   or npm-ci entry, its per-platform data files (a browser, a Node), installed like its
     #   data, the platforms named being the ones it runs on.
     extra: dict[str, tuple[Download, ...]] = Field(default_factory=dict)
+    # release: programs built from their pinned source for one platform (Build), in order,
+    #   after every download is placed; part of the pin.
+    builds: dict[str, tuple[Build, ...]] = Field(default_factory=dict)
     # Pinned tools of config/toolchains.yaml it needs (harness.runtime.toolchains.PINNED_TOOLS:
     #   computer use's desktop driver), installed with it for this machine and readable in its
     #   jail; its adapter puts them where it looks for them.
@@ -336,8 +392,11 @@ class Install(_Strict):
             unknown = [p for p in self.extra if p not in self.release]
             if unknown:
                 raise ValueError(f"install.extra names platforms with no release: {unknown}")
-        elif self.release or self.program or self.node_lockfile:
-            raise ValueError("release, program and node_lockfile are for "
+            unknown = [p for p in self.builds if p not in self.release]
+            if unknown:
+                raise ValueError(f"install.builds names platforms with no release: {unknown}")
+        elif self.release or self.program or self.node_lockfile or self.builds:
+            raise ValueError("release, program, node_lockfile and builds are for "
                              "install.method release only")
         elif self.extra and self.method not in ("pip-venv", "npm-ci"):
             raise ValueError("extra is for install.method release, pip-venv and npm-ci only")

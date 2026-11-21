@@ -22,7 +22,8 @@
 # BSD-2-Clause, Homebrew's portable build); Foundry 1.10.0 (MIT or Apache-2.0); Echidna 2.4.0
 # (AGPL-3.0); Lean 4.36.0 (Apache-2.0); YARA-X 1.24.0 (BSD-3-Clause); GitHub CLI 2.105.0
 # (MIT); apktool 3.0.3 (Apache-2.0); CMake 4.4.4 and Ninja 1.13.2; and on Linux Valgrind 3.26.0
-# (GPL-2.0) and GNU Make 4.4.1 (GPL-3.0) from Ubuntu 26.04's packages.
+# (GPL-2.0) and GNU Make 4.4.1 (GPL-3.0) from Ubuntu 26.04's packages; and on Linux AFL++ 5.03c
+# (AGPL-3.0-or-later), built here from its pinned source on the pack's own LLVM (install.builds).
 # What a skill fetches when it runs (PyPI packages through uv, crates, npm and Go modules,
 # Maven Central, Solidity compilers, Semgrep's rule registry, Lean's Mathlib cache, a target
 # app's Firebase endpoints) comes through the public-web way out (network.web), each
@@ -32,8 +33,9 @@
 # * CodeQL: its CLI's licence (GitHub's CodeQL Terms and Conditions) is not open source, so it
 #   is the catalog's CodeQL entry, in the non-free area (adapters/codeql_adapter), not part of
 #   this pack (main never needs non-free).
-# * AFL++: it publishes no build, only its source and a Docker image, and a run has no
-#   container daemon (Docker, kind).
+# * AFL++ on macOS: its source builds run in a Linux sandbox; AFL++ itself supports macOS
+#   poorly (no LLVM build of the pack's for Intel Macs, no persistent-mode shared memory).
+#   Docker and kind: a run has no container daemon.
 # * ProVerif: published only as OCaml source.
 # * Burp Suite: proprietary, downloaded and licensed by the person from PortSwigger.
 # * Its plugins' slash commands, sub-agents and Workflow scripts (Claude Code's Workflow tool),
@@ -94,6 +96,44 @@ install:
       to: uv
       strip: 1
   program: uv/uv
+  # AFL++ built from its pinned source on Linux, in a sandbox of its own with no network
+  # (harness.entries.source_build), on this pack's own pinned LLVM 23.1.5 (AFL++'s LLVM mode,
+  # afl-clang-fast and afl-clang-lto, is built against it and compiles with its Clang) and
+  # GNU Make 4.4.1, then installed into aflplusplus/. Its own `make all` ends with its build
+  # check (test_build: a program compiled with afl-cc and its instrumentation seen by
+  # afl-showmap), so a build that does not instrument fails. Its QEMU, Unicorn, Frida and Nyx
+  # modes (binary-only fuzzing) fetch their own sources from the network as they build and are
+  # not built; the skills fuzz source code with afl-clang-fast and afl-clang-lto.
+  builds:
+    linux-x64: &afl
+      - name: AFL++ 5.03c
+        source: aflplusplus-src
+        path: [llvm/bin, sysroot/usr/bin]
+        env:
+          CC: clang
+          CXX: clang++
+          LLVM_CONFIG: "{install}/llvm/bin/llvm-config"
+          # Linked with the same LLVM's own linker, LLD (the computer's own linker is hidden).
+          LDFLAGS: "-fuse-ld=lld"
+          # Its POSIX shared memory (the coverage map handed to the target as an inherited
+          # descriptor), the same in every part it builds, where its own check would pick SysV
+          # shared memory in one part and POSIX in another inside the sandbox.
+          TEST_MMAP: "1"
+          PREFIX: "{install}/aflplusplus"
+          NO_PYTHON: "1"
+          NO_NYX: "1"
+        steps:
+          - [make, -j2, all]
+          - [make, install]
+        makes:
+          - aflplusplus/bin/afl-fuzz
+          - aflplusplus/bin/afl-clang-fast
+          - aflplusplus/bin/afl-clang-lto
+          - aflplusplus/bin/afl-showmap
+          - aflplusplus/bin/afl-cmin
+          - aflplusplus/bin/afl-tmin
+          - aflplusplus/lib/afl/afl-compiler-rt.o
+    linux-arm64: *afl
   extra:
     linux-x64:
       # Rust 1.99.1 (cargo-fuzz, the Rust and smart-contract scanners): by the sha256 in
@@ -217,6 +257,15 @@ install:
         size: 196620
         unpack: deb
         to: sysroot
+      # AFL++ 5.03c (AGPL-3.0-or-later; aflpp and the fuzzing skills): published only as
+      # source, so its release's source archive (GitHub's archive of the tag, pinned by its
+      # sha256 as downloaded on 2026-11-21) is built here (install.builds below).
+      - url: https://github.com/AFLplusplus/AFLplusplus/archive/refs/tags/v5.03c.tar.gz
+        sha256: 07f089e8591209862898c770a569d8e2b74b459fe967db323fc6a3924dcc82b5
+        size: 3461864
+        unpack: tar.gz
+        to: aflplusplus-src
+        strip: 1
     linux-arm64:
       # Rust 1.99.1 (cargo-fuzz, the Rust and smart-contract scanners): by the sha256 in
       # channel-rust-1.99.1.toml.
@@ -340,6 +389,15 @@ install:
         size: 194068
         unpack: deb
         to: sysroot
+      # AFL++ 5.03c (AGPL-3.0-or-later; aflpp and the fuzzing skills): published only as
+      # source, so its release's source archive (GitHub's archive of the tag, pinned by its
+      # sha256 as downloaded on 2026-11-21) is built here (install.builds below).
+      - url: https://github.com/AFLplusplus/AFLplusplus/archive/refs/tags/v5.03c.tar.gz
+        sha256: 07f089e8591209862898c770a569d8e2b74b459fe967db323fc6a3924dcc82b5
+        size: 3461864
+        unpack: tar.gz
+        to: aflplusplus-src
+        strip: 1
     darwin-x64:
       # Rust 1.99.1 (cargo-fuzz, the Rust and smart-contract scanners): by the sha256 in
       # channel-rust-1.99.1.toml.
@@ -726,14 +784,15 @@ pack:
       path: plugins/testing-handbook-skills/skills/address-sanitizer
       risk: R1
       note: >-
-        Its AFL++ steps need AFL++, which publishes no build (only source and a Docker image);
-        Clang, GCC where present and Rust run here.
+        AFL++ (built from its source on Linux), Clang and Rust run here; GCC is not given (Clang
+        builds every sanitizer).
     - name: aflpp
       path: plugins/testing-handbook-skills/skills/aflpp
       risk: R1
       note: >-
-        AFL++ publishes no build, only its source and a Docker image, and a run has no Docker, so
-        its fuzzing steps do not run here.
+        AFL++ 5.03c is built from its pinned source on Linux (afl-fuzz, afl-clang-fast,
+        afl-clang-lto, afl-cmin and the rest); its QEMU, Unicorn and Frida binary-only modes are
+        not built, and on macOS AFL++ is not given.
     - name: atheris
       path: plugins/testing-handbook-skills/skills/atheris
       risk: R1
@@ -750,13 +809,13 @@ pack:
       path: plugins/testing-handbook-skills/skills/fuzzing-dictionary
       risk: R1
       note: >-
-        Its AFL++ steps need AFL++, which publishes no build (only source and a Docker image).
+        Its AFL++ steps run with AFL++, built from its pinned source on Linux.
     - {name: fuzzing-obstacles, path: plugins/testing-handbook-skills/skills/fuzzing-obstacles, risk: R1}
     - name: harness-writing
       path: plugins/testing-handbook-skills/skills/harness-writing
       risk: R1
       note: >-
-        Its AFL++ steps need AFL++, which publishes no build (only source and a Docker image).
+        Its AFL++ steps run with AFL++, built from its pinned source on Linux.
     - {name: libafl, path: plugins/testing-handbook-skills/skills/libafl, risk: R1}
     - {name: libfuzzer, path: plugins/testing-handbook-skills/skills/libfuzzer, risk: R1}
     - name: ossfuzz
@@ -849,6 +908,25 @@ pack:
       # Ubuntu's valgrind is a script that starts valgrind.bin beside itself; the program itself.
       valgrind: sysroot/usr/bin/valgrind.bin
       make: sysroot/usr/bin/make
+      # AFL++, built here from its pinned source (install.builds).
+      afl-fuzz: aflplusplus/bin/afl-fuzz
+      afl-cc: aflplusplus/bin/afl-cc
+      afl-c++: aflplusplus/bin/afl-c++
+      afl-clang-fast: aflplusplus/bin/afl-clang-fast
+      afl-clang-fast++: aflplusplus/bin/afl-clang-fast++
+      afl-clang-lto: aflplusplus/bin/afl-clang-lto
+      afl-clang-lto++: aflplusplus/bin/afl-clang-lto++
+      afl-showmap: aflplusplus/bin/afl-showmap
+      afl-tmin: aflplusplus/bin/afl-tmin
+      afl-cmin: aflplusplus/bin/afl-cmin
+      afl-cmin.bash: aflplusplus/bin/afl-cmin.bash
+      afl-analyze: aflplusplus/bin/afl-analyze
+      afl-gotcpu: aflplusplus/bin/afl-gotcpu
+      afl-plot: aflplusplus/bin/afl-plot
+      afl-whatsup: aflplusplus/bin/afl-whatsup
+      afl-addseeds: aflplusplus/bin/afl-addseeds
+      afl-system-config: aflplusplus/bin/afl-system-config
+      afl-persistent-config: aflplusplus/bin/afl-persistent-config
     linux-arm64: *linux
     darwin-x64:
       java: jdk/Contents/Home/bin/java
@@ -877,7 +955,8 @@ pack:
   python: venv
   brief: brief.md
   # Its tools' own switches: no telemetry, update checks or first-run messages; Valgrind's
-  # tools from its installation; Cargo's parallel build jobs capped to fit its memory.
+  # tools from its installation; Cargo's parallel build jobs capped to fit its memory; AFL++
+  # without the system settings only root can change.
   env:
     SEMGREP_SEND_METRICS: "off"
     SEMGREP_ENABLE_VERSION_CHECK: "0"
@@ -891,6 +970,11 @@ pack:
     CARGO_BUILD_JOBS: "4"
     CARGO_TERM_COLOR: never
     VALGRIND_LIB: "{install}/sysroot/usr/libexec/valgrind"
+    # AFL++'s own documented switches for a computer whose settings it may not change (a
+    # sandbox cannot run afl-system-config as root): no CPU frequency check, and no refusal
+    # when crashes are handed to the system's crash reporter rather than kept as core files.
+    AFL_SKIP_CPUFREQ: "1"
+    AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES: "1"
     DO_NOT_TRACK: "1"
 # Its GitHub account, connected by the person in this entry's Setup, for gh.
 accounts: [github]
