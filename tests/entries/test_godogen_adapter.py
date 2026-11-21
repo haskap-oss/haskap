@@ -406,8 +406,14 @@ def test_the_broker_names_its_libraries_to_the_hosts_builds(tmp_path, monkeypatc
     # After the host's own, never before; never where programs are loaded from.
     assert env["PKG_CONFIG_PATH"] == f"/host/pc:{lib}/pkgconfig"
     assert env["LIBRARY_PATH"] == str(lib) and "LD_LIBRARY_PATH" not in env
-    # A folder that is not in its installation is refused.
+    # A folder this installation does not have (another computer's) is not named; one that
+    # leads out of the installation is refused.
     shutil.rmtree(inst / "sysroot")
+    _cmd, env, _tok = b.command(req, display=_Screen())
+    assert env["PKG_CONFIG_PATH"] == "/host/pc" and "LIBRARY_PATH" not in env
+    (tmp_path / "outside").mkdir()
+    (inst / "sysroot" / "usr" / "lib").mkdir(parents=True)
+    (inst / "sysroot" / "usr" / "lib" / "x86_64-linux-gnu").symlink_to(tmp_path / "outside")
     with pytest.raises(broker.Refused, match="not in its installation"):
         b.command(req, display=_Screen())
 

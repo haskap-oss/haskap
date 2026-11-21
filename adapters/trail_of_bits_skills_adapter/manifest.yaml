@@ -1,26 +1,43 @@
 # adapters/trail_of_bits_skills_adapter/manifest.yaml
 # Trail of Bits Skills: security review skills from Trail of Bits (trailofbits/skills), run on
-# a host agent, unmodified at the pinned commit in catalog_upstream/trail-of-bits-skills.
+# a host agent, unmodified at the pinned commit in catalog_upstream/trail-of-bits-skills, with
+# the tools they run.
 # A skill pack (harness.entries.packs): its skills are offered read-only to a host agent
-# entry, which does the work under the host's adapter and Haskap's controls. It installs
-# nothing of its own. Its licence is CC BY-SA 4.0, a free (DFSG) copyleft licence
-# (harness.entries.areas: main); it is run unmodified.
+# entry, which does the work under the host's adapter and Haskap's controls. Its licence is
+# CC BY-SA 4.0, a free (DFSG) copyleft licence (harness.entries.areas: main); it is run
+# unmodified.
 #
 # Imported whole (scripts/upstream_import.py, 2026-11-20): every plugin and the licence. All
-# 97 of its skills are offered: security review methods, the testing handbook's fuzzing and
-# sanitizer guides, smart-contract scanners, static analysis, patching and regression
-# hunting, Trailmark's code graphs, and its general engineering skills. The two SKILL.md files
-# under code-improver/tests/fixtures (review-pr, panel-review) are kept but not offered: they
-# are fixtures of code-improver's own tests, not skills of the pack.
-# What its skills run that a run does not give (each skill's note says which): Semgrep,
-# CodeQL, the fuzzers and sanitizers (AFL++, libFuzzer, LibAFL, cargo-fuzz), Rust, Go, Java,
-# .NET, Slither, Echidna, Foundry, Lean, ProVerif, YARA, apktool and Burp Suite are not
-# installed by Haskap (their steps work only where this computer has the program, run in the
-# jail with every command checked); packages fetched from PyPI or npm at run time (uv run),
-# GitHub through gh with your sign-in, a second model's review (second-opinion) and its
-# plugins' own slash commands, sub-agents and Workflow scripts are not given. variant-analysis
-# searches with grep and reading where Semgrep or CodeQL is not there (the catalog's Opengrep
-# entry runs rules on their own).
+# 97 of its skills are offered. The two SKILL.md files under code-improver/tests/fixtures
+# (review-pr, panel-review) are kept but not offered: they are fixtures of code-improver's own
+# tests, not skills of the pack.
+# The tools its skills run are installed with it (install.method release), each the project's
+# own published build for each computer it publishes for, checked against its pinned sha256,
+# on its host's PATH (pack.tools, pack.platform_tools), all open source: uv; Semgrep CE
+# (LGPL-2.1), Slither (AGPL-3.0) with crytic-compile and solc-select, Trailmark and
+# yara-python in its own Python (pack.python); LLVM 23.1.5 (Apache-2.0 WITH LLVM-exception:
+# Clang, libFuzzer, the sanitizers, LLD, lldb; no macOS x86-64 build is published); Rust
+# 1.99.1; Go 1.27.4; Temurin JDK 25 (GPL-2.0 with the Classpath exception) and Maven 3.9.16
+# (Apache-2.0); the .NET 9 SDK (MIT); Node.js 24.21.0 (MIT); Ruby 3.4.5 (Ruby licence or
+# BSD-2-Clause, Homebrew's portable build); Foundry 1.10.0 (MIT or Apache-2.0); Echidna 2.4.0
+# (AGPL-3.0); Lean 4.36.0 (Apache-2.0); YARA-X 1.24.0 (BSD-3-Clause); GitHub CLI 2.105.0
+# (MIT); apktool 3.0.3 (Apache-2.0); CMake 4.4.4 and Ninja 1.13.2; and on Linux Valgrind 3.26.0
+# (GPL-2.0) and GNU Make 4.4.1 (GPL-3.0) from Ubuntu 26.04's packages.
+# What a skill fetches when it runs (PyPI packages through uv, crates, npm and Go modules,
+# Maven Central, Solidity compilers, Semgrep's rule registry, Lean's Mathlib cache, a target
+# app's Firebase endpoints) comes through the public-web way out (network.web), each
+# connection checked, recorded and counted. gh works with the person's GitHub account once
+# they connect it in the entry's Setup (accounts: github).
+# Not installed, each for its reason (the skills that use them say which steps):
+# * CodeQL: its CLI's licence (GitHub's CodeQL Terms and Conditions) is not open source, so it
+#   is the catalog's CodeQL entry, in the non-free area (adapters/codeql_adapter), not part of
+#   this pack (main never needs non-free).
+# * AFL++: it publishes no build, only its source and a Docker image, and a run has no
+#   container daemon (Docker, kind).
+# * ProVerif: published only as OCaml source.
+# * Burp Suite: proprietary, downloaded and licensed by the person from PortSwigger.
+# * Its plugins' slash commands, sub-agents and Workflow scripts (Claude Code's Workflow tool),
+#   and second-opinion's Codex or Antigravity sign-ins: its host does those steps itself.
 schema: 1
 id: trail-of-bits-skills
 name: Trail of Bits Skills
@@ -43,7 +60,520 @@ upstream:
 source:
   path: catalog_upstream/trail-of-bits-skills
 install:
-  method: none
+  # Every tool its skills run, each the project's own published build for each computer,
+  # checked against its pinned sha256 (the project's checksums, or GitHub's digest of the
+  # release asset, when pinned). uv first: the same path on every computer.
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-unknown-linux-gnu.tar.gz
+      sha256: 9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6
+      size: 19906150
+      unpack: tar.gz
+      to: uv
+      strip: 1
+    linux-arm64:
+      url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-aarch64-unknown-linux-gnu.tar.gz
+      sha256: 6524bd338177ed50d035d39354e12545e993bbeba2ecbddf0480c5b3a81d313f
+      size: 18965616
+      unpack: tar.gz
+      to: uv
+      strip: 1
+    darwin-x64:
+      url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-apple-darwin.tar.gz
+      sha256: 960da44cb4b73685206ddd250b19e0a117fa41095710c1038f081f5cb613efb4
+      size: 21263712
+      unpack: tar.gz
+      to: uv
+      strip: 1
+    darwin-arm64:
+      url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-aarch64-apple-darwin.tar.gz
+      sha256: 50487ae565ccd96e499056b4674d438f4c53170202617b4c759defe0c6a1b544
+      size: 17044217
+      unpack: tar.gz
+      to: uv
+      strip: 1
+  program: uv/uv
+  extra:
+    linux-x64:
+      # Rust 1.99.1 (cargo-fuzz, the Rust and smart-contract scanners): by the sha256 in
+      # channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: e3b36c4c7ec3486c059d8067ff48787676612007123aad7a4e8ec12c48ee9ba2
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 458339712a058e52cc4522ff9ef8b59cd1ea1340312216cd94194c464a3f6dc5
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4 (cosmos-vulnerability-scanner, Trailmark's Go): go.dev/dl's sha256.
+      - url: https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+        sha256: 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+        size: 70680823
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Temurin JDK 25.0.5.1+2 (Java targets, apktool, Maven): Adoptium's sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
+        sha256: 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
+        size: 141362230
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # The .NET 9 SDK 9.0.319 (constant-time-analysis' .NET): Microsoft's sha512 checked.
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-linux-x64.tar.gz
+        sha256: 13da1dc8296dd1fc12067923a3e3e333dd928a87fbfe72846c65546a5416508b
+        unpack: tar.gz
+        to: dotnet
+      # LLVM 23.1.5 (Clang, libFuzzer, the sanitizers, LLD, lldb, coverage tools):
+      # GitHub's sha256 of the release asset.
+      - url: https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/LLVM-23.1.5-Linux-X64.tar.xz
+        sha256: f72edb0b36580ece7f52e23858f00c18fad4e87395ea7ad05d7e55c39f8fc78a
+        size: 2014093084
+        unpack: tar.xz
+        to: llvm
+        strip: 1
+      # Lean 4.36.0 with Lake (writing-lean-proofs): GitHub's sha256.
+      - url: https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.zip
+        sha256: 92a996be487b48e1c2f2985be6b150490475c94d02f5a5e26665a9dab780902a
+        size: 946865949
+        unpack: zip
+        to: lean
+        strip: 1
+      # Foundry 1.10.0 (forge, cast, anvil, chisel) and Echidna 2.4.0: GitHub's sha256.
+      - url: https://github.com/foundry-rs/foundry/releases/download/v1.10.0/foundry_v1.10.0_linux_amd64.tar.gz
+        sha256: 90729233bd9a683b872783ae2e3217fb56876fa2a3c37185f13e39dca8525041
+        size: 129959552
+        unpack: tar.gz
+        to: foundry
+      - url: https://github.com/crytic/echidna/releases/download/v2.4.0/echidna-2.4.0-x86_64-linux.tar.gz
+        sha256: a77a90501dd6269e12807156e9d409b160ce0c87fbb36fe323a896a4fb7a2d1d
+        size: 10459588
+        unpack: tar.gz
+        to: echidna
+      # YARA-X 1.24.0 (`yr`, yara-rule-authoring): GitHub's sha256.
+      - url: https://github.com/VirusTotal/yara-x/releases/download/v1.24.0/yara-x-v1.24.0-x86_64-unknown-linux-gnu.tar.gz
+        sha256: b98628160a5dcbb6afcbba6886b0f4a275df930923ae3bb3553d83115744fb29
+        size: 10387870
+        unpack: tar.gz
+        to: yara-x
+      # GitHub CLI 2.105.0 (gh-cli, github-triage): GitHub's sha256.
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_linux_amd64.tar.gz
+        sha256: 79e7ab5db738c48777b696e374f8b428f0647debfb424f44d2f426370407fe2f
+        size: 15050573
+        unpack: tar.gz
+        to: gh
+        strip: 1
+      # Ruby 3.4.5 (ruzzy, open-sourcing's gems): Homebrew's portable Ruby, built to run
+      # from any folder; GitHub's sha256.
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.5/portable-ruby-3.4.5.x86_64_linux.bottle.tar.gz
+        sha256: 5ea0e3a30feef0743da5a2924c8a71baead1b9f1d571afbd675bc556e59705f5
+        size: 13786653
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      # Node.js 24.21.0 (Haskap's own pin, the npm steps): by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+      # CMake 4.4.4 and Ninja 1.13.2: Haskap's own pins (config/toolchains.yaml).
+      - url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-linux-x86_64.tar.gz
+        sha256: e5bb807f7728cb60cd8b27ebc97a2edb469b68655f21e844a600c3575b76f5bb
+        unpack: tar.gz
+        to: cmake
+        strip: 1
+      - url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip
+        sha256: 5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6
+        unpack: zip
+        to: ninja
+      # Valgrind 3.26.0 (constant-time-testing's Timecop) and GNU Make 4.4.1: Ubuntu
+      # 26.04's packages, by the sha256 in its archive's Packages index.
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/v/valgrind/valgrind_3.26.0-0ubuntu1_amd64.deb
+        sha256: 70b10c31307700a388262baa9cff7a3b27814a9716b6f19e8f748a56bcbfa442
+        size: 15654046
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/m/make-dfsg/make_4.4.1-3_amd64.deb
+        sha256: a86f39d57a32b7c919c0ad721fc2f17ab533a42fda348c8d81a4eea1577a014f
+        size: 196620
+        unpack: deb
+        to: sysroot
+    linux-arm64:
+      # Rust 1.99.1 (cargo-fuzz, the Rust and smart-contract scanners): by the sha256 in
+      # channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 26b3200b1461921415927abf7fe410202a6eda2db3e419abde59e0abfcd93fc2
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 3bea76c26dcf30c176c0a8a8cc283eb59fabd754e24a68b4ca0701e5f3245f6b
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4 (cosmos-vulnerability-scanner, Trailmark's Go): go.dev/dl's sha256.
+      - url: https://go.dev/dl/go1.27.4.linux-arm64.tar.gz
+        sha256: 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
+        size: 67129258
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Temurin JDK 25.0.5.1+2 (Java targets, apktool, Maven): Adoptium's sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz
+        sha256: c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984
+        size: 140197557
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # The .NET 9 SDK 9.0.319 (constant-time-analysis' .NET): Microsoft's sha512 checked.
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-linux-arm64.tar.gz
+        sha256: 5fcd8149d5cdd3364c1727454e641b5f73e353b85ec9379d951c4a71dfef7601
+        size: 213605881
+        unpack: tar.gz
+        to: dotnet
+      # LLVM 23.1.5 (Clang, libFuzzer, the sanitizers, LLD, lldb, coverage tools):
+      # GitHub's sha256 of the release asset.
+      - url: https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/LLVM-23.1.5-Linux-ARM64.tar.xz
+        sha256: 44f1e4b7a125b2763d56386a199928dd57ec32e151cc6042dce2f7b0da7bb651
+        size: 1828141344
+        unpack: tar.xz
+        to: llvm
+        strip: 1
+      # Lean 4.36.0 with Lake (writing-lean-proofs): GitHub's sha256.
+      - url: https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux_aarch64.zip
+        sha256: 3f738f79418929e215b69661c7cc34dba193ee1db648cb9b5020efbd9118bab6
+        size: 949588252
+        unpack: zip
+        to: lean
+        strip: 1
+      # Foundry 1.10.0 (forge, cast, anvil, chisel) and Echidna 2.4.0: GitHub's sha256.
+      - url: https://github.com/foundry-rs/foundry/releases/download/v1.10.0/foundry_v1.10.0_linux_arm64.tar.gz
+        sha256: 1ab8802cd11919914ee36ac57c6ca19b27a4b9b0a749f6fe2b9771f78fc83ec0
+        size: 139376197
+        unpack: tar.gz
+        to: foundry
+      - url: https://github.com/crytic/echidna/releases/download/v2.4.0/echidna-2.4.0-aarch64-linux.tar.gz
+        sha256: 9fd8536a7f6510b3177dd3f93d3b78c8c25883d4a1f4fda0ee6939c6ed59df65
+        size: 10177302
+        unpack: tar.gz
+        to: echidna
+      # YARA-X 1.24.0 (`yr`, yara-rule-authoring): GitHub's sha256.
+      - url: https://github.com/VirusTotal/yara-x/releases/download/v1.24.0/yara-x-v1.24.0-aarch64-unknown-linux-gnu.tar.gz
+        sha256: 65ec287b7acb8fd815fe2ff4097f35937abeefe93427f49f68686e1394acecd8
+        size: 9309114
+        unpack: tar.gz
+        to: yara-x
+      # GitHub CLI 2.105.0 (gh-cli, github-triage): GitHub's sha256.
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_linux_arm64.tar.gz
+        sha256: b1278c75107423d818f1937fd92cafc9e5e9b606631568f68d7fb816f5885a02
+        size: 13684308
+        unpack: tar.gz
+        to: gh
+        strip: 1
+      # Ruby 3.4.5 (ruzzy, open-sourcing's gems): Homebrew's portable Ruby, built to run
+      # from any folder; GitHub's sha256.
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.5/portable-ruby-3.4.5.arm64_linux.bottle.tar.gz
+        sha256: 58ab194fb0513e8d3f5a3b9a8658cb9909438b405308bf898508eed2b83afc7d
+        size: 14124269
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      # Node.js 24.21.0 (Haskap's own pin, the npm steps): by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+      # CMake 4.4.4 and Ninja 1.13.2: Haskap's own pins (config/toolchains.yaml).
+      - url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-linux-aarch64.tar.gz
+        sha256: a1b6cc63636a0e55c63257cf3315a8a5f129e42fade25db1afea4ff8ab06f25e
+        unpack: tar.gz
+        to: cmake
+        strip: 1
+      - url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux-aarch64.zip
+        sha256: fd2cacc8050a7f12a16a2e48f9e06fca5c14fc4c2bee2babb67b58be17a607fc
+        unpack: zip
+        to: ninja
+      # Valgrind 3.26.0 (constant-time-testing's Timecop) and GNU Make 4.4.1: Ubuntu
+      # 26.04's packages, by the sha256 in its archive's Packages index.
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/v/valgrind/valgrind_3.26.0-0ubuntu1_arm64.deb
+        sha256: c0c8e59b65d0cccf096f1d68187cb96b7ce34f880ae566eef7e97685a8427194
+        size: 9563596
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/m/make-dfsg/make_4.4.1-3_arm64.deb
+        sha256: f6221e4b7865332ef903bbfb5763c8e2c0aa98ecf2ee78cc73ba59ad6504d077
+        size: 194068
+        unpack: deb
+        to: sysroot
+    darwin-x64:
+      # Rust 1.99.1 (cargo-fuzz, the Rust and smart-contract scanners): by the sha256 in
+      # channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 203feef2c2165d7dda1f30ccf75590f72a6abc52ce259ed1c418de84a6887698
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 484d5b88b424ddd29df196e1eb9420c8335bb5fac90a3c37140253345a8c65c4
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 6636dabcec164909d1c6eb9e2c596148787c84f7d3a02ff68a141569077f80b5
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 06491b425e02612479c30ad9a49f72f88bc8e033310ec8cc238a15eafecf91b7
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: b5810174b696eaa05dd4ffd5b24c40a33c6d4bccc05fb72264006b7bfefb8c5d
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4 (cosmos-vulnerability-scanner, Trailmark's Go): go.dev/dl's sha256.
+      - url: https://go.dev/dl/go1.27.4.darwin-amd64.tar.gz
+        sha256: 2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43
+        size: 71756705
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Temurin JDK 25.0.5.1+2 (Java targets, apktool, Maven): Adoptium's sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_mac_hotspot_25.0.5.1_2.tar.gz
+        sha256: b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36
+        size: 120339006
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # The .NET 9 SDK 9.0.319 (constant-time-analysis' .NET): Microsoft's sha512 checked.
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-osx-x64.tar.gz
+        sha256: ca3d42c0dad4823d68166cc8a13a0c3fa0170c6097e09c0df030d24e0429f767
+        size: 216038890
+        unpack: tar.gz
+        to: dotnet
+      # Lean 4.36.0 with Lake (writing-lean-proofs): GitHub's sha256.
+      - url: https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-darwin.zip
+        sha256: 39d519550cc574ff8814f5a7d3da9bcc8fd8e27c37ac79ef75a23b66b18fa5e2
+        size: 917230342
+        unpack: zip
+        to: lean
+        strip: 1
+      # Foundry 1.10.0 (forge, cast, anvil, chisel) and Echidna 2.4.0: GitHub's sha256.
+      - url: https://github.com/foundry-rs/foundry/releases/download/v1.10.0/foundry_v1.10.0_darwin_amd64.tar.gz
+        sha256: 2eb2cec0fac81589761342753dc9829504e303730724798cf34f26155dff6492
+        size: 141775963
+        unpack: tar.gz
+        to: foundry
+      - url: https://github.com/crytic/echidna/releases/download/v2.4.0/echidna-2.4.0-x86_64-macos.tar.gz
+        sha256: fbf5d993102315ec16b82c2d70713621f70f7388681bf55fc894b9917824ca19
+        size: 11687486
+        unpack: tar.gz
+        to: echidna
+      # YARA-X 1.24.0 (`yr`, yara-rule-authoring): GitHub's sha256.
+      - url: https://github.com/VirusTotal/yara-x/releases/download/v1.24.0/yara-x-v1.24.0-x86_64-apple-darwin.tar.gz
+        sha256: 20edd3f0a6ace6cbd5d5302b77ddca51f22abaae0153bc26dfde9aded561a6fc
+        size: 9506401
+        unpack: tar.gz
+        to: yara-x
+      # GitHub CLI 2.105.0 (gh-cli, github-triage): GitHub's sha256.
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_macOS_amd64.zip
+        sha256: 23602cbccbbdc6285a8520745b714cb927ce2ca621779373c2a20cd8e33fda66
+        size: 15734736
+        unpack: zip
+        to: gh
+        strip: 1
+      # Ruby 3.4.5 (ruzzy, open-sourcing's gems): Homebrew's portable Ruby, built to run
+      # from any folder; GitHub's sha256.
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.5/portable-ruby-3.4.5.el_capitan.bottle.tar.gz
+        sha256: 0c78b38f22fb9b42df6918db00e6f5a80d5b35164f910ffe4c89159326ae98cf
+        size: 11730364
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      # Node.js 24.21.0 (Haskap's own pin, the npm steps): by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.gz
+        sha256: 1462cb3b3046b815cf8ea436d3da450ec1a9f11dac7e5a46b0ada5305d7e8097
+        unpack: tar.gz
+        to: node
+        strip: 1
+      # CMake 4.4.4 and Ninja 1.13.2: Haskap's own pins (config/toolchains.yaml).
+      - url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-macos-universal.tar.gz
+        sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
+        unpack: tar.gz
+        to: cmake
+        strip: 1
+      - url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip
+        sha256: c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b
+        unpack: zip
+        to: ninja
+    darwin-arm64:
+      # Rust 1.99.1 (cargo-fuzz, the Rust and smart-contract scanners): by the sha256 in
+      # channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: 23948a0a9c162fd2952defb3fb0462c44e8fcfd1a4ab8a274a1e1bdb2cf810a3
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: fe79d6ab5a0321de26463999d8c112b8ad3eafbcbcf822d66a2300b45dde1031
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: 685e563d94db1f003ffa5f5831439eec02569b9950b69867953c8213269c1eaf
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: 8b80dda570f140ee9ced8799294e812bba847a025f185bae4cba85a2ba235570
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: c463f31831196702fc544900a0dc4c1837905327507fbec751fe46e59ca098bf
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4 (cosmos-vulnerability-scanner, Trailmark's Go): go.dev/dl's sha256.
+      - url: https://go.dev/dl/go1.27.4.darwin-arm64.tar.gz
+        sha256: 91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4
+        size: 68231011
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Temurin JDK 25.0.5.1+2 (Java targets, apktool, Maven): Adoptium's sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz
+        sha256: 248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b
+        size: 136452381
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # The .NET 9 SDK 9.0.319 (constant-time-analysis' .NET): Microsoft's sha512 checked.
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-osx-arm64.tar.gz
+        sha256: 30b3126faca7e6e2d0c6b6a7636cf726bcfa0243c2eec86350f85a235f25ffa0
+        size: 210621890
+        unpack: tar.gz
+        to: dotnet
+      # LLVM 23.1.5 (Clang, libFuzzer, the sanitizers, LLD, lldb, coverage tools):
+      # GitHub's sha256 of the release asset.
+      - url: https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/LLVM-23.1.5-macOS-ARM64.tar.xz
+        sha256: aba592b4a15e8f90c634c5367b51ec8418b8bcd2829865db331a17dc9418dcff
+        size: 1569733272
+        unpack: tar.xz
+        to: llvm
+        strip: 1
+      # Lean 4.36.0 with Lake (writing-lean-proofs): GitHub's sha256.
+      - url: https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-darwin_aarch64.zip
+        sha256: 35ea8a8eba3d014feb16414610454322f6aad7679f8f0d9f09fb63754bb16e39
+        size: 904277698
+        unpack: zip
+        to: lean
+        strip: 1
+      # Foundry 1.10.0 (forge, cast, anvil, chisel) and Echidna 2.4.0: GitHub's sha256.
+      - url: https://github.com/foundry-rs/foundry/releases/download/v1.10.0/foundry_v1.10.0_darwin_arm64.tar.gz
+        sha256: 884b2c0c1e5d73f903897a496e7516814fe68b27d2b7df1088e60e4a5ba9ef1a
+        size: 129813540
+        unpack: tar.gz
+        to: foundry
+      - url: https://github.com/crytic/echidna/releases/download/v2.4.0/echidna-2.4.0-aarch64-macos.tar.gz
+        sha256: e4b8270fa5775aef5ac25f68a412d42a44ea4515e3b754a0083aa77fb839f458
+        size: 33317258
+        unpack: tar.gz
+        to: echidna
+      # YARA-X 1.24.0 (`yr`, yara-rule-authoring): GitHub's sha256.
+      - url: https://github.com/VirusTotal/yara-x/releases/download/v1.24.0/yara-x-v1.24.0-aarch64-apple-darwin.tar.gz
+        sha256: 20f8231df466a24e2c15db82dc4001c76dd52c3d38ef9cda72e04b4f50d9e0a6
+        size: 8474604
+        unpack: tar.gz
+        to: yara-x
+      # GitHub CLI 2.105.0 (gh-cli, github-triage): GitHub's sha256.
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_macOS_arm64.zip
+        sha256: 2a5d03103ae444927383b93d9ffd65579a26e2eb900ce1cf11f55258d5319ded
+        size: 14135394
+        unpack: zip
+        to: gh
+        strip: 1
+      # Ruby 3.4.5 (ruzzy, open-sourcing's gems): Homebrew's portable Ruby, built to run
+      # from any folder; GitHub's sha256.
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.5/portable-ruby-3.4.5.arm64_big_sur.bottle.tar.gz
+        sha256: 20fa657858e44a4b39171d6e4111f8a9716eb62a78ebbd1491d94f90bb7b830a
+        size: 12126160
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      # Node.js 24.21.0 (Haskap's own pin, the npm steps): by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.gz
+        sha256: bed7eea5325e1108f32ce5228ddd6a5f0f08a499ee42aa7442aea583702f6057
+        unpack: tar.gz
+        to: node
+        strip: 1
+      # CMake 4.4.4 and Ninja 1.13.2: Haskap's own pins (config/toolchains.yaml).
+      - url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-macos-universal.tar.gz
+        sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
+        unpack: tar.gz
+        to: cmake
+        strip: 1
+      - url: https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip
+        sha256: c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b
+        unpack: zip
+        to: ninja
+  data:
+    # Maven 3.9.16 (CodeQL's and the Java targets' builds): Apache's sha512 checked when pinned.
+    - url: https://dlcdn.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.tar.gz
+      sha256: 80ffca22aed9e8b9713a232f3394fd81d7f20322df75efdb2b047dbd3e3a23bb
+      size: 9278065
+      unpack: tar.gz
+      to: maven
+      strip: 1
+    # apktool 3.0.3 (firebase-apk-scanner), run as `java -jar`: GitHub's sha256.
+    - url: https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
+      sha256: dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423
+      size: 15478013
+      unpack: file
+      to: apktool/apktool.jar
+  # Its skills' Python: Semgrep, Slither with crytic-compile and solc-select, Trailmark and
+  # yara-python (requirements.in says what and why), every wheel by its hash.
+  lockfile: requirements.lock
+  python: "3.12"
+  # Its skills are read from the pinned source; nothing of it is installed as a package.
+  source_use: path
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -57,10 +587,10 @@ pack:
     - {name: vulnerability-triage-brocards, path: plugins/vulnerability-triage-brocards/skills/vulnerability-triage-brocards, risk: R0}
     - name: agentic-actions-auditor
       path: plugins/agentic-actions-auditor/skills/agentic-actions-auditor
-      risk: R1
+      risk: R2
       note: >-
-        It reads workflow files in the working copy; fetching them from GitHub with gh needs
-        your GitHub sign-in, which is not given.
+        It reads workflow files in the working copy, and fetches them from GitHub with gh and your
+        GitHub account once you connect it in this entry's Setup.
     - name: audit-context-building
       path: plugins/audit-context-building/skills/audit-context-building
       risk: R0
@@ -68,58 +598,28 @@ pack:
         Its plugin's slash command and sub-agents, which it routes the work to through Claude
         Code's Workflow tool, are not given; its host does the steps itself.
     - {name: algorand-vulnerability-scanner, path: plugins/building-secure-contracts/skills/algorand-vulnerability-scanner, risk: R0}
-    - name: audit-prep-assistant
-      path: plugins/building-secure-contracts/skills/audit-prep-assistant
-      risk: R1
-      note: >-
-        It runs Slither, which Haskap does not install, so those steps work only where this
-        computer has them.
-    - name: cairo-vulnerability-scanner
-      path: plugins/building-secure-contracts/skills/cairo-vulnerability-scanner
-      risk: R1
-      note: >-
-        It runs Rust (cargo), which Haskap does not install, so those steps work only where this
-        computer has them.
+    - {name: audit-prep-assistant, path: plugins/building-secure-contracts/skills/audit-prep-assistant, risk: R1}
+    - {name: cairo-vulnerability-scanner, path: plugins/building-secure-contracts/skills/cairo-vulnerability-scanner, risk: R1}
     - {name: code-maturity-assessor, path: plugins/building-secure-contracts/skills/code-maturity-assessor, risk: R0}
-    - name: cosmos-vulnerability-scanner
-      path: plugins/building-secure-contracts/skills/cosmos-vulnerability-scanner
-      risk: R1
-      note: >-
-        It runs Go, which Haskap does not install, so those steps work only where this computer
-        has them.
+    - {name: cosmos-vulnerability-scanner, path: plugins/building-secure-contracts/skills/cosmos-vulnerability-scanner, risk: R1}
     - {name: guidelines-advisor, path: plugins/building-secure-contracts/skills/guidelines-advisor, risk: R0}
-    - name: secure-workflow-guide
-      path: plugins/building-secure-contracts/skills/secure-workflow-guide
-      risk: R1
-      note: >-
-        It runs Slither, which Haskap does not install, so those steps work only where this
-        computer has them.
+    - {name: secure-workflow-guide, path: plugins/building-secure-contracts/skills/secure-workflow-guide, risk: R1}
     - {name: solana-vulnerability-scanner, path: plugins/building-secure-contracts/skills/solana-vulnerability-scanner, risk: R0}
-    - name: substrate-vulnerability-scanner
-      path: plugins/building-secure-contracts/skills/substrate-vulnerability-scanner
-      risk: R1
-      note: >-
-        It runs Rust (cargo), which Haskap does not install, so those steps work only where this
-        computer has them.
-    - name: token-integration-analyzer
-      path: plugins/building-secure-contracts/skills/token-integration-analyzer
-      risk: R1
-      note: >-
-        It runs Slither, which Haskap does not install, so those steps work only where this
-        computer has them.
+    - {name: substrate-vulnerability-scanner, path: plugins/building-secure-contracts/skills/substrate-vulnerability-scanner, risk: R1}
+    - {name: token-integration-analyzer, path: plugins/building-secure-contracts/skills/token-integration-analyzer, risk: R1}
     - {name: ton-vulnerability-scanner, path: plugins/building-secure-contracts/skills/ton-vulnerability-scanner, risk: R0}
     - name: burpsuite-project-parser
       path: plugins/burpsuite-project-parser/skills/burpsuite-project-parser
       risk: R1
       note: >-
-        It needs Burp Suite (proprietary, not installed) with its project-file parser extension.
+        It needs Burp Suite with its project-file parser extension: Burp Suite is proprietary,
+        downloaded and licensed by you from PortSwigger, and not installed by Haskap.
     - name: c-review
       path: plugins/c-review/skills/c-review
       risk: R1
       note: >-
-        It runs its plugin's scripts with uv and Claude Code's Workflow tool; neither its
-        plugin's commands nor packages fetched from PyPI are given, so its host does the review
-        itself.
+        Its plugin's commands and Claude Code's Workflow tool are not given, so its host runs the
+        review steps itself; its scripts run with uv.
     - name: chrome-mcp-troubleshooting
       path: plugins/chrome-mcp-troubleshooting/skills/chrome-mcp-troubleshooting
       risk: R0
@@ -134,34 +634,20 @@ pack:
         tool, which is not given; its host runs the review-and-fix rounds itself.
     - name: pr-improver
       path: plugins/code-improver/skills/pr-improver
-      risk: R0
+      risk: R3
       note: >-
-        It runs its plugin's workflow through Claude Code's Workflow tool, which is not given;
-        its host runs the rounds itself, and there is no GitHub sign-in to read or comment on a
-        pull request.
+        It runs its plugin's workflow through Claude Code's Workflow tool, which is not given, so
+        its host runs the rounds itself; with your GitHub account connected it reads and comments
+        on the pull request.
     - name: skill-improver
       path: plugins/code-improver/skills/skill-improver
       risk: R0
       note: >-
         It runs its plugin's workflow through Claude Code's Workflow tool, which is not given;
         its host runs the rounds itself.
-    - name: constant-time-analysis
-      path: plugins/constant-time-analysis/skills/constant-time-analysis
-      risk: R1
-      note: >-
-        It runs make, Java and .NET, which Haskap does not install, so those steps work only
-        where this computer has them; its run has no network for uv with packages fetched from
-        PyPI.
-    - name: interpreting-culture-index
-      path: plugins/culture-index/skills/interpreting-culture-index
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
-    - name: devcontainer-setup
-      path: plugins/devcontainer-setup/skills/devcontainer-setup
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI and downloads.
+    - {name: constant-time-analysis, path: plugins/constant-time-analysis/skills/constant-time-analysis, risk: R1}
+    - {name: interpreting-culture-index, path: plugins/culture-index/skills/interpreting-culture-index, risk: R1}
+    - {name: devcontainer-setup, path: plugins/devcontainer-setup/skills/devcontainer-setup, risk: R1}
     - name: dimensional-analysis
       path: plugins/dimensional-analysis/skills/dimensional-analysis
       risk: R1
@@ -169,64 +655,40 @@ pack:
         Its steps are its plugin's sub-agent prompts, which are not given as sub-agents; its
         host follows them itself.
     - {name: dwarf-expert, path: plugins/dwarf-expert/skills/dwarf-expert, risk: R0}
-    - name: entry-point-analyzer
-      path: plugins/entry-point-analyzer/skills/entry-point-analyzer
-      risk: R1
-      note: >-
-        It runs Slither, which Haskap does not install, so those steps work only where this
-        computer has them.
+    - {name: entry-point-analyzer, path: plugins/entry-point-analyzer/skills/entry-point-analyzer, risk: R1}
     - name: firebase-apk-scanner
       path: plugins/firebase-apk-scanner/skills/firebase-apk-scanner
-      risk: R1
+      risk: R2
       note: >-
-        It runs apktool, which Haskap does not install, and checks Firebase endpoints over the
-        network, which its run does not have.
+        It runs apktool and checks the app's Firebase endpoints over the public web.
     - name: gh-cli
       path: plugins/gh-cli/skills/gh-cli
-      risk: R1
+      risk: R3
       note: >-
-        Its gh commands need GitHub's gh with your GitHub sign-in, which is not given in a run.
+        Its gh commands act on GitHub with your GitHub account once you connect it in this entry's
+        Setup.
     - name: github-triage
       path: plugins/github-triage/skills/github-triage
-      risk: R1
+      risk: R3
       note: >-
-        Its gh commands need GitHub's gh with your GitHub sign-in, which is not given in a run.
+        Its gh commands label, comment on and close issues with your GitHub account once you
+        connect it in this entry's Setup.
     - {name: goal-prompt, path: plugins/goal-prompt/skills/goal-prompt, risk: R1}
-    - name: let-fate-decide
-      path: plugins/let-fate-decide/skills/let-fate-decide
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
+    - {name: let-fate-decide, path: plugins/let-fate-decide/skills/let-fate-decide, risk: R1}
     - name: modern-cpp
       path: plugins/modern-cpp/skills/modern-cpp
       risk: R1
       note: >-
-        It runs GCC and Clang, which Haskap does not install, so those steps work only where
-        this computer has them.
-    - name: modern-python
-      path: plugins/modern-python/skills/modern-python
-      risk: R1
-      note: >-
-        It runs Rust (cargo), which Haskap does not install, so those steps work only where this
-        computer has them; its run has no network for uv with packages fetched from PyPI,
-        downloads and Python packages fetched from PyPI.
+        Its GCC steps use this computer's GCC where it has one; Clang is installed.
+    - {name: modern-python, path: plugins/modern-python/skills/modern-python, risk: R1}
     - {name: mutation-testing, path: plugins/mutation-testing/skills/mutation-testing, risk: R0}
-    - name: open-sourcing
-      path: plugins/open-sourcing/skills/open-sourcing
-      risk: R1
-      note: >-
-        It runs Ruby gems, which Haskap does not install, so those steps work only where this
-        computer has them.
+    - {name: open-sourcing, path: plugins/open-sourcing/skills/open-sourcing, risk: R1}
     - {name: implement-patch, path: plugins/patching-bugs/skills/implement-patch, risk: R0}
     - {name: patching-bugs, path: plugins/patching-bugs/skills/patching-bugs, risk: R0}
     - {name: prove-patch, path: plugins/patching-bugs/skills/prove-patch, risk: R0}
     - {name: reproduce-bug, path: plugins/patching-bugs/skills/reproduce-bug, risk: R0}
     - {name: validate-bug, path: plugins/patching-bugs/skills/validate-bug, risk: R0}
-    - name: post-patch-validation
-      path: plugins/post-patch-validation/skills/post-patch-validation
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
+    - {name: post-patch-validation, path: plugins/post-patch-validation/skills/post-patch-validation, risk: R1}
     - {name: adjudicate-regression, path: plugins/regression-hunt/skills/adjudicate-regression, risk: R0}
     - {name: hunt-regressions, path: plugins/regression-hunt/skills/hunt-regressions, risk: R0}
     - {name: prepare-regression, path: plugins/regression-hunt/skills/prepare-regression, risk: R0}
@@ -234,34 +696,16 @@ pack:
     - {name: replay-regression, path: plugins/regression-hunt/skills/replay-regression, risk: R0}
     - {name: report-regressions, path: plugins/regression-hunt/skills/report-regressions, risk: R0}
     - {name: reproduce-regression, path: plugins/regression-hunt/skills/reproduce-regression, risk: R0}
-    - name: review-walkthrough
-      path: plugins/review-walkthrough/skills/review-walkthrough
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
-    - name: rust-review
-      path: plugins/rust-review/skills/rust-review
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
+    - {name: review-walkthrough, path: plugins/review-walkthrough/skills/review-walkthrough, risk: R1}
+    - {name: rust-review, path: plugins/rust-review/skills/rust-review, risk: R1}
     - name: second-opinion
       path: plugins/second-opinion/skills/second-opinion
       risk: R0
       note: >-
         It asks Codex or Antigravity for a second review with their own sign-ins; neither is
         given in the run, so it reports that and reviews the change itself.
-    - name: semgrep-rule-creator
-      path: plugins/semgrep-rule-creator/skills/semgrep-rule-creator
-      risk: R1
-      note: >-
-        It runs Semgrep, which Haskap does not install, so those steps work only where this
-        computer has them.
-    - name: semgrep-rule-variant-creator
-      path: plugins/semgrep-rule-variant-creator/skills/semgrep-rule-variant-creator
-      risk: R1
-      note: >-
-        It runs Semgrep, which Haskap does not install, so those steps work only where this
-        computer has them.
+    - {name: semgrep-rule-creator, path: plugins/semgrep-rule-creator/skills/semgrep-rule-creator, risk: R1}
+    - {name: semgrep-rule-variant-creator, path: plugins/semgrep-rule-variant-creator/skills/semgrep-rule-variant-creator, risk: R1}
     - name: spec-to-code-compliance
       path: plugins/spec-to-code-compliance/skills/spec-to-code-compliance
       risk: R0
@@ -272,206 +716,184 @@ pack:
       path: plugins/static-analysis/skills/codeql
       risk: R1
       note: >-
-        It runs CodeQL, make, Maven, Rust (cargo) and kind, which Haskap does not install, so
-        those steps work only where this computer has them; its run has no network for uv with
-        packages fetched from PyPI.
-    - name: sarif-parsing
-      path: plugins/static-analysis/skills/sarif-parsing
-      risk: R1
-      note: >-
-        Its run has no network for npm packages fetched from the registry and uv with packages
-        fetched from PyPI.
-    - name: semgrep
-      path: plugins/static-analysis/skills/semgrep
-      risk: R1
-      note: >-
-        It runs Semgrep, which Haskap does not install, so those steps work only where this
-        computer has them; its run has no network for uv with packages fetched from PyPI.
-    - name: supply-chain-risk-auditor
-      path: plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
-      risk: R1
-      note: >-
-        Its advisory and registry lookups need the network and uv with packages fetched from
-        PyPI, which its run does not have; it audits the lockfiles it can read.
+        CodeQL itself is the catalog's CodeQL entry (non-free: its licence is not open source),
+        not part of this pack; its other steps (Maven, Rust, make) run here, and kind needs
+        Docker, which a run does not have.
+    - {name: sarif-parsing, path: plugins/static-analysis/skills/sarif-parsing, risk: R1}
+    - {name: semgrep, path: plugins/static-analysis/skills/semgrep, risk: R1}
+    - {name: supply-chain-risk-auditor, path: plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor, risk: R1}
     - name: address-sanitizer
       path: plugins/testing-handbook-skills/skills/address-sanitizer
       risk: R1
       note: >-
-        It runs Clang, GCC, AFL++ and Rust (cargo), which Haskap does not install, so those
-        steps work only where this computer has them.
+        Its AFL++ steps need AFL++, which publishes no build (only source and a Docker image);
+        Clang, GCC where present and Rust run here.
     - name: aflpp
       path: plugins/testing-handbook-skills/skills/aflpp
       risk: R1
       note: >-
-        It runs Docker, which Haskap does not install, so those steps work only where this
-        computer has them; its run has no network for downloads.
+        AFL++ publishes no build, only its source and a Docker image, and a run has no Docker, so
+        its fuzzing steps do not run here.
     - name: atheris
       path: plugins/testing-handbook-skills/skills/atheris
       risk: R1
       note: >-
-        It runs Docker, which Haskap does not install, so those steps work only where this
-        computer has them; its run has no network for uv with packages fetched from PyPI and
-        downloads.
-    - name: cargo-fuzz
-      path: plugins/testing-handbook-skills/skills/cargo-fuzz
-      risk: R1
-      note: >-
-        It runs Rust (cargo), which Haskap does not install, so those steps work only where this
-        computer has them; its run has no network for downloads.
+        Its Docker steps need Docker, which a run does not have; atheris itself installs with uv.
+    - {name: cargo-fuzz, path: plugins/testing-handbook-skills/skills/cargo-fuzz, risk: R1}
     - name: constant-time-testing
       path: plugins/testing-handbook-skills/skills/constant-time-testing
       risk: R1
       note: >-
-        It runs Valgrind, which Haskap does not install, so those steps work only where this
-        computer has them.
-    - name: coverage-analysis
-      path: plugins/testing-handbook-skills/skills/coverage-analysis
-      risk: R1
-      note: >-
-        It runs Clang, GCC, Rust (cargo) and CMake, which Haskap does not install, so those
-        steps work only where this computer has them; its run has no network for uv with
-        packages fetched from PyPI.
+        Valgrind is installed on Linux only: it publishes no build for current Macs.
+    - {name: coverage-analysis, path: plugins/testing-handbook-skills/skills/coverage-analysis, risk: R1}
     - name: fuzzing-dictionary
       path: plugins/testing-handbook-skills/skills/fuzzing-dictionary
       risk: R1
       note: >-
-        It runs AFL++, Clang and Rust (cargo), which Haskap does not install, so those steps
-        work only where this computer has them.
-    - name: fuzzing-obstacles
-      path: plugins/testing-handbook-skills/skills/fuzzing-obstacles
-      risk: R1
-      note: >-
-        It runs Clang and Rust (cargo), which Haskap does not install, so those steps work only
-        where this computer has them.
+        Its AFL++ steps need AFL++, which publishes no build (only source and a Docker image).
+    - {name: fuzzing-obstacles, path: plugins/testing-handbook-skills/skills/fuzzing-obstacles, risk: R1}
     - name: harness-writing
       path: plugins/testing-handbook-skills/skills/harness-writing
       risk: R1
       note: >-
-        It runs Clang, AFL++ and Rust (cargo), which Haskap does not install, so those steps
-        work only where this computer has them.
-    - name: libafl
-      path: plugins/testing-handbook-skills/skills/libafl
-      risk: R1
-      note: >-
-        It runs Clang, Rust (cargo), GDB, make and CMake, which Haskap does not install, so
-        those steps work only where this computer has them; its run has no network for
-        downloads.
-    - name: libfuzzer
-      path: plugins/testing-handbook-skills/skills/libfuzzer
-      risk: R1
-      note: >-
-        It runs Clang, make and CMake, which Haskap does not install, so those steps work only
-        where this computer has them; its run has no network for downloads.
+        Its AFL++ steps need AFL++, which publishes no build (only source and a Docker image).
+    - {name: libafl, path: plugins/testing-handbook-skills/skills/libafl, risk: R1}
+    - {name: libfuzzer, path: plugins/testing-handbook-skills/skills/libfuzzer, risk: R1}
     - name: ossfuzz
       path: plugins/testing-handbook-skills/skills/ossfuzz
       risk: R1
       note: >-
-        It runs make and Rust (cargo), which Haskap does not install, so those steps work only
-        where this computer has them; its run has no network for uv with packages fetched from
-        PyPI.
-    - name: ruzzy
-      path: plugins/testing-handbook-skills/skills/ruzzy
-      risk: R1
-      note: >-
-        It runs Ruby and Ruby gems, which Haskap does not install, so those steps work only
-        where this computer has them.
-    - name: testing-handbook-generator
-      path: plugins/testing-handbook-skills/skills/testing-handbook-generator
-      risk: R1
-      note: >-
-        It runs Clang and Semgrep, which Haskap does not install, so those steps work only where
-        this computer has them.
-    - name: wycheproof
-      path: plugins/testing-handbook-skills/skills/wycheproof
-      risk: R1
-      note: >-
-        Its run has no network for downloads.
-    - name: audit-augmentation
-      path: plugins/trailmark/skills/audit-augmentation
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
+        OSS-Fuzz's own helper builds in Docker, which a run does not have; its build scripts and
+        fuzzers run here with Clang, make and Rust.
+    - {name: ruzzy, path: plugins/testing-handbook-skills/skills/ruzzy, risk: R1}
+    - {name: testing-handbook-generator, path: plugins/testing-handbook-skills/skills/testing-handbook-generator, risk: R1}
+    - {name: wycheproof, path: plugins/testing-handbook-skills/skills/wycheproof, risk: R1}
+    - {name: audit-augmentation, path: plugins/trailmark/skills/audit-augmentation, risk: R1}
     - {name: crypto-protocol-diagram, path: plugins/trailmark/skills/crypto-protocol-diagram, risk: R1}
-    - name: diagramming-code
-      path: plugins/trailmark/skills/diagramming-code
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
-    - name: genotoxic
-      path: plugins/trailmark/skills/genotoxic
-      risk: R1
-      note: >-
-        It runs Rust (cargo), Go, Maven, Clang, GitHub's gh with your GitHub sign-in, make,
-        CMake, .NET and Ruby gems, which Haskap does not install, so those steps work only where
-        this computer has them; its run has no network for uv with packages fetched from PyPI,
-        npm packages fetched from the registry and downloads.
-    - name: graph-evolution
-      path: plugins/trailmark/skills/graph-evolution
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
+    - {name: diagramming-code, path: plugins/trailmark/skills/diagramming-code, risk: R1}
+    - {name: genotoxic, path: plugins/trailmark/skills/genotoxic, risk: R1}
+    - {name: graph-evolution, path: plugins/trailmark/skills/graph-evolution, risk: R1}
     - {name: mermaid-to-proverif, path: plugins/trailmark/skills/mermaid-to-proverif, risk: R1}
-    - name: slicing-code-context
-      path: plugins/trailmark/skills/slicing-code-context
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
+    - {name: slicing-code-context, path: plugins/trailmark/skills/slicing-code-context, risk: R1}
     - name: taint-trace
       path: plugins/trailmark/skills/taint-trace
       risk: R1
       note: >-
-        It runs Java, Clang, CodeQL and Semgrep, which Haskap does not install, so those steps
-        work only where this computer has them.
+        Its CodeQL steps need the catalog's CodeQL entry (non-free: its licence is not open
+        source), not part of this pack; its Semgrep, Clang and Java steps run here.
     - name: trailmark
       path: plugins/trailmark/skills/trailmark
       risk: R1
       note: >-
-        It runs kind, which Haskap does not install, so those steps work only where this
-        computer has them; its run has no network for uv with packages fetched from PyPI.
-    - name: trailmark-finding-triage
-      path: plugins/trailmark/skills/trailmark-finding-triage
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
+        Its kind steps need Docker, which a run does not have.
+    - {name: trailmark-finding-triage, path: plugins/trailmark/skills/trailmark-finding-triage, risk: R1}
     - {name: trailmark-review-gate, path: plugins/trailmark/skills/trailmark-review-gate, risk: R0}
-    - name: trailmark-structural
-      path: plugins/trailmark/skills/trailmark-structural
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
-    - name: trailmark-summary
-      path: plugins/trailmark/skills/trailmark-summary
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI.
+    - {name: trailmark-structural, path: plugins/trailmark/skills/trailmark-structural, risk: R1}
+    - {name: trailmark-summary, path: plugins/trailmark/skills/trailmark-summary, risk: R1}
     - {name: trailmark-variant-neighborhood, path: plugins/trailmark/skills/trailmark-variant-neighborhood, risk: R0}
-    - name: vector-forge
-      path: plugins/trailmark/skills/vector-forge
-      risk: R1
-      note: >-
-        It runs Rust (cargo), Go, Maven, Clang, GitHub's gh with your GitHub sign-in, make,
-        CMake, .NET and Ruby gems, which Haskap does not install, so those steps work only where
-        this computer has them; its run has no network for uv with packages fetched from PyPI,
-        npm packages fetched from the registry and downloads.
-    - name: writing-lean-proofs
-      path: plugins/writing-lean-proofs/skills/writing-lean-proofs
-      risk: R1
-      note: >-
-        It runs Lean, which Haskap does not install, so those steps work only where this
-        computer has them.
-    - name: yara-rule-authoring
-      path: plugins/yara-authoring/skills/yara-rule-authoring
-      risk: R1
-      note: >-
-        Its run has no network for uv with packages fetched from PyPI and npm packages fetched
-        from the registry.
-    - name: zeroize-audit
-      path: plugins/zeroize-audit/skills/zeroize-audit
-      risk: R1
-      note: >-
-        It runs Rust (cargo) and CMake, which Haskap does not install, so those steps work only
-        where this computer has them; its run has no network for uv with packages fetched from
-        PyPI.
+    - {name: vector-forge, path: plugins/trailmark/skills/vector-forge, risk: R1}
+    - {name: writing-lean-proofs, path: plugins/writing-lean-proofs/skills/writing-lean-proofs, risk: R1}
+    - {name: yara-rule-authoring, path: plugins/yara-authoring/skills/yara-rule-authoring, risk: R1}
+    - {name: zeroize-audit, path: plugins/zeroize-audit/skills/zeroize-audit, risk: R1}
+  # Its tools, by the command names its skills call them by: the same path on every computer
+  # (pack.tools), or where it differs (pack.platform_tools).
+  tools:
+    uv: uv/uv
+    uvx: uv/uvx
+    cargo: rust/bin/cargo
+    rustc: rust/bin/rustc
+    rustdoc: rust/bin/rustdoc
+    rustfmt: rust/bin/rustfmt
+    cargo-fmt: rust/bin/cargo-fmt
+    cargo-clippy: rust/bin/cargo-clippy
+    clippy-driver: rust/bin/clippy-driver
+    go: go/bin/go
+    gofmt: go/bin/gofmt
+    dotnet: dotnet/dotnet
+    mvn: maven/bin/mvn
+    node: node/bin/node
+    npm: node/bin/npm
+    npx: node/bin/npx
+    ruby: ruby/bin/ruby
+    gem: ruby/bin/gem
+    bundle: ruby/bin/bundle
+    lean: lean/bin/lean
+    lake: lean/bin/lake
+    forge: foundry/forge
+    cast: foundry/cast
+    anvil: foundry/anvil
+    chisel: foundry/chisel
+    echidna: echidna/echidna
+    yr: yara-x/yr
+    gh: gh/bin/gh
+    ninja: ninja/ninja
+  platform_tools:
+    linux-x64: &linux
+      java: jdk/bin/java
+      javac: jdk/bin/javac
+      jar: jdk/bin/jar
+      cmake: cmake/bin/cmake
+      ctest: cmake/bin/ctest
+      clang: llvm/bin/clang
+      clang++: llvm/bin/clang++
+      clang-tidy: llvm/bin/clang-tidy
+      clang-format: llvm/bin/clang-format
+      ld.lld: llvm/bin/ld.lld
+      lldb: llvm/bin/lldb
+      llvm-config: llvm/bin/llvm-config
+      llvm-symbolizer: llvm/bin/llvm-symbolizer
+      llvm-profdata: llvm/bin/llvm-profdata
+      llvm-cov: llvm/bin/llvm-cov
+      llvm-objdump: llvm/bin/llvm-objdump
+      llvm-ar: llvm/bin/llvm-ar
+      # Ubuntu's valgrind is a script that starts valgrind.bin beside itself; the program itself.
+      valgrind: sysroot/usr/bin/valgrind.bin
+      make: sysroot/usr/bin/make
+    linux-arm64: *linux
+    darwin-x64:
+      java: jdk/Contents/Home/bin/java
+      javac: jdk/Contents/Home/bin/javac
+      jar: jdk/Contents/Home/bin/jar
+      cmake: cmake/CMake.app/Contents/bin/cmake
+      ctest: cmake/CMake.app/Contents/bin/ctest
+    darwin-arm64:
+      java: jdk/Contents/Home/bin/java
+      javac: jdk/Contents/Home/bin/javac
+      jar: jdk/Contents/Home/bin/jar
+      cmake: cmake/CMake.app/Contents/bin/cmake
+      ctest: cmake/CMake.app/Contents/bin/ctest
+      clang: llvm/bin/clang
+      clang++: llvm/bin/clang++
+      clang-tidy: llvm/bin/clang-tidy
+      clang-format: llvm/bin/clang-format
+      ld.lld: llvm/bin/ld.lld
+      lldb: llvm/bin/lldb
+      llvm-config: llvm/bin/llvm-config
+      llvm-symbolizer: llvm/bin/llvm-symbolizer
+      llvm-profdata: llvm/bin/llvm-profdata
+      llvm-cov: llvm/bin/llvm-cov
+      llvm-objdump: llvm/bin/llvm-objdump
+      llvm-ar: llvm/bin/llvm-ar
+  python: venv
+  brief: brief.md
+  # Its tools' own switches: no telemetry, update checks or first-run messages; Valgrind's
+  # tools from its installation; Cargo's parallel build jobs capped to fit its memory.
+  env:
+    SEMGREP_SEND_METRICS: "off"
+    SEMGREP_ENABLE_VERSION_CHECK: "0"
+    DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    DOTNET_NOLOGO: "1"
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    GH_NO_UPDATE_NOTIFIER: "1"
+    GH_PROMPT_DISABLED: "1"
+    NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    NPM_CONFIG_FUND: "false"
+    CARGO_BUILD_JOBS: "4"
+    CARGO_TERM_COLOR: never
+    VALGRIND_LIB: "{install}/sysroot/usr/libexec/valgrind"
+    DO_NOT_TRACK: "1"
+# Its GitHub account, connected by the person in this entry's Setup, for gh.
+accounts: [github]
 entry_points:
   - id: review
     summary: Reviews the code in the working copy for security as the task asks, following the pack's skills, and writes the findings there.
@@ -485,13 +907,20 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # What its skills fetch when they run (PyPI through uv, crates, npm, Go modules, Maven
+  # Central, Solidity compilers, Semgrep's registry, Mathlib's cache, a target app's Firebase
+  # endpoints, GitHub for gh): more hosts than a manifest names, so through the public-web way
+  # out (public addresses on ports 80 and 443, each connection checked, recorded and counted
+  # against the run's web limit).
+  web: public
 sandbox:
   workspace: rw
 compute:
   local: true
   machine: true
   gpu: none
-  memory_mb: 2048
+  # A Clang, Rust or Lean build and a fuzzer beside its host.
+  memory_mb: 8192
 # Delivered by its host's adapter, exactly as the host delivers them (checked by
 # tests/entries/test_skill_packs.py).
 controls:
@@ -503,13 +932,14 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R1
+  tier: R3
   reasons:
-    - Many of its skills run programs on your code (scanners, fuzzers, compilers, their own scripts) in the sandbox; every command is checked.
-    - Its other skills are review methods, instructions only; they read the code and write findings.
-    - No network, and no GitHub sign-in or second model is given.
+    - "With your GitHub account connected, its gh skills can comment on, label and close issues and pull requests: that acts in the world. Every gh command is checked first."
+    - Its skills run scanners, fuzzers, compilers and their own scripts on your code in the sandbox; every command is checked first.
+    - "What they fetch when they run (PyPI packages, crates, npm and Go modules, Solidity compilers, rule sets) comes from the public web through Haskap's one way out, each connection recorded, and its build scripts run in the sandbox."
 tests:
-  offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py,
+            tests/entries/test_trail_of_bits_tools.py]
   live: [claude_sub, chatgpt_sub]
 # Its own steps, from its skills (catalog_upstream/trail-of-bits-skills/plugins/*/skills/):
 # differential-review's risk-ranked review of a change, sharp-edges' and variant-analysis' hunts, fp-check's

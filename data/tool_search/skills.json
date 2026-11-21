@@ -4120,6 +4120,11 @@
     }
    ]
   },
+  "codeql": {
+   "pinned": "7274f981f30c144fac3cd32bfb0ac70e1add9925",
+   "area": "non-free",
+   "skills": []
+  },
   "rea": {
    "pinned": "d74549e495c58eb4a560279fd9f05508401ea0a0",
    "area": "main",

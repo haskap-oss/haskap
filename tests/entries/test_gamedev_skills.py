@@ -1,0 +1,288 @@
+# tests/entries/test_gamedev_skills.py
+# Purpose: Checks the Game Dev Skills pack's engines: every skill of its pinned source offered but
+#   the few its manifest names with their reasons; each engine pinned for every computer its
+#   vendor publishes it for (Godot and its .NET build with every platform's export templates,
+#   the .NET SDK, Rust, Go, Java and Defold's Bob, LÖVE, Lune, Rojo, selene and luau-lsp,
+#   butler, Node.js), each download by its sha256; the broker naming only this computer's library
+#   folders to its builds and giving its host the person's connected itch.io key beside the
+#   environment (never in it, never on a machine); and, where it is installed, the real jail
+#   (offline, on a virtual display) importing a tiny Godot project, exporting it as a pack and as
+#   a Linux build with the pinned templates and running both, and each other engine's program
+#   answering from PATH: a cgo build against the pinned X11 and ALSA headers, LÖVE's AppImage,
+#   Bob on Java 25, pygame-ce, Lune running a script, Rojo building a place, selene, luau-lsp,
+#   butler, Node.js and .NET.
+# Used by: pytest (scripts/run_tests.py collects it). The jailed checks run where the pack is
+#   installed (`harness entries install gamedev-skills`) and a sandbox and Xvfb can start.
+
+from __future__ import annotations
+
+import shutil
+import socket
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from harness.entries import accounts, broker, install, manifest, packs, registry
+
+# What its source has that it does not offer, each for the reason its manifest gives.
+NOT_OFFERED = {
+    # The Unity Editor: proprietary, its licence activated only by signing in in Unity Hub.
+    "unity-animation", "unity-build-pipeline", "unity-build-size", "unity-csharp-scripting",
+    "unity-input-system", "unity-navmesh", "unity-physics", "unity-scriptableobjects",
+    "unity-tilemap-2d",
+    # Unreal Engine: downloadable only with an Epic Games account, never redistributable.
+    "unreal-behavior-trees", "unreal-blueprints", "unreal-cpp-gameplay",
+    "unreal-enhanced-input", "unreal-niagara", "unreal-packaging",
+    # SteamCMD: an unversioned self-updating bootstrapper and a Steam Guard sign-in.
+    "steam-publish",
+}
+# The programs every computer's installation gives, and those that differ by computer.
+TOOLS = {"dotnet", "cargo", "rustc", "rustfmt", "cargo-clippy", "go", "gofmt", "lune", "rojo",
+         "luau-lsp", "butler", "node", "npm", "npx"}
+EVERYWHERE = {"godot", "godot-mono", "java", "javac", "jar"}
+
+
+def _pack() -> registry.Entry:
+    e = registry.get("gamedev-skills")
+    assert e is not None, "gamedev-skills is not listed in adapters/index.yaml"
+    return e
+
+
+def test_every_skill_but_the_named_few_is_offered():
+    e = _pack()
+    found = {packs.frontmatter(p)["name"] for p in (e.source_dir / "skills").rglob("SKILL.md")}
+    offered = {s.name for s in e.manifest.pack.skills}
+    assert offered == found - NOT_OFFERED
+    # The reasons are in its manifest for the person reading it.
+    text = (e.adapter_dir / "manifest.yaml").read_text()
+    for word in ("Unity Hub", "Epic Games account", "SteamCMD", "Roblox Studio"):
+        assert word in text, word
+    # Publishing acts in the world: its tier says so, and the pack's covers it.
+    by_name = {s.name: s for s in e.manifest.pack.skills}
+    assert by_name["itch-publish"].risk == "R3" and e.manifest.risk.tier == "R3"
+    assert e.manifest.accounts == ("itch-io",)
+    assert "BUTLER_API_KEY" in {f.env for f in accounts.ACCOUNTS["itch-io"].fields}
+
+
+def test_each_engine_is_pinned_for_every_computer_its_vendor_publishes_for():
+    m = _pack().manifest
+    assert set(m.install.release) == set(manifest.PLATFORMS)
+    assert set(m.pack.tools) >= TOOLS
+    for plat in manifest.PLATFORMS:
+        names = {d.url.rsplit("/", 1)[1] for d in (m.install.release[plat],
+                                                  *m.install.extra[plat])}
+        for part in ("Godot_v4.7.2-stable", "_mono_", "dotnet-sdk-9.0.319", "rustc-1.99.1",
+                     "rust-std-1.99.1", "cargo-1.99.1", "rustfmt-1.99.1", "clippy-1.99.1",
+                     "go1.27.4", "OpenJDK25U-jdk", "lune-0.11.1", "rojo-7.7.1", "butler-",
+                     "node-v24.21.0"):
+            assert any(part in n for n in names), (plat, part)
+        assert EVERYWHERE <= set(m.pack.platform_tools[plat]), plat
+        # LÖVE and selene publish no Linux build for ARM.
+        for tool in ("love", "selene"):
+            assert (tool in m.pack.platform_tools[plat]) == (plat != "linux-arm64"), (plat, tool)
+        # The libraries Bevy and Ebitengine build against, for each Linux.
+        debs = [d for d in m.install.extra[plat] if d.unpack == "deb"]
+        assert bool(debs) == plat.startswith("linux"), plat
+    data = {d.url.rsplit("/", 1)[1]: d for d in m.install.data}
+    # Every platform's export templates, whole (desktop, web, Android, iOS), for both builds.
+    assert {"Godot_v4.7.2-stable_export_templates.tpz",
+            "Godot_v4.7.2-stable_mono_export_templates.tpz", "bob.jar"} == set(data)
+    assert all(not d.only for d in data.values())
+    downloads = [*m.install.release.values(), *m.install.data,
+                 *(d for ds in m.install.extra.values() for d in ds)]
+    assert all(d.url.startswith("https://") and len(d.sha256) == 64 for d in downloads)
+
+
+def _req(tmp_path: Path, monkeypatch, inst: Path):
+    ws, ptmp = tmp_path / "run" / "ws", tmp_path / "ptmp"
+    for d in (ws, ptmp):
+        d.mkdir(parents=True)
+    (ptmp / "relay.sock").touch()
+    monkeypatch.setattr(install, "installed", lambda e: inst)
+    monkeypatch.setattr(install, "interpreter_root", lambda p: None)
+    monkeypatch.setattr(packs, "tools", lambda e, *a, **k: (inst, {}))
+    monkeypatch.setattr(packs, "python_bin", lambda e, i: None)
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
+    req = {"op": "launch", "entry": "claude-code", "pack": "gamedev-skills",
+           "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/bin/true"], "env": {}, "chdir": str(ws), "ro": [],
+                    "rw": [str(ws)]}}
+    return b, req
+
+
+class _Screen:
+    def mounts(self):
+        return (("--bind", "/tmp/x11", "/tmp/.X11-unix"),)
+
+    def env(self):
+        return {"DISPLAY": ":99"}
+
+
+# Only this computer's folder of libraries is named to its builds: the other Linux's is not in
+# its installation, and an installation with neither names none.
+def test_the_broker_names_only_this_computers_library_folders(tmp_path, monkeypatch):
+    inst = tmp_path / "inst"
+    (inst / "sysroot" / "usr" / "lib" / "x86_64-linux-gnu" / "pkgconfig").mkdir(parents=True)
+    b, req = _req(tmp_path, monkeypatch, inst)
+    _cmd, env, _tok = b.command(req, display=_Screen())
+    lib = str((inst / "sysroot" / "usr" / "lib" / "x86_64-linux-gnu").resolve())
+    assert env["LIBRARY_PATH"] == lib and env["PKG_CONFIG_PATH"] == lib + "/pkgconfig"
+    assert "aarch64" not in env["LIBRARY_PATH"]
+    shutil.rmtree(inst / "sysroot")
+    _cmd, env, _tok = b.command(req, display=_Screen())
+    assert "LIBRARY_PATH" not in env and "PKG_CONFIG_PATH" not in env
+    # Its cgo headers are in its installation.
+    assert env["CGO_CFLAGS"] == f"-g -O2 -I{inst.resolve()}/sysroot/usr/include"
+
+
+# The person's connected itch.io key reaches its host's jail beside the environment, as a grant
+# token does (never in its argv or its environment, which strip any credential).
+def test_its_connected_itch_key_passes_beside_the_environment(tmp_path, monkeypatch):
+    inst = tmp_path / "inst"
+    inst.mkdir()
+    b, req = _req(tmp_path, monkeypatch, inst)
+    seen = []
+
+    def env_for(m):
+        seen.append(m.id)
+        return {"BUTLER_API_KEY": "itch-test-key"}
+
+    monkeypatch.setattr(accounts, "env_for", env_for)
+    cmd, env, tok = b.command(req, display=_Screen())
+    assert seen == ["gamedev-skills"] and tok["BUTLER_API_KEY"] == "itch-test-key"
+    assert "BUTLER_API_KEY" not in env and "itch-test-key" not in " ".join(cmd)
+    # A host's own variable of that name is never replaced.
+    req["plan"]["env"] = {"BUTLER_API_KEY": "the-hosts-own"}
+    _cmd, env, tok = b.command(req, display=_Screen())
+    assert "BUTLER_API_KEY" not in tok
+
+
+def _jail_ready() -> bool:
+    from harness.runtime import display
+
+    e = registry.get("gamedev-skills")
+    return (e is not None and shutil.which("bwrap") is not None
+            and install.platform_key() == "linux-x64"
+            and install.installed(e) is not None and display.server() is not None)
+
+
+# Runs ``script`` with /bin/sh in the pack's host's real jail (its engines on PATH, its source
+# and installation read-only, a virtual display), offline, in working folder run/ws.
+# Returns: The finished process.
+def _jailed(tmp_path: Path, script: str, timeout: int = 900) -> subprocess.CompletedProcess:
+    from harness.runtime.run_env import subprocess_env
+
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ws.mkdir(parents=True, exist_ok=True)
+    (run / "home").mkdir(exist_ok=True)
+    ptmp.mkdir()
+    relay = socket.socket(socket.AF_UNIX)
+    relay.bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    req = {"entry": "claude-code", "pack": "gamedev-skills", "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/bin/sh", "-c", script],
+                    "env": {"HOME": str(run / "home"), "TMPDIR": str(run / "home")},
+                    "chdir": str(ws), "ro": [], "rw": [str(run)]}}
+    screen = b.display_for(req)
+    cmd, env, tok = b.command(req, display=screen)
+    screen.start()
+    try:
+        return subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=timeout, check=False)
+    finally:
+        screen.close()
+        relay.close()
+
+
+def _files(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+
+
+# A tiny Godot project: one scene whose script prints a sum and quits, and a Linux preset.
+GAME = {
+    "game/project.godot": ('config_version=5\n\n[application]\n\nconfig/name="Berries"\n'
+                           'run/main_scene="res://main.tscn"\n'
+                           'config/features=PackedStringArray("4.7")\n'),
+    "game/main.gd": ('extends Node\n\nfunc _ready() -> void:\n\tprint("berries=%d" % (6 * 7))'
+                     '\n\tget_tree().quit()\n'),
+    "game/main.tscn": ('[gd_scene load_steps=2 format=3]\n\n'
+                       '[ext_resource type="Script" path="res://main.gd" id="1"]\n\n'
+                       '[node name="Main" type="Node"]\nscript = ExtResource("1")\n'),
+    "game/export_presets.cfg": ('[preset.0]\n\nname="Linux"\nplatform="Linux"\nrunnable=true\n'
+                                'export_filter="all_resources"\n'
+                                'export_path="build/game.x86_64"\n\n[preset.0.options]\n\n'
+                                'binary_format/architecture="x86_64"\n'
+                                'binary_format/embed_pck=false\n'),
+}
+
+
+# The real jail, offline: Godot imports the project, exports it as a pack (no templates) and as
+# a Linux build with the pinned templates (linked where Godot looks, as its brief says), and
+# both the pack and the exported program run headless and print the sum.
+@pytest.mark.skipif(not _jail_ready(), reason="gamedev-skills, Xvfb or bubblewrap is not installed")
+def test_the_jail_imports_exports_and_runs_a_tiny_godot_project(tmp_path):
+    inst = install.installed(_pack()).resolve()
+    _files(tmp_path / "run" / "ws", GAME)
+    proc = _jailed(tmp_path, (
+        "set -e; godot --headless --version; cd game; "
+        "mkdir -p ~/.local/share/godot/export_templates build; "
+        f"ln -sfn {inst}/templates ~/.local/share/godot/export_templates/4.7.2.stable; "
+        "timeout 300 godot --headless --path . --import; "
+        "timeout 300 godot --headless --path . --export-pack Linux build/game.pck; "
+        "timeout 120 godot --headless --main-pack build/game.pck --quit-after 60; "
+        "timeout 300 godot --headless --path . --export-release Linux build/game.x86_64; "
+        "timeout 120 ./build/game.x86_64 --headless --quit-after 60"))
+    assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
+    assert "4.7.2.stable.official" in proc.stdout
+    assert proc.stdout.count("berries=42") == 2, proc.stdout[-2000:]
+    build = tmp_path / "run" / "ws" / "game" / "build"
+    assert (build / "game.pck").is_file() and (build / "game.x86_64").is_file()
+
+
+# A cgo program that includes the X11, GL and ALSA headers Ebitengine's build includes, and
+# links ALSA from the pinned packages.
+CGO = {
+    "go.mod": "module berries\n\ngo 1.25\n",
+    "main.go": ('package main\n\n/*\n#cgo LDFLAGS: -lasound\n#include <X11/Xlib.h>\n'
+                '#include <X11/extensions/Xrandr.h>\n#include <X11/Xcursor/Xcursor.h>\n'
+                '#include <GL/gl.h>\n#include <alsa/asoundlib.h>\n'
+                'static const char *berries_alsa(void) { return snd_asoundlib_version(); }\n*/\n'
+                'import "C"\n\nimport "fmt"\n\nfunc main() { fmt.Println("alsa=" + '
+                'C.GoString(C.berries_alsa())) }\n'),
+    "economy.luau": 'print("lune=" .. tostring(6 * 7))\n',
+    "place/default.project.json": ('{"name": "Berries", "tree": {"$className": "DataModel", '
+                                   '"ReplicatedStorage": {"Shared": {"$path": "src"}}}}\n'),
+    "place/src/init.luau": "return 42\n",
+}
+
+
+# The real jail, offline: each other engine's program answers from PATH. Go builds the cgo
+# program against the pinned headers; LÖVE's AppImage runs without FUSE; Bob runs on Java 25;
+# pygame-ce and Pillow import in its Python; Lune runs a script; Rojo builds a place.
+@pytest.mark.skipif(not _jail_ready(), reason="gamedev-skills, Xvfb or bubblewrap is not installed")
+def test_the_jail_runs_each_other_engine_from_path(tmp_path):
+    inst = install.installed(_pack()).resolve()
+    _files(tmp_path / "run" / "ws", CGO)
+    proc = _jailed(tmp_path, (
+        "set -e; cargo --version; rustfmt --version; go version; "
+        "go build -o berries .; ./berries; "
+        "love --version; java -version 2>&1; "
+        f"java -jar {inst}/defold/bob.jar --version; "
+        "python3 -c 'import pygame, PIL; print(\"pygame=\" + pygame.version.ver, "
+        "\"pil=\" + PIL.__version__)'; "
+        "lune run economy.luau; rojo build place/default.project.json -o place.rbxlx; "
+        "selene --version; luau-lsp --version; "
+        "butler --version 2>&1; node --version; dotnet --version"))
+    assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
+    out = proc.stdout
+    assert "alsa=1.2.15" in out, proc.stderr[-3000:]
+    for said in ("cargo 1.99.1", "go1.27.4", "alsa=1.2.15", "LOVE 11.5", "25.0.5",
+                 "1.14.1", "pygame=2.5.8", "pil=13.0.0", "lune=42", "selene 0.32.0",
+                 "1.70.1", "v15.32.0",
+                 "v24.21.0", "9.0.319"):
+        assert said in out, said
+    assert (tmp_path / "run" / "ws" / "place.rbxlx").is_file()

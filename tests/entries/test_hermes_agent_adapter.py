@@ -80,16 +80,24 @@ def _entry() -> registry.Entry:
     return e
 
 
+# Returns: Its pinned source folder, restored (scripts/upstream_restore.py); skips the test where
+#   the checkout keeps only its pin record, as a clean checkout does.
+def _source() -> Path:
+    from harness.entries import upstream
+
+    src = _entry().source_dir
+    if upstream.missing_source(src):
+        pytest.skip("catalog_upstream/hermes-agent is not restored here "
+                    "(scripts/upstream_restore.py)")
+    return src
+
+
 def test_its_manifest_pin_placement_risk_and_controls():
     e = _entry()
     m = e.manifest
     assert m.upstream.repo == "https://github.com/NousResearch/hermes-agent"
     assert m.upstream.commit == "caafe5389ae585ef77387a962aee05b1bcf17029"
     assert m.upstream.tag == "v0.23.3" and m.upstream.licence == "MIT"
-    assert "MIT License" in (e.source_dir / "LICENSE").read_text()
-    assert "Nous Research" in (e.source_dir / "LICENSE").read_text()
-    # The tree hash: any edit, new file or mode change to the pinned copy is refused.
-    assert e.source_refusal() == ""
     assert (m.kind, m.shelf, m.group) == ("own-client", "software", "coding-agents")
     assert m.install.method == "pip-venv" and m.install.python == "3.14"
     assert m.install.source_use == "path"
@@ -119,6 +127,11 @@ def test_its_manifest_pin_placement_risk_and_controls():
     for connection in EIGHT:
         assert support.adapter_refusal(m, connection, "local") == "", connection
         assert support.adapter_refusal(m, connection, "machine") == "", connection
+    src = _source()
+    assert "MIT License" in (src / "LICENSE").read_text()
+    assert "Nous Research" in (src / "LICENSE").read_text()
+    # The tree hash: any edit, new file or mode change to the pinned copy is refused.
+    assert e.source_refusal() == ""
 
 
 def test_its_import_keeps_what_runs_and_only_the_releases_own_files():
@@ -162,7 +175,7 @@ def test_its_lock_is_its_own_uv_lock_with_its_accountless_extras_on_python_3_14(
     assert len(reqs) == 113 and all("--hash=sha256:" in r for r in reqs)
     assert all("python_full_version >= '3.14'" in r for r in reqs)
     # Each matches its uv.lock.
-    uvlock = (e.source_dir / "uv.lock").read_text()
+    uvlock = (_source() / "uv.lock").read_text()
     for name in ("openai", "mcp", "nemo-relay", "browser-harness", "anthropic", "edge-tts",
                  "python-telegram-bot", "slack-bolt", "fal-client"):
         assert f'name = "{name}"\nversion = "{pins[name]}"' in uvlock, name
@@ -180,7 +193,7 @@ def test_its_environment_records_its_source_as_its_install(tmp_path):
     assert sorted(m.extra) == ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]
     assert all(len(ds) == 1 and "cffi-2.1.1-cp314-cp314-" in ds[0].to and
                ds[0].to.startswith("build-wheels/") for ds in m.extra.values())
-    lock = extras.load_lock(_entry().source_dir / "uv.lock")
+    lock = extras.load_lock(_source() / "uv.lock")
     pinned = {w["url"]: w["hash"] for p in [*lock.values(), *extras.build_tools().values()]
               for e in p for w in e.get("wheels", ())}
     for d in (*m.data, *(d for ds in m.extra.values() for d in ds)):
@@ -200,7 +213,7 @@ def test_its_environment_records_its_source_as_its_install(tmp_path):
 
 
 def test_its_python_3_14_is_pinned_for_every_platform_and_pins_its_installation(monkeypatch):
-    from harness.runtime import toolchains, toolchain_install
+    from harness.runtime import toolchain_install, toolchains
 
     raw = yaml.safe_load((HERE / "config" / "toolchains.yaml").read_text())["entry_python_3_14"]
     assert raw["version"] == "3.14.10" and raw["release"] == "20261026"
@@ -1165,7 +1178,7 @@ def test_a_package_its_lock_pins_only_as_source_is_built_from_it(tmp_path):
 def test_every_source_only_extra_of_its_real_lock_resolves_to_pinned_sources():
     from adapters.hermes_agent_adapter import extras
 
-    lock = extras.load_lock(_entry().source_dir / "uv.lock")
+    lock = extras.load_lock(_source() / "uv.lock")
     env, tags = extras._environment(), extras.supported_tags()
     built = {}
     for extra in ("dingtalk", "kittentts", "matrix", "silk"):
@@ -1207,7 +1220,7 @@ def test_its_pip_in_a_run_installs_from_its_lock_and_says_why_it_refuses(tmp_pat
 def test_every_extra_of_its_real_lock_resolves_to_its_own_pinned_wheels():
     from adapters.hermes_agent_adapter import extras
 
-    lock = extras.load_lock(_entry().source_dir / "uv.lock")
+    lock = extras.load_lock(_source() / "uv.lock")
     env, tags = extras._environment(), extras.supported_tags()
     declared = extras.declared(lock)
     assert {"voice", "stt-whisper", "documents", "bedrock"} <= set(declared)
@@ -1333,7 +1346,9 @@ def test_its_extras_entry_point_installs_the_extra_setup_asked_for(tmp_path, mon
         {"request": "left-pad", "why": "left-pad is not in Hermes Agent's own uv.lock"}) + "\n")
     failed = runner.RUNNER.interpret(ctx, 1, (), ())
     assert failed.status == "failed" and "not in Hermes Agent's own uv.lock" in failed.detail
-    # Setup's check before it starts that run: what it brings and what is built from source.
+    # Setup's check before it starts that run: what it brings and what is built from source
+    # (read from its own uv.lock, in its restored source).
+    _source()
     plan = runner.check_extra(e, tmp_path / "kept", "hermes-agent[silk]")
     assert "pilk" in plan["packages"]
     if __import__("adapters.hermes_agent_adapter.extras",

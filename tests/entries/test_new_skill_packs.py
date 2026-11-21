@@ -39,7 +39,7 @@ PACKS = {
                       "software", "skills", "R1", 185),
     "trail-of-bits-skills": ("https://github.com/trailofbits/skills",
                              "149d7b21f4067765b82e67029730b42d228ef4b4", "CC-BY-SA-4.0",
-                             "secure", "code", "R1", 97),
+                             "secure", "code", "R3", 97),
 }
 # Skills each pack leaves out, by the reasons its manifest gives: never imported (absent from
 # its pinned copy), or imported and kept but not offered.

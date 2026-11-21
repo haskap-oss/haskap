@@ -58,10 +58,12 @@ def test_anything_not_on_the_list_or_unreadable_is_not_free(expr):
 
 
 def test_every_licence_the_catalog_uses_is_known():
-    # Each licence a manifest names today is on the list, but Claude Code's and Academic
-    # Research Skills' (CC BY-NC 4.0), whose limit Haskap knows (NON_FREE_TERMS).
+    # Each licence a manifest names today is on the list, but Claude Code's, Academic
+    # Research Skills' (CC BY-NC 4.0) and CodeQL's (GitHub's CodeQL Terms), whose limit Haskap
+    # knows (NON_FREE_TERMS).
     used = {m.upstream.licence for m in ALL.values()}
-    assert {x for x in used if not areas.is_free(x)} == {"proprietary", "CC-BY-NC-4.0"}
+    assert {x for x in used if not areas.is_free(x)} == {"proprietary", "CC-BY-NC-4.0",
+                                                         "LicenseRef-GitHub-CodeQL-Terms"}
     assert all(x in areas.NON_FREE_TERMS for x in used if not areas.is_free(x))
 
 
@@ -74,6 +76,9 @@ def test_what_a_licence_allows_and_how_it_is_written():
     # A proprietary program is used under the person's own subscription: nothing is asked.
     assert areas.terms("proprietary")[1] == ""
     assert areas.terms("LicenseRef-unheard-of")[1] == "unknown"
+    # CodeQL's terms: open-source code, research and demonstrations only, asked about.
+    assert areas.shown("LicenseRef-GitHub-CodeQL-Terms") == "GitHub CodeQL Terms"
+    assert areas.terms("LicenseRef-GitHub-CodeQL-Terms")[1] == "open-source-only"
 
 
 # ------------------------------------------------------------------ entries
@@ -88,6 +93,9 @@ NOT_MAIN = {
     "ai-scientist-v3": ("contrib", ("Claude Code",)),
     # CC BY-NC 4.0; it runs on Claude Code or Codex, so it needs nothing non-free besides.
     "academic-research-skills": ("non-free", ()),
+    # GitHub's CodeQL Terms (open-source code, research and demonstrations only); it runs on
+    # Claude Code, Codex or OpenCode, so it needs nothing non-free besides.
+    "codeql": ("non-free", ()),
 }
 
 

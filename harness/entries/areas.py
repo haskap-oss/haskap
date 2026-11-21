@@ -59,6 +59,12 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
     "proprietary": ("Used under its maker's own terms; it may not be copied or changed", ""),
     "LicenseRef-proprietary": (("Used under its maker's own terms; it may not be copied or "
                                 "changed"), ""),
+    # GitHub's CodeQL Terms and Conditions (the CodeQL CLI's LICENSE.md): use on open-source
+    # code, for academic research or a demonstration only, unless the person's organisation
+    # has a GitHub Advanced Security licence.
+    "LicenseRef-GitHub-CodeQL-Terms": (("Free only for open-source code, academic research and "
+                                        "demonstrations; any other code needs a GitHub Advanced "
+                                        "Security licence"), "open-source-only"),
 }
 # A non-free licence this table does not know: Haskap cannot say what it allows, so it asks.
 UNKNOWN = ("Not an open-source licence Haskap knows; its licence text says what it allows",
@@ -71,6 +77,7 @@ SHOWN = {
     "CC-BY-NC-SA-3.0": "CC BY-NC-SA 3.0", "CC-BY-4.0": "CC BY 4.0",
     "CC-BY-SA-4.0": "CC BY-SA 4.0", "CC0-1.0": "CC0 1.0",
     "PolyForm-Noncommercial-1.0.0": "PolyForm Noncommercial 1.0.0",
+    "LicenseRef-GitHub-CodeQL-Terms": "GitHub CodeQL Terms",
 }
 
 # The plans whose sessions run on a program of the catalog: an entry reached on that plan
@@ -327,11 +334,17 @@ def licence_short(m, lookup=None) -> str:
 
 
 # Returns: What Haskap asks before a plan uses ``m``, or "" when it asks nothing (a free
-#   licence, or a non-free program used on the person's own subscription's terms).
+#   licence, or a non-free program used on the person's own subscription's terms): whether the
+#   work is non-commercial, open-source code (CodeQL's terms), or allowed by a licence Haskap
+#   does not know.
 def question(m) -> str:
     limit = terms(m.upstream.licence)[1]
     if limit == "non-commercial":
         return f"{m.id} is free for non-commercial use only. Is this work non-commercial?"
+    if limit == "open-source-only":
+        return (f"{m.id} may be used only on open-source code, for academic research or a "
+                "demonstration, unless you have a GitHub Advanced Security licence. Is this "
+                "work one of those?")
     if limit == "unknown":
         return (f"{m.id} is under {shown(m.upstream.licence)}, a licence that is not open "
                 "source and that Haskap does not know. Does its licence allow this work?")

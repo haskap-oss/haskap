@@ -1,0 +1,151 @@
+# adapters/codeql_adapter/manifest.yaml
+# Purpose: CodeQL ("Find security bugs with CodeQL"): GitHub's CodeQL CLI and its standard query
+#   packs (the CodeQL bundle v2.27.5), given to a host agent (Claude Code, Codex or OpenCode),
+#   which builds a CodeQL database of the working copy and runs CodeQL's security queries on
+#   it, writing the findings as SARIF.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_codeql_pack.py.
+#
+# Non-free: the CodeQL CLI is under GitHub's CodeQL Terms and Conditions (LICENSE.md of
+# github/codeql-cli-binaries, its source record in nonfree_upstream/codeql): use on open-source
+# code, for academic research or a demonstration only, unless the person has a GitHub Advanced
+# Security licence. So it is in the non-free area (harness.entries.areas), labelled so where
+# its licence is shown, and Haskap asks before a plan uses it whether the work is one of those.
+# Trail of Bits Skills' codeql and taint-trace skills name it; that pack (CC BY-SA 4.0, main)
+# does not carry it.
+# Its CLI and query packs are GitHub's own bundle for each computer (github/codeql-action's
+# codeql-bundle release), checked against the sha256 GitHub records for each release asset
+# (equal to the bundle's own .checksum.txt). The query packs a task names beyond the bundle's
+# (codeql pack download) come from GitHub's package registry through the public-web way out.
+# Its databases are built with the project's own build where a language needs one (build-mode
+# none where CodeQL supports it: Java, C#, C and C++, and the interpreted languages).
+schema: 1
+id: codeql
+name: CodeQL
+summary: >-
+  Finds security bugs in your code with GitHub's CodeQL: the agent builds a CodeQL database of
+  the working copy, runs CodeQL's security queries and writes the findings, each traced from
+  its source to the dangerous call.
+outcome: Find security bugs with CodeQL
+kind: skill-pack
+shelf: secure
+group: code
+upstream:
+  repo: https://github.com/github/codeql-cli-binaries
+  # The commit the tag v2.27.5 points to (2026-11-19), the release of the bundle below.
+  commit: 7274f981f30c144fac3cd32bfb0ac70e1add9925
+  tag: v2.27.5
+  licence: LicenseRef-GitHub-CodeQL-Terms
+  licence_files: [LICENSE.md]
+  authors: GitHub, Inc.
+source:
+  path: nonfree_upstream/codeql
+install:
+  # The CodeQL bundle 2.27.5 (CLI and standard query packs): GitHub's sha256 of each release
+  # asset, unpacked as it is (its one codeql/ folder). Its macOS bundle runs on both Intel and
+  # Apple silicon.
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.5/codeql-bundle-linux64.tar.gz
+      sha256: a5f205466b976ea9b345957fc133eeea9021e71aeffc99243ec7b9e99b1d6ed5
+      size: 696138291
+      unpack: tar.gz
+    linux-arm64:
+      url: https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.5/codeql-bundle-linux-arm64.tar.gz
+      sha256: 6f6d9d761cb558f0506acee422ea8f7e38e83d8c1010ad6e676e3bcd56471cca
+      size: 678595369
+      unpack: tar.gz
+    darwin-x64: &mac
+      url: https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.5/codeql-bundle-osx64.tar.gz
+      sha256: e38052be1724adc048e28462b9792584278442c628fe0b94614e91daf705251c
+      size: 1260284068
+      unpack: tar.gz
+    darwin-arm64: *mac
+  program: codeql/codeql
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  tools:
+    codeql: codeql/codeql
+  brief: brief.md
+entry_points:
+  - id: scan
+    summary: >-
+      Builds a CodeQL database of the working copy and runs CodeQL's security queries on it,
+      writing the findings as SARIF and a short report.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # Query packs a task names beyond the bundle's, from GitHub's package registry.
+  web: public
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  # CodeQL's extractor and evaluator (its own default heap) beside its host.
+  memory_mb: 8192
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs CodeQL and the project's own build in the sandbox; each command is checked first.
+    - "Its licence allows it only on open-source code, for academic research or a demonstration, unless you have GitHub Advanced Security: Haskap asks before a plan uses it."
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_codeql_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from this adapter's brief (brief.md: create the database, analyze it with the
+# security suite into SARIF, read each finding's path and confirm it in the code, write the
+# report). One agent, on your host agent; no fixed number of rounds.
+graph:
+  rows:
+    - id: database
+      label: Build the database
+      steps:
+        - id: create
+          kind: tool
+          label: codeql database create
+          note: For each language
+          does: >-
+            CodeQL extracts the working copy into a database for each of its languages, with
+            the project's own build where the language needs one.
+    - id: analyze
+      label: Run the queries
+      steps:
+        - id: queries
+          kind: tool
+          label: codeql database analyze
+          note: Security suites
+          does: >-
+            Runs CodeQL's security-extended suite for each language and writes the results as
+            SARIF.
+    - id: confirm
+      label: Confirm
+      steps:
+        - id: reviewer
+          kind: agent
+          label: Reviewer
+          note: Your coding agent
+          does: >-
+            Reads each finding's path from its source to its sink in the code and says whether
+            it is a real bug, with the evidence.
+  edges:
+    - {from: create, to: queries}
+    - {from: queries, to: reviewer}

@@ -1,84 +1,61 @@
 # adapters/scientific_skills_adapter/manifest.yaml
-# Scientific Skills: K-Dense's scientific agent skills (a part of the repository: every skill
-# that needs no third-party account), run on a host agent.
+# Scientific Skills: K-Dense's scientific agent skills, run on a host agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
-# catalog_upstream/scientific-skills, are offered read-only to a host agent entry, which does the work
-# under the host's adapter and Haskap's controls.
+# catalog_upstream/scientific-skills, are offered read-only to a host agent entry, which does the
+# work under the host's adapter and Haskap's controls.
 #
 # Imported whole (scripts/upstream_import.py, 2026-11-20): all 177 of its skills and the
-# licence, 117 of them offered. generate-image, infographics and research-lookup ask OpenRouter
+# licence, 138 of them offered. generate-image, infographics and research-lookup ask OpenRouter
 # themselves (openrouter.ai written into their scripts): Haskap stands in for openrouter.ai in
 # the host's jail and gives OPENROUTER_API_KEY as a grant token of the run (pack.intercept,
 # pack.tool_routes), so their requests go through its proxy on the run's OpenRouter connection,
-# under its spending limit, and are recorded.
+# under its spending limit, and are recorded. arbor's and hypogenic's model calls (OpenAI's and
+# Anthropic's clients) go the same way: api.openai.com and api.anthropic.com are Haskap's in the
+# jail, and their keys are grant tokens of the run.
 # Its skills' scripts run on one hash-locked scientific Python environment (requirements.in:
-# 451 wheels, PyTorch
-# on the CPU), first on its host's PATH; its LaTeX skills on the pinned TinyTeX (the same pins
-# as Scientific Writer's) with pdftoppm. Its public databases and services (UniProt, NCBI,
-# Ensembl, ChEMBL, PubChem, KEGG, Reactome, OpenAlex, CrossRef, arXiv, bioRxiv, the Materials
-# Project's public data, the 1000 Genomes, CELLxGENE and IDC open data, and some 80 more) are
-# far more hosts than a manifest names (network.hosts holds at most 32), so they are reached
-# through the public-web way out (network.web: public: public addresses on ports 80 and 443,
-# each connection checked, recorded and counted against the run's web limit); its hosts'
-# web search and page reading are Haskap's.
-# Kept but not offered (60), each for its reason:
-# * tellurium: its libroadrunner needs libpython on the system's library path (kept, not offered).
-# * flowkit: its current flowio has no wheel (kept, not offered).
-# * etetoolkit: ete4's wheel lacks its compiled tree module (kept, not offered).
-# * opentrons-integration: opentrons needs a numpy older than the rest's (kept, not offered).
-# * hugging-science: Hugging Face models and a token.
-# * mageck: MAGeCK (conda only).
-# * matlab: MATLAB is proprietary.
-# * pacsomatic: Nextflow.
-# * nextflow: Nextflow (Java) and pipelines fetched at run time.
-# * pytdc: PyTDC has no wheel.
-# * qiime2-amplicon: QIIME 2 (conda only).
-# * autoskill: Screenpipe and model API keys.
+# 451 wheels, PyTorch on the CPU), first on its host's PATH; its LaTeX skills on the pinned
+# TinyTeX (the same pins as Scientific Writer's) with pdftoppm; uv (Haskap's own pin) for the
+# packages a skill tells its agent to add (a service's SDK), fetched from PyPI when it runs.
+# Its public databases and services (UniProt, NCBI, Ensembl, ChEMBL, PubChem, KEGG, Reactome,
+# OpenAlex, CrossRef, arXiv, bioRxiv, the Materials Project's public data, the 1000 Genomes,
+# CELLxGENE and IDC open data, and some 80 more) are far more hosts than a manifest names
+# (network.hosts holds at most 32), so they are reached through the public-web way out
+# (network.web: public: public addresses on ports 80 and 443, each connection checked,
+# recorded and counted against the run's web limit); its hosts' web search and page reading
+# are Haskap's. The services that need the person's account (Benchling, DNAnexus, Genomic
+# Intelligence, LabArchives, LaminDB, Modal, Paperclip, Parallel, Tamarind Bio, Zotero,
+# protocols.io, AlphaGenome, Exa, Adaptyv Bio, Hugging Face, EvolutionaryScale Forge) are
+# connected by the person in this entry's Setup (accounts) and reach the run beside its
+# environment, never in it.
+# Kept but not offered (39), each for its reason:
+# * tellurium: its libroadrunner loads libpython from the system's library path, which the
+#   pinned interpreter's is not, and a pack never sets LD_LIBRARY_PATH.
+# * flowkit, etetoolkit, phylogenetics, pytdc, deeptools, scvi-tools, scvelo, pathml, torchdrug,
+#   13c-metabolic-flux, vaex, pufferlib: a package each needs is published only as source
+#   (flowio's current release, ete4's compiled tree module, ete3, PyTDC,
+#   deeptoolsintervals, docrep, loompy, spams, torch-scatter and torch-cluster, mfapy,
+#   vaex-core for Python 3.12, pufferlib's numpy); building them in the jail with the pinned
+#   Zig, CMake and Ninja (as Hermes Agent's extras do) is not wired for this pack yet.
+# * opentrons-integration, pyhealth, histolab: their current releases need a numpy or a PyTorch
+#   other than the environment's (numpy 1, PyTorch below 2.8).
 # * tiledbvcf: TileDB-VCF is not published on PyPI.
-# * benchling-integration: a Benchling account.
-# * dnanexus-integration: a DNAnexus account.
-# * genomic-intelligence: a GI API key.
-# * optimize-for-gpu: a GPU.
-# * ginkgo-cloud-lab: a Ginkgo cloud lab account.
-# * labarchive-integration: a LabArchives account.
-# * lamindb: a Lamin account.
-# * latchbio-integration: a Latch account.
-# * modal: a Modal account.
-# * paperclip: a Paperclip API key.
-# * paperzilla: a Paperzilla account.
-# * parallel-web: a Parallel API key.
-# * rowan: a Rowan API key.
-# * tamarind: a Tamarind Bio API key.
-# * pyzotero: a Zotero API key.
-# * timesfm-forecasting: a forecasting foundation model's weights.
-# * diffdock: a generative docking model's weights.
-# * fictiv: a logged-in Fictiv account.
-# * bgpt-paper-search: a paid BGPT connection.
-# * protocolsio-integration: a protocols.io token.
-# * alphagenome: an AlphaGenome API key.
-# * exa-search: an Exa API key.
-# * omero-integration: an OMERO server account.
-# * phylogenetics: ete3 has no wheel.
-# * datalad: git-annex.
-# * pufferlib: it needs a numpy with no wheel.
-# * pyhealth: its current release needs PyTorch below 2.8 (the environment's is 2.9.0).
-# * histolab: its current release needs a numpy with no wheel for Python 3.12.
-# * deeptools: its deeptoolsintervals has no wheel.
-# * scvi-tools: its docrep has no wheel.
+# * mageck, qiime2-amplicon: conda only.
+# * nextflow, pacsomatic: Nextflow (Java) with pipelines fetched at run time and containers.
+# * matlab: MATLAB is proprietary and licensed per person.
+# * cellprofiler, relion: desktop and HPC applications Haskap does not install.
+# * datalad: git-annex is not installed.
+# * autoskill: it watches the person's screen through Screenpipe, a desktop recorder.
+# * open-notebook: a server with its own database (SurrealDB) and web app.
+# * pi-agent: another coding agent (pi) with its own provider sign-ins.
+# * latchbio-integration, paperzilla: their own command-line tools (latch with Docker for its
+#   images; pz from its own installer) are not installed.
+# * ginkgo-cloud-lab, fictiv: they work through the vendor's logged-in web app.
+# * bgpt-paper-search: a remote MCP server of its own, which a pack does not give its host.
+# * omero-integration: omero-py needs zeroc-ice, which has no wheel for Python 3.12.
+# * timesfm-forecasting, diffdock: their model weights and packages are not installed.
+# * rowan: its SKILL.md declares a proprietary licence.
 # * what-if-oracle: its licence is CC BY-NC-SA 4.0 (non-commercial).
 # * deepspot-m: its licence is PolyForm Noncommercial.
-# * scvelo: its loompy has no wheel.
-# * pathml: its spams has no wheel.
-# * torchdrug: its torch-scatter and torch-cluster have no wheels.
-# * 13c-metabolic-flux: mfapy is not published on PyPI.
-# * arbor, hypogenic, open-notebook, pi-agent: model API keys.
-# * transformers: models downloaded from Hugging Face.
-# * waypoint-bio: models from Hugging Face.
-# * esm: protein language models (an API key or large model weights).
-# * adaptyv: the Adaptyv Bio Foundry (an account).
-# * cellprofiler: the CellProfiler application.
-# * relion: the RELION application.
-# * vaex: vaex-core has no wheel for Python 3.12.
 schema: 1
 id: scientific-skills
 name: Scientific Skills
@@ -160,6 +137,14 @@ install:
         size: 231296
         unpack: deb
         to: poppler
+      # uv 0.12.23 (Haskap's own pin, config/toolchains.yaml), for the packages a skill adds:
+      # GitHub's sha256 of the release asset.
+      - url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-unknown-linux-gnu.tar.gz
+        sha256: 9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6
+        size: 19906150
+        unpack: tar.gz
+        to: uv
+        strip: 1
   program: tex/bin/x86_64-linux/pdftex
   # Its scientific Python (requirements.in says what and why), every wheel by its hash.
   lockfile: requirements.lock
@@ -291,8 +276,127 @@ pack:
       path: skills/research-lookup
       risk: R1
       note: >-
-        Its OpenRouter lookups go through Haskap's proxy; its Parallel search needs your own
-        Parallel account, which Haskap does not connect, so it uses OpenRouter.
+        Its OpenRouter lookups go through Haskap's proxy; its Parallel search uses your
+        Parallel account once you connect it in this entry's Setup.
+    # Each on the person's own account (accounts), through the public-web way out; those
+    # whose work is billed or orders something act in the world (R3).
+    - name: adaptyv
+      path: skills/adaptyv
+      risk: R3
+      note: >-
+        It orders protein experiments from the Adaptyv Bio Foundry with your account once you
+        connect it in this entry's Setup; each order is paid.
+    - name: alphagenome
+      path: skills/alphagenome
+      risk: R2
+      note: >-
+        It uses your AlphaGenome API key once you connect it in this entry's Setup; its client
+        installs with uv.
+    - name: arbor
+      path: skills/arbor
+      risk: R2
+      note: >-
+        Its optional model calls go through Haskap's proxy on your OpenAI or Anthropic connection.
+    - name: benchling-integration
+      path: skills/benchling-integration
+      risk: R2
+      note: >-
+        It works on your Benchling tenant once you connect your account in this entry's Setup.
+    - name: dnanexus-integration
+      path: skills/dnanexus-integration
+      risk: R3
+      note: >-
+        It runs jobs on your DNAnexus account (billed to it) once you connect it in this entry's
+        Setup; its dx tools install with uv.
+    - name: esm
+      path: skills/esm
+      risk: R2
+      note: >-
+        It uses EvolutionaryScale's Forge with your account, or open ESM weights from Hugging
+        Face; its client installs with uv.
+    - name: exa-search
+      path: skills/exa-search
+      risk: R2
+      note: >-
+        It searches with your Exa account once you connect it in this entry's Setup.
+    - name: genomic-intelligence
+      path: skills/genomic-intelligence
+      risk: R2
+      note: >-
+        It uses your Genomic Intelligence API key once you connect it in this entry's Setup.
+    - name: hugging-science
+      path: skills/hugging-science
+      risk: R2
+      note: >-
+        It reads Hugging Face with your token once you connect it in this entry's Setup.
+    - name: hypogenic
+      path: skills/hypogenic
+      risk: R2
+      note: >-
+        Its model calls go through Haskap's proxy on your OpenAI or Anthropic connection; it
+        installs with uv.
+    - name: labarchive-integration
+      path: skills/labarchive-integration
+      risk: R2
+      note: >-
+        It works on your LabArchives notebooks once you connect your account in this entry's
+        Setup.
+    - name: lamindb
+      path: skills/lamindb
+      risk: R2
+      note: >-
+        It uses your LaminDB instance once you connect your account in this entry's Setup; lamindb
+        installs with uv.
+    - name: modal
+      path: skills/modal
+      risk: R3
+      note: >-
+        It runs code on Modal's cloud, billed to your Modal account, once you connect it in this
+        entry's Setup.
+    - name: optimize-for-gpu
+      path: skills/optimize-for-gpu
+      risk: R1
+      note: >-
+        Its GPU code runs where this computer has a GPU; without one it writes and checks the code
+        on the CPU.
+    - name: paperclip
+      path: skills/paperclip
+      risk: R2
+      note: >-
+        It uses your Paperclip account once you connect it in this entry's Setup.
+    - name: parallel-web
+      path: skills/parallel-web
+      risk: R2
+      note: >-
+        It uses your Parallel account once you connect it in this entry's Setup.
+    - name: protocolsio-integration
+      path: skills/protocolsio-integration
+      risk: R2
+      note: >-
+        It works on your protocols.io account once you connect it in this entry's Setup.
+    - name: pyzotero
+      path: skills/pyzotero
+      risk: R2
+      note: >-
+        It reads and organises your Zotero library once you connect it in this entry's Setup;
+        pyzotero installs with uv.
+    - name: tamarind
+      path: skills/tamarind
+      risk: R3
+      note: >-
+        It runs jobs on Tamarind Bio with your account (billed to it) once you connect it in this
+        entry's Setup.
+    - name: transformers
+      path: skills/transformers
+      risk: R2
+      note: >-
+        It downloads models from Hugging Face when it runs (gated ones with your token);
+        transformers installs with uv.
+    - name: waypoint-bio
+      path: skills/waypoint-bio
+      risk: R2
+      note: >-
+        It downloads its models from Hugging Face when it runs; its packages install with uv.
   # Its own programs on its host's PATH: TeX (with the helpers it starts itself, such as
   # mktexpk drawing a font at a size) and pdftoppm.
   tools:
@@ -326,12 +430,17 @@ pack:
     gftopk: tex/bin/x86_64-linux/gftopk
     luaotfload-tool: tex/bin/x86_64-linux/luaotfload-tool
     pdftoppm: poppler/usr/bin/pdftoppm
+    uv: uv/uv
+    uvx: uv/uvx
   python: venv
+  brief: brief.md
   # Its scripts' OpenRouter requests: openrouter.ai is written into them, so Haskap stands in
   # for it in the host's jail; OPENROUTER_API_KEY is a grant token of the run, never a key.
   tool_routes:
     - {provider: openrouter, base_url_env: OPENROUTER_BASE_URL, key_env: OPENROUTER_API_KEY}
-  intercept: [openrouter.ai]
+    - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY}
+    - {provider: anthropic, base_url_env: ANTHROPIC_BASE_URL, key_env: ANTHROPIC_API_KEY}
+  intercept: [openrouter.ai, api.openai.com, api.anthropic.com]
   env:
     TEXMFHOME: "{install}/texmf-extra"
     TEXMFVAR: "~/.texlive2026/texmf-var"
@@ -339,6 +448,10 @@ pack:
     # Its libraries' own switches: no telemetry, no update checks.
     MPLBACKEND: Agg
     DO_NOT_TRACK: "1"
+# The person's accounts with the services its skills use, connected in this entry's Setup.
+accounts: [benchling, dnanexus, genomic-intelligence, labarchives, lamin, modal, paperclip,
+           parallel, tamarind, zotero, protocols-io, alphagenome, exa, adaptyv, huggingface,
+           esm-forge]
 entry_points:
   - id: research
     summary: Writes, critiques or checks scientific work in the working copy, following the pack's skills.
@@ -359,7 +472,8 @@ sandbox:
 compute:
   local: true
   machine: true
-  gpu: none
+  # optimize-for-gpu's GPU code, where this computer has one.
+  gpu: optional
   # Its scientific Python (single-cell, chemistry, machine learning on the CPU).
   memory_mb: 8192
 # Delivered by its host's adapter, exactly as the host delivers them (checked by
@@ -373,9 +487,10 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R1
+  tier: R3
   reasons:
-    - Its skills run the scripts they bundle on its scientific Python and TeX; each command is checked first.
+    - "With your accounts connected, some skills spend or order on your behalf: Adaptyv Bio experiments, and jobs billed on Modal, DNAnexus and Tamarind Bio. Each command is checked first."
+    - Its skills run the scripts they bundle on its scientific Python and TeX, and packages they add with uv from PyPI; each command is checked first.
     - "Its public databases are read through the public-web way out (network.web: public): what it looks up is seen by those services, as when the skills are run by hand."
     - Its pictures and research lookups are model requests of their own on your OpenRouter connection, through Haskap's proxy, inside the run's spending limit.
 tests:

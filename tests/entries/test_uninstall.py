@@ -261,7 +261,12 @@ def test_what_view_workflow_says_under_its_risk_word():
         assert not re.search(r"\(|\)|network\.\w|pack\.\w", text), (i, text)
         assert len(re.findall(r"[.!?](?:\s|$)", text)) <= 3, (i, text)
         assert not text.startswith(("Low", "Medium", "High", "Very high")), (i, text)
-    assert said["claude-code"] == "It works only in its sandbox on your files."
+    # Its tier's words, then its own reasons (adapters/claude_code_adapter/manifest.yaml).
+    assert said["claude-code"] == (
+        "It works only in its sandbox on your files. Works in its sandbox on a copy of your "
+        "project: every command it runs is checked first, and what it changes reaches your "
+        "project only when you approve it. Its web searches and page reads go through Haskap's "
+        "search and fetch, each recorded; its model requests go through Haskap's proxy.")
     assert said["gascity"] == (
         "It can change things outside its sandbox that you can undo. Several agents change a "
         "copy of the working copy at once; only their merged change is written back, and every "

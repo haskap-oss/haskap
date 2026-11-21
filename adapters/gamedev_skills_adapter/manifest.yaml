@@ -1,21 +1,54 @@
 # adapters/gamedev_skills_adapter/manifest.yaml
-# Game Dev Skills: The awesome-gamedev-agent-skills pack's design, genre and web-engine
-# skills, run on a host agent.
+# Game Dev Skills: the awesome-gamedev-agent-skills pack's design, genre, workflow and engine
+# skills, run on a host agent with the engines they name.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
-# catalog_upstream/gamedev-skills, are offered read-only to a host agent entry, which does the work under the
-# host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+# catalog_upstream/gamedev-skills, are offered read-only to a host agent entry, which does the
+# work under the host's adapter and Haskap's controls. Its engines are installed with it
+# (install.method release), each the project's own published build for each computer, checked
+# against its pinned sha256 (taken from the vendor's own checksums or GitHub's digest of the
+# release asset when pinned), on its host's PATH (pack.tools, pack.platform_tools), all open
+# source:
+# * Godot 4.7.2 (MIT), the standard and the .NET builds, with every platform's export templates
+#   for both, and the .NET 9 SDK 9.0.319 (MIT): the godot-* skills;
+# * Rust 1.99.1 (MIT or Apache-2.0): bevy-ecs, with the ALSA, libudev, Wayland and xkbcommon
+#   files Bevy links against on Linux (Ubuntu 26.04's packages, LGPL-2.1-or-later and MIT);
+# * Go 1.27.4 (BSD-3-Clause): ebitengine-game, with the X11 and GL headers (Ubuntu 26.04's
+#   packages, MIT) its cgo build includes on Linux (CGO_CFLAGS);
+# * LÖVE 11.5 (zlib), its Linux AppImage run by its own extract-and-run switch (no FUSE in a
+#   jail); its project publishes no Linux build for ARM, so love2d-core's runs there have no
+#   `love`;
+# * Defold's Bob 1.14.1 (Defold licence, Apache-2.0 based) on Eclipse Temurin JDK 25 (GPL-2.0
+#   with the Classpath exception): defold-core;
+# * pygame-ce 2.5.8 (LGPL-2.1) and Pillow (MIT-CMU) in its own Python (pack.python): pygame-core
+#   and create-game-assets' scripts;
+# * Lune 0.11.1 and Rojo 7.7.1 (MPL-2.0), selene 0.32.0 (MPL-2.0) and luau-lsp 1.70.1 (MIT): the
+#   roblox-* skills (selene publishes no Linux build for ARM);
+# * Node.js 24.21.0 (MIT): the web-engine skills;
+# * butler 15.32.0 (MIT): itch-publish, with the person's itch.io account (accounts: itch-io).
+# What a project asks for at build time (Bevy's crates, Go modules, npm packages, NuGet
+# packages, Playwright's browser, Defold libraries) comes from its public registry through
+# the public-web way out (network.web), each connection checked, recorded and counted.
 #
-# Not offered: the engine skills that need an engine installed (Godot, Unity, Unreal,
-# Roblox, Bevy, Defold), publishing (Steam, itch.io), asset generation (it needs image
-# libraries) and the router (it routes to every skill, most not offered).
+# Not offered (each the reason, said in the report that added the engines):
+# * unity-* (9): the Unity Editor is proprietary and runs only with a licence activated by
+#   signing in to the person's Unity account in Unity Hub, a desktop app; there is no
+#   pinned, unattended way to activate it in a jail.
+# * unreal-* (6): Unreal Engine is downloadable only after signing in with an Epic Games account
+#   linked to GitHub, under a licence that forbids redistributing it.
+# * steam-publish: Valve publishes SteamCMD only as an unversioned bootstrapper that updates
+#   itself on first run (nothing to pin), and uploading needs the person's Steam sign-in with
+#   Steam Guard.
+# * The router: it routes to every skill, including those above.
+# The Roblox skills' Studio checks (the Studio MCP server) need Roblox Studio, which runs only on
+# Windows and macOS with the person's Roblox account; their Lune and Rojo checks run here.
 schema: 1
 id: gamedev-skills
 name: Game Dev Skills
 summary: >-
-  Game design and prototyping skills: game feel, level design, game UI, AI, procedural
-  generation, nine genres, design documents, game jams and browser prototypes in Phaser or
-  three.js.
-outcome: Design a game and build a playable prototype
+  Game design and engine skills: game feel, level design, AI, procedural generation, nine
+  genres, design documents and game jams, with Godot, Bevy, Ebitengine, LÖVE, Defold, pygame,
+  Roblox's Luau, Phaser, three.js and PixiJS installed, and itch.io publishing.
+outcome: Design a game and build it in the engine you choose
 kind: skill-pack
 shelf: games
 group: games
@@ -29,7 +62,852 @@ upstream:
 source:
   path: catalog_upstream/gamedev-skills
 install:
-  method: none
+  # Godot itself (MIT): the project's own builds for each computer, by the sha256 GitHub
+  # records for each release asset (equal to Godot's SHA512-SUMS.txt where checked).
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+      sha256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+      size: 77860424
+      unpack: zip
+      to: godot
+    linux-arm64:
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.arm64.zip
+      sha256: 5dd0d86405cf7e8adf79fb6377b38ba682a2846cb378ffe5364f38c01ad29b9d
+      size: 77008699
+      unpack: zip
+      to: godot
+    darwin-x64:
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_macos.universal.zip
+      sha256: c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e
+      size: 170622178
+      unpack: zip
+      to: godot
+    darwin-arm64:
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_macos.universal.zip
+      sha256: c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e
+      size: 170622178
+      unpack: zip
+      to: godot
+  # Lune, the same path on every computer (its zip holds the one program).
+  program: lune/lune
+  extra:
+    linux-x64:
+      # Godot C#: its .NET build (GodotSharp/ beside its program), and the .NET 9 SDK
+      # 9.0.319 (its sha512 in Microsoft's 9.0/releases.json checked when pinned).
+      - url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_linux_x86_64.zip
+        sha256: 129f82db7bafd54ae14bb5bb284041c73860e8c7a009a3a026ca5e946cbff247
+        size: 107698034
+        unpack: zip
+        to: mono
+        strip: 1
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-linux-x64.tar.gz
+        sha256: 13da1dc8296dd1fc12067923a3e3e333dd928a87fbfe72846c65546a5416508b
+        unpack: tar.gz
+        to: dotnet
+      # Rust 1.99.1 (Bevy): each component by the sha256 in channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: e3b36c4c7ec3486c059d8067ff48787676612007123aad7a4e8ec12c48ee9ba2
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 458339712a058e52cc4522ff9ef8b59cd1ea1340312216cd94194c464a3f6dc5
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4 (Ebitengine): by the sha256 in go.dev/dl's own index.
+      - url: https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+        sha256: 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+        size: 70680823
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Eclipse Temurin JDK 25.0.5.1+2 (Defold's Bob): by Adoptium's published sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
+        sha256: 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
+        size: 141362230
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # LÖVE 11.5: the project's own build (no published checksum; pinned by the
+      # sha256 of its release asset as downloaded on 2026-11-20).
+      - url: https://github.com/love2d/love/releases/download/11.5/love-11.5-x86_64.AppImage
+        sha256: 65a673406431eff7167a15a032bf7a2e4ba50108e091eb7b176465831f9b5e00
+        size: 5072064
+        unpack: file
+        to: love/love.AppImage
+      # Lune 0.11.1 and Rojo 7.7.1 (Roblox): by GitHub's sha256 of each release asset.
+      - url: https://github.com/lune-org/lune/releases/download/v0.11.1/lune-0.11.1-linux-x86_64.zip
+        sha256: 39859282ce677fce19e6eb45c37596a90a25c324c95b4e7e02d428b6cae294a1
+        size: 5571590
+        unpack: zip
+        to: lune
+      - url: https://github.com/rojo-rbx/rojo/releases/download/v7.7.1/rojo-7.7.1-linux-x86_64.zip
+        sha256: 00feb4fa0829a1dd72b49df2639da519a352bfe13cadcd83969e2ba2bb5693c4
+        size: 5832480
+        unpack: zip
+        to: rojo
+      # selene 0.32.0 and luau-lsp 1.70.1 (roblox-luau's checks): by GitHub's sha256 of
+      # each release asset (selene publishes no Linux build for ARM).
+      - url: https://github.com/Kampfkarren/selene/releases/download/0.32.0/selene-0.32.0-linux.zip
+        sha256: d3773393578580074386e69337d35b7acddfbaa9fc38964c07fa3e28436ade9b
+        size: 3610315
+        unpack: zip
+        to: selene
+      - url: https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.70.1/luau-lsp-linux-x86_64.zip
+        sha256: 1a2ea1ae4f98f8946cefd970a4b54853e11ab4775e6932faa7f60cf920346567
+        size: 4475341
+        unpack: zip
+        to: luau-lsp
+      # butler 15.32.0 (itch.io's uploader): by GitHub's sha256 of the release asset.
+      - url: https://github.com/itchio/butler/releases/download/v15.32.0/butler-linux-amd64.zip
+        sha256: 5db7b053fc9b578b86ffaf3520a12b952eb95c9225171cc5720dfbc9fe4574b3
+        size: 10599491
+        unpack: zip
+        to: butler
+        strip: 1
+      # Node.js 24.21.0 (Haskap's own pin): by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+      # What Bevy (ALSA, libudev, Wayland, xkbcommon) and Ebitengine (X11, GL) build
+      # against on Linux: Ubuntu 26.04's packages, each by the sha256 in its archive's
+      # Packages index, headers with the libraries their links lead to.
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/a/alsa-lib/libasound2-dev_1.2.15.3-1ubuntu1.1_amd64.deb
+        sha256: 8e4bca41a403957cece9c42c494d3e994fd6a4a72e7eb34481acd08e8eb95c02
+        size: 120706
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/a/alsa-lib/libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb
+        sha256: 96e20cf5c9095ef54ba46fccffea5c01cf2de17a1012c5683a67e43504a6d726
+        size: 415812
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/s/systemd/libudev-dev_259.9-0ubuntu0.1_amd64.deb
+        sha256: e9e142b9b0f287a58dc0cef550bc8200cddad495fdf9ba6245c76be615d24048
+        size: 22014
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/s/systemd/libudev1_259.9-0ubuntu0.1_amd64.deb
+        sha256: 578af34e1b720ffdf3e816e168dd4719d06f2efd15cc0c193a34b9d9ee6237ca
+        size: 150822
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-dev_1.24.0-2_amd64.deb
+        sha256: a548bfe425ed52952a3f4317e4c18b8d85ae10e9455745ff49062523ba8c177e
+        size: 75830
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-client0_1.24.0-2_amd64.deb
+        sha256: 094db0e190b53872e4d5310cd5fa09ca28ee3936386cd09e5f7d13e645aa12ab
+        size: 28530
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-cursor0_1.24.0-2_amd64.deb
+        sha256: 941affa9ef61b0cca5cfac1fab13e8e78168af306709df4adf546c76be82a1de
+        size: 10770
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-egl1_1.24.0-2_amd64.deb
+        sha256: 692358c252186b132f6807548cffffe6f358d5b2139e8d57d0763b1f3ba28c61
+        size: 6248
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-server0_1.24.0-2_amd64.deb
+        sha256: 9f0278d02d401c9fd0f2b4b06d37ea0b1e7cecbb6a8d2539427f810d80c409dc
+        size: 35942
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxkbcommon/libxkbcommon-dev_1.13.1-1_amd64.deb
+        sha256: dff586e787d464b6b9870d1f0958d97a296af0e3900ecaae1ba17616199936e9
+        size: 63926
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxkbcommon/libxkbcommon0_1.13.1-1_amd64.deb
+        sha256: 7988d2375d10277ab4a54641aa6181accfaf3f5d25e48b050bf42a9583d4f926
+        size: 159038
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libx11/libx11-dev_1.8.13-1ubuntu0.1_amd64.deb
+        sha256: b751b15b1661789ea179a3c01948b4e6eef819a8c3b5d27da679e345b46dccf5
+        size: 738918
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libx11/libx11-6_1.8.13-1ubuntu0.1_amd64.deb
+        sha256: 495363a728a03c9a9eee73439ec15a6ea78d6ec544a696c2e97dc5f3559547ae
+        size: 657516
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/x/xorgproto/x11proto-dev_2025.1-1_all.deb
+        sha256: a800a05f9e22011add40fe7deef712be53c721d9e23281bfd07ede46e514dd45
+        size: 607954
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxrandr/libxrandr-dev_1.5.4-1build1_amd64.deb
+        sha256: 2f359402f6c05604d9a6c92cb013ffa88c42cd5c1c9f78069b9073f77e6dd8af
+        size: 26424
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxrandr/libxrandr2_1.5.4-1build1_amd64.deb
+        sha256: d0052315ac1417234777c0872568a86fce4d3a3316c041e5a2200da70f43a855
+        size: 19622
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxinerama/libxinerama-dev_1.1.4-3build2_amd64.deb
+        sha256: c5e93ecadece96f8abcf2e6a3f967a562e4a6801cfdfddc64e1f82093e6ee63d
+        size: 8024
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxinerama/libxinerama1_1.1.4-3build2_amd64.deb
+        sha256: 02d3dce422acc3ac9b5491f47acdd07bc7c3f78ce193865f2920d38b10fbadf5
+        size: 6472
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxcursor/libxcursor-dev_1.2.3-1build1_amd64.deb
+        sha256: bf87cafc6fb47b9b956630fc52a2ca56761bef63b401f43e68dada074539bbaa
+        size: 33214
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxcursor/libxcursor1_1.2.3-1build1_amd64.deb
+        sha256: 0f3d9816a3a557590ca1b31f2548b1988ad7ec9de976bad07cc24cc7d69b4ee7
+        size: 22108
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxi/libxi-dev_1.8.2-2_amd64.deb
+        sha256: 20b2eda715e37dabaf4a43a15ee1f705b880c8be248c9ca27c3cd5239e4f3fdd
+        size: 195004
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxi/libxi6_1.8.2-2_amd64.deb
+        sha256: b975dd89cac8c32a3cf622e1b7f5434db59f37eda87dfee399d0806d9953db0a
+        size: 33120
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxext/libxext-dev_1.3.4-1build3_amd64.deb
+        sha256: 5de129b859b79eab3a273c77dcc450a521fd28cff3920b679ad6ad99fcf6fbb6
+        size: 83760
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxext/libxext6_1.3.4-1build3_amd64.deb
+        sha256: b867ba9daa9437ba3f18cba9646d9e3db55e5197bd4feb53184b1414c05210ca
+        size: 30840
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxrender/libxrender-dev_0.9.12-1build1_amd64.deb
+        sha256: 21cf3afb6ca2d83dd959f4a6550720b44f89a32633f62cdac3e63b622e3966f6
+        size: 29274
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxrender/libxrender1_0.9.12-1build1_amd64.deb
+        sha256: 60b2f01e8124318e2a11049b82c764fd4c05c21adba11312e93ab116d6594f1e
+        size: 19204
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxfixes/libxfixes-dev_6.0.0-2build2_amd64.deb
+        sha256: 67aa2c4649d448ce4c984b63b63a24b926efab282a8ef18cce94a4edb9b0cecb
+        size: 12300
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxfixes/libxfixes3_6.0.0-2build2_amd64.deb
+        sha256: f3a71f6aa12000480c419e44f3aa5bdca7eb862b720d0307661b4e886db1c5f8
+        size: 11102
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxxf86vm/libxxf86vm-dev_1.1.4-2_amd64.deb
+        sha256: 2613080981f2f4d3467b9570f6c6933b2e1c43533608c7d241931242110b4899
+        size: 14174
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxxf86vm/libxxf86vm1_1.1.4-2_amd64.deb
+        sha256: ff01ae50526c23c6c747e1efd98ee3785a1d28458e865277fc367c565bb94703
+        size: 10610
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libgl-dev_1.7.0-3_amd64.deb
+        sha256: a8abfeb7fe6bcb9e868458d2347106bbc9ab0fecb54d92a5626f3612a2d2aef8
+        size: 102558
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libgl1_1.7.0-3_amd64.deb
+        sha256: 83ec3a454b28e947a6886e9ae8167e129e25d7a2fd741aaffcdca76eddff5955
+        size: 98292
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libglx-dev_1.7.0-3_amd64.deb
+        sha256: 749e75fa0f3ff4a1728f46ce7bffda7e0b9bec01987620e3befa4fb233ea6dff
+        size: 14116
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libg/libglvnd/libglx0_1.7.0-3_amd64.deb
+        sha256: e0b75c32f773201ebca2184d94dfc34f6e09470c7cf6e425d48b270e516fd909
+        size: 38932
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxau/libxau-dev_1.0.11-1build2_amd64.deb
+        sha256: 55a7100aa12d940c41e0735212122cc835192bce385e7bbfe14b234759aad51c
+        size: 9712
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxau/libxau6_1.0.11-1build2_amd64.deb
+        sha256: 6c0b2dd4654db30449754e6e1adf84a34d8a8d7dddeb75f8c9c463ad86645274
+        size: 7502
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxdmcp/libxdmcp-dev_1.1.5-2_amd64.deb
+        sha256: 6f80b42ba84d5a55e4d3cf1850954bc2e37af585d47fc85721c8928f3c4c98e6
+        size: 25666
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-2_amd64.deb
+        sha256: d5d51e67063ff11e81698d8ee90bab5af763dc0a793929f33712bb74e7633768
+        size: 10800
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxcb/libxcb1-dev_1.17.0-2ubuntu1_amd64.deb
+        sha256: 9be071fbb1cc4cb311d477456dbe4e1e97ae9b46468cff51b015c76700da9887
+        size: 86324
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxcb/libxcb1_1.17.0-2ubuntu1_amd64.deb
+        sha256: 069e64705e4a5721a223b4d22643bbaeaa63a6efbb56ebd3d7c4a31c4a26fa1c
+        size: 49022
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/x/xtrans/xtrans-dev_1.6.0-1build1_all.deb
+        sha256: 8237f5a3911ec103734ad7636235515df9ba0f1506385f782e264d07d32757c9
+        size: 66196
+        unpack: deb
+        to: sysroot
+    linux-arm64:
+      # Godot C#: its .NET build (GodotSharp/ beside its program), and the .NET 9 SDK
+      # 9.0.319 (its sha512 in Microsoft's 9.0/releases.json checked when pinned).
+      - url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_linux_arm64.zip
+        sha256: 0dc8ad63feacc6c19d7cb5c89ae828085b0ac3fa8039bc816a08a0537744e523
+        size: 106869118
+        unpack: zip
+        to: mono
+        strip: 1
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-linux-arm64.tar.gz
+        sha256: 5fcd8149d5cdd3364c1727454e641b5f73e353b85ec9379d951c4a71dfef7601
+        size: 213605881
+        unpack: tar.gz
+        to: dotnet
+      # Rust 1.99.1 (Bevy): each component by the sha256 in channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 26b3200b1461921415927abf7fe410202a6eda2db3e419abde59e0abfcd93fc2
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 3bea76c26dcf30c176c0a8a8cc283eb59fabd754e24a68b4ca0701e5f3245f6b
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4 (Ebitengine): by the sha256 in go.dev/dl's own index.
+      - url: https://go.dev/dl/go1.27.4.linux-arm64.tar.gz
+        sha256: 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
+        size: 67129258
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Eclipse Temurin JDK 25.0.5.1+2 (Defold's Bob): by Adoptium's published sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz
+        sha256: c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984
+        size: 140197557
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # Lune 0.11.1 and Rojo 7.7.1 (Roblox): by GitHub's sha256 of each release asset.
+      - url: https://github.com/lune-org/lune/releases/download/v0.11.1/lune-0.11.1-linux-aarch64.zip
+        sha256: f8d7d63384fad5edfaf5423b0ff1a1dbca9c44ec43beaa35c234b20a584aea66
+        size: 5463469
+        unpack: zip
+        to: lune
+      - url: https://github.com/rojo-rbx/rojo/releases/download/v7.7.1/rojo-7.7.1-linux-aarch64.zip
+        sha256: 7190d4bcfd95b4d6d37d8c0837f4a52acaec096cdf10417918559d26535dcf77
+        size: 5958608
+        unpack: zip
+        to: rojo
+      # selene 0.32.0 and luau-lsp 1.70.1 (roblox-luau's checks): by GitHub's sha256 of
+      # each release asset (selene publishes no Linux build for ARM).
+      - url: https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.70.1/luau-lsp-linux-arm64.zip
+        sha256: 6062345b95124ca937b8c324b74bc3fddb1d6919ba133c58f8b17945ce1acbc2
+        size: 4216137
+        unpack: zip
+        to: luau-lsp
+      # butler 15.32.0 (itch.io's uploader): by GitHub's sha256 of the release asset.
+      - url: https://github.com/itchio/butler/releases/download/v15.32.0/butler-linux-arm64.zip
+        sha256: cc9421b4d03c5c46d113d8aa402cc4e7a25c45dea96193aa935beb41ec0bda85
+        size: 9722328
+        unpack: zip
+        to: butler
+        strip: 1
+      # Node.js 24.21.0 (Haskap's own pin): by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+      # What Bevy (ALSA, libudev, Wayland, xkbcommon) and Ebitengine (X11, GL) build
+      # against on Linux: Ubuntu 26.04's packages, each by the sha256 in its archive's
+      # Packages index, headers with the libraries their links lead to.
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/a/alsa-lib/libasound2-dev_1.2.15.3-1ubuntu1.1_arm64.deb
+        sha256: b9b5fb65214af4d407e8628d7f1c501ac17249d2e6acbf808e7b01086aea1fad
+        size: 120714
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/a/alsa-lib/libasound2t64_1.2.15.3-1ubuntu1.1_arm64.deb
+        sha256: cca79d8345cee6db1058f2682e9a677a5699bfb918bbf7e670acb24e955c2fa3
+        size: 399940
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/s/systemd/libudev-dev_259.9-0ubuntu0.1_arm64.deb
+        sha256: 0907b811f3a4a8e5dc20bbc5363b4b75bb3af7c1b1acd2509583c2423cf90964
+        size: 22012
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/s/systemd/libudev1_259.9-0ubuntu0.1_arm64.deb
+        sha256: 56e0bb7ca6c90195705924b4bc7c82ee0c0a80220a93f9384ea393afa18ef5a4
+        size: 146888
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/w/wayland/libwayland-dev_1.24.0-2_arm64.deb
+        sha256: ed360391b0367823800fbb92ce3f7bda6523538ecf81cd703f35bafc861592ea
+        size: 75826
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/w/wayland/libwayland-client0_1.24.0-2_arm64.deb
+        sha256: 8459ccec5bdd6aa15dd1e75ea450d97e514f8448e529c4fd08cc036f23f4235a
+        size: 27590
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/w/wayland/libwayland-cursor0_1.24.0-2_arm64.deb
+        sha256: 3335233608016b05401f0c95cd81c9d830cf7be92b3681829e2f26cbf55dd394
+        size: 10646
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/w/wayland/libwayland-egl1_1.24.0-2_arm64.deb
+        sha256: c45add63e3f928c6f1b11580ac10c7b06a9c3c8d5f302c409138033e8d682357
+        size: 6172
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/w/wayland/libwayland-server0_1.24.0-2_arm64.deb
+        sha256: 8fe592fc0efe0a3dd8f194e88db9f04e58f810d7af77208dc825dab742b9582d
+        size: 35812
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxkbcommon/libxkbcommon-dev_1.13.1-1_arm64.deb
+        sha256: 631d7b2706e83f9f2ce795c7c5364b5c8f5c9286c75d4786193d61b6356ef1bb
+        size: 63920
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxkbcommon/libxkbcommon0_1.13.1-1_arm64.deb
+        sha256: 5e38f3f1edc2518779a1f687e92c105d8a75a80a3d72907b164565b9b951d264
+        size: 156102
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libx11/libx11-dev_1.8.13-1ubuntu0.1_arm64.deb
+        sha256: c6d7ab0b9afc4e940dd526b61b4c3febac027dc4f1370328a713d647b11d5f1c
+        size: 745994
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libx11/libx11-6_1.8.13-1ubuntu0.1_arm64.deb
+        sha256: 7a44fc1c339574186c53ef30aea110d17c339dad9553b3af1269316c50dec345
+        size: 654658
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/x/xorgproto/x11proto-dev_2025.1-1_all.deb
+        sha256: a800a05f9e22011add40fe7deef712be53c721d9e23281bfd07ede46e514dd45
+        size: 607954
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxrandr/libxrandr-dev_1.5.4-1build1_arm64.deb
+        sha256: ca547c9dc0574e5090f337ff9dba97d1f10f2949eb816dfceb34a4f02aa959cd
+        size: 26772
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxrandr/libxrandr2_1.5.4-1build1_arm64.deb
+        sha256: 227fed6b5ac4b5d8c489e327f7ae923ec3df994003de631e4d70d328b85e65af
+        size: 19132
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxinerama/libxinerama-dev_1.1.4-3build2_arm64.deb
+        sha256: b31e681fa4ceab334adb51d8ba40c1d62435db023806a23e17100db2ea26f446
+        size: 8168
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxinerama/libxinerama1_1.1.4-3build2_arm64.deb
+        sha256: 8631c4a359284e44a8ad21159d1d5647e4f36cd4fc405877d569006ec4722863
+        size: 6486
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxcursor/libxcursor-dev_1.2.3-1build1_arm64.deb
+        sha256: ae19aa51bdbebaf7d7fe99590715a1e7443b18446769f12e5b1ce70bee891497
+        size: 34344
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxcursor/libxcursor1_1.2.3-1build1_arm64.deb
+        sha256: 2cb3b07531a725c004d8d1adf15ed4af0b06388f73c7b1afb67c56b786a445ce
+        size: 22030
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxi/libxi-dev_1.8.2-2_arm64.deb
+        sha256: 57ff47688ed1fc698b26a44231c7ebdf0a54f6777f305ca16ba7de5450369e08
+        size: 193632
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxi/libxi6_1.8.2-2_arm64.deb
+        sha256: 6307d8b29391ff2cb3ff1e38d2ef8c98978d6383351a7b5e3f81b37227875099
+        size: 32368
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxext/libxext-dev_1.3.4-1build3_arm64.deb
+        sha256: 155b0dfa57f5a93ee48e07a319d3223a7818d1bc8338ad9873eee7f9185126e0
+        size: 84490
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxext/libxext6_1.3.4-1build3_arm64.deb
+        sha256: ca31152c03800241e64bb8623a642493bfc76bcfa151398931e92f277dc85fb7
+        size: 30222
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxrender/libxrender-dev_0.9.12-1build1_arm64.deb
+        sha256: 7224a7e5ef0e01de2c149dfc061e1582dde1fa5906f11a9a465e2ee19c5fc51c
+        size: 30076
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxrender/libxrender1_0.9.12-1build1_arm64.deb
+        sha256: 68d8632814a9152392467aec92d93ea1c37ef254592fb263bee7c4fe946393b7
+        size: 19312
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxfixes/libxfixes-dev_6.0.0-2build2_arm64.deb
+        sha256: 3888025be05edecf3f22ea4b6321c8b955cd1b9b9dc87f64233c73ee31ef2201
+        size: 12880
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxfixes/libxfixes3_6.0.0-2build2_arm64.deb
+        sha256: 04c2b8fb6d291f09b61a8ff0f1272af986989a53272706593c96f52604c20383
+        size: 11368
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxxf86vm/libxxf86vm-dev_1.1.4-2_arm64.deb
+        sha256: 475e868c7c4668a27b17091849d170e7a0b62604dfa9d4a1237a667b6a1a795e
+        size: 14226
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxxf86vm/libxxf86vm1_1.1.4-2_arm64.deb
+        sha256: e76a55383d516ee68fed55ec15f94cf375a6f0f1ca349958ce0f02d72d507112
+        size: 10228
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libg/libglvnd/libgl-dev_1.7.0-3_arm64.deb
+        sha256: 073af8c8a4d8bbb374003c95ad75cdd39559701dae94e963adc209d03cbdd252
+        size: 102560
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libg/libglvnd/libgl1_1.7.0-3_arm64.deb
+        sha256: 730d556bcdc978b65adecb4868ade95130201224af7ed9e55f48fc3eda2df717
+        size: 101570
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libg/libglvnd/libglx-dev_1.7.0-3_arm64.deb
+        sha256: 590d278a50d1ab5f11f5b73b813c0ff54bc4566eca4f52716fcc71c276568d03
+        size: 14108
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libg/libglvnd/libglx0_1.7.0-3_arm64.deb
+        sha256: 9faaf5467b6ee9fd34ad5f847ae80137c03c133ac98491588a9eb5e8d3c27eb0
+        size: 33030
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxau/libxau-dev_1.0.11-1build2_arm64.deb
+        sha256: 70a57ef71987738a7d3ca3fddd9d12904d05dc3c7bfbcc572a70b4eeee749efe
+        size: 10120
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxau/libxau6_1.0.11-1build2_arm64.deb
+        sha256: 2df4a14fea0c98f2e52c8ad3e2cfed6f5d40b66e5aa15af01eba24edfe2686ae
+        size: 7644
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxdmcp/libxdmcp-dev_1.1.5-2_arm64.deb
+        sha256: 1b2620a1320136c8a32536088f116da377f57a1868025375e475031d62cc8303
+        size: 25888
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-2_arm64.deb
+        sha256: e90265c37e823b293a4c0db30a906772d6f675d15a73c747c7431b5a5b0db8e6
+        size: 10856
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxcb/libxcb1-dev_1.17.0-2ubuntu1_arm64.deb
+        sha256: fc1016a7249a4a67ff1cf5a2a58922349492a9adf8094907d44f7b5a2c352d3a
+        size: 89988
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxcb/libxcb1_1.17.0-2ubuntu1_arm64.deb
+        sha256: 59fa782e45c93a024851df6fb92d5a0d5c84416898b9640c35ece50d1f2fdfda
+        size: 49190
+        unpack: deb
+        to: sysroot
+      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/x/xtrans/xtrans-dev_1.6.0-1build1_all.deb
+        sha256: 8237f5a3911ec103734ad7636235515df9ba0f1506385f782e264d07d32757c9
+        size: 66196
+        unpack: deb
+        to: sysroot
+    darwin-x64:
+      # Godot C#: its .NET build (GodotSharp/ beside its program), and the .NET 9 SDK
+      # 9.0.319 (its sha512 in Microsoft's 9.0/releases.json checked when pinned).
+      - url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_macos.universal.zip
+        sha256: 8af3977b60d2c59802f7c8ff1914b3ca02a5e294f7381fc1104ee777e33cbbd8
+        size: 200756622
+        unpack: zip
+        to: mono
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-osx-x64.tar.gz
+        sha256: ca3d42c0dad4823d68166cc8a13a0c3fa0170c6097e09c0df030d24e0429f767
+        size: 216038890
+        unpack: tar.gz
+        to: dotnet
+      # Rust 1.99.1 (Bevy): each component by the sha256 in channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 203feef2c2165d7dda1f30ccf75590f72a6abc52ce259ed1c418de84a6887698
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 484d5b88b424ddd29df196e1eb9420c8335bb5fac90a3c37140253345a8c65c4
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 6636dabcec164909d1c6eb9e2c596148787c84f7d3a02ff68a141569077f80b5
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: 06491b425e02612479c30ad9a49f72f88bc8e033310ec8cc238a15eafecf91b7
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-x86_64-apple-darwin.tar.xz
+        sha256: b5810174b696eaa05dd4ffd5b24c40a33c6d4bccc05fb72264006b7bfefb8c5d
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4 (Ebitengine): by the sha256 in go.dev/dl's own index.
+      - url: https://go.dev/dl/go1.27.4.darwin-amd64.tar.gz
+        sha256: 2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43
+        size: 71756705
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Eclipse Temurin JDK 25.0.5.1+2 (Defold's Bob): by Adoptium's published sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_mac_hotspot_25.0.5.1_2.tar.gz
+        sha256: b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36
+        size: 120339006
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # LÖVE 11.5: the project's own build (no published checksum; pinned by the
+      # sha256 of its release asset as downloaded on 2026-11-20).
+      - url: https://github.com/love2d/love/releases/download/11.5/love-11.5-macos.zip
+        sha256: 6795bb3a1656af6a2fdfe741e150787b481886d3a280327a261a3fdded586913
+        size: 10431117
+        unpack: zip
+        to: love
+      # Lune 0.11.1 and Rojo 7.7.1 (Roblox): by GitHub's sha256 of each release asset.
+      - url: https://github.com/lune-org/lune/releases/download/v0.11.1/lune-0.11.1-macos-x86_64.zip
+        sha256: d083047e08a40bd73dbb1ae8af929536497c0d57021c0ead0f9c8571f228a5fa
+        size: 5313225
+        unpack: zip
+        to: lune
+      - url: https://github.com/rojo-rbx/rojo/releases/download/v7.7.1/rojo-7.7.1-macos-x86_64.zip
+        sha256: e69796edea5a0f28d5092e78b901024762b495238fce93c7015289926a9762a2
+        size: 5447485
+        unpack: zip
+        to: rojo
+      # selene 0.32.0 and luau-lsp 1.70.1 (roblox-luau's checks): by GitHub's sha256 of
+      # each release asset (selene publishes no Linux build for ARM).
+      - url: https://github.com/Kampfkarren/selene/releases/download/0.32.0/selene-0.32.0-macos.zip
+        sha256: d8aa4701530a81334836f9c5e3bf38b91f633d9ad88f4d15cf29f63fe8589dc0
+        size: 3274406
+        unpack: zip
+        to: selene
+      - url: https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.70.1/luau-lsp-macos.zip
+        sha256: 7d3936e8dec6dc77547abd061d2e950da392562a5f94858b880f23dba50d84cd
+        size: 7700771
+        unpack: zip
+        to: luau-lsp
+      # butler 15.32.0 (itch.io's uploader): by GitHub's sha256 of the release asset.
+      - url: https://github.com/itchio/butler/releases/download/v15.32.0/butler-darwin-amd64.zip
+        sha256: fe7607c6227cd735231e4a7376b8148666d84fba63b9e9e6a5e313c5da70466c
+        size: 10872535
+        unpack: zip
+        to: butler
+        strip: 1
+      # Node.js 24.21.0 (Haskap's own pin): by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.gz
+        sha256: 1462cb3b3046b815cf8ea436d3da450ec1a9f11dac7e5a46b0ada5305d7e8097
+        unpack: tar.gz
+        to: node
+        strip: 1
+    darwin-arm64:
+      # Godot C#: its .NET build (GodotSharp/ beside its program), and the .NET 9 SDK
+      # 9.0.319 (its sha512 in Microsoft's 9.0/releases.json checked when pinned).
+      - url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_macos.universal.zip
+        sha256: 8af3977b60d2c59802f7c8ff1914b3ca02a5e294f7381fc1104ee777e33cbbd8
+        size: 200756622
+        unpack: zip
+        to: mono
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-osx-arm64.tar.gz
+        sha256: 30b3126faca7e6e2d0c6b6a7636cf726bcfa0243c2eec86350f85a235f25ffa0
+        size: 210621890
+        unpack: tar.gz
+        to: dotnet
+      # Rust 1.99.1 (Bevy): each component by the sha256 in channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: 23948a0a9c162fd2952defb3fb0462c44e8fcfd1a4ab8a274a1e1bdb2cf810a3
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: fe79d6ab5a0321de26463999d8c112b8ad3eafbcbcf822d66a2300b45dde1031
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: 685e563d94db1f003ffa5f5831439eec02569b9950b69867953c8213269c1eaf
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: 8b80dda570f140ee9ced8799294e812bba847a025f185bae4cba85a2ba235570
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/clippy-1.99.1-aarch64-apple-darwin.tar.xz
+        sha256: c463f31831196702fc544900a0dc4c1837905327507fbec751fe46e59ca098bf
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # Go 1.27.4 (Ebitengine): by the sha256 in go.dev/dl's own index.
+      - url: https://go.dev/dl/go1.27.4.darwin-arm64.tar.gz
+        sha256: 91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4
+        size: 68231011
+        unpack: tar.gz
+        to: go
+        strip: 1
+      # Eclipse Temurin JDK 25.0.5.1+2 (Defold's Bob): by Adoptium's published sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz
+        sha256: 248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b
+        size: 136452381
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # LÖVE 11.5: the project's own build (no published checksum; pinned by the
+      # sha256 of its release asset as downloaded on 2026-11-20).
+      - url: https://github.com/love2d/love/releases/download/11.5/love-11.5-macos.zip
+        sha256: 6795bb3a1656af6a2fdfe741e150787b481886d3a280327a261a3fdded586913
+        size: 10431117
+        unpack: zip
+        to: love
+      # Lune 0.11.1 and Rojo 7.7.1 (Roblox): by GitHub's sha256 of each release asset.
+      - url: https://github.com/lune-org/lune/releases/download/v0.11.1/lune-0.11.1-macos-aarch64.zip
+        sha256: 0592c9b37c06f208f7d90e5d750e76101b9ba6191cd693ef34667f4f1f1063d4
+        size: 5099786
+        unpack: zip
+        to: lune
+      - url: https://github.com/rojo-rbx/rojo/releases/download/v7.7.1/rojo-7.7.1-macos-aarch64.zip
+        sha256: a702659940f6ca061a62df34aa0002ff024aa264efb859007ba890e9524753a4
+        size: 5106943
+        unpack: zip
+        to: rojo
+      # selene 0.32.0 and luau-lsp 1.70.1 (roblox-luau's checks): by GitHub's sha256 of
+      # each release asset (selene publishes no Linux build for ARM).
+      - url: https://github.com/Kampfkarren/selene/releases/download/0.32.0/selene-0.32.0-macos.zip
+        sha256: d8aa4701530a81334836f9c5e3bf38b91f633d9ad88f4d15cf29f63fe8589dc0
+        size: 3274406
+        unpack: zip
+        to: selene
+      - url: https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.70.1/luau-lsp-macos.zip
+        sha256: 7d3936e8dec6dc77547abd061d2e950da392562a5f94858b880f23dba50d84cd
+        size: 7700771
+        unpack: zip
+        to: luau-lsp
+      # butler 15.32.0 (itch.io's uploader): by GitHub's sha256 of the release asset.
+      - url: https://github.com/itchio/butler/releases/download/v15.32.0/butler-darwin-arm64.zip
+        sha256: b1983cd1d0460cd39f8e6f1d6858c14f49ea0352ae34f0d40a56ffc30007399e
+        size: 9875925
+        unpack: zip
+        to: butler
+        strip: 1
+      # Node.js 24.21.0 (Haskap's own pin): by its SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.gz
+        sha256: bed7eea5325e1108f32ce5228ddd6a5f0f08a499ee42aa7442aea583702f6057
+        unpack: tar.gz
+        to: node
+        strip: 1
+  data:
+    # Every platform's export templates (1.28 GB) and the C# build's (1.20 GB), by GitHub's
+    # sha256 of each: what --export-release needs for desktop, web, Android and iOS.
+    - url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz
+      sha256: f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011
+      size: 1281349702
+      unpack: zip
+      to: templates
+      strip: 1
+    - url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_export_templates.tpz
+      sha256: 92f8681e349ef1f90891b792da95e3b2b0bd1ed610b78018c58feb2d87e15a9d
+      size: 1202598411
+      unpack: zip
+      to: mono-templates
+      strip: 1
+    # Defold's Bob 1.14.1 (its builder, with the engines it bundles), by GitHub's sha256.
+    - url: https://github.com/defold/defold/releases/download/1.14.1/bob.jar
+      sha256: f47e0d21fee84c3c1f56adfe5feb1c328f83df9e4fe26f2616a5392b9b710b45
+      size: 238711029
+      unpack: file
+      to: defold/bob.jar
+  # Its skills' Python (requirements.in says what and why), every wheel by its hash.
+  lockfile: requirements.lock
+  python: "3.12"
+  # Its skills are read from the pinned source; nothing of it is installed as a package.
+  source_use: path
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -45,6 +923,10 @@ pack:
     - {name: input-systems, path: skills/disciplines/input-systems, risk: R0}
     - {name: audio-design, path: skills/disciplines/audio-design, risk: R0}
     - {name: dialogue-systems, path: skills/disciplines/dialogue-systems, risk: R0}
+    - {name: ai-behavior-trees-utility-ai, path: skills/disciplines/ai-behavior-trees-utility-ai, risk: R0}
+    - {name: performance-optimization, path: skills/disciplines/performance-optimization, risk: R1}
+    - {name: shader-programming, path: skills/disciplines/shader-programming, risk: R1}
+    - {name: create-game-assets, path: skills/disciplines/create-game-assets, risk: R1}
     - {name: card-game, path: skills/genres/card-game, risk: R0}
     - {name: fps-shooter, path: skills/genres/fps-shooter, risk: R0}
     - {name: platformer, path: skills/genres/platformer, risk: R1}
@@ -57,9 +939,120 @@ pack:
     - {name: game-docs, path: skills/workflows/game-docs, risk: R1}
     - {name: game-jam, path: skills/workflows/game-jam, risk: R0}
     - {name: prototype-fast, path: skills/workflows/prototype-fast, risk: R0}
-    - {name: phaser-core, path: skills/web-engines/phaser-core, risk: R0}
-    - {name: phaser-arcade-physics, path: skills/web-engines/phaser-arcade-physics, risk: R0}
-    - {name: threejs-scene-setup, path: skills/web-engines/threejs-scene-setup, risk: R0}
+    # Publishing to itch.io with the person's account: a real push makes the build public on
+    # their page, so it acts in the world (R3); butler's --dry-run checks first.
+    - name: itch-publish
+      path: skills/workflows/itch-publish
+      risk: R3
+      note: >-
+        It pushes builds with your itch.io account once you connect it in this entry's Setup;
+        a push puts the build on your itch.io page.
+    - {name: phaser-core, path: skills/web-engines/phaser-core, risk: R1}
+    - {name: phaser-arcade-physics, path: skills/web-engines/phaser-arcade-physics, risk: R1}
+    - {name: threejs-scene-setup, path: skills/web-engines/threejs-scene-setup, risk: R1}
+    - {name: threejs-gltf-loading, path: skills/web-engines/threejs-gltf-loading, risk: R1}
+    - {name: threejs-materials-lighting, path: skills/web-engines/threejs-materials-lighting, risk: R1}
+    - {name: pixijs-rendering, path: skills/web-engines/pixijs-rendering, risk: R1}
+    - {name: godot-2d-movement, path: skills/godot/godot-2d-movement, risk: R1}
+    - {name: godot-3d-essentials, path: skills/godot/godot-3d-essentials, risk: R1}
+    - {name: godot-animation, path: skills/godot/godot-animation, risk: R1}
+    - {name: godot-audio, path: skills/godot/godot-audio, risk: R1}
+    - {name: godot-csharp, path: skills/godot/godot-csharp, risk: R1}
+    - {name: godot-export, path: skills/godot/godot-export, risk: R1}
+    - {name: godot-gdscript, path: skills/godot/godot-gdscript, risk: R1}
+    - {name: godot-gdscript-headless-testing, path: skills/godot/godot-gdscript-headless-testing, risk: R1}
+    - {name: godot-multiplayer, path: skills/godot/godot-multiplayer, risk: R1}
+    - {name: godot-nodes-scenes, path: skills/godot/godot-nodes-scenes, risk: R1}
+    - {name: godot-physics, path: skills/godot/godot-physics, risk: R1}
+    - {name: godot-resources, path: skills/godot/godot-resources, risk: R1}
+    - {name: godot-shaders, path: skills/godot/godot-shaders, risk: R1}
+    - {name: godot-signals-groups, path: skills/godot/godot-signals-groups, risk: R1}
+    - {name: godot-tilemap, path: skills/godot/godot-tilemap, risk: R1}
+    - {name: godot-ui-control, path: skills/godot/godot-ui-control, risk: R1}
+    - {name: bevy-ecs, path: skills/other-engines/bevy-ecs, risk: R1}
+    - {name: ebitengine-game, path: skills/ebitengine/ebitengine-game, risk: R1}
+    - name: love2d-core
+      path: skills/other-engines/love2d-core
+      risk: R1
+      note: >-
+        LÖVE publishes no Linux build for ARM computers, so there it writes and checks the
+        code without running `love`.
+    - {name: defold-core, path: skills/other-engines/defold-core, risk: R1}
+    - {name: pygame-core, path: skills/other-engines/pygame-core, risk: R1}
+    - {name: roblox-luau, path: skills/other-engines/roblox-luau, risk: R1, note: &studio "Its checks in Roblox Studio need Studio (Windows or macOS, with your Roblox account), which a run does not have; its Lune and Rojo checks run here."}
+    - {name: roblox-characters, path: skills/other-engines/roblox-characters, risk: R1, note: *studio}
+    - {name: roblox-datastores, path: skills/other-engines/roblox-datastores, risk: R1, note: *studio}
+    - {name: roblox-networking, path: skills/other-engines/roblox-networking, risk: R1, note: *studio}
+    - {name: roblox-physics, path: skills/other-engines/roblox-physics, risk: R1, note: *studio}
+    - {name: roblox-simulator-economy, path: skills/other-engines/roblox-simulator-economy, risk: R1, note: *studio}
+    - {name: roblox-studio-workflow, path: skills/other-engines/roblox-studio-workflow, risk: R1, note: *studio}
+    - {name: roblox-ui, path: skills/other-engines/roblox-ui, risk: R1, note: *studio}
+  # The engines' programs, by the command names the skills call them by: the same path on every
+  # computer (pack.tools), or where it differs (pack.platform_tools).
+  tools:
+    dotnet: dotnet/dotnet
+    cargo: rust/bin/cargo
+    rustc: rust/bin/rustc
+    rustdoc: rust/bin/rustdoc
+    rustfmt: rust/bin/rustfmt
+    cargo-fmt: rust/bin/cargo-fmt
+    cargo-clippy: rust/bin/cargo-clippy
+    clippy-driver: rust/bin/clippy-driver
+    go: go/bin/go
+    gofmt: go/bin/gofmt
+    lune: lune/lune
+    rojo: rojo/rojo
+    luau-lsp: luau-lsp/luau-lsp
+    butler: butler/butler
+    node: node/bin/node
+    npm: node/bin/npm
+    npx: node/bin/npx
+  platform_tools:
+    linux-x64:
+      godot: godot/Godot_v4.7.2-stable_linux.x86_64
+      godot-mono: mono/Godot_v4.7.2-stable_mono_linux.x86_64
+      java: jdk/bin/java
+      javac: jdk/bin/javac
+      jar: jdk/bin/jar
+      love: love/love.AppImage
+      selene: selene/selene
+    linux-arm64:
+      godot: godot/Godot_v4.7.2-stable_linux.arm64
+      godot-mono: mono/Godot_v4.7.2-stable_mono_linux.arm64
+      java: jdk/bin/java
+      javac: jdk/bin/javac
+      jar: jdk/bin/jar
+    darwin-x64: &mac
+      godot: godot/Godot.app/Contents/MacOS/Godot
+      godot-mono: mono/Godot_mono.app/Contents/MacOS/Godot
+      java: jdk/Contents/Home/bin/java
+      javac: jdk/Contents/Home/bin/javac
+      jar: jdk/Contents/Home/bin/jar
+      love: love/love.app/Contents/MacOS/love
+      selene: selene/selene
+    darwin-arm64: *mac
+  # What Bevy's builds link against on Linux, with their pkg-config files (the folder of the
+  # computer it is installed on; the other is not there).
+  libraries: [sysroot/usr/lib/x86_64-linux-gnu, sysroot/usr/lib/aarch64-linux-gnu]
+  python: venv
+  brief: brief.md
+  # Its toolchains' own switches: no telemetry, first-run messages or update notices; Cargo's
+  # parallel build jobs capped to fit its memory; LÖVE's AppImage unpacked and run without
+  # FUSE; cgo's headers (Ebitengine on Linux) from its installation.
+  env:
+    DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    DOTNET_NOLOGO: "1"
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: "1"
+    DOTNET_GENERATE_ASPNET_CERTIFICATE: "false"
+    NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    NPM_CONFIG_FUND: "false"
+    CARGO_BUILD_JOBS: "2"
+    CARGO_TERM_COLOR: never
+    APPIMAGE_EXTRACT_AND_RUN: "1"
+    CGO_CFLAGS: "-g -O2 -I{install}/sysroot/usr/include"
+# Its itch.io account, connected by the person in this entry's Setup, for butler.
+accounts: [itch-io]
 entry_points:
   - id: design
     summary: Designs a game or builds a playable prototype in the working copy, following the pack's skills.
@@ -73,13 +1066,24 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # What a project asks for at build time from its public registry (crates.io, the Go module
+  # proxy, npm, NuGet, Playwright's browser download, Defold library zips) and itch.io for a
+  # push: more hosts than a manifest names, so through the public-web way out (public
+  # addresses on ports 80 and 443, each connection checked, recorded and counted against the
+  # run's web limit).
+  web: public
 sandbox:
   workspace: rw
+  # A virtual display for its engines to draw on (Godot's screenshots, LÖVE, Ebitengine,
+  # pygame), with software OpenGL or the GPU when there is one.
+  needs: [display]
 compute:
   local: true
   machine: true
-  gpu: none
-  memory_mb: 2048
+  gpu: optional
+  # A Bevy build's compiler processes, two at a time (CARGO_BUILD_JOBS; measured 6.1 GB at
+  # its peak for Bevy 0.20.1's defaults in Godogen's tests), beside its host.
+  memory_mb: 8192
 # Delivered by its host's adapter, exactly as the host delivers them (checked by
 # tests/entries/test_skill_packs.py).
 controls:
@@ -91,11 +1095,13 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R1
+  tier: R3
   reasons:
-    - Three skills run small standard-library Python tuners and checkers they bundle; each command is checked first.
+    - "Its itch-publish skill can put a build on your itch.io page with your account (once you connect it): that acts in the world. Every butler command is checked first."
+    - Its engines (Godot, Rust, Go, LÖVE, Defold, Node.js) and its skills' own scripts run in the sandbox; each command is checked first.
+    - "What a project asks for at build time (crates, Go modules, npm and NuGet packages) comes from public registries through the public-web way out, and their build scripts run in the sandbox; each connection is recorded."
 tests:
-  offline: [tests/entries/test_skill_packs.py]
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_gamedev_skills.py]
   live: [claude_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).

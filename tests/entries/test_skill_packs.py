@@ -37,7 +37,10 @@ RUN_UNMODIFIED: dict[str, str] = {"strudel": "AGPL-3.0-or-later", "mlt": "LGPL-2
 # A non-free pack (harness.entries.areas), its source kept apart in nonfree_upstream/ and its
 # use asked about before a plan uses it: Academic Research Skills (CC BY-NC 4.0, asked for by
 # the owner on 2026-11-18).
-NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0"}
+NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0",
+                            # CodeQL, under its maker's CodeQL Terms: the non-free home of the
+                            # CodeQL that Trail of Bits Skills names (2026-11-20).
+                            "codeql": "LicenseRef-GitHub-CodeQL-Terms"}
 # Where a pack's own repository may be.
 FORGES = ("https://github.com/", "https://codeberg.org/")
 
@@ -113,7 +116,6 @@ def test_the_host_is_the_plans_own_client_or_the_keys_protocols(monkeypatch):
     assert packs.choose_host(e, "local", "local/qwen3-coder:30b").id == e.manifest.pack.hosts[0]
     # On a machine on the Claude plan, not Claude Code (its sign-in never leaves this
     # computer: its manifest's exception) but Codex, re-hosted.
-    from harness.entries import remote
 
     monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     assert packs.choose_host(e, "claude_sub", "claude-code/claude-haiku-5-5",
