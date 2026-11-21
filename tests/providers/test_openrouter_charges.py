@@ -80,8 +80,10 @@ def test_searches_are_planned_at_their_worst_price():
          "tools": [{"type": "openrouter:web_search", "parameters": {"max_uses": 50}}]}, 3)
     assert n == 3 and doc["tools"][0]["parameters"]["max_uses"] == 3
     assert price == pytest.approx(max(0.01, 0.015))
-    _, n, _, why = openrouter.plan_searches({"model": "perplexity/sonar-deep-research"}, 5)
-    assert n == 0 and "no documented bound" in why
+    # A model that decides how many searches it makes is reserved at Haskap's stated ceiling.
+    _, n, price, why = openrouter.plan_searches({"model": "perplexity/sonar-deep-research"}, 5)
+    assert (n, price, why) == (openrouter.DEEP_RESEARCH_SEARCHES, 0.005, "")
+    assert openrouter.plan_searches({"model": "perplexity/sonar-deep-research"}, 5, 7)[1] == 7
 
 
 def test_picture_and_per_request_charges():
@@ -124,7 +126,9 @@ class _OpenRouter:
                     "modalities") else 50, "total_tokens": 1400}
                 if report_cost:
                     usage["cost"] = 0.1234
-                if searched:
+                if searched and "deep-research" in body["model"]:
+                    usage["num_search_queries"] = 63          # past its reservation
+                elif searched:
                     usage["server_tool_use_details"] = {"web_search_requests": 1}
                 msg = {"role": "assistant", "content": "haskap berries"}
                 if searched:
@@ -235,14 +239,32 @@ def test_a_picture_is_reserved_whole_and_charged_from_its_usage(tmp_path, monkey
     assert rec["calculated_usd"] == pytest.approx(want)
 
 
-@pytest.mark.parametrize("case", ["unpriced", "router", "search-not-allowed", "deep-research"])
+def test_deep_research_is_reserved_at_a_stated_ceiling_and_every_search_recorded(
+        tmp_path, monkeypatch):
+    up = _OpenRouter()
+    p, led, token = _world(monkeypatch, tmp_path, up)
+    try:
+        code, _out = _post(p.base_url, token, {**LOOKUP,
+                                              "model": "perplexity/sonar-deep-research"})
+    finally:
+        p.stop()
+        up.close()
+    assert code == 200 and len(up.seen) == 1
+    rec = next(r for r in _records(tmp_path) if r.get("route") == "/chat/completions")
+    assert rec["reserved_usd"] >= 50 * 0.005
+    assert rec["searches"] == 63 and rec["calculated_usd"] == pytest.approx(0.1234)
+    searched = [json.loads(x) for x in (tmp_path / "searches.jsonl").read_text().splitlines()]
+    assert searched[0]["searches"] == 63
+    assert led.outstanding["call-o"] == pytest.approx(0.1234)
+
+
+@pytest.mark.parametrize("case", ["unpriced", "router", "search-not-allowed"])
 def test_what_cannot_be_bounded_is_refused_unsent(tmp_path, monkeypatch, case):
     up = _OpenRouter()
     p, _led, token = _world(monkeypatch, tmp_path, up, search=case != "search-not-allowed")
     doc = {"unpriced": {**LOOKUP, "model": "nobody/imaginary", "web_search_options": None},
            "router": {**LOOKUP, "model": "openrouter/auto"},
-           "search-not-allowed": LOOKUP,
-           "deep-research": {**LOOKUP, "model": "perplexity/sonar-deep-research"}}[case]
+           "search-not-allowed": LOOKUP}[case]
     doc = {k: v for k, v in doc.items() if v is not None}
     try:
         code, out = _post(p.base_url, token, doc)
@@ -253,5 +275,9 @@ def test_what_cannot_be_bounded_is_refused_unsent(tmp_path, monkeypatch, case):
     words = out["error"]["message"]
     assert {"unpriced": "no price is pinned for nobody/imaginary",
             "router": "choose the model themselves",
-            "search-not-allowed": "provider-hosted tools are not allowed",
-            "deep-research": "no documented bound"}[case] in words
+            "search-not-allowed": "provider-hosted tools are not allowed"}[case] in words
+    # The record names the model asked for, refused or not.
+    rec = next(r for r in _records(tmp_path) if r.get("route") == "/chat/completions")
+    assert rec["model"] == {"unpriced": "openrouter/nobody/imaginary",
+                            "router": "openrouter/auto",
+                            "search-not-allowed": "openrouter/perplexity/sonar-pro-search"}[case]

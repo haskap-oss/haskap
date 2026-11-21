@@ -34,6 +34,13 @@ SUFFIXES = (":online", ":nitro", ":floor", ":exacto")
 ENGINES = {"exa": (0.015, 0.001, 10), "parallel": (0.005, 0.001, 10),
            "perplexity": (0.005, 0.0, 0), "firecrawl": (0.005, 0.0125, 0)}
 DEFAULT_RESULTS = 5
+# Models that decide how many searches one request makes, with no documented bound and no
+# parameter that sets one (Perplexity's Sonar Deep Research), and the searches one of their
+# requests is reserved at: Haskap's stated ceiling, not the provider's (a request that makes
+# more is charged at what OpenRouter reports, marked as past its reservation, and the run's
+# spending limit stops the next one).
+DEEP_RESEARCH = ("perplexity/sonar-deep-research",)
+DEEP_RESEARCH_SEARCHES = 50
 # Content parts whose charges this connection does not price, so their cost cannot be bounded.
 UNPRICED_PARTS = ("input_audio", "audio", "file", "input_file", "video_url")
 # OpenRouter's own server tools a request may name: its web search (counted and charged per
@@ -174,13 +181,19 @@ def _per_search(row: dict | None, options: dict) -> float:
 #   The openrouter:web_search tool is given max_uses within what is left after the searches
 #   made once per request (the web plugin, a ":online" model, web_search_options, a model that
 #   searches by itself).
-def plan_searches(doc: dict, left: int) -> tuple[dict, int, float, str]:
+def plan_searches(doc: dict, left: int, run_left: int | None = None
+                  ) -> tuple[dict, int, float, str]:
     model = str(doc.get("model") or "")
     row = listed(model)
-    if _base(model) == "perplexity/sonar-deep-research":
-        return doc, 0, 0.0, ("Perplexity's Sonar Deep Research makes as many searches as it "
-                             "decides, with no documented bound, so its cost cannot be reserved "
-                             "under the run's spending limit; not sent")
+    if _base(model) in DEEP_RESEARCH:
+        # It decides how many searches it makes, with no documented bound and no parameter
+        # that sets one: reserved at Haskap's stated ceiling (DEEP_RESEARCH_SEARCHES), charged
+        # at what OpenRouter reports, every search it made recorded.
+        n = DEEP_RESEARCH_SEARCHES if run_left is None else min(run_left,
+                                                                DEEP_RESEARCH_SEARCHES)
+        if n <= 0:
+            return doc, 0, 0.0, "this run's web searches are used up; not sent"
+        return doc, n, _f(row or {}, "web_search") or ENGINES["perplexity"][0], ""
     plugin = _web_plugin(doc) or {}
     once = 1 if (plugin or "web_search_options" in doc or searches_by_itself(model)) else 0
     price = 0.0
@@ -363,6 +376,9 @@ def searches_of(doc) -> tuple[int | None, list[dict]]:
     usage = doc.get("usage") if isinstance(doc.get("usage"), dict) else {}
     details = usage.get("server_tool_use_details")
     n = details.get("web_search_requests") if isinstance(details, dict) else None
+    if n is None:
+        # Perplexity's own count, as its models report it.
+        n = usage.get("num_search_queries")
     urls = []
     for c in doc.get("choices") or []:
         msg = c.get("message") if isinstance(c, dict) and isinstance(c.get("message"), dict) \

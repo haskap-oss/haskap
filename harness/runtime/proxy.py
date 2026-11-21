@@ -912,6 +912,20 @@ def _named_model(grant: Grant, body: bytes) -> bytes:
     return json.dumps(doc).encode()
 
 
+# Returns: The model a request ``body`` names, as adapter ``a``'s ("<serves>/<model>"), or ""
+#   when it names none or is not JSON.
+def _model_named(a, body: bytes) -> str:
+    try:
+        doc = json.loads(body or b"{}")
+    except ValueError:
+        return ""
+    model = doc.get("model") if isinstance(doc, dict) else None
+    if not isinstance(model, str) or not model:
+        return ""
+    serves = getattr(a, "serves", "") or ""
+    return model if not serves or model.startswith(serves + "/") else f"{serves}/{model}"
+
+
 # Returns: Total tokens in a provider response, cached prompt tokens included
 #   (wire.total_tokens), comparable to the SDK's count on the span; 0 when the body is
 #   not JSON.
@@ -1448,6 +1462,8 @@ class _Handler(BaseHTTPRequestHandler):
 
         length = int(self.headers.get("Content-Length") or 0)
         body = _named_model(grant, self.rfile.read(length) if length else b"")
+        # The model it names, recorded even for a request refused before it is priced.
+        call.model = _model_named(a, body)
         call.instructions = instructions_in(grant.role, body)
         bridge = None
         if bridged:

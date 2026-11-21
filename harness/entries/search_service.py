@@ -624,7 +624,7 @@ def admit_hosted(state, grant, protocol: str, provider: str, body: bytes):
         counter = counter_of(state)
         left = counter.left
         room = HOSTED_PER_REQUEST if left is None else min(left, HOSTED_PER_REQUEST)
-        doc, n, price, why = openrouter.plan_searches(doc, room)
+        doc, n, price, why = openrouter.plan_searches(doc, room, left)
         if why:
             return body, None, why
         if n <= 0 or not counter.take(n):
@@ -733,8 +733,10 @@ def settle_hosted(state, taken: dict | None, call, out: bytes | None) -> int:
     used, found = hosted_used(taken["protocol"], doc)
     if used is None and isinstance(call.status, int) and 400 <= call.status < 500:
         used = 0       # a refusal the provider documents: nothing was run
-    kept = int(taken["taken"]) if used is None else max(0, min(int(used), int(taken["taken"])))
-    if kept < int(taken["taken"]):
+    # Every search the answer reports is counted and recorded, more than were taken too (a
+    # model that decides how many it makes: harness.providers.openrouter.DEEP_RESEARCH).
+    kept = int(taken["taken"]) if used is None else max(0, int(used))
+    if kept != int(taken["taken"]):
         counter.count(kept - int(taken["taken"]))
     call.searches = kept
     record(state, {"grant_id": call.grant_id, "entry_id": call.role.removeprefix("entry:"),
