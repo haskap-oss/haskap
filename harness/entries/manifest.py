@@ -339,6 +339,13 @@ class Install(_Strict):
     # pip-venv and a release with a lockfile: more Python environments of its own, by name
     #   (PyEnvironment), each at envs/<name>/ of the installation.
     environments: dict[str, PyEnvironment] = Field(default_factory=dict)
+    # pip-venv and a release with a lockfile: the packages its main environment needs that
+    #   their projects publish only as source, as an environment's ``builds`` (and their build
+    #   requirements' lockfile): built at install time in a jail with no network on the pinned
+    #   Zig, CMake and Ninja (harness.entries.source_build), installed into the main
+    #   environment.
+    source_builds: str = ""
+    source_build_requirements: str = ""
 
     @field_validator("toolchains")
     @classmethod
@@ -354,6 +361,15 @@ class Install(_Strict):
     def _complete(self) -> Install:
         if self.method in ("pip-venv", "npm-ci") and not self.lockfile:
             raise ValueError(f"install.method {self.method} needs a lockfile")
+        if self.source_build_requirements and not self.source_builds:
+            raise ValueError("install.source_build_requirements are for its source_builds")
+        for v in (self.source_builds, self.source_build_requirements):
+            if v:
+                _inside(v, "install.source_builds")
+        if self.source_builds and not (self.method == "pip-venv"
+                                       or (self.method == "release" and self.lockfile)):
+            raise ValueError("install.source_builds are for install.method pip-venv or a "
+                             "release with a lockfile")
         if self.environments:
             if not (self.method == "pip-venv" or (self.method == "release" and self.lockfile)):
                 raise ValueError("install.environments are for install.method pip-venv or a "

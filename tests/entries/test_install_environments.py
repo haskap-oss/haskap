@@ -250,3 +250,33 @@ def test_a_layered_environment_sees_the_main_one_and_takes_a_vendors_wheel(
     assert resolved.index(own) < resolved.index(main)
     with pytest.raises(ValueError):
         manifest.PyEnvironment(lockfile="a.lock", layered=True, python="3.11")
+
+
+# The main environment's own source builds (install.source_builds) land in it, built the same
+# way, and pin the installation.
+def test_the_main_environments_source_builds_are_built_into_it(
+        entry_with_index, sdist_served, monkeypatch):  # noqa: F811
+    homes = _real_tool_homes()
+    if homes is None:
+        pytest.skip("needs the pinned Zig, CMake and Ninja (HASKAP_TEST_ISOLATED_TOOLCHAINS)")
+    monkeypatch.setattr(source_build, "tool_homes", lambda: homes)
+    entry, url, _, _lock = entry_with_index
+    rel, digest = sdist_served
+    bare = install.lock_sha256(entry)
+    (entry.adapter_dir / "main.builds").write_text(f"{SDIST_URL} --hash=sha256:{digest}\n")
+    path = entry.adapter_dir / "manifest.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["install"]["source_builds"] = "main.builds"
+    path.write_text(yaml.safe_dump(doc))
+    entry = registry.entries(entry.adapter_dir.parent.parent)["echo-agent"]
+    assert install.lock_sha256(entry) != bare
+    install.install(entry, index_url=url, data_url=rel.url)
+    dest = install.installed(entry)
+    assert dest is not None
+    out = subprocess.run([str(dest / "venv" / "bin" / "python"), "-c",
+                          "import zigdemo, echodep; print(zigdemo.NETWORK)"],
+                         capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "no"
+    with pytest.raises(ValueError):
+        manifest.Install(method="pip-venv", lockfile="a.lock", python="3.12",
+                         source_build_requirements="b.lock")

@@ -135,7 +135,7 @@ def lock_sha256(entry: Entry) -> str:
                 (entry.source_dir / m.node_lockfile).read_bytes()).hexdigest()
         if m.node_packages:
             pinned["node_packages_sha256"] = _node_packages_sha256(entry)
-        if m.environments:
+        if m.environments or m.source_builds:
             pinned["environments"] = _environments_pin(entry)
         return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
     if not m.lockfile:
@@ -143,7 +143,7 @@ def lock_sha256(entry: Entry) -> str:
     lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
     interpreter = _pinned_interpreter(m.python)
     if not m.data and not m.build and not interpreter and not m.extra and not m.record_source \
-            and not m.node_packages and not m.environments:
+            and not m.node_packages and not m.environments and not m.source_builds:
         # (Unchanged for an environment without data files, a build or a pinned interpreter,
         # so no existing pin moves.)
         return lock
@@ -165,7 +165,7 @@ def lock_sha256(entry: Entry) -> str:
     if m.node_packages:
         # Its Node packages: the adapter's lock (and package.json) pin them.
         pinned["node_packages_sha256"] = _node_packages_sha256(entry)
-    if m.environments:
+    if m.environments or m.source_builds:
         # Its other Python environments: each one's lockfiles, Python and source builds.
         pinned["environments"] = _environments_pin(entry)
     if m.build:
@@ -204,6 +204,20 @@ def _environments_pin(entry: Entry) -> dict:
             one["cmake_toolchain"] = hashlib.sha256(
                 source_build.CMAKE_TOOLCHAIN.read_bytes()).hexdigest()
         out[name] = one
+    if m.source_builds:
+        # Its main environment's own source builds.
+        from harness.entries import source_build
+
+        decl = toolchains.declared()
+        out["(main)"] = {
+            "builds": hashlib.sha256((entry.adapter_dir / m.source_builds).read_bytes()
+                                     ).hexdigest(),
+            "build_requirements": hashlib.sha256(
+                (entry.adapter_dir / m.source_build_requirements).read_bytes()).hexdigest()
+            if m.source_build_requirements else "",
+            "build_tools": {t: (decl.get(t) or {}).get("sha256", "") for t in source_build.TOOLS},
+            "cmake_toolchain": hashlib.sha256(source_build.CMAKE_TOOLCHAIN.read_bytes()
+                                              ).hexdigest()}
     return out
 
 
@@ -517,7 +531,7 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
 def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "",
                        downloads_url: str = "") -> None:
     m = entry.manifest.install
-    if not m.environments:
+    if not m.environments and not m.source_builds:
         return
     from harness.entries import source_build
 
@@ -543,12 +557,22 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
                    "--require-hashes", "--no-deps", "--only-binary", ":all:", *index,
                    "-r", str(lock))
 
-    for n, (name, env) in enumerate(sorted(m.environments.items())):
-        _say(f"Installing its {name} environment", n, len(m.environments))
+    # Its main environment's own source builds (install.source_builds) first, into the main
+    # environment already made; then each other environment, made here.
+    jobs: list[tuple[str, object, Path]] = []
+    if m.source_builds:
+        from harness.entries.manifest import PyEnvironment
+
+        jobs.append(("main", PyEnvironment(lockfile=m.lockfile, builds=m.source_builds,
+                                           build_requirements=m.source_build_requirements),
+                     work / "venv"))
+    jobs += [(name, env, work / ENVS / name) for name, env in sorted(m.environments.items())]
+    for n, (name, env, dest) in enumerate(jobs):
         python = python_for(env.python or m.python)
-        dest = work / ENVS / name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        venv(name, dest, python, entry.adapter_dir / env.lockfile, layered=env.layered)
+        if dest != work / "venv":
+            _say(f"Installing its {name} environment", n, len(jobs))
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            venv(name, dest, python, entry.adapter_dir / env.lockfile, layered=env.layered)
         if not env.builds:
             continue
         try:
