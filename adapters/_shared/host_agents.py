@@ -65,7 +65,7 @@ import dataclasses
 import json
 import os
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # Where Haskap's socket for the Claude plan's sign-in is in an orchestrator's jail
@@ -152,6 +152,18 @@ class Hosted:
     # An interactive Codex: Haskap's checked shell (write_checked_shell), which the
     # orchestrator's LaunchPlan must give as its ``login_shell``; its folder is in ``sealed``.
     login_shell: Path | None = None
+    # Variables of ``env`` holding the run's grant token that the wrapper sets from the
+    # orchestrator's environment ({name: HOST_GRANT_ENV}), so the token is never written into
+    # the wrapper, which any program in the jail could read: the orchestrator's adapter adds
+    # ``orchestrator_env`` to its LaunchPlan's environment.
+    env_refs: dict[str, str] = field(default_factory=dict)
+
+    # Returns: What the orchestrator's environment must hold for the wrapper (the grant token
+    #   under HOST_GRANT_ENV, kept out of every command its agents run).
+    @property
+    def orchestrator_env(self) -> dict[str, str]:
+        token = next((self.env[k] for k in self.env_refs), "")
+        return {HOST_GRANT_ENV: token} if token else {}
 
 
 # Returns: The host agent among ``offered`` that serves ``ctx``'s connection: the plan's own
@@ -266,7 +278,10 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                                                  for f in repo_skill_folders(d)))))
     elif workdirs:
         raise ValueError(f"the folders an agent is started in are given for Codex, not {host}")
-    sealed, login_shell = tuple(plan.sealed), None
+    # Its own launch's login shell (Codex's: Haskap's confined shell, its folder among its
+    # sealed ones), which the orchestrator's LaunchPlan gives as its own; an interactive
+    # Codex's is the checked shell instead (below), which confines each line as well.
+    sealed, login_shell = tuple(plan.sealed), plan.login_shell
     if host == "codex" and interactive:
         # Its terminal's commands go through Haskap's checked shell, the jail's login shell;
         # what --ignore-user-config and --ignore-rules do for `codex exec` (which the TUI
@@ -293,16 +308,25 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                     workdirs=dirs, own_jail=own_jail, pin_model=pin_model,
                     rendered_skills=rendered_skills,
                     signin=host == "claude-code" and ctx.connection == "claude_sub"
-                    and not own_jail)
+                    and not own_jail,
+                    # The grant token, from the orchestrator's environment (HOST_GRANT_ENV).
+                    env_refs={k: HOST_GRANT_ENV for k, v in env.items()
+                              if ctx.proxy_token and v == ctx.proxy_token})
     write_wrapper(hosted)
     return hosted
 
 
+# The variable of an orchestrator's environment its agents' wrappers read the run's grant token
+# from (Hosted.env_refs, orchestrator_env).
+HOST_GRANT_ENV = "HASKAP_HOST_GRANT"
+
+
 # Returns: The variables of an orchestrator's environment (``ctx``, its own run) that hold its
-#   grant token: its manifest's key variable (models.env.key), when it has one.
+#   grant token: HOST_GRANT_ENV (its agents' wrappers read it) and its manifest's key variable
+#   (models.env.key), when it has one.
 def orchestrator_grant_env(ctx) -> tuple[str, ...]:
     key = str(getattr(ctx.entry.manifest.models.env, "key", "") or "")
-    return (key,) if key else ()
+    return (HOST_GRANT_ENV, *((key,) if key else ()))
 
 
 # Returns: (``flags``, ``env``) of host ``host``'s launch with the variables ``names`` also
@@ -559,7 +583,10 @@ def wrapper_text(h: Hosted) -> str:
     lines = ["#!/bin/sh",
              f"# Written by Haskap for this run (adapters/_shared/host_agents.py): {h.host},",
              "# its pinned binary with the controls its own adapter gives it.",
-             "export " + " ".join(f"{k}={shlex.quote(v)}" for k, v in sorted(env.items()))]
+             # A grant token from the orchestrator's own variable, never written here.
+             "export " + " ".join(
+                 f'{k}="${{{h.env_refs[k]}}}"' if k in h.env_refs else f"{k}={shlex.quote(v)}"
+                 for k, v in sorted(env.items()))]
     own = (*h.flags, "--model", h.pin_model) if h.pin_model else h.flags
     pinned = ("--model",) if h.pin_model else ()
     flags = " ".join(shlex.quote(f) for f in own)
@@ -772,6 +799,33 @@ def checked_shell_text(shared: Path | None = None) -> str:
 #   ``login_shell``.
 def write_checked_shell(folder: Path) -> Path:
     return safe_write_program(Path(folder) / "bash", checked_shell_text())
+
+
+# The first line after "#!/bin/sh" of Haskap's confined shell.
+CONFINED_SHELL_MARK = "# Haskap's confined shell"
+
+
+# Returns: The text of Haskap's confined shell program: it runs injail/tool_shell.py (in
+#   ``shared``; this checkout's by default), which starts bash as it was asked to be started,
+#   in a Landlock domain of its own and without the agent's grant (injail/confine.py). The
+#   login shell of a jail whose agent runs its commands through its user's login shell
+#   (Codex: its tool commands are `<login shell> -lc <line>`), so none of them can read the
+#   agent's start environment or memory. The broker takes it as a login shell as it takes the
+#   checked shell.
+def confined_shell_text(shared: Path | None = None) -> str:
+    shared = Path(shared) if shared is not None else Path(__file__).resolve().parent / "injail"
+    return "\n".join([
+        "#!/bin/sh",
+        f"{CONFINED_SHELL_MARK} (adapters/_shared/host_agents.py): each command runs in a",
+        "# Landlock domain of its own, without the agent's grant (injail/tool_shell.py).",
+        f'exec /usr/bin/python3 -I {shlex.quote(str(shared / "tool_shell.py"))} "$@"']) + "\n"
+
+
+# Returns: Haskap's confined shell written as ``folder``/bash (named so the pinned Codex takes
+#   it for bash), as safe_write_program; the adapter seals ``folder`` and names the program
+#   as its LaunchPlan's ``login_shell``.
+def write_confined_shell(folder: Path) -> Path:
+    return safe_write_program(Path(folder) / "bash", confined_shell_text())
 
 
 # Writes ``h``'s wrapper (readable and runnable only by its owner), as safe_write_program.

@@ -12,7 +12,9 @@
 #   * the variables HASKAP_CLIENT_ONLY names (the agent's own grant, ANTHROPIC_AUTH_TOKEN, and
 #     an orchestrator's that started it: adapters/_shared/host_agents.py) are left out first,
 #     so a tool in the command never sends a grant for its own (a route of the same name is
-#     then given as the tool's).
+#     then given as the tool's);
+#   * the command runs in a Landlock domain of its own (confine.py), so it cannot read the
+#     agent's start environment or memory, nor pid 1's or the forwarder's, through /proc.
 #   The command is run as the agent gives it: one argument is a shell command line, run by
 #   /bin/bash -c; several starting with an option are a shell's (`-c line`, as an agent runs
 #   its shell), given to /bin/bash; otherwise a program and its arguments.
@@ -22,6 +24,10 @@
 
 import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import confine  # noqa: E402
 
 PREFIX = "HASKAP_TOOL__"
 
@@ -37,19 +43,32 @@ def main(argv: list[str]) -> int:
         value = env.pop(k)
         if name:
             env[name] = value
+    # One argument: a command line. Started as a shell (goose's GOOSE_SHELL, Codex's login
+    # shell, OpenCode's shell: `shell -c line`, or no arguments at all): bash with those
+    # options. Otherwise a program and its arguments.
     if not argv:
-        sys.stderr.write("tool_shell: no command given\n")
-        return 2
-    # One argument: a command line. Started as a shell (goose's GOOSE_SHELL: `shell -c line`):
-    # bash with those options. Otherwise a program and its arguments.
-    if len(argv) == 1:
+        cmd = ["/bin/bash"]
+    elif len(argv) == 1:
         cmd = ["/bin/bash", "-c", argv[0]]
     elif argv[0].startswith("-"):
         cmd = ["/bin/bash", *argv]
     else:
         cmd = argv
+    # In a Landlock domain of its own, so the command cannot read the agent's (or pid 1's, or
+    # the forwarder's) environment or memory through /proc (confine.py).
+    env[confine.CONFINED_ENV] = str(_confine())
     os.execve(cmd[0] if os.path.isabs(cmd[0]) else _which(cmd[0], env), cmd, env)
     return 1
+
+
+# Returns: The Landlock ABI the command is confined with, 0 when this kernel cannot (the
+#   command still runs: its entry's Risk line says what that leaves open).
+def _confine() -> int:
+    try:
+        return confine.restrict()
+    except OSError as exc:
+        sys.stderr.write(f"tool_shell: not confined ({exc})\n")
+        return 0
 
 
 # Returns: ``name`` found on ``env``'s PATH (``name`` itself when not found, so exec says why).

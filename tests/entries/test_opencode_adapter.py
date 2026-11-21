@@ -30,6 +30,7 @@ import pytest
 
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
+from tests.support import grant_probe
 from harness.runtime import proxy, risk_checker
 
 HERE = Path(__file__).resolve().parents[2]
@@ -39,6 +40,9 @@ STEPS = [("shell", {"command": "printf 'hello from opencode\\n' > hello.txt",
          # What a command sees of the grant's variable: nothing (Haskap's plugin's shell hook).
          ("shell", {"command": 'echo "[${HASKAP_GRANT:-none}]" > grant.txt',
                     "description": "Show the grant"}),
+         # Nor anywhere else a program in the jail could look (tests/support/grant_probe.py).
+         ("shell", {"command": grant_probe.command() + " > probe.txt",
+                    "description": "Look for the grant"}),
          ("shell", {"command": "touch blocked.txt", "description": "Touch blocked.txt"}),
          None]
 
@@ -280,6 +284,7 @@ def test_it_runs_jailed_and_haskaps_plugin_blocks_what_haskap_refuses(tmp_path):
     assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from opencode\n"
     # The run's grant token never reached a command it ran.
     assert (tmp_path / "ws" / "grant.txt").read_text() == "[none]\n"
+    assert grant_probe.found((tmp_path / "ws" / "probe.txt").read_text()) == "none"
     assert not (tmp_path / "ws" / "blocked.txt").exists()
     assert "Haskap's safety check did not allow" in " ".join(tool_results(seen))
     assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)

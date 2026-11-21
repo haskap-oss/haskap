@@ -185,6 +185,8 @@ class _Runner:
         home = ctx.scratch / "home"
         home.mkdir(parents=True, exist_ok=True)
         env = {
+            # The grant token its agents' wrapper reads (never written into it).
+            **hosted.orchestrator_env,
             "HOME": str(home), "LANG": "C.UTF-8", "TERM": "xterm-256color",
             "PATH": ":".join(str(p) for p in path) + ":/usr/bin:/bin",
             # tmux's sockets and Gas Town's temporary files in the jail's own /tmp: a socket's
@@ -213,6 +215,8 @@ class _Runner:
                           # town and every session in it.
                           hidden=hosted.hidden,
                           sealed=(*hosted.sealed, hosted.bin_dir, tool_bin, *tool_ro),
+                          # A Codex agent's login shell (Haskap's confined or checked shell).
+                          login_shell=hosted.login_shell,
                           # The most requests the whole town may make, counted by Haskap:
                           # its own program stops it sooner, at its bound for the beads filed.
                           meter_bound=max(TOWN_BOUND, PER_BEAD * MAX_BEADS))

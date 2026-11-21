@@ -312,6 +312,9 @@ class _Runner:
         keep_out = (ctx.workspace, ctx.outputs_dir)
         shared_ro = (Path(task), *((Path(diff),) if diff is not None else ()), ctx.workspace)
         inside = () if apart else hosts
+        # The grant token its agents' wrappers read (never written into them).
+        for h in inside:
+            env.update(h.orchestrator_env)
         ro = [*shared_ro, ctx.install_dir, HERE / "shim", shared,
               *(p for h in inside for p in h.ro)]
         rw = [ctx.outputs_dir, ctx.scratch,
@@ -328,6 +331,9 @@ class _Runner:
                           # Its agents' wrappers (or relays) are read-only to it and to them.
                           sealed=tuple(dict.fromkeys((*(p for h in inside for p in h.sealed),
                                                       bin_dir))),
+                          # A Codex agent's login shell: Haskap's confined shell.
+                          login_shell=next((h.login_shell for h in inside
+                                            if h.login_shell is not None), None),
                           agents=({conn: host for host, _m, conn in agents}
                                   if len(agents) > 1 else {}),
                           agent_jails=jails)
@@ -366,6 +372,8 @@ class _Runner:
                 "--record", str(ctx.scratch / "build.json"),
                 "--max-iterations", str(iterations), "--timeout", str(runtime + 60)]
         env = {
+            # The grant token its agent's wrapper reads (never written into it).
+            **hosted.orchestrator_env,
             "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1",
             "PATH": f"{bin_dir}:{program.parent}:/usr/bin:/bin",
@@ -379,7 +387,8 @@ class _Runner:
                           ro=tuple(dict.fromkeys(p for p in ro if p not in rw)),
                           rw=tuple(dict.fromkeys(rw)), hidden=tuple(hosted.hidden),
                           # Its agent's wrapper is read-only to it and to its sessions.
-                          sealed=(*hosted.sealed, bin_dir))
+                          sealed=(*hosted.sealed, bin_dir),
+                          login_shell=hosted.login_shell)
 
     # Returns: Completed with the coordinated verdict when the loop left a valid one; failed
     #   with what the program found otherwise (the loop's stop reason, a missing verdict).

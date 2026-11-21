@@ -95,13 +95,15 @@ class Forward:
             out += ("--ro-bind", str(self.intercept), self.intercept_inside)
         return out
 
-    # Returns: ``inner`` started behind the forwarder.
-    def wrap(self, inner: Sequence[str]) -> list[str]:
+    # Returns: ``inner`` started behind the forwarder (given its environment from descriptor
+    #   ``env_fd`` when there is one: JailSpec.env_fd).
+    def wrap(self, inner: Sequence[str], env_fd: int | None = None) -> list[str]:
+        env = ["--env-fd", str(env_fd)] if env_fd is not None else []
         if self.transparent:
             more = ["--intercept", self.intercept_inside] if self.intercept is not None else []
-            return [self.python, "-I", self.script_inside, str(self.port), str(WEB_TCP_PORT),
-                    str(WEB_DNS_PORT), self.inside, *more, "--", *inner]
-        return [self.python, "-I", self.script_inside, str(self.port), self.inside,
+            return [self.python, "-I", self.script_inside, *env, str(self.port),
+                    str(WEB_TCP_PORT), str(WEB_DNS_PORT), self.inside, *more, "--", *inner]
+        return [self.python, "-I", self.script_inside, *env, str(self.port), self.inside,
                 "--", *inner]
 
     # Returns: The command that makes the jail's network before ``bwrap_argv`` (netjail),
@@ -175,6 +177,13 @@ class Root:
 # own root read-only once everything is mounted (its bound places, /tmp, /run and the
 # empty home keep their own access), so nothing can be made outside them, not even a
 # folder in /etc or beside a bound place.
+#
+# ``env_fd``: a descriptor the jail inherits holding the program's environment as JSON
+# (harness.runtime.env_exec): the program is started with exactly that environment by the
+# forwarder, or without a way out by env_exec (bound at ENV_EXEC_INSIDE, run by
+# ``env_python``), so bubblewrap and the forwarder (which the caller starts with an
+# environment of its own, holding no token) never carry it in the environment they were
+# started with. None: the program inherits bubblewrap's environment, as the caller gave it.
 @dataclass(frozen=True)
 class JailSpec:
 
@@ -183,6 +192,26 @@ class JailSpec:
     forward: Forward | None = None
     root: Root | None = None
     root_ro: bool = False
+    env_fd: int | None = None
+    env_python: str = "/usr/bin/python3"
+
+
+# Where env_exec is bound in a jail without a way out (JailSpec.env_fd).
+ENV_EXEC_INSIDE = "/run/haskap-env-exec.py"
+
+
+# Returns: What bubblewrap starts for ``inner`` in ``layout``: ``inner`` behind the forwarder,
+#   or behind env_exec (JailSpec.env_fd), or ``inner`` itself; through the host's loader in
+#   a container.
+def started(layout: JailSpec, inner: Sequence[str]) -> list[str]:
+    run = list(inner)
+    if layout.forward is not None:
+        run = layout.forward.wrap(run, layout.env_fd)
+    elif layout.env_fd is not None:
+        run = [layout.env_python, "-I", ENV_EXEC_INSIDE, str(layout.env_fd), "--", *run]
+    else:
+        return run
+    return layout.root.through_host(run) if layout.root is not None else run
 
 
 # Returns: ``inner`` inside the jail ``layout`` describes, checked by
@@ -204,12 +233,13 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
         cmd = [bwrap, *layout.root.before(), *BASE_FLAGS, *layout.root.after(), *home]
     for group in layout.mounts:
         cmd += group
-    run = list(inner)
     if layout.forward is not None:
         cmd += layout.forward.mounts()
-        run = layout.forward.wrap(run)
-        if layout.root is not None:
-            run = layout.root.through_host(run)
+    elif layout.env_fd is not None:
+        from harness.runtime import env_exec
+
+        cmd += ro(env_exec.__file__)[:2] + (ENV_EXEC_INSIDE,)
+    run = started(layout, inner)
     if layout.root_ro:
         # Last: bwrap makes the mount points of everything above on the root first.
         cmd += ["--remount-ro", "/"]

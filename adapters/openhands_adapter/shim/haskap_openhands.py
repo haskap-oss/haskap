@@ -7,8 +7,8 @@
 #   field), so its browser library connects to that browser and never starts one of its own:
 #   an LLM, a Conversation on the local workspace, the task sent, the conversation run.
 #   Its model is Haskap's proxy (HASKAP_OH_BASE_URL, the run's grant as its key, never a
-#   key; the grant's variable taken out of the environment once read, so no command it runs
-#   sees it), its iterations bounded, and every command its terminal runs checked first by
+#   key; Haskap's grant guard keeps it from every program it starts and its own process
+#   non-dumpable, so no command can read it), its iterations bounded, and every command its terminal runs checked first by
 #   Haskap's safety check through the SDK's documented PreToolUse hook (Claude Code's hook
 #   contract: exit 2 blocks), run with the system Python. Nothing of OpenHands is changed.
 # Used by: adapters/openhands_adapter/runner.py (run inside the entry's jail with its own
@@ -20,11 +20,19 @@ import os
 import sys
 from pathlib import Path
 
-from openhands.sdk import LLM, Conversation
-from openhands.sdk.hooks import HookConfig, HookDefinition, HookMatcher
-from openhands.sdk.tool import Tool
-from openhands.tools.preset.default import get_default_agent
-from pydantic import SecretStr
+# Haskap's grant guard first (adapters/_shared/injail/grant_guard.py): this process
+# non-dumpable, the grant's variable read here only, every program it starts (its terminal's
+# tmux and commands) without it and in a Landlock domain of its own.
+sys.path.insert(0, os.environ.get("HASKAP_SHARED", ""))
+import grant_guard  # noqa: E402
+
+GUARD = grant_guard.install()
+
+from openhands.sdk import LLM, Conversation  # noqa: E402
+from openhands.sdk.hooks import HookConfig, HookDefinition, HookMatcher  # noqa: E402
+from openhands.sdk.tool import Tool  # noqa: E402
+from openhands.tools.preset.default import get_default_agent  # noqa: E402
+from pydantic import SecretStr  # noqa: E402
 
 # The variable the run's grant token is given in (adapters/openhands_adapter/runner.py).
 TOKEN_ENV = "HASKAP_OH_TOKEN"
@@ -32,9 +40,9 @@ TOKEN_ENV = "HASKAP_OH_TOKEN"
 
 def main(argv: list[str]) -> int:
     task = Path(argv[1]).read_text(encoding="utf-8")
-    # The grant token, held by its model client alone: taken out of the environment before
-    # anything is started, so no command its terminal runs (which inherits it) sees it.
-    token = os.environ.pop(TOKEN_ENV)
+    # The grant token, held by its model client alone (the guard keeps it from every program
+    # this process starts).
+    token = os.environ[TOKEN_ENV]
     llm = LLM(usage_id="agent", model=os.environ["HASKAP_OH_MODEL"],
               base_url=os.environ["HASKAP_OH_BASE_URL"],
               api_key=SecretStr(token), num_retries=2)

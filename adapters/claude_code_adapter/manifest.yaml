@@ -79,6 +79,7 @@ risk:
   reasons:
     - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it."
     - "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy (or, on the Claude plan, through its own sign-in to Anthropic alone)."
+    - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 tests:
   offline: [tests/entries/test_claude_code_adapter.py, tests/entries/test_host_subagents.py,
             tests/entries/test_host_web_tools.py]

@@ -149,6 +149,9 @@ def checked_shell(executor, ask):
     # The variables the entry's model client reads its grant token from (its launch names them
     # in HASKAP_CLIENT_ONLY): never a command's.
     shell.hidden = client_only()
+    # Each in a Landlock domain of its own, so none can read this process's start environment
+    # or memory (or pid 1's, or the forwarder's) through /proc.
+    shell.confine = True
     return shell
 
 
@@ -346,6 +349,11 @@ def main(argv: list[str]) -> int:
     staged = Path(argv[1])
     req = json.loads((staged / "request.json").read_text(encoding="utf-8"))
     sys.path[:0] = [str(staged), str(staged / "lib"), str(req["shared"])]
+    # It holds the grant token (its environment, its model client): no other process of the
+    # jail may read its /proc environ or memory (confine.not_dumpable).
+    import confine
+
+    confine.not_dumpable()
     if (req.get("client") or {}).get("kind") == "responses":
         return main_responses(staged, req)
     from risk_client import ask

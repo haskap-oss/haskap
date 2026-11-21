@@ -223,6 +223,9 @@ class _Runner:
         if task is None:
             raise ValueError("OpenCode needs a task")
         home, conf = ctx.scratch / "home", ctx.scratch / "opencode-config"
+        from adapters._shared import host_agents
+
+        shell = host_agents.write_confined_shell(ctx.scratch / "confined-shell")
         for d in (home, conf):
             d.mkdir(parents=True, exist_ok=True)
         folder, pack_ro = None, ()
@@ -251,6 +254,9 @@ class _Runner:
             # kept out of every shell it starts by Haskap's plugin (HASKAP_CLIENT_ONLY).
             GRANT_ENV: ctx.proxy_token,
             "HASKAP_CLIENT_ONLY": GRANT_ENV,
+            # The shell Haskap's plugin starts every command in: Haskap's confined shell
+            # (host_agents.confined_shell_text), in a folder sealed read-only.
+            "HASKAP_CONFINED_SHELL": str(shell),
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
         # Its configuration folder (which it watches, and where it would also find skills)
@@ -261,7 +267,8 @@ class _Runner:
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, PLUGIN, shared, *pack_ro),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
-                          sealed=(conf, *((folder,) if folder is not None else ())))
+                          sealed=(conf, *((folder,) if folder is not None else ()),
+                                  shell.parent))
 
     # Returns: completed when it exited 0 with no error event and every output present;
     #   failed otherwise, saying what it reported.

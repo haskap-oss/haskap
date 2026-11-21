@@ -99,6 +99,8 @@ class _Runner:
         shared = HERE.parent / "_shared" / "injail"
         tex = ctx.install_dir / TEX_BIN
         env = {
+            # The grant token its agent's wrapper reads (never written into it).
+            **hosted.orchestrator_env,
             "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch / "tmp"),
             # Its own temporary storage must have no ancestor another user owns or could write:
             # the jail's own /tmp (empty, the jail's alone), made by the shim.

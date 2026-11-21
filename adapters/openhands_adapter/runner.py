@@ -52,6 +52,10 @@ class _Runner:
             "HASKAP_OH_MODEL": model_env.litellm_model(ctx, _protocol(ctx.model)),
             "HASKAP_OH_BASE_URL": model_env.base_url(ctx),
             "HASKAP_OH_TOKEN": ctx.proxy_token, "HASKAP_OH_HOOK": hook,
+            # The token is its model client's alone: the shim's grant guard keeps it from
+            # every program it starts (adapters/_shared/injail/grant_guard.py, from
+            # HASKAP_SHARED).
+            "HASKAP_CLIENT_ONLY": "HASKAP_OH_TOKEN", "HASKAP_SHARED": str(shared),
             "HASKAP_OH_STATE": str(s / "openhands"),
             "HASKAP_OH_MAX_ITERATIONS": str(MAX_ITERATIONS),
             "LITELLM_LOCAL_MODEL_COST_MAP": "True",

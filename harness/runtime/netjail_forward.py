@@ -23,11 +23,12 @@
 #   grant token on that host's connection, and sent to the socket as a plain request to
 #   Haskap's proxy, whose answer goes back to the tool. One request per connection; a
 #   websocket's upgrade (OpenAI's Realtime API) keeps its connection open both ways after it.
-#   Then it replaces itself with the command.
+#   Then it replaces itself with the command, given the environment read from ``--env-fd``
+#   when there is one (harness.runtime.env_exec), never its own.
 # Used by: harness.runtime.jail (Forward with ``transparent``), harness.runtime.netjail.
 #
-#   python3 -I netjail_forward.py PORT TCP_PORT DNS_PORT SOCKET [--intercept DIR]
-#       -- COMMAND [ARGS...]
+#   python3 -I netjail_forward.py [--env-fd FD] PORT TCP_PORT DNS_PORT SOCKET
+#       [--intercept DIR] -- COMMAND [ARGS...]
 
 import json
 import os
@@ -396,6 +397,13 @@ def main():
     # memory, tokens included); soft and hard, so neither can raise it again.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     argv = sys.argv[1:]
+    # The command's environment from a descriptor (harness.runtime.env_exec), read only once
+    # the relay is forked (which closes it), so neither holds it in the environment it was
+    # started with, nor the relay in its memory.
+    env_fd = None
+    if argv[:1] == ["--env-fd"]:
+        env_fd = int(argv[1])
+        argv = argv[2:]
     if len(argv) >= 6 and argv[4] == "--intercept":
         load_intercept(argv[5])
         argv = argv[:4] + argv[6:]
@@ -407,13 +415,36 @@ def main():
     r, w = os.pipe()
     if os.fork() == 0:
         os.close(r)
+        if env_fd is not None:
+            os.close(env_fd)
         os.setsid()
         _serve(port, tcp, dns, path, w)
         os._exit(0)
     os.close(w)
     os.read(r, 1)
     os.close(r)
-    os.execv(command[0], command)
+    if env_fd is None:
+        os.execv(command[0], command)
+    os.execve(command[0], command, _read_env(env_fd))
+
+
+# Returns: The environment written as JSON to descriptor ``fd``, read to its end (closed);
+#   as harness.runtime.env_exec.read_env (copied: this runs alone, from its bound copy).
+def _read_env(fd: int) -> dict:
+    chunks = []
+    try:
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            chunks.append(b)
+    finally:
+        os.close(fd)
+    env = json.loads(b"".join(chunks) or b"{}")
+    if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                            for k, v in env.items()):
+        raise SystemExit("netjail_forward: the environment given is not an object of strings")
+    return env
 
 
 if __name__ == "__main__":

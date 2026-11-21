@@ -22,6 +22,7 @@ from harness.paths import harness_root
 
 TOKEN = "hx-" + "g" * 32
 SHIM = harness_root() / "adapters" / "mini_swe_agent_adapter" / "shim"
+SHARED = harness_root() / "adapters" / "_shared" / "injail"
 
 
 def _token_vars(env: dict) -> set[str]:
@@ -95,7 +96,8 @@ def test_mini_swe_agents_environment_class_gives_a_command_no_grant(tmp_path):
     got = subprocess.run(
         [str(_mswea_python()), "-c", script], capture_output=True, text=True, timeout=120,
         check=True, cwd=tmp_path,
-        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "PYTHONPATH": f"{SHIM}:{stub}",
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
+             "PYTHONPATH": f"{SHIM}:{stub}:{SHARED}",
              "OPENAI_API_KEY": TOKEN, "ANTHROPIC_API_KEY": TOKEN, "MSWEA_SILENT_STARTUP": "1",
              "MSWEA_CONFIGURED": "1", "MSWEA_GLOBAL_CONFIG_DIR": str(tmp_path / "cfg"),
              "HASKAP_CLIENT_ONLY": "OPENAI_API_KEY,ANTHROPIC_API_KEY"})

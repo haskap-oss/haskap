@@ -8,7 +8,9 @@
 #   analytics off, and every shell command checked by Haskap through its PreToolUse hook.
 #   The grant token is its model client's alone: its shell environment policy excludes the
 #   variable holding it (COMMAND_ENV_EXCLUDE) from every command and hook it runs, whatever
-#   the variable is named. Its sub-agents (its multi-agent tools, spawn_agent, wait_agent...: agents.enabled and
+#   the variable is named; and its login shell is Haskap's confined shell, which runs each
+#   command in a Landlock domain of its own, so none can read its start environment or
+#   memory through /proc either (adapters/_shared/injail/confine.py). Its sub-agents (its multi-agent tools, spawn_agent, wait_agent...: agents.enabled and
 #   features.multi_agent, the first version, in the namespace multi_agent_v1) are on, under
 #   exactly its own controls: each is a thread of the same process, so in the same jail, and
 #   its configuration is a copy of its parent's (codex-rs/core/src/agent/child_config.rs): the
@@ -94,6 +96,8 @@ KEY_ENV = "HASKAP_CODEX_GRANT"
 # policy's exclude, applied after its default *KEY*/*SECRET*/*TOKEN* one: the grant token is
 # its client's alone, never a command's).
 COMMAND_ENV_EXCLUDE = (KEY_ENV,)
+# The folder of its scratch holding its login shell (Haskap's confined shell).
+CONFINED_SHELL_DIR = "confined-shell"
 # The most sub-agents it may run at once (agents.max_threads), one level deep.
 MAX_AGENTS = 4
 # Its model catalogue, written in its scratch (models_catalogue).
@@ -282,6 +286,12 @@ class _Runner:
         # A pack of several Claude Code plugins: their sub-agents as its agent roles, in its
         # agents folder, read-only to it (agent_roles); else that folder is covered, empty.
         roles = agent_roles(ctx, home / "agents")
+        # Its login shell (it runs each tool command as `<login shell> -lc <line>`): Haskap's
+        # confined shell, so no command can read its start environment or memory through
+        # /proc (host_agents.confined_shell_text), in a folder sealed read-only.
+        from adapters._shared import host_agents
+
+        shell = host_agents.write_confined_shell(ctx.scratch / CONFINED_SHELL_DIR)
         # A sound client a program it runs may start (a browser's) keeps its runtime folder in
         # the scratch, never a link to an absolute path there (which what is brought back
         # from a machine refuses).
@@ -299,7 +309,9 @@ class _Runner:
                                   # only a pack plugin's, written by Haskap.
                                   *(() if roles else (home / "agents",)),
                                   ctx.workspace / ".codex" / "agents"),
-                          sealed=(home / "skills", *((home / "agents",) if roles else ())),
+                          sealed=(home / "skills", *((home / "agents",) if roles else ()),
+                                  shell.parent),
+                          login_shell=shell,
                           model_names={n: bare for n in others})
 
     def interpret(self, ctx, returncode, outputs, problems):

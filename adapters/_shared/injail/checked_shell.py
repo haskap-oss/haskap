@@ -11,7 +11,9 @@
 #   Fails closed: no risk socket (no scope), no answer, a refusal, or a use of the shell that
 #   gives no command line to check (an interactive shell, a script file) runs nothing.
 #   An allowed line runs in the real bash with --noprofile --norc and no BASH_ENV or ENV, so
-#   nothing but the checked line runs: no profile or rc file an agent wrote is read first.
+#   nothing but the checked line runs: no profile or rc file an agent wrote is read first;
+#   and in a Landlock domain of its own, without the agent's grant (confine.py), so it cannot
+#   read the agent's start environment or memory through /proc.
 #   In an interactive session the model's tool commands are checked twice, by its PreToolUse
 #   hook and then here; that is accepted (the escape has no hook).
 # Used by: the "bash" script host_agents.write_checked_shell writes, inside an entry's jail.
@@ -24,6 +26,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import confine  # noqa: E402
 import risk_client  # noqa: E402
 
 # The real shell an allowed line runs in, the first that exists.
@@ -82,7 +85,15 @@ def main(args: list[str]) -> int:
     if bash is None:
         sys.stderr.write("Haskap's checked shell found no bash to run the command in.\n")
         return REFUSED
-    env = {k: v for k, v in os.environ.items() if k not in ("BASH_ENV", "ENV")}
+    env = {k: v for k, v in confine.without_client_only(os.environ).items()
+           if k not in ("BASH_ENV", "ENV")}
+    # In a Landlock domain of its own, so it cannot read the agent's (or pid 1's, or the
+    # forwarder's) start environment or memory through /proc (confine.py); where the kernel
+    # cannot, it still runs (the entry's Risk line says what that leaves open).
+    try:
+        env[confine.CONFINED_ENV] = str(confine.restrict())
+    except OSError:
+        env[confine.CONFINED_ENV] = "0"
     # The line and the positional arguments after it ($0, $1...), exactly as given.
     os.execve(bash, [bash, "--noprofile", "--norc", "-c", line, *args[at + 1:]], env)
     return REFUSED  # not reached
