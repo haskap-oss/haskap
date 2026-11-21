@@ -17,8 +17,10 @@
 #     Kokoro-82M weights and voices (its manifest's install.data, the same files as Kokoro
 #     TTS's, fetched and checked when it is installed);
 #   * its subtitles come from that speech (its "edge" subtitle provider, no Whisper), in a
-#     pinned OFL font of its own; its background music is its own songs folder's, which this
-#     pinned copy does not carry (see the manifest).
+#     pinned OFL font of its own; its background music is a song of its own songs folder
+#     (resource/songs in the pinned copy, which it copies into its MPT_HOME itself), picked
+#     at random as it does by default, or the one ``music:`` names, or none (``music:
+#     none``).
 #   The video is written to <task>.mp4 in its outputs folder (kind video), with a summary.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -47,8 +49,10 @@ FONT = "BeVietnamPro-Bold.ttf"
 # The most materials one video uses.
 MAX_MATERIALS = 40
 # Settings a task may start with, one per line, before its topic.
-_SETTING = re.compile(r"^\s*(voice|aspect|prompt|language|footage|post)\s*:\s*(.*?)\s*$",
-                      re.IGNORECASE)
+_SETTING = re.compile(r"^\s*(voice|aspect|prompt|language|footage|post|music)\s*:\s*(.*?)"
+                      r"\s*$", re.IGNORECASE)
+# The background music files it plays (its bgm service's SUPPORTED_BGM_EXTENSIONS).
+SONG_TYPES = frozenset({".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus", ".wma"})
 FOOTAGE = ("local", "pexels", "pixabay")
 PLATFORMS = ("tiktok", "instagram", "youtube")
 ASPECTS = ("9:16", "16:9", "1:1")
@@ -61,12 +65,14 @@ LANGUAGES = {"en-US": ("en-us", "af_heart"), "en-GB": ("en-gb", "bf_emma"),
 
 
 # Returns: (the topic, its settings) from the task's text: leading ``voice:``, ``aspect:``,
-#   ``prompt:`` and ``language:`` lines, then the topic.
+#   ``prompt:``, ``language:``, ``footage:``, ``post:`` and ``music:`` lines, then the topic.
+#   ``music:`` is "random" (the default: one of its own songs, at random), "none", or the
+#   file name of one of its songs (output003.mp3).
 # Errors: ValueError for no topic or a setting that is not valid.
 def parse_task(text: str) -> tuple[str, dict[str, str]]:
     rows = text.replace("\r\n", "\n").split("\n")
     settings = {"aspect": "9:16", "language": "en-US", "prompt": "", "voice": "",
-                "footage": "local", "post": ""}
+                "footage": "local", "post": "", "music": "random"}
     while rows and (not rows[0].strip() or _SETTING.match(rows[0])):
         m = _SETTING.match(rows.pop(0))
         if m:
@@ -93,7 +99,29 @@ def parse_task(text: str) -> tuple[str, dict[str, str]]:
     if [x for x in posts if x not in PLATFORMS]:
         raise ValueError("post names one or more of " + ", ".join(PLATFORMS))
     settings["post"] = ",".join(dict.fromkeys(posts))
+    music = settings["music"].strip() or "random"
+    if music.lower() in ("random", "none"):
+        music = music.lower()
+    elif not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", music) \
+            or Path(music).suffix.lower() not in SONG_TYPES:
+        raise ValueError("music must be random, none, or the file name of one of its songs "
+                         "(such as output003.mp3)")
+    settings["music"] = music
     return topic, settings
+
+
+# Returns: Its command-line options for background music by ``music`` (parse_task's): its
+#   own random pick of its songs, none, or the one named, which must be in its songs folder
+#   ``songs``.
+# Errors: ValueError when the song named is not one of its songs.
+def music_args(music: str, songs: Path) -> list[str]:
+    if music in ("none", "random"):
+        return ["--bgm-type", music]
+    if not (Path(songs) / music).is_file():
+        found = sorted(p.name for p in Path(songs).glob("*") if p.suffix.lower() in SONG_TYPES)
+        raise ValueError(f"{music} is not one of its songs (" + ", ".join(found[:4])
+                         + (", ..." if len(found) > 4 else "") + ")")
+    return ["--bgm-type", "custom", "--bgm-file", music]
 
 
 # Returns: The materials it uses under ``folder``: images and clips it reads, sorted, not in
@@ -239,7 +267,8 @@ class _Runner:
                 "--paragraph-number", "1", "--video-source", settings["footage"],
                 *(("--video-materials", ",".join(str(p) for p in found)) if found else ()),
                 "--video-aspect", settings["aspect"], "--video-concat-mode", "sequential",
-                "--voice-name", f"kokoro:{settings['voice']}", "--bgm-type", "none",
+                "--voice-name", f"kokoro:{settings['voice']}",
+                *music_args(settings["music"], ctx.entry.source_dir / "resource" / "songs"),
                 "--font-name", FONT, "--subtitle-enabled", "--n-threads", "4"]
         if settings["prompt"]:
             argv += ["--video-script-prompt", settings["prompt"]]
