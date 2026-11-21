@@ -392,6 +392,10 @@ class Install(_Strict):
     #   program's path in the installation (the same on every platform).
     release: dict[str, Download] = Field(default_factory=dict)
     program: str = ""
+    # release: the program's path on a platform where its project lays it out otherwise (the
+    #   Unity editor is Unity.app/Contents/MacOS/Unity on a Mac), by platform; ``program``
+    #   everywhere else.
+    programs: dict[str, str] = Field(default_factory=dict)
     # release, pip-venv and npm-ci: pinned files it needs on every platform (a rule set, a
     #   database snapshot, a model's weights, fonts), each fetched by URL from a pinned
     #   revision and checked against its sha256 (and size) into the installation; part of
@@ -467,13 +471,18 @@ class Install(_Strict):
                 raise ValueError(f"unknown release platforms {unknown} (known: "
                                  f"{', '.join(PLATFORMS)})")
             _inside(self.program, "install.program")
+            unknown = [p for p in self.programs if p not in self.release]
+            if unknown:
+                raise ValueError(f"install.programs names platforms with no release: {unknown}")
+            for p in self.programs.values():
+                _inside(p, "install.programs")
             unknown = [p for p in self.extra if p not in self.release]
             if unknown:
                 raise ValueError(f"install.extra names platforms with no release: {unknown}")
             unknown = [p for p in self.builds if p not in self.release]
             if unknown:
                 raise ValueError(f"install.builds names platforms with no release: {unknown}")
-        elif self.release or self.program or self.node_lockfile or self.builds:
+        elif self.release or self.program or self.programs or self.node_lockfile or self.builds:
             raise ValueError("release, program, node_lockfile and builds are for "
                              "install.method release only")
         elif self.extra and self.method not in ("pip-venv", "npm-ci"):
@@ -1510,6 +1519,14 @@ class Pack(_Strict):
     # Its Claude Code plugin's own agents and hooks (PackPlugin), for a pack that is one and
     #   runs on Claude Code; None for every other pack.
     plugin: PackPlugin | None = None
+    # For a pack that is a marketplace of several Claude Code plugins (Trail of Bits'): the
+    #   folders of its source each holding one plugin (.claude-plugin/plugin.json naming it),
+    #   each offered whole as a plugin of its own under its own name, as its marketplace
+    #   installs it (harness.entries.packs.pack_plugins): its skills, sub-agents, slash
+    #   commands, hooks (each command a hook runs checked by Haskap first) and Workflow
+    #   scripts, read-only. On Codex its sub-agents are agent roles and on OpenCode its
+    #   sub-agents are agents and its commands commands (harness.entries.packs).
+    plugins: tuple[str, ...] = ()
     # Its own account with its vendor, kept for the person by Haskap (PackAccount); None for
     #   a pack with none.
     account: PackAccount | None = None
@@ -1549,6 +1566,17 @@ class Pack(_Strict):
         if self.plugin is not None and "claude-code" not in self.hosts:
             raise ValueError("pack.plugin is a Claude Code plugin's agents and hooks: its "
                              "hosts include claude-code")
+        if self.plugins:
+            if "claude-code" not in self.hosts:
+                raise ValueError("pack.plugins are Claude Code plugins: its hosts include "
+                                 "claude-code")
+            if self.plugin is not None:
+                raise ValueError("a pack names its plugin (pack.plugin) or its plugins "
+                                 "(pack.plugins), not both")
+            for p in self.plugins:
+                _inside(p, "a pack.plugins folder")
+            if len(set(self.plugins)) != len(self.plugins):
+                raise ValueError("pack.plugins names a folder twice")
         unknown = [h for h in self.hosts if h not in PACK_HOSTS]
         if unknown:
             raise ValueError(f"pack.hosts {unknown} are not host agents a pack runs on "
@@ -1615,6 +1643,7 @@ class Pack(_Strict):
                                                   or self.platform_tools
                                                   or self.python or self.container_tools
                                                   or (self.plugin and self.plugin.hooks)
+                                                  or self.plugins
                                                   else ["R0"])
         return max(tiers, key=_TIER_ORDER.index)
 
@@ -1917,7 +1946,8 @@ class EntryManifest(_Strict):
                              "(install.method pip-venv, or a release with a lockfile)")
         self._pack_containers_coherent()
         mounted = [rel for t in self.pack.container_tools.values() for rel in t.mounts.values()]
-        if self.pack.tools or self.pack.mcp or self.pack.python or mounted:
+        if self.pack.tools or self.pack.platform_tools or self.pack.mcp or self.pack.python \
+                or mounted:
             # Its tools and servers are its own installation's programs, installed as
             # pinned: a release (an engine, and the environment its MCP server runs in), or,
             # for an engine that is Python alone, a hash-locked Python environment, or for one
@@ -1926,12 +1956,17 @@ class EntryManifest(_Strict):
                 raise ValueError("a skill pack with tools installs them as a release "
                                  "(install.method: release), a Python environment "
                                  "(pip-venv) or Node packages (npm-ci)")
-            if self.install.method == "release" and self.install.program not in (
-                    *self.pack.tools.values(), *(s.command for s in self.pack.mcp.values())) \
-                    and not any(Path(rel) in Path(self.install.program).parents
-                                for rel in mounted):
-                raise ValueError("a skill pack's install.program must be one of its tools "
-                                 "(or a file of a folder its container tools mount)")
+            for plat, prog in ({"": self.install.program, **self.install.programs}.items()
+                               if self.install.method == "release" else ()):
+                # Its program on each platform is one of its tools there.
+                given = (*self.pack.tools.values(), *(s.command for s in self.pack.mcp.values()),
+                         *(self.pack.platform_tools.get(plat, {}).values() if plat else
+                           (v for named in self.pack.platform_tools.values()
+                            for v in named.values())))
+                if prog not in given and not any(Path(rel) in Path(prog).parents
+                                                 for rel in mounted):
+                    raise ValueError("a skill pack's install.program must be one of its tools "
+                                     "(or a file of a folder its container tools mount)")
         elif self.install.method != "none":
             raise ValueError("a skill pack installs nothing (install.method: none) unless it "
                              "gives its host tools")

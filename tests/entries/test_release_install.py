@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 
 import pytest
 import yaml
@@ -131,9 +132,39 @@ def test_a_zip_holding_a_path_or_link_that_leads_out_is_refused(world, name, mod
     rel = section["release"][install.platform_key()]
     rel.update(url=f"{BASE}/tool.zip", unpack="zip")
     entry = world["write"](section)
-    with pytest.raises(InstallError, match="not a plain file inside it"):
+    with pytest.raises(InstallError, match="not a plain file inside it|a link that leads out"):
         install.install(entry, index_url=world["rel"].url)
     assert install.installed(entry) is None
+
+
+@pytest.mark.parametrize("target", ["../../../outside", "/etc", "../../..", "a/../../../.."])
+def test_a_zip_link_leading_out_of_what_it_unpacks_is_refused(world, target):
+    archive = zip_bytes({"tool-1.0/LICENSE": (b"MIT\n", 0o100644),
+                         "tool-1.0/lib/up": (target.encode(), 0o120777)})
+    world["rel"].put("/tool/releases/download/v1/tool.zip", archive)
+    section = _release(_sha(archive), _sha(DATA))
+    section["release"][install.platform_key()].update(url=f"{BASE}/tool.zip", unpack="zip")
+    entry = world["write"](section)
+    with pytest.raises(InstallError, match="a link that leads out"):
+        install.install(entry, index_url=world["rel"].url)
+
+
+def test_a_zip_keeps_a_link_that_stays_inside_as_a_mac_app_carries_it(world):
+    archive = zip_bytes({"tool-1.0/tool": (PROGRAM, 0o100755),
+                         "tool-1.0/F.framework/Versions/A/lib": (b"lib\n", 0o100644),
+                         "tool-1.0/F.framework/Versions/Current": (b"A", 0o120777),
+                         "tool-1.0/F.framework/lib": (b"Versions/Current/lib", 0o120777)})
+    world["rel"].put("/tool/releases/download/v1/tool.zip", archive)
+    section = _release(_sha(archive), _sha(DATA))
+    section["release"][install.platform_key()].update(url=f"{BASE}/tool.zip", unpack="zip")
+    entry = world["write"](section)
+    install.install(entry, index_url=world["rel"].url)
+    root = install.installed(entry)
+    assert root is not None
+    link = next(root.rglob("F.framework"))
+    assert (link / "Versions" / "Current").is_symlink()
+    assert os.readlink(link / "Versions" / "Current") == "A"
+    assert (link / "lib").read_text() == "lib\n"
 
 
 def test_a_zip_release_keeps_its_executable_bits(world):

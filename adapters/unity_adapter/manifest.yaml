@@ -19,9 +19,15 @@
 # The editor and its build support are Unity's own downloads for this editor version (its release
 # metadata: services.api.unity.com), each pinned by the sha256 of the file as downloaded on
 # 2026-11-21 and checked then against the md5 Unity publishes for it. Unity publishes the editor
-# for Linux on x86-64 only (no Linux ARM editor), so it is installed on Linux x86-64. On a Mac,
-# Unity publishes the editor only as an installer package for Unity Hub; its pins are not here
-# yet, and a Mac run is refused as not installed.
+# for Linux on x86-64 only (no Linux ARM editor), so it is installed on Linux x86-64. On a Mac
+# the editor and every module are Unity's installer packages for Unity Hub, pinned here for Apple
+# silicon and Intel (each sha256 taken as downloaded on 2026-11-21 and checked then against the
+# md5 Unity's release metadata gives for it; Google's parts against Google's sha1), and unpacked
+# where Hub puts them (harness.entries.pkg_unpack: gzip or pbzx Payloads, their scripts never
+# run). Unity Hub for Mac is installed from the zip its own updater uses (latest-mac.yml), and
+# Android's NDK from Google's own zip, so no disk image is read. A Mac's run is still refused:
+# the editor needs a display in its sandbox, which Haskap gives only on Linux so far
+# (harness.entries.needs).
 #
 # Sign-in: the editor runs only with a licence activated on the person's Unity account, which
 # Unity activates only through its own Unity Hub (it has no unattended activation for Unity
@@ -62,7 +68,28 @@ install:
       size: 4559304568
       unpack: tar.xz
       to: unity
+    # The editor for macOS on Apple silicon and on Intel: Unity's installer package for each
+    # (a gzip cpio Payload of Unity/Unity.app and Unity Bug Reporter.app; its scripts never
+    # run), unpacked where Unity Hub puts an editor, Unity.app in unity/.
+    darwin-arm64:
+      url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorInstallerArm64/Unity-6000.3.29f1.pkg
+      sha256: 55b1d595d97a98d72c0550af3704dc97b1a516ebc179428a4b5d6d8e636d0498
+      size: 5192122604
+      unpack: pkg
+      to: unity
+      strip: 1
+    darwin-x64:
+      url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorInstaller/Unity-6000.3.29f1.pkg
+      sha256: 0bf80175c6e0b48d3be5b199fb37047f30fde539bbd70e15de6a965d61e0fc23
+      size: 5216767010
+      unpack: pkg
+      to: unity
+      strip: 1
   program: unity/Editor/Unity
+  # On a Mac the editor is Unity.app's program.
+  programs:
+    darwin-arm64: unity/Unity.app/Contents/MacOS/Unity
+    darwin-x64: unity/Unity.app/Contents/MacOS/Unity
   extra:
     linux-x64:
       # Its build support for each platform, as Unity Hub installs it: Linux (IL2CPP, Dedicated
@@ -185,6 +212,260 @@ install:
         size: 48794872
         unpack: deb
         to: hub
+    darwin-arm64:
+      # Its build support for each platform, as Unity Hub installs it for this editor
+      # (Unity's release metadata), each a macOS installer package unpacked where Hub puts it.
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Linux-IL2CPP-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 2fe22f61a759d1225ddd11cc44a0a307620dcb3de59a3ba9bc75113136d0d636
+        size: 81996003
+        unpack: pkg
+        to: unity/PlaybackEngines/LinuxStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Linux-Mono-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 5d0d82022e6d39e249b42ea62dc5e87518b4c32079a9ba3ec6c88826945a10ba
+        size: 82600597
+        unpack: pkg
+        to: unity/PlaybackEngines/LinuxStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Linux-Server-Support-for-Editor-6000.3.29f1.pkg
+        sha256: d02c4902d5b4673873d5b90f4301db7fb6cc115695648e4b687c74d67d613dbf
+        size: 225375469
+        unpack: pkg
+        to: unity/PlaybackEngines/LinuxStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Mac-IL2CPP-Support-for-Editor-6000.3.29f1.pkg
+        sha256: cdbae4f04d5681ba0279dcae417a78a12bb793fab337397ebbf4ac67f29e27cb
+        size: 713414983
+        unpack: pkg
+        to: unity/Unity.app/Contents/PlaybackEngines/MacStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Mac-Server-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 6c6fc8218fce1facf87fd5ca891cc6c96f3a1c1581a3583b3c6067a933f68115
+        size: 1425545516
+        unpack: pkg
+        to: unity/Unity.app/Contents/PlaybackEngines/MacStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Windows-Mono-Support-for-Editor-6000.3.29f1.pkg
+        sha256: ade984c47a9630fc58b3ab89a91958bb5e93fa250421852edd49b28e72fd3b6d
+        size: 385310434
+        unpack: pkg
+        to: unity/PlaybackEngines/WindowsStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Windows-Server-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 40bfac69232a85567e5183cea464e647c33eee1c80394c8a54b4e689b62b31a0
+        size: 385014158
+        unpack: pkg
+        to: unity/PlaybackEngines/WindowsStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-WebGL-Support-for-Editor-Arm64-6000.3.29f1.pkg
+        sha256: c23bf4e52160ae91d8b9c451f256fae9e39c16241d8c1162884348f91a240456
+        size: 1611462946
+        unpack: pkg
+        to: unity/PlaybackEngines/WebGLSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 73b940fb13aad8e787b7740a68301803129996043a71a1953f137fc0cb6a447c
+        size: 471405815
+        unpack: pkg
+        to: unity/PlaybackEngines
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-AppleTV-Support-for-Editor-6000.3.29f1.pkg
+        sha256: c76ea77a358fbe7656b15b3d06573ac8d2a02a34a8e19cfd18abfdcee6728f77
+        size: 463209138
+        unpack: pkg
+        to: unity/PlaybackEngines/AppleTVSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-VisionOS-Support-for-Editor-6000.3.29f1.pkg
+        sha256: db15011ad310321cc72d3e955efee3eebaf151379c3542023b63bd54f5c14a1a
+        size: 298460322
+        unpack: pkg
+        to: unity/PlaybackEngines/VisionOSPlayer
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Android-Support-for-Editor-6000.3.29f1.pkg
+        sha256: d3cd03a4c89c8f6df573490dc00ce1fbf60ff69349265a1b04ea8815a386767d
+        size: 2117332859
+        unpack: pkg
+        to: unity/PlaybackEngines/AndroidPlayer
+      # Android builds' own JDK (Unity's build of OpenJDK 17.0.21+9; its file name is its
+      # sha256) and the parts of Google's Android SDK and NDK this editor names, each equal to the
+      # sha1 in Google's repository2-3.xml where Google lists it; the NDK as Google's own zip of
+      # it (the archive its sdkmanager installs), not the disk image Unity Hub opens.
+      - url: https://download.unity3d.com/download_unity/open-jdk/open-jdk-mac-aarch64/jdk17.0.21-9_f31d3e59a85a168e1b4b53f99a24936a7c9dff20c87d65f3b9f92bd045f353cc.zip
+        sha256: f31d3e59a85a168e1b4b53f99a24936a7c9dff20c87d65f3b9f92bd045f353cc
+        size: 115649365
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/OpenJDK
+      - url: https://dl.google.com/android/repository/android-ndk-r27c-darwin.zip
+        sha256: 8c5685457c58a88527367d46d3f14e8c727d962c39f85344cff0c0768a73c3b7
+        size: 836128272
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/NDK
+        strip: 1
+      - url: https://dl.google.com/android/repository/cmake-3.22.1-darwin.zip
+        sha256: c25d4072e70bbae1bfb0483a85c9237e4c7ceebfd67fe77bbe87d79571f0394f
+        size: 38223266
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1
+      - url: https://dl.google.com/android/repository/build-tools_r36_macosx.zip
+        sha256: 04e7f3a72044de4926fa038fa0e251a37bba1e1c3fb8beab6f8401bfd9eb4bf3
+        size: 79121749
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/build-tools/36.0.0
+        strip: 1
+      - url: https://dl.google.com/android/repository/platform-tools_r37.0.1-darwin.zip
+        sha256: ee39ad5967e95c2a07f04dbcbde96b1a0c916ba376096db5d2f498b7727a5d1d
+        size: 16110554
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK
+      - url: https://dl.google.com/android/repository/platform-34-ext7_r02.zip
+        sha256: 5323311cc3e4ad614f0b8053c72b651726f3422448cedd39e48f00737cda8ad0
+        size: 63180079
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/platform-35_r01.zip
+        sha256: ec20a0a65704e1b2554f8e3eebf588ef260569673c848c01aff2e29c28734cf4
+        size: 64281654
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/platform-36_r02.zip
+        sha256: 37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e
+        size: 65878410
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/platform-37.0_r02.zip
+        sha256: 840b23e827f96e64aea4c89a1194aac3dc5f6bad37edb231c5c795d890330e8d
+        size: 67281901
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/commandlinetools-mac-15641748_latest.zip
+        sha256: a2253766e128f6d4ff594d23857b67f52028a7e8773b2634dcc3d3e60d13b290
+        size: 152127646
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/cmdline-tools/21.0
+        strip: 1
+      # Unity Hub 4.0.1 for macOS: the zip of the app its own updater installs (Unity's update
+      # feed latest-mac.yml gives its sha512, checked when pinned), not the disk image.
+      - url: https://public-cdn.cloud.unity3d.com/hub/prod/4.0.1/UnityHubSetup-4.0.1-arm64.zip
+        sha256: f71ce3868d4b3a44810b33bb3ee32f492d926e5e69840f9c3ecc757dc23e48c0
+        size: 54492770
+        unpack: zip
+        to: hub
+    darwin-x64:
+      # Its build support for each platform, as Unity Hub installs it for this editor
+      # (Unity's release metadata), each a macOS installer package unpacked where Hub puts it.
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Linux-IL2CPP-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 2fe22f61a759d1225ddd11cc44a0a307620dcb3de59a3ba9bc75113136d0d636
+        size: 81996003
+        unpack: pkg
+        to: unity/PlaybackEngines/LinuxStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Linux-Mono-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 5d0d82022e6d39e249b42ea62dc5e87518b4c32079a9ba3ec6c88826945a10ba
+        size: 82600597
+        unpack: pkg
+        to: unity/PlaybackEngines/LinuxStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Linux-Server-Support-for-Editor-6000.3.29f1.pkg
+        sha256: d02c4902d5b4673873d5b90f4301db7fb6cc115695648e4b687c74d67d613dbf
+        size: 225375469
+        unpack: pkg
+        to: unity/PlaybackEngines/LinuxStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Mac-IL2CPP-Support-for-Editor-6000.3.29f1.pkg
+        sha256: cdbae4f04d5681ba0279dcae417a78a12bb793fab337397ebbf4ac67f29e27cb
+        size: 713414983
+        unpack: pkg
+        to: unity/Unity.app/Contents/PlaybackEngines/MacStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Mac-Server-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 6c6fc8218fce1facf87fd5ca891cc6c96f3a1c1581a3583b3c6067a933f68115
+        size: 1425545516
+        unpack: pkg
+        to: unity/Unity.app/Contents/PlaybackEngines/MacStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Windows-Mono-Support-for-Editor-6000.3.29f1.pkg
+        sha256: ade984c47a9630fc58b3ab89a91958bb5e93fa250421852edd49b28e72fd3b6d
+        size: 385310434
+        unpack: pkg
+        to: unity/PlaybackEngines/WindowsStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Windows-Server-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 40bfac69232a85567e5183cea464e647c33eee1c80394c8a54b4e689b62b31a0
+        size: 385014158
+        unpack: pkg
+        to: unity/PlaybackEngines/WindowsStandaloneSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-WebGL-Support-for-Editor-6000.3.29f1.pkg
+        sha256: aec5b8924598317f125ca8c7993e0810169cabd209d39db0b53a004303995152
+        size: 1725320717
+        unpack: pkg
+        to: unity/PlaybackEngines/WebGLSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-6000.3.29f1.pkg
+        sha256: 73b940fb13aad8e787b7740a68301803129996043a71a1953f137fc0cb6a447c
+        size: 471405815
+        unpack: pkg
+        to: unity/PlaybackEngines
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-AppleTV-Support-for-Editor-6000.3.29f1.pkg
+        sha256: c76ea77a358fbe7656b15b3d06573ac8d2a02a34a8e19cfd18abfdcee6728f77
+        size: 463209138
+        unpack: pkg
+        to: unity/PlaybackEngines/AppleTVSupport
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-VisionOS-Support-for-Editor-6000.3.29f1.pkg
+        sha256: db15011ad310321cc72d3e955efee3eebaf151379c3542023b63bd54f5c14a1a
+        size: 298460322
+        unpack: pkg
+        to: unity/PlaybackEngines/VisionOSPlayer
+      - url: https://download.unity3d.com/download_unity/96d2fe17529c/MacEditorTargetInstaller/UnitySetup-Android-Support-for-Editor-6000.3.29f1.pkg
+        sha256: d3cd03a4c89c8f6df573490dc00ce1fbf60ff69349265a1b04ea8815a386767d
+        size: 2117332859
+        unpack: pkg
+        to: unity/PlaybackEngines/AndroidPlayer
+      # Android builds' own JDK (Unity's build of OpenJDK 17.0.21+9; its file name is its
+      # sha256) and the parts of Google's Android SDK and NDK this editor names, each equal to the
+      # sha1 in Google's repository2-3.xml where Google lists it; the NDK as Google's own zip of
+      # it (the archive its sdkmanager installs), not the disk image Unity Hub opens.
+      - url: https://download.unity3d.com/download_unity/open-jdk/open-jdk-mac-x64/jdk17.0.21-9_4a43e53e93e4906dfb291da8e0df47d9f9ca7d7aa3b5b3cf1444275123a3e6f7.zip
+        sha256: 4a43e53e93e4906dfb291da8e0df47d9f9ca7d7aa3b5b3cf1444275123a3e6f7
+        size: 109195262
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/OpenJDK
+      - url: https://dl.google.com/android/repository/android-ndk-r27c-darwin.zip
+        sha256: 8c5685457c58a88527367d46d3f14e8c727d962c39f85344cff0c0768a73c3b7
+        size: 836128272
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/NDK
+        strip: 1
+      - url: https://dl.google.com/android/repository/cmake-3.22.1-darwin.zip
+        sha256: c25d4072e70bbae1bfb0483a85c9237e4c7ceebfd67fe77bbe87d79571f0394f
+        size: 38223266
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1
+      - url: https://dl.google.com/android/repository/build-tools_r36_macosx.zip
+        sha256: 04e7f3a72044de4926fa038fa0e251a37bba1e1c3fb8beab6f8401bfd9eb4bf3
+        size: 79121749
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/build-tools/36.0.0
+        strip: 1
+      - url: https://dl.google.com/android/repository/platform-tools_r36.0.0-darwin.zip
+        sha256: d3e9fa1df3345cf728586908426615a60863d2632f73f1ce14f0f1349ef000fd
+        size: 14186137
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK
+      - url: https://dl.google.com/android/repository/platform-34-ext7_r02.zip
+        sha256: 5323311cc3e4ad614f0b8053c72b651726f3422448cedd39e48f00737cda8ad0
+        size: 63180079
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/platform-35_r01.zip
+        sha256: ec20a0a65704e1b2554f8e3eebf588ef260569673c848c01aff2e29c28734cf4
+        size: 64281654
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/platform-36_r02.zip
+        sha256: 37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e
+        size: 65878410
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/platform-37.0_r02.zip
+        sha256: 840b23e827f96e64aea4c89a1194aac3dc5f6bad37edb231c5c795d890330e8d
+        size: 67281901
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/platforms
+      - url: https://dl.google.com/android/repository/commandlinetools-mac-12266719_latest.zip
+        sha256: da181a8683e2f0599cc561c04468919ff0e229318187ad7c68fe0f9b7925e936
+        size: 143967391
+        unpack: zip
+        to: unity/PlaybackEngines/AndroidPlayer/SDK/cmdline-tools/16.0
+        strip: 1
+      # Unity Hub 4.0.1 for macOS: the zip of the app its own updater installs (Unity's update
+      # feed latest-mac.yml gives its sha512, checked when pinned), not the disk image.
+      - url: https://public-cdn.cloud.unity3d.com/hub/prod/4.0.1/UnityHubSetup-4.0.1-x64.zip
+        sha256: 5bfc6d9265ad97cc967beb0cd175e075fb2b9569a7772d74c0962d87bc970100
+        size: 58409188
+        unpack: zip
+        to: hub
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -200,18 +481,31 @@ pack:
     - {name: unity-tilemap-2d, path: skills/unity/unity-tilemap-2d, risk: R1}
     - {name: unity-build-pipeline, path: skills/unity/unity-build-pipeline, risk: R1}
     - {name: unity-build-size, path: skills/unity/unity-build-size, risk: R1}
-  # The editor by the name the skills call it (`Unity -batchmode ...`) and in lower case.
-  tools:
-    Unity: unity/Editor/Unity
-    unity: unity/Editor/Unity
+  # The editor by the name the skills call it (`Unity -batchmode ...`) and in lower case, where
+  # each platform's editor has its program.
+  platform_tools:
+    linux-x64:
+      Unity: unity/Editor/Unity
+      unity: unity/Editor/Unity
+    darwin-arm64:
+      Unity: unity/Unity.app/Contents/MacOS/Unity
+      unity: unity/Unity.app/Contents/MacOS/Unity
+    darwin-x64:
+      Unity: unity/Unity.app/Contents/MacOS/Unity
+      unity: unity/Unity.app/Contents/MacOS/Unity
   brief: brief.md
   # The person's own Unity account: the licence Unity Hub activates is kept in Haskap's folder for
   # this entry (its home/ is Unity Hub's home when the person signs in), and the editor's own
   # licence and settings folders are bound at their places in its host's jail home. Haskap never
   # runs Unity Hub and never reads the licence: it only sees whether Unity's licence file is there.
+  # Unity's activation FAQ (Unity 6) names where a licence is kept: on Linux a named-user or
+  # floating licence in ~/.config/unity3d/Unity/licenses/ and a serial one in
+  # ~/.local/share/unity3d/Unity/; on macOS a named-user or floating licence in
+  # ~/Library/Unity/licenses/ (bound too, for a Mac's run) and a serial one in
+  # /Library/Application Support/Unity/, a system folder outside any home.
   account:
     name: Unity account
-    home: [.local/share/unity3d, .config/unity3d]
+    home: [.local/share/unity3d, .config/unity3d, Library/Unity]
     signin: "HOME={account}/home {install}/hub/usr/lib/unityhub/unityhub"
     state_file: home/.local/share/unity3d/Unity/licenses/*.xml
     state_key: ""

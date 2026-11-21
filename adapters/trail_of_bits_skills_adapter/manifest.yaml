@@ -42,9 +42,10 @@
 # * Burp Suite: PortSwigger's own program, on the person's own licence, so it is the catalog's
 #   Burp Suite entry, in the non-free area (adapters/burp_suite_adapter), which gives this pack's
 #   burpsuite-project-parser skill with it.
-# * Its plugins' slash commands, sub-agents and Workflow scripts (Claude Code's Workflow tool),
-#   and second-opinion's Antigravity: its host does those steps itself. second-opinion's Codex
-#   review is the pinned Codex in the sandbox on the run's grant (pack.clients codex).
+# * second-opinion's Antigravity: its host reports that review as skipped. Its plugins' slash
+#   commands, sub-agents, hooks and Workflow scripts are given (pack.plugins), and
+#   second-opinion's Codex review is the pinned Codex in the sandbox on the run's grant
+#   (pack.clients codex).
 schema: 1
 id: trail-of-bits-skills
 name: Trail of Bits Skills
@@ -713,8 +714,8 @@ pack:
       path: plugins/audit-context-building/skills/audit-context-building
       risk: R0
       note: >-
-        Its plugin's slash command and sub-agents, which it routes the work to through Claude
-        Code's Workflow tool, are not given; its host does the steps itself.
+        On Claude Code its plugin's Workflow script and sub-agent run as shipped; on Codex and
+        OpenCode its sub-agent is an agent of theirs and the host runs the workflow's steps.
     - {name: algorand-vulnerability-scanner, path: plugins/building-secure-contracts/skills/algorand-vulnerability-scanner, risk: R0}
     - {name: audit-prep-assistant, path: plugins/building-secure-contracts/skills/audit-prep-assistant, risk: R1}
     - {name: cairo-vulnerability-scanner, path: plugins/building-secure-contracts/skills/cairo-vulnerability-scanner, risk: R1}
@@ -736,8 +737,9 @@ pack:
       path: plugins/c-review/skills/c-review
       risk: R1
       note: >-
-        Its plugin's commands and Claude Code's Workflow tool are not given, so its host runs the
-        review steps itself; its scripts run with uv.
+        On Claude Code its plugin's Workflow script and review workers run as shipped; on Codex
+        and OpenCode the host runs the review steps with its workers as agents; its scripts run
+        with uv.
     - name: chrome-mcp-troubleshooting
       path: plugins/chrome-mcp-troubleshooting/skills/chrome-mcp-troubleshooting
       risk: R0
@@ -748,21 +750,21 @@ pack:
       path: plugins/code-improver/skills/code-improver
       risk: R0
       note: >-
-        It runs its plugin's /code-improver:improve workflow through Claude Code's Workflow
-        tool, which is not given; its host runs the review-and-fix rounds itself.
+        On Claude Code it runs its plugin's improve workflow through the Workflow tool, as
+        shipped; on Codex and OpenCode the host runs the review-and-fix rounds itself.
     - name: pr-improver
       path: plugins/code-improver/skills/pr-improver
       risk: R3
       note: >-
-        It runs its plugin's workflow through Claude Code's Workflow tool, which is not given, so
-        its host runs the rounds itself; with your GitHub account connected it reads and comments
-        on the pull request.
+        On Claude Code it runs its plugin's workflow through the Workflow tool, as shipped; on
+        Codex and OpenCode the host runs the rounds itself. With your GitHub account connected
+        it reads and comments on the pull request.
     - name: skill-improver
       path: plugins/code-improver/skills/skill-improver
       risk: R0
       note: >-
-        It runs its plugin's workflow through Claude Code's Workflow tool, which is not given;
-        its host runs the rounds itself.
+        On Claude Code it runs its plugin's workflow through the Workflow tool, as shipped; on
+        Codex and OpenCode the host runs the rounds itself.
     - {name: constant-time-analysis, path: plugins/constant-time-analysis/skills/constant-time-analysis, risk: R1}
     - {name: interpreting-culture-index, path: plugins/culture-index/skills/interpreting-culture-index, risk: R1}
     - {name: devcontainer-setup, path: plugins/devcontainer-setup/skills/devcontainer-setup, risk: R1}
@@ -770,8 +772,8 @@ pack:
       path: plugins/dimensional-analysis/skills/dimensional-analysis
       risk: R1
       note: >-
-        Its steps are its plugin's sub-agent prompts, which are not given as sub-agents; its
-        host follows them itself.
+        Its steps are its plugin's five sub-agents, given as sub-agents on Claude Code, agent
+        roles on Codex and agents on OpenCode.
     - {name: dwarf-expert, path: plugins/dwarf-expert/skills/dwarf-expert, risk: R0}
     - {name: entry-point-analyzer, path: plugins/entry-point-analyzer/skills/entry-point-analyzer, risk: R1}
     - name: firebase-apk-scanner
@@ -829,8 +831,8 @@ pack:
       path: plugins/spec-to-code-compliance/skills/spec-to-code-compliance
       risk: R0
       note: >-
-        Its plugin's slash command and sub-agents, which it routes the work to through Claude
-        Code's Workflow tool, are not given; its host does the steps itself.
+        On Claude Code its plugin's Workflow script and checker run as shipped; on Codex and
+        OpenCode its checker is an agent of theirs and the host runs the workflow's steps.
     - name: codeql
       path: plugins/static-analysis/skills/codeql
       risk: R1
@@ -1028,6 +1030,61 @@ pack:
   # second-opinion's `codex`: the pinned Codex, under Haskap's controls, on that route
   # (adapters/_shared/injail/nested_codex.py).
   clients: [codex]
+  # Each of its 47 Claude Code plugins, offered whole as its marketplace installs it
+  # (harness.entries.packs.pack_plugins): on Claude Code each plugin under its own name with
+  # its skills, its sub-agents (30 in 12 plugins), its 8 slash commands, its hooks (fp-check's
+  # completeness checks; gh-cli's and modern-python's shims and GitHub fetch hints, each
+  # command they run checked by Haskap first) and its 12 Workflow scripts (Claude Code's
+  # Workflow tool, every agent they start on the run's model); on Codex its sub-agents are agent
+  # roles and on OpenCode agents, beside its commands.
+  plugins:
+    - plugins/agentic-actions-auditor
+    - plugins/audit-context-building
+    - plugins/building-secure-contracts
+    - plugins/burpsuite-project-parser
+    - plugins/c-review
+    - plugins/chrome-mcp-troubleshooting
+    - plugins/code-improver
+    - plugins/constant-time-analysis
+    - plugins/culture-index
+    - plugins/cvss-scoring
+    - plugins/devcontainer-setup
+    - plugins/differential-review
+    - plugins/dimensional-analysis
+    - plugins/dwarf-expert
+    - plugins/entry-point-analyzer
+    - plugins/firebase-apk-scanner
+    - plugins/fp-check
+    - plugins/gh-cli
+    - plugins/git-cleanup
+    - plugins/github-triage
+    - plugins/goal-prompt
+    - plugins/insecure-defaults
+    - plugins/let-fate-decide
+    - plugins/modern-cpp
+    - plugins/modern-python
+    - plugins/mutation-testing
+    - plugins/open-sourcing
+    - plugins/patching-bugs
+    - plugins/post-patch-validation
+    - plugins/property-based-testing
+    - plugins/regression-hunt
+    - plugins/review-walkthrough
+    - plugins/rust-review
+    - plugins/second-opinion
+    - plugins/semgrep-rule-creator
+    - plugins/semgrep-rule-variant-creator
+    - plugins/sharp-edges
+    - plugins/spec-to-code-compliance
+    - plugins/static-analysis
+    - plugins/supply-chain-risk-auditor
+    - plugins/testing-handbook-skills
+    - plugins/trailmark
+    - plugins/variant-analysis
+    - plugins/vulnerability-triage-brocards
+    - plugins/writing-lean-proofs
+    - plugins/yara-authoring
+    - plugins/zeroize-audit
   # Its tools' own switches: no telemetry, update checks or first-run messages; Valgrind's
   # tools from its installation; Cargo's parallel build jobs capped to fit its memory; AFL++
   # without the system settings only root can change.

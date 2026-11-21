@@ -15,7 +15,11 @@
 # (adapters/_shared/skills.py). The run's credit names the pack (its repository and commit).
 # A pack that is a Claude Code plugin may also give Claude Code its plugin's own agents and
 # hooks the same way (plugin_parts): an agent may only have fewer tools than its host allows,
-# and a hook only adds its own refusal beside Haskap's checks (plugin_problems).
+# and a hook only adds its own refusal beside Haskap's checks (plugin_problems). A pack that is
+# a marketplace of several plugins (pack.plugins: pack_plugins) gives each whole, under its own
+# name: on Claude Code its skills, agents, slash commands, hooks (every command a hook runs
+# checked by Haskap first: checked_hooks) and Workflow scripts; on Codex its agents as agent
+# roles and on OpenCode as agents, with its commands.
 # A skill whose SKILL.md has no front matter naming and describing it (Scientific Writer's
 # scholar-evaluation) is offered all the same: Haskap derives its name and description from its
 # first heading and paragraph and gives the host its own copy of the folder with that front
@@ -24,6 +28,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
@@ -324,7 +329,7 @@ def problems(pack: registry.Entry, base: Path | None = None) -> list[str]:
 # or a memory of its own.
 PLUGIN_AGENT_KEYS = frozenset({"name", "description", "tools", "model", "color"})
 # How a plugin's hook names a program of its own, as Claude Code fills it in.
-_ROOT_PATH = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\"'\s;|&<>]+)")
+_ROOT_PATH = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT(?::-\.)?\}/([^\"'\s;|&<>]+)")
 
 
 # Returns: What of its Claude Code plugin ``pack`` offers besides its skills (manifest
@@ -356,55 +361,242 @@ def plugin_parts(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
 #   ([] when sound or when it offers none): each agent a Markdown file with a name and a
 #   description and only PLUGIN_AGENT_KEYS, its model "inherit" if any; each hook a command
 #   (no prompt or agent hooks) that runs a file of the plugin's own folders by
-#   ${CLAUDE_PLUGIN_ROOT}, and names no other place of the plugin.
+#   ${CLAUDE_PLUGIN_ROOT}, and names no other place of the plugin. For a pack of several
+#   plugins (pack.plugins), the same of each (pack_plugin_problems).
 def plugin_problems(pack: registry.Entry) -> list[str]:
-    import json
-
+    if pack.manifest.pack is not None and pack.manifest.pack.plugins:
+        return pack_plugin_problems(pack)
     try:
         parts = dict(plugin_parts(pack))
     except ValueError as exc:
         return [str(exc)]
     out: list[str] = []
     if "agents" in parts:
-        files = sorted(parts["agents"].iterdir())
-        if not files:
+        out += _agent_problems(parts["agents"], "plugin agent")
+        if not any(parts["agents"].iterdir()):
             out.append("its plugin agents folder is empty")
-        for f in files:
-            if f.suffix != ".md" or not f.is_file() or f.is_symlink():
-                out.append(f"plugin agent {f.name}: not a Markdown file")
-                continue
-            fm = frontmatter(f)
-            extra = sorted(set(fm) - PLUGIN_AGENT_KEYS)
-            if extra:
-                out.append(f"plugin agent {f.name}: its front matter sets {extra}")
-            if not fm.get("name") or not str(fm.get("description") or "").strip():
-                out.append(f"plugin agent {f.name}: it has no name or description")
-            if fm.get("model", "inherit") != "inherit":
-                out.append(f"plugin agent {f.name}: it picks its own model "
-                           f"({fm.get('model')!r})")
     if "hooks" in parts:
-        try:
-            doc = json.loads((parts["hooks"] / "hooks.json").read_text(encoding="utf-8"))
-            events = doc["hooks"].items()
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return [*out, "its hooks.json cannot be read"]
-        for event, groups in events:
-            for group in groups if isinstance(groups, list) else [None]:
-                hooks = group.get("hooks") if isinstance(group, dict) else None
-                for h in hooks if isinstance(hooks, list) else [None]:
-                    if not isinstance(h, dict) or h.get("type") != "command":
-                        out.append(f"its {event} hook is not a command")
-                        continue
-                    found = _ROOT_PATH.findall(str(h.get("command") or ""))
-                    if not found:
-                        out.append(f"its {event} hook runs nothing of the plugin's own")
-                    for rel in found:
-                        top, _, rest = rel.partition("/")
-                        if top not in parts or top == "agents" \
-                                or not (parts[top] / rest).is_file():
-                            out.append(f"its {event} hook runs {rel}, which is not a file of "
-                                       "its plugin folders")
+        out += _hook_problems(parts["hooks"], parts, "its")
     return out
+
+
+# Returns: A line for each agent file in ``folder`` that does not hold up (``said`` names
+#   it): a Markdown file with a name and a description and only PLUGIN_AGENT_KEYS, its model
+#   "inherit" if any unless ``any_model`` (a pack of several plugins: every sub-agent runs on
+#   the run's model whatever it names, CLAUDE_CODE_SUBAGENT_MODEL).
+def _agent_problems(folder: Path, said: str, any_model: bool = False) -> list[str]:
+    out: list[str] = []
+    for f in sorted(folder.iterdir()):
+        if f.suffix != ".md" or not f.is_file() or f.is_symlink():
+            out.append(f"{said} {f.name}: not a Markdown file")
+            continue
+        fm = frontmatter(f)
+        extra = sorted(set(fm) - PLUGIN_AGENT_KEYS)
+        if extra:
+            out.append(f"{said} {f.name}: its front matter sets {extra}")
+        if not fm.get("name") or not str(fm.get("description") or "").strip():
+            out.append(f"{said} {f.name}: it has no name or description")
+        if not any_model and fm.get("model", "inherit") != "inherit":
+            out.append(f"{said} {f.name}: it picks its own model ({fm.get('model')!r})")
+    return out
+
+
+# Returns: A line for each hook in ``hooks``/hooks.json that does not hold up (``said`` names
+#   its plugin): a command that runs a file of the plugin's own folders (``parts``, by their
+#   names at its root) by ${CLAUDE_PLUGIN_ROOT}, never leading out of them; with
+#   ``prompts`` (a pack of several plugins) also a prompt hook on Stop or SubagentStop, which
+#   runs no program and can only ask the session to go on.
+def _hook_problems(hooks: Path, parts: dict, said: str, prompts: bool = False) -> list[str]:
+    import json
+
+    try:
+        doc = json.loads((hooks / "hooks.json").read_text(encoding="utf-8"))
+        events = doc["hooks"].items()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return [f"{said} hooks.json cannot be read"]
+    out: list[str] = []
+    for event, groups in events:
+        for group in groups if isinstance(groups, list) else [None]:
+            entries = group.get("hooks") if isinstance(group, dict) else None
+            for h in entries if isinstance(entries, list) else [None]:
+                if prompts and isinstance(h, dict) and h.get("type") == "prompt" \
+                        and event in PROMPT_HOOK_EVENTS and str(h.get("prompt") or "").strip():
+                    continue
+                if not isinstance(h, dict) or h.get("type") != "command":
+                    out.append(f"{said} {event} hook is not a command")
+                    continue
+                found = _ROOT_PATH.findall(str(h.get("command") or ""))
+                if not found:
+                    out.append(f"{said} {event} hook runs nothing of the plugin's own")
+                for rel in found:
+                    top, _, rest = rel.partition("/")
+                    base = parts.get(top)
+                    target = (base / rest).resolve() if base is not None and rest else None
+                    if top == "agents" or target is None or not target.is_file() \
+                            or base.resolve() not in target.parents:
+                        out.append(f"{said} {event} hook runs {rel}, which is not a file of "
+                                   "its plugin folders")
+    return out
+
+
+# The hook events a pack plugin's prompt hook may be on (_hook_problems): those that end a
+# turn or a sub-agent's, where it can only ask the session to go on.
+PROMPT_HOOK_EVENTS = frozenset({"Stop", "SubagentStop"})
+# The front matter a pack plugin's slash command may have: words for it, the tools it may
+# use (Claude Code still refuses those Haskap's runner refuses whatever a command allows:
+# its own web search and fetch, its question tool) and whether only a person may start it.
+# Never a model of its own.
+PLUGIN_COMMAND_KEYS = frozenset({"description", "argument-hint", "allowed-tools",
+                                 "disable-model-invocation"})
+# The entries of a plugin Claude Code reads that Haskap makes itself (pack_plugins): its
+# skills (the pack's offered skills), its manifest (its name) and its hooks (each command
+# checked first).
+_MADE = ("skills", ".claude-plugin", "hooks")
+
+
+# One Claude Code plugin of a pack of several (manifest pack.plugins), as Haskap offers it.
+@dataclass(frozen=True)
+class PackPlugin:
+    name: str                               # its name, from its .claude-plugin/plugin.json
+    root: Path                              # its folder in the pinned source, resolved
+    parts: tuple[tuple[str, Path], ...]     # every other entry at its root, by name
+    hooks: Path | None                      # its hooks folder (holding hooks.json), if any
+    agents: Path | None                     # its agents folder, if any
+    commands: Path | None                   # its slash commands folder, if any
+    workflows: Path | None                  # its Workflow scripts folder, if any
+
+
+# Returns: The plugins of pack ``pack`` (manifest pack.plugins), each read from its folder in
+#   the pinned source: its name from its .claude-plugin/plugin.json, and every entry at its
+#   root but those Haskap makes (_MADE), links resolved; () for a pack without them.
+# Errors: ValueError for a folder that is missing or leads out of its source, a plugin
+#   manifest that cannot be read or names it oddly, two plugins of one name, or an entry
+#   leading out of its plugin.
+def pack_plugins(pack: registry.Entry) -> tuple[PackPlugin, ...]:
+    import json
+
+    m = pack.manifest
+    if m.pack is None or not m.pack.plugins or pack.source_dir is None:
+        return ()
+    src = pack.source_dir.resolve()
+    out: list[PackPlugin] = []
+    for rel in m.pack.plugins:
+        root = (src / rel).resolve()
+        if src not in root.parents or not root.is_dir():
+            raise ValueError(f"{m.name}: plugin folder {rel} is not a folder of its source")
+        try:
+            name = json.loads((root / ".claude-plugin" / "plugin.json").read_text(
+                encoding="utf-8"))["name"]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise ValueError(f"{m.name}: {rel}/.claude-plugin/plugin.json cannot be read") \
+                from None
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name):
+            raise ValueError(f"{m.name}: plugin {rel} is named {name!r}, not a plain name")
+        parts = []
+        for entry in sorted(root.iterdir()):
+            if entry.name in _MADE:
+                continue
+            real = entry.resolve()
+            if root not in real.parents:
+                raise ValueError(f"{m.name}: {rel}/{entry.name} leads out of its plugin")
+            parts.append((entry.name, real))
+        hooks = (root / "hooks").resolve() if (root / "hooks").is_dir() else None
+        if hooks is not None and (root not in hooks.parents
+                                  or not (hooks / "hooks.json").is_file()):
+            raise ValueError(f"{m.name}: plugin {name}'s hooks folder has no hooks.json")
+        named = dict(parts)
+        out.append(PackPlugin(name=name, root=root, parts=tuple(parts), hooks=hooks,
+                              agents=_folder(named.get("agents")),
+                              commands=_folder(named.get("commands")),
+                              workflows=_folder(named.get("workflows"))))
+    names = [p.name for p in out]
+    if len(set(names)) != len(names):
+        raise ValueError(f"{m.name}: two of its plugins have one name")
+    return tuple(out)
+
+
+def _folder(p: Path | None) -> Path | None:
+    return p if p is not None and p.is_dir() else None
+
+
+# Returns: ({plugin name: its skills of ``skills`` ((name, folder) pairs, RunContext.skills)},
+#   the skills in none of ``plugins``).
+def skills_by_plugin(plugins: tuple[PackPlugin, ...],
+                     skills: tuple[tuple[str, Path], ...]) -> tuple[dict, tuple]:
+    by: dict[str, list] = {p.name: [] for p in plugins}
+    rest = []
+    for name, folder in skills:
+        real = Path(folder).resolve()
+        owner = next((p for p in plugins if p.root in real.parents), None)
+        (by[owner.name] if owner is not None else rest).append((name, folder))
+    return {k: tuple(v) for k, v in by.items()}, tuple(rest)
+
+
+# Returns: A line for everything in pack ``pack``'s plugins (pack.plugins) that does not hold
+#   up: each one's agents (_agent_problems; any model one names is the run's), its slash
+#   commands (Markdown with only PLUGIN_COMMAND_KEYS in their front matter), its hooks
+#   (_hook_problems, prompt hooks on Stop and SubagentStop allowed) and its Workflow scripts
+#   (JavaScript files).
+def pack_plugin_problems(pack: registry.Entry) -> list[str]:
+    try:
+        plugins = pack_plugins(pack)
+    except ValueError as exc:
+        return [str(exc)]
+    out: list[str] = []
+    for p in plugins:
+        if p.agents is not None:
+            out += _agent_problems(p.agents, f"{p.name} agent", any_model=True)
+        if p.commands is not None:
+            for f in sorted(p.commands.iterdir()):
+                if f.suffix != ".md" or not f.is_file() or f.is_symlink():
+                    out.append(f"{p.name} command {f.name}: not a Markdown file")
+                    continue
+                extra = sorted(set(frontmatter(f)) - PLUGIN_COMMAND_KEYS)
+                if extra:
+                    out.append(f"{p.name} command {f.name}: its front matter sets {extra}")
+        if p.hooks is not None:
+            out += _hook_problems(p.hooks, {**dict(p.parts), "hooks": p.hooks},
+                                  f"{p.name}'s", prompts=True)
+        if p.workflows is not None:
+            bad = [f.name for f in p.workflows.iterdir()
+                   if f.suffix != ".js" or not f.is_file() or f.is_symlink()]
+            if bad:
+                out.append(f"{p.name}'s workflows folder holds {sorted(bad)}, not scripts")
+    return out
+
+
+# Returns: The hooks.json pack plugin ``p``'s hooks are given by: its own, every command
+#   hook's command run through Haskap's check first (adapters/_shared/injail/hook_check.py in
+#   ``shared``, the injail folder, which asks the run's risk service about the command as it
+#   will run, then runs it unchanged with what Claude Code gives it); None for a plugin
+#   without hooks.
+def checked_hooks(p: PackPlugin, shared: Path) -> dict | None:
+    import json
+    import shlex
+
+    if p.hooks is None:
+        return None
+    doc = json.loads((p.hooks / "hooks.json").read_text(encoding="utf-8"))
+    check = f"/usr/bin/python3 -I {shared / 'hook_check.py'} {shared} --"
+    for groups in doc.get("hooks", {}).values():
+        for group in groups if isinstance(groups, list) else []:
+            for h in group.get("hooks", []) if isinstance(group, dict) else []:
+                if isinstance(h, dict) and h.get("type") == "command":
+                    h["command"] = f"{check} {shlex.quote(str(h['command']))}"
+    return doc
+
+
+# Returns: The Markdown body of ``path`` after its front matter ("" when unreadable).
+def body(path: Path) -> str:
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            return text[end + 4:].lstrip("\n")
+    return text
 
 
 # The folder inside a host's jail holding one link per tool a pack gives it (each named by

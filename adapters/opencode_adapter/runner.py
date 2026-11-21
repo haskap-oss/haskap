@@ -139,7 +139,51 @@ def config(ctx, skill_folder: Path | None = None, notes: Path | None = None) -> 
         **({"skills": [str(skill_folder)]} if skill_folder is not None else {}),
         **({"instructions": [str(notes)]} if notes is not None else {}),
         **_web(ctx),
+        **plugin_parts(ctx),
     }
+
+
+# Returns: {"agents": ..., "commands": ...} for a run of a pack of several Claude Code plugins
+#   (pack.plugins, harness.entries.packs.pack_plugins): each plugin's sub-agents as its agents
+#   ("<plugin>/<agent>", sub-agents only, their Markdown body their system prompt, no model or
+#   permission of their own beyond refusing the shell or edits an agent's tools leave out: an
+#   agent only ever narrows what the run allows) and each plugin's slash commands as its
+#   commands ("<plugin>:<command>", their body the template, ${CLAUDE_PLUGIN_ROOT} filled in
+#   as Claude Code fills it); {} for any other run.
+def plugin_parts(ctx) -> dict:
+    from harness.entries import packs, registry
+
+    pack = registry.get(ctx.pack) if getattr(ctx, "pack", "") else None
+    plugins = packs.pack_plugins(pack) if pack is not None else ()
+    agents, commands = {}, {}
+    for p in plugins:
+        for f in sorted(p.agents.glob("*.md")) if p.agents is not None else ():
+            fm = packs.frontmatter(f)
+            if not fm.get("name") or not fm.get("description"):
+                continue
+            agents[f"{p.name}/{fm['name']}"] = {
+                "description": str(fm["description"]), "mode": "subagent",
+                "system": packs.body(f), **_narrowed(fm.get("tools"))}
+        for f in sorted(p.commands.glob("*.md")) if p.commands is not None else ():
+            fm = packs.frontmatter(f)
+            commands[f"{p.name}:{f.stem}"] = {
+                "template": packs.body(f).replace("${CLAUDE_PLUGIN_ROOT}", str(p.root)),
+                **({"description": str(fm["description"])} if fm.get("description") else {})}
+    return {**({"agents": agents} if agents else {}),
+            **({"commands": commands} if commands else {})}
+
+
+# Returns: {"permissions": [...]} refusing the shell and edits to an agent whose Claude Code
+#   ``tools`` (a list, or names split by commas or spaces) leave them out; {} for an agent
+#   that names none (it has the run's tools).
+def _narrowed(tools) -> dict:
+    if not tools:
+        return {}
+    names = set(tools if isinstance(tools, list) else str(tools).replace(",", " ").split())
+    deny = ([] if "Bash" in names else ["shell"]) + \
+        ([] if names & {"Edit", "Write", "MultiEdit", "NotebookEdit"} else ["edit"])
+    return {"permissions": [{"action": a, "resource": "*", "effect": "deny"} for a in deny]} \
+        if deny else {}
 
 
 # Returns: {"mcp": {"servers": ...}} naming Haskap's web tools as a local MCP server for a run
