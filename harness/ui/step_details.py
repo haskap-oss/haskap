@@ -20,7 +20,7 @@
 #    "machine": {"id", "name"}, "asked": [{"id", "text", "said" (YYYY-MM-DD)}] (the standing
 #    requests that decided where it runs), "agent", "model": {"ref", "name"} | {},
 #    "connection": {"id", "name"} | {}, "model_why" (Spread's reason, "" when Spread did not
-#    choose it; "Spread off for this agent" when its agent's own pill kept it out), "spread",
+#    choose it; "Spread off for this agent" when its agent's own pill is off), "spread",
 #    "spread_off", "calls_model", "billing" ("plan" | "api" | ""), "requests", "usd",
 #    "limit": {"percent", "window"} | null (only while it works: a finished step keeps its own
 #    numbers), "using": {"name", "version", "progress", "now"} | null,
@@ -463,7 +463,7 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
             "model": {"ref": ref, "name": model_name(ref)} if ref else {},
             "connection": {"id": route, "name": connection_name(route)} if route else {},
             "spread": bool(p.get("spread")),
-            # Spread on, but its agent's own pill keeps it out: said where the reason is.
+            # Its agent's own Spread models pill is off: said where the reason is.
             "spread_off": bool(p.get("spread_off")) and not p.get("spread"),
             "model_why": str(p.get("model_why") or "")
             if p.get("spread") or p.get("spread_off") else "",

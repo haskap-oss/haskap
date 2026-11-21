@@ -113,8 +113,8 @@ def install_blocker(name: str, job: dict | None, size: dict) -> str:
 
 
 # Returns: Whether Spread models chose plan step ``s``'s model: {"spread", "model_name"
-#   (what its model is called), "model_why" (Spread's reason), "spread_off" (Spread is on but
-#   its agent's own pill keeps it out: "model_why" says so, "model_name" is the run's model,
+#   (what its model is called), "model_why" (Spread's reason), "spread_off" (its agent's own
+#   Spread models pill is off: "model_why" says so, "model_name" is the run's model,
 #   ``run_model``)}.
 def _spread_of(s: dict, run_model: str = "") -> dict:
     if s.get("spread_off"):

@@ -687,7 +687,7 @@ class Planner(Conversation):
                     s["refused_before"] = said
             self.doc["plan"] = steps
             self.doc["alternatives"] = alternatives
-            # With Spread models on (Agents and workflows), each step's model
+            # With Haskap's Spread models pill on (its View agent), each step's model
             # (harness.haskap_agents.spread).
             from harness.haskap_agents import spread
 
@@ -1083,7 +1083,7 @@ def start(request: str, connection: str, *, spoken: bool = False, root: Path | N
 #   ``workflow`` one of the person's own workflows (see workflow_words); ``continues`` an
 #   conversation with the earlier planner ({session, title, transcript}); ``project`` the project
 #   it is started on ({path, name}), which its plan then works on. Spread models is not set
-#   here: every conversation follows the person's general switch (harness.haskap_agents.spread).
+#   here: every conversation follows each agent's own pill (harness.haskap_agents.spread).
 def create(request: str, connection: str, *, spoken: bool = False,
            root: Path | None = None, files: dict | None = None, workflow: dict | None = None,
            continues: dict | None = None, project: dict | None = None,
@@ -1645,7 +1645,7 @@ def reject_survey(cid: str, *, root: Path | None = None, opener=None) -> dict:
 # Sets ``key`` (tools.SETS) of the run's ``setup`` from an answer's ``value`` (and its label, for
 #   the line the plan shows): model (route/model), machine ("local" or a machine's id), works_on,
 #   memory ("on"/"off"; spread_reviewers too, an earlier question's, kept but no longer read:
-#   Spread models follows the general switch, harness.haskap_agents.spread.is_on), guests (ids,
+#   Spread models follows each agent's pill, harness.haskap_agents.spread), guests (ids,
 #   comma-separated, or "none"), max_usd
 #   (US dollars; "80 cents", "80c" or "80¢" is $0.80); anything else (or a value that is not one) is kept as a note Haskap reads.
 def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
@@ -1694,7 +1694,7 @@ def setup_of(doc: dict) -> dict:
 
 # Returns: The modifiers Haskap attaches to a run of conversation ``doc``'s plan from its answers
 #   and its plan (harness.host.modifiers: never stored on a saved workflow): with Spread models
-#   on (harness.haskap_agents.spread.is_on: the person's general switch), the reviewers spread
+#   on for the plan (harness.haskap_agents.spread.is_on: Haskap's own pill), the reviewers spread
 #   over other families and each step's model as
 #   Spread picked it (on that step's node, found as a machine's is); a machine for each step the plan places on one (with what Haskap inferred
 #   it needs), on that step's node of workflow ``wf`` (the plan's own steps in order when None;
@@ -1828,8 +1828,8 @@ def set_model(cid: str, connection: str, effort: str = "", *, root: Path | None 
     conv = _load(Planner, cid, root)
     before = conv.doc.get("connection")
     conv.set_model(connection, effort)
-    if before != connection and spread.is_on(conv.doc):
-        # Haskap's model changed: with Spread models on, everyone picks again.
+    if before != connection and spread.anyone(conv.doc):
+        # Haskap's model changed: when any agent here spreads, everyone picks again.
         for line in spread.repick(conv):
             conv.add("system", line)
         conv.save()
