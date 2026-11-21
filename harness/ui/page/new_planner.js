@@ -421,7 +421,7 @@ function npTask(v){
 // and every verdict card (verdict, summary, points, where it ran, whether of another family).
 function npGuests(cid, v, conns, refresh){
   const sec = el('section', 'np-guests'); sec.dataset.part = 'np-guests';
-  sec.append(el('h3', null, 'Guests'), el('p', 'dim', 'Invite a guest, then mention it with @ and its name (or type /invite Critic). A guest reads the task fresh, on the first model of its own list that’s available (with Spread models on in Agents and workflows, one of a family no one here uses yet), and only its verdict reaches Haskap.'));
+  sec.append(el('h3', null, 'Guests'), el('p', 'dim', 'Invite a guest, then mention it with @ and its name (or type /invite Critic). A guest reads the task fresh, on the first model of its own list that’s available (with its Spread models pill on, one of a family no other agent here uses), and only its verdict reaches Haskap.'));
   for (const s of v.suggestions || []) sec.append(el('p', null, 'Haskap suggests the ' + s.name + ': ' + s.why));
   for (const g of v.roster || []) {
     const row = el('div', 'np-row'); row.dataset.guest = g.id;

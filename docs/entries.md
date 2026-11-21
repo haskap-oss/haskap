@@ -1559,7 +1559,7 @@ whole run or one step, without changing its workflow. Haskap attaches them from 
 
 | Modifier | Scope | What it does |
 |---|---|---|
-| `spread_reviewers` | run | Reviews by models of other families than the builders' (attached when Spread models is on: the general switch on Agents and workflows, with a `model` for each step Spread placed on another family; harness/haskap_agents/spread.py) |
+| `spread_reviewers` | run | Reviews by models of other families than the builders' (attached when Haskap's own Spread models pill is on: its View agent on Agents and workflows, with a `model` for each step Spread placed on another family; harness/haskap_agents/spread.py) |
 | `model` | step | The step's model |
 | `spending_cap` | step | At most $N or N model requests: past it a request is refused unsent and the entry stopped (on Claude Code's own sign-in, by Haskap's meter) |
 | `time_limit` | step | The step stops after N seconds |

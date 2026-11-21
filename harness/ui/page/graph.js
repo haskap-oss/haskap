@@ -3554,7 +3554,7 @@ body.g-full-open{overflow:hidden}
     if (s.model && s.model.ref) {
       const md = h('span', null, s.model.name + (s.connection && s.connection.name ? ' on ' + s.connection.name : ''));
       if (s.spread && s.model_why) md.append(quiet(' · ' + s.model_why, 'graph-step-spread'));
-      // Spread is on, but its agent's own pill (Agents and workflows) keeps it out.
+      // Its agent's own Spread models pill (Agents and workflows) is off.
       else if (s.spread_off) md.append(quiet(' · ' + (s.model_why || 'Spread off for this agent'), 'graph-step-spread-off'));
       fact('Model', md, 'graph-model').dataset.ref = s.model.ref;
     }
