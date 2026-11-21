@@ -291,13 +291,13 @@ def test_use_in_a_conversation_from_the_library(lw, tmp_path):
         signin.open_signed_in(page, lw, "/#library")
         page.js("await until(() => document.querySelectorAll('[data-part=library-items] [data-part=library-use]').length === 3, 30000); return 1")
         _shot(page, "library-use-buttons.png")
-        got = page.js("""const card = document.querySelector('.lib-card[data-item="%s"]');
+        got = page.js("""const card = document.querySelector('.lib-card[data-item="ITEM"]');
             const b = card.querySelector('[data-part=library-use]'); const said = b.textContent; b.click();
             await until(() => document.querySelector('#files [data-part=library-chip]') && !document.getElementById('composer').hidden
               && document.activeElement.id === 'input', 15000);
             return {said, hash: location.hash, title: document.getElementById('title').textContent,
                     chips: [...document.querySelectorAll('#files [data-part=library-chip]')].map(c => c.querySelector('.fname').textContent),
-                    focus: document.activeElement.id}""" % lw["ids"]["chart.png"])
+                    focus: document.activeElement.id}""".replace("ITEM", lw["ids"]["chart.png"]))
         assert got["said"] == "Use in a conversation" and got["chips"] == ["chart.png"], got
         assert got["hash"] in ("", "#") and got["focus"] == "input", got
         _shot(page, "use-in-a-conversation.png")

@@ -198,7 +198,9 @@ def test_a_runs_library_inputs_reach_the_ledger_when_it_is_recorded(tmp_path):
 
 def test_find_library_finds_items_by_words_kind_and_age(lib):
     rows = list(lib.values())
-    names = lambda found: [f["name"] for f in found]  # noqa: E731
+    def names(found):
+        return [f["name"] for f in found]
+
     assert names(library_inputs.find("last week's report", rows=rows)) == ["weekly-report.pdf"]
     assert names(library_inputs.find("budget", rows=rows)) == ["budget.xlsx"]
     assert names(library_inputs.find("", kind="spreadsheet", rows=rows)) == ["budget.xlsx"]

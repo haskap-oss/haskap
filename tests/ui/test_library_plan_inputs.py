@@ -41,7 +41,7 @@ def _library(state, files: dict) -> dict:
     for name, data in files.items():
         (run_dir / "rec" / name).write_bytes(data)
         artifacts.record(run_dir, name=name, kind="files", step="build", store=f"rec/{name}")
-    status, out = call_items(state)
+    _status, out = call_items(state)
     return {i["name"]: i["id"] for i in out["items"]}
 
 
@@ -66,7 +66,7 @@ def _planned(u, world, task, ids) -> str:  # noqa: F811
 def test_a_library_item_goes_to_the_steps_that_take_it_read_only(ui, world):  # noqa: F811
     state = world["state"]
     ids = _library(state, {"weekly-report.pdf": PDF})
-    status, page = call_items(state)
+    _status, page = call_items(state)
     assert page["items"][0]["input_kind"] == "pdf" and page["items"][0]["input_kind_name"] == "PDF"
     cid = _planned(ui, world, TRANSLATE, [ids["weekly-report.pdf"]])
     v = call(ui, "GET", f"/api/agents/c/{cid}")[1]
