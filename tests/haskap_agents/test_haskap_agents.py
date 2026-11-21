@@ -135,7 +135,8 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
                               "ask_questions", "propose_task", "propose_workflow",
                               "propose_agent", "invite_guest", "ask_researcher",
                               "remember_request", "forget_request", "search_memory",
-                              "show_deliverable", "propose_change", "tell_step"}
+                              "show_deliverable", "propose_change", "tell_step",
+                              "find_library"}
     assert "Fix my login bug" in s.texts[0] and "typed" in s.texts[0]
     assert view["host"]["entry"]["entry"] == "claude-code"
     assert view["host"]["family"] == "anthropic"

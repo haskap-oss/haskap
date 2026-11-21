@@ -41,6 +41,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import time
 from pathlib import Path
 
 from harness.haskap_agents import (
@@ -262,6 +263,9 @@ class Planner(Conversation):
         out += run_tools.specs(self)
         if self.doc.get("files"):
             out += tools.file_tools(self.files_place())
+        # Finding something in the person's Library for the next run (harness.record.
+        # library_inputs).
+        out.append(tools.library_tool(self.find_library))
         from harness.voice import call_tools
 
         # On a voice call: present on the stage, ask the person to approve (harness.voice).
@@ -281,6 +285,82 @@ class Planner(Conversation):
             return standing.note(self, getattr(self, "_standing_done", ""))
         except Exception:  # noqa: BLE001 - a note, never a reason the turn fails
             return ""
+
+    # ---- the person's Library (harness.record.library_inputs)
+
+    # Adds Library items ``items`` (as library_inputs.brief gives them) to what this
+    #   conversation gives its next run, said in the conversation as a notice ("Added from your
+    #   Library: report.pdf"; by Haskap: "Haskap added from your Library: ..."); an item already
+    #   held is not added again.
+    # Returns: The items added.
+    # Errors: AgentError past library_inputs.MAX_ITEMS.
+    def attach_library(self, items: list[dict], by: str = "person") -> list[dict]:
+        from harness.record import library_inputs
+
+        with self.mu:
+            held = self.doc.setdefault("library", [])
+            have = {x.get("id") for x in held}
+            new = [dict(x) for x in items if x.get("id") not in have]
+            if len(held) + len(new) > library_inputs.MAX_ITEMS:
+                raise AgentError(f"a conversation holds at most {library_inputs.MAX_ITEMS} "
+                                 "Library items")
+            if not new:
+                return []
+            at = time.time()
+            held += [{**x, "by": "haskap" if by == "haskap" else "person", "at": at}
+                     for x in new]
+            names = ", ".join(x["name"] for x in new)
+            self.add("system", ("Haskap added from your Library: " if by == "haskap" else
+                                "Added from your Library: ") + names, library=[
+                                    x["id"] for x in new])
+        self.save()
+        return new
+
+    # Removes Library item ``item`` from what this conversation gives its next run, said as a
+    #   notice. Returns: Whether it was held.
+    def drop_library(self, item: str) -> bool:
+        with self.mu:
+            held = self.doc.get("library") or []
+            gone = [x for x in held if x.get("id") == item]
+            if not gone:
+                return False
+            self.doc["library"] = [x for x in held if x.get("id") != item]
+            self.add("system", f"Removed from this conversation: {gone[0].get('name')}")
+        self.save()
+        return True
+
+    # find_library: searches the person's Library by ``words``, ``kind`` and ``days``; with
+    #   ``attach`` (an id it found), adds that item to the next run and says which it is.
+    # Returns: (text, is_error).
+    def find_library(self, a: dict) -> tuple[str, bool]:
+        from harness.record import library_inputs
+
+        pick = str(a.get("attach") or "").strip()
+        if pick:
+            try:
+                got = library_inputs.lookup([pick])
+                self.attach_library(got, by="haskap")
+            except (ValueError, AgentError) as exc:
+                return f"It was not added: {exc}", True
+            it = got[0]
+            return (f"Added {it['name']} ({it['words']}, {library_inputs.size_words(it['size'])}"
+                    + (f", {it['from']}" if it.get("from") else "") + ") to this conversation. "
+                    "Each step of the plan whose entry takes its kind is given a read-only copy "
+                    "when the run starts. Tell the person in one sentence which item you picked "
+                    "and why."), False
+        days = a.get("days")
+        days = float(days) if isinstance(days, int | float) and not isinstance(days, bool) \
+            and days > 0 else None
+        found = library_inputs.find(str(a.get("words") or ""), str(a.get("kind") or ""), days)
+        if not found:
+            return ("Nothing in the person's Library matches. Try fewer words, another kind or "
+                    "more days, or ask the person to add it from the Library."), False
+        return json.dumps({"items": [{**{k: f[k] for k in ("id", "name", "words", "date",
+                                                            "from")},
+                                      "size": library_inputs.size_words(f["size"])}
+                                     for f in found],
+                           "next": "Call find_library again with attach set to the id of the "
+                                   "one the person means."}, indent=1), False
 
     # The folder of read-only copies of the files attached to the conversation (as the
     # agent names them, @attachments/<id>/<name>).
@@ -1074,7 +1154,10 @@ def record_run(cid: str, rec: dict, *, root: Path | None = None) -> dict:
              "text": f"Started the plan (task version {rec.get('task_version')}) as run {rid}"
              + (f" on {rec.get('connection')}" if rec.get("connection") else "")
              + (f", at most ${float(rec['max_usd']):.2f}" if isinstance(
-                 rec.get("max_usd"), int | float) else "")}], root=root)
+                 rec.get("max_usd"), int | float) else "")},
+            # Each Library item a step was given, as an input of that step.
+            *({"kind": "input", "run_id": rid, **x} for x in rec.get("library") or []
+              if isinstance(x, dict))], root=root)
     conv.save()
     return conv.view()
 
@@ -1643,6 +1726,24 @@ def set_memory(cid: str, use: bool, *, root: Path | None = None) -> dict:
         conv.doc["memory"] = bool(use)
     conv.save()
     conv.close()
+    return conv.view()
+
+
+# Adds Library items ``items`` (as harness.record.library_inputs.brief gives them) to what
+#   conversation ``cid`` gives its next run (Planner.attach_library), by the person.
+# Returns: The view.  Errors: AgentError.
+def add_library(cid: str, items: list[dict], *, root: Path | None = None) -> dict:
+    conv = _load(Planner, cid, root)
+    conv.attach_library(items, by="person")
+    return conv.view()
+
+
+# Removes Library item ``item`` from what conversation ``cid`` gives its next run.
+# Returns: The view.  Errors: AgentError, also when it does not hold the item.
+def remove_library(cid: str, item: str, *, root: Path | None = None) -> dict:
+    conv = _load(Planner, cid, root)
+    if not conv.drop_library(str(item or "")):
+        raise AgentError("this conversation does not hold that Library item")
     return conv.view()
 
 

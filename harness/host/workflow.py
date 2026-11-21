@@ -76,6 +76,17 @@ class EntryCheck(_Strict):
     fail_at: Literal["error", "warning", "note"] = "warning"
 
 
+# One Library item given to an entry step: its id (the sha256 of its bytes), its file name, its
+# kind ("" for a file with no kind) and the name of the entry point's input that takes it.
+class LibraryInput(_Strict):
+    item: Annotated[StrictStr, Field(pattern=r"^[0-9a-f]{64}$")]
+    name: Annotated[StrictStr, Field(min_length=1, max_length=120, pattern=r"^[^/\\.\x00-\x1f]"
+                                     r"[^/\\\x00-\x1f]*$")]
+    kind: StrictStr = ""
+    port: Annotated[StrictStr, Field(min_length=1, max_length=120, pattern=r"^[^/\\.\x00-\x1f]"
+                                     r"[^/\\\x00-\x1f]*$")]
+
+
 # A catalog entry's entry point, run in its own jail (harness.entries.step.run_in); with
 # ``check``, run as a check, its outcome passed or failed by its findings.
 class EntryNode(_Strict):
@@ -100,6 +111,11 @@ class EntryNode(_Strict):
     # form it reads (harness.entries.step: a host agent's own notes file, outside the working
     # copy; any other entry's task), never in the working copy.
     notes: StrictStr | None = None
+    # Items from the person's Library this step is given, each to the input of its entry point
+    # that takes its kind (harness.record.library_inputs.attach, which alone writes it): copied
+    # read-only into the step's inputs folder from the run's own copies (harness.host.graph).
+    # None (left out of the file) for none.
+    library: list[LibraryInput] | None = None
 
 
 # One turn of a host agent (a catalog entry of kind host-agent: Claude Code, Codex) given a

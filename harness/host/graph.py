@@ -480,6 +480,9 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         if isinstance(offered, dict):
             return offered
     task = "\n\n".join(t for t in (node.task.strip(), _handoff(run, node, results)) if t)
+    given = _library_inputs(run, node, folder)
+    if isinstance(given, dict) and given.get("status") == "failed":
+        return given
     if not _moved:
         journal.start(oid, "entry", node=node.id, entry=entry_id)
     runner = None
@@ -506,6 +509,9 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                    and getattr(m.models, "max_connections", 1) > 1 else {}),
                 **({"runner": runner} if runner is not None else {}),
                 **({"workspace_skills": offered} if offered else {}),
+                # Items from the person's Library, each a read-only copy under the input that
+                # takes its kind.
+                **({"inputs": given} if given else {}),
                 # Project notes from Haskap's memory: never in the working copy.
                 **({"notes": node.notes} if getattr(node, "notes", None) else {}),
                 # Its step's modifiers: a time limit, a spending cap, a hold after its own step.
@@ -694,6 +700,31 @@ def machine_of(run: HostRun, node) -> str:
     if own is None:
         return run.machine
     return "" if own == "local" else str(own)
+
+
+# Where the window that started run ``run`` keeps its copies of the person's Library items
+#   (harness.ui.host_runs: <host runs folder>/.ui/<run id>/library, written by
+#   harness.record.library_inputs.copy_for_run before the run starts).
+def library_source(run: HostRun) -> Path:
+    return Path(run.run_dir).parent / ".ui" / run.run_id / "library"
+
+
+# Copies the Library items entry node ``node`` is given (its "library") from the run's copies
+#   into its folder ``folder`` (inputs-library/<input>/<name>, read-only:
+#   harness.record.library_inputs.stage), for its run's inputs.
+# Returns: {input name: folder} ({} for none); or the node's failed result, naming why, when a
+#   copy cannot be made (nothing is run then).
+def _library_inputs(run: HostRun, node, folder: Path):
+    library = getattr(node, "library", None) or []
+    if not library:
+        return {}
+    from harness.record import library_inputs
+
+    try:
+        return library_inputs.stage([x.model_dump() for x in library], library_source(run),
+                                    folder / "inputs-library")
+    except (ValueError, OSError) as exc:
+        return _failed(f"{node.id} was not given its items from your Library: {exc}")
 
 
 # Copies the skills an earlier step wrote into the run's working copy that agent node

@@ -5,7 +5,8 @@
 #   machines a step can run on) and the few actions each role may take: Haskap's planner asks one
 #   clarifying question, proposes a task with its plan, proposes a host workflow of its own
 #   for that plan, proposes an agent of the person's own (agent_tool), suggests a guest, or keeps what the person asked it to remember
-#   (remember_tool, when it uses project memory); a guest gives its verdict card. (The
+#   (remember_tool, when it uses project memory), or finds an item in the person's Library and
+#   gives it to the next run (library_tool: find_library); a guest gives its verdict card. (The
 #   standing-request and search_memory tools are their own modules': harness.haskap_agents.
 #   standing and recall.) Each action
 #   is checked here and recorded on the conversation (harness.haskap_agents.conversation,
@@ -340,6 +341,30 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
              "found. Use it for facts you would otherwise have to guess.",
              RESEARCH_SCHEMA, conv.ask_researcher),
     ]
+
+
+LIBRARY_SCHEMA = _obj({
+    "words": {**_STR, "description": "Words of the item's name, kind or where it came from, "
+              "in the person's words (\"report\", \"budget\")"},
+    "kind": {**_STR, "description": "Only items of this kind: a kind id or name such as pdf, "
+             "image, data, document, spreadsheet, archive"},
+    "days": {"type": "number", "minimum": 1, "description": "Only items from the last this "
+             "many days (\"last week's\": 14)"},
+    "attach": {**_STR, "description": "The id of an item you found: adds it to this "
+               "conversation's next run instead of searching"}})
+
+
+# Returns: The tool with which Haskap finds something in the person's Library (run outputs,
+#   uploads and downloads) and adds it to the conversation's next run, handled by ``handler``
+#   (the planner's ``find_library``): each step whose entry takes the item's kind is given a
+#   read-only copy (harness.record.library_inputs).
+def library_tool(handler) -> Spec:
+    return Spec("find_library", "Find a file in the person's Library (outputs of earlier runs, "
+                "files they uploaded or downloaded) by words, kind and age, when they ask to "
+                "use one (\"use last week's report\"); then call again with attach set to its "
+                "id to give it to this conversation's next run. Each step whose entry takes its "
+                "kind gets a read-only copy. Say which item you picked.",
+                LIBRARY_SCHEMA, handler)
 
 
 # Returns: The tool with which Haskap proposes an agent of the person's own (a custom agent,

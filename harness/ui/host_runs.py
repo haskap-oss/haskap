@@ -1248,6 +1248,10 @@ def again(state, run_id: str) -> tuple[int, dict]:
         fresh.update(run_id=new, request_id="", again_of=run_id)
         _write(ui / "started.json", {**fresh, "at": time.time(), "prepared": False})
         _write(ui / "workflow.json", wf)
+        if (old / "library").is_dir():
+            # Its items from the person's Library, the read-only copies it was given
+            # (harness.record.library_inputs), copied again: its steps name them.
+            shutil.copytree(old / "library", ui / "library", symlinks=False)
         if works == "documents":
             shutil.copytree(old / "documents", ui / "documents", symlinks=False)
             repo = str(ui / "documents")

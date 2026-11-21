@@ -5,7 +5,8 @@
 #   its own; a host agent's turn, an extracted agent, an entry with no drawn graph, Haskap's
 #   checks and your decision are one card each; the workflow's moves join the entries' first
 #   and last steps, a move back is a revision with how many times at most; what it ends with
-#   is the Deliverables.
+#   is the Deliverables. A step given items from the person's Library names each in its Takes
+#   ("report.pdf from your Library"; harness.record.library_inputs).
 # Used by: harness.ui.plan_runs (the start form's workflows: "graph"),
 #   tests/ui/test_graph_overlaps_ui.py.
 
@@ -138,6 +139,15 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
                          and x["to"].startswith("haskap:") and x.get("kind") != "revision"]
                 firsts = firsts or [pre + ranked[0]["id"]]
                 lasts = lasts or [pre + ranked[-1]["id"]]
+                if n.get("library"):
+                    # What it takes from the person's Library, on its first steps' Takes.
+                    from harness.record import library_inputs
+
+                    words = library_inputs.takes_words(n["library"])
+                    for x in nodes:
+                        if x["id"] in firsts:
+                            x["takes"] = [*words, *(t for t in x.get("takes") or []
+                                                    if t not in words)]
                 from harness.entries import areas
 
                 c = e.manifest
@@ -168,9 +178,14 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
             label, card_kind, rlabel = "Your decision", "human", "Your decision"
             line = n.get("question") or ""
         cid = "wf:" + nid
+        from harness.record import library_inputs
+
         nodes.append(_card(id=cid, kind=card_kind, label=label, line=line, state=state,
                            row=row("wf:row:" + nid, rlabel), order=order * 100,
-                           haskap=kind == "check", assignment=n.get("task") or ""))
+                           haskap=kind == "check", assignment=n.get("task") or "",
+                           # What it takes from the person's Library (its Takes).
+                           **({"takes": library_inputs.takes_words(n["library"])}
+                              if n.get("library") else {})))
         ends[nid] = {"firsts": [cid], "lasts": [cid]}
     nodes.append(_card(id="wf:out", kind="io", label="Deliverables", line="Checked, for your decision",
                        row=row("wf:row:out", "Deliverables"), order=(order + 1) * 100))

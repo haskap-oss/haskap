@@ -301,6 +301,10 @@ class UIState:
         # The places a lineage is looked for in, once (harness.record.lineage).
         from harness.record import lineage
         lineage.register(self.runs_root, self.archive_root)
+        # Where the Library is read from when Haskap finds an item in it or a run is given one
+        # (harness.record.library_inputs), as the Library page reads it.
+        from harness.record import library_inputs
+        library_inputs.register([self.runs_root, self.archive_root], self.tickets_root)
         self.started: dict[str, StartedRun] = {}
         # GitHub: where the API and git live (overridable so the whole path can
         # be exercised against local stand-ins), where clones go, and the

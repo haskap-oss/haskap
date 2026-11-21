@@ -37,6 +37,7 @@ from __future__ import annotations
 import re
 import time
 
+from harness.record import library_inputs
 from harness.ui import host_runs
 
 _PLAN = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/(plan|start)$")
@@ -84,6 +85,13 @@ def workflow_of_plan(task: dict, plan: list[dict], *, shared: bool, code: bool,
 def own_workflow(v: dict) -> dict | None:
     wf = v.get("workflow")
     return wf if v.get("workflow_from") == "haskap" and isinstance(wf, dict) else None
+
+
+# Returns: The Library items planner conversation view ``v`` holds for its next run (as
+#   harness.record.library_inputs.brief keeps them).
+def library_of(v: dict) -> list[dict]:
+    return [dict(x) for x in v.get("library") or []
+            if isinstance(x, dict) and library_inputs.ITEM_ID.match(str(x.get("id") or ""))]
 
 
 # Returns: Why a plan cannot start while step entry ``name`` is not installed, in the person's
@@ -274,6 +282,23 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                       "workflow": workflow_of_plan(
                           task, plan, shared=any(s["workspace"] != "none" for s in steps),
                           code=code, memory=memory_texts(v))})
+    # The person's Library items for this run, each given to every step whose entry takes its
+    # kind (harness.record.library_inputs.attach); one no step takes is said plainly, and Start
+    # waits until the plan changes or the item is removed.
+    items = library_of(v)
+    library = []
+    for w in workflows:
+        w["workflow"], w["library_refused"] = library_inputs.attach(w["workflow"], items)
+    if items:
+        plan_wf = workflows[-1]["workflow"]
+        step_of = {planner._nid(s): s["n"] for s in plan}
+        for it in items:
+            given = [step_of.get(n["id"], n["id"]) for n in plan_wf.get("nodes") or []
+                     if any(x["item"] == it["id"] for x in n.get("library") or [])]
+            library.append({**it, "steps": given, "taken": bool(given)})
+        said = library_inputs.refusal(workflows[-1]["library_refused"])
+        if said:
+            blockers.append(said)
     # Each workflow as its graph: every entry one card that opens into its own steps
     # (harness.ui.plan_graph).
     from harness.ui import plan_graph
@@ -307,6 +332,9 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                  "approval": approval, "blockers": blockers,
                  "install_blockers": installing, "runs": v.get("runs") or [],
                  "memory": memory_of_plan(v),
+                 # The Library items it is given ({..., "steps": the steps that take each,
+                 # "taken"}), as harness.record.library_inputs.brief keeps them.
+                 "library": library,
                  # The accounts its steps' entries can use that are not connected, each with a
                  # Connect in place (harness.entries.accounts).
                  "accounts_missing": accounts_missing(s.get("entry") for s in steps)}
@@ -553,6 +581,14 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
                                   code=bool(repo) and any(s["code"] for s in form["steps"]))
         else:
             wf = own_workflow(v)
+        # The Library items: each given to every step whose entry takes its kind, copied
+        # read-only into this window's folder for the run (the host copies each step's again
+        # into its inputs: harness.host.graph). One no step takes is refused, said plainly.
+        items = library_of(v)
+        wf, refused = library_inputs.attach(wf, items)
+        if refused:
+            return 409, {"error": library_inputs.refusal(refused), "kind": "library"}
+        library_inputs.copy_for_run(items, ui / "library")
         parsed = hw.parse(wf)
         problems = catalog_view.workflow_problems(parsed)
         if problems:
@@ -586,8 +622,24 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
                                  "workflow": chosen["name"],
                                  "connection": record["model"], "second_connection": second,
                                  "where": where["name"], "max_usd": usd,
-                                 "works_on": works, "memory": use_memory})
+                                 "works_on": works, "memory": use_memory,
+                                 "library": library_given(wf, v)})
     return code, out
+
+
+# Returns: What each step of host workflow ``wf`` (as it runs) is given from the person's
+#   Library: [{"node", "step" (the plan's step number, when the node is one of its steps),
+#   "entry", "item", "name", "item_kind", "port"}], for the conversation's record and its
+#   ledger.
+def library_given(wf: dict, v: dict) -> list[dict]:
+    from harness.haskap_agents import planner
+
+    step_of = {planner._nid(s): s["n"] for s in v.get("plan") or []}
+    return [{"node": n["id"], "step": step_of.get(n["id"]), "entry": str(n.get("entry") or ""),
+             "item": str(x.get("item") or ""), "name": str(x.get("name") or ""),
+             "item_kind": str(x.get("kind") or ""), "port": str(x.get("port") or "")}
+            for n in wf.get("nodes") or [] if isinstance(n, dict)
+            for x in n.get("library") or [] if isinstance(x, dict)]
 
 
 # Answers the GETs this module owns. Returns: True when it answered.
