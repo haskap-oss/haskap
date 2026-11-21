@@ -162,7 +162,9 @@ annotated-types==0.8.0 \
 anthropic==0.125.0 \
     --hash=sha256:3486013602eca76d8b12540764e53654f02cf4951110bca86cf06e67428a9f21 \
     --hash=sha256:e0cdd336580cb7411c1cdab69f80973e9bf4bff7f8e08141811d46307d45c682
-    # via browser-use
+    # via
+    #   browser-use
+    #   langchain-anthropic
 anyio==4.14.2 \
     --hash=sha256:9f505dda5ac9f0c8309b5e8bd445a8c2bf7246f3ce950121e45ea15bc41d1494 \
     --hash=sha256:cfa139f3ed1a23ee8f88a145ddb5ac7605b8bbfd8592baacd7ce3d8bb4313c7f
@@ -383,6 +385,7 @@ certifi==2026.10.23 \
     #   httpcore
     #   httpx
     #   langchain-core
+    #   langchain-openai
     #   requests
 cffi==2.1.1 \
     --hash=sha256:046bfc24911b37851ee1b51aab8bffe713d89c68c6a057b09484ce9fd5f69b4e \
@@ -759,6 +762,10 @@ docstring-parser==0.18.0 \
     # via
     #   anthropic
     #   cyclopts
+dydantic==0.0.8 \
+    --hash=sha256:14a31d4cdfce314ce3e69e8f8c7c46cbc26ce3ce4485de0832260386c612942f \
+    --hash=sha256:cd0a991f523bd8632699872f1c0c4278415dd04783e36adec5428defa0afb721
+    # via trustcall
 editables==0.6 \
     --hash=sha256:1163834902381c4613787951c5914800fdf155ae08848a373b8ea5006780977c \
     --hash=sha256:d70e4698078a1d033e7786d9c64e5be070d058a67c21417024d38a58ac20aa43
@@ -1447,7 +1454,9 @@ json-repair==0.63.3 \
 jsonpatch==1.38 \
     --hash=sha256:46260c5df952abd4734a098f94512dc00bc38539152ac3ef069ed0475e4f5695 \
     --hash=sha256:debc3e7bdc3d446468d64987f51a0e7a9deea42987ff90a6d1005a489b471c19
-    # via langchain-core
+    # via
+    #   langchain-core
+    #   trustcall
 jsonpointer==3.6 \
     --hash=sha256:82e839a3ba3a9e2b54394fda8b3d276c2459d80408d06ef9a6fbc369d7544ffc \
     --hash=sha256:a45c858f8a9e171f6b3790ed9446c9382782f6c4cb4589176813c5a553f4cfcd
@@ -1476,14 +1485,30 @@ keyring==25.7.0 \
     --hash=sha256:be4a0b195f149690c166e850609a477c532ddbfbaed96a404d4e43f8d5e2689f \
     --hash=sha256:fe01bd85eb3f8fb3dd0405defdeac9a5b4f6f0439edbb3149577f244a2e8245b
     # via py-key-value-aio
+langchain==1.4.7 \
+    --hash=sha256:818275348cd707f7fbbe92ece0a725c25823140a054cf29865f420e0200fa2af \
+    --hash=sha256:bc40d4a9a46f0c3d75e316c0e576931fe19bceef83912a71dc1e0df781eb8f82
+    # via langmem
+langchain-anthropic==1.7.9 \
+    --hash=sha256:132d63718009c5738959070f12d95fb6eac10453f68108ec8865ae38b847cc0c \
+    --hash=sha256:19a47b299d63b0124128e929458830e90524ddc6c1b578f4cc4a34ee8b1aff95
+    # via langmem
 langchain-core==1.7.3 \
     --hash=sha256:460c214bf31495d7b7e0a879e408dbfda677fd53fd879da786c1b966a4f6bff6 \
     --hash=sha256:77f70b81e238c981bfd8405840b03fdf143735ac93c0729c2bdb39d6f0648024
     # via
+    #   langchain
+    #   langchain-anthropic
+    #   langchain-openai
     #   langgraph
     #   langgraph-checkpoint
     #   langgraph-prebuilt
     #   langgraph-sdk
+    #   langmem
+langchain-openai==1.7.3 \
+    --hash=sha256:0ab77cc4579b87c50823b7ccb5d8af48d6c6ae2084f156dcdc37151fcc0717e6 \
+    --hash=sha256:c1d2d0fbd4f542ddcdf176c07abcf4d86c3b716513929250bbef04e3efc5e0b5
+    # via langmem
 langchain-protocol==0.0.20 \
     --hash=sha256:0f5bd002474265648e91161771a9e0438fe9480bd55a416e51af0f60070637ec \
     --hash=sha256:3c935e5e46b0f6f9cb52f45ba7cfa53d1b9fa80c82c4a277d47f03e07f7385b1
@@ -1493,7 +1518,11 @@ langchain-protocol==0.0.20 \
 langgraph==1.2.18 \
     --hash=sha256:4c3e4289043ed0f99625a09990a012d7b16bb576301d8616810de7db01725f9e \
     --hash=sha256:f430f28ea7fbc129c3cf7dc31c19c33dc27d93aeebd25c6d64fd5c1bad93d27d
-    # via haskap (pyproject.toml)
+    # via
+    #   haskap (pyproject.toml)
+    #   langchain
+    #   langmem
+    #   trustcall
 langgraph-checkpoint==4.3.0 \
     --hash=sha256:bedfafe2f997ded60e4fa593e79f56f436a6e45586392dc382aa810d0c751c64 \
     --hash=sha256:c75965d84cc2c1d549163e910a15bcb577758001b141619d05297c463280b018
@@ -1501,6 +1530,7 @@ langgraph-checkpoint==4.3.0 \
     #   haskap (pyproject.toml)
     #   langgraph
     #   langgraph-prebuilt
+    #   langmem
 langgraph-prebuilt==1.1.1 \
     --hash=sha256:f1b1a4772e7f9f15ba736411aad3877183ad40cd9349748df76bd2b9f58a83c7 \
     --hash=sha256:fae17c22562e501940eb7aa052a15c58a431febbabf33f8ad172e1b44354a7e4
@@ -1509,10 +1539,16 @@ langgraph-sdk==0.4.10 \
     --hash=sha256:306ede340814e79332812e3b5a8bda2587a09657c95e14e5c7af3370e06c22fe \
     --hash=sha256:d8d7afd326b4df42ddc0878b7fbf53f03c3237c664c236bf5bac4ab16fc38ed9
     # via langgraph
+langmem==0.0.30 \
+    --hash=sha256:142f040014493eebd67e1055c0642f9ab38868b5b1fde5c8f2d39add57f4ba5b \
+    --hash=sha256:4e27920979f8253a96d279f4f97b1aebbfb49e95a46d5269433488ed044756e1
+    # via haskap (pyproject.toml)
 langsmith==0.14.16 \
     --hash=sha256:4e5816cbe1541f4d04d71f652eb8f4137889861bebcf7137bcba3553ae9e335e \
     --hash=sha256:b9ea1a57622b0788b181d78605f974fb206c5f6f75793076ffec23cef4d904c8
-    # via langchain-core
+    # via
+    #   langchain-core
+    #   langmem
 libtmux==0.62.0 \
     --hash=sha256:41e9e80602b2656fd119b13253b27bad46af5cfef32099be53cdd391e2936b61 \
     --hash=sha256:626aa6fae45e3a423e1acc81604efafa63b7262b1d67b2c7a8778b1ad691456b
@@ -2068,6 +2104,7 @@ openai==2.54.0 \
     --hash=sha256:e3e6f8bc1ba30ddf381ace1a14340eed381cb984a1a59bd0f34b5be3b5d49cfa
     # via
     #   browser-use
+    #   langchain-openai
     #   litellm
     #   openhands-agent-server
 openapi-pydantic==0.5.1 \
@@ -2606,10 +2643,13 @@ pydantic==2.13.4 \
     #   browser-use
     #   browser-use-sdk
     #   bubus
+    #   dydantic
     #   fastapi
     #   fastmcp-slim
     #   google-genai
     #   groq
+    #   langchain
+    #   langchain-anthropic
     #   langchain-core
     #   langgraph
     #   langsmith
@@ -3388,6 +3428,7 @@ tiktoken==0.14.0 \
     --hash=sha256:f5e7665f6624e052e5e7f6a36919ab69279decdc976d7b16b4fa15e1897d0513 \
     --hash=sha256:f702e0aeeb6506e57687e881c59e844ebe8f0a6a097ddafe20e3ab25f387be4e
     # via
+    #   langchain-openai
     #   litellm
     #   tom-swe
 tokenizers==0.23.1 \
@@ -3487,6 +3528,10 @@ trove-classifiers==2026.9.21.13 \
     --hash=sha256:0a9ebc8d4e2f3e8a22848c5258033035bec17a3012ac3fea16dbaa764489eb71 \
     --hash=sha256:8b1ff4f9c191b1040b71c37f1e445ab99732911e3cd91de52838453a854d7a17
     # via hatchling
+trustcall==0.0.39 \
+    --hash=sha256:d7da42e0bba816c0539b2936dfed90ffb3ea8d789e548e73865d416f8ac4ee64 \
+    --hash=sha256:ec315818224501b9537ce6b7618dbc21be41210c6e8f2e239169a5a00912cd6e
+    # via langmem
 truststore==0.10.5 \
     --hash=sha256:30d36967ccaded5cbb38d602c433f53600036c79d502f4533a49b60a03bbefcd \
     --hash=sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c

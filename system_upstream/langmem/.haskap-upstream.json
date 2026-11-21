@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/langchain-ai/langmem",
+  "commit": "41a6c3b39c94e47ebe8c20be6d4898a193c73e42",
+  "tag": "0.0.30",
+  "licence": "MIT",
+  "imported": "2026-11-21",
+  "tree_sha256": "4eb18ae88d31dff7e25ddfa27617f8b3499745a35c7310f1df176d752b6759bf"
+}
