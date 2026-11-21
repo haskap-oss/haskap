@@ -17,9 +17,18 @@
 //   pixels, and laid out again when what it is on is resized or reflows. A slide shows a chat
 //   item as a simple diagram, or as the real card (a picture made once) or the plan's graph
 //   (vector); ink on a slide lands on the steps and rows measured in those pictures.
+//   While a run lives in the conversation, Haskap can also put the run on the stage: its live
+//   graph (page/graph.js over GET /api/entry-runs/<id>/graph, read on its own poll: steps move
+//   in place, the working one pulses, a click shows the step's details), one of its deliverables
+//   rendered as its kind (the chat's own viewer, page/conversation_run.js crShowInto) and its
+//   pull request's card (page/run_cards.js crCard, read again every RUN_MS so it changes state
+//   in place); ink anchors on the graph's steps (node:) and the deliverable's blocks (block:).
+//   The top bar says where the run is ("Running · step 2 of 4", the strip's words); an approval
+//   or run change the person said, which Haskap said back and waits on, shows with Yes and No.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/composer.js starts it from
 //   the composer's voice controls (window.HaskapCall.start(conversation id)). Talks to
-//   /api/voice/call (harness.voice.call_route) and reads the conversation (/api/agents/c/<id>).
+//   /api/voice/call (harness.voice.call_route) and reads the conversation (/api/agents/c/<id>)
+//   and its latest run (/api/entry-runs/<id>, its graph and deliverables).
 //
 // The microphone is recorded with WebAudio, turned into 16 kHz 16-bit pieces here and sent every
 // SEND_MS; the server hears when someone talks (Silero VAD) and turns what was said into text on
@@ -31,7 +40,7 @@
 // call and the conversation goes on as chat. Nothing is kept in the browser.
 (function () {
   'use strict';
-  const RATE = 16000, SEND_MS = 200, POLL_MS = 300;
+  const RATE = 16000, SEND_MS = 200, POLL_MS = 300, RUN_MS = 2000;
   const CSS = `
 .vcall{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);
   padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);font-size:14px}
@@ -90,6 +99,7 @@
 .vc-reqs{display:grid;gap:8px}
 .vc-req{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 12px;border:1px solid var(--accent-ring);background:var(--accent-soft);border-radius:min(12px,var(--r-cap))}
 .vc-req p{margin:0;flex:1 1 220px;min-width:0}.vc-req small{display:block;color:var(--dim)}
+.vc-req-acts{display:flex;gap:8px;flex-wrap:wrap}
 .vc-panel{flex:0 0 340px;border-left:1px solid var(--line);background:var(--raised);display:flex;flex-direction:column;min-height:0}
 .vc-panel[hidden]{display:none}
 .vc-ph{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
@@ -148,8 +158,18 @@
 .vc-voice-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 .vc-voice-row label{font-weight:500}.vc-voice-row select{min-width:0;max-width:100%;min-height:36px}
 .vc-voice-said{flex-basis:100%;font-size:12.5px;color:var(--dim)}.vc-voice-said:empty{display:none}
+.vc-run{display:inline-flex;align-items:center;gap:6px;color:var(--ink)}
+.vc-run[hidden]{display:none}
+.vc-run i{width:8px;height:8px;border-radius:min(50%,var(--r-cap));background:var(--st-running);flex:none}
+.vc-run[data-wait] i{background:var(--st-warning)}.vc-run[data-state=ended] i{background:var(--st-completed)}
+.vc-run[data-state=stopped] i,.vc-run[data-state=interrupted] i,.vc-run[data-state=not_started] i{background:var(--st-failed)}
+.vc-rgraph-wrap{display:grid;gap:8px;min-width:0}
+.vc-rgraph-hint{margin:0;color:var(--dim);font-size:12.5px}
+.vc-rgraph{position:relative;display:flex;flex-direction:column;height:clamp(260px,calc(100dvh - 380px),600px);min-width:0;border:1px solid var(--line-soft);border-radius:min(10px,var(--r-cap));overflow:hidden;background:var(--bg)}
+.vc-shown .cr-card{margin-top:0}.vc-shown .cr-card-body{max-height:none;overflow:visible}
+.vc-pr{min-width:0;background:var(--bg);border:1px solid var(--line-soft);border-radius:min(10px,var(--r-cap));padding:12px 14px}
 @media (max-width:900px){.vc-panel{position:absolute;inset:auto 0 0 0;height:58%;flex:none;border-left:0;border-top:1px solid var(--line);z-index:4;box-shadow:var(--shadow-lg)}}
-@media (max-width:560px){.vc-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:minmax(110px,1fr)}.vc-cb span{display:none}.vc-cb{min-width:42px;padding:6px 4px}.vc-ctrl{gap:4px;flex-wrap:nowrap}.vc-gap{display:none}.vc-top .vc-pill2+.vc-pill2{display:none}.vc-strip .vc-tile{flex-basis:110px}.vc-gap{flex-basis:4px}.vc-leave{padding:10px 14px}.vc-title{max-width:52vw}.vc-stage{padding:10px}}
+@media (max-width:560px){.vc-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:minmax(110px,1fr)}.vc-cb span{display:none}.vc-cb{min-width:42px;padding:6px 4px}.vc-ctrl{gap:4px;flex-wrap:nowrap}.vc-gap{display:none}.vc-top .vc-pill2+.vc-pill2{display:none}.vc-rgraph{height:clamp(240px,calc(100dvh - 330px),460px)}.vc-strip .vc-tile{flex-basis:110px}.vc-gap{flex-basis:4px}.vc-leave{padding:10px 14px}.vc-title{max-width:52vw}.vc-stage{padding:10px}}
 @media (prefers-reduced-motion:reduce){.vc-bars i,.vc-tile.speaking .vc-av{animation:none}}`;
 
   const SVG = 'http://www.w3.org/2000/svg';
@@ -239,6 +259,29 @@
     }
     return null;
   }
+  // Returns: the box of step id's card (its node id, its entry or name, or its number among the
+  //   plan's steps; flow: the run's steps, GET /api/entry-runs/<id>) in the run's live graph
+  //   shown in holder, when it is drawn there and mostly within the graph's view; else null.
+  function runGraphNode(id, holder, flow) {
+    const gbox = holder.querySelector('[data-part=vc-run-graph] .vc-rgraph'); if (!gbox) return null;
+    const low = String(id).toLowerCase(), steps = (flow || []).filter(x => x.type !== 'person');
+    const step = /^\d+$/.test(low) ? steps[Number(low) - 1]
+      : steps.find(x => [x.id, x.entry, x.label].some(v => String(v || '').toLowerCase() === low) || String(x.id || '').toLowerCase().replace(/^s\d+-/, '') === low);
+    const nid = window.CSS.escape(step ? step.id : id), view = gbox.getBoundingClientRect();
+    let els = ['.g-node[data-node="wf:' + nid + '"]', '.g-node[data-node="grp:' + nid + '"]', '.g-group[data-group="grp:' + nid + '"] .g-gbox']
+      .map(q => gbox.querySelector(q)).filter(Boolean);
+    if (!els.length) els = [...gbox.querySelectorAll('.g-node[data-node^="' + nid + '/"]')];
+    if (!els.length) els = [...gbox.querySelectorAll('.g-node')].filter(n => ((n.querySelector('.g-title') || {}).textContent || '').trim().toLowerCase() === low);
+    for (const el of els) { const r = el.getBoundingClientRect(); if (r.width > 4 && r.height > 4 && inside(r, view) >= 0.6) return r; }
+    return null;
+  }
+  // Returns: the blocks of the deliverable shown in holder, in reading order: each heading,
+  //   paragraph, list item, table, picture or code block drawn (none inside another).
+  function deliverableBlocks(holder) {
+    const body = holder.querySelector('[data-part=vc-deliverable] [data-part=run-shown-body]'); if (!body) return [];
+    const all = [...body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,table,img,blockquote,figure,video')].filter(x => x.getClientRects().length);
+    return all.filter(x => !all.some(o => o !== x && o.contains(x)));
+  }
   // Returns: the rows of a change's file f whose line numbers are lo to hi.
   function diffRows(f, lo, hi) {
     return [...f.querySelectorAll('[data-part=entry-run-diff-lines] > div')].filter(r => {
@@ -274,6 +317,8 @@
     if (deckEl) return deckAnchor(at, ctx, rel(deckEl.getBoundingClientRect()));
     let m = /^node:(.+)$/.exec(at);
     if (m) {
+      // The run's live graph: the step's card in it.
+      if (holder.querySelector('[data-part=vc-run-graph]')) { const g = runGraphNode(m[1], holder, ctx.flow); return g ? rel(g, 'graph') : null; }
       const items = [...holder.querySelectorAll('[data-part=plan-steps] li')];
       const hit = /^\d+$/.test(m[1]) ? items[Number(m[1]) - 1] : items.find(li => (li.dataset.entry || '').toLowerCase() === m[1].toLowerCase());
       const line = hit ? stepLine(hit) : null, card = graphCard(m[1], holder);
@@ -298,6 +343,9 @@
     m = /^file:(.+)$/.exec(at);
     if (m) { const f = [...holder.querySelectorAll('[data-part=entry-run-diff-file]')].find(x => x.dataset.path === m[1]);
       const h = f && f.querySelector('.er-diff-fhead'); return h ? rel(h.getBoundingClientRect()) : null; }
+    // A block of the deliverable shown: its nth heading, paragraph, list item, table or picture.
+    m = /^block:(\d+)$/.exec(at);
+    if (m) { const b = deliverableBlocks(holder)[Number(m[1]) - 1]; return b ? rel(b.getBoundingClientRect()) : null; }
     // A source of the Researcher's Sources card shown (page/sources.js): its row in the list.
     m = /^source:(\d+)$/.exec(at);
     if (m) { const li = holder.querySelector('[data-part=sources-list] li[data-n="' + m[1] + '"]');
@@ -754,6 +802,9 @@
       this.themeWatch = new MutationObserver(this.onResize);
       this.themeWatch.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'style', 'class']});
       this.chunks = []; this.closed = false; this.caption = null; this.youCaption = null; this.conv = null;
+      // The conversation's latest run (runId) and each run read (runViews: GET /api/entry-runs/<id>),
+      // read every RUN_MS: the top bar's status, a shown pull request's card, the graph's steps.
+      this.runId = ''; this.runViews = {}; this.convAt = 0; this.prSig = ''; this.graphKey = '';
       this.before = document.activeElement;
       this.build();
     }
@@ -767,8 +818,10 @@
       this.titleEl = mk('span', 'vc-title', 'Voice call'); this.timeEl = mk('span', 'vc-time', '0:00'); this.timeEl.dataset.part = 'vc-timer';
       this.countEl = mk('span', 'vc-pill2', ''); this.countEl.dataset.part = 'vc-count';
       this.ccPill = mk('span', 'vc-pill2', 'Captions on');
+      // Where the conversation's run is, in the strip's words ("Running · step 2 of 4").
+      this.runEl = mk('span', 'vc-pill2 vc-run'); this.runEl.dataset.part = 'vc-run-status'; this.runEl.hidden = true;
       const rec = mk('span', 'vc-rec'); rec.setAttribute('aria-hidden', 'true');
-      top.append(rec, this.titleEl, this.timeEl, mk('span', 'vc-sp'), this.countEl, this.ccPill);
+      top.append(rec, this.titleEl, this.timeEl, this.runEl, mk('span', 'vc-sp'), this.countEl, this.ccPill);
       const body = mk('div', 'vc-body');
       this.stage = mk('div', 'vc-stage'); this.stage.dataset.part = 'vc-stage';
       this.pill = mk('div', 'vc-pill'); this.pill.hidden = true; this.pill.setAttribute('role', 'status'); this.pill.dataset.part = 'vc-pill';
@@ -826,6 +879,7 @@
       }
       this.tick = setInterval(() => this.drawTime(), 1000);
       this.poller = setInterval(() => this.poll(), POLL_MS);
+      this.runTimer = setInterval(() => this.watchRun(), RUN_MS); this.watchRun();
       await this.openMic();
       this.draw();
     }
@@ -917,7 +971,7 @@
       this.polling = false;
       if (!r || this.closed) return;
       if (!r.call) { this.say('The call has ended.'); this.close(); return; }
-      const parts = v => (v ? [v.members, v.stage, v.requests, v.slide] : null);
+      const parts = v => (v ? [v.members, v.stage, v.requests, v.slide, v.confirm] : null);
       const before = JSON.stringify(parts(this.view));
       this.accept(r);
       if (JSON.stringify(parts(this.view)) !== before) this.draw();
@@ -939,6 +993,8 @@
       else if (e.type === 'joined') this.say(e.name + ' joined the call', 3000);
       else if (e.type === 'left') this.say(e.name + ' left the call', 3000);
       else if (e.type === 'request') this.say(e.request.text + ' Approve it on the stage.', 5000);
+      // An action the person said was done (or not): the run is read again soon.
+      else if (e.type === 'acted') { this.convAt = 0; setTimeout(() => this.watchRun(), 400); }
       else if (e.type === 'chat') { if (this.panel === 'chat') this.loadChat(); if (typeof npRefresh === 'function' && npRefresh) npRefresh(); }
       else if (e.type === 'ended') { this.close(); }
     }
@@ -991,8 +1047,20 @@
       if (keep && keep.parentNode !== stage) stage.append(keep);
       const put = n => (keep ? stage.insertBefore(n, keep) : stage.append(n));
       put(this.pill);
-      if ((v.requests || []).length) {
+      if ((v.requests || []).length || v.confirm) {
         const box = mk('div', 'vc-reqs'); box.dataset.part = 'vc-requests';
+        if (v.confirm) {
+          // What Haskap said back of an action the person said: Yes or No here, as said aloud.
+          const c = v.confirm, r = mk('div', 'vc-req'); r.dataset.part = 'vc-confirm'; r.dataset.confirm = c.id;
+          const p = mk('p', null, c.text); p.append(mk('small', null, 'Say yes or no, or choose here.'));
+          const yes = mk('button', 'primary', 'Yes'); yes.type = 'button'; yes.dataset.vc = 'confirm-yes';
+          const no = mk('button', 'ghost', 'No'); no.type = 'button'; no.dataset.vc = 'confirm-no';
+          const answer = async ok => { yes.disabled = no.disabled = true; const out = await send({op: 'confirm', c: this.cid, id: c.id, yes: ok});
+            if (out && out.error) this.say(out.error, 6000); this.poll(); };
+          yes.onclick = () => answer(true); no.onclick = () => answer(false);
+          const acts = mk('span', 'vc-req-acts'); acts.append(yes, no);
+          r.append(p, acts); box.append(r);
+        }
         for (const q of v.requests) {
           const r = mk('div', 'vc-req'); r.dataset.request = q.id; const p = mk('p', null, q.text);
           if (q.why) p.append(mk('small', null, q.why));
@@ -1035,7 +1103,7 @@
       st = st === undefined ? (this.view && this.view.stage) : st;
       if (!st || st.kind === 'board') return 'board';
       if (st.kind === 'deck') return 'deck:' + st.deck + ':' + (slide || this.slideNow || 1);
-      const ref = st.run_id || st.file || st.answer || '';
+      const ref = st.ref || st.run_id || st.file || st.answer || '';
       return st.kind + (ref ? ':' + ref : '');
     }
     // The theme's colours for the frames (they read no style of this page).
@@ -1078,7 +1146,7 @@
       if (this.tools && this.tools.state === 'ready' && this.deckFrame && !this.deckFrame.getAttribute('src')) { this.deckFrame.src = '/stage-frame/deck.html'; [...this.holder.querySelectorAll('.dim')].forEach(n => n.remove()); }
       this.box.dataset.kind = st ? st.kind : 'board';
       this.drawHead(st);
-      const ckey = st ? JSON.stringify([st.kind, st.run_id, st.file, st.answer, st.deck, st.share]) : 'board';
+      const ckey = st ? JSON.stringify([st.kind, st.run_id, st.file, st.answer, st.deck, st.dv, st.share]) : 'board';
       if (this.contentKey !== ckey) { this.contentKey = ckey; this.setDrawing(false); this.renderContent(st); }
       this.showInk();
       return this.box;
@@ -1139,7 +1207,9 @@
       return !key.startsWith('deck:') || !!(this.deckAnchors && this.deckAnchors.slide === this.slideNow);
     }
     // Returns: what anchors are found in now (anchorRect's ctx); prefer: what one was on.
-    anchorCtx() { return {wrap: this.wrap, holder: this.holder, canvas: this.canvasEl, deck: this.deckAnchors, pictures: this.deckPictures}; }
+    anchorCtx() { const st = this.view && this.view.stage;
+      return {wrap: this.wrap, holder: this.holder, canvas: this.canvasEl, deck: this.deckAnchors, pictures: this.deckPictures,
+        flow: ((st && st.run_id && this.runViews[st.run_id]) || {}).flow || []}; }
     // Returns: rectOf(at, on), the box of an anchor as shown now, each found once (cache).
     rects() {
       const ctx = this.anchorCtx(), seen = new Map();
@@ -1214,6 +1284,9 @@
           if (/^\d+$/.test(n.trim())) names.push(['line:' + f.dataset.path + ':' + n.trim(), '']);
         }
       }
+      // The run's graph: each step's card; a deliverable: each of its blocks.
+      for (const n of this.holder.querySelectorAll('[data-part=vc-run-graph] .g-node[data-node^="wf:"]')) names.push(['node:' + n.dataset.node.slice(3), 'graph']);
+      deliverableBlocks(this.holder).forEach((b, i) => names.push(['block:' + (i + 1), '']));
       for (const [k, pic] of Object.entries(this.deckPictures || {})) {
         const rg = pic.regions || {};
         for (const id of Object.keys(rg.node || {})) if (!/^\d+$/.test(id)) names.push(['node:' + id, k.split(' ')[1]]);
@@ -1272,6 +1345,7 @@
     // The content layer: the item drawn by the chat's own renderers (inert: to look at), the
     // deck frame, or the blank board.
     renderContent(st) {
+      this.unmountGraph(); this.prSig = '';
       const holder = this.holder; holder.textContent = ''; this.deckFrame = null; this.deckAnchors = null; this.deckPictures = {}; this.deckTheme = '';
       if (this.canvasEl) this.canvasEl.scrollTop = 0;
       if (!st || st.kind === 'board' || st.kind === 'deck') this.readyKey = this.contentKey;
@@ -1283,7 +1357,8 @@
         else holder.append(mk('div', 'dim', (this.tools && this.tools.detail) || 'The slide tools are installing…'));
         return;
       }
-      const node = mk('div', 'vc-shown'); node.inert = true; holder.append(node);
+      // (The run's graph answers clicks: a step's details. Everything else is to look at.)
+      const node = mk('div', 'vc-shown'); node.inert = st.kind !== 'graph'; holder.append(node);
       this.render(node, st, this.contentKey);
     }
     // Sends the deck shown to its frame, with what its embeds describe (the pictures of real cards
@@ -1360,26 +1435,138 @@
         const item = ((lib && lib.items) || []).find(x => x.id === st.file);
         out.push(item && typeof libraryCard === 'function' ? libraryCard(item) : mk('div', null, (st.name || '') + (st.label ? ' · ' + st.label : '')));
       }
+      else if (st.kind === 'graph') {
+        // The run's live graph, as its Workflow panel draws it (its own poll moves its steps).
+        const v = await call('/api/entry-runs/' + encodeURIComponent(st.run_id)).catch(() => null);
+        if (!current()) return;
+        if (v && !v.error) this.runViews[st.run_id] = v;
+        out.push(this.runGraph(st));
+      } else if (st.kind === 'deliverable') {
+        // One of the run's deliverables in the chat's own viewer (a document formatted, a diff,
+        // slides, pictures), whole.
+        const card = mk('div', 'cr-card'); card.dataset.part = 'vc-deliverable'; card.dataset.dv = st.dv || '';
+        const head = mk('div', 'cr-card-head'), meta = mk('span', 'dim', [st.dkind, st.version ? 'version ' + st.version : ''].filter(Boolean).join(' · '));
+        head.append(mk('b', null, st.name || st.title || ''), meta);
+        const body = mk('div', 'cr-card-body'); body.dataset.part = 'run-shown-body';
+        card.append(head, body);
+        if (typeof crShowInto === 'function') card.filled = crShowInto(body, meta, {run_id: st.run_id, id: st.dv})
+          .catch(e => { body.append(mk('p', 'dim', 'It can’t be shown here: ' + ((e && e.message) || e))); });
+        else body.append(mk('p', 'dim', 'It can’t be shown here. Open it in the chat.'));
+        out.push(card);
+      } else if (st.kind === 'pr') {
+        // The pull request's card, as Haskap's last card in the chat draws it; read again every
+        // RUN_MS, so its state changes here in place.
+        const v = await call('/api/entry-runs/' + encodeURIComponent(st.run_id)).catch(() => null);
+        if (!current()) return;
+        const box = mk('div', 'vc-pr'); box.dataset.part = 'vc-pr';
+        if (v && !v.error) { this.runViews[st.run_id] = v; this.fillPr(box, v); }
+        else box.append(mk('p', null, 'The run can’t be read right now. Its card is in the chat.'));
+        out.push(box);
+      }
       if (!out.length) out.push(mk('div', null, st.title || ''));
       if (!current()) return;
       node.replaceChildren(...out);
+      for (const n of out) if (n.mount) n.mount();
       // Haskap's ink waits for what it is laid out on (a plan card filled, its graph settled).
       const card = out.find(n => n.filled);
       await Promise.race([card ? card.filled : null, new Promise(r => setTimeout(r, 3000))]);
       setTimeout(() => { if (current()) { this.readyKey = key; this.applyPending(); this.scheduleRelayout(0); } }, 500);
     }
+    // Returns: the run's live graph for stage item st (page/graph.js over the run's graph route,
+    // polled by the graph itself; a step's click shows its details; Watch its output opens the
+    // run's Activity in the chat; Ask Haskap about it puts the question in the call's chat box).
+    // Its filled promise ends once the graph is laid out (Haskap's ink waits for it).
+    runGraph(st) {
+      const wrap = mk('div', 'vc-rgraph-wrap'); wrap.dataset.part = 'vc-run-graph'; wrap.dataset.run = st.run_id;
+      wrap.append(mk('p', 'vc-rgraph-hint', 'Click a step for its details and what it is doing now.'));
+      const box = mk('div', 'vc-rgraph'); wrap.append(box);
+      wrap.addEventListener('click', e => e.stopPropagation());
+      if (!window.HaskapGraph) { box.append(mk('p', 'dim', 'The graph can’t be drawn here. Open it in the chat.')); return wrap; }
+      const key = this.graphKey = 'vc-run-graph-' + st.run_id + '-' + (st.share || '');
+      const zone = typeof VIEWER_ZONE !== 'undefined' && VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {};
+      // Mounted once it is on the page (the graph measures its room as it is drawn).
+      wrap.mount = () => {
+        const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(st.run_id) + '/graph',
+          {key, preview: false, remember: false, poll: true, fill: true,
+            watchStep: () => this.openRunPanel('activity', st.run_id),
+            askAbout: s => { this.openPanel('chat'); const i = this.panelEl.querySelector('[data-part=vc-type]'); if (i) { i.value = s.text; i.focus(); } },
+            headers: () => Object.assign({'X-Haskap-Session': typeof SESSION === 'string' ? SESSION : ''}, zone)});
+        wrap.filled = (async () => {
+          for (let i = 0; i < 150 && !((window.HaskapGraph.state(key) || {}).bounds); i++) await new Promise(r => setTimeout(r, 40));
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          if (document.contains(g.host)) g.fit();
+        })();
+      };
+      return wrap;
+    }
+    unmountGraph() { if (this.graphKey && window.HaskapGraph) window.HaskapGraph.unmount(this.graphKey); this.graphKey = ''; }
+    // Returns: what of run v a pull request card shows that can change (its stage and state).
+    prKey(v) { return JSON.stringify([v.finish, v.state, v.busy, v.decision, v.failure, v.budget]); }
+    // Fills box with run v's card (page/run_cards.js crCard): the finish card and its pull request.
+    fillPr(box, v) {
+      const ctx = {say: mk('span'), again: () => {}, select: () => {}, getNote: () => '', setNote: () => {}};
+      const card = typeof crCard === 'function' ? crCard(v, ctx) : null;
+      box.dataset.stage = (v.finish && v.finish.stage) || '';
+      box.replaceChildren(card || mk('p', null, 'The run isn’t at its end yet, so there’s no pull request to show.'));
+      this.prSig = this.prKey(v);
+    }
+    // Reads the conversation's latest run (and the run shown on the stage) every RUN_MS: the top
+    // bar's status, and a shown pull request's card changed in place.
+    async watchRun() {
+      if (this.closed || this.watching) return;
+      this.watching = true;
+      try {
+        if (!this.convAt || Date.now() - this.convAt > 5000) {
+          this.convAt = Date.now();
+          const c = await call('/api/agents/c/' + encodeURIComponent(this.cid)).catch(() => null);
+          if (c && !c.error) { const runs = (c.runs || []).filter(r => r && r.run_id); this.runId = runs.length ? runs[runs.length - 1].run_id : ''; }
+        }
+        const st = this.view && this.view.stage;
+        const shown = st && ['graph', 'deliverable', 'pr'].includes(st.kind) ? st.run_id : '';
+        for (const rid of [...new Set([this.runId, shown].filter(Boolean))]) {
+          const v = await call('/api/entry-runs/' + encodeURIComponent(rid)).catch(() => null);
+          if (this.closed) return;
+          if (v && !v.error) this.runViews[rid] = v;
+        }
+        this.drawRun();
+        const now = this.view && this.view.stage;
+        if (now && now.kind === 'pr' && this.holder && this.readyKey === this.contentKey) {
+          const v = this.runViews[now.run_id], box = this.holder.querySelector('[data-part=vc-pr]');
+          if (v && box && this.prKey(v) !== this.prSig) { this.fillPr(box, v); this.scheduleRelayout(0); }
+        }
+      } finally { this.watching = false; }
+    }
+    // The top bar's run status: the strip's words (page/conversation_run.js crStrip), amber while
+    // the run waits for the person; hidden while the conversation has no run.
+    drawRun() {
+      const v = this.runId && this.runViews[this.runId], e = this.runEl;
+      if (!v) { e.hidden = true; return; }
+      const pr = v.progress || {}, live = ['running', 'starting', 'waiting', 'paused'].includes(v.state);
+      const words = (v.asking || []).length ? 'Waiting for your answer' : (typeof entryRunStateWords === 'function' ? entryRunStateWords(v.state, v.outcome) : v.state);
+      const text = words + (live && pr.n && pr.of ? ' · step ' + pr.n + ' of ' + pr.of : '');
+      e.hidden = false; e.dataset.state = v.state || '';
+      if (v.state === 'waiting' || v.state === 'paused' || (v.asking || []).length || v.browser_approval) e.dataset.wait = '1'; else delete e.dataset.wait;
+      if (e.textContent !== text) { const dot = mk('i'); dot.setAttribute('aria-hidden', 'true'); e.replaceChildren(dot, document.createTextNode(text)); e.title = 'The run: ' + text; }
+    }
+    // Opens panel name of run rid beside the conversation's chat (the call goes on, small).
+    openRunPanel(name, rid, dv) {
+      this.minimize(true);
+      setTimeout(() => { if (typeof crOpenPanel === 'function') crOpenPanel(this.cid, name, rid, dv); }, 50);
+    }
     // Opens share st in the chat: the call goes on, small, in the corner; the conversation shows
     // the item (the plan card, the run's line, the run's page, the Library).
     openInChat(st) {
+      if (st.kind === 'graph' || st.kind === 'deliverable') { this.openRunPanel(st.kind === 'graph' ? 'workflow' : 'deliverables', st.run_id, st.kind === 'deliverable' ? st.dv : undefined); return; }
       this.minimize(true);
       const go = () => {
         let el2 = null;
         if (st.kind === 'plan') el2 = document.getElementById('plan-card');
         else if (st.kind === 'options') el2 = document.querySelector('#plan-card [data-part=plan-alternative]') || document.getElementById('plan-card');
         else if (st.kind === 'run' || st.kind === 'change') el2 = document.querySelector('[data-part=plan-started][data-run="' + window.CSS.escape(st.run_id || '') + '"]');
+        else if (st.kind === 'pr') el2 = document.querySelector('[data-part=run-state-card]');
         else if (st.kind === 'sources') el2 = document.querySelector('[data-part=np-messages] [data-part=sources-card][data-answer="' + window.CSS.escape(st.answer || '') + '"]');
         if (el2) { el2.scrollIntoView({block: 'center', behavior: 'smooth'}); return; }
-        if ((st.kind === 'run' || st.kind === 'change') && typeof open === 'function') open('entryrun', st.run_id);
+        if ((st.kind === 'run' || st.kind === 'change' || st.kind === 'pr') && typeof open === 'function') open('entryrun', st.run_id);
         else if (st.kind === 'file' && typeof open === 'function') open('library');
       };
       setTimeout(go, 50);
@@ -1481,7 +1668,7 @@
     close() {
       if (this.closed) return;
       this.closed = true;
-      clearInterval(this.tick); clearInterval(this.poller); clearInterval(this.sender);
+      clearInterval(this.tick); clearInterval(this.poller); clearInterval(this.sender); clearInterval(this.runTimer); this.unmountGraph();
       try { if (this.proc) this.proc.onaudioprocess = null; } catch (e) { /* gone */ }
       if (this.stream) this.stream.getTracks().forEach(t => t.stop());
       for (const c of [this.mic, this.player]) if (c && c.state !== 'closed') c.close().catch(() => {});
@@ -1539,5 +1726,9 @@
     // For tests and Troubleshooting: the slides' pictures made and the ink's layouts, with times;
     // a picture of card node as a slide gets it (kind plan or change: with its regions).
     stats: () => JSON.parse(JSON.stringify(STATS)),
-    cardPicture: (node, kind) => cardPicture(node, kind === 'plan' ? planRegions : kind === 'change' ? changeRegions : () => ({}))};
+    cardPicture: (node, kind) => cardPicture(node, kind === 'plan' ? planRegions : kind === 'change' ? changeRegions : () => ({})),
+    // For tests and Troubleshooting: where anchor at is on what the stage shows now ({x, y, w, h,
+    // on} in the ink layer's pixels, as Haskap's ink is laid out on it), or null when not shown.
+    anchor: at => { const c = current; if (!c || !c.wrap || !c.holder) return null;
+      const r = anchorRect(String(at || ''), {...c.anchorCtx(), prefer: ''}); return r ? {x: r.x, y: r.y, w: r.w, h: r.h, on: r.on} : null; }};
 })();

@@ -2,8 +2,10 @@
 # Purpose: Codex CLI's extraction through the wire: the spec is built from the pinned
 #   source and the captured first requests, which must agree (a capture that does not is
 #   refused), and the file is up to date; the pieces the reference executor reproduces
-#   exactly (serde_json's argument errors, Codex's output truncation, the plan-guidance
-#   filter); the Responses stand-in and the comparable form of traffic; branch arms read
+#   exactly (serde_json's argument errors, an unknown field refused, Codex's output
+#   truncation, the plan-guidance filter, the -o file a failed turn leaves empty, the
+#   history an overflowing compaction trims); the Responses stand-in and the comparable form
+#   of traffic; branch arms read
 #   from traffic; the executor's turn outside any jail; and, for real, the whole fidelity
 #   suite (the original in its jail against the extracted spec, every request compared)
 #   with full branch coverage, and a wrong spec caught.
@@ -66,9 +68,13 @@ def test_the_spec_is_built_from_source_and_wire_and_is_up_to_date(doc):
         CFG.entry.source_dir / "codex-rs" / "models-manager" / "models.json")
     assert set(meta["profiles"]) == set(catalogue) | {"fallback"}
     kinds = Counter(p["kind"] for p in meta["profiles"].values())
-    assert kinds == {"code_mode": 10, "direct": 1, "fallback": 1}
+    assert kinds == {"code_mode": 13, "direct": 1, "fallback": 1}
     for p in meta["profiles"].values():
         assert meta["templates"][p["instructions"]]
+        # 0.171.0 sends the system prompt as the first developer message of every request,
+        # after the tool list in code mode.
+        assert p["instructions_placement"] == "developer_message"
+        assert p["prefix_items"] == (2 if p["kind"] == "code_mode" else 1)
         for t in p["tools"]:
             assert doc["$referenced_components"][t]["metadata"]["haskap"]["wire_schema"]
 
@@ -77,7 +83,7 @@ def test_a_capture_that_disagrees_with_the_source_is_refused(tmp_path):
     module = _builder()
     shutil.copytree(module.WIRE, tmp_path / "wire")
     rec = json.loads((tmp_path / "wire" / "gpt-5.5.json").read_text())
-    rec["body"]["instructions"] += "\nAn extra line."
+    rec["body"]["input"][0]["content"][0]["text"] += "\nAn extra line."
     (tmp_path / "wire" / "gpt-5.5.json").write_text(json.dumps(rec))
     module.WIRE = tmp_path / "wire"
     with pytest.raises(module.SpecBuildError, match="gpt-5.5: the instructions sent"):
@@ -109,6 +115,31 @@ def test_arguments_take_their_defaults(doc):
         "argument_fields"]
     assert responses_agent.parse_args('{"session_id": 5, "x": 1}', fields) == {
         "session_id": 5, "chars": "", "yield_time_ms": 250, "max_output_tokens": None}
+
+
+def test_a_tool_that_denies_unknown_fields_refuses_them_as_serde_json_says(doc):
+    h = doc["$referenced_components"]["send_message_to_user_async"]["metadata"]["haskap"]
+    assert h["deny_unknown_fields"] is True and h["implementation"] == "send_message_async"
+    with pytest.raises(responses_agent.ArgsError) as e:
+        responses_agent.parse_args('{"message": "hi", "urgent": true}', h["argument_fields"],
+                                   deny_unknown=True)
+    assert str(e.value) == "unknown field `urgent`, expected `message` at line 1 column 26"
+    assert responses_agent.parse_args('{"message": "hi", "urgent": true}',
+                                      h["argument_fields"]) == {"message": "hi"}
+
+
+def test_the_last_message_file_and_a_trimmed_history_are_as_codex_leaves_them(doc):
+    # codex exec's -o file: the last agent message when the turn completed, empty when it
+    # failed.
+    assert responses_agent.last_message(doc, "completed", "Done.") == "Done."
+    assert responses_agent.last_message(doc, "failed", "partial") == ""
+    # An overflowing compaction leaves out the oldest item after the prefix, with its call or
+    # output.
+    hist = [{"type": "message", "role": "developer"},
+            {"type": "function_call", "call_id": "c1"}, {"type": "message", "role": "user"},
+            {"type": "function_call_output", "call_id": "c1"}]
+    assert responses_agent._without_first(hist, 1) == [hist[0], hist[2]]
+    assert responses_agent._without_first(hist, 2) == [hist[0], hist[1], hist[3]]
 
 
 def test_output_is_cut_in_its_middle_as_codex_cuts_it():
@@ -201,8 +232,10 @@ def test_the_extracted_turn_outside_a_jail(doc, tmp_path):
     bodies = [q["body"] for q in model.requests]
     assert len(bodies) == 4 and bodies[0] == {**bodies[1], "prompt_cache_key":
                                               bodies[0]["prompt_cache_key"]}
-    assert bodies[0]["instructions"] == doc["metadata"]["haskap"]["templates"][
-        "instructions.gpt-5.5"]
+    assert "instructions" not in bodies[0]
+    assert bodies[0]["input"][0]["role"] == "developer"
+    assert bodies[0]["input"][0]["content"][0]["text"] == doc["metadata"]["haskap"][
+        "templates"]["instructions.gpt-5.5"]
     assert bodies[0]["input"][-1]["content"][0]["text"] == "Make x."
     out = bodies[2]["input"][-1]["output"]
     assert out.startswith("Chunk ID: ") and out.endswith(
@@ -239,6 +272,6 @@ def test_a_wrong_spec_is_caught(tmp_path, doc):
     report = fidelity.run_wire_suite(CFG, tmp_path, doc=bad, sleep=_no_sleep,
                                      only=["hook-blocks", "status-exhausted"])
     problems = {c.case: " ".join(c.problems) for c in report.cases}
-    assert "request 2 differs at .body.input[4].output" in problems["hook-blocks"]
+    assert "request 2 differs at .body.input[5].output" in problems["hook-blocks"]
     assert "5 model requests != 6" in problems["status-exhausted"]
     assert not report.ok

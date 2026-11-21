@@ -6,7 +6,8 @@
 #   note of the person's to a step (its next model request: harness.ui.host_runs.steer_folder).
 #   Progress questions need no tool: the conversation's ledger, re-sent every turn, holds the
 #   run's steps, spend and deliverables (harness.haskap_agents.ledger).
-# Used by: harness.haskap_agents.planner (Planner.specs; Planner.add puts what the tools showed
+# Used by: harness.voice.call_tools (a deliverable put on the call's stage: find_deliverable),
+#   harness.haskap_agents.planner (Planner.specs; Planner.add puts what the tools showed
 #   and proposed on Haskap's reply), tests/haskap_agents/test_run_tools.py.
 #
 # Every tool works on the conversation's latest run (or the run it names), found where its
@@ -50,7 +51,10 @@ def run_folder(conv, run_id: str = "") -> Path | None:
     return found[-1] if found else None
 
 
-def _deliverable(folder: Path, want: str) -> dict | None:
+# Returns: The finished deliverable of run ``folder`` that ``want`` names (its id, its name, part
+#   of either, its step and name, or its kind), as {"id", "name", "entry", "kind", "version"};
+#   else None.
+def find_deliverable(folder: Path, want: str) -> dict | None:
     from harness.host import deliverables as dv
 
     w = " ".join(str(want or "").lower().split()).strip("\"'“”")
@@ -76,7 +80,7 @@ def specs(conv) -> list[tools.Spec]:
         folder = run_folder(conv, str(a.get("run") or ""))
         if folder is None:
             return "This conversation has no run with deliverables yet.", True
-        got = _deliverable(folder, str(a.get("deliverable") or ""))
+        got = find_deliverable(folder, str(a.get("deliverable") or ""))
         if got is None:
             return ("That run has no finished deliverable by that name yet; the ledger lists "
                     "the ones it has."), True
@@ -154,4 +158,4 @@ def specs(conv) -> list[tools.Spec]:
     ]
 
 
-__all__ = ("run_folder", "specs")
+__all__ = ("find_deliverable", "run_folder", "specs")
