@@ -150,3 +150,17 @@ def test_a_python_extra_is_offered_from_its_lock_and_a_refusal_says_why(home, mo
     (row,) = setup.setup_of(e)["extras"]["refused"]
     assert row["request"] == "left-pad-not-locked" and row["where"] == "setup"
     assert r.post(h, "/api/entries/goose/extras", {"request": "x"}) and h.out[0] == 404
+    # One its lock pins: checked, then the run of its extras entry point that installs it in its
+    # jail is started (a source-only package named as built there).
+    from harness.entries import schedules
+    from harness.ui import host_runs
+
+    started = []
+    monkeypatch.setattr(schedules, "_model_for", lambda state, i: "openai/gpt-4.1-mini")
+    monkeypatch.setattr(host_runs, "start", lambda state, i, body: (
+        started.append((i, body)) or (202, {"run_id": "host-x"})))
+    assert r.post(h, "/api/entries/hermes-agent/extras", {"request": "hermes-agent[silk]"})
+    assert h.out[0] == 202 and h.out[1]["run_id"] == "host-x" and "pilk" in h.out[1]["packages"]
+    ((i, body),) = started
+    assert i == "hermes-agent" and body["entry_point"] == "extras"
+    assert body["task"] == "hermes-agent[silk]" and body["works_on"] == "nothing"

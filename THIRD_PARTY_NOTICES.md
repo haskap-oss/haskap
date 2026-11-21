@@ -80,7 +80,14 @@ licence.
   its own archive), pinned by sha256 in `config/toolchains.yaml` (entry_python_3_14) and
   downloaded when it is installed. Its computer use drives trycua's cua-driver 0.52.0 (MIT,
   https://github.com/trycua/cua), the build and sha256 its own package lock pins
-  (`config/toolchains.yaml` cua_driver), downloaded when it is installed.
+  (`config/toolchains.yaml` cua_driver), downloaded when it is installed. The build tools of the
+  extras its lock pins only as source are downloaded with it, each wheel by its pin (in its uv.lock,
+  or `adapters/hermes_agent_adapter/build-tools.lock`): setuptools, wheel, pluggy, hatchling and
+  tomlkit (MIT; setuptools' vendored packages carry their own licences), packaging
+  (Apache-2.0 or BSD-2-Clause), cffi (MIT-0), pycparser (BSD-3-Clause), trove-classifiers
+  (Apache-2.0) and pathspec (MPL-2.0). The Python extras a person or a tool adds later come from
+  its uv.lock alone, into its home (some built from their pinned source there), and are not part
+  of Haskap.
 
 **Chrome for Testing** 156.0.8078.80 (the browser Haskap's browser relay runs for an entry that
 needs one: Hermes Agent, browser-use), Google's build for testing, from Playwright's CDN copy, the

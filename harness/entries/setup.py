@@ -18,8 +18,9 @@
 #                                           "version", "sha256", "for"}], "refused": [{"request",
 #                                           "why", "where", "when"}]}}
 #   (any key left out is empty); without it, the home's Markdown files are its memory. A runner
-#   that adds extras on demand also defines add_extra(entry, home, request) -> [installed rows],
-#   raising ValueError with the reason for a refusal (see add_extra below).
+#   that adds extras on demand also defines check_extra(entry, home, request) -> {"packages",
+#   "source"}, raising ValueError with the reason for a refusal, and an entry point "extras"
+#   (a task: the request) that installs one in its jail; Setup checks, then starts that run.
 # Used by: harness.ui.entry_setup_routes (an entry's Setup, Settings' Installed entries row,
 #   Settings > Memory), harness.entries.schedules (the jobs Haskap fires),
 #   tests/entries/test_entry_setup.py, tests/ui/test_entry_setup_ui.py.
@@ -32,6 +33,8 @@ from pathlib import Path
 # The Markdown files of a home the page may show: only these folders, only .md, at most this big.
 SHOWN_FOLDERS = ("memories", "skills")
 MAX_FILE = 512 * 1024
+# The entry point that installs one Python extra into an entry's home (its task: the request).
+EXTRAS_POINT = "extras"
 
 
 def _installed(entry) -> bool:
@@ -171,14 +174,16 @@ def home_file(entry, rel: str) -> str:
     return real.read_text(encoding="utf-8", errors="replace")
 
 
-# Adds Python extra ``request`` to the entry's home through its adapter's add_extra (its own
-# lock's packages only, each checked against the sha256 there), making its home if need be.
-# Returns: The packages installed: [{"name", "version", "sha256", "for"}] ([] when all were there).
+# Checks Python extra ``request`` for the entry's home through its adapter's check_extra (its
+# own lock's packages only), before Setup starts the run of its extras entry point that
+# installs it (each wheel checked against its lock's sha256, a source-only one built there).
+# Returns: {"packages": [names it brings], "source": [those built from source]}.
 # Errors: ValueError, saying why, when it adds no extras on demand or refused the request (the
 #   refusal is also recorded in its home, so Setup lists it).
-def add_extra(entry, request: str) -> list[dict]:
-    fn = getattr(_adapter_module(entry), "add_extra", None)
-    if fn is None or not entry.manifest.sandbox.home:
+def add_extra(entry, request: str) -> dict:
+    fn = getattr(_adapter_module(entry), "check_extra", None)
+    if fn is None or not entry.manifest.sandbox.home or not any(
+            p.id == EXTRAS_POINT for p in entry.manifest.entry_points):
         raise ValueError(f"{entry.manifest.name} takes no Python extras here")
     from harness.entries import homes
 

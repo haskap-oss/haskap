@@ -266,11 +266,11 @@
   },
   "hermes-agent": {
    "basis": "measured",
-   "bytes": 340414464,
+   "bytes": 341987328,
    "images": 0,
-   "install": 214634496,
+   "install": 216207360,
    "measured": "2026-11-20",
-   "pin": "caafe5389ae5-72d0363f2836",
+   "pin": "caafe5389ae5-ca7537e6399f",
    "source": 125779968
   },
   "humanizer": {

@@ -53,7 +53,13 @@ def _installed(monkeypatch, tmp_path):
     (h / "python-extras").mkdir()
     (h / "python-extras" / "installed.json").write_text(json.dumps([
         {"name": "defusedxml", "version": "0.7.1", "sha256": "a3" * 32,
-         "for": "hermes-agent[wecom]"}]))
+         "for": "hermes-agent[wecom]"},
+        {"name": "pilk", "version": "0.2.4", "sha256": "d4" * 32, "for": "hermes-agent[silk]",
+         "source": True}]))
+    # An extra its own installer added when a tool asked (its own record).
+    facts = h / "python-extras" / "hermes" / "installs" / "fd2e" / "facts.json"
+    facts.parent.mkdir(parents=True)
+    facts.write_text(json.dumps({"packages": {"venv": {"environment": "/x", "extras": ["voice"]}}}))
     (h / "python-extras" / "refused.json").write_text(json.dumps([
         {"request": "left-pad-not-locked", "why": "left-pad-not-locked is not in Hermes Agent's "
          "own uv.lock", "where": "run", "when": "2026-11-20T10:00:00Z"}]))
@@ -117,6 +123,8 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
                     refused: x.querySelector('[data-part=entry-extra-refused]').textContent,
                     msg: x.querySelector('[data-part=entry-extra-msg]').textContent}""")
         assert "defusedxml 0.7.1" in got["text"], got
+        assert "pilk 0.2.4 · built from source" in got["text"], got
+        assert "Added by its own installer when a tool asked: voice" in got["text"], got
         assert "voice" in got["options"] and "stt-whisper" in got["options"], got
         assert "left-pad-not-locked (asked in a run)" in got["refused"], got
         assert got["msg"] == "stand-in refusal of hermes-agent[voice]", got
