@@ -6,19 +6,21 @@
 # entry, which does the work under the host's adapter and Haskap's controls. It installs
 # nothing; its skills are instructions and templates only.
 #
-# Imported in part (scripts/upstream_import.py --keep): 67 of its 72 skills and the licence,
-# all 67 offered: discovery, strategy, execution, market research, data and analytics,
-# go-to-market, marketing and growth, and its toolkit. Its reading lists link to the author's
-# articles; the skills work without them. Its skills that research the market
+# Imported whole (scripts/upstream_import.py): all 72 of its skills and the licence, all 72
+# offered: discovery, strategy, execution, market research, data and analytics,
+# go-to-market, marketing and growth, its toolkit and its AI-shipping notes. Its reading
+# lists link to the author's articles; the skills work without them. Its skills that research the market
 # (competitor-analysis, competitive-battlecard, market-sizing) do it through their host's web
-# search and page reading, which are Haskap's, on the run's limits. survey-design and
-# prioritization-frameworks suggest the author's live-poll service for a room of people; a
-# written survey or score needs none. draft-nda and privacy-policy are drafts that say a
-# lawyer must review them.
-# Not offered (not imported), each for its reason:
-# * live-polls, live-qa: they run a poll or Q&A on AskOne, the author's own hosted service.
-# * code-review, intended-vs-implemented, shipping-artifacts (pm-ai-shipping): moved to
-#   phuryn/product-engineering; these copies only say where they went.
+# search and page reading, which are Haskap's, on the run's limits. live-polls and live-qa
+# choose, word and plan a poll or a Q&A and write up what it decided, for the person to run
+# on AskOne (the author's hosted service, from a link, no account for the audience) or any
+# poll tool; survey-design and prioritization-frameworks suggest it too. Their optional
+# step of running the room through AskOne's own MCP server needs the person's AskOne
+# administrator sign-in, which Haskap does not give a run (it gives no remote MCP server),
+# so the run prepares the poll and the person runs it. draft-nda and privacy-policy are
+# drafts that say a lawyer must review them. code-review, intended-vs-implemented and
+# shipping-artifacts (pm-ai-shipping) moved to phuryn/product-engineering: these copies say
+# where they went and then help with the task as they would without it.
 schema: 1
 id: pm-skills
 name: PM Skills
@@ -50,6 +52,8 @@ pack:
     - {name: sql-queries, path: pm-data-analytics/skills/sql-queries, risk: R0}
     - {name: brainstorm-okrs, path: pm-execution/skills/brainstorm-okrs, risk: R0}
     - {name: create-prd, path: pm-execution/skills/create-prd, risk: R0}
+    - {name: live-polls, path: pm-execution/skills/live-polls, risk: R0}
+    - {name: live-qa, path: pm-execution/skills/live-qa, risk: R0}
     - {name: dummy-dataset, path: pm-execution/skills/dummy-dataset, risk: R0}
     - {name: job-stories, path: pm-execution/skills/job-stories, risk: R0}
     - {name: outcome-roadmap, path: pm-execution/skills/outcome-roadmap, risk: R0}
@@ -112,6 +116,9 @@ pack:
     - {name: grammar-check, path: pm-toolkit/skills/grammar-check, risk: R0}
     - {name: privacy-policy, path: pm-toolkit/skills/privacy-policy, risk: R0}
     - {name: review-resume, path: pm-toolkit/skills/review-resume, risk: R0}
+    - {name: code-review, path: pm-ai-shipping/skills/code-review, risk: R0}
+    - {name: intended-vs-implemented, path: pm-ai-shipping/skills/intended-vs-implemented, risk: R0}
+    - {name: shipping-artifacts, path: pm-ai-shipping/skills/shipping-artifacts, risk: R0}
 entry_points:
   - id: plan
     summary: Does the product work the task asks (a PRD, stories, a strategy, research, a launch plan), following the pack's skills, in the working copy.
