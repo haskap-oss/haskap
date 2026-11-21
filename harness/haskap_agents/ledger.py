@@ -763,19 +763,30 @@ def sync_run(cid: str, folder: Path, *, root: Path | None = None) -> bool:
 # Brings the ledger of conversation ``conv`` up to each run started from its plan (in Haskap's
 #   host runs folder, or ``runs_root``).
 def sync_runs(conv, runs_root: Path | None = None) -> None:
-    with conv.mu:
-        ids = [str(r.get("run_id") or "") for r in conv.doc.get("runs") or []
-               if isinstance(r, dict)]
-    if not ids:
-        return
-    if runs_root is None:
-        from harness.host import cli
+    for d in run_folders(conv, runs_root):
+        sync_run(conv.id, d, root=conv.root)
 
-        runs_root = cli.runs_root()
-    for rid in ids:
-        d = Path(runs_root) / rid
-        if rid and d.is_dir() and not d.is_symlink():
-            sync_run(conv.id, d, root=conv.root)
+
+# Returns: The folders of the runs started from conversation ``conv``'s plan, oldest first: each
+#   where its start recorded it (``folder``), else in ``runs_root`` (Haskap's host runs folder);
+#   only those that exist.
+def run_folders(conv, runs_root: Path | None = None) -> list[Path]:
+    with conv.mu:
+        recs = [r for r in conv.doc.get("runs") or [] if isinstance(r, dict) and r.get("run_id")]
+    out = []
+    for r in recs:
+        rid = str(r["run_id"])
+        if r.get("folder") and Path(str(r["folder"])).name == rid:
+            d = Path(str(r["folder"]))
+        else:
+            if runs_root is None:
+                from harness.host import cli
+
+                runs_root = cli.runs_root()
+            d = Path(runs_root) / rid
+        if d.is_dir() and not d.is_symlink():
+            out.append(d)
+    return out
 
 
 # ----------------------------------------------------------------- the text
@@ -943,5 +954,6 @@ def render(led: dict, *, cap: int = LEDGER_CHARS) -> str:
     return body
 
 
-__all__ = ("LEDGER_CHARS", "blank", "folder", "forget", "of", "render", "run_event", "said",
-           "standing", "sync", "sync_run", "sync_runs", "text", "update", "update_many")
+__all__ = ("LEDGER_CHARS", "blank", "folder", "forget", "of", "render", "run_event",
+           "run_folders", "said", "standing", "sync", "sync_run", "sync_runs", "text", "update",
+           "update_many")

@@ -2,13 +2,19 @@
 // Purpose: Conversations with Haskap and their group chat (harness.haskap_agents), the
 //   conversation box's plan flow: #planner lists the conversations and starts one; #planner/<id>
 //   is one conversation: its messages, with system lines for who joins and leaves, Haskap's
-//   invitations and a rejected survey; Haskap's questions before a plan in a panel above the
-//   chat box (npSurvey: numbered answers and a typed Other on every question, ‹ n of N ›, ×
-//   to reject, no skipping; Send and voice off while it is open; the answers posted as your
-//   message), the Proposed plan card (page/plan.js hostPlanCard: one document of the goal, the
+//   invitations and a rejected survey; every question for you in one panel above the chat box
+//   (npAskPanel: Haskap's before a plan, and those its run's entries and agents ask, each page
+//   tagged with who asks and the step; numbered answers and a typed Other on every question,
+//   ‹ n of N ›, × to reject Haskap's, no skipping; Send and voice off while it is open; Haskap's
+//   answers posted together as your message, an entry's at once to it), the run of its plan,
+//   which lives here (page/conversation_run.js: its strip, panels, quiet notes, what Haskap
+//   showed and proposed), the Proposed plan card (page/plan.js hostPlanCard: one document of the goal, the
 //   steps, the workflow and its graph, one line of how it runs from your answers, the modifiers
-//   for this run and Start run), guests brought in by @mention or Haskap and their replies (no
-//   panel of guests: they leave after their verdict), a chat box that takes voice (with Stop
+//   for this run and Start run), agents brought in by @mention or Haskap and their replies (they
+//   stay: the "In this chat" strip at the top has a chip for Haskap and each agent with its model
+//   and ×, and who's on what from their claimed topics, npHere; an agent's words say the topic it
+//   takes or that it joined in; quiet lines say when one stopped to let you speak or left; one not
+//   used in a while is asked about only in the corner notification, npIdleToasts), a chat box that takes voice (with Stop
 //   while a turn runs), a turn that did not finish said plainly with its retry (a plan's usage
 //   limit and when it resets, the conversation's model requests or spending limit, your Stop), a
 //   guest that could not answer with its own retry (at a plan's limit: when it resets, in your
@@ -57,6 +63,27 @@ const NEWPLAN_CSS = `
 .np-notice{display:flex;align-items:center;gap:12px;margin:2px 0;color:var(--link);font-size:13px;font-weight:600;text-align:center}
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--accent-ring)}
 .np-notice > span{padding:3px 12px;border:1px solid var(--accent-ring);border-radius:min(999px,var(--r-cap));background:var(--accent-soft)}
+/* Who's here (the mockup's "In this chat" strip): at the top of a conversation with agents in it,
+   kept in view as the chat scrolls; chips for Haskap and each agent with its model and ×, and who
+   is on what. It wraps at phone width. */
+.np-here{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-sm,none)}
+.np-here-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.np-here-label{font-size:12px;color:var(--dim);margin-right:2px}
+.np-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 4px 2px 9px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));background:var(--panel);font-size:13px;color:var(--ink);max-width:100%;min-width:0}
+.np-chip[data-agent=haskap]{padding-right:10px}
+.np-chip > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-chip-logo{width:16px;height:16px;flex:none;background:url("/assets/haskap.png") center/contain no-repeat}
+.np-chip-mark{display:inline-grid;place-items:center;width:18px;height:18px;flex:none;border-radius:min(50%,var(--r-cap));font-size:11px;font-weight:700;background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
+.np-chip-model{color:var(--dim);font-size:12px}
+.np-chip-x{display:inline-grid;place-items:center;min-width:24px;min-height:24px;width:24px;height:24px;padding:0;border:0;border-radius:min(50%,var(--r-cap));background:transparent;color:var(--dim);font-size:15px;line-height:1;cursor:pointer}
+.np-chip-x:hover,.np-chip-x:focus-visible{background:var(--accent-soft);color:var(--ink)}
+.np-on-what{margin-left:auto;font-size:12.5px;color:var(--dim);min-width:0;overflow-wrap:anywhere}
+/* At phone width it scrolls with the chat: kept in view it would take a quarter of the screen. */
+@media (max-width:640px){.np-on-what{margin-left:0;flex-basis:100%}.np-here{position:static}}
+/* The corner notification about an agent not used in a while: its words, then Remove and Keep. */
+.np-idle-toast{cursor:default}
+.np-idle-text{font-size:13px;line-height:1.4;color:var(--ink);white-space:normal}
+.np-idle-actions{display:flex;gap:8px;margin-top:9px}
 /* Haskap's questions, above the box: the question in the display face, numbered rows with a line
    between them, Other as a row of its own. */
 .np-survey{border:1px solid var(--line);border-radius:min(14px,var(--r-cap));background:var(--raised);box-shadow:var(--shadow-md);padding:10px;margin-bottom:8px;display:grid;gap:2px}
@@ -75,6 +102,9 @@ const NEWPLAN_CSS = `
 .np-survey-other:hover,.np-survey-other:focus-within{background:var(--accent-soft)}
 .np-survey .np-survey-other input{flex:1;min-width:0;border:0;border-radius:0;background:transparent;height:40px;padding:0;font-size:14px;color:var(--ink);box-shadow:none;outline:none}
 .np-survey-keys{color:var(--faint);font-size:11.5px;padding:6px 4px 0;text-align:center}
+/* Who asks, and for which step: a tag at the top of each page of the panel. */
+.np-ask-who{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:2px 4px 4px;font-size:12.5px;color:var(--dim)}
+.np-ask-tag{padding:2px 8px;border-radius:min(999px,var(--r-cap));background:var(--accent-soft);color:var(--link);font-weight:600}
 @media (max-width:640px){.np-agent dl{grid-template-columns:1fr}}
 /* Haskap's opening of New agent and New workflow: its first message in an ordinary conversation
    (no heading, logo or suggestion cards), at the top of the page as a conversation's first
@@ -87,8 +117,10 @@ const NEWPLAN_CSS = `
 `;
 (() => { const s = document.createElement('style'); s.id = 'newplan-css'; s.textContent = NEWPLAN_CSS; document.head.append(s); })();
 
-// How often a running turn is followed, in milliseconds.
+// How often a running turn is followed, in milliseconds; and a conversation with agents in it
+// while nothing runs.
 const NP_POLL_MS = 2000;
+const NP_IDLE_POLL_MS = 30000;
 // What each open conversation with Haskap last read (GET /api/agents/c/<id>), by id: the composer
 // is its chat box (index.html updateComposer: Send, or Stop while it speaks).
 const agentViews = new Map();
@@ -319,8 +351,12 @@ function npMessage(m){
   // first letter.
   if (m.who === 'planner') { d.dataset.mark = ''; d.dataset.logo = ''; }
   else if (m.who === 'guest' || m.who === 'card') d.dataset.mark = (who || '?')[0].toUpperCase();
+  // An agent of the group chat says what it does: the topic it takes (the first time it says it),
+  // or that it joined in by itself because something landed in its area.
+  const doing = m.who !== 'guest' ? '' : m.joined_in ? ' · joined in (it saw something in its area)'
+    : m.takes && m.topic ? ' · takes “' + m.topic + '”' : '';
   // Said on a voice call: marked spoken, with the voice that said it.
-  d.append(el('div', 'np-who', who + (m.spoken ? ' · spoken' + (m.voice ? ' · ' + m.voice : '') : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
+  d.append(el('div', 'np-who', who + doing + (m.spoken ? ' · spoken' + (m.voice ? ' · ' + m.voice : '') : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
   if ((m.files || []).length) { const f = el('div', 'dim', 'Attached: ' + m.files.join(', ')); f.dataset.part = 'np-files'; d.append(f); }
   return d;
 }
@@ -493,74 +529,149 @@ function npStop(cid, v, refresh){
   return m;
 }
 
-// Haskap's open questions before a plan (v.surveys' last, neither answered nor rejected), by
-// conversation: {n (the survey), i (the question shown), answers}.
-const npSurveys = new Map();
+// The question panel's place in each list of pages, by its key (a conversation's id, or a run's
+// page): {i (the page shown), answers (Haskap's answers so far, by page key), done (pages of a
+// run answered here, by key), sig (the pages it was drawn for)}.
+const npAsks = new Map();
+// Each conversation's refresh (renderAgentConversation), for the panel drawn from a run's read.
+const npAskRefresh = new Map();
 
-// Returns: Whether conversation cid's questions are open now (the chat box's Send and voice are off).
-function npSurveyOpen(cid){
-  const v = agentViews.get(cid) || {}, s = (v.surveys || []).slice(-1)[0];
-  return !!(s && s.answers == null && !s.rejected && !v.speaking);
+// Haskap's open questions before a plan (v.surveys' last, neither answered nor rejected) as
+// question-panel pages: tagged "Haskap asks"; answered together (the last answer posts them all,
+// POST /api/agents/c/<id>/survey, which Haskap reads as your message); × rejects them (POST
+// .../survey-reject: a system line, then Haskap asks what was wrong).
+function npSurveyPages(cid, v){
+  const s = (v.surveys || []).slice(-1)[0];
+  if (!s || s.answers != null || s.rejected || v.speaking) return [];
+  return (s.questions || []).map((q, k) => ({key: 'survey:' + s.n + ':' + k, group: 'survey:' + s.n, tag: 'Haskap asks', sub: '',
+    question: q.question, options: q.options || [], other: true, reject: true, k}));
 }
 
-// The panel of Haskap's questions above the chat box (#composer .inner), drawn for view v, or
-// removed when none is open: one question at a time with "‹ n of N ›" and × (reject them); its
-// numbered answers and, on every question, a typed Other (1 to N+1 choose, ← → move); no skip.
-// Each answer moves on; the last posts them all (POST /api/agents/c/<id>/survey), which Haskap
-// reads as your message. × posts the rejection (POST .../survey-reject): a system line, then Haskap
-// asks what was wrong. While it is open, Send and voice are off.
-function npSurvey(cid, v, refresh){
-  const inner = document.querySelector('#composer .inner');
+// Returns: Whether conversation cid's question panel is open now (the chat box's Send and voice
+// are off): Haskap's questions, or a question its run's entry or agent asked.
+function npSurveyOpen(cid){
+  const v = agentViews.get(cid) || {};
+  return npSurveyPages(cid, v).length > 0 || (typeof crAskPages === 'function' && crAskPages(cid).length > 0);
+}
+
+// Draws conversation cid's question panel above its chat box from its last view and its run.
+function npAskDraw(cid){
+  if (typeof view === 'undefined' || view.kind !== 'planner' || view.id !== cid) return;
+  const v = agentViews.get(cid) || {};
+  const pages = [...npSurveyPages(cid, v), ...(typeof crAskPages === 'function' ? crAskPages(cid) : [])];
+  const refresh = npAskRefresh.get(cid) || (() => {});
+  const survey = pages.filter(p => p.group);
+  npAskPanel(document.querySelector('#composer .inner'), pages, {key: cid,
+    // Haskap's questions are answered together: the last one posts them all.
+    send: async (path, body) => {
+      const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/' + path, body).catch(e => reachError(e));
+      if (!r || !r.accepted) return {ok: false, error: (r && r.error) || 'Not sent.'};
+      setTimeout(refresh, 200); return {ok: true};
+    }, survey});
+}
+
+// Kept for callers of the earlier name: draws conversation cid's question panel (view v).
+function npSurvey(cid, v, refresh){ agentViews.set(cid, v); npAskRefresh.set(cid, refresh); npAskDraw(cid); }
+
+// The question panel above a chat box (holder: #composer .inner, or a run page's own dock): every
+// question for you in one place, each page tagged with who asks ("Haskap asks", "gitleaks asks")
+// and the step it is for; several at once are pages of one panel ("‹ 1 of 2 ›"), answered in
+// any order, each answer going back to whoever asked (a run's question at once, POST
+// .../answer; Haskap's together, once each of them has its answer). Numbered answers and, on
+// every page, a typed Other (1 to N+1 choose, ← → move between pages); × rejects Haskap's
+// questions; no skipping. While it is open, the chat box's Send and voice are off. Removed when
+// no page is left. opts: {key (where its place is kept), send(path, body) (Haskap's answers or
+// rejection), survey (Haskap's pages)}.
+function npAskPanel(holder, pages, opts){
   const old = document.getElementById('np-survey');
-  const s = (v.surveys || []).slice(-1)[0];
   const voice = document.querySelector('[data-part=composer-voice]');
-  // Send and voice are off while it is open: the shared composer (page/composer.js) is busy, so
-  // its round button is not voice, and index.html updateComposer (npSurveyOpen) greys out Send.
   const setOff = on => {
     if (voice) for (const b of voice.querySelectorAll('button')) b.disabled = on;
     const box = document.getElementById('box'), h = box && box.haskapComposer;
     if (typeof updateComposer === 'function') updateComposer();
     if (h) { if (on) h.endVoice && h.endVoice(); h.setBusy(on); }
   };
-  if (!inner || !s || s.answers != null || s.rejected || v.speaking) {
-    if (old) { old.remove(); setOff(false); }
+  let st = npAsks.get(opts.key);
+  if (!st) { st = {i: 0, answers: {}, done: {}, sig: ''}; npAsks.set(opts.key, st); }
+  // (A page answered here stays answered until the read that no longer has it.)
+  const qs = pages.filter(p => !st.done[p.key]);
+  for (const k of Object.keys(st.done)) if (!pages.some(p => p.key === k)) delete st.done[k];
+  if (!holder || !qs.length) {
+    if (old) { old.remove(); npSurveyKeys = null; setOff(false); }
     return;
   }
-  let st = npSurveys.get(cid);
-  if (!st || st.n !== s.n) { st = {n: s.n, i: 0, answers: []}; npSurveys.set(cid, st); }
+  const sig = qs.map(p => p.key).join('|');
+  if (old && st.sig === sig && old.parentElement === holder) return;
+  // Where it was: the same page when it is still there.
+  const was = st.want || (st.sig ? st.sig.split('|')[st.i] : '');
+  delete st.want;
+  st.sig = sig; st.i = Math.max(0, qs.findIndex(p => p.key === was));
   const panel = old || el('div', 'np-survey');
   panel.id = 'np-survey'; panel.dataset.part = 'np-survey'; panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Questions from Haskap');
-  if (!old) inner.prepend(panel);
-  const qs = s.questions || [];
-  const send = async (path, body) => {
-    for (const b of panel.querySelectorAll('button,input')) b.disabled = true;
-    const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/' + path, body).catch(e => reachError(e));
-    if (!r || !r.accepted) { for (const b of panel.querySelectorAll('button,input')) b.disabled = false;
-      panel.append(el('p', 'np-problem', (r && r.error) || 'Not sent.')); return; }
-    npSurveys.delete(cid); panel.remove(); setOff(false); setTimeout(refresh, 200);
-  };
-  const pick = a => {
-    st.answers[st.i] = a;
-    const next = qs.findIndex((_q, k) => st.answers[k] == null);
-    if (next === -1) { send('survey', {answers: st.answers}); return; }
-    st.i = next > st.i || st.i >= qs.length - 1 ? next : st.i + 1; draw('next');
+  panel.setAttribute('aria-label', 'Questions for you');
+  if (panel.parentElement !== holder) holder.prepend(panel);
+  const survey = qs.filter(p => p.group);
+  const lock = on => { for (const b of panel.querySelectorAll('button,input')) b.disabled = on; };
+  const problem = why => { const p = panel.querySelector('.np-problem') || el('p', 'np-problem'); p.textContent = why; panel.append(p); };
+  // Haskap's answers in its questions' order, once each has one; else null.
+  const together = () => survey.every(p => st.answers[p.key]) ? survey.map(p => st.answers[p.key]) : null;
+  const next = () => qs.findIndex(p => p.group ? !st.answers[p.key] : !st.done[p.key]);
+  const pick = async a => {
+    const q = qs[st.i];
+    if (q.group) {
+      st.answers[q.key] = a;
+      const all = together();
+      if (all) {
+        lock(true);
+        const r = await opts.send('survey', {answers: all});
+        if (!r.ok) { lock(false); problem(r.error); return; }
+        for (const p of survey) delete st.answers[p.key];
+        npAsks.delete(opts.key); panel.remove(); npSurveyKeys = null; setOff(false); return;
+      }
+    } else {
+      lock(true);
+      const r = await q.answer(a);
+      if (!r.ok) { lock(false); problem(r.error); return; }
+      st.done[q.key] = true;
+      const left = qs.filter(p => !st.done[p.key]);
+      if (!left.length) { panel.remove(); npSurveyKeys = null; setOff(false); return; }
+      // The pages left, counted again ("1 of 1"), on the next one still to answer.
+      st.want = (left.find(p => p.group ? !st.answers[p.key] : true) || left[0]).key;
+      st.sig = '';
+      npAskPanel(holder, left, opts);
+      return;
+    }
+    const n = next();
+    st.i = n === -1 ? Math.min(st.i + 1, qs.length - 1) : n;
+    draw('next');
   };
   const draw = dir => {
-    const q = qs[st.i]; panel.textContent = '';
+    let q = qs[st.i];
+    if (!q.group && st.done[q.key]) { const n = next(); if (n >= 0) { st.i = n; q = qs[n]; } }
+    panel.textContent = '';
+    const tag = el('div', 'np-ask-who'); tag.dataset.part = 'np-ask-who';
+    const pill = el('span', 'np-ask-tag', q.tag || 'Haskap asks'); pill.dataset.part = 'np-ask-tag';
+    tag.append(pill); if (q.sub) tag.append(el('span', null, q.sub));
     const head = el('div', 'np-survey-head'); head.append(el('b', null, q.question));
     const nav = el('span', 'np-survey-nav');
     const prev = el('button', 'ghost small', '‹'); prev.type = 'button'; prev.disabled = st.i === 0;
     prev.setAttribute('aria-label', 'Previous question'); prev.onclick = () => { st.i--; draw('prev'); };
     const nx = el('button', 'ghost small', '›'); nx.type = 'button'; nx.disabled = st.i === qs.length - 1;
     nx.setAttribute('aria-label', 'Next question'); nx.onclick = () => { st.i++; draw('next'); };
-    const x = el('button', 'ghost small', '×'); x.type = 'button'; x.dataset.part = 'np-survey-reject';
-    x.setAttribute('aria-label', 'Reject these questions'); x.title = 'Reject these questions';
-    x.onclick = () => send('survey-reject', {});
     const count = el('span', null, (st.i + 1) + ' of ' + qs.length); count.dataset.part = 'np-survey-count';
-    nav.append(prev, count, nx, x); head.append(nav); panel.append(head);
+    nav.append(prev, count, nx);
+    if (q.reject) {
+      const x = el('button', 'ghost small', '×'); x.type = 'button'; x.dataset.part = 'np-survey-reject';
+      x.setAttribute('aria-label', 'Reject Haskap’s questions'); x.title = 'Reject Haskap’s questions';
+      x.onclick = async () => { lock(true); const r = await opts.send('survey-reject', {});
+        if (!r.ok) { lock(false); problem(r.error); return; }
+        for (const p of survey) delete st.answers[p.key];
+        panel.remove(); npSurveyKeys = null; setOff(false); };
+      nav.append(x);
+    }
+    head.append(nav); panel.append(tag, head);
     const body = el('div', 'np-survey-body'); if (dir) body.dataset.dir = dir;
-    const given = st.answers[st.i];
+    const given = q.group ? st.answers[q.key] : null;
     (q.options || []).forEach((o, k) => {
       const b = el('button', 'np-survey-opt'); b.type = 'button'; b.dataset.n = String(k + 1);
       b.setAttribute('aria-pressed', String(!!given && given.choice === k));
@@ -574,7 +685,11 @@ function npSurvey(cid, v, refresh){
     if (given && given.other) f.value = given.other;
     f.onkeydown = e => { if (e.key === 'Enter' && f.value.trim()) { e.preventDefault(); pick({other: f.value.trim()}); } };
     other.append(el('span', 'np-survey-num', String((q.options || []).length + 1)), f); body.append(other);
-    panel.append(body, el('div', 'np-survey-keys', '1–' + ((q.options || []).length + 1) + ' to choose · ← → to move'));
+    const n = (q.options || []).length + 1;
+    const after = qs[st.i + 1];
+    const keys = el('div', 'np-survey-keys', (after ? 'Next: ' + after.tag + ': “' + after.question + '” · ' : '')
+      + '1–' + n + ' to choose · ← → to move' + (q.wait ? ' · ' + q.wait : ''));
+    panel.append(body, keys);
   };
   // Keys work wherever focus is, but in a text box (the Other answer, the chat box).
   panel.keys = e => {
@@ -590,9 +705,86 @@ function npSurvey(cid, v, refresh){
   draw();
   setOff(true);
 }
-// The open panel's keys (npSurvey), on the whole page.
+// The open panel's keys (npAskPanel), on the whole page.
 let npSurveyKeys = null;
 document.addEventListener('keydown', e => { if (npSurveyKeys) npSurveyKeys(e); });
+
+// Who's here (v.here, harness.haskap_agents.groupchat.here): the strip at the top of a conversation
+// with agents in it: "In this chat", a chip for Haskap and one for each agent with its model and ×
+// (POST /api/agents/c/<id>/dismiss: it leaves, said as a quiet line "Critic left · you removed
+// it"), and the "who's on what" line from the topics the agents claimed. Returns the element, or
+// null when no agent is here.
+function npHere(cid, v, refresh){
+  const h = v.here || {}, agents = h.agents || [];
+  if (!agents.length) return null;
+  const bar = el('div', 'np-here'); bar.dataset.part = 'np-here';
+  bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'In this chat');
+  const chips = el('div', 'np-here-chips');
+  chips.append(el('span', 'np-here-label', 'In this chat'));
+  const hk = el('span', 'np-chip'); hk.dataset.agent = 'haskap'; hk.dataset.part = 'np-chip';
+  const logo = el('span', 'np-chip-logo'); logo.setAttribute('aria-hidden', 'true');
+  hk.append(logo, el('span', null, 'Haskap'));
+  if ((h.haskap || {}).model) hk.append(el('span', 'np-chip-model', '· ' + h.haskap.model));
+  chips.append(hk);
+  for (const a of agents) {
+    const c = el('span', 'np-chip'); c.dataset.agent = a.id; c.dataset.part = 'np-chip';
+    const mark = el('b', 'np-chip-mark', (a.name || '?')[0].toUpperCase()); mark.setAttribute('aria-hidden', 'true');
+    c.append(mark, el('span', null, a.name));
+    if (a.model) c.append(el('span', 'np-chip-model', '· ' + a.model));
+    const x = el('button', 'np-chip-x', '×'); x.type = 'button'; x.dataset.part = 'np-chip-remove';
+    x.setAttribute('aria-label', 'Remove ' + a.name + ' from this chat'); x.title = 'Remove ' + a.name + ' from this chat';
+    x.onclick = async () => {
+      x.disabled = true;
+      const r = await post('/api/agents/c/' + cid + '/dismiss', {guest: a.id}).catch(e => reachError(e));
+      if (!r || r.error) { x.disabled = false; if (typeof announce === 'function') announce('Not removed: ' + ((r && r.error) || 'something went wrong')); }
+      refresh();
+    };
+    c.append(x); chips.append(c);
+  }
+  bar.append(chips);
+  if (h.on_what) { const w = el('span', 'np-on-what', h.on_what); w.dataset.part = 'np-on-what'; bar.append(w); }
+  return bar;
+}
+
+// The idle agents already asked about on this page (conversation:agent), so each is asked once.
+const npIdleAsked = new Set();
+// The corner notification for each agent of view v not used in a while (v.here.idle: twenty minutes
+// with nothing in its area and no @ to it): "You haven't used Critic in a while. Keeping it up to
+// date uses your plan's usage. Remove it?" with Remove and Keep. Never a chat message; once per agent
+// until it is active again (the server notes it shown: POST /api/agents/c/<id>/idle {op: shown});
+// Remove makes it leave as × on its chip does; Keep keeps it. Nothing is removed without the person.
+function npIdleToasts(cid, v, refresh){
+  const box = $('#toasts'); if (!box) return;
+  for (const a of ((v.here || {}).idle || [])) {
+    const k = cid + ':' + a.id;
+    if (npIdleAsked.has(k)) continue;
+    npIdleAsked.add(k);
+    const say = op => post('/api/agents/c/' + cid + '/idle', {guest: a.id, op}).catch(() => ({}));
+    say('shown');
+    const t = el('div', 'toast np-idle-toast'); t.setAttribute('role', 'status'); t.dataset.part = 'np-idle-toast'; t.dataset.agent = a.id;
+    const tb = el('div', 'tb');
+    const words = 'You haven’t used ' + a.name + ' in a while. Keeping it up to date uses your plan’s usage. Remove it?';
+    tb.append(el('div', 'np-idle-text', words));
+    const row = el('div', 'np-idle-actions');
+    const rm = el('button', 'small', 'Remove'); rm.type = 'button'; rm.dataset.part = 'np-idle-remove';
+    const keep = el('button', 'ghost small', 'Keep'); keep.type = 'button'; keep.dataset.part = 'np-idle-keep';
+    rm.onclick = async e => { e.stopPropagation(); t.remove(); await say('remove'); refresh(); };
+    keep.onclick = e => { e.stopPropagation(); t.remove(); say('keep'); };
+    row.append(rm, keep); tb.append(row);
+    const x = el('button', 'icon ghost x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss');
+    x.onclick = e => { e.stopPropagation(); t.remove(); };
+    t.append(tb, x);
+    box.append(toastLife(t, 60000));
+    if (typeof announce === 'function') announce(words);
+  }
+}
+// While an agent of the group chat speaks, the chat box sends again as soon as something is typed:
+// the person goes first (index.html updateComposer).
+document.addEventListener('input', e => {
+  if (!e.target || e.target.id !== 'input' || typeof plannerHere !== 'function' || !plannerHere()) return;
+  const v = agentViews.get(view.id) || {};
+  if (v.speaking && v.floor && v.floor.busy && typeof updateComposer === 'function') updateComposer();
+});
 
 // #planner/<id>: one conversation, drawn from GET /api/agents/c/<id>, read again while a turn runs.
 async function renderAgentConversation(cid){
@@ -617,6 +809,11 @@ async function renderAgentConversation(cid){
     // report is in (the server takes it from its run when it ends).
     else if (!following && (v.answers || []).some(a => a.status === 'researching')) {
       following = true; setTimeout(() => { following = false; refresh(); }, NP_POLL_MS * 5); }
+    // Agents in the chat: read again now and then, for an agent joining in on a step that
+    // finished and for one not used in a while (the corner notification).
+    else if (!following && ((v.here || {}).agents || []).length) {
+      following = true; setTimeout(() => { following = false; refresh(); }, NP_IDLE_POLL_MS); }
+    npIdleToasts(cid, v, refresh);
   };
   npRefresh = () => { if (mine === renderSeq) setTimeout(refresh, 200); };
   const body = el('div', 'np-page');
@@ -648,9 +845,13 @@ async function renderAgentConversation(cid){
       const a = el('a', null, v.continues.title || 'the earlier conversation'); a.href = '#session/' + v.continues.session;
       a.onclick = e => { e.preventDefault(); open('session', v.continues.session); };
       p.append('Continues ', a, ', which Haskap read.'); body.append(p); }
+    // Who's here: the chips strip and who's on what, at the top (npHere).
+    const here = npHere(cid, v, refresh); if (here) body.append(here);
     const msgs = el('div', 'np-msgs'); msgs.dataset.part = 'np-messages';
     const all = v.messages || [];
+    const took = new Map();   // the topic each agent was last shown taking
     all.forEach((m, i) => {
+      if (m.who === 'guest' && m.topic && took.get(m.guest) !== m.topic) { took.set(m.guest, m.topic); m = {...m, takes: true}; }
       // A turn that did not finish is said once: by its card below, with its retry, not also as
       // Haskap's last message.
       if (v.stop && !v.speaking && m.who === 'haskap' && m.stop && i === all.length - 1) return;
@@ -662,10 +863,15 @@ async function renderAgentConversation(cid){
         if (replied && !c.failed) return;
         const d = npMessage(m); d.dataset.part = c.failed ? 'np-guest-failed' : 'np-guest-said';
         if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
-        msgs.append(d); return;
+        d.dataset.at = String(m.at || 0); msgs.append(d); return;
       }
-      if (m.who === 'sources') { msgs.append(npSources(m, v)); return; }
-      msgs.append(npMessage(m));
+      const d = m.who === 'sources' ? npSources(m, v) : npMessage(m);
+      // What Haskap showed of its run (a deliverable in its viewer) and proposed (a change to the
+      // running plan, as a card), beneath its reply (page/conversation_run.js).
+      if (m.who === 'planner' && typeof crShown === 'function') d.append(...crShown(cid, m), ...crProposals(cid, m));
+      // (Each message's time, so the run's quiet notes go between them.)
+      d.dataset.at = String(m.at || 0);
+      msgs.append(d);
     });
     body.append(msgs);
     if (v.speaking) { const w = uiWorkingLine('p', 'Working…'); w.dataset.part = 'np-working'; body.append(w); }
@@ -680,14 +886,24 @@ async function renderAgentConversation(cid){
     // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
     // it, to start on the host.
     if (v.task && typeof hostPlanCard === 'function') {
-      body.append(hostPlanCard(v, {
+      const card = hostPlanCard(v, {
         say: async text => { const r = await post('/api/agents/c/' + cid + '/say', {text}).catch(e => reachError(e));
-          if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }}));
+          if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }});
+      // Once this version of the plan was started, its card stays where it was started, above
+      // the run's divider; the conversation (and the run) go on below it.
+      const started = (v.runs || []).filter(r => r && r.run_id && r.task_version === (v.task || {}).version);
+      if (started.length) {
+        card.dataset.at = String(Number(started[0].at || 0) - 0.01);
+        const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(card.dataset.at));
+        if (after) msgs.insertBefore(card, after); else msgs.append(card);
+      } else body.append(card);
     } else if (v.task) body.append(npTask(v));
     if (v.agent && v.agent.fields) body.append(npAgent(cid, v, refresh));
     // (Project memory and guests are asked in Haskap's questions and by @mention, not here.)
     send.disabled = !!v.speaking;
     stop.hidden = !v.speaking; stop.disabled = false; stop.textContent = 'Stop';
+    // The run of its plan lives here: its strip, its notes and Haskap's card for it.
+    if (typeof crDraw === 'function') crDraw(cid, v, page, msgs);
   };
   await refresh();
 }

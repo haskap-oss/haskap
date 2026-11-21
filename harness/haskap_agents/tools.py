@@ -332,8 +332,8 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
              "entries the plan names. It is checked (shape, bounds, catalog names); fix what "
              "it says and call again.", WORKFLOW_SCHEMA, conv.propose_workflow),
         Spec("invite_guest", "Invite a guest (such as the Critic) to check the plan: it joins "
-             "after this turn, reads the task and plan cold, gives its verdict and leaves; then "
-             "you reply to its critique.", GUEST_SCHEMA, conv.invite_guest),
+             "after this turn, reads the task and plan cold, gives its verdict and stays in the "
+             "chat; then you reply to its critique.", GUEST_SCHEMA, conv.invite_guest),
         Spec("ask_researcher", "Hand a question to the Researcher, which answers from the web "
              "like Perplexity: after this turn it searches (each search recorded) and gives a "
              "short answer with numbered citations as a Sources card in the chat, or with depth "
@@ -415,9 +415,18 @@ def remember_tool(handler) -> Spec:
                 REMEMBER_SCHEMA, handler)
 
 
-# Returns: A guest's tools: reading the catalog and giving its verdict (``give``).
-def guest_tools(give, connection: str | None) -> list[Spec]:
-    return catalog_tools(connection) + [Spec(
+CLAIM_SCHEMA = _obj({"topic": {**_STR, "description": "Your topic in a few words, such as "
+                                "\"failure modes\""}}, ["topic"])
+
+
+# Returns: A guest's tools: reading the catalog, claiming its topic in the group chat (``claim``,
+#   harness.haskap_agents.floor.claim; offered when given) and giving its verdict (``give``).
+def guest_tools(give, connection: str | None, claim=None) -> list[Spec]:
+    own = [Spec("claim_topic", "Claim the topic you cover in this chat before you work, in a few "
+                "words (\"failure modes\"). A topic another agent has is refused: pick something "
+                "else, or add to that agent's point instead of repeating it.", CLAIM_SCHEMA,
+                claim)] if claim is not None else []
+    return catalog_tools(connection) + own + [Spec(
         "give_verdict", "Give your verdict card: agree, concerns or disagree, a short summary "
         "and up to five points. Call it once, at the end.", VERDICT_SCHEMA, give)]
 

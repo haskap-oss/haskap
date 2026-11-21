@@ -710,7 +710,8 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
             notices: [...document.querySelectorAll('[data-part=np-notice]')].map(n => n.innerText),
             panel: !!document.querySelector('[data-part=np-guests]')}""")
         assert [" ".join(g.split()) for g in got["guest"]] == ["Critic Check expiry first."], got
-        assert got["notices"] == ["Critic joined the conversation", "Critic left the conversation"], got
+        # It stays in the chat after it speaks (until the person lets it go).
+        assert got["notices"] == ["Critic joined the conversation"], got
         assert not got["panel"]
         said = page.js("return document.querySelector('[data-part=agent-conversation]').innerText")
         assert "Task Planner" not in said and "Designer" not in said, said

@@ -109,7 +109,7 @@ def test_a_plan_runs_on_a_saved_machine_with_a_second_connection_and_is_listed(w
         page.js("await until(() => { const c = document.getElementById('plan-card');"
                 " return c && c.innerText.includes('Start run') && !document.getElementById('plan-start').disabled; }, 30000);"
                 " document.getElementById('plan-start').click();"
-                " await until(() => location.hash.startsWith('#entryrun/host-'), 30000)"
+                " await until(() => document.querySelector('#plan-card [data-part=plan-started]'), 30000)"
                 ".catch(e => { throw new Error('not started: ' + (document.querySelector('[data-part=plan-start-said]') || {}).textContent"
                 " + ' | ' + document.getElementById('plan-blocked').textContent); }); return 1")
         page.js("await loadSidebar(); return 1")
@@ -128,7 +128,8 @@ def test_a_plan_runs_on_a_saved_machine_with_a_second_connection_and_is_listed(w
     assert argv[argv.index("--machine") + 1] == "m1"
     assert argv[argv.index("--second-model") + 1] == CHATGPT
     assert ["planner", "Review the change"] in side, side
-    assert any(k == "entryrun" for k, _ in side), side
+    # (A run lives in its conversation: no row of its own.)
+    assert not any(k == "entryrun" for k, _ in side), side
     assert phone[0] <= phone[1] + 1, phone
 
 
@@ -177,10 +178,9 @@ def test_a_guest_at_its_limit_says_when_and_retries(world, tmp_path, monkeypatch
         page.close()
     assert "could not answer" in card and "Resets " in card and "Nothing was sent" in card, card
     assert sent_while_limited == 0
-    # Answered on Retry: it came back for it and left again; no retry is left to press.
+    # Answered on Retry: it stayed in the chat and answered; no retry is left to press.
     assert not after["retry"], after
-    assert after["notices"] == ["Critic joined the conversation", "Critic left the conversation",
-                                "Critic joined the conversation", "Critic left the conversation"], after
+    assert after["notices"] == ["Critic joined the conversation"], after
 
 
 def test_the_run_page_resumes_on_a_saved_machine(world, tmp_path, monkeypatch):  # noqa: F811
@@ -203,7 +203,7 @@ def test_the_run_page_resumes_on_a_saved_machine(world, tmp_path, monkeypatch): 
             return [...s.options].map(o => [o.value, o.textContent, o.disabled])""")
         page.js("""const s = document.querySelector('[data-part=entry-run-compute]'); s.value = 'm1';
             document.querySelector('[data-control=resume]').click();
-            await until(() => document.querySelector('[data-part=entry-run-said]').textContent !== '…', 15000); return 1""")
+            await until(() => document.querySelector('[data-part=run-strip-said]') && document.querySelector('[data-part=run-strip-said]').textContent !== '…', 15000); return 1""")
         assert not page.errors, page.errors
     finally:
         page.close()

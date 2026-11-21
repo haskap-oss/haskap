@@ -25,7 +25,9 @@
 // SEND_MS; the server hears when someone talks (Silero VAD) and turns what was said into text on
 // this computer. Each member's reply comes as clips, one per sentence, played in order as they
 // arrive; the server is told which clip played. Talking over a member stops its clips at once,
-// unless muted. Everything said is in the chat (marked spoken, with the voice); Leave ends the
+// unless muted. A guest with something in its area raises a hand instead of speaking (its tile's
+// state says "Hand raised", nothing else on the screen moves) and speaks when Haskap gives it the
+// floor (harness.haskap_agents.floor). Everything said is in the chat (marked spoken, with the voice); Leave ends the
 // call and the conversation goes on as chat. Nothing is kept in the browser.
 (function () {
   'use strict';
@@ -58,6 +60,9 @@
 .vc-name{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:7px;max-width:calc(100% - 20px);background:color-mix(in srgb,var(--bg) 82%,transparent);border:1px solid var(--line-soft);padding:3px 9px;border-radius:min(8px,var(--r-cap));font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vc-name .v{color:var(--dim)}
 .vc-state{position:absolute;right:10px;top:10px;font-size:11.5px;color:var(--dim);background:color-mix(in srgb,var(--bg) 82%,transparent);border:1px solid var(--line-soft);padding:2px 8px;border-radius:min(999px,var(--r-cap))}
+.vc-tile.hand{border-color:var(--st-warning)}
+.vc-tile.hand .vc-state{color:var(--ink);border-color:var(--st-warning);display:inline-flex;align-items:center;gap:4px}
+.vc-hand-ico{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .vc-bars{display:inline-flex;gap:2px;align-items:center;height:12px;flex:none}
 .vc-bars i{width:2.5px;height:12px;background:var(--accent);border-radius:min(2px,var(--r-cap));animation:vcBar .8s ease-in-out infinite}
 .vc-bars i:nth-child(2){animation-delay:.15s}.vc-bars i:nth-child(3){animation-delay:.3s}
@@ -166,12 +171,17 @@
   }
   const chevron = () => { const sv = icon(['m4 6 4 4 4-4'], 'vc-chev'); sv.setAttribute('viewBox', '0 0 16 16'); return sv; };
   const bars = () => { const b = mk('span', 'vc-bars'); b.setAttribute('aria-hidden', 'true'); b.append(mk('i'), mk('i'), mk('i')); return b; };
+  // A small raised hand (stroke drawing in the text colour) for a tile whose guest waits for the floor.
+  const handIcon = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'vc-hand-ico');
+    s.innerHTML = '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V3.5a1.5 1.5 0 0 1 3 0V11m0-6a1.5 1.5 0 0 1 3 0v7m0-4.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L4.6 15a1.5 1.5 0 0 1 2.4-1.8L8 14.5"/>';
+    return s; };
   const call = (path, opts) => (typeof api === 'function' ? api(path, opts) : fetch(path, opts).then(r => r.json()));
   const send = body => call('/api/voice/call', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
     .catch(e => { if (e && e.message === 'locked') throw e; return {error: 'Could not reach Haskap. Check it is still running, then try again.'}; });
   const raw = path => (typeof apiRaw === 'function' ? apiRaw(path) : fetch(path));
   function addStyle() { if (document.getElementById('vcall-css')) return; const s = mk('style'); s.id = 'vcall-css'; s.textContent = CSS; document.head.append(s); }
-  const STATES = {speaking: 'Speaking', thinking: 'Thinking…', waiting: 'Waiting', listening: 'Listening', muted: 'Muted'};
+  const STATES = {speaking: 'Speaking', thinking: 'Thinking…', waiting: 'Waiting', listening: 'Listening', muted: 'Muted', hand: 'Hand raised'};
 
   // Returns: samples (Float32, mono) as 16-bit little-endian PCM bytes in base64.
   function pcm64(samples) {
@@ -917,7 +927,8 @@
     event(e) {
       this.seq = Math.max(this.seq, e.seq || 0);
       if (e.type === 'clip') this.enqueue(e);
-      else if (e.type === 'barge') { this.stopPlayback(e.utterance); this.say(e.text, 4000); }
+      // (A guest cut off while it wrote its reply has no clips to stop: only the pill.)
+      else if (e.type === 'barge') { if (e.utterance || !e.member) this.stopPlayback(e.utterance); this.say(e.text, 4000); }
       else if (e.type === 'caption' && e.member === 'you') { this.youCaption = {text: e.text, at: Date.now()}; this.draw(); }
       else if (e.type === 'stage') { if (e.stage) this.layout = 'share'; this.slideNow = 1; }
       else if (e.type === 'page') { this.slideNow = e.slide; this.gotoSlide(e.slide, false); }
@@ -958,11 +969,14 @@
     tile(m) {
       const speaking = this.speakerId() === m.id;
       const t = mk('div', 'vc-tile' + (speaking ? ' speaking' : '')); t.dataset.member = m.id; t.dataset.part = 'vc-tile';
-      t.setAttribute('aria-label', m.name + (speaking ? ', speaking' : ''));
       const st = speaking ? 'speaking' : (m.kind === 'person' ? (this.muted ? 'muted' : 'listening') : (m.state === 'speaking' ? 'waiting' : m.state));
+      t.setAttribute('aria-label', m.name + (speaking ? ', speaking' : st === 'hand' ? ', hand raised' : ''));
       const name = mk('span', 'vc-name'); if (speaking) name.append(bars());
       name.append(document.createTextNode(m.name)); if (m.voice_name) name.append(mk('span', 'v', '· ' + m.voice_name));
-      t.append(this.avatar(m), mk('span', 'vc-state', STATES[st] || 'Waiting'), name);
+      // A raised hand: the tile's state pill says so, with a small hand (nothing else moves).
+      const pill = mk('span', 'vc-state', STATES[st] || 'Waiting');
+      if (st === 'hand') { t.classList.add('hand'); t.dataset.state = 'hand'; pill.dataset.part = 'vc-hand'; pill.prepend(handIcon()); }
+      t.append(this.avatar(m), pill, name);
       return t;
     }
     draw() {
