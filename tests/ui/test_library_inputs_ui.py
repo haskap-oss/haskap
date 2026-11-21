@@ -270,10 +270,12 @@ def test_a_plan_started_with_a_library_item_shows_it_in_the_graphs_takes(lw, tmp
             return {takes: '', nodes: cands.map(n => n.dataset.node)}""")
         assert takes["takes"] == "weekly-report.pdf from your Library", takes
         _shot(page, "plan-graph-takes.png")
+        # Start: the run lives in the conversation (its strip), and is given the item.
         page.js("document.getElementById('plan-start').click();"
-                " await until(() => location.hash.startsWith('#entryrun/host-'), 30000); return 1")
+                " await until(() => document.querySelector('#plan-card [data-part=plan-started]'), 30000); return 1")
         assert len(lw["started"]) == 1
-        rid = page.js("return location.hash.split('/')[1]")
+        argv = lw["started"][0]
+        rid = argv[argv.index("--run-id") + 1]
         wf = json.loads((host_runs._ui_dir(lw["state"], rid) / "workflow.json").read_text())
         first = next(n for n in wf["nodes"] if n.get("entry") == "pdf-math-translate")
         assert [x["name"] for x in first["library"]] == ["weekly-report.pdf"], first
