@@ -16,9 +16,13 @@
 #   names them, at their exact patch releases), pinned by its index digest;
 # * Haskap starts them for the run as a service stack (harness.runtime.service_stack): each
 #   service in a container of its own, as its image's own user, all on a private network of
-#   loopback alone that nothing else shares and that reaches nowhere; Penpot's air-gapped
-#   configuration (enable-air-gapped-conf) turns off what it would fetch from the internet
-#   (Google Fonts, the dashboard's templates), and its telemetry is off;
+#   loopback alone that nothing else shares; its one way out (sandbox.stack.egress) is the
+#   run's gate, which looks up and connects only the hosts its frontend's own proxy fetches
+#   from (its nginx external locations: fonts.googleapis.com for the Google Fonts catalogue's
+#   CSS, fonts.gstatic.com for the font files, raw.githubusercontent.com for the dashboard's
+#   templates from penpot/penpot-files: network.hosts), on port 443, recording every
+#   connection with the run's events; anything else is refused and recorded too; its
+#   telemetry is off;
 # * its setup step (shim/setup.mjs, Node in Penpot's exporter image) makes the run's local
 #   account in that instance with Penpot's own API, turns its MCP integration on and makes its
 #   MCP token and a design file; a browser (shim/workspace.mjs, the exporter image's own
@@ -84,10 +88,17 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # What its frontend's nginx proxies for it (its external locations): the Google Fonts
+  # catalogue's CSS and font files, and the dashboard's templates (penpot/penpot-files on
+  # GitHub), reached by its services through the stack's way out (sandbox.stack.egress).
+  hosts: [fonts.googleapis.com, fonts.gstatic.com, raw.githubusercontent.com]
 sandbox:
   workspace: rw
   needs: [service-stack]
   stack:
+    # Its services reach network.hosts (Google Fonts, its templates), and nothing else,
+    # through the run's gate.
+    egress: true
     images:
       # Penpot's official images at the 2.19.2 tag (built by its release workflow from
       # docker/images at that tag); the digest of each image index.
@@ -145,8 +156,7 @@ sandbox:
           PENPOT_FLAGS: >-
             disable-email-verification disable-secure-session-cookies enable-mcp
             enable-login-with-password enable-registration disable-onboarding
-            disable-admin-console enable-air-gapped-conf disable-google-fonts-provider
-            disable-dashboard-templates-section
+            disable-admin-console
           PENPOT_PUBLIC_URI: http://localhost:8080
           PENPOT_SECRET_KEY: "{secret}"
           PENPOT_DATABASE_URI: postgresql://127.0.0.1/penpot
@@ -171,8 +181,7 @@ sandbox:
           PENPOT_FLAGS: >-
             disable-email-verification disable-secure-session-cookies enable-mcp
             enable-login-with-password enable-registration disable-onboarding
-            disable-admin-console enable-air-gapped-conf disable-google-fonts-provider
-            disable-dashboard-templates-section
+            disable-admin-console
           PENPOT_PUBLIC_URI: http://localhost:8080
           PENPOT_SECRET_KEY: "{secret}"
           PENPOT_INTERNAL_URI: http://localhost:8080
@@ -199,8 +208,7 @@ sandbox:
           PENPOT_FLAGS: >-
             disable-email-verification disable-secure-session-cookies enable-mcp
             enable-login-with-password enable-registration disable-onboarding
-            disable-admin-console enable-air-gapped-conf disable-google-fonts-provider
-            disable-dashboard-templates-section
+            disable-admin-console
           PENPOT_PUBLIC_URI: http://localhost:8080
           PENPOT_BACKEND_URI: http://127.0.0.1:6060
           PENPOT_EXPORTER_URI: http://127.0.0.1:6061
@@ -272,7 +280,7 @@ risk:
   tier: R1
   reasons:
     - Its host has Penpot run the JavaScript it writes through Penpot's MCP server; each piece is checked by Haskap first, outside the host's sandbox.
-    - Penpot runs as its own stack of pinned images on a private network that reaches nowhere, with a local account made for the run, and is torn down after.
+    - Penpot runs as its own stack of pinned images on a private network whose only way out is Google Fonts (its font catalogue and files) and GitHub's raw files (its dashboard templates), every connection recorded, with a local account made for the run, and is torn down after.
 exceptions:
   - {connection: api_key, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
   - {connection: openrouter, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}

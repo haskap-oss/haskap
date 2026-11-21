@@ -481,3 +481,88 @@ def _running(rootfs: Path) -> bool:
         except OSError:
             continue
     return False
+
+
+# A stack with egress (sandbox.stack.egress): its services look up and reach the hosts its
+# manifest names on port 443, through the run's gate, and nothing else; every connection is
+# recorded with the stack's events. A stand-in host answers for fonts.test.
+@pytest.mark.skipif(not _ready() or not (os.access("/usr/sbin/nft", os.X_OK)
+                                         and os.access("/usr/sbin/ip", os.X_OK)),
+                    reason="containers, a memory limit, busybox, ip or nft are missing")
+def test_a_stack_with_egress_reaches_its_hosts_alone(tmp_path, monkeypatch):
+    import ssl
+
+    from harness.runtime import browser_gate
+
+    # The stand-in host: what reaches it is answered; the client's first bytes are a real TLS
+    # ClientHello naming fonts.test (its server name is what the relay asks the gate for).
+    asked: list[bytes] = []
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+
+    def answer():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            asked.append(c.recv(65536))
+            c.sendall(b"font-host-here")
+            c.close()
+
+    threading.Thread(target=answer, daemon=True).start()
+    out, inc = ssl.MemoryBIO(), ssl.MemoryBIO()
+    tls = ssl.create_default_context().wrap_bio(inc, out, server_hostname="fonts.test")
+    with pytest.raises(ssl.SSLWantReadError):
+        tls.do_handshake()
+    hello = out.read()
+    layer = _busybox_layer(tmp_path / "layer.tar.gz")
+    if layer is None:
+        srv.close()
+        pytest.skip("no static busybox to build a test image from")
+    arch = container._ARCH.get(os.uname().machine, os.uname().machine)
+    reg = _FakeRegistry(layer.read_bytes(), arch=arch)
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    pin = container.Pin(ref="docker.io/library/haskap-stack-test", digest=_digest(reg.index))
+    container.pull(pin, fetch=reg)
+    rootfs, cfg = container.installed(pin)
+    public = "203.0.113.5"       # TEST-NET-3: the stand-in host's public address
+    monkeypatch.setattr(browser_gate, "vetted", lambda name, port, local=False: (
+        ([(socket.AF_INET, (public, port))], "") if name in ("fonts.test", "other.test")
+        else ([], "not a public address")))
+    gate = broker._StackEgress(("fonts.test",), parent=tmp_path, entry_id="demo",
+                               resolve=lambda h, p: (("127.0.0.1", srv.getsockname()[1])
+                                                     if h == public else (h, p)),
+                               record=tmp_path / "hosts.jsonl")
+    work = tmp_path / "run" / "stack"
+    state = work / "state"
+    state.mkdir(parents=True)
+    (state / "hello").write_bytes(hello)
+    probe = ("(cat /state/hello; sleep 2) | nc fonts.test 443 > /state/font; "
+             "(cat /state/hello; sleep 1) | nc other.test 443 > /state/other 2>&1 "
+             "|| echo refused > /state/other;"
+             " wget -q -T 5 -O /state/ip http://1.1.1.1/ || echo blocked > /state/ip")
+    steps = [service_stack.Step(name="job", rootfs=rootfs, image_env=cfg,
+                                argv=("/usr/bin/busybox", "sh", "-c", probe), user=1234,
+                                job=True, binds=((state, "/state", False),))]
+    stack = service_stack.Stack(steps, [], work=work, memory_mb=256, socket_dir=tmp_path,
+                                egress=gate.path)
+    gate.emit = stack.records.append
+    stack.closers.append(gate.close)
+    try:
+        stack.start()
+        font = (state / "font").read_text()
+        other = (state / "other").read_text().strip()
+        ip = (state / "ip").read_text().strip()
+    finally:
+        stack.close()
+        srv.close()
+    assert font == "font-host-here" and asked == [hello]
+    assert "font-host-here" not in other and ip == "blocked"
+    seen = [(r["target"], r["allowed"]) for r in stack.records
+            if r.get("control") == "stack_egress"]
+    assert ("fonts.test:443", True) in seen, seen
+    assert not any(a for t, a in seen if not t.startswith("fonts.test")), seen
+    rows = [json.loads(x) for x in (tmp_path / "hosts.jsonl").read_text().splitlines()]
+    assert any(r["target"] == "fonts.test:443" and r["allowed"] for r in rows)
