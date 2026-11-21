@@ -164,7 +164,7 @@ function convMenuFor(row, it, mark = true){
   row.addEventListener('keydown', e => {
     if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') { e.preventDefault(); e.stopPropagation(); openConvMenu(row, it); }
   });
-  if (mark && it.kind === 'session' && it.pinned) {
+  if (mark && (it.kind === 'session' || it.kind === 'planner') && it.pinned) {
     const l = row.querySelector('.l'); if (l) l.prepend(pinMark());
   }
 }

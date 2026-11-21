@@ -2730,9 +2730,9 @@ function rowFor(it, nested, shortcut){
   // Its ⋯ menu, and Shift+F10 on a focused row (page/trash.js).
   // A run of a conversation has the conversation's ⋯ menu (it acts on the conversation); a
   // clarification listed under its conversation keeps its own.
-  // (A conversation with Haskap and the runs of its plan have no menu: they are kept by
-  // harness.haskap_agents, not the conversation store the menu acts on.)
-  if (['planner', 'entryrun'].includes(it.kind)) { /* no menu */ }
+  // A conversation with Haskap has the same menu (Pin, Move to project, Delete conversation);
+  // a run of its plan listed under it has its conversation's, like any run.
+  if (it.kind === 'entryrun') { if (it.parent) convMenuFor(row, it.parent, false); }
   else if (it.parent && it.kind === 'run') convMenuFor(row, it.parent, false); else convMenuFor(row, it);
   // What the row was drawn from (its handlers act on it): patchChildren keeps a row only when this is unchanged.
   try { row._sig = JSON.stringify([it, nested, shortcut], (k, v) => k === 'parent' ? (v || {}).id : k === 'runs' ? (v || []).length : v); }
@@ -2797,10 +2797,13 @@ function plannerItem(r){
       : at === 'ended' ? (er.outcome === 'completed' ? 'ok' : 'err') : at === 'interrupted' || at === 'not_started' ? 'err' : '';
     return {kind: 'entryrun', id: x.run_id, label: er.goal || r.title || 'Run', labelState: said.toLowerCase(), ts: iso(x.at),
       meta: 'Started ' + whenText(iso(x.at)), dot, st: '', runs: []}; });
-  return {kind: 'planner', id: r.id, label: r.title || 'Conversation with Haskap', ts: iso(r.updated || r.created),
+  const item = {kind: 'planner', id: r.id, label: r.title || 'Conversation with Haskap', ts: iso(r.updated || r.created),
     needs: asking, running: !!r.speaking, dot: r.speaking ? 'run' : r.stop ? 'err' : asking ? 'warn' : r.state === 'proposed' ? 'ok' : '',
     st: r.speaking ? 'running' : asking ? 'waiting' : '', meta: [word, whenText(iso(r.created))].filter(Boolean).join(' · '),
     runs: runs.reverse()};
+  // Each run listed under it acts on it from its ⋯ menu (index.html's row drawing).
+  for (const x of item.runs) x.parent = item;
+  return item;
 }
 // What the sidebar was last drawn from (loadSidebar): the answers, what is open and the day.
 let sidebarKey = '';

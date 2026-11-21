@@ -218,7 +218,7 @@ def test_an_old_editor_address_opens_agents_and_workflows(world, tmp_path):  # n
     try:
         for old in ("/#agent-profiles/spec", "/#agent-profiles/builder", "/#agent-profiles/ca-0123456789"):
             _open_page(page, world, old)
-            got = page.js("""return {hash: location.hash, title: document.getElementById('title').innerText,
+            got = page.js("""return {hash: location.hash, title: document.getElementById('title').textContent,
                 editor: !!document.querySelector('.aprof, .chainpick, [id^=aprof-], [id^=pick-]'),
                 text: document.getElementById('thread').innerText}""")
             assert got["hash"] == "#agent-profiles" and got["title"] == "Agents and workflows", (old, got)

@@ -12,8 +12,12 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from harness.decide import conversations as conv
 from harness.haskap_agents import conversation
+from tests.support import signin
+from tests.support.browser import CHROME
 from tests.support.github_world import get, post
 
 
@@ -73,3 +77,58 @@ def test_a_conversation_with_haskap_is_grouped_into_its_project(ui, tmp_path):
     assert rec.get("project_id"), rec
     project = conv.read_all(root)["projects"][rec["project_id"]]
     assert project["name"], project
+
+
+# In the browser: a conversation with Haskap's row has the sliding "⋯", its menu offers Pin and
+# Delete conversation, and Delete (asked first) moves it to Trash, off the list.
+@pytest.mark.browser
+@pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
+def test_its_row_has_the_sliding_menu_with_pin_and_delete(ui, tmp_path):
+    from tests.support.browser import Page
+
+    cid = _planner("planner-a1b2c3d4e5f60718", request="Tidy the word counter")
+    page = Page(tmp_path / "chrome", 1440, 900)
+    row = f"a.conv[href='#planner/{cid}']"
+    try:
+        signin.open_signed_in(page, ui, "/")
+        page.js(f"await until(() => document.querySelector({json.dumps(row)}), 20000); return 1")
+        # Its "⋯" (hidden at rest where the screen can hover; always shown on touch screens).
+        assert page.js(f"return !!document.querySelector({json.dumps(row)} + ' .conv-more')")
+        page.click(row + " .conv-more")
+        items = page.js("await until(() => document.querySelector('[role=menu]')); "
+                        "return [...document.querySelectorAll('[role=menu] [role=menuitem]')].map(x => x.innerText.trim())")
+        assert "Pin" in items and "Delete conversation" in items, items
+        page.js("[...document.querySelectorAll('[role=menu] [role=menuitem]')].find(x => x.innerText.trim() === 'Delete conversation').click(); return 1")
+        page.js("await until(() => document.getElementById('delete-confirm'), 10000); document.getElementById('delete-confirm').click();"
+                f" await until(() => !document.querySelector({json.dumps(row)}), 15000); return 1")
+        assert conv.get(ui["state"].tickets_root, cid).get("trashed_at")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# In the browser: a conversation with Haskap started on a project's repository is listed inside
+# that project's group in the sidebar, not under Ungrouped.
+@pytest.mark.browser
+@pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
+def test_it_is_listed_inside_its_project_in_the_sidebar(ui, tmp_path):
+    from tests.support.browser import Page
+
+    work = tmp_path / "word-tools"
+    work.mkdir()
+    cid = _planner("planner-99aa88bb77cc66dd", path=str(work), request="Count the words")
+    get(ui, "/api/conversations")
+    pid = conv.get(ui["state"].tickets_root, cid)["project_id"]
+    assert pid
+    page = Page(tmp_path / "chrome", 1440, 900)
+    row = f"a.conv[href='#planner/{cid}']"
+    try:
+        signin.open_signed_in(page, ui, "/")
+        got = page.js(f"""await until(() => document.querySelector({json.dumps(row)}), 20000);
+            const r = document.querySelector({json.dumps(row)});
+            const grp = r.closest('[data-project]');
+            return grp ? grp.dataset.project : (r.closest('[data-part]') || {{}}).dataset?.part || ''""")
+        assert got == pid, got
+        assert not page.errors, page.errors
+    finally:
+        page.close()
