@@ -21,8 +21,11 @@
 #   to its request bound.
 #   tmux and sqlite3 are the computer's own when it has them, else the pinned Ubuntu
 #   packages of the installation, unpacked into the run's scratch with dpkg-deb -x (nothing
-#   in them runs to unpack them). bd is the pinned beads through a two-line script that
-#   unsets one variable Gas Town passes it (``tools``: the one version skew between the two
+#   in them runs to unpack them). Its merge queue's test command, which Gas Town runs itself on
+#   its polecats' work, runs through Haskap's tool shell: in a Landlock domain of its own,
+#   without the run's grant (host_agents.orchestrator_commands_env). bd is the pinned beads
+#   through a two-line script that unsets one variable Gas Town passes it (``tools``: the one
+#   version skew between the two
 #   pinned projects, worked around without changing either). Telemetry and update checks
 #   of Gas Town, beads and Dolt are off by their documented switches; the jail's only way
 #   out is the run's anyway.
@@ -185,8 +188,10 @@ class _Runner:
         home = ctx.scratch / "home"
         home.mkdir(parents=True, exist_ok=True)
         env = {
-            # The grant token its agents' wrapper reads (never written into it).
+            # The grant token its agents' wrapper reads (never written into it), and kept out
+            # of its merge queue's test command (run through Haskap's tool shell: shim).
             **hosted.orchestrator_env,
+            **host_agents.orchestrator_commands_env(ctx),
             "HOME": str(home), "LANG": "C.UTF-8", "TERM": "xterm-256color",
             "PATH": ":".join(str(p) for p in path) + ":/usr/bin:/bin",
             # tmux's sockets and Gas Town's temporary files in the jail's own /tmp: a socket's

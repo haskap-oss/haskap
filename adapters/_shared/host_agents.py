@@ -14,8 +14,13 @@
 #     neither its own grant token nor the orchestrator's (which reaches it in the environment
 #     the orchestrator passes on) in any command it runs (without_grant_in_commands);
 #     but none of the host's own sub-agents (without_subagents): the orchestrator is what runs
-#     agents, each held to its own turn limit or meter;
+#     agents, each held to its own turn limit or meter; the grant token itself read from the
+#     orchestrator's environment (HOST_GRANT_ENV), or where the orchestrator gave its agent a
+#     filtered environment of its own (Bernstein's), from the orchestrator's own process
+#     (injail/host_grant.py);
 #   * then the orchestrator's own arguments (its prompt, model, output format...), unchanged.
+#   What an orchestrator runs itself on its agents' work (a test command, its git) goes
+#   through Haskap's tool shell, without its grant (orchestrator_commands_env).
 #   The flags each host's adapter decides per run (its prompt, model, output file, turn
 #   limit, permission mode) are the orchestrator's to give and are left out.
 #   An orchestrator's own arguments come after these flags, so one that names a flag again
@@ -583,9 +588,12 @@ def wrapper_text(h: Hosted) -> str:
     lines = ["#!/bin/sh",
              f"# Written by Haskap for this run (adapters/_shared/host_agents.py): {h.host},",
              "# its pinned binary with the controls its own adapter gives it.",
-             # A grant token from the orchestrator's own variable, never written here.
+             # A grant token from the orchestrator's own variable, never written here; where
+             # the orchestrator gave its agent a filtered environment without it (Bernstein's),
+             # from the orchestrator's own process (injail/host_grant.py).
              "export " + " ".join(
-                 f'{k}="${{{h.env_refs[k]}}}"' if k in h.env_refs else f"{k}={shlex.quote(v)}"
+                 f'{k}="${{{h.env_refs[k]}:-$({_host_grant(h.env_refs[k])})}}"'
+                 if k in h.env_refs else f"{k}={shlex.quote(v)}"
                  for k, v in sorted(env.items()))]
     own = (*h.flags, "--model", h.pin_model) if h.pin_model else h.flags
     pinned = ("--model",) if h.pin_model else ()
@@ -655,6 +663,23 @@ def wrapper_text(h: Hosted) -> str:
               f'echo "{name} ${{1:-(interactive)}} is not offered in this sandbox: only {run_as}" >&2',
               "exit 64"]
     return "\n".join(lines) + "\n"
+
+
+# Returns: The command (for a wrapper's $(...)) printing the value of ``name`` held by the
+#   wrapper's nearest ancestor (injail/host_grant.py).
+def _host_grant(name: str) -> str:
+    helper = Path(__file__).resolve().parent / "injail" / "host_grant.py"
+    return f"/usr/bin/python3 -I {shlex.quote(str(helper))} {shlex.quote(name)}"
+
+
+# Returns: The environment an orchestrator's launch adds so that a program it starts through
+#   Haskap's tool shell (a test command, its git, a server of its own: injail/tool_shell.py)
+#   gets none of its grant's variables (``ctx``: the orchestrator's run), and the in-jail
+#   helpers' folder.
+def orchestrator_commands_env(ctx) -> dict[str, str]:
+    from adapters._shared import grant_env
+
+    return grant_env.kept(*orchestrator_grant_env(ctx))
 
 
 # Codex's subcommands: none is its terminal, so an interactive Hosted refuses each (any

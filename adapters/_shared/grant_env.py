@@ -54,11 +54,17 @@ GUARDS: dict[str, tuple[str, str]] = {
     "goose": ("confined-shell", "GOOSE_SHELL is Haskap's tool shell"),
     # Orchestrators: their agents are Haskap's hosted Claude Code and Codex (host_agents), each
     # with its own confined shell; the token reaches the wrappers from HASKAP_HOST_GRANT.
+    # What an orchestrator runs itself on its agents' work goes through Haskap's tool shell
+    # (host_agents.orchestrator_commands_env: its grant's variables kept out).
     "bernstein": ("confined-shell", ("its Codex and Claude Code agents are Haskap's hosted "
-                  "agents")),
-    "gastown": ("confined-shell", "its agents are Haskap's hosted agents"),
-    "gascity": ("confined-shell", "its agents are Haskap's hosted agents"),
-    "ralph-orchestrator": ("confined-shell", "its agents are Haskap's hosted agents"),
+                  "agents; the person's test command, git and its task server, which it "
+                  "starts itself, run through Haskap's tool shell")),
+    "gastown": ("confined-shell", ("its agents are Haskap's hosted agents; its merge queue's "
+                "test command runs through Haskap's tool shell")),
+    "gascity": ("confined-shell", ("its agents are Haskap's hosted agents, which run the rig's "
+                "test command themselves")),
+    "ralph-orchestrator": ("confined-shell", ("its agents are Haskap's hosted agents; it runs "
+                           "no command of theirs itself (its hooks and preflight are off)")),
     "ai-scientist-v3": ("confined-shell", "its agent is Haskap's hosted Claude Code"),
     "mini-swe-agent": ("grant-guard", ("its environment class installs the guard in its "
                        "process")),
