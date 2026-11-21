@@ -235,7 +235,8 @@ function crStrip(box, v, activity, ctl){
 // opened). hooks: {strip (the strip's element), changed() (after each read that changed
 // something), stateInto(el or null) (Haskap's card: where it is and what you can do), poll
 // (false: read once), alive() (false once its page is gone), onPanel(name) (a panel opened
-// or closed)}. Returns {rid, v, act, proposals, panel, dvReady, open(name, dv), close(), again(),
+// or closed), ask(text) (puts text in its own page's composer, not sent; without it, the
+// conversation's)}. Returns {rid, v, act, proposals, panel, dvReady, open(name, dv), close(), again(),
 // stop(), said}.
 function crRun(rid, hooks){
   const me = {rid, v: null, proposals: [], panel: '', dvReady: 0, said: el('span', 'cr-said'), stopped: false};
@@ -270,6 +271,19 @@ function crRun(rid, hooks){
   const happened = el('section'), output = el('section');
   happened.dataset.part = 'entry-run-events'; output.dataset.part = 'entry-run-output';
   panels.activity.append(happened, output);
+  // The Workflow graph's step buttons (page/graph.js): Watch its output opens Activity showing
+  // that step only; Ask Haskap about it puts "Tell me about the <step> step" in the chat box, not
+  // sent (hooks.ask: a run's own page's composer; else the conversation's), the panel closed
+  // where it covers the chat (phone width).
+  const graphHooks = {
+    watchStep: s => { me.open('activity'); me.act.only(s.node, s.name); },
+    askAbout: s => {
+      if (matchMedia('(max-width:860px)').matches) me.close();
+      if (hooks.ask) { hooks.ask(s.text); return; }
+      const i = document.getElementById('input'); if (!i) return;
+      i.value = s.text; i.dispatchEvent(new Event('input', {bubbles: true}));
+      i.focus(); i.selectionStart = i.selectionEnd = s.text.length;
+    }};
   // Opens panel name beside the chat (with deliverable dv chosen in Deliverables).
   me.open = (name, dv) => {
     if (!panels[name]) return;
@@ -279,7 +293,7 @@ function crRun(rid, hooks){
     for (const t of tabs.children) t.setAttribute('aria-selected', String(t.dataset.tab === name));
     for (const [k, p] of Object.entries(panels)) p.hidden = k !== name;
     if (dv) { const st = erDvState.get(rid) || {q: '', kind: 'all', come: true, sel: ''}; st.sel = dv; erDvState.set(rid, st); dvKey = ''; }
-    if (name === 'workflow') erGraph(panels.workflow, rid);
+    if (name === 'workflow') erGraph(panels.workflow, rid, graphHooks);
     if (name === 'deliverables' && dvKey === '') { dvKey = 'x'; erDeliverables(delivered, rid).then(o => { if (o) me.dvReady = o.ready || 0; }); }
     if (hooks.onPanel) hooks.onPanel(name);
     if (me.v && hooks.strip) crStrip(hooks.strip, me.v, me.act, me);

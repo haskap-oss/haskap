@@ -104,11 +104,26 @@ def install_blocker(name: str, job: dict | None, size: dict) -> str:
     return f"{name} isn't installed yet ({words}). Install it on its step to start."
 
 
+# Returns: Whether the Spread models pill chose plan step ``s``'s model: {"spread", "model_name"
+#   (what its model is called), "model_why" (Spread's reason)}.
+def _spread_of(s: dict) -> dict:
+    if not s.get("spread"):
+        return {"spread": False, "model_name": "", "model_why": ""}
+    name = ""
+    if s.get("model"):
+        from harness.ui import step_details
+
+        name = step_details.model_name(str(s["model"]))
+    return {"spread": True, "model_name": name, "model_why": str(s.get("model_why") or "")}
+
+
 # Returns: (status, GET /api/agents/c/<id>/plan): {"conversation", "task_version", "title",
 #   "goal", "steps": [{"n", "entry", "entry_point", "agent", "name", "does", "credit",
 #   "installed", "install_command", "size" (its size once installed, harness.entries.sizes),
 #   "install" (its install's job when one is queued, under way or failed:
-#   harness.entries.install_queue), "needs_model", "code", "documents"}], "needs_model",
+#   harness.entries.install_queue), "needs_model", "code", "documents", "machine",
+#   "machine_label", "needs", "needs_words", "asked" ([{"text", "said"}]: the standing requests
+#   it follows), "spread", "model_name", "model_why"}], "needs_model",
 #   "connections": [{"ref", "route", "route_name", "model", "connection_name", "works",
 #   "why"}] (works: every step that calls a model works on it), "second_connection" (whether a
 #   step's entry takes a second connection), "second_connections" (the refs offered as the
@@ -160,7 +175,12 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                       # Haskap's inference; the person asks Haskap to change it).
                       "machine": s.get("machine") or "",
                       "machine_label": s.get("machine_label") or "",
-                      "needs": s.get("needs") or {}, "needs_words": s.get("needs_words") or ""})
+                      "needs": s.get("needs") or {}, "needs_words": s.get("needs_words") or "",
+                      # The standing requests it follows ("you asked on <date>") and the
+                      # model the Spread models pill chose for it, with why (said quietly).
+                      "asked": [{"text": str(a.get("text") or ""), "said": str(a.get("said") or "")}
+                                for a in s.get("asked") or [] if isinstance(a, dict)],
+                      **_spread_of(s)})
         if not card["installed"] and m.id not in installing:
             # Never a silent failure: Start waits, and the step offers its install (the
             # Catalog's: harness.entries.install_queue), with its progress or its error.
