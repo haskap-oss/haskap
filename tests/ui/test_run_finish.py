@@ -562,3 +562,13 @@ def test_a_non_free_tools_licence_asks_confirm_or_the_free_alternative():
     assert labels[0] == "Yes, use CodeQL" and q["options"][0]["value"] == "allowed", labels
     alt = q["options"][-1]
     assert alt["value"].startswith("use:") and alt["label"].endswith(" instead"), alt
+
+
+@needs_sandbox
+def test_an_approval_given_anywhere_opens_the_pull_request(tmp_path, monkeypatch):
+    # (By voice, or the run page's decision: the same as Approve on the card.)
+    w, g = _waiting(tmp_path, monkeypatch)
+    assert host_runs.decide(g["state"], w.run_id, {"decision": "approve"})[0] == 202
+    run_finish.advance(g["state"], w.run_id)
+    (pr,) = g["fake"].pulls
+    assert not pr["draft"]

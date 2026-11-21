@@ -1465,6 +1465,12 @@ def decide(state, run_id: str, body: dict) -> tuple[int, dict]:
     if not v["can"]["decide"]:
         return 409, {"error": "This run is not waiting for your decision now."}
     _decided(state, run_id, decision, note)
+    if decision == "approve":
+        # Approve on the run's last decision opens its pull request once the change is on its
+        # branch, as the person's settings say (harness.ui.run_finish).
+        from harness.ui import run_finish
+
+        run_finish.approved(state, run_id, v)
     _spawn(state, run_id, _host_argv(state, "resume", run_id, "--decision", decision,
                                      "--note", note), "decide")
     return 202, {"ok": True}

@@ -23,7 +23,7 @@ const RUN_CARDS_CSS = `
 .rc-card{display:grid;gap:10px;min-width:0}
 .rc-card p{margin:0}
 .rc-head{font-size:16px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
-.rc-text{color:var(--ink-2,var(--ink));overflow-wrap:anywhere}
+.rc-text{color:var(--ink);overflow-wrap:anywhere}
 .rc-foot{color:var(--dim);font-size:13px;overflow-wrap:anywhere}
 .rc-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:relative}
 .rc-acts .rc-right{margin-left:auto}
@@ -209,7 +209,14 @@ function rcStep(v, ctx){
     entryRunAct(v, 'decide', {decision: 'approve', note: ''}, ctx.say, ctx.again); }, {decision: 'approve'});
   row.append(go, rcButton('Ask for changes', 'ghost small', () => ask.open(), {part: 'rc-ask-changes'}));
   if (d.kind !== 'step') row.append(rcMore([['Reject', () => rcReject(v, ctx), true, 'rc-reject']]));
-  return [lead, v.not_reviewed ? el('p', 'problem', 'Not reviewed: ' + sentence(v.not_reviewed)) : null, row, ask];
+  return [lead, rcNotReviewed(v), row, ask];
+}
+
+// Returns: the line saying its result was not reviewed by a model of another family, or null.
+function rcNotReviewed(v){
+  if (!v.not_reviewed) return null;
+  const p = el('p', 'problem', 'Not reviewed: ' + sentence(v.not_reviewed)); p.dataset.part = 'entry-run-not-reviewed';
+  return p;
 }
 
 // Reject (from ⋯): the run ends and nothing is kept.
@@ -447,7 +454,7 @@ function crFinishParts(v, f, ctx){
       const explain = (v.explain || {}).enabled ? rcExplainRow(v, ctx) : null;
       if (explain) more.push(['Explain this', () => explain.open(), false, 'rc-explain-open']);
       return [head(title + ' is done. ' + (f.all_passed ? 'Everything passed.' : 'Not everything passed.')),
-        text(rcDoneText(f)), v.not_reviewed ? el('p', 'problem', 'Not reviewed: ' + sentence(v.not_reviewed)) : null,
+        text(rcDoneText(f)), rcNotReviewed(v),
         row(approve, rcButton('Ask for changes', 'ghost small', () => ask.open(), {part: 'rc-ask-changes'}), see(), rcMore(more)), ask, explain];
     }
     case 'approving': return [uiWorkingLine('p', 'Approved. Putting the change on its branch…')];
