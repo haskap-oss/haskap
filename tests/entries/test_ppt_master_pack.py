@@ -270,7 +270,8 @@ def test_its_picture_backends_and_accounts_are_wired(tmp_path, monkeypatch):
         ("gemini", "GEMINI_BASE_URL", "GEMINI_API_KEY"),
         ("openrouter", "OPENROUTER_BASE_URL", "OPENROUTER_API_KEY")]
     assert m.network.gemini and m.pack.accounts_env == ".ppt-master/.env"
-    assert {"fal", "bfl", "ideogram", "stability", "replicate", "elevenlabs"} <= set(m.accounts)
+    assert {"fal", "bfl", "ideogram", "stability", "replicate", "tencent", "volcengine",
+            "elevenlabs"} <= set(m.accounts)
     env = entry_run.route_env(m.pack.tool_routes, {"gemini": "hx-g", "openrouter": "hx-o"})
     assert env["GEMINI_API_KEY"] == "hx-g" and env["OPENROUTER_API_KEY"] == "hx-o"
     scratch = tmp_path / "scratch"

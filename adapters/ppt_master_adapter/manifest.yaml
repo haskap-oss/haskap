@@ -18,8 +18,8 @@
 # ElevenLabs and MiniMax on the person's own accounts), its AI pictures (its OpenAI backend at
 # Haskap's image route, network.images, paid by the person's OpenAI API key or OpenRouter key;
 # its Gemini and OpenRouter backends at Haskap's Gemini and OpenRouter routes, pack.tool_routes;
-# its fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax and
-# ModelScope backends on the person's own accounts, connected on its page, their keys in its
+# its fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax,
+# ModelScope, Tencent and Volcengine backends on the person's own accounts, connected on its page, their keys in its
 # run's own ~/.ppt-master/.env, pack.accounts_env), its picture search (Openverse and
 # Wikimedia need no key) and page fetching through the public-web way out, and its local web
 # editor (flask), opened through the run's live preview. Its PDF and notebook converters are
@@ -97,7 +97,7 @@ network:
 # Its picture and voice services on the person's own accounts (harness.entries.accounts),
 # connected on its page's Setup: each billed to that account by its service.
 accounts: [fal, bfl, ideogram, stability, replicate, siliconflow, minimax, modelscope,
-           elevenlabs]
+           tencent, volcengine, elevenlabs]
 sandbox:
   workspace: rw
   # Its local web editor (flask), opened by the person from the run's page while it runs.
@@ -124,7 +124,7 @@ risk:
     - Its host runs ppt-master's Python scripts on the slides it writes, inside the sandbox; each command is checked before it runs.
     - "It reaches the public web through Haskap's way out: its narration sends each slide's notes to Microsoft's free speech service, and its picture search and page fetching read public sites; every connection is recorded."
     - "Its AI pictures are made with OpenAI's image models (paid by your OpenAI API key, or your OpenRouter key without one), Gemini's (your Gemini API key) or OpenRouter's (your OpenRouter key), each reserved and charged inside the run's spending limit."
-    - "With your own fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax, ModelScope or ElevenLabs account connected on its page, it makes pictures or narration there: those services bill your account directly, outside Haskap's spending limit, and their keys are in its host's sandbox for the run, where its agent can read them."
+    - "With your own fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax, ModelScope, Tencent Cloud TokenHub, Volcengine or ElevenLabs account connected on its page, it makes pictures or narration there: those services bill your account directly, outside Haskap's spending limit, and their keys are in its host's sandbox for the run, where its agent can read them."
 tests:
   offline: [tests/entries/test_ppt_master_pack.py]
   live: [claude_sub, chatgpt_sub]
