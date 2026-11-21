@@ -646,11 +646,16 @@ class Broker:
             mounts += _workdir_mounts(pack_entry, str(req.get("workdir") or ""), rw)
         if pack_m is not None and pack_m.pack is not None and pack_m.pack.clients:
             # The host agents' clients its scripts start as commands (pack.clients: skill-
-            # creator's `claude -p`), under Haskap's controls, on the pack's tool route.
+            # creator's `claude -p`, second-opinion's `codex exec`), under Haskap's controls, on
+            # the pack's tool route.
             if remote:
-                raise Refused(f"{pack_m.name}'s scripts start the pinned Claude Code, which "
-                              "Haskap gives only on this computer so far")
-            more, client_env = _client_mounts(pack_entry, self.base)
+                raise Refused(f"{pack_m.name}'s scripts start a pinned host agent's client, "
+                              "which Haskap gives only on this computer so far")
+            import secrets
+
+            home = self.private_tmp.with_name(
+                f"{self.private_tmp.name}.nested-codex-{secrets.token_hex(4)}")
+            more, client_env = _client_mounts(pack_entry, self.base, env=env, home=home)
             pack_mounts = [*pack_mounts, *more]
             env.update(client_env)
         if pack_mounts:
@@ -1689,13 +1694,30 @@ def _pack_tool_mounts(req: dict, base: Path | None):
 #   Code's folder read-only at its own path, its sha256 checked first, and `claude` in
 #   packs.TOOLS_INSIDE a link to adapters/_shared/injail/nested_claude.py, told the binary,
 #   the pack's anthropic tool route's variables and Haskap's quiet settings for it
-#   (harness.subscription.claude_code.QUIET); ([], {}) for a pack with none.
-# Errors: Refused when the pinned Claude Code is not installed, or is not the published build.
-def _client_mounts(pack, base: Path | None = None) -> tuple[list[tuple[str, ...]],
-                                                           dict[str, str]]:
+#   (harness.subscription.claude_code.QUIET); for "codex", the pinned Codex the same way
+#   (_codex_client_mounts); ([], {}) for a pack with none. ``env`` is the host's environment
+#   so far (read, never changed) and ``home`` a folder of the run's own, not yet made, for the
+#   nested Codex's placeholder home.
+# Errors: Refused when a pinned client is not installed, or is not the published build.
+def _client_mounts(pack, base: Path | None = None, env: dict | None = None,
+                   home: Path | None = None) -> tuple[list[tuple[str, ...]], dict[str, str]]:
     p = pack.manifest.pack if pack is not None else None
-    if p is None or "claude-code" not in p.clients:
+    if p is None or not p.clients:
         return [], {}
+    mounts, out = [], {}
+    if "claude-code" in p.clients:
+        mounts, out = _claude_client_mounts(pack, base)
+    if "codex" in p.clients:
+        more, more_env = _codex_client_mounts(pack, base, env or {}, home)
+        mounts, out = [*mounts, *more], {**out, **more_env}
+    return mounts, out
+
+
+# Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts `claude`
+#   (_client_mounts).
+def _claude_client_mounts(pack, base: Path | None = None) -> tuple[list[tuple[str, ...]],
+                                                                   dict[str, str]]:
+    p = pack.manifest.pack
     from harness.entries import packs
     from harness.paths import harness_root
     from harness.subscription import claude_code as cc
@@ -1717,6 +1739,59 @@ def _client_mounts(pack, base: Path | None = None) -> tuple[list[tuple[str, ...]
     return [("--ro-bind", str(home), str(home)),
             ("--ro-bind", str(wrapper.parent.resolve()), str(wrapper.parent.resolve())),
             ("--symlink", str(wrapper.resolve()), f"{packs.TOOLS_INSIDE}/claude")], env
+
+
+# Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts `codex`
+#   (_client_mounts): the pinned Codex's folder read-only at its own path (only the declared
+#   build, its marker checked: harness.runtime.toolchains.codex), `codex` in
+#   packs.TOOLS_INSIDE a link to adapters/_shared/injail/nested_codex.py, told the binary, the
+#   pack's openai tool route's variables and the settings Haskap gives it
+#   (adapters/codex_adapter/runner.nested_settings: its provider Haskap's proxy, its hook, its
+#   features); and a placeholder home (packs.NESTED_CODEX_HOME, read-only, written in ``home``)
+#   holding only the placeholder sign-in for the way the run reaches OpenAI's models
+#   (HASKAP_NESTED_CODEX_ACCOUNT in ``env``, set by harness.entries.run: "chatgpt" when the
+#   route is answered by the ChatGPT plan), named as CODEX_HOME unless the host has its own.
+# Errors: Refused when the pinned Codex is not installed, or its home cannot be written.
+def _codex_client_mounts(pack, base: Path | None, env: dict,
+                         home: Path | None) -> tuple[list[tuple[str, ...]], dict[str, str]]:
+    from adapters._shared.injail import nested_codex
+    from adapters.codex_adapter.runner import nested_settings
+    from harness.entries import packs
+    from harness.paths import harness_root
+    from harness.runtime import toolchains
+
+    found = toolchains.codex()
+    if found is None:
+        raise Refused(f"{pack.manifest.name}'s scripts run the pinned Codex, which is not "
+                      "installed (install Codex from the Catalog)")
+    if home is None:
+        raise Refused(f"{pack.manifest.name}'s scripts run the pinned Codex, and no folder was "
+                      "given for its home")
+    route = next(r for r in pack.manifest.pack.tool_routes if r.provider == "openai")
+    wrapper = (base or harness_root()) / "adapters" / "_shared" / "injail" / "nested_codex.py"
+    shared = wrapper.parent.resolve()
+    hook = f"/usr/bin/python3 -I {shared / 'pretooluse_hook.py'} {shared}"
+    account = "chatgpt" if env.get("HASKAP_NESTED_CODEX_ACCOUNT") == "chatgpt" else "apikey"
+    try:
+        home.mkdir(mode=0o700)
+        fd = os.open(home / "auth.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(nested_codex.placeholder_auth(account), fh)
+    except OSError as exc:
+        raise Refused(f"the nested Codex's home could not be made: {exc.strerror}") from exc
+    out = {"HASKAP_NESTED_CODEX": str(Path(found["binary"]).resolve()),
+           "HASKAP_NESTED_CODEX_ROUTE": json.dumps([route.base_url_env, route.key_env]),
+           "HASKAP_NESTED_CODEX_ACCOUNT": account,
+           "HASKAP_NESTED_CODEX_CONFIG": json.dumps(nested_settings(
+               f"http://127.0.0.1:{PROXY_PORT}", route.key_env, hook))}
+    if "CODEX_HOME" not in env:
+        out["CODEX_HOME"] = packs.NESTED_CODEX_HOME
+    codex_home = Path(found["home"]).resolve()
+    return [("--ro-bind", str(codex_home), str(codex_home)),
+            ("--ro-bind", str(shared), str(shared)),
+            ("--ro-bind", str(home.resolve()), packs.NESTED_CODEX_HOME),
+            ("--symlink", str(wrapper.resolve()), f"{packs.TOOLS_INSIDE}/codex")], out
 
 
 # Returns: The jail arguments binding each of pack ``pack``'s working-copy packages

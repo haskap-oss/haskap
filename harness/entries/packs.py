@@ -410,6 +410,12 @@ def plugin_problems(pack: registry.Entry) -> list[str]:
 # The folder inside a host's jail holding one link per tool a pack gives it (each named by
 # its command, leading to the program in the pack's installation), first on the host's PATH.
 TOOLS_INSIDE = "/run/haskap-pack-tools"
+# Where a pack whose scripts start the pinned Codex (pack.clients "codex") finds its read-only
+# placeholder home in its host's jail: CODEX_HOME for its scripts, holding only a placeholder
+# sign-in (adapters/_shared/injail/nested_codex.placeholder_auth), so a script that checks how
+# Codex is signed in before it runs it (`codex login status`, an auth.json there) sees the
+# run's way to OpenAI's models.
+NESTED_CODEX_HOME = "/run/haskap-nested-codex"
 
 
 # Returns: (the pack's installation, each tool it gives its host as (command name, program
