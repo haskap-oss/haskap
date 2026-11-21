@@ -34,7 +34,10 @@ entry_points:
     timeout_s: 3600
 models:
   protocol: anthropic-messages
-  env: {base_url: ANTHROPIC_BASE_URL, key: ANTHROPIC_API_KEY}
+  # Its grant token as ANTHROPIC_AUTH_TOKEN (which Claude Code reads before an API key, with
+  # its base URL), so a skill pack whose tools read ANTHROPIC_API_KEY (a tool route) gets its
+  # own grant there (adapters/claude_code_adapter/runner.py, client_env).
+  env: {base_url: ANTHROPIC_BASE_URL, key: ANTHROPIC_AUTH_TOKEN}
   connections:
     api_key: proxy
     openrouter: rehost
