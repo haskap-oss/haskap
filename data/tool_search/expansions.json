@@ -3735,6 +3735,15 @@
     "People ask for this when assessing whether a genetic variant is likely pathogenic using public sources."
    ]
   },
+  "scientific-skills/generate-image": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want an AI-generated image: a photo, illustration, artwork, concept art, a logo or a visual for a poster or presentation.",
+    "People ask for this when editing an existing picture or combining several reference images into one with an AI model such as Gemini, Seedream, Recraft or GPT-Image.",
+    "People ask for this when asking which image models are available through OpenRouter, or previewing a request with a dry run before spending anything.",
+    "People ask for this when needing a visual that is not a technical diagram, such as a flowchart or a circuit."
+   ]
+  },
   "scientific-skills/geniml": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -3822,6 +3831,15 @@
     "People ask for this when searching CT, MR, PET radiology or pathology slide collections in DICOM format with SQL on metadata.",
     "People ask for this when checking licensing, citations and visualizing cancer imaging datasets for AI training.",
     "People ask for this when needing open medical imaging data with no login."
+   ]
+  },
+  "scientific-skills/infographics": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when creating an infographic from numbers or facts: a statistical summary, a timeline, a comparison or a process.",
+    "People ask for this when wanting data turned into a clear visual for a report, marketing piece or presentation, with a choice of layout and style.",
+    "People ask for this when checking an infographic for quality and accuracy against its sources, and having it redrawn if it falls short.",
+    "People ask for this when asking for an accessible, colour-safe design to explain something visually."
    ]
   },
   "scientific-skills/iso-standards-readiness": {
@@ -4272,6 +4290,15 @@
     "People ask for this when preparing specific aims, budgets, broader impacts, review criteria compliance and resubmissions.",
     "People ask for this when making compliance matrices or critiquing a proposal draft.",
     "People ask for this when applying for federal research funding."
+   ]
+  },
+  "scientific-skills/research-lookup": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when gathering literature, references and background evidence for a scientific manuscript or research brief.",
+    "People ask for this when they want a large set of verified academic references, such as sixty, with sources checked and retracted papers flagged.",
+    "People ask for this when looking for studies that support or contradict a scientific claim, or a map from each claim to its sources.",
+    "People ask for this when asking for current studies, methods, mechanisms, limitations and research gaps in a field before starting to write."
    ]
   },
   "scientific-skills/scanpy": {
