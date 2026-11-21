@@ -43,11 +43,11 @@ def test_its_release_and_the_skills_it_offers():
         "v2.9.1", "a2cbb1cc004014493dfe3dcd043f8f3a18134f86", "MIT")
     assert {s.name for s in m.pack.skills} == OFFERED
     # Kept but not offered, for the reason its manifest gives: paper-2-web runs Paper2All, a
-    # project of its own not imported.
+    # project of its own that publishes no licence, so it cannot be imported.
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
     assert kept - OFFERED == {"paper-2-web"}
     text = (e.adapter_dir / "manifest.yaml").read_text()
-    assert "* paper-2-web:" in text
+    assert "* paper-2-web:" in text and "it has no licence" in text
     # scholar-evaluation's SKILL.md has no front matter: its host is given Haskap's copy of the
     # folder with the name and description derived from its first heading and paragraph,
     # outside the pinned source, which is unchanged.

@@ -19,7 +19,11 @@
 # paragraph and gives its host a copy of the folder with them (harness.entries.packs
 # .derived_skill), the pinned source unchanged. Kept but not offered:
 # * paper-2-web: it runs Paper2All (YuhangChen1/Paper2All), a separate project it clones and
-#   installs at run time, with a 48 GB GPU for its videos; Paper2All is not imported here.
+#   installs at run time. Paper2All cannot be imported: at its only published commit
+#   (0639654f6dc023c0372de5e7f0484e03e5b25c25, checked 2026-11-20) it has no licence (no
+#   licence file at its root, none named in its README; only its bundled hallo2 folder is MIT),
+#   so it may not be redistributed, in catalog_upstream/ or nonfree_upstream/. It is offered
+#   once Paper2All publishes a licence that allows redistribution.
 # Not imported: document-skills (Anthropic's proprietary licence: not open source).
 #
 # What its skills need, all pinned in its installation:
