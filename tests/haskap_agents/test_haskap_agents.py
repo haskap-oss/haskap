@@ -232,8 +232,10 @@ def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):
     setup = view["setup"]
     assert setup["model"] == CHATGPT and setup["max_usd"] == 12.0
     assert setup["memory"] is True and setup["notes"] == ["Which language? Python"]
-    # Spreading the models is the composer's Spread models pill (off here), not a question.
-    assert "spread_reviewers" not in setup and view["spread"] is False
+    # Spreading the models is the composer's Spread models pill or the general switch on Agents
+    # and workflows (off here), not a question; a new conversation saves no value of its own.
+    from harness.haskap_agents import spread
+    assert "spread_reviewers" not in setup and spread.is_on(view) is False
     assert planner.modifiers_of(view) == []
     assert planner.chips_of(view) == ["Project memory"]
     t = view["task"]
@@ -578,7 +580,7 @@ def test_a_mention_brings_a_guest_in_once_there_is_a_task(tmp_path):
     with pytest.raises(conversation.AgentError):
         groupchat.dismiss(cid, "critic", root=tmp_path)
     # With a task, @Critic invites it: it joins, speaks, and stays.
-    cid2, op2, made = _proposed(tmp_path / "two", [[("call", "give_verdict", {
+    cid2, op2, _made = _proposed(tmp_path / "two", [[("call", "give_verdict", {
         "verdict": "agree", "summary": "Fine."}), ("text", "ok")]])
     view = groupchat.post(cid2, "@Critic ok?", root=tmp_path / "two", opener=op2)
     said = [m["text"] for m in view["messages"] if m["who"] == "system"]
