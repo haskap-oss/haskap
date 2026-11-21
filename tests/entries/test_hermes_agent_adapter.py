@@ -101,7 +101,8 @@ def test_its_manifest_pin_placement_risk_and_controls():
     # Its browser is Haskap's pinned relay browser; its own display for computer use, whose
     # desktop driver is pinned; it runs on every platform.
     assert m.sandbox.needs == ("browser", "display") and m.sandbox.home is True
-    assert m.sandbox.browser == "" and m.install.toolchains == ("cua_driver",)
+    assert m.sandbox.browser == ""
+    assert m.install.toolchains == ("cua_driver", "zig", "cmake", "ninja")
     assert m.platforms == ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64")
     assert m.compute.machine is True
     # Its own accounts, its gateway service and its scheduled jobs' entry point.
@@ -1245,7 +1246,63 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     assert plan.env["UV_NO_INDEX"] == "1"
     assert plan.env["UV_FIND_LINKS"] == str(ctx.install_dir / runner.BUILD_WHEELS)
     assert plan.env["HASKAP_EXTRAS_BUILD_WHEELS"] == plan.env["UV_FIND_LINKS"]
-    assert plan.env["CC"] == "cc" and plan.env["CXX"] == "c++"
+    # Its builds' compilers are the pinned Zig's, CMake's and Ninja's, never the computer's.
+    from harness.runtime import toolchains
+
+    bin_dir = ctx.scratch / runner.BUILD_BIN
+    zig = toolchains.pinned_tool_home("zig") / toolchains.declared()["zig"]["binary"]
+    assert plan.env["CC"] == str(bin_dir / "cc") and plan.env["CXX"] == str(bin_dir / "c++")
+    assert (bin_dir / "cc").read_text() == f"#!/bin/sh\nexec {zig} cc \"$@\"\n"
+    assert (bin_dir / "g++").read_text() == f"#!/bin/sh\nexec {zig} c++ \"$@\"\n"
+    assert (bin_dir / "ar").read_text().endswith(" ar \"$@\"\n")
+    assert plan.env["LDSHARED"] == f"{bin_dir / 'cc'} -pthread -shared"
+    assert plan.env["CMAKE_GENERATOR"] == "Ninja"
+    assert plan.env["CMAKE_MAKE_PROGRAM"].endswith("/ninja")
+    assert plan.env["CMAKE_TOOLCHAIN_FILE"] == str(runner.HERE / "build-toolchain.cmake")
+    assert plan.env["ZIG_GLOBAL_CACHE_DIR"] == str(kept / "python-extras" / "zig-cache")
+    path = plan.env["PATH"].split(":")
+    assert path.index(str(bin_dir)) < path.index("/usr/bin")
+    for name in ("zig", "cmake", "ninja"):
+        assert toolchains.pinned_tool_home(name) in plan.ro
+    # A solve run still sees the computer's own tools; its extras run does not.
+    assert plan.system_build_tools is True
+
+
+def test_its_build_toolchain_is_pinned_for_every_platform():
+    import re
+
+    import yaml
+
+    from harness.runtime import toolchains
+
+    m = _entry().manifest
+    assert m.install.toolchains == ("cua_driver", "zig", "cmake", "ninja")
+    assert {"zig", "cmake", "ninja"} <= set(toolchains.PINNED_TOOLS)
+    raw = yaml.safe_load((HERE / "config" / "toolchains.yaml").read_text())
+    for name, version in (("zig", "0.17.1"), ("cmake", "4.4.4"), ("ninja", "1.13.2")):
+        decl = raw[name]
+        assert decl["version"] == version
+        builds = [decl, decl["aarch64"], decl["darwin-arm64"], decl["darwin-x64"]]
+        for b in builds:
+            assert re.fullmatch(r"[0-9a-f]{64}", b["sha256"]) and b["url"].startswith("https://")
+            assert version in b["url"] and b.get("binary", decl["binary"])
+        assert len({b["url"] for b in builds}) >= 3, name
+
+
+def test_its_extras_run_hides_the_computers_own_build_tools(monkeypatch):
+    from harness.entries import broker
+
+    covers = broker._without_build_tools()
+    bound = {a[2] for a in covers if a[0] == "--ro-bind"}
+    assert all(a[1] == "/dev/null" for a in covers if a[0] == "--ro-bind")
+    # Every compiler and build program this computer has, by its real file, and its headers.
+    for name in ("gcc", "g++", "cc", "c++", "cmake", "make", "ld"):
+        found = shutil.which(name, path="/usr/bin:/usr/local/bin")
+        if found:
+            assert os.path.realpath(found) in bound, name
+    if os.path.isdir("/usr/include"):
+        assert ("--tmpfs", "/usr/include") in covers
+    assert "/usr/bin/python3" not in bound and os.path.realpath("/usr/bin/python3") not in bound
 
 
 def test_its_extras_entry_point_installs_the_extra_setup_asked_for(tmp_path, monkeypatch):
@@ -1264,6 +1321,7 @@ def test_its_extras_entry_point_installs_the_extra_setup_asked_for(tmp_path, mon
     (ctx.install_dir / "venv" / "bin").mkdir(parents=True)
     (ctx.install_dir / "venv" / "bin" / "python").write_text("")
     plan = runner.RUNNER.prepare(ctx)
+    assert plan.system_build_tools is False
     inner = plan.argv[plan.argv.index("sh", 3) + 1:]
     assert inner[1:] == ("-I", str(runner.HERE / "extras.py"), "pip", "install",
                          "--haskap-request-file", str(tmp_path / "task.md"))
@@ -1333,20 +1391,44 @@ def _live() -> None:
 
 @pytest.mark.slow
 @pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
-def test_its_extras_run_builds_a_source_only_extra_in_its_jail():
+def test_its_extras_run_builds_source_only_extras_with_the_pinned_toolchain_alone():
     _live()
     from adapters.hermes_agent_adapter import extras
 
     with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
         kept = Path(t) / "kept"
         with haskap(Path(t) / "config", kept, {}):
+            # pilk (C, setuptools) and python-olm (C++ through CMake and cffi), the computer's
+            # own compilers hidden from the jail.
             outcome = run_once(Path(t) / "run", StandIn, Checker(), point="extras",
-                               task="hermes-agent[silk]\n", timeout_s=1800)
+                               task="hermes-agent[silk] python-olm\n", timeout_s=1800)
         assert outcome.status == "completed", outcome
+        assert "the computer's own compilers are hidden from this jail" in outcome.detail
+        assert "/build-bin/cc" in outcome.detail
         assert "pilk 0.2.4 (built from its source" in outcome.detail
-        (row,) = [r for r in extras.listing(kept, None)["installed"] if r["name"] == "pilk"]
-        assert row["source"] is True
-        assert list((extras.site_dir(kept) / "pilk").glob("_pilk*.so"))
+        assert "python-olm 3.2.16 (built from its source" in outcome.detail
+        rows = {r["name"]: r for r in extras.listing(kept, None)["installed"]}
+        assert rows["pilk"]["source"] is True and rows["python-olm"]["source"] is True
+        site = extras.site_dir(kept)
+        built = [*(site / "pilk").glob("_pilk*.so"), *site.glob("_libolm*.so")]
+        assert len(built) == 2, built
+        # Made by the pinned Zig's Clang, nothing of GCC's in them.
+        for so in built:
+            data = so.read_bytes()
+            assert b"clang version" in data and b"GCC: (" not in data, so
+        # And they work in its next run.
+        used, _s, _q = scenario(Path(t) / "use", kept=kept, connected={}, steps=[
+            ("execute_code", {"code": USE_BUILT}), None])
+        assert used.status == "completed", used
+        assert _read(Path(t) / "use" / "ws" / "built.txt") == "olm account ok; pilk ok", \
+            _read(Path(t) / "use" / "ws" / "built.txt")
+
+
+USE_BUILT = ("import olm, pilk\n"
+             "a = olm.Account()\n"
+             "assert a.identity_keys['curve25519']\n"
+             "assert callable(pilk.encode)\n"
+             "open('built.txt', 'w').write('olm account ok; pilk ok')\n")
 
 
 ASK_OWN = ("import pm\n"

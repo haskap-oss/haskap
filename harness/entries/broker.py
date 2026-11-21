@@ -166,6 +166,51 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named
     return out, make
 
 
+# The computer's own build tools a plan may have hidden (LaunchPlan.system_build_tools False):
+# programs by name in the system's program folders (and versioned or target-prefixed
+# variants: gcc-15, x86_64-linux-gnu-g++-15), and the folders of its C headers, compilers
+# (GCC's, LLVM's) and CMake's modules.
+SYSTEM_BUILD_TOOLS = ("cc", "c++", "gcc", "g++", "cpp", "c89", "c99", "clang", "clang++",
+                      "clang-cpp", "ld", "ld.bfd", "ld.gold", "ld.lld", "lld", "as", "ar",
+                      "ranlib", "nm", "strip", "objcopy", "cmake", "ctest", "cpack", "make",
+                      "gmake", "ninja", "meson", "zig", "tcc", "pcc")
+SYSTEM_BUILD_TOOL_VARIANT = re.compile(
+    r"^(?:[a-z0-9_]+-[a-z0-9_]+-[a-z0-9_]+-)?(?:gcc|g\+\+|cpp|c\+\+|cc|clang|clang\+\+|ld|as|"
+    r"ar|ranlib|gcc-ar|gcc-nm|gcc-ranlib|lto-dump)(?:-\d+(?:\.\d+)*)?$")
+SYSTEM_BUILD_FOLDERS = ("/usr/include", "/usr/local/include", "/usr/lib/gcc", "/usr/libexec/gcc",
+                        "/usr/lib/gcc-cross", "/usr/lib/clang", "/usr/share/cmake")
+
+
+# Returns: The bwrap arguments hiding the computer's own build tools from a jail, after its
+#   system binds: each such program's real file (reached through any links, so every name for
+#   it goes) bound over with an empty device, and each such folder covered empty, read-only.
+def _without_build_tools() -> list[tuple[str, ...]]:
+    files: set[str] = set()
+    folders: set[str] = set()
+    for d in ("/usr/bin", "/usr/local/bin", "/usr/sbin"):
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for name in names:
+            if name in SYSTEM_BUILD_TOOLS or SYSTEM_BUILD_TOOL_VARIANT.match(name):
+                real = os.path.realpath(os.path.join(d, name))
+                if real.startswith("/usr/") and os.path.isfile(real):
+                    files.add(real)
+    for d in SYSTEM_BUILD_FOLDERS:
+        if os.path.isdir(d) and not os.path.islink(d):
+            folders.add(d)
+    for parent, prefix in (("/usr/share", "cmake-"), ("/usr/lib", "llvm-")):
+        for d in os.listdir(parent) if os.path.isdir(parent) else ():
+            if d.startswith(prefix) and os.path.isdir(f"{parent}/{d}") \
+                    and not os.path.islink(f"{parent}/{d}"):
+                folders.add(f"{parent}/{d}")
+    out: list[tuple[str, ...]] = [("--ro-bind", "/dev/null", f) for f in sorted(files)]
+    for d in sorted(folders):
+        out += [("--tmpfs", d), ("--remount-ro", d)]
+    return out
+
+
 # Returns: The system Python the forwarder runs with inside the jail.
 # Returns: The text of small file ``path`` (a token a stack's step left in its state folder),
 #   stripped, or "" when it is not there, is a link, or is larger than 64 KB.
@@ -746,6 +791,10 @@ class Broker:
                 # wrapper, which asks this service first.
                 signin = signin_hold.Service(self.private_tmp)
                 mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
+        if plan.get("no_system_build_tools"):
+            # Its builds use only the pinned toolchain it is given: the computer's own
+            # compilers and build tools are not there.
+            mounts += _without_build_tools()
         mounts += covers
         layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=forward, root=root,
                                root_ro=bool(plan.get("hidden")))

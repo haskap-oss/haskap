@@ -11,9 +11,11 @@
 #   lock records, inside its jail (the sandbox its own code runs in): its build requirements come
 #   only from its lock, or, for a build tool its lock does not pin, from build-tools.lock beside
 #   this file (each wheel pinned by sha256 the same way); the build runs its build backend
-#   (PEP 517) in a process of its own Python with nothing else on its path, with the system's C
-#   and C++ compiler and CMake as its jail shows them (CMAKE_POLICY_VERSION_MINIMUM set as Hermes
-#   sets it for python-olm), and the wheel it makes is unpacked into the layer like any other.
+#   (PEP 517) in a process of its own Python with nothing else on its path, with the pinned
+#   build toolchain the runner names (Zig as its C and C++ compiler, CMake with Ninja; in its
+#   extras run the computer's own compilers are hidden from its jail; CMAKE_POLICY_VERSION_MINIMUM
+#   set as Hermes sets it for python-olm), and the wheel it makes is unpacked into the layer
+#   like any other.
 #   Anything not in its lock (a package it does not pin, a version it does not pin, a URL, a
 #   file, a requirements file, a package with neither a wheel for this platform nor a source
 #   archive, a build requirement nothing pins) is refused whole, saying why (a package its lock
@@ -329,13 +331,22 @@ def _run_hook(python: str, benv: Path, src: Path, backend: str, bpath: list[str]
     line = next((x for x in reversed(proc.stdout.splitlines()) if x.startswith("HASKAP-HOOK ")),
                 None)
     if proc.returncode or line is None:
+        # Its whole output kept beside the layer (build-logs/), the newest build's per package.
+        home = os.environ.get("HASKAP_EXTRAS_HOME", "")
+        if home:
+            with contextlib.suppress(OSError):
+                logs = Path(home) / LAYER / "build-logs"
+                logs.mkdir(parents=True, exist_ok=True)
+                (logs / f"{src.name}.log").write_text(proc.stdout + "\n" + proc.stderr,
+                                                      encoding="utf-8")
         raise BuildFailed(f"its build failed ({hook}, exit {proc.returncode}): {tail}")
     return json.loads(line[len("HASKAP-HOOK "):])
 
 
-# The environment of a source build: its own (in its jail), with the system's C and C++
-# compiler named (its Python was built with another), CMake's old-minimum policy as Hermes sets
-# it (pm/environment.py), and no PYTHONPATH (the build sees only its build environment).
+# The environment of a source build: its own (in its jail: the pinned toolchain's CC, CXX,
+# LDSHARED and CMake generator, runner.build_toolchain; else the system's cc, as its Python was
+# built with another), CMake's old-minimum policy as Hermes sets it (pm/environment.py), and no
+# PYTHONPATH (the build sees only its build environment).
 def _build_env(work: Path) -> dict:
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
     env.setdefault("CC", "cc")
@@ -632,6 +643,16 @@ def listing(home: Path, lock_path: Path | None) -> dict:
             "own": own_installer_extras(home)}
 
 
+# Returns: A line saying which C compiler a source build here uses and whether the computer's
+#   own compilers can be seen (in its extras run they are hidden from its jail).
+def toolchain_said() -> str:
+    cc = os.environ.get("CC", "cc")
+    own = [n for n in ("gcc", "g++", "cc", "c++", "clang", "cmake", "make")
+           if shutil.which(n, path="/usr/bin:/usr/local/bin:/bin")]
+    return (f"Source builds use {cc}; the computer's own compilers are "
+            + (f"visible here ({', '.join(own)})." if own else "hidden from this jail."))
+
+
 # The pip on its PATH in its jail: `pip install NAME...` installs from its uv.lock into the layer
 # (options it does not need are refused with the rest), `pip list` shows the layer.
 # Returns: Its exit status.
@@ -653,9 +674,11 @@ def pip_main(argv: list[str]) -> int:
     args = list(argv[1:])
     entry_point = args[:1] == ["--haskap-request-file"] and len(args) == 2
     if entry_point:
-        # The extras entry point: the request Setup wrote for it.
+        # The extras entry point: the request Setup wrote for it, and the toolchain a source
+        # build of it would use (said in its run's record).
         args = Path(args[1]).read_text(encoding="utf-8").split()
         argv = ["install", *args]
+        print(toolchain_said())
     names = [a for a in args if a not in ("-q", "--quiet", "-U", "--upgrade",
                                           "--no-input", "--disable-pip-version-check")]
     flags = [a for a in names if a.startswith("-")]

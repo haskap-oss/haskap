@@ -131,11 +131,13 @@ def hermes_agent() -> bool:
             ok = False
     # Its Python extras, live: Setup's extras run building a source-only extra, and a tool
     # asking its own installer for a missing one, which the next run has.
-    from tests.entries.test_hermes_agent_adapter import (
-        test_a_tool_asking_its_own_installer_for_an_extra_gets_it as own_installer,
-        test_its_extras_run_builds_a_source_only_extra_in_its_jail as source_build)
+    from tests.entries import test_hermes_agent_adapter as hermes
 
-    for name, check in (("a source-only extra built in its jail", source_build),
+    own_installer = hermes.test_a_tool_asking_its_own_installer_for_an_extra_gets_it
+    source_build = getattr(
+        hermes, "test_its_extras_run_builds_source_only_extras_with_the_pinned_toolchain_alone")
+
+    for name, check in (("source-only extras built with the pinned toolchain alone", source_build),
                         ("a tool's own install of a missing extra", own_installer)):
         try:
             check()
