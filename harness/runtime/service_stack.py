@@ -10,6 +10,10 @@
 #     (harness.runtime.stack_holder): its steps reach one another on 127.0.0.1 and nothing
 #     else at all; Haskap's own side reaches a port of it only through a relay socket it
 #     names (the MCP gate, harness.entries.stack_gate), never the host's jail directly;
+#   * with ``egress`` (a gate's socket: manifest sandbox.stack.egress), its steps reach the
+#     hosts the manifest names, and only those, on port 443 through that gate (the run's way
+#     out, harness.entries.way_out.HostsGate, which records every connection), as a jail
+#     with a transparent way out does; nothing else leaves;
 #   * the steps see nothing of this computer but their images, the read-only folders of the
 #     adapter their manifest names, the run's state folder (what one step hands the next) and,
 #     for a job at the stack's end, the run's outputs folder;
@@ -42,6 +46,9 @@ HOLDER = Path(__file__).resolve().parent / "stack_holder.py"
 STOP_GRACE = 30.0
 # Every step's /etc/hosts: localhost alone, on both of the stack's loopback addresses.
 HOSTS = "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n"
+# A stack with egress: the loopback port its relay also serves as a plain proxy (a client that
+# honours a proxy setting), clear of its services' ports.
+EGRESS_PROXY_PORT = 18079
 
 
 class StackError(RuntimeError):
@@ -112,7 +119,7 @@ class Stack:
 
     def __init__(self, steps: list[Step], end: list[Step], *, work: Path, memory_mb: int,
                  relays: tuple[int, ...] = (), socket_dir: Path | None = None, emit=None,
-                 name: str = "stack") -> None:
+                 name: str = "stack", egress: Path | None = None) -> None:
         import tempfile
 
         self.steps, self.end = list(steps), list(end)
@@ -126,6 +133,9 @@ class Stack:
         self._dir = Path(tempfile.mkdtemp(prefix="hss-", dir=socket_dir))
         os.chmod(self._dir, 0o700)
         self.relays = {int(p): self._dir / f"p{int(p)}.sock" for p in relays}
+        self.egress = Path(egress) if egress is not None else None
+        # What is closed with it (its egress gate), each once, after its holder has stopped.
+        self.closers: list = []
         self._proc: subprocess.Popen | None = None
         self._events: queue.Queue = queue.Queue()
         self._watch: memory_limit.Watch | None = None
@@ -154,6 +164,12 @@ class Stack:
         spec = {"steps": [one(s) for s in self.steps], "end": [one(s) for s in self.end],
                 "relays": [{"socket": str(p), "port": port} for port, p in self.relays.items()],
                 "state": str(self.state)}
+        if self.egress is not None:
+            from harness.runtime import jail, netjail_forward
+
+            spec["egress"] = {"socket": str(self.egress), "forwarder": netjail_forward.__file__,
+                              "port": EGRESS_PROXY_PORT, "tcp": jail.WEB_TCP_PORT,
+                              "dns": jail.WEB_DNS_PORT}
         path = self.work / "stack.json"
         path.write_text(json.dumps(spec), encoding="utf-8")
         return path
@@ -283,6 +299,9 @@ class Stack:
             self.emit({"event": "adapter_control", "control": "stack_stopped",
                        "stack": self.name, "limit_mb": info.get("limit_mb"),
                        "peak_mb": info.get("peak_mb"), "exceeded": bool(info.get("oom"))})
+        for close in self.closers:
+            with contextlib.suppress(Exception):
+                close()
         for sock in self.relays.values():
             with contextlib.suppress(OSError):
                 sock.unlink()

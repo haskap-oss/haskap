@@ -196,11 +196,16 @@ keep its generated `assets/` directory beside the HTML file.
 In **Settings → Voice and look**, every theme is a tile drawn in its own style. A theme is a
 whole style, not only colors: light and dark colors, a material (Opal glass, Flat, Solid or
 Outlined), corners (Sharp, Slight, Rounded or Pill), borders, shadows, fonts and spacing, and a
-background. Opal (Pearl, Smoke, Midnight, Ocean) is one family; Graphite, Parchment, Swiss,
-Terminal, Paper and Poster are others. **Create a theme** opens a pop-up that walks through six
-pages with a live preview; your own themes can be edited, duplicated or deleted. The background is
-none by default; **Change background** picks an animation (Aurora, Silk, Tide, Dot grid,
-Fireflies) or a picture of your own, kept in this browser. Every theme shows the same Haskap logo
+background. Every theme has a real light and a real dark mode and follows your choice or the
+system's. Opal (pearl glass by day, smoky glass by night) and Opal · Ocean are the glass themes;
+Graphite, Parchment, Swiss, Terminal, Paper, Poster, Blueprint and Neon are others. The dots under
+a tile are its variants: other accents, or a warmer or cooler base. **Create a theme** opens a
+pop-up that walks through six pages with a live preview; **Describe a theme** lets Haskap's own
+model (the one chosen for Haskap, through Haskap's model proxy and its spending limit) make one
+from a few words, to adjust before saving. Your own themes can be edited, duplicated or deleted.
+The background is none by default; **Change background** picks an animation (Aurora, Silk, Tide,
+Dot grid, Fireflies, Gradient mesh, Constellation, Rain on glass, Contours, Bokeh) or a picture of
+your own, kept in this browser. Every theme shows the same Haskap logo
 and uses the fonts bundled with Haskap. Your choices stay local.
 
 The new-conversation screen uses the existing 350 greetings, selected for your

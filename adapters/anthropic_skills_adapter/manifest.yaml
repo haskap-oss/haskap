@@ -1,35 +1,49 @@
 # adapters/anthropic_skills_adapter/manifest.yaml
-# Anthropic Skills: five of Anthropic's own example skills (anthropics/skills) for design and
-# writing, run on a host agent, unmodified at the pinned commit in
-# catalog_upstream/anthropic-skills.
+# Anthropic Skills: Anthropic's own skills (anthropics/skills): Word, PowerPoint, Excel and PDF
+# files, design and writing, web pages and apps, MCP servers and new skills, run on a host
+# agent, unmodified at the pinned commit in catalog_upstream/anthropic-skills.
 # A skill pack (harness.entries.packs): its skills are offered read-only to a host agent
 # entry, which does the work under the host's adapter and Haskap's controls.
 #
-# Imported in part (scripts/upstream_import.py --keep): the five skills' folders, each with
-# its own LICENSE.txt (Apache-2.0; the repository has none at its root). canvas-design draws
-# its .png and .pdf pieces with code its host writes, on a small hash-locked Python
-# environment (requirements.in: Pillow, reportlab, numpy), first on its host's PATH
-# (pack.python). algorithmic-art's page loads p5.js from cdnjs when you open it in your
-# browser; the run itself reaches nothing.
-# Not offered (not imported), each for its reason:
-# * docx, xlsx, pptx, pdf: they need LibreOffice, pandoc and Node packages Haskap does not
-#   install (the catalog's Docling, OCRmyPDF and ppt-master cover documents and decks).
-# * skill-creator: its evaluations run model turns of their own (claude -p).
-# * web-artifacts-builder: it installs npm packages from the network at run time.
-# * webapp-testing: a browser and Playwright for Python (the catalog's Playwright Test does it).
-# * slack-gif-creator: made for Slack's emoji and GIF limits.
-# * brand-guidelines: Anthropic's own brand, not yours.
-# * doc-coauthoring: its folder carries no licence file.
-# * claude-api, mcp-builder, academy-guide, discernment-nudge: about building on or learning
-#   Anthropic's products, not a person's task.
+# Imported (scripts/upstream_import.py, 2026-11-20): every skill folder with its own
+# LICENSE.txt (Apache-2.0; the repository has none at its root); doc-coauthoring carries no
+# licence file and is not imported. All 18 imported skills are offered.
+# What they run, all pinned in its installation (each download by its project's own
+# published sha256; nothing downloaded is run while installing):
+# * LibreOffice 26.8.2 (The Document Foundation's own Linux build, its .deb set's data only)
+#   for docx, pptx and xlsx: PDF previews, legacy formats, formula recalculation. TDF builds
+#   it for Linux alone, so on a Mac those steps say LibreOffice is not there.
+# * pandoc 3.13 (its own static builds).
+# * qpdf 12.3.2 (Ubuntu 26.04's qpdf, on the system's libqpdf30), pdftoppm (Ubuntu 26.04's
+#   poppler-utils, on the system's libpoppler) and Tesseract 5.5.0
+#   (Ubuntu 26.04's tesseract-ocr, on the system's libtesseract5, with tessdata_fast's English
+#   and orientation data), on 64-bit Intel and AMD Linux.
+# * Node 24.21.0 (the release Haskap pins) with the Node packages docx, pptx and pdf say are
+#   preinstalled (package.json, package-lock.json: docx, pptxgenjs, react, react-dom,
+#   react-icons, sharp, pdf-lib, pdfjs-dist, jszip), found by require() from any script; pnpm
+#   10.34.7 for web-artifacts-builder.
+# * A hash-locked Python (requirements.in): Pillow, reportlab, numpy, openpyxl, pandas,
+#   markitdown, python-pptx, lxml, pypdf, pdfplumber, pypdfium2, pytesseract, Playwright and
+#   the rest; Playwright's own headless Chrome build (156.0.8078.4) for webapp-testing, on
+#   64-bit Intel and AMD Linux.
+# Network (network.hosts): web-artifacts-builder and mcp-builder install npm and Python
+# packages for the projects they make (the npm registry, PyPI); nothing else. algorithmic-art's
+# page loads p5.js from cdnjs when you open it in your browser.
+# mcp-builder's evaluation harness asks Anthropic's API itself (the anthropic SDK): where the
+# run's host is Claude Code on an Anthropic API key, that host's own ANTHROPIC_BASE_URL and key
+# (Haskap's proxy, a grant of the run) are what it finds; on a sign-in plan no key is given
+# (a key in the jail would take over the host's own sign-in), so its evaluation does not run.
+# skill-creator's description tuning runs `claude -p` (a second Claude Code outside its host's
+# checks), which a run does not give; its other steps (draft, test with its host's sub-agents,
+# review, package) work.
 schema: 1
 id: anthropic-skills
 name: Anthropic Skills
 summary: >-
-  Anthropic's own skills for design and writing: distinctive web page design, posters and
-  art as PDF or PNG, generative art you can tune, ready-made colour and font themes, and
-  internal updates, newsletters and FAQs.
-outcome: Design a page or a poster; write an internal update
+  Anthropic's own skills: make and edit Word, PowerPoint, Excel and PDF files, distinctive web
+  pages and React apps, posters and generative art, themes, internal updates, Slack GIFs, MCP
+  servers and new skills, and test a web app in a browser.
+outcome: Make a Word, PowerPoint, Excel or PDF file; design a page
 kind: skill-pack
 shelf: content
 group: design-copy
@@ -39,33 +53,205 @@ upstream:
   tag: ""
   licence: Apache-2.0
   licence_files:
-    - skills/frontend-design/LICENSE.txt
-    - skills/canvas-design/LICENSE.txt
+    - skills/academy-guide/LICENSE.txt
     - skills/algorithmic-art/LICENSE.txt
-    - skills/theme-factory/LICENSE.txt
+    - skills/brand-guidelines/LICENSE.txt
+    - skills/canvas-design/LICENSE.txt
+    - skills/claude-api/LICENSE.txt
+    - skills/discernment-nudge/LICENSE.txt
+    - skills/docx/LICENSE.txt
+    - skills/frontend-design/LICENSE.txt
     - skills/internal-comms/LICENSE.txt
+    - skills/mcp-builder/LICENSE.txt
+    - skills/pdf/LICENSE.txt
+    - skills/pptx/LICENSE.txt
+    - skills/skill-creator/LICENSE.txt
+    - skills/slack-gif-creator/LICENSE.txt
+    - skills/theme-factory/LICENSE.txt
+    - skills/web-artifacts-builder/LICENSE.txt
+    - skills/webapp-testing/LICENSE.txt
+    - skills/xlsx/LICENSE.txt
   authors: Anthropic
 source:
   path: catalog_upstream/anthropic-skills
 install:
-  # canvas-design's drawing packages as a hash-locked Python environment (requirements.in
-  # says which and why): 4 wheels on Haskap's pinned Python 3.12.
+  # Its skills' Python as a hash-locked environment (requirements.in), the Node packages its
+  # skills say are preinstalled (package-lock.json), and each platform's own builds of the
+  # programs they run (the header says whose), on Haskap's pinned Python 3.12.
   method: pip-venv
   lockfile: requirements.lock
   python: "3.12"
+  node_packages: package-lock.json
   # Nothing is built from the source: its skills are read from the read-only upstream folder.
   source_use: path
+  data:
+    # pnpm 10.34.7, the release Haskap pins (config/toolchains.yaml: the registry's sha512 and
+    # this sha256), for web-artifacts-builder's project set-up.
+    - url: https://registry.npmjs.org/pnpm/-/pnpm-10.34.7.tgz
+      sha256: c729f6538e005d234889910466fd1c4c44affb0b28ea86d93fcf88aa1aefa694
+      unpack: tar.gz
+      to: pnpm
+      strip: 1
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+      - url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-linux-amd64.tar.gz
+        sha256: 38aa33b325a2bc96a4c39409631212db55702f564250bcdbead180b3bf646389
+        size: 36101020
+        unpack: tar.gz
+        to: pandoc
+        strip: 1
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/deb/x86_64/LibreOffice_26.8.2.2_Linux_x86-64_deb.tar.gz
+        sha256: 8290c8f46cb33d6df8f681cb796e0697461ea070f86ec55b63c94d7eb9d9a476
+        size: 221006208
+        unpack: tar.gz
+        to: libreoffice
+        strip: 2
+        only: [opt/libreoffice26.8]
+        debs: true
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/p/poppler/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
+        sha256: 139e8b66d030d8ec9a558092ad9edeec7bd7102d3657075d44ebdc8da0f31d02
+        size: 231296
+        unpack: deb
+        to: poppler
+      - url: https://archive.ubuntu.com/ubuntu/pool/universe/q/qpdf/qpdf_12.3.2-1_amd64.deb
+        sha256: 6d3b6c6f5afbd8057749915e1a059ebc4ef3b837118a7b3472383eae8bd40f7a
+        size: 88370
+        unpack: deb
+        to: qpdf
+      - url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/tesseract-ocr_5.5.0-1build1_amd64.deb
+        sha256: b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8
+        size: 331084
+        unpack: deb
+        to: tesseract
+      - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata
+        sha256: 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2
+        size: 4113088
+        unpack: file
+        to: tesseract/usr/share/tesseract-ocr/5/tessdata/eng.traineddata
+      - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/osd.traineddata
+        sha256: 9cf5d576fcc47564f11265841e5ca839001e7e6f38ff7f7aacf46d15a96b00ff
+        size: 10562727
+        unpack: file
+        to: tesseract/usr/share/tesseract-ocr/5/tessdata/osd.traineddata
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
+    linux-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+      - url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-linux-arm64.tar.gz
+        sha256: 21e1d4ba09bd0b334590d204580fd4f6629b21be4ab6a32b26cc98982e9e0c68
+        size: 38662042
+        unpack: tar.gz
+        to: pandoc
+        strip: 1
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/deb/aarch64/LibreOffice_26.8.2.2_Linux_aarch64_deb.tar.gz
+        sha256: 54a780b666fcda7510c2eebe85265b71dd209db280fc16882fca5589015ca505
+        size: 209252608
+        unpack: tar.gz
+        to: libreoffice
+        strip: 2
+        only: [opt/libreoffice26.8]
+        debs: true
+    darwin-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+        sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+        unpack: tar.xz
+        to: node
+        strip: 1
+      - url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-arm64-macOS.zip
+        sha256: f436d18bebbfb3ddd326597686dacab9fac5dc23bd060495020f35a28a43a7c3
+        size: 43148194
+        unpack: zip
+        to: pandoc
+        strip: 1
+    darwin-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+        sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+        unpack: tar.xz
+        to: node
+        strip: 1
+      - url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-x86_64-macOS.zip
+        sha256: 1823278715aa405aaf21b59cde5dc789346aa8d4fc307467f9a9ee84162bedc5
+        size: 26891866
+        unpack: zip
+        to: pandoc
+        strip: 1
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
   skills:
+    # Each runs its own scripts, or the programs and packages below, in the sandbox; every
+    # command is checked.
+    - {name: docx, path: skills/docx, risk: R1}
+    - {name: pptx, path: skills/pptx, risk: R1}
+    - {name: xlsx, path: skills/xlsx, risk: R1}
+    - {name: pdf, path: skills/pdf, risk: R1}
     - {name: frontend-design, path: skills/frontend-design, risk: R0}
-    # Its host runs the drawing code it writes, in the sandbox; each command is checked.
     - {name: canvas-design, path: skills/canvas-design, risk: R1}
     - {name: algorithmic-art, path: skills/algorithmic-art, risk: R0}
     - {name: theme-factory, path: skills/theme-factory, risk: R0}
     - {name: internal-comms, path: skills/internal-comms, risk: R0}
+    - {name: brand-guidelines, path: skills/brand-guidelines, risk: R0}
+    - {name: slack-gif-creator, path: skills/slack-gif-creator, risk: R1}
+    - {name: web-artifacts-builder, path: skills/web-artifacts-builder, risk: R1}
+    - name: webapp-testing
+      path: skills/webapp-testing
+      risk: R1
+      note: >-
+        Its headless Chrome is pinned for 64-bit Intel and AMD Linux; elsewhere its browser
+        does not start.
+    - name: mcp-builder
+      path: skills/mcp-builder
+      risk: R1
+      note: >-
+        Its evaluation harness asks Anthropic's API itself: it runs where the run's host is
+        Claude Code on an Anthropic API key, through Haskap's proxy; on a sign-in plan it is
+        not run.
+    - name: skill-creator
+      path: skills/skill-creator
+      risk: R1
+      note: >-
+        Its description tuning runs claude -p, a second Claude Code outside its host's checks,
+        which a run does not give; its other steps work.
+    - {name: claude-api, path: skills/claude-api, risk: R0}
+    - {name: academy-guide, path: skills/academy-guide, risk: R0}
+    - {name: discernment-nudge, path: skills/discernment-nudge, risk: R0}
+  # The programs its skills run, first on its host's PATH.
+  tools:
+    node: node/bin/node
+    npm: node/lib/node_modules/npm/bin/npm-cli.js
+    npx: node/lib/node_modules/npm/bin/npx-cli.js
+    pnpm: pnpm/bin/pnpm.cjs
+    pandoc: pandoc/bin/pandoc
+  # LibreOffice is built for Linux alone; pdftoppm, Tesseract and the browser are pinned for
+  # 64-bit Intel and AMD Linux.
+  platform_tools:
+    linux-x64:
+      soffice: libreoffice/program/soffice
+      qpdf: qpdf/usr/bin/qpdf
+      pdftoppm: poppler/usr/bin/pdftoppm
+      pdfimages: poppler/usr/bin/pdfimages
+      pdftotext: poppler/usr/bin/pdftotext
+      pdfinfo: poppler/usr/bin/pdfinfo
+      tesseract: tesseract/usr/bin/tesseract
+    linux-arm64:
+      soffice: libreoffice/program/soffice
   python: venv
+  env:
+    # Tesseract's language data (English, and orientation) in the installation.
+    TESSDATA_PREFIX: "{install}/tesseract/usr/share/tesseract-ocr/5/tessdata"
+    # Playwright's pinned headless Chrome, in the installation.
+    PLAYWRIGHT_BROWSERS_PATH: "{install}/browsers"
   brief: brief.md
 entry_points:
   - id: design
@@ -80,6 +266,8 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # The packages web-artifacts-builder and mcp-builder install for the projects they make.
+  hosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org]
 sandbox:
   workspace: rw
 compute:
@@ -98,10 +286,11 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R1
+  tier: R2
   reasons:
-    - canvas-design's host runs the drawing code it writes, in the sandbox; every command is checked.
-    - Its other skills are instructions only. No network.
+    - Its skills run their own scripts and the programs it pins (LibreOffice, pandoc, qpdf, Node, Python, a headless browser) in the sandbox; every command is checked.
+    - web-artifacts-builder and mcp-builder install npm and Python packages from their registries at run time and run them in the sandbox, whose only way out is those registries.
+    - Its other skills are instructions only.
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
   live: [claude_sub, chatgpt_sub]
@@ -127,6 +316,24 @@ graph:
     - id: make
       label: Make
       steps:
+        - id: office
+          kind: tool
+          label: Office files
+          note: docx, pptx, xlsx, pdf
+          when: When the task is a Word, PowerPoint, Excel or PDF file.
+          when_tag: If an Office file or PDF
+          does: >-
+            Writes or edits the file with the skill's scripts and packages (docx, pptxgenjs,
+            openpyxl, pypdf), then renders it with LibreOffice and looks at the pages.
+        - id: build
+          kind: tool
+          label: App, server or skill
+          note: web-artifacts-builder, mcp-builder, skill-creator, webapp-testing
+          when: When the task is a React app, an MCP server, a new skill or testing a web app.
+          when_tag: If an app or a tool
+          does: >-
+            Sets up the project with its packages, builds it, and tests a web app in the
+            pinned headless browser.
         - id: page
           kind: agent
           label: Page or theme
@@ -164,7 +371,9 @@ graph:
           note: The skills' own refinement
           does: Goes back over the result to refine it, as each skill asks, before it is done.
   edges:
-    - {from: designer, to: [page, canvas, art, comms]}
+    - {from: designer, to: [office, build, page, canvas, art, comms]}
+    - {from: office, to: refine}
+    - {from: build, to: refine}
     - {from: page, to: refine}
     - {from: canvas, to: refine}
     - {from: art, to: refine}

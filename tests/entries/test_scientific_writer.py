@@ -1,5 +1,5 @@
 # tests/entries/test_scientific_writer.py
-# Purpose: Checks the Scientific Writer skill pack (K-Dense's claude-scientific-writer, in part):
+# Purpose: Checks the Scientific Writer skill pack (K-Dense's claude-scientific-writer):
 #   its pinned release, the skills it offers and leaves out, and a run of the real, pinned
 #   Codex jailed by the broker as any pack run is, against the Responses stand-in on an API
 #   key: its instructions list the pack's skills, it reads the writing skill and runs a
@@ -8,7 +8,8 @@
 #   pdftoppm and Python: latex-posters' tikzposter and beamerposter templates and
 #   scientific-slides' beamer template compile, its slide script draws the pages, and
 #   markitdown converts a Word file. Its citation lookup reaches doi.org through the run's
-#   allow-list, doi.org standing in over TLS, and a host off it is refused.
+#   allow-list, doi.org standing in over TLS, and a host off it is refused; research-lookup's
+#   own script reaches openrouter.ai only through Haskap's proxy, on the run's grant.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -26,9 +27,11 @@ from tests.entries.test_skill_packs import _codex_ready
 OFFERED = {"scientific-writing", "research-grants", "literature-review", "venue-templates",
            "peer-review", "scientific-critical-thinking", "hypothesis-generation",
            "latex-posters", "scientific-slides", "citation-management", "markitdown",
-           "clinical-decision-support", "clinical-reports", "treatment-plans"}
+           "clinical-decision-support", "clinical-reports", "treatment-plans",
+           "research-lookup", "generate-image", "scientific-schematics"}
 HOSTS = ("doi.org", "api.crossref.org", "data.crossref.org", "api.datacite.org",
-         "data.datacite.org", "eutils.ncbi.nlm.nih.gov", "export.arxiv.org", "arxiv.org")
+         "data.datacite.org", "eutils.ncbi.nlm.nih.gov", "export.arxiv.org", "arxiv.org",
+         "scholar.google.com")
 
 
 def test_its_release_and_the_skills_it_offers():
@@ -38,16 +41,24 @@ def test_its_release_and_the_skills_it_offers():
     assert (m.upstream.tag, m.upstream.commit, m.upstream.licence) == (
         "v2.9.1", "a2cbb1cc004014493dfe3dcd043f8f3a18134f86", "MIT")
     assert {s.name for s in m.pack.skills} == OFFERED
-    # Kept but not offered: its SKILL.md names no skill.
-    assert (e.source_dir / "skills" / "scholar-evaluation").is_dir()
-    # Never imported: skills that need a key (Perplexity, OpenRouter, hosted models) and
-    # Anthropic's proprietary document skills.
-    for gone in ("research-lookup", "generate-image", "scientific-schematics",
-                 "paper-2-web", "document-skills"):
-        assert not (e.source_dir / "skills" / gone).exists(), gone
+    # Kept but not offered, each for the reason its manifest gives: scholar-evaluation's
+    # SKILL.md names no skill; paper-2-web runs Paper2All, a project of its own not imported.
+    kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
+    assert kept - OFFERED == {"scholar-evaluation", "paper-2-web"}
+    text = (e.adapter_dir / "manifest.yaml").read_text()
+    assert "* scholar-evaluation:" in text and "* paper-2-web:" in text
+    # Never imported: Anthropic's proprietary document skills.
+    assert not (e.source_dir / "skills" / "document-skills").exists()
+    # Its scripts' OpenRouter requests (openrouter.ai written into them) go through Haskap's
+    # proxy on the run's grant: stood in for in the jail, with a grant token as their key.
+    assert m.pack.intercept == ("openrouter.ai",)
+    assert [r.model_dump() for r in m.pack.tool_routes] == [
+        {"provider": "openrouter", "base_url_env": "OPENROUTER_BASE_URL",
+         "key_env": "OPENROUTER_API_KEY"}]
     assert m.network.hosts == HOSTS
     # Its pinned TeX (TinyTeX, with the poster packages in a tree of its own), pdftoppm and
-    # Python; Google Scholar's scraper and the OpenRouter client are not installed.
+    # Python, with Google Scholar's scraper and the OpenAI client markitdown's AI conversion
+    # uses.
     assert m.install.release["linux-x64"].url.endswith("TinyTeX-linux-x86_64-v2026.11.tar.xz")
     assert {d.url.rsplit("/", 1)[1] for d in m.install.extra["linux-x64"]} == {
         "tikzposter.tar.xz", "beamerposter.tar.xz", "pgfplots.tar.xz", "qrcode.tar.xz",
@@ -58,8 +69,8 @@ def test_its_release_and_the_skills_it_offers():
     assert {"pdflatex", "xelatex", "lualatex", "latexmk", "pdftoppm"} <= set(m.pack.tools)
     lock = (e.adapter_dir / "requirements.lock").read_text()
     names = {ln.split("==")[0] for ln in lock.splitlines() if "==" in ln and not ln[0].isspace()}
-    assert {"python-pptx", "pdf2image", "markitdown", "requests", "lifelines"} <= names
-    assert not names & {"scholarly", "openai"}
+    assert {"python-pptx", "pdf2image", "markitdown", "requests", "lifelines", "scholarly",
+            "openai"} <= names
     # Its host searches through Haskap (when the run allows it): it delivers the host's cap.
     assert m.network.search == "none" and m.controls["search"] == "recorded"
     assert m.risk.tier == "R1" and m.pack.hosts[0] == "claude-code"
@@ -232,3 +243,73 @@ def test_its_citation_lookup_reaches_doi_org_through_its_hosts_alone(tmp_path, m
     rows = way_out.rows(run)
     assert any(r["allowed"] and r["target"] == "doi.org:443" for r in rows), rows
     assert any(not r["allowed"] and r["target"].startswith("example.com") for r in rows), rows
+
+
+# research-lookup's own script, unmodified, with openrouter.ai written into it: in the pack's
+# jail Haskap stands in for openrouter.ai, so its request reaches Haskap's proxy on the run's
+# OpenRouter grant (the key the script holds is the grant token, never a key), is charged to
+# the run and recorded; a stand-in OpenRouter answers.
+@pytest.mark.skipif(not _codex_ready(), reason="Codex is not installed or listed, or no sandbox")
+def test_research_lookup_reaches_openrouter_only_through_the_proxy(tmp_path, monkeypatch):
+    import subprocess
+
+    import tests.entries.test_tool_routes as tr
+    from harness.entries import install, intercept
+    from harness.entries import run as entry_run
+    from harness.runtime.run_env import subprocess_env
+
+    e = registry.entries()["scientific-writer"]
+    if install.installed(e) is None or not tr._netjail_ready():
+        pytest.skip("Scientific Writer is not installed here, or no network jail")
+    m = e.manifest.pack
+    assert m.intercept == ("openrouter.ai",)
+    assert [(r.provider, r.key_env) for r in m.tool_routes] == [("openrouter",
+                                                                  "OPENROUTER_API_KEY")]
+    monkeypatch.setattr(tr, "MODEL", "perplexity/sonar-reasoning-pro")
+    up = tr._OpenRouter()
+    p, led, token = tr._proxy(tmp_path, monkeypatch, up)
+    run = tmp_path / "run"
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
+    intercept.prepare(ptmp / "ic", ["openrouter.ai"], {"openrouter": token})
+    script = e.source_dir / "skills/research-lookup/scripts/research_lookup.py"
+    env = {"HOME": str(ws), **entry_run.route_env(m.tool_routes, {"openrouter": token})}
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    port = int(p.base_url.rsplit(":", 1)[1])
+    try:
+        with entry_run._way_out(registry.get("codex").manifest, "api_key", False, ptmp,
+                                lambda _e: None, "g", port,
+                                extra_hosts=e.manifest.network.hosts) as relay:
+            req = {"entry": "codex", "pack": "scientific-writer",
+                   "proxy_socket": entry_run._as_tmp(relay, ptmp), "intercept_dir": "/tmp/ic",
+                   "plan": {"argv": ["/bin/sh", "-c",
+                                     f"python3 {script} 'haskap cold hardiness'"],
+                            "env": env, "chdir": str(ws), "ro": [str(script.parent)],
+                            "rw": [str(ws)]}}
+            argv, jenv, tok = b.command(req)
+            proc = subprocess.run(argv, env={**subprocess_env(jenv, harness_tools=False),
+                                             **tok},
+                                  capture_output=True, text=True, timeout=180, check=False)
+    finally:
+        p.stop()
+        up.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    # Its request reached the proxy, on the run's grant, as the model its script names.
+    rec = tr._records(tmp_path)[0]
+    assert (rec["provider"], rec["route"], rec["model"], rec["role"]) == (
+        "openrouter", "/chat/completions", "openrouter/perplexity/sonar-reasoning-pro",
+        "entry:demo"), rec
+    assert tr.KEY not in json.dumps(env) and tr.KEY not in proc.stdout
+    if rec["status"] != 200:
+        # The proxy bounds what an OpenRouter grant may buy (harness.providers.openrouter):
+        # a model it does not price is refused there, plainly, and never reaches OpenRouter.
+        assert rec["reason"] and not up.seen, rec
+        assert "400" in proc.stdout
+        return
+    assert "from-openrouter" in proc.stdout, (proc.stdout, proc.stderr[-3000:])
+    path, auth, body = up.seen[0]
+    assert path == "/api/v1/chat/completions" and auth == f"Bearer {tr.KEY}"
+    assert body["model"] == "perplexity/sonar-reasoning-pro"
+    assert rec["calculated_usd"] > 0
+    assert led.outstanding["call-t"] == pytest.approx(rec["calculated_usd"])

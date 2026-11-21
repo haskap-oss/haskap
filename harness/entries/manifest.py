@@ -183,6 +183,11 @@ class Download(_Strict):
     #   unpacked into ``to``, ``strip`` and ``only`` naming its own members ("": the zip
     #   itself).
     member: str = ""
+    # A tar archive of Debian packages (a project that publishes its build as a set of .debs
+    #   in one archive, such as LibreOffice's): each .deb member of the archive is unpacked as a
+    #   "deb" download is (its data archive only, never its control files or scripts) into
+    #   ``to``, ``strip`` and ``only`` naming the packages' own paths.
+    debs: bool = False
     # Its exact size in bytes, checked as it is downloaded (0: not pinned; the sha256 is).
     size: int = Field(default=0, ge=0)
     # npm-ci with a build only: placed after npm ci, into one package's folder under
@@ -217,6 +222,8 @@ class Download(_Strict):
                 raise ValueError("only an archive's members can be chosen ('only')")
             for member in self.only:
                 _inside(member, "a download's 'only' member")
+        if self.debs and self.unpack not in ("tar.gz", "tar.xz"):
+            raise ValueError("a download of Debian packages ('debs') is a tar.gz or tar.xz")
         if self.member:
             if self.unpack != "zip" or not self.member.endswith((".tar.xz", ".tar.gz")):
                 raise ValueError("a download's 'member' is a .tar.xz or .tar.gz inside a zip")
@@ -239,6 +246,15 @@ class Install(_Strict):
     #   lock's integrity hashes, no install scripts run) on the pinned Node into the
     #   installation's node/ folder: a render engine the project's own tools run.
     node_lockfile: str = ""
+    # pip-venv and release: Node packages its skills' scripts require (a pack whose
+    #   instructions write Node scripts that require docx or pptxgenjs): a package-lock.json in
+    #   the adapter folder (its package.json beside it), installed with npm ci on Haskap's
+    #   pinned Node (every package checked against the lock's integrity hashes, no install
+    #   scripts; this platform's optional packages, such as a prebuilt native module) into the
+    #   installation's node-packages/ folder. Where the installation carries its own Node at
+    #   node/bin/node, node/lib/node leads to those packages: Node's own global folder
+    #   ($PREFIX/lib/node), so a script anywhere finds them with require().
+    node_packages: str = ""
     # binary: the config/toolchains.yaml entry whose pinned, hash-checked binary runs.
     toolchain: str = ""
     # pip-venv: how the upstream source itself is used. "package": installed into the
@@ -330,6 +346,13 @@ class Install(_Strict):
                 raise ValueError(f"unknown install.extra platforms {unknown}")
         elif self.data and self.method not in ("pip-venv", "npm-ci"):
             raise ValueError("data is for install.method release, pip-venv and npm-ci only")
+        if self.node_packages:
+            _inside(self.node_packages, "install.node_packages")
+            if Path(self.node_packages).name != "package-lock.json":
+                raise ValueError("install.node_packages names a package-lock.json")
+            if self.method not in ("pip-venv", "release"):
+                raise ValueError("install.node_packages is for install.method pip-venv and "
+                                 "release only")
         if self.node_lockfile:
             _inside(self.node_lockfile, "install.node_lockfile")
             if Path(self.node_lockfile).name != "package-lock.json":
@@ -800,6 +823,11 @@ class ServiceStack(_Strict):
     steps: tuple[StackStep, ...]
     end: tuple[StackStep, ...] = ()
     mcp: StackMcp | None = None
+    # Whether its services reach the hosts its manifest names (network.hosts) on port 443,
+    # through the run's one way out (a gate that looks up and connects only those, recording
+    # each connection: harness.runtime.service_stack, harness.entries.way_out); False: its
+    # network reaches nowhere.
+    egress: bool = False
 
     @model_validator(mode="after")
     def _sound(self) -> ServiceStack:
@@ -1126,6 +1154,11 @@ _PACK_ENV_REFUSED_PREFIXES = ("HASKAP_", "LD_", "PYTHON", "CLAUDE", "CODEX", "AN
                               "OPENAI", "XDG_", "GIT_", "SSL_", "NO_PROXY")
 _PACK_ENV_REFUSED_SUFFIXES = ("_PROXY", "_KEY", "_TOKEN", "_SECRET", "_BASE_URL", "_URL",
                               "_HOST", "_PATH")
+# The one kind of path a pack's env may set: where a tool finds what the pack pinned in its own
+# read-only installation (its value "{install}/..."), never a folder elsewhere and never a
+# search path for programs or libraries: Playwright's browsers folder (the pinned browser
+# build it starts, unpacked there).
+_PACK_ENV_INSTALL_PATHS = frozenset({"PLAYWRIGHT_BROWSERS_PATH"})
 
 
 # What a skill pack is: the host agents it runs on (in order of preference) and what it
@@ -1233,6 +1266,11 @@ class Pack(_Strict):
     #   ({"godot": "<path in the installation>"}): each is bound read-only into its host's
     #   jail and found first on its PATH (harness.entries.broker).
     tools: dict[str, str] = Field(default_factory=dict)
+    # Programs of its installation on some platforms only (PLATFORMS), by platform then
+    #   command name: given as ``tools`` are where this computer is that platform (a program
+    #   its project publishes for Linux alone, such as LibreOffice's Linux build, beside tools
+    #   it has everywhere).
+    platform_tools: dict[str, dict[str, str]] = Field(default_factory=dict)
     # A file in the pack's adapter folder whose text its host is given before the task: how
     #   the pack is used in Haskap's sandbox and where its outputs go. In it, "{outputs}" is
     #   the run's outputs folder and "{install}" the pack's installation
@@ -1309,6 +1347,14 @@ class Pack(_Strict):
             if not _TOOL_NAME.match(name):
                 raise ValueError(f"pack.tools: {name!r} is not a command name")
             _inside(path, f"pack.tools {name}")
+        for plat, named in self.platform_tools.items():
+            if plat not in PLATFORMS:
+                raise ValueError(f"pack.platform_tools names an unknown platform {plat!r}")
+            for name, path in named.items():
+                if not _TOOL_NAME.match(name) or name in self.tools:
+                    raise ValueError(f"pack.platform_tools: {name!r} is not a command name of "
+                                     "its own")
+                _inside(path, f"pack.platform_tools {plat} {name}")
         for name in self.container_tools:
             if not _TOOL_NAME.match(name) or name in self.tools:
                 raise ValueError(f"pack.container_tools: {name!r} is not a command name of "
@@ -1321,9 +1367,10 @@ class Pack(_Strict):
             _inside(path, "pack.libraries")
         if len(set(self.libraries)) != len(self.libraries):
             raise ValueError("pack.libraries names a folder twice")
-        bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
+        bad = [k for k, v in self.env.items() if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
                or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)
-               or k.endswith(_PACK_ENV_REFUSED_SUFFIXES)]
+               or (k.endswith(_PACK_ENV_REFUSED_SUFFIXES) and not (
+                   k in _PACK_ENV_INSTALL_PATHS and v.startswith("{install}/")))]
         if bad:
             raise ValueError(f"pack.env may not set {sorted(bad)}: only its tools' own "
                              "settings, never Haskap's, a path, a proxy, a key or a token")
@@ -1335,6 +1382,7 @@ class Pack(_Strict):
     @property
     def tier(self) -> str:
         tiers = [s.risk for s in self.skills] + (["R1"] if self.tools or self.mcp
+                                                  or self.platform_tools
                                                   or self.python or self.container_tools
                                                   or (self.plugin and self.plugin.hooks)
                                                   else ["R0"])
@@ -1659,6 +1707,10 @@ class EntryManifest(_Strict):
         if _TIER_ORDER.index(self.risk.tier) < _TIER_ORDER.index(self.pack.tier):
             raise ValueError(f"risk.tier {self.risk.tier} is below its riskiest skill's "
                              f"({self.pack.tier})")
+        if self.sandbox.stack is not None and self.sandbox.stack.egress \
+                and not self.network.hosts:
+            raise ValueError("a service stack with egress names the hosts it reaches "
+                             "(network.hosts)")
         if self.sandbox.stack is not None and self.risk.tier == "R0":
             # Its host drives the stack's programs (code its MCP server runs among them).
             raise ValueError("a skill pack with a service stack is at least risk.tier R1")

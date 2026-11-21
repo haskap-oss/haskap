@@ -5,17 +5,19 @@
 # A skill pack (harness.entries.packs): its skills are offered read-only to a host agent
 # entry, which does the work under the host's adapter and Haskap's controls.
 #
-# Imported in part (scripts/upstream_import.py --keep): 9 of the data plugin's 10 skills, the
-# repository's licence and the plugin's own, all 9 offered. The plugin's connectors (its
-# .mcp.json: Snowflake, Databricks, BigQuery, Hex, Amplitude, Atlassian, Definite) are not
-# imported and never given: each needs an account. Its skills work on the files and
-# databases in the working copy, as each says it does without a connector. The Python they
+# Imported whole (scripts/upstream_import.py): the data plugin (all 10 of its skills, its
+# README, CONNECTORS.md and .mcp.json) and the repository's licence; all 10 skills offered.
+# The plugin's connectors (its .mcp.json: Snowflake, Databricks, BigQuery, Hex, Amplitude,
+# Atlassian, Definite) are remote MCP servers that each need the person's own account with
+# that service; Haskap gives a run no remote MCP server, so none is given (the file stays in
+# the pinned copy, unread). Its skills work on the files and databases in the working copy,
+# as each says it does without a connector; data-context-extractor discovers the schema of a
+# database in the working copy (DuckDB, SQLite through Python's sqlite3, or CSV and Parquet files)
+# and writes the company data skill from it and the task. The Python they
 # write runs on a hash-locked environment (requirements.in: pandas, numpy, scipy, statsmodels,
 # matplotlib, seaborn, plotly, DuckDB, openpyxl, pyarrow), first on its host's PATH
 # (pack.python); DuckDB runs their SQL on CSV, Parquet and Excel files. build-dashboard's page
 # loads Chart.js from its CDN when you open it in your browser; the run itself reaches nothing.
-# Not offered (not imported), for its reason:
-# * data-context-extractor: it reads a data warehouse's schema through a connector account.
 schema: 1
 id: knowledge-work-data
 name: Knowledge Work Data
@@ -52,6 +54,9 @@ pack:
     # command is checked.
     - {name: analyze, path: data/skills/analyze, risk: R1}
     - {name: build-dashboard, path: data/skills/build-dashboard, risk: R1}
+    # It discovers a database's schema with the queries it writes and packages the data
+    # skill it makes with its own script.
+    - {name: data-context-extractor, path: data/skills/data-context-extractor, risk: R1}
     - {name: create-viz, path: data/skills/create-viz, risk: R1}
     - {name: data-visualization, path: data/skills/data-visualization, risk: R1}
     - {name: explore-data, path: data/skills/explore-data, risk: R1}

@@ -3,37 +3,32 @@
 # a host agent, unmodified at the pinned commit in catalog_upstream/trail-of-bits-skills.
 # A skill pack (harness.entries.packs): its skills are offered read-only to a host agent
 # entry, which does the work under the host's adapter and Haskap's controls. It installs
-# nothing; the skills offered are review methods, instructions only, that read the code in
-# the working copy and write their findings there. Its licence is CC BY-SA 4.0, a free
-# (DFSG) copyleft licence (harness.entries.areas: main); it is run unmodified.
+# nothing of its own. Its licence is CC BY-SA 4.0, a free (DFSG) copyleft licence
+# (harness.entries.areas: main); it is run unmodified.
 #
-# Imported in part (scripts/upstream_import.py --keep): 11 skill folders of its 60 plugins and
-# the licence; 7 offered. variant-analysis searches with grep and reading where Semgrep or
-# CodeQL is not installed (the catalog's Opengrep entry runs rules on their own).
-# Kept, not offered, each for its reason:
-# * audit-context-building, spec-to-code-compliance: each says not to do the work inline and
-#   routes it to its plugin's slash command and sub-agents (not imported) through Claude
-#   Code's Workflow tool.
-# * c-review: it runs its plugin's scripts (not imported) with uv and Claude Code's Workflow
-#   tool.
-# * dimensional-analysis: its steps are its plugin's sub-agent prompts (agents/, not imported).
-# Not offered (not imported), each for its reason:
-# * semgrep, codeql, semgrep-rule-creator, the testing handbook's fuzzers and sanitizers,
-#   constant-time-analysis, zeroize-audit, trailmark, mutation-testing, rust-review: they run
-#   tools Haskap does not install here (Semgrep, CodeQL, fuzzers, compilers, uv).
-# * supply-chain-risk-auditor, github-triage, gh-cli, agentic-actions-auditor,
-#   firebase-apk-scanner, second-opinion: they reach the network, GitHub or another model.
-# * the smart-contract scanners (building-secure-contracts, entry-point-analyzer): blockchain
-#   code, outside this pack's subject.
-# * the rest (devcontainer-setup, modern-python, modern-cpp, goal-prompt, let-fate-decide,
-#   culture-index, writing-lean-proofs and others): not security review.
+# Imported whole (scripts/upstream_import.py, 2026-11-20): every plugin and the licence. All
+# 97 of its skills are offered: security review methods, the testing handbook's fuzzing and
+# sanitizer guides, smart-contract scanners, static analysis, patching and regression
+# hunting, Trailmark's code graphs, and its general engineering skills. The two SKILL.md files
+# under code-improver/tests/fixtures (review-pr, panel-review) are kept but not offered: they
+# are fixtures of code-improver's own tests, not skills of the pack.
+# What its skills run that a run does not give (each skill's note says which): Semgrep,
+# CodeQL, the fuzzers and sanitizers (AFL++, libFuzzer, LibAFL, cargo-fuzz), Rust, Go, Java,
+# .NET, Slither, Echidna, Foundry, Lean, ProVerif, YARA, apktool and Burp Suite are not
+# installed by Haskap (their steps work only where this computer has the program, run in the
+# jail with every command checked); packages fetched from PyPI or npm at run time (uv run),
+# GitHub through gh with your sign-in, a second model's review (second-opinion) and its
+# plugins' own slash commands, sub-agents and Workflow scripts are not given. variant-analysis
+# searches with grep and reading where Semgrep or CodeQL is not there (the catalog's Opengrep
+# entry runs rules on their own).
 schema: 1
 id: trail-of-bits-skills
 name: Trail of Bits Skills
 summary: >-
-  Security review methods from Trail of Bits: review a change for security, rule out false
-  positives, find dangerous APIs and the other instances of a bug, write property-based
-  tests, score findings with CVSS and triage a report.
+  Security skills from Trail of Bits: review a change for security, rule out false
+  positives, find dangerous APIs and other instances of a bug, fuzzing and sanitizer guides,
+  smart-contract scanners, static analysis, patch and regression hunting, property-based
+  tests, CVSS scores and triage.
 outcome: Review my code's security
 kind: skill-pack
 shelf: secure
@@ -60,6 +55,423 @@ pack:
     - {name: sharp-edges, path: plugins/sharp-edges/skills/sharp-edges, risk: R0}
     - {name: variant-analysis, path: plugins/variant-analysis/skills/variant-analysis, risk: R0}
     - {name: vulnerability-triage-brocards, path: plugins/vulnerability-triage-brocards/skills/vulnerability-triage-brocards, risk: R0}
+    - name: agentic-actions-auditor
+      path: plugins/agentic-actions-auditor/skills/agentic-actions-auditor
+      risk: R1
+      note: >-
+        It reads workflow files in the working copy; fetching them from GitHub with gh needs
+        your GitHub sign-in, which is not given.
+    - name: audit-context-building
+      path: plugins/audit-context-building/skills/audit-context-building
+      risk: R0
+      note: >-
+        Its plugin's slash command and sub-agents, which it routes the work to through Claude
+        Code's Workflow tool, are not given; its host does the steps itself.
+    - {name: algorand-vulnerability-scanner, path: plugins/building-secure-contracts/skills/algorand-vulnerability-scanner, risk: R0}
+    - name: audit-prep-assistant
+      path: plugins/building-secure-contracts/skills/audit-prep-assistant
+      risk: R1
+      note: >-
+        It runs Slither, which Haskap does not install, so those steps work only where this
+        computer has them.
+    - name: cairo-vulnerability-scanner
+      path: plugins/building-secure-contracts/skills/cairo-vulnerability-scanner
+      risk: R1
+      note: >-
+        It runs Rust (cargo), which Haskap does not install, so those steps work only where this
+        computer has them.
+    - {name: code-maturity-assessor, path: plugins/building-secure-contracts/skills/code-maturity-assessor, risk: R0}
+    - name: cosmos-vulnerability-scanner
+      path: plugins/building-secure-contracts/skills/cosmos-vulnerability-scanner
+      risk: R1
+      note: >-
+        It runs Go, which Haskap does not install, so those steps work only where this computer
+        has them.
+    - {name: guidelines-advisor, path: plugins/building-secure-contracts/skills/guidelines-advisor, risk: R0}
+    - name: secure-workflow-guide
+      path: plugins/building-secure-contracts/skills/secure-workflow-guide
+      risk: R1
+      note: >-
+        It runs Slither, which Haskap does not install, so those steps work only where this
+        computer has them.
+    - {name: solana-vulnerability-scanner, path: plugins/building-secure-contracts/skills/solana-vulnerability-scanner, risk: R0}
+    - name: substrate-vulnerability-scanner
+      path: plugins/building-secure-contracts/skills/substrate-vulnerability-scanner
+      risk: R1
+      note: >-
+        It runs Rust (cargo), which Haskap does not install, so those steps work only where this
+        computer has them.
+    - name: token-integration-analyzer
+      path: plugins/building-secure-contracts/skills/token-integration-analyzer
+      risk: R1
+      note: >-
+        It runs Slither, which Haskap does not install, so those steps work only where this
+        computer has them.
+    - {name: ton-vulnerability-scanner, path: plugins/building-secure-contracts/skills/ton-vulnerability-scanner, risk: R0}
+    - name: burpsuite-project-parser
+      path: plugins/burpsuite-project-parser/skills/burpsuite-project-parser
+      risk: R1
+      note: >-
+        It needs Burp Suite (proprietary, not installed) with its project-file parser extension.
+    - name: c-review
+      path: plugins/c-review/skills/c-review
+      risk: R1
+      note: >-
+        It runs its plugin's scripts with uv and Claude Code's Workflow tool; neither its
+        plugin's commands nor packages fetched from PyPI are given, so its host does the review
+        itself.
+    - name: chrome-mcp-troubleshooting
+      path: plugins/chrome-mcp-troubleshooting/skills/chrome-mcp-troubleshooting
+      risk: R0
+      note: >-
+        It troubleshoots the Claude in Chrome extension on your computer, which a run cannot
+        reach; it explains the fixes.
+    - name: code-improver
+      path: plugins/code-improver/skills/code-improver
+      risk: R0
+      note: >-
+        It runs its plugin's /code-improver:improve workflow through Claude Code's Workflow
+        tool, which is not given; its host runs the review-and-fix rounds itself.
+    - name: pr-improver
+      path: plugins/code-improver/skills/pr-improver
+      risk: R0
+      note: >-
+        It runs its plugin's workflow through Claude Code's Workflow tool, which is not given;
+        its host runs the rounds itself, and there is no GitHub sign-in to read or comment on a
+        pull request.
+    - name: skill-improver
+      path: plugins/code-improver/skills/skill-improver
+      risk: R0
+      note: >-
+        It runs its plugin's workflow through Claude Code's Workflow tool, which is not given;
+        its host runs the rounds itself.
+    - name: constant-time-analysis
+      path: plugins/constant-time-analysis/skills/constant-time-analysis
+      risk: R1
+      note: >-
+        It runs make, Java and .NET, which Haskap does not install, so those steps work only
+        where this computer has them; its run has no network for uv with packages fetched from
+        PyPI.
+    - name: interpreting-culture-index
+      path: plugins/culture-index/skills/interpreting-culture-index
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - name: devcontainer-setup
+      path: plugins/devcontainer-setup/skills/devcontainer-setup
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI and downloads.
+    - name: dimensional-analysis
+      path: plugins/dimensional-analysis/skills/dimensional-analysis
+      risk: R1
+      note: >-
+        Its steps are its plugin's sub-agent prompts, which are not given as sub-agents; its
+        host follows them itself.
+    - {name: dwarf-expert, path: plugins/dwarf-expert/skills/dwarf-expert, risk: R0}
+    - name: entry-point-analyzer
+      path: plugins/entry-point-analyzer/skills/entry-point-analyzer
+      risk: R1
+      note: >-
+        It runs Slither, which Haskap does not install, so those steps work only where this
+        computer has them.
+    - name: firebase-apk-scanner
+      path: plugins/firebase-apk-scanner/skills/firebase-apk-scanner
+      risk: R1
+      note: >-
+        It runs apktool, which Haskap does not install, and checks Firebase endpoints over the
+        network, which its run does not have.
+    - name: gh-cli
+      path: plugins/gh-cli/skills/gh-cli
+      risk: R1
+      note: >-
+        Its gh commands need GitHub's gh with your GitHub sign-in, which is not given in a run.
+    - name: github-triage
+      path: plugins/github-triage/skills/github-triage
+      risk: R1
+      note: >-
+        Its gh commands need GitHub's gh with your GitHub sign-in, which is not given in a run.
+    - {name: goal-prompt, path: plugins/goal-prompt/skills/goal-prompt, risk: R1}
+    - name: let-fate-decide
+      path: plugins/let-fate-decide/skills/let-fate-decide
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - name: modern-cpp
+      path: plugins/modern-cpp/skills/modern-cpp
+      risk: R1
+      note: >-
+        It runs GCC and Clang, which Haskap does not install, so those steps work only where
+        this computer has them.
+    - name: modern-python
+      path: plugins/modern-python/skills/modern-python
+      risk: R1
+      note: >-
+        It runs Rust (cargo), which Haskap does not install, so those steps work only where this
+        computer has them; its run has no network for uv with packages fetched from PyPI,
+        downloads and Python packages fetched from PyPI.
+    - {name: mutation-testing, path: plugins/mutation-testing/skills/mutation-testing, risk: R0}
+    - name: open-sourcing
+      path: plugins/open-sourcing/skills/open-sourcing
+      risk: R1
+      note: >-
+        It runs Ruby gems, which Haskap does not install, so those steps work only where this
+        computer has them.
+    - {name: implement-patch, path: plugins/patching-bugs/skills/implement-patch, risk: R0}
+    - {name: patching-bugs, path: plugins/patching-bugs/skills/patching-bugs, risk: R0}
+    - {name: prove-patch, path: plugins/patching-bugs/skills/prove-patch, risk: R0}
+    - {name: reproduce-bug, path: plugins/patching-bugs/skills/reproduce-bug, risk: R0}
+    - {name: validate-bug, path: plugins/patching-bugs/skills/validate-bug, risk: R0}
+    - name: post-patch-validation
+      path: plugins/post-patch-validation/skills/post-patch-validation
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - {name: adjudicate-regression, path: plugins/regression-hunt/skills/adjudicate-regression, risk: R0}
+    - {name: hunt-regressions, path: plugins/regression-hunt/skills/hunt-regressions, risk: R0}
+    - {name: prepare-regression, path: plugins/regression-hunt/skills/prepare-regression, risk: R0}
+    - {name: regression-hunt, path: plugins/regression-hunt/skills/regression-hunt, risk: R0}
+    - {name: replay-regression, path: plugins/regression-hunt/skills/replay-regression, risk: R0}
+    - {name: report-regressions, path: plugins/regression-hunt/skills/report-regressions, risk: R0}
+    - {name: reproduce-regression, path: plugins/regression-hunt/skills/reproduce-regression, risk: R0}
+    - name: review-walkthrough
+      path: plugins/review-walkthrough/skills/review-walkthrough
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - name: rust-review
+      path: plugins/rust-review/skills/rust-review
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - name: second-opinion
+      path: plugins/second-opinion/skills/second-opinion
+      risk: R0
+      note: >-
+        It asks Codex or Antigravity for a second review with their own sign-ins; neither is
+        given in the run, so it reports that and reviews the change itself.
+    - name: semgrep-rule-creator
+      path: plugins/semgrep-rule-creator/skills/semgrep-rule-creator
+      risk: R1
+      note: >-
+        It runs Semgrep, which Haskap does not install, so those steps work only where this
+        computer has them.
+    - name: semgrep-rule-variant-creator
+      path: plugins/semgrep-rule-variant-creator/skills/semgrep-rule-variant-creator
+      risk: R1
+      note: >-
+        It runs Semgrep, which Haskap does not install, so those steps work only where this
+        computer has them.
+    - name: spec-to-code-compliance
+      path: plugins/spec-to-code-compliance/skills/spec-to-code-compliance
+      risk: R0
+      note: >-
+        Its plugin's slash command and sub-agents, which it routes the work to through Claude
+        Code's Workflow tool, are not given; its host does the steps itself.
+    - name: codeql
+      path: plugins/static-analysis/skills/codeql
+      risk: R1
+      note: >-
+        It runs CodeQL, make, Maven, Rust (cargo) and kind, which Haskap does not install, so
+        those steps work only where this computer has them; its run has no network for uv with
+        packages fetched from PyPI.
+    - name: sarif-parsing
+      path: plugins/static-analysis/skills/sarif-parsing
+      risk: R1
+      note: >-
+        Its run has no network for npm packages fetched from the registry and uv with packages
+        fetched from PyPI.
+    - name: semgrep
+      path: plugins/static-analysis/skills/semgrep
+      risk: R1
+      note: >-
+        It runs Semgrep, which Haskap does not install, so those steps work only where this
+        computer has them; its run has no network for uv with packages fetched from PyPI.
+    - name: supply-chain-risk-auditor
+      path: plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+      risk: R1
+      note: >-
+        Its advisory and registry lookups need the network and uv with packages fetched from
+        PyPI, which its run does not have; it audits the lockfiles it can read.
+    - name: address-sanitizer
+      path: plugins/testing-handbook-skills/skills/address-sanitizer
+      risk: R1
+      note: >-
+        It runs Clang, GCC, AFL++ and Rust (cargo), which Haskap does not install, so those
+        steps work only where this computer has them.
+    - name: aflpp
+      path: plugins/testing-handbook-skills/skills/aflpp
+      risk: R1
+      note: >-
+        It runs Docker, which Haskap does not install, so those steps work only where this
+        computer has them; its run has no network for downloads.
+    - name: atheris
+      path: plugins/testing-handbook-skills/skills/atheris
+      risk: R1
+      note: >-
+        It runs Docker, which Haskap does not install, so those steps work only where this
+        computer has them; its run has no network for uv with packages fetched from PyPI and
+        downloads.
+    - name: cargo-fuzz
+      path: plugins/testing-handbook-skills/skills/cargo-fuzz
+      risk: R1
+      note: >-
+        It runs Rust (cargo), which Haskap does not install, so those steps work only where this
+        computer has them; its run has no network for downloads.
+    - name: constant-time-testing
+      path: plugins/testing-handbook-skills/skills/constant-time-testing
+      risk: R1
+      note: >-
+        It runs Valgrind, which Haskap does not install, so those steps work only where this
+        computer has them.
+    - name: coverage-analysis
+      path: plugins/testing-handbook-skills/skills/coverage-analysis
+      risk: R1
+      note: >-
+        It runs Clang, GCC, Rust (cargo) and CMake, which Haskap does not install, so those
+        steps work only where this computer has them; its run has no network for uv with
+        packages fetched from PyPI.
+    - name: fuzzing-dictionary
+      path: plugins/testing-handbook-skills/skills/fuzzing-dictionary
+      risk: R1
+      note: >-
+        It runs AFL++, Clang and Rust (cargo), which Haskap does not install, so those steps
+        work only where this computer has them.
+    - name: fuzzing-obstacles
+      path: plugins/testing-handbook-skills/skills/fuzzing-obstacles
+      risk: R1
+      note: >-
+        It runs Clang and Rust (cargo), which Haskap does not install, so those steps work only
+        where this computer has them.
+    - name: harness-writing
+      path: plugins/testing-handbook-skills/skills/harness-writing
+      risk: R1
+      note: >-
+        It runs Clang, AFL++ and Rust (cargo), which Haskap does not install, so those steps
+        work only where this computer has them.
+    - name: libafl
+      path: plugins/testing-handbook-skills/skills/libafl
+      risk: R1
+      note: >-
+        It runs Clang, Rust (cargo), GDB, make and CMake, which Haskap does not install, so
+        those steps work only where this computer has them; its run has no network for
+        downloads.
+    - name: libfuzzer
+      path: plugins/testing-handbook-skills/skills/libfuzzer
+      risk: R1
+      note: >-
+        It runs Clang, make and CMake, which Haskap does not install, so those steps work only
+        where this computer has them; its run has no network for downloads.
+    - name: ossfuzz
+      path: plugins/testing-handbook-skills/skills/ossfuzz
+      risk: R1
+      note: >-
+        It runs make and Rust (cargo), which Haskap does not install, so those steps work only
+        where this computer has them; its run has no network for uv with packages fetched from
+        PyPI.
+    - name: ruzzy
+      path: plugins/testing-handbook-skills/skills/ruzzy
+      risk: R1
+      note: >-
+        It runs Ruby and Ruby gems, which Haskap does not install, so those steps work only
+        where this computer has them.
+    - name: testing-handbook-generator
+      path: plugins/testing-handbook-skills/skills/testing-handbook-generator
+      risk: R1
+      note: >-
+        It runs Clang and Semgrep, which Haskap does not install, so those steps work only where
+        this computer has them.
+    - name: wycheproof
+      path: plugins/testing-handbook-skills/skills/wycheproof
+      risk: R1
+      note: >-
+        Its run has no network for downloads.
+    - name: audit-augmentation
+      path: plugins/trailmark/skills/audit-augmentation
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - {name: crypto-protocol-diagram, path: plugins/trailmark/skills/crypto-protocol-diagram, risk: R1}
+    - name: diagramming-code
+      path: plugins/trailmark/skills/diagramming-code
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - name: genotoxic
+      path: plugins/trailmark/skills/genotoxic
+      risk: R1
+      note: >-
+        It runs Rust (cargo), Go, Maven, Clang, GitHub's gh with your GitHub sign-in, make,
+        CMake, .NET and Ruby gems, which Haskap does not install, so those steps work only where
+        this computer has them; its run has no network for uv with packages fetched from PyPI,
+        npm packages fetched from the registry and downloads.
+    - name: graph-evolution
+      path: plugins/trailmark/skills/graph-evolution
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - {name: mermaid-to-proverif, path: plugins/trailmark/skills/mermaid-to-proverif, risk: R1}
+    - name: slicing-code-context
+      path: plugins/trailmark/skills/slicing-code-context
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - name: taint-trace
+      path: plugins/trailmark/skills/taint-trace
+      risk: R1
+      note: >-
+        It runs Java, Clang, CodeQL and Semgrep, which Haskap does not install, so those steps
+        work only where this computer has them.
+    - name: trailmark
+      path: plugins/trailmark/skills/trailmark
+      risk: R1
+      note: >-
+        It runs kind, which Haskap does not install, so those steps work only where this
+        computer has them; its run has no network for uv with packages fetched from PyPI.
+    - name: trailmark-finding-triage
+      path: plugins/trailmark/skills/trailmark-finding-triage
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - {name: trailmark-review-gate, path: plugins/trailmark/skills/trailmark-review-gate, risk: R0}
+    - name: trailmark-structural
+      path: plugins/trailmark/skills/trailmark-structural
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - name: trailmark-summary
+      path: plugins/trailmark/skills/trailmark-summary
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI.
+    - {name: trailmark-variant-neighborhood, path: plugins/trailmark/skills/trailmark-variant-neighborhood, risk: R0}
+    - name: vector-forge
+      path: plugins/trailmark/skills/vector-forge
+      risk: R1
+      note: >-
+        It runs Rust (cargo), Go, Maven, Clang, GitHub's gh with your GitHub sign-in, make,
+        CMake, .NET and Ruby gems, which Haskap does not install, so those steps work only where
+        this computer has them; its run has no network for uv with packages fetched from PyPI,
+        npm packages fetched from the registry and downloads.
+    - name: writing-lean-proofs
+      path: plugins/writing-lean-proofs/skills/writing-lean-proofs
+      risk: R1
+      note: >-
+        It runs Lean, which Haskap does not install, so those steps work only where this
+        computer has them.
+    - name: yara-rule-authoring
+      path: plugins/yara-authoring/skills/yara-rule-authoring
+      risk: R1
+      note: >-
+        Its run has no network for uv with packages fetched from PyPI and npm packages fetched
+        from the registry.
+    - name: zeroize-audit
+      path: plugins/zeroize-audit/skills/zeroize-audit
+      risk: R1
+      note: >-
+        It runs Rust (cargo) and CMake, which Haskap does not install, so those steps work only
+        where this computer has them; its run has no network for uv with packages fetched from
+        PyPI.
 entry_points:
   - id: review
     summary: Reviews the code in the working copy for security as the task asks, following the pack's skills, and writes the findings there.
@@ -91,9 +503,11 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R0
+  tier: R1
   reasons:
-    - Its skills offered are review methods, instructions only; they read the code and write findings.
+    - Many of its skills run programs on your code (scanners, fuzzers, compilers, their own scripts) in the sandbox; every command is checked.
+    - Its other skills are review methods, instructions only; they read the code and write findings.
+    - No network, and no GitHub sign-in or second model is given.
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
   live: [claude_sub, chatgpt_sub]

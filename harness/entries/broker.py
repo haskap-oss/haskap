@@ -765,6 +765,13 @@ class Broker:
             inside = jail.Forward.intercept_inside
             for k, v in intercept_mod.ca_env(Path(inside)).items():
                 env[k] = v
+            # A client that honours the proxy variables (set above for an entry with hosts of
+            # its own) would CONNECT through the way out to a host stood in for, which the way
+            # out does not carry: it reaches those hosts directly, where the forwarder answers.
+            for name in ("NO_PROXY", "no_proxy"):
+                if name in env:
+                    env[name] = ",".join([env[name], *sorted(
+                        intercept_mod.hosts_in(intercept_dir))])
         transparent = reads_web or intercept_dir is not None
         forward = None if proxy_sock is None else jail.Forward(
             socket=proxy_sock,
@@ -1061,14 +1068,26 @@ class Broker:
                 port=s.port, ready_file=s.ready_file, job=s.job, timeout_s=s.timeout_s,
                 binds=tuple(binds))
 
+        egress = None
+        if st.egress:
+            # Its services' one way out: the hosts its manifest names, on port 443, each
+            # connection recorded with the stack's own events (and in its work folder).
+            egress = _StackEgress(m.network.hosts, parent=self.private_tmp,
+                                  record=work / "hosts.jsonl", entry_id=pack.id)
         try:
             stack = service_stack.Stack(
                 [step(s) for s in st.steps], [step(s) for s in st.end], work=work,
                 memory_mb=st.memory_mb, relays=(st.mcp.port,) if st.mcp else (),
-                socket_dir=self.private_tmp, name=pack.id)
+                socket_dir=self.private_tmp, name=pack.id,
+                egress=egress.path if egress is not None else None)
         except Refused:
+            if egress is not None:
+                egress.close()
             container._rmtree(work)
             raise
+        if egress is not None:
+            egress.emit = stack.records.append
+            stack.closers.append(egress.close)
         if st.mcp is None:
             return stack, None
 
@@ -1651,6 +1670,25 @@ def _workdir_mounts(pack, workdir: str, rw: list[Path]) -> list[tuple[str, ...]]
             raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
         out.append(("--ro-bind", str(src), str(real / where)))
     return out
+
+
+# A service stack's way out (manifest sandbox.stack.egress): the run's hosts gate for the
+# hosts its manifest names, each connection it allows or refuses also given to the run as an
+# event of the stack's (``emit``, the stack's records once it is made).
+def _StackEgress(hosts, **kw):
+    from harness.entries import way_out
+
+    class Egress(way_out.HostsGate):
+        emit = None
+
+        def _note(self, target, allowed, why="", web=False, app_target=False):
+            super()._note(target, allowed, why, web, app_target)
+            if self.emit is not None:
+                self.emit({"event": "adapter_control", "control": "stack_egress",
+                           "target": target, "allowed": bool(allowed),
+                           **({"why": why} if why else {})})
+
+    return Egress(tuple(hosts), **kw)
 
 
 # Returns: {"PKG_CONFIG_PATH", "LIBRARY_PATH"} for skill pack ``pack``'s libraries (manifest

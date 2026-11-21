@@ -1,6 +1,6 @@
 # tests/entries/test_scientific_skills.py
-# Purpose: Checks the Scientific Skills pack (K-Dense's scientific-agent-skills, in part):
-#   every skill that needs no third-party account offered (114), each left out for its stated
+# Purpose: Checks the Scientific Skills pack (K-Dense's scientific-agent-skills, all 177 kept):
+#   117 offered (its OpenRouter ones through the proxy), each left out for its stated
 #   reason (an account or key, a hosted or generative model, a licence that is not open
 #   source, a tool outside Python, or a package with no wheel), every offered skill's licence
 #   open; its scientific Python hash-locked from wheels with PyTorch the CPU-only build and no
@@ -43,11 +43,16 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     assert e.source_refusal() == "" and packs.problems(e) == []
     offered = {s.name for s in m.pack.skills}
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
-    # Kept but not offered: their packages cannot join the environment.
-    assert kept - offered == {"flowkit", "etetoolkit", "opentrons-integration", "tellurium"}
-    assert len(kept) == 118 and len(offered) == 114
+    # Every skill is kept; those not offered are each named in its manifest with the reason.
+    assert len(kept) == 177 and len(offered) == 117 and offered <= kept
     header = (e.adapter_dir / "manifest.yaml").read_text()
-    for gone in ("adaptyv", "benchling-integration", "research-lookup", "esm", "matlab", "flowkit",
+    for name in kept - offered:
+        assert f"# * {name}:" in header or f" {name}," in header or f", {name}:" in header, name
+    # Those that ask OpenRouter themselves go through the proxy on the run's grant.
+    assert {"generate-image", "infographics", "research-lookup"} <= offered
+    assert m.pack.intercept == ("openrouter.ai",)
+    assert [r.provider for r in m.pack.tool_routes] == ["openrouter"]
+    for gone in ("adaptyv", "benchling-integration", "esm", "matlab", "flowkit",
                  "what-if-oracle", "deepspot-m", "nextflow", "scvi-tools", "pytdc", "vaex",
                  "pyhealth", "13c-metabolic-flux"):
         assert gone not in offered and f" {gone}" in header, gone
