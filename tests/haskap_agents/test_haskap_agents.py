@@ -132,7 +132,8 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
     assert set(s.names()) == {"list_entries", "read_entry", "list_agents", "search_tools",
                               "list_machines", "check_fit",
                               "ask_questions", "propose_task", "propose_workflow",
-                              "propose_agent", "invite_guest", "ask_researcher"}
+                              "propose_agent", "invite_guest", "ask_researcher",
+                              "remember_request", "forget_request", "search_memory"}
     assert "Fix my login bug" in s.texts[0] and "typed" in s.texts[0]
     assert view["host"]["entry"]["entry"] == "claude-code"
     assert view["host"]["family"] == "anthropic"
@@ -209,8 +210,11 @@ def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):
                                               {"other": "about 12 dollars"}, {"choice": 0}],
                                  root=tmp_path, opener=op)
     assert len(made) == 1                                  # the same session
-    assert made[0].texts[1].startswith("The person answered your questions:\n1. Which "
-                                       "language? Python")
+    # (After the conversation's ledger, which every turn starts with: harness.haskap_agents.
+    # ledger, here holding the answers as the person's decisions.)
+    turn = made[0].texts[1]
+    assert turn.startswith("[Ledger:") and "Which model? GPT-6 Luna" in turn.split("\n\n")[0]
+    assert "\n\nThe person answered your questions:\n1. Which language? Python" in turn
     person = [m for m in view["messages"] if m["who"] == "person"][-1]
     assert person["text"] == ("Python · GPT-6 Luna on your ChatGPT plan · about 12 dollars · "
                               "Yes")
