@@ -146,9 +146,35 @@ def test_its_web_is_haskaps_and_it_has_no_key_or_way_out_of_its_own():
     for host in m.pack.hosts:
         (srv,) = web_tool.servers(web_ctx(Path("/nonexistent"), ID, host=host)).values()
         assert srv["tools"] == ["fetch", "search"]
-    # Its own switch only: no update check. Its checkpoints are answered in the run (no reset
-    # boundaries). Never a key or an endpoint.
-    assert dict(m.pack.env) == {"ARS_UPDATE_CHECK": "0"}
+    # Its own switches only: no update check, and its cross-model verification on with ARS's
+    # current OpenAI flagship. Its checkpoints are answered in the run (no reset boundaries).
+    assert dict(m.pack.env) == {"ARS_UPDATE_CHECK": "0", "ARS_CROSS_MODEL": "gpt-6-astra"}
+
+
+def test_its_cross_model_calls_go_through_the_proxy_on_the_runs_grant():
+    from harness.entries import run as entry_run
+    from harness.entries.manifest import INTERCEPT_HOSTS
+    from harness.record import prices
+
+    m = _entry().manifest
+    # The addresses written into its instructions are stood in for in the host's jail...
+    assert m.pack.intercept == ("api.openai.com", "generativelanguage.googleapis.com")
+    assert {INTERCEPT_HOSTS[h][0] for h in m.pack.intercept} == {"openai", "gemini"}
+    # ...and the keys its calls send are grant tokens of the run on each provider.
+    routes, hosts = entry_run._tool_routes(registry.get("claude-code").manifest, _entry())
+    assert hosts == m.pack.intercept
+    env = entry_run.route_env(routes, {"openai": "hx-o", "gemini": "hx-g"})
+    assert env["OPENAI_API_KEY"] == "hx-o" and env["GOOGLE_AI_API_KEY"] == "hx-g"
+    assert env["OPENAI_BASE_URL"].startswith("http://127.0.0.1:")
+    # Gemini's native route is its own (its grounding searches counted), and both second
+    # models are priced, so each call is reserved and charged under the run's spending cap.
+    assert m.network.gemini is True
+    assert prices.price_of("openai/gpt-6-astra") is not None
+    assert prices.price_of("gemini/gemini-4-argon") is not None
+    # Its instructions call those addresses with those variables, unchanged.
+    doc = (_entry().source_dir / "shared" / "cross_model_verification.md").read_text()
+    assert "https://api.openai.com/v1/responses" in doc and "$OPENAI_API_KEY" in doc
+    assert "generativelanguage.googleapis.com" in doc and "$GOOGLE_AI_API_KEY" in doc
 
 
 # ------------------------------------------------------------------ its plugin parts
@@ -231,7 +257,7 @@ def test_a_plugin_is_only_for_claude_code_and_names_real_folders():
 # ------------------------------------------------------------------ the runners
 
 def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, monkeypatch):
-    ctx, plan = _claude_plan(tmp_path, monkeypatch, ID)
+    _c, plan = _claude_plan(tmp_path, monkeypatch, ID)
     plugin = Path(_flag(plan.argv, "--plugin-dir"))
     assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {"name": ID}
     assert sorted(p.name for p in (plugin / "skills").iterdir()) == sorted(SKILLS)
@@ -242,7 +268,8 @@ def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, mo
     for folder in plan.ro:
         assert not any(folder == w or w in folder.parents for w in plan.rw)
     assert plan.sealed == (plugin,)
-    # Nothing of a second model: no cross-model setting, key or endpoint of ARS's.
+    # No key of its own: its cross-model keys are the run's grant tokens, set by the run on
+    # its routes (harness.entries.run.route_env), never by the host's runner.
     assert not [k for k in plan.env if k.startswith(("ARS_", "S2_", "OPENAI", "GOOGLE"))]
     assert "WebFetch" in _flag(plan.argv, "--disallowedTools")
 
@@ -281,7 +308,8 @@ def test_the_brief_names_the_skill_the_checkpoints_and_what_is_off(tmp_path, poi
     assert "`ARS_PASSPORT_RESET` is not set" in text and "resume_from_passport=<hash>" in text
     assert "https://api.semanticscholar.org/graph/v1/paper/search" in text
     assert "`fetch`" in text and "no `S2_API_KEY`" in text
-    assert "`ARS_CROSS_MODEL` is not set" in text and "no Pandoc or tectonic" in text
+    assert "`ARS_CROSS_MODEL` is set" in text and "consent" in text
+    assert "gemini-4-argon" in text and "no Pandoc or tectonic" in text
     assert not text.startswith("<!--")
 
 

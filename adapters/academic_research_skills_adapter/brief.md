@@ -3,8 +3,9 @@ Purpose: What Academic Research Skills' host is told before the task: which of i
   the entry point starts, where its repository is, that the person answers its checkpoints,
   its dialogue modes and its consent questions during the run through Haskap's ask_person tool
   (harness.entries.ask_person; the task's own answer is taken first, and a question no one
-  answers ends the run there), how the web is reached (Semantic Scholar through Haskap's fetch), what is off
-  (cross-model verification, DOCX and PDF), and where the report goes. {source}, {outputs} and
+  answers ends the run there), how the web is reached (Semantic Scholar through Haskap's fetch),
+  how its cross-model checks are made (through Haskap's proxy on the run's grant, after the
+  person's consent), what is off (DOCX and PDF), and where the report goes. {source}, {outputs} and
   {entry_point} are filled in per run; this comment is left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How Academic Research Skills runs here
@@ -72,10 +73,24 @@ the web: a script of ARS that calls an index itself (its citation gate's CrossRe
 arXiv and Semantic Scholar clients) reports it unreachable; record that index as not checked,
 never as a pass.
 
+## Cross-model verification
+
+`ARS_CROSS_MODEL` is set (to `gpt-6-astra`), so the skills' cross-model checks are on, as
+`shared/cross_model_verification.md` describes, with its consent gate: ask the person with
+`ask_person` before any material is sent, naming the provider, the model and what would be
+sent; with no consent, take its not-consented path. Make the calls exactly as its API Call
+Patterns show (curl to `https://api.openai.com/v1/responses` with `$OPENAI_API_KEY`, or
+Gemini's `generateContent` with `$GOOGLE_AI_API_KEY`, and its jq guards). Those keys are this
+run's grant tokens, not real keys: Haskap's proxy stands in for both addresses, sends each call
+on the person's own OpenAI or Gemini key and counts it against this run's spending limit.
+Never print, change or replace them. If the OpenAI route answers that no OpenAI key is
+connected, use the Gemini route instead with `ARS_CROSS_MODEL=gemini-4-argon` set for those
+calls; if neither is connected, record `[CROSS-MODEL-ERROR]` and go on single-model, as the
+skills say. Its Codex subscription transport (`ARS_CROSS_MODEL_TRANSPORT=codex`) is not used
+here.
+
 ## What is off here
 
-- Cross-model verification: `ARS_CROSS_MODEL` is not set, so no second model is asked. Follow
-  the skills' not-set path and say so where they would have used it. Never set it or any key.
 - DOCX and PDF: there is no Pandoc or tectonic here. Write Markdown (and the `.tex` source
   when it is asked for), and say that DOCX and PDF were not made, as the skills say when
   those tools are unavailable.

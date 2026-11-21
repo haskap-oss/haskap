@@ -27,11 +27,22 @@
 # Semantic Scholar lookups, reads of a public API with no key, through Haskap's fetch on the
 # run's page limit (the brief says how). Its scripts that call an index themselves (its
 # citation gate's clients) have no way out and say so; ARS records such an index as not
-# checked. Not offered: cross-model verification (ARS_CROSS_MODEL stays unset: a pack's run
-# holds one connection, and its transports would use keys of their own), DOCX (no Pandoc is
-# pinned) and PDF (Haskap's tectonic is its Author tools' own, offline, without ARS's apa7 class
-# and fonts): Markdown output, as ARS does without them. Its update check is off
-# (ARS_UPDATE_CHECK=0); its scripts run on the system Python as its plugin's do.
+# checked.
+# Its cross-model verification (shared/cross_model_verification.md: citation samples at the
+# integrity gates, the devil's advocate's blind critique, the cross-model reviewer seat, the
+# blind checks at the design freeze and the editorial decision) is on: ARS_CROSS_MODEL names
+# its second model (gpt-6-astra, ARS's current OpenAI flagship; gemini-4-argon on the Gemini
+# route), and its calls, curl to https://api.openai.com/v1/responses and Gemini's
+# generateContent written into its instructions, reach those providers only through Haskap's
+# proxy on the run's grant: Haskap stands in for both hosts in the host's jail (pack.intercept)
+# and gives OPENAI_API_KEY and GOOGLE_AI_API_KEY as grant tokens of the run (pack.tool_routes),
+# so each call is paid by the person's OpenAI or Gemini key, reserved and charged under the
+# run's spending cap, its hosted web searches counted and recorded; no key is ever in the jail.
+# ARS asks the person's consent before anything is sent, through the ask tool below.
+# Not offered: DOCX (no Pandoc is pinned) and PDF (Haskap's tectonic is its Author tools' own,
+# offline, without ARS's apa7 class and fonts): Markdown output, as ARS does without them. Its
+# update check is off (ARS_UPDATE_CHECK=0); its scripts run on the system Python as its
+# plugin's do.
 #
 # Its checkpoints and dialogues: the person answers them during the run through Haskap's
 # ask_person tool (harness.entries.ask_person), the run held while it waits: every checkpoint,
@@ -81,9 +92,19 @@ pack:
     agents: agents
     hooks: hooks
     folders: [scripts]
-  # Its own documented switch: no update check (it would reach GitHub).
+  # Its own documented switches: no update check (it would reach GitHub); its cross-model
+  # verification on, with ARS's current OpenAI flagship as the second model.
   env:
     ARS_UPDATE_CHECK: "0"
+    ARS_CROSS_MODEL: gpt-6-astra
+  # Its cross-model calls (curl to api.openai.com's Responses API and Gemini's generateContent,
+  # the addresses written into its instructions): stood in for in the host's jail, each with a
+  # grant token of the run as its key, so they go through Haskap's proxy under the run's
+  # spending cap, paid by the person's OpenAI or Gemini key.
+  tool_routes:
+    - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY}
+    - {provider: gemini, base_url_env: GOOGLE_GEMINI_BASE_URL, key_env: GOOGLE_AI_API_KEY}
+  intercept: [api.openai.com, generativelanguage.googleapis.com]
   # One brief for every entry point, naming the skill each starts ({entry_point}).
   brief: brief.md
 entry_points:
@@ -153,6 +174,9 @@ network:
   # Its literature searches, and its pages and Semantic Scholar lookups (fetch), through
   # Haskap, on the run's search and page limits.
   search: haskap
+  # Its cross-model calls on Gemini's native API (generateContent with Google Search
+  # grounding), through Haskap's Gemini route, its searches counted and recorded.
+  gemini: true
 sandbox:
   workspace: rw
 compute:
@@ -176,6 +200,7 @@ risk:
     - On Claude Code its own two hooks run its shipped scripts at the start and before each write; they can refuse a write, never allow one Haskap refuses.
     - It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits; its sandbox has no other way out.
     - It asks you questions while it runs and waits for your answers; the run is held while a question waits.
+    - With your consent, its cross-model checks send parts of your manuscript, references or decisions to a second model at OpenAI or Google, through Haskap's proxy, paid by your key under the run's spending cap.
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_academic_research_skills_pack.py]
   live: []
