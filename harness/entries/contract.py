@@ -133,6 +133,11 @@ class LaunchPlan:
     # first (adapters/_shared/injail/checked_shell.py). Only that exact program is taken, and
     # only on this computer so far (a run on a machine is refused). None for most.
     login_shell: Path | None = None
+    # For an entry whose manifest reaches hosts its run's inputs name (network.input_hosts:
+    # the remote MCP servers given to GPT Researcher): those host names, each reached on port
+    # 443 only through its one way out, and recorded with the run (harness.entries.run). ()
+    # for most.
+    hosts: tuple[str, ...] = ()
 
 
 # One agent an orchestrator starts that runs in a jail of its own (a run with two

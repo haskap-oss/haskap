@@ -347,6 +347,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         mine = [c for c in used if c not in apart]
         # The connection its own client reaches through the plan's allow-list route ("" for
         # none), and whether any other needs the proxy beside it.
+        # Hosts its run's own inputs name (its remote MCP servers), for an entry whose manifest
+        # reaches them (network.input_hosts): through its one way out beside its own, recorded.
+        given_hosts = _input_hosts(m, pack, plan)
+        if given_hosts:
+            pack_hosts = tuple(dict.fromkeys((*pack_hosts, *given_hosts)))
+            emit({"event": "adapter_control", "control": "hosts_allowed",
+                  "hosts": list(given_hosts), "grant_id": grant_id,
+                  "reason": "the run's inputs name " + ", ".join(given_hosts)})
         gate_conn = next((c for c in mine if _through_gate(m, c)), "")
         proxied = any(not _through_gate(m, c) for c in mine)
         gated = bool(gate_conn)
@@ -713,6 +721,29 @@ def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                             call_id=call_id, ttl=proxy_grant_ttl(), hosted_tools=hosted,
                             rehost=connection if rehosted else "", images=images,
                             gemini=gemini)
+
+
+# Returns: The hosts ``plan`` (LaunchPlan.hosts) asks its way out to reach, each a plain host
+#   name that is not a model provider's, at most MAX_HOSTS with its manifest's own; () for a
+#   plan that names none.
+# Errors: EntryRefused when it names hosts and neither manifest ``m`` nor its pack's reaches
+#   hosts its run's inputs name (network.input_hosts), or one is not such a host.
+def _input_hosts(m, pack, plan) -> tuple[str, ...]:
+    from harness.entries.manifest import _HOST, MAX_HOSTS, MODEL_HOSTS
+
+    hosts = tuple(dict.fromkeys(str(h).strip().lower() for h in (plan.hosts or ())))
+    if not hosts:
+        return ()
+    nets = [m.network, *([pack.manifest.network] if pack is not None else [])]
+    if not any(getattr(n, "input_hosts", False) for n in nets):
+        raise EntryRefused(f"{m.name} may reach only its own hosts, not ones its run names")
+    bad = [h for h in hosts if not _HOST.match(h) or h in MODEL_HOSTS]
+    if bad:
+        raise EntryRefused(f"{m.name} cannot reach {', '.join(bad)}: only plain host names, "
+                           "never a model provider's (its model requests go through Haskap)")
+    if len(hosts) + len(m.network.hosts) > MAX_HOSTS:
+        raise EntryRefused(f"{m.name} may reach at most {MAX_HOSTS} hosts")
+    return hosts
 
 
 # Returns: The provider route a plan connection's re-hosted requests are answered on

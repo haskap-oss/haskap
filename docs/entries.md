@@ -376,7 +376,14 @@ zipline-reloaded, axe-core and Lighthouse CI there).
   given too it researches both (`hybrid`); with no search connection it reads only your
   documents, through the plugin that searches nothing. It ranks passages by keyword instead
   of embeddings. It reads PDF, text and HTML; its other formats need a library published
-  only as source. Run live on the Claude plan on 2026-11-14 with limits of 3 searches and 3
+  only as source. It asks MCP servers you give it too (the `mcp` input, or an ```` ```mcp ````
+  block of the task: GPT Researcher's own server configs, or `{"mcpServers": ...}`): its
+  command line takes none, so its adapter's shim hands them to its `GPTResearcher`
+  (`mcp_configs`). A local server's command is checked by Haskap's safety check before its MCP
+  client starts it in the sandbox; a remote one (https or wss, port 443) is reached through
+  its one way out, which then allows exactly those hosts (`network.input_hosts`), recorded as
+  `hosts_allowed` with each connection counted. Its risk is High for this: an MCP server's
+  tools do whatever that server does. Run live on the Claude plan on 2026-11-14 with limits of 3 searches and 3
   pages: 3 searches ran and 2 more were refused unsent, 3 pages were opened (two PDFs), and
   the quote check found both of the report's quotations, one a sentence of a page it had
   read.

@@ -11,6 +11,10 @@
 # key is reached through its "anthropic" provider.
 langchain-anthropic
 #
+# Its MCP retriever's client (gpt_researcher/mcp imports langchain_mcp_adapters; its own
+# requirements.txt lists it), for the MCP servers a run is given (shim/haskap_gptr_main.py).
+langchain-mcp-adapters
+#
 # Its declared dependencies:
 aiofiles>=23.2.1
 aiohappyeyeballs>=2.6.1

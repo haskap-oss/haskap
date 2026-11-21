@@ -1883,6 +1883,7 @@ langchain-core==1.7.3 \
     #   langchain-anthropic
     #   langchain-classic
     #   langchain-community
+    #   langchain-mcp-adapters
     #   langchain-ollama
     #   langchain-openai
     #   langchain-text-splitters
@@ -1890,6 +1891,10 @@ langchain-core==1.7.3 \
     #   langgraph-checkpoint
     #   langgraph-prebuilt
     #   langgraph-sdk
+langchain-mcp-adapters==0.3.2 \
+    --hash=sha256:094e6b3096dbcc408417d5722f6915f164772e50c502ae3d8989405bf12c3c84 \
+    --hash=sha256:61cd1a09597adb619a9bafb0642938ffc2a9463d699a753f7af0420ea46c381a
+    # via -r requirements.in
 langchain-ollama==1.1.0 \
     --hash=sha256:43ac83a6eacb0f43855810739794dd55019e0d9b17bdcf3ecb3b1991ac3b59dd \
     --hash=sha256:f776f56f6782ae4da7692579b94a6575906118318d1023b455d7207f9d059811
@@ -2360,7 +2365,9 @@ marshmallow==3.26.2 \
 mcp==1.30.0 \
     --hash=sha256:445414625fce5c295faa505bb11bacece661ab6f4028d57c935db57820b7a3e4 \
     --hash=sha256:666edb5009503e1047c9d60346a756f94b261f05cc2625f23d41c728ffc484d0
-    # via -r requirements.in
+    # via
+    #   -r requirements.in
+    #   langchain-mcp-adapters
 md2pdf==3.1.1 \
     --hash=sha256:1d91509954b10cb6de0d2f079aa312177a55a39e28816acbf2ac785cb498f84f \
     --hash=sha256:6772d02468c131ff315601564d60c55b8e7e5e084ea7224f8f4315958df32bcf
@@ -4597,6 +4604,7 @@ typing-extensions==4.16.0 \
     #   httpx2
     #   huggingface-hub
     #   langchain-core
+    #   langchain-mcp-adapters
     #   langchain-protocol
     #   langsmith
     #   litellm

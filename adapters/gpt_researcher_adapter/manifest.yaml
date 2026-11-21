@@ -2,13 +2,22 @@
 # GPT Researcher: plans a research question, gathers context from the web through Haskap's
 # search service (its retriever; every search recorded, with no search limit)
 # and from the documents it is given, and writes a cited report.
+# With MCP servers the person or the plan gives it (the "mcp" input, or an ```mcp block of the
+# task: GPT Researcher's own config format, or {"mcpServers": ...}), its MCP retriever asks
+# them too: its command line takes no MCP settings, so its adapter's shim gives them to its
+# GPTResearcher (mcp_configs), upstream unmodified. A local server is started by its MCP
+# client inside its jail, its command checked first by Haskap's safety check from the shim
+# (risky_commands: environment-shim); a remote one (https or wss, port 443) is reached through its
+# one way out, which allows exactly the hosts the given servers name (network.input_hosts),
+# recorded with the run, each connection counted. Its langchain-mcp-adapters (the client its
+# MCP retriever imports, from its own requirements.txt) is pinned in requirements.lock.
 schema: 1
 id: gpt-researcher
 name: GPT Researcher
 summary: >-
   An autonomous research agent: it plans the questions to answer, searches the web for each
-  through Haskap's search (each search recorded) and reads the documents it is
-  given, and writes a report that cites them.
+  through Haskap's search (each search recorded), reads the documents it is given and asks
+  the MCP servers you give it, and writes a report that cites them.
 outcome: Research a question
 kind: own-client
 shelf: research
@@ -39,6 +48,9 @@ entry_points:
       # A folder of documents (PDF, text, HTML); without it, the files in its workspace;
       # with web search, none is needed.
       - {name: documents, kind: files, required: false}
+      # MCP servers to ask as well (JSON: GPT Researcher's own server configs, or
+      # {"mcpServers": ...}); they may also be given in an ```mcp block of the task.
+      - {name: mcp, kind: data, required: false}
     outputs:
       - {name: report, kind: report, glob: "outputs/*.md"}
     timeout_s: 1800
@@ -58,6 +70,9 @@ network:
   models: proxy-only
   # Haskap's search service is its retriever (adapters/gpt_researcher_adapter/shim).
   search: haskap
+  # The remote MCP servers it is given: exactly their hosts, port 443, through its one way
+  # out, recorded with the run.
+  input_hosts: true
 sandbox:
   workspace: ro
 compute:
@@ -69,15 +84,18 @@ controls:
   pause: proxy-hold-and-stop
   resume: restart
   search: recorded
-  # It runs no commands: it reads documents and calls its model, nothing else.
-  risky_commands: no-commands
+  # Its own code runs no commands; a local MCP server it is given is a command its MCP client
+  # starts, checked first by Haskap's safety check from its shim (shim/haskap_gptr_main.py).
+  risky_commands: environment-shim
   result_checks: by-output-kind
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R0
+  tier: R2
   reasons:
-    - "It only reads: Haskap's search and fetch (each search and page recorded) and the documents given; it writes its report in its outputs folder and changes nothing outside its sandbox."
+    - "Without MCP servers it only reads: Haskap's search and fetch (each search and page recorded) and the documents given; it writes its report in its outputs folder."
+    - "With MCP servers you give it, its model calls their tools, which can do whatever those servers do: a remote server may act on an account of yours and its effects can be hard to undo."
+    - "A remote MCP server is reached only at the host you name, on port 443, through Haskap's way out, each connection recorded; a local one runs in its sandbox, its command checked first."
 tests:
   offline: [tests/entries/test_gpt_researcher_adapter.py]
   live: [claude_sub, chatgpt_sub]
@@ -143,6 +161,16 @@ graph:
           when: When you give it documents.
           when_tag: If documents are given
           does: Loads your documents and searches them for each sub-query, side by side.
+        - id: mcp
+          kind: tool
+          label: Your MCP servers
+          note: Its MCP retriever
+          when: When you give it MCP servers.
+          when_tag: If MCP servers are given
+          does: >-
+            Its model picks the tools of the MCP servers you gave it that fit the question
+            and calls them once (local servers in its sandbox, remote ones through Haskap's
+            way out); their answers join the passages.
     - id: select
       label: Select
       steps:
@@ -164,7 +192,8 @@ graph:
   edges:
     - {from: chooser, to: [first, planner]}
     - {from: first, to: planner}
-    - {from: planner, to: [web, docs]}
+    - {from: planner, to: [web, docs, mcp]}
     - {from: web, to: rank}
     - {from: docs, to: rank}
+    - {from: mcp, to: rank}
     - {from: rank, to: writer}

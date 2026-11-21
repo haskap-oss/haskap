@@ -630,6 +630,12 @@ class Network(_Strict):
     # (the person's own dev server), every connection recorded (harness.entries.way_out).
     # "none" (the default): no target. The target URL is taken from the run's "target" input.
     target: Literal["none", "app"] = "none"
+    # Whether it reaches hosts named by the run's own inputs (the remote MCP servers the person
+    # or the plan gives GPT Researcher: its adapter's LaunchPlan.hosts), through the same single
+    # way out: exactly those hosts, each on port 443 only, never a model provider's, recorded
+    # with the run (adapter_control hosts_allowed) and each connection counted
+    # (harness.entries.run). False (the default): only its own hosts.
+    input_hosts: bool = False
 
     # Returns: ``v`` when every entry is a plain, distinct host name that is not a model
     #   provider's. Errors: ValueError naming the problem.

@@ -157,11 +157,133 @@ def test_its_manifest_and_upstream_copy():
     m = e.manifest
     # Its searches go through Haskap's search service, under the run's search limit.
     assert m.network.search == "haskap" and m.controls["search"] == "recorded"
-    assert m.controls["risky_commands"] == "no-commands"
+    # A local MCP server is a command its MCP client starts: its shim has it checked first.
+    assert m.controls["risky_commands"] == "environment-shim"
     assert [o.kind for o in m.entry_points[0].outputs] == ["report"]
     # Every connection, a local model's server too (its client speaks Chat Completions).
     for connection in ("api_key", "openrouter", "local", "claude_sub", "chatgpt_sub"):
         assert support.refusal(m, connection) == "", connection
+    # Its MCP servers: an optional input, the hosts they name reachable, its risk raised.
+    assert ("mcp", "data", False) in [(i.name, i.kind, i.required)
+                                     for i in m.entry_points[0].inputs]
+    assert m.network.input_hosts is True and m.risk.tier == "R2"
+    lock = (e.adapter_dir / "requirements.lock").read_text()
+    assert "\nlangchain-mcp-adapters==" in lock
+
+
+def _mcp_ctx(tmp_path: Path, task: str, mcp: str | None = None):
+    from types import SimpleNamespace
+
+    inputs = {}
+    if mcp is not None:
+        (tmp_path / "mcp.json").write_text(mcp)
+        inputs["mcp"] = tmp_path / "mcp.json"
+    return SimpleNamespace(inputs=inputs), task
+
+
+def _runner():
+    import importlib.util
+
+    p = Path(registry.entries()["gpt-researcher"].adapter_dir) / "runner.py"
+    spec = importlib.util.spec_from_file_location("gptr_runner_t", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_its_mcp_servers_are_read_checked_and_their_hosts_named(tmp_path):
+    r = _runner()
+    servers = [{"name": "files", "command": "/usr/bin/python3", "args": ["-m", "srv"],
+                "env": {"ROOT": "/data"}},
+               {"name": "papers", "connection_url": "https://mcp.example.org/mcp",
+                "connection_headers": {"X-Team": "a"}, "extra": "dropped"},
+               {"connection_url": "wss://ws.example.org/socket"}]
+    ctx, task = _mcp_ctx(tmp_path, "What is new on haskap?", json.dumps(servers))
+    q, got = r.mcp_servers(ctx, task)
+    assert q == "What is new on haskap?"
+    assert got[0] == {"name": "files", "command": "/usr/bin/python3", "args": ["-m", "srv"],
+                      "env": {"ROOT": "/data"}}
+    assert got[1] == {"name": "papers", "connection_url": "https://mcp.example.org/mcp",
+                      "connection_headers": {"X-Team": "a"}}
+    assert got[2]["name"] == "mcp_server_3"
+    assert r.remote_hosts(got) == ("mcp.example.org", "ws.example.org")
+    # In the task, as other MCP clients write them; the block leaves the question.
+    block = json.dumps({"mcpServers": {"docs": {"url": "https://docs.example.com/mcp"}}})
+    ctx, task = _mcp_ctx(tmp_path, f"Summarise X.\n\n```mcp\n{block}\n```\n")
+    q, got = r.mcp_servers(ctx, task)
+    assert q == "Summarise X." and got == [{"name": "docs",
+                                            "connection_url": "https://docs.example.com/mcp"}]
+    assert r.mcp_servers(_mcp_ctx(tmp_path, "plain")[0], "plain") == ("plain", [])
+
+
+@pytest.mark.parametrize("servers, why", [
+    ([{"name": "x", "connection_url": "http://plain.example.org/mcp"}], "https or wss"),
+    ([{"name": "x", "connection_url": "https://a.example.org:8443/mcp"}], "port"),
+    ([{"name": "x", "connection_url": "https://api.openai.com/mcp"}], "not a host it may"),
+    ([{"name": "x", "connection_url": "https://10.0.0.1/mcp"}], "not a host it may"),
+    ([{"name": "x"}], "either its command"),
+    ([{"name": "x", "command": "srv", "env": {"LD_PRELOAD": "evil.so"}}], "may not set"),
+    ([{"name": "x", "command": "srv"}, {"name": "x", "command": "srv2"}], "must differ"),
+    ({"nope": 1}, "a list"),
+])
+def test_mcp_servers_it_cannot_take_are_refused(tmp_path, servers, why):
+    ctx, task = _mcp_ctx(tmp_path, "Q", json.dumps(servers))
+    with pytest.raises(ValueError, match=why):
+        _runner().mcp_servers(ctx, task)
+
+
+def test_its_shim_gives_the_servers_to_gpt_researcher(tmp_path, monkeypatch):
+    import importlib.util
+    import sys
+    import types
+
+    shim = Path(registry.entries()["gpt-researcher"].adapter_dir) / "shim"
+    spec = importlib.util.spec_from_file_location("haskap_gptr_main_t",
+                                                  shim / "haskap_gptr_main.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    seen: dict = {}
+
+    class Base:
+        def __init__(self, query, **kw):
+            seen.update(kw, query=query)
+
+    pkg = types.ModuleType("gpt_researcher")
+    pkg.GPTResearcher = Base
+    agent = types.ModuleType("gpt_researcher.agent")
+    agent.GPTResearcher = Base
+    monkeypatch.setitem(sys.modules, "gpt_researcher", pkg)
+    monkeypatch.setitem(sys.modules, "gpt_researcher.agent", agent)
+    # Each local server's command asked of Haskap's safety check first; one refused is left out.
+    asked: list[str] = []
+    risk = types.ModuleType("risk_client")
+    risk.ask = lambda line, cwd="": (asked.append(line) or ("rm" not in line), "it deletes")
+    monkeypatch.setitem(sys.modules, "risk_client", risk)
+    cfg = tmp_path / "mcp.json"
+    cfg.write_text(json.dumps([{"name": "a", "connection_url": "https://m.example.org/"},
+                               {"name": "bad", "command": "rm", "args": ["-rf", "/"]}]))
+    monkeypatch.setenv("HASKAP_GPTR_MCP", str(cfg))
+    cli = tmp_path / "cli.py"
+    cli.write_text("import sys\nfrom gpt_researcher import GPTResearcher\n"
+                   "GPTResearcher(sys.argv[1], report_type='research_report')\n")
+    assert mod.main([str(cli), "the question"]) == 0
+    assert seen["query"] == "the question" and seen["report_type"] == "research_report"
+    assert seen["mcp_configs"] == [{"name": "a", "connection_url": "https://m.example.org/"}]
+    assert asked == ["rm -rf /"]
+
+
+def test_the_run_allows_only_the_hosts_its_inputs_name_where_the_manifest_says(tmp_path):
+    from harness.entries.contract import LaunchPlan
+
+    m = registry.get("gpt-researcher").manifest
+    plan = LaunchPlan(argv=("x",), env={}, chdir=tmp_path,
+                      hosts=("mcp.example.org", "MCP.example.org"))
+    assert entry_run._input_hosts(m, None, plan) == ("mcp.example.org",)
+    with pytest.raises(entry_run.EntryRefused, match="only its own hosts"):
+        entry_run._input_hosts(registry.get("paper-qa").manifest, None, plan)
+    bad = LaunchPlan(argv=("x",), env={}, chdir=tmp_path, hosts=("openrouter.ai",))
+    with pytest.raises(entry_run.EntryRefused, match="never a model provider's"):
+        entry_run._input_hosts(m, None, bad)
 
 
 def test_its_retriever_plugin_is_registered_and_searches_nothing():

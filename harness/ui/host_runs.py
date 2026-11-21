@@ -784,6 +784,7 @@ def event_words(r: dict, calls_model: bool = True) -> str:
                  "Haskap refused a connection it tried to make",
                  "browser_limit": "Its browser reached the run's page-visit limit",
                  "hosts_reached": "It connected to the hosts of its own",
+                 "hosts_allowed": "Its way out allows the hosts its run was given",
                  "web_reached": "It read public web pages from these sites",
                  "web_limit": "It reached the run's web limit"
                  }.get(str(c), f"Control: {c}")
