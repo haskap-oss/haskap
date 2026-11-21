@@ -312,7 +312,7 @@ def _why(led: dict, s: dict, setup: dict) -> dict:
     picked = {d.get("sets"): d for d in led["decisions"] if d.get("sets")}
     out = {}
     if s.get("spread") and s.get("model_why"):
-        # The Spread models pill picked it (harness.haskap_agents.spread.assign_steps).
+        # Spread models picked it (harness.haskap_agents.spread.assign_steps).
         out["model"] = str(s["model_why"])
     elif s.get("spread_off") and s.get("model_why"):
         # Spread is on, but Haskap's own pill keeps its plan's steps out (spread.OFF_FOR_AGENT).

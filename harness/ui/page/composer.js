@@ -9,8 +9,9 @@
 //   screen), whose pop-up opens upward from it, right-aligned to it, about 420px wide: a small
 //   "Approval" heading and one row per mode (icon, name, a line under it, a tick on the current
 //   one), saving a choice at once (page/approval_modes.js, the one place the mode is chosen). Nothing is drawn under the
-//   composer. In the bar, left to right: Attach, the model, the Spread models pill (with more
-//   than one connection), the box's note, the approval mode, the round button.
+//   composer. In the bar, left to right: Attach, the model, the box's note, the approval mode,
+//   the round button. Spread models is not here: it is set only on Agents and workflows (the
+//   general switch and each agent card's pill, page/myagents.js).
 // Used by: index.html (the page's own composer: HaskapComposer.attach on #box), and any page that
 //   needs a box of its own (HaskapComposer.create; the run page's steering box).
 //
@@ -31,11 +32,6 @@
 //                                   this conversation, or one that starts a conversation from a
 //                                   fresh chat, page/voice_call.js), shown when available,
 //     approval: bool (default true) the approval mode chip by the round button,
-//     spread: {shown() -> bool, on() -> bool, toggle(on) -> Promise<{ok, error}>} | null
-//                                   the Spread models pill right after the model (a toggle for
-//                                   this conversation only, its tooltip pointing to the general
-//                                   switch on Agents and workflows; shown only when more than one
-//                                   connection is connected),
 //   }
 //   handle: {refresh(), setBusy(bool), focus(), value(), clear(), endVoice(), destroy()}
 //   attachMenu(button, choices)    the attach menu above Attach: [{label, part, icon, run()}]
@@ -92,14 +88,7 @@
 /* The round button (or voice mode's two) is always at the right end of the box: the approval chip,
    when it is shown, is what takes the free space before it; hidden or not there, the button does. */
 .box-bar .send{margin-left:auto}
-.box-bar .cmp-model[hidden],.box-bar .cmp-approval[hidden],.box-bar .cmp-spread[hidden]{display:none}
-/* The Spread models pill beside the model: a toggle; on, the catalog filter's chosen segment
-   (accent tint and an inset ring, page/catalog.js .cat-seg), readable in every theme. */
-.box-bar .cmp-spread{display:inline-flex;align-items:center;gap:5px;font-weight:500;white-space:nowrap;flex:none;border-radius:min(999px,var(--r-cap))}
-.box-bar .cmp-spread svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.box-bar .cmp-spread[aria-pressed=true],.box-bar .cmp-spread[aria-pressed=true]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 18%,var(--raised));color:var(--ink);font-weight:600;
-  box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent);border-color:transparent}
-@media (max-width:520px){.box-bar .cmp-spread .cmp-spread-word{display:none}.box-bar .cmp-spread{padding-left:8px;padding-right:8px}}
+.box-bar .cmp-model[hidden],.box-bar .cmp-approval[hidden]{display:none}
 .box-bar .cmp-approval{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-weight:500;white-space:nowrap;flex:none}
 .box-bar .cmp-approval svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .box-bar .cmp-approval:not([hidden]) ~ .send,.box-bar .cmp-approval:not([hidden]) ~ .cmp-voice-ctl{margin-left:0}
@@ -147,8 +136,6 @@
   // The round button's voice mark: a sound wave (the mockup's), not a microphone.
   const WAVE = ['M6 10v4', 'M10 7v10', 'M14 5v14', 'M18 9v6'];
   const PERSON = ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0'];
-  // Two arrows passing each other: Spread models.
-  const SPREAD = ['M4 8h13l-3-3', 'M20 16H7l3 3'];
   // A telephone handset: a voice call.
   const PHONE = ['M5 4h3l2 5-2.5 1.5a11 11 0 0 0 5 5L14 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z'];
   const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -395,36 +382,6 @@
       picker.title = (opts.model.title && opts.model.title()) || label;
     }
 
-    // The Spread models pill, right after the model: shown only when more than one connection is
-    // connected; a toggle (aria-pressed) for this conversation (on the home, for new ones).
-    let pill = null, pillBusy = false;
-    function drawSpread() {
-      if (!opts.spread) return;
-      if (!pill) {
-        pill = make('button', 'ghost small cmp-spread'); pill.type = 'button'; pill.dataset.part = 'composer-spread';
-        pill.append(icon(SPREAD), make('span', 'cmp-spread-word', 'Spread models'));
-        pill.onclick = async () => {
-          if (pillBusy) return;
-          pillBusy = true; pill.disabled = true;
-          const want = pill.getAttribute('aria-pressed') !== 'true';
-          const r = await opts.spread.toggle(want);
-          pillBusy = false; pill.disabled = false;
-          if (r && r.ok === false && r.error && typeof announce === 'function') announce(r.error);
-          drawSpread();
-        };
-      }
-      if (picker && pill.previousElementSibling !== picker) picker.after(pill);
-      else if (!picker && !pill.isConnected) send.before(pill);
-      const on = !!opts.spread.on();
-      pill.hidden = !opts.spread.shown();
-      pill.setAttribute('aria-pressed', String(on));
-      pill.setAttribute('aria-label', 'Spread models');
-      // This conversation only: the general setting is the switch on Agents and workflows.
-      pill.title = (on ? 'Spread models is on: each agent here takes a model of a different family, where one is connected. '
-        : 'Spread models is off: each agent here uses the first available model on its list. ')
-        + 'This conversation only. Your general setting is on Agents and workflows';
-    }
-
     // The owner's approval mode, a chip by the round button (page/approval_modes.js).
     let chip = null, apMenu = null, unwatch = null;
     const AP = () => window.HaskapApprovalMode;
@@ -483,7 +440,7 @@
 
     const handle = {
       box, input, send,
-      refresh() { refresh(); drawModel(); drawSpread(); drawApproval(); },
+      refresh() { refresh(); drawModel(); drawApproval(); },
       setBusy(b) { busy = !!b; refresh(); },
       focus() { input.focus(); },
       value() { return input.value; },
@@ -491,7 +448,6 @@
       endVoice, startVoice, closeMention,
       destroy() {
         endVoice(); closeMention(); closeMenu(); closeApproval(); if (unwatch) unwatch(); if (unwatchReady) unwatchReady(); if (chip) chip.remove();
-        if (pill) pill.remove();
         send.removeEventListener('click', onSendClick, true); box.removeEventListener('keydown', onKey, true);
         input.removeEventListener('input', onInput); input.removeEventListener('click', openMention);
         document.removeEventListener('mousedown', onDown, true);
@@ -499,7 +455,7 @@
       },
     };
     box.haskapComposer = handle;
-    refresh(); drawModel(); drawSpread(); drawApproval();
+    refresh(); drawModel(); drawApproval();
     return handle;
   }
 

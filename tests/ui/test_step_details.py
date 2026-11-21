@@ -67,6 +67,19 @@ def _past(root: Path, rid: str, seconds: int) -> None:
 
 # A run of PLAN started from conversation ``cid``: its first step working on LUNA (three requests
 #   on its call so far, one more on another call), its second waiting to run on the lab box.
+# Returns: The modifiers a run of PLAN takes with Spread models on (the general switch on Agents
+#   and workflows, set for this read only and put back after).
+def _spread_modifiers(wf: dict) -> list[dict]:
+    from harness.haskap_agents import spread
+
+    was = spread.general()
+    spread.set_general(True)
+    try:
+        return planner.modifiers_of({"plan": PLAN}, wf)
+    finally:
+        spread.set_general(was)
+
+
 def _running(root: Path, rid: str = "host-d1", start: str = "2026-11-21T10:00:01Z",
              cid: str = CID) -> Path:
     d = root / rid
@@ -76,7 +89,7 @@ def _running(root: Path, rid: str = "host-d1", start: str = "2026-11-21T10:00:01
     (d / "host" / "run.json").write_text(json.dumps({
         "run_id": rid, "model": "claude-code/claude-opus-5-5", "max_usd": 2,
         "started": "2026-11-21T10:00:00+00:00",
-        "modifiers": planner.modifiers_of({"plan": PLAN, "spread": True}, wf)}))
+        "modifiers": _spread_modifiers(wf)}))
     (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
     _jsonl(d / "audit.jsonl", [
         {"ts": "2026-11-21T10:00:00Z", "event": "host_started", "resumed": False},

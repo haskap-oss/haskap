@@ -162,7 +162,7 @@ def test_questions_come_in_a_panel_and_the_answers_set_up_the_plan(world, tmp_pa
                for t in after["said"]), after["said"]
     assert after["setup"] == ("claude-opus-5-5 on Claude plan · This PC · works on a copy of your "
                               "project · up to $12.00 · from your answers"), after["setup"]
-    # (Spreading the models is the composer's Spread models pill now, not a question.)
+    # (Spreading the models is the general switch on Agents and workflows now, not a question.)
     assert after["chips"] == ["Project memory"]
     assert after["send"] is False and after["place"] == "Message Haskap, or type @ to bring an agent into this chat"
     assert "The person answered your questions" in made[0].texts[1]

@@ -5199,7 +5199,7 @@ const HELP = [
     'An agent that an earlier build of Haskap made is listed as **Made by an earlier build: recreate it.** Haskap does not use it. Delete it and create it again.'],
    links: [['Agents and workflows', 'profiles', ''], ['Skill packs', 'help', 'skill-packs']]},
   {id: 'spread', sub: true, q: 'Spread models', a: [
-    '**Spread models** is the pill beside the model under the message box. It shows when you have more than one connection. It is on or off for each conversation, and a new conversation starts the way you left it last.',
+    '**Spread models** is set in **Agents and workflows**: the switch at the top turns it on or off for all agents, in every conversation, and each agent’s card has its own **Spread** pill that can leave that agent out. An agent spreads only when the switch is on and its own pill is on. The message box has no Spread setting.',
     'Every agent has its own list of models, in order: Haskap, the guests (Critic, Reviewer, Researcher, Explainer and the others) and your own agents. Change it in **Agents and workflows**: **View agent**, then **Its models, in order**.',
     '**Off**: each agent uses the first model on its list that’s available. A guest with an empty list runs on another model family than Haskap’s where one is connected.',
     '**On**: each agent in the conversation takes the first model whose family (Anthropic, OpenAI, Google, Moonshot and so on) no other agent there is using yet: Haskap first, then the guests in the order they joined, then the plan’s steps. A guest that joins says it: “Critic joined · on GPT-6.2 Astra (spread)”. Haskap’s checks then review the work with models of other families too.',
@@ -7356,9 +7356,6 @@ $('#send').onclick = async () => {
           opening: where === 'new' && typeof npOpeningShown === 'function' ? npOpeningShown() : false,
           // The effort chosen in the model picker before the conversation existed (page/composer_models.js).
           effort: where === 'new' && window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : '',
-          // The Spread models pill as set on the home, for this conversation only (null: it
-          // follows the general switch on Agents and workflows).
-          spread: where === 'new' && window.HaskapModelPicker && window.HaskapModelPicker.takeHomeSpread ? window.HaskapModelPicker.takeHomeSpread() : null,
           from_session: where === 'new' ? '' : where})
           .then(x => x.id ? {planner_id: x.id} : {error: x.error || 'Not sent.', kind: x.kind || '',
             recovery: x.recovery || 'Your text and files are still in the box. Send it again.'});

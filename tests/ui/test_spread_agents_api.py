@@ -3,9 +3,9 @@
 #   (harness.ui.agents_routes, harness.ui.agents_page, harness.ui.model_picker): the library
 #   carries the general switch and each agent's own pill (on by default) and whether a built-in
 #   agent's roster is its default; POST /api/agents/<id>/spread saves an agent's pill and refuses
-#   one that is not an agent; POST /api/agents/spread saves the general switch; the composer's
-#   pill without a conversation saves nothing (it is for the conversation the home starts), and a
-#   built-in agent's roster goes back to its default on request.
+#   one that is not an agent; POST /api/agents/spread saves the general switch; the composer has
+#   no Spread route or state (POST /api/composer/spread is gone, the model lists carry no
+#   "spread"), and a built-in agent's roster goes back to its default on request.
 # Used by: pytest (scripts/run_tests.py collects it); no model or provider is contacted.
 
 from __future__ import annotations
@@ -39,13 +39,13 @@ def test_the_pills_and_the_general_switch_are_saved(ui):  # noqa: F811
     assert status == 200 and got["spread"]["general"] is True and ap.spread_choice() is True
     assert _agents(ui)[0]["spread"]["general"] is True
     assert call(ui, "POST", "/api/agents/spread", {"on": "yes"})[0] == 400
-    # The composer's pill on the home saves nothing: it is for the conversation it starts.
+    # The composer has no Spread pill: no route sets it, and its model lists say nothing of it.
     call(ui, "POST", "/api/agents/spread", {"on": False})
     status, got = call(ui, "POST", "/api/composer/spread", {"on": True})
-    assert status == 200 and got["spread"] is True and got["general"] is False, got
+    assert status == 404, (status, got)
     assert ap.spread_choice() is False
     status, models = call(ui, "GET", "/api/composer/models?cached=1")
-    assert status == 200 and models["spread"] is False and models["spread_general"] is False
+    assert status == 200 and "spread" not in models and "spread_general" not in models, models
 
 
 def test_a_built_in_agent_s_roster_goes_back_to_its_default(ui):  # noqa: F811

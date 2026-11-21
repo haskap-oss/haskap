@@ -1,20 +1,16 @@
 # tests/ui/test_spread_ui.py
-# Purpose: The composer's Spread models pill and every agent's roster on the real page
-#   (harness.haskap_agents.spread; page/composer.js, page/composer_models.js, page/myagents.js):
-#   the pill hidden with one connection and shown with two or more, beside the model chip; a
-#   toggle (aria-pressed) for one conversation only (set on the home, for the conversation it
-#   starts; the general switch untouched, its tooltip pointing to Agents and workflows); a
-#   roster edited in View agent (Add a model from the picker, the listed ones dimmed, reorder by
-#   arrows and by drag, remove), saved at once; the quiet system line in a conversation when a
-#   guest stays on its first model, and the join line when Spread picked; and the pill's chosen
-#   state readable in every built-in theme, light and dark. Screenshots of the pill, the roster
-#   editor and the system line at 1280 and 390, light and dark (HASKAP_TEST_SHOTS).
+# Purpose: Spread models on the real page (harness.haskap_agents.spread; page/composer.js,
+#   page/composer_models.js, page/myagents.js): the composer has no Spread models pill, with one
+#   connection or several and with the general switch on or off (Spread is set only on Agents and
+#   workflows); with the general switch on, a conversation's guests spread (the join line when
+#   Spread picked, and the quiet system line when a guest stays on its first model); a roster
+#   edited in View agent (Add a model from the picker, the listed ones dimmed, reorder by arrows
+#   and by drag, remove), saved at once. Screenshots of the composer, the roster editor and the
+#   system line at 1280 and 390, light and dark (HASKAP_TEST_SHOTS).
 # Used by: pytest browser runs, one file at a time; no model or provider is contacted (the clients'
 #   lists and Haskap's sessions are stand-ins: tests/ui/test_model_picker.py's worlds).
 
 from __future__ import annotations
-
-import json
 
 import pytest
 
@@ -31,7 +27,6 @@ from tests.ui.test_model_picker import (  # noqa: F401
     pytestmark,
     six,
 )
-from tests.ui.test_theme_styles_ui import BUILTIN, _contrast
 
 SHOTS = shots_folder("spread-models")
 CLAUDE = "claude-code/claude-opus-5-5"
@@ -39,17 +34,17 @@ CHATGPT = "chatgpt/gpt-6-astra"
 ROW = {"claude": {"route": "claude-code", "model": "anthropic/claude-opus-5-5"},
        "chatgpt": {"route": "chatgpt", "model": "openai/gpt-6-astra"}}
 
-PILL = """
-const b = await until(() => document.getElementById('box').haskapComposer
-  && document.querySelector('#box [data-part=composer-model]:not([hidden])')
-  && window.HaskapModelPicker && document.querySelector('#box [data-part=composer-spread]'), 30000);
-await new Promise(r => setTimeout(r, 300));
-const p = document.querySelector('#box [data-part=composer-spread]');
-const chip = document.querySelector('#box [data-part=composer-model]');
-const r = p.getBoundingClientRect(), c = chip.getBoundingClientRect();
-return {hidden: p.hidden || !p.getClientRects().length, pressed: p.getAttribute('aria-pressed'),
-  text: p.innerText.trim(), label: p.getAttribute('aria-label'), after: chip.nextElementSibling === p, title: p.title,
-  besideChip: r.left >= c.right - 1 && Math.abs((r.top + r.bottom) / 2 - (c.top + c.bottom) / 2) < 6,
+# What the composer holds once its model chip is drawn: no Spread models pill or anything named
+# Spread in its bar, and none of the picker's old pill state.
+NO_PILL = """
+await until(() => document.getElementById('box').haskapComposer
+  && document.querySelector('#box [data-part=composer-model]:not([hidden])') && window.HaskapModelPicker, 30000);
+await new Promise(r => setTimeout(r, 400));
+const box = document.getElementById('box'), mp = window.HaskapModelPicker;
+return {pill: !!document.querySelector('[data-part=composer-spread], .cmp-spread'),
+  named: [...box.querySelectorAll('button, [role=switch]')].filter(b =>
+    /\\bspread\\b/i.test(b.innerText + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.title || ''))).length,
+  api: ['spreadOn', 'spreadGeneral', 'setSpread', 'takeHomeSpread', 'generalChanged'].filter(k => k in mp),
   side: document.documentElement.scrollWidth > innerWidth + 1}
 """
 
@@ -60,90 +55,65 @@ def _shot(page, name):
         page.shot(SHOTS / name)
 
 
-# One connection: no pill (only the model chip). Two or more: the pill right after the chip.
-def test_the_pill_hides_with_one_connection_and_shows_with_two(plan, tmp_path):  # noqa: F811
+# Asserts the composer shown has no Spread models pill. Returns: what NO_PILL read.
+def _no_pill(page):
+    got = page.js(NO_PILL)
+    assert not got["pill"] and got["named"] == 0 and got["api"] == [], got
+    assert not got["side"], got
+    return got
+
+
+# One connection: no pill.
+def test_no_pill_with_one_connection(plan, tmp_path):  # noqa: F811
     page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
         _start(page, plan)
-        page.js("await until(() => window.HaskapModelPicker && document.querySelector('#box [data-part=composer-model]:not([hidden])'), 30000);"
-                " await new Promise(r => setTimeout(r, 400)); return 1")
-        got = page.js("const p = document.querySelector('#box [data-part=composer-spread]');"
-                      " return {exists: !!p, hidden: !p || p.hidden || !p.getClientRects().length}")
-        assert got["hidden"], got
+        _no_pill(page)
         assert not page.errors, page.errors
     finally:
         page.close()
 
 
+# Several connections, the general switch off and then on: still no pill on the home.
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
-def test_the_pill_shows_with_two_connections_and_toggles(six, tmp_path, width, height):  # noqa: F811
+def test_no_pill_with_several_connections(six, tmp_path, width, height):  # noqa: F811
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         _start(page, six)
-        got = page.js(PILL)
-        assert not got["hidden"] and got["after"] and got["besideChip"], got
-        assert got["pressed"] == "false" and got["label"] == "Spread models", got
-        assert (got["text"] == "Spread models") if width > 520 else got["text"] == "", got
-        assert not got["side"], got
+        _no_pill(page)
         for scheme in ("light", "dark"):
             _media(page, scheme)
-            _shot(page, f"pill-off-{width}-{scheme}.png")
+            _shot(page, f"composer-{width}-{scheme}.png")
         _media(page, "light")
-        assert got["title"].endswith("This conversation only. Your general setting is on Agents and workflows"), got
-        page.click("#box [data-part=composer-spread]")
-        page.js("await until(() => document.querySelector('#box [data-part=composer-spread]').getAttribute('aria-pressed') === 'true', 15000); return 1")
-        assert ap.spread_choice() is False, "the home's pill is for the conversation it starts only"
-        for scheme in ("light", "dark"):
-            _media(page, scheme)
-            _shot(page, f"pill-on-{width}-{scheme}.png")
-        _media(page, "light")
-        # Read again after a reload: the home shows the general switch (off).
-        signin.open_signed_in(page, six, "/")
-        assert page.js(PILL)["pressed"] == "false"
-        # The general switch on (Agents and workflows): the home follows it.
         ap.set_spread_choice(True)
         signin.open_signed_in(page, six, "/")
-        got = page.js(PILL)
-        assert got["pressed"] == "true" and "This conversation only" in got["title"], got
+        _no_pill(page)
         assert not page.errors, page.errors
     finally:
         page.close()
 
 
-# In a conversation the pill is that conversation's: on, a guest that finds no other family
-# stays on its first model and a quiet line says so in the chat, as joining and leaving are said;
-# a guest Spread placed on another family says it on its join line.
+# With the general switch on (Agents and workflows) a conversation's guests spread: a guest Spread
+# placed on another family says it on its join line, and one that finds no other family stays on
+# its first model and a quiet line says so in the chat, as joining and leaving are said. The
+# conversation's composer has no pill either.
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
-def test_the_pill_in_a_conversation_and_the_quiet_line(six, tmp_path, monkeypatch, width, height):  # noqa: F811
+def test_the_general_switch_spreads_a_conversation_and_the_quiet_line(six, tmp_path, monkeypatch, width, height):  # noqa: F811
     planner_standin.install(monkeypatch)
     spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
     spread.save_roster("reviewer", [ROW["claude"], ROW["chatgpt"]])
+    ap.set_spread_choice(True)
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         _start(page, six)
-        # Set on the home, the pill is the conversation's it starts (sent with its first
-        # message); the general switch stays off.
-        page.js(PILL)
-        page.click("#box [data-part=composer-spread]")
-        page.js("await until(() => document.querySelector('#box [data-part=composer-spread]').getAttribute('aria-pressed') === 'true', 15000); return 1")
         # (Sent as the page's Send sends a fresh chat's first message: this world has no
         # repository chosen, so its box is held at the welcome's steps.)
         cid = page.js("const r = await post('/api/agents/planner', {request: 'Check for secrets', connection: '"
-                      + CLAUDE + "', spread: window.HaskapModelPicker.takeHomeSpread()}); location.hash = '#planner/' + r.id;"
+                      + CLAUDE + "'}); location.hash = '#planner/' + r.id;"
                       " await until(async () => !(await api('/api/agents/c/' + r.id)).speaking, 30000); return r.id")
-        assert page.js("return window.HaskapModelPicker.takeHomeSpread()") is None, "taken once"
         v = page.js(f"return await api('/api/agents/c/{cid}')")
-        assert v["spread"] is True and ap.spread_choice() is False, v.get("spread")
-        got = page.js(PILL)
-        assert not got["hidden"] and got["pressed"] == "true", got
-        # In the conversation the pill is its own: off and on again, the general switch untouched.
-        page.click("#box [data-part=composer-spread]")
-        page.js("await until(() => document.querySelector('#box [data-part=composer-spread]').getAttribute('aria-pressed') === 'false', 15000); return 1")
-        assert page.js(f"return (await api('/api/agents/c/{cid}')).spread") is False
-        page.click("#box [data-part=composer-spread]")
-        page.js("await until(() => document.querySelector('#box [data-part=composer-spread]').getAttribute('aria-pressed') === 'true', 15000); return 1")
-        v = page.js(f"return await api('/api/agents/c/{cid}')")
-        assert v["spread"] is True and ap.spread_choice() is False, v.get("spread")
+        assert "spread" not in v, "a conversation keeps no Spread setting of its own"
+        _no_pill(page)
         groupchat.invite(cid, "critic", available=[CLAUDE, CHATGPT])
         groupchat.invite(cid, "reviewer", available=[CLAUDE, CHATGPT])
         notices = page.js("""if (typeof npRefresh === 'function') npRefresh();
@@ -290,44 +260,3 @@ def test_haskap_s_roster_is_its_chain(six, tmp_path):  # noqa: F811
         assert not page.errors, page.errors
     finally:
         page.close()
-
-
-# The pill's chosen state in every built-in theme, light and dark: its own accent fill and an inset
-# ring that stand apart from the box it sits in, its words readable on its fill.
-PICK = """// Any CSS colour (rgb(), color(srgb ...), oklab(), ...) as [r, g, b, a], read through a canvas.
-  const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', {willReadFrequently: true});
-  const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = s; cx.fillRect(0, 0, 1, 1);
-    const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
-  // The page's own ground (--bg) under every layer: a glass theme's layers are see-through.
-  const g = document.createElement('div'); g.style.background = 'var(--bg)'; document.body.append(g);
-  const ground = rgba(getComputedStyle(g).backgroundColor).slice(0, 3); g.remove();
-  const blend = (el) => { let layers = []; for (let e = el; e; e = e.parentElement) layers.unshift(rgba(getComputedStyle(e).backgroundColor));
-    const c = layers.reduce((b, f) => [0, 1, 2].map(i => f[i] * f[3] + b[i] * (1 - f[3])), ground);
-    return 'rgb(' + c.map(Math.round).join(', ') + ')'; };
-  const on = document.querySelector('#box [data-part=composer-spread]');
-  return {on: blend(on), off: blend(on.parentElement), ring: getComputedStyle(on).boxShadow, ink: 'rgb(' + rgba(getComputedStyle(on).color).slice(0, 3).join(', ') + ')'};"""
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_the_pill_reads_in_every_theme(six, tmp_path, scheme):  # noqa: F811
-    page = Page(tmp_path / "chrome", width=1280, height=900)
-    got = {}
-    try:
-        _media(page, scheme)
-        _start(page, six)
-        page.js("await until(() => window.HaskapAppearance, 30000); return 1")
-        page.js(PILL)
-        page.click("#box [data-part=composer-spread]")
-        page.js("await until(() => document.querySelector('#box [data-part=composer-spread]').getAttribute('aria-pressed') === 'true', 15000); return 1")
-        for theme in BUILTIN:
-            page.js(f"HaskapAppearance.choose({json.dumps(theme)}); await new Promise(r => setTimeout(r, 150)); return 1")
-            got[theme] = page.js(PICK)
-            if theme in ("graphite", "neon", "terminal"):
-                _shot(page, f"pill-{theme}-{scheme}.png")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    for theme, g in got.items():
-        assert _contrast(g["on"], g["off"]) >= 1.15 or "inset" in g["ring"], (theme, scheme, g)
-        assert "inset" in g["ring"], (theme, scheme, g)
-        assert _contrast(g["ink"], g["on"]) >= 4.5, (theme, scheme, g)

@@ -19,7 +19,7 @@
 # GET  /api/agents                          conversations, connections, guests
 # POST /api/agents/planner {request, connection, spoken, request_id, attachments,
 #                           acknowledge_partial, workflow, from_session, edit_of, intent,
-#                           effort, library, spread}
+#                           effort, library}
 #                                           start (202 {job, id}: the conversation is made at
 #                                           once, its first turn runs in the background); the
 #                                           files attached (checked as the earlier planner
@@ -32,13 +32,11 @@
 #                                           (New agent): Haskap is to make an agent; "workflow"
 #                                           (New workflow): a workflow to run again; pack: the
 #                                           skill pack chosen in the Catalog; opening: true
-#                                           keeps Haskap's opening as the first message;
-#                                           spread: the composer's Spread models pill set on
-#                                           the home, for this conversation only
+#                                           keeps Haskap's opening as the first message
 # GET  /api/agents/opening?for=agent|workflow&pack=<id>
 #                                           Haskap's own first message of New agent or New
 #                                           workflow, with three suggestions (no model call)
-# POST /api/agents/planner/call {connection, effort, request_id, spread}
+# POST /api/agents/planner/call {connection, effort, request_id}
 #                                           a conversation for a voice call started on a
 #                                           fresh chat (200 {id}): no message, no turn; the
 #                                           first thing said is its request and title
@@ -89,12 +87,12 @@
 # POST /api/agents/<agent id>/spread {on}   an agent's own Spread pill (default on); 200 {ok,
 #                                           on, spread}
 # POST /api/agents/spread {on}              the general Spread models switch, for every
-#                                           conversation; 200 {ok, spread: {general, agents}}
+#                                           conversation (Spread is set only here and by each
+#                                           agent's pill); 200 {ok, spread: {general, agents}}
 # GET  /api/memory, POST /api/memory/..., POST /api/agents/c/<id>/memory   project memory
 #                                           (harness.ui.memory_routes)
-# GET  /api/composer/models, POST /api/composer/model, /api/composer/spread   the composer's
-#                                           model picker and its Spread models pill
-#                                           (harness.ui.model_picker)
+# GET  /api/composer/models, POST /api/composer/model, /api/composer/pin   the composer's
+#                                           model picker (harness.ui.model_picker)
 # GET/POST /api/entry-accounts...          catalog entries' own accounts
 #                                           (harness.ui.entry_accounts_routes)
 # GET  /api/entry-setup, /api/entry-memory, /api/entries/<id>/..., POST ...   an installed
@@ -548,10 +546,8 @@ def call_conversation(state, body: dict) -> tuple[int, dict]:
                 from harness import memory
 
                 memory.sync(project["path"], host_runs.root_of(state))
-            spread = body.get("spread")
             conv = planner.create_for_call(conn, project=project,
-                                           effort=str(body.get("effort") or "").strip(),
-                                           spread=spread if isinstance(spread, bool) else None)
+                                           effort=str(body.get("effort") or "").strip())
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             return _error(exc)
         out = {"id": conv.id}
@@ -642,14 +638,10 @@ def post(handler, path: str, body: dict) -> bool:
             if body.get("opening") is True and text("intent") in ("agent", "workflow"):
                 status, got = opening_of(handler.state, text("intent"), text("pack"))
                 said = got.get("text", "") if status == 200 else ""
-            # The composer's Spread models pill as set on the home for this conversation only
-            # (absent: it follows the person's general switch).
-            spread = body.get("spread")
             conv = planner.create(req, conn, spoken=spoken, files=files, workflow=workflow,
                                   continues=continues, project=project, intent=text("intent"),
                                   effort=text("effort"), agent=text("agent"),
-                                  pack=text("pack"), opening=said,
-                                  spread=spread if isinstance(spread, bool) else None)
+                                  pack=text("pack"), opening=said)
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
             return True

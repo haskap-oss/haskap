@@ -1,6 +1,6 @@
 # harness/haskap_agents/spread.py
-# Purpose: Every agent's roster of models, the general Spread models switch, each agent's own
-#   Spread pill and the composer's per-conversation "Spread models" pill. A roster is an
+# Purpose: Every agent's roster of models, the general Spread models switch and each agent's own
+#   Spread pill (both on Agents and workflows, the only places Spread is set). A roster is an
 #   agent's ordered list of models ({"route", "model"}, the composer picker's rows): Haskap's is
 #   its agent profile's chain ("spec"), a custom agent's is its own profile's chain, and a
 #   built-in guest's (groupchat.GUESTS) is its default (default_roster: built from the connected
@@ -8,11 +8,11 @@
 #   pay-per-use model) until the person edits it, then theirs, kept with the person's settings
 #   (agent_profiles.guest_roster_saved). Without Spread an agent uses the first model of its
 #   roster that is available (an empty roster: what Haskap did before, harness.haskap_agents.
-#   hosting.choose_guest for a guest, the run's model for a plan's step). Spread is on in a
-#   conversation by its own composer pill (``doc["spread"]``, set only there), else by the
-#   person's general switch (Agents and workflows, agent_profiles.spread_choice). An agent takes
-#   part only when Spread is on there and its own pill is on (agent_profiles.spread_agent,
-#   default on; a plan's steps follow Haskap's). Then each such agent takes the first model of
+#   hosting.choose_guest for a guest, the run's model for a plan's step). Spread is on in every
+#   conversation by the person's general switch (Agents and workflows, agent_profiles.
+#   spread_choice); a conversation has no setting of its own. An agent takes part only when the
+#   switch is on and its own pill is on (agent_profiles.spread_agent, default on; a plan's steps
+#   follow Haskap's). Then each such agent takes the first model of
 #   its roster, then of the other connected plans and local models, whose model family differs
 #   from the families already in use: Haskap's own first, then the guests in the order they
 #   joined, then the plan's steps in order. A pay-per-use model is picked only when it is in that
@@ -20,14 +20,15 @@
 #   a quiet system line says so. Each choice is recorded with its reason where the agent's model
 #   is recorded (a guest's row, a plan step's "model" and "model_why"; "Spread off for this
 #   agent" and "spread_off" when its pill keeps it out), and everyone picks again when Haskap's
-#   model changes or the pill is switched.
+#   model changes (repick).
 # Used by: harness.haskap_agents.groupchat (invite), harness.haskap_agents.planner (create,
 #   set_model, propose_task, modifiers_of), harness.ui.agents_page (rosters and pills on Agents
-#   and workflows), harness.ui.agents_routes (the pills' and rosters' saves), harness.ui.
-#   model_picker (the composer pill's state), tests/haskap_agents/test_spread.py.
+#   and workflows), harness.ui.agents_routes (the switch's, pills' and rosters' saves),
+#   tests/haskap_agents/test_spread.py.
 #
-# The earlier planner's hidden "spread reviewers" question (setup["spread_reviewers"]) is read
-# as the pill's state for a conversation saved before the pill (no "spread" in its record).
+# A conversation saved while the message box had a Spread models pill may hold its choice
+# (``doc["spread"]``), and an earlier plan its hidden "spread reviewers" answer
+# (setup["spread_reviewers"]): neither is read, since nothing shows or changes them now.
 
 from __future__ import annotations
 
@@ -286,21 +287,16 @@ def roster_view(agent_id: str, options=None) -> list[dict]:
 
 # ----------------------------------------------------------------- the switches
 
-# Returns: Whether Spread models is on for conversation record ``doc``: its own composer pill
-#   (this conversation only), else (saved before the pill) its plan's earlier "spread
-#   reviewers" answer, else the person's general switch.
+# Returns: Whether Spread models is on for conversation record ``doc``: the person's general
+#   switch (Agents and workflows), the same for every conversation. A saved ``doc["spread"]`` or
+#   setup["spread_reviewers"] is not read. (``doc`` is kept so callers say which conversation.)
 def is_on(doc: dict | None) -> bool:
-    doc = doc or {}
-    if isinstance(doc.get("spread"), bool):
-        return doc["spread"]
-    setup = doc.get("setup") or {}
-    if isinstance(setup, dict) and isinstance(setup.get("spread_reviewers"), bool):
-        return setup["spread_reviewers"]
+    del doc
     return general()
 
 
 # Returns: The person's general Spread models switch (Agents and workflows): every conversation
-#   follows it unless its own composer pill was set there.
+#   follows it.
 def general() -> bool:
     from harness.runtime import agent_profiles as ap
 
@@ -371,7 +367,7 @@ def _names(xs: list[str]) -> str:
 # Inputs: ``rows`` its roster; ``used`` (who, family) of the agents already working, Haskap's
 #   first; ``usable(ref)`` whether a model can be used now; ``extra`` the other connected
 #   models to try after the roster (only the free ones are: a plan's or the local model);
-#   ``spread`` the pill; ``fam`` the family of a reference.
+#   ``spread`` whether Spread is on for this agent; ``fam`` the family of a reference.
 # Returns: The Pick, or None when the roster has no usable model and nothing else applies (the
 #   caller then does what it did before rosters).
 def pick(rows: list[dict], used: list[tuple[str, str]], *, usable: Callable[[str], bool],
@@ -561,7 +557,7 @@ def assign_steps(doc: dict, available: list[str] | None = None, *,
 
 
 # Everyone in conversation ``conv`` (a harness.haskap_agents.conversation.Conversation) picks
-# again (Haskap's model changed, or the pill was switched): each guest here in the order it
+# again (Haskap's model changed): each guest here in the order it
 # joined, then the plan's steps. A guest the person put on a model of their choice keeps it.
 # Returns: The quiet lines to add (a guest that now stays on its first model).
 def repick(conv, available: list[str] | None = None) -> list[str]:
@@ -582,14 +578,3 @@ def repick(conv, available: list[str] | None = None) -> list[str]:
                 lines.append(said)
         assign_steps(doc, available)
     return lines
-
-
-# Sets the composer's pill for conversation ``conv`` (``on``: this conversation only; the
-# general switch is not changed), and everyone picks again (repick), each quiet line added to the
-# conversation. Saves it.
-def set_on(conv, on: bool, available: list[str] | None = None) -> None:
-    with conv.mu:
-        conv.doc["spread"] = bool(on)
-    for line in repick(conv, available):
-        conv.add("system", line)
-    conv.save()
