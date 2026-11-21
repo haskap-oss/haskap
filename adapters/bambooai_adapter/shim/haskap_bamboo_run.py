@@ -171,6 +171,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--mode", choices=("quick", "deep", "adaptive"), default="quick")
     ap.add_argument("--web", action="store_true")
+    # Its own Gemini search (search: gemini), in place of Haskap's search service.
+    ap.add_argument("--gemini-search", action="store_true")
     args = ap.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -179,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     df = load(Path(args.data))
     bamboo = BambooAI(df=df, webui=True, execution_mode="local", search_tool=args.web)
     search = None
-    if args.web:
+    if args.web and not args.gemini_search:
         search = HaskapSearch()
         bamboo._search_orchestrator = search
         bamboo._search = bamboo._web_search

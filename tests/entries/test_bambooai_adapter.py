@@ -162,6 +162,43 @@ def test_its_settings_and_refusals(tmp_path):
         runner.RUNNER.prepare(ctx)
 
 
+# Its own Gemini search (search: gemini): its "Google Search Executor" seat on Gemini (its own
+# google-genai client, intercepted to Haskap's Gemini route), the shim told to keep it.
+def test_its_own_gemini_search_is_a_setting(tmp_path):
+    from adapters.bambooai_adapter import runner
+    from harness.entries.contract import RunContext
+
+    got = runner.settings_of("search: gemini\nmode: deep\nWhy?")
+    assert got == {"question": "Why?", "mode": "deep", "search": "gemini"}
+    with pytest.raises(ValueError, match="haskap .* or gemini"):
+        runner.settings_of("search: bing\nWhy?")
+    cfg = runner.llm_config("gpt-x", "openai", gemini_search=True)
+    seats = {s["agent"]: s["details"] for s in cfg["agent_configs"]}
+    assert seats["Google Search Executor"]["provider"] == "gemini"
+    assert seats["Google Search Executor"]["model"] == runner.GEMINI_SEARCH_MODEL
+    assert seats["Analyst"]["provider"] == "openai"
+    from harness.runtime import gemini
+
+    assert gemini.price_of(runner.GEMINI_SEARCH_MODEL) is not None
+    e = registry.entries()["bambooai"]
+    m = e.manifest
+    assert m.models.intercept == ("generativelanguage.googleapis.com",) and m.network.gemini
+    ws, scratch = tmp_path / "ws", tmp_path / "scratch"
+    ws.mkdir()
+    (ws / "yield.csv").write_text("x,y\na,1\n")
+    task = tmp_path / "task.md"
+    task.write_text("search: gemini\nWhat is new about haskap yields?\n")
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path / "inst",
+                     workspace=ws, outputs_dir=tmp_path / "out", scratch=scratch,
+                     inputs={"task": task}, connection="api_key", model="openai/gpt-x",
+                     proxy_port=8099, proxy_token="hx-grant-token")
+    plan = runner.RUNNER.prepare(ctx)
+    assert "--web" in plan.argv and "--gemini-search" in plan.argv
+    assert plan.env["GEMINI_API_KEY"] == "hx-grant-token"
+    written = json.loads((scratch / "LLM_CONFIG.json").read_text())
+    assert any(s["details"]["provider"] == "gemini" for s in written["agent_configs"])
+
+
 # An Anthropic model on an API key: every seat on its own Anthropic client, at the proxy with
 # the grant token (its SDK reads ANTHROPIC_BASE_URL); on a plan, re-hosted, its OpenAI one.
 def test_an_anthropic_model_on_a_key_uses_its_own_anthropic_client_at_the_proxy(tmp_path):
