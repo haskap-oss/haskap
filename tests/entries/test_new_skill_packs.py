@@ -30,7 +30,7 @@ PACKS = {
                   "content", "design-copy", "R0", 1),
     "pm-skills": ("https://github.com/phuryn/pm-skills",
                   "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef", "MIT",
-                  "research", "plans", "R0", 72),
+                  "research", "plans", "R0", 69),
     "knowledge-work-data": ("https://github.com/anthropics/knowledge-work-plugins",
                             "0e0fcacddcc892eb92a1b7873ff9d68159c47571", "Apache-2.0",
                             "docs", "data", "R1", 10),
@@ -50,6 +50,8 @@ NOT_IMPORTED = {
 KEPT_NOT_OFFERED = {
     # Fixtures of code-improver's own tests, not skills of the pack.
     "trail-of-bits-skills": {"review-pr", "panel-review"},
+    # Notices that the skills moved to phuryn/product-engineering, not skills that do the work.
+    "pm-skills": {"code-review", "intended-vs-implemented", "shipping-artifacts"},
 }
 # A pack with its own Python: what its lockfile must pin (by hash).
 PYTHON = {

@@ -2910,14 +2910,6 @@
     "People ask for this when analyzing an existing company's business model."
    ]
   },
-  "pm-skills/code-review": {
-   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
-   "lines": [
-    "People ask for this when they ask to review changes or a pull request, find bugs, audit a codebase or check whether a fix is safe to ship; this copy only points to the maintained skill in the AI Shipping Kit.",
-    "People ask for this when wanting a second opinion on a change an AI wrote before it goes out.",
-    "People ask for this when they are not sure a bug fix really fixes the problem or whether it breaks something nearby."
-   ]
-  },
   "pm-skills/cohort-analysis": {
    "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
    "lines": [
@@ -3042,14 +3034,6 @@
     "People ask for this when about to quit a job or raise money for a venture and wanting to know what must be true for it to work.",
     "People ask for this when covering eight risk areas including ethics, go-to-market, strategy and team, not just value and feasibility.",
     "People ask for this when mapping assumptions for a new venture before choosing experiments."
-   ]
-  },
-  "pm-skills/intended-vs-implemented": {
-   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
-   "lines": [
-    "People ask for this when they want to find where the code does something other than what the docs, spec or comments say; this copy only points to the maintained skill in the AI Shipping Kit.",
-    "People ask for this when they suspect a feature was built differently from how it was described and want the gaps listed.",
-    "People ask for this when checking a spec, README or ticket against what the code really does."
    ]
   },
   "pm-skills/interview-script": {
@@ -3311,14 +3295,6 @@
     "People ask for this when they have hundreds of comments or app reviews and cannot tell what people love or hate.",
     "People ask for this when wanting feedback grouped into segments with sentiment scores, jobs to be done and satisfaction drivers.",
     "People ask for this when looking for satisfaction patterns and product improvement ideas in a feedback export."
-   ]
-  },
-  "pm-skills/shipping-artifacts": {
-   "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
-   "lines": [
-    "People ask for this when they built an app with AI and need to document it so someone else can review it before it ships; this copy only points to the maintained skill in the AI Shipping Kit.",
-    "People ask for this when a reviewer, security team or manager asks for a write-up of what an AI-built app does, uses and stores.",
-    "People ask for this when they want the paperwork that makes an AI-built app ready for a launch review."
    ]
   },
   "pm-skills/sprint-plan": {
