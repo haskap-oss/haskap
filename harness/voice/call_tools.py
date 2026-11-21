@@ -1,5 +1,5 @@
 # harness/voice/call_tools.py
-# Purpose: What Haskap may do on a voice call beyond talking, as MCP tools beside its own (the same tools, checks and limits as in typed chat): present on the call's stage (show an item as the chat shows it, a slide deck, the blank board; draw on it by anchors; page it), and ask the person to approve an action only the person takes in chat; and the line each member is told while a call is on.
+# Purpose: What Haskap may do on a voice call beyond talking, as MCP tools beside its own (the same tools, checks and limits as in typed chat): present on the call's stage (show an item as the chat shows it: the plan, a run, its live graph, one of its deliverables rendered as its kind, its pull request's card; a slide deck, the blank board; draw on it by anchors; page it), ask the person to approve an action only the person takes in chat, and ask them to confirm an approval or run change they said (ask_to_do); and the line each member is told while a call is on.
 # Used by: harness.haskap_agents.planner (Planner.specs and turn_note, while its conversation
 #   has a call), harness.haskap_agents.groupchat (a guest's note on a call), tests/voice/.
 #
@@ -7,11 +7,14 @@
 # Haskap out loud to show something). Its know-how is one skill file, skills/stage.md, given
 # with its call note. Nothing here loosens a control: the stage only shows what the
 # conversation already holds (its plan, one of its runs and that run's change, a Library file,
-# a deck Haskap wrote), within Haskap's caps (harness.voice.stage.caps); starting the plan's
+# a deck Haskap wrote; a run's live graph, deliverables and pull request card, read by the page
+# from the run's own routes), within Haskap's caps (harness.voice.stage.caps); starting the plan's
 # run, pausing a run and removing a member are never done by Haskap: each becomes a request the
 # person answers on the call (Approve or Not now), and Approve takes the route typed chat takes
 # (harness.voice.call.Call.decide: harness.ui.plan_runs.start, harness.ui.host_runs.pause), under
-# the same approval mode and checks.
+# the same approval mode and checks. An approval or run change the person says ("approve it",
+# "merge it", "move tests to PC 2") is said back in one sentence and done only on their yes
+# (harness.voice.call_actions), through the card's own route; ask_to_do only asks.
 
 from __future__ import annotations
 
@@ -24,15 +27,21 @@ IMAGES = {"PNG": "image/png", "JPEG": "image/jpeg", "GIF": "image/gif", "WEBP": 
 
 SHARE_SCHEMA = _obj({
     "what": {"type": "string",
-             "enum": ["plan", "options", "run", "change", "file", "sources", "board",
-                      "nothing"],
+             "enum": ["plan", "options", "run", "change", "graph", "deliverable", "pr",
+                      "file", "sources", "board", "nothing"],
              "description": "plan: the proposed plan with its graph; options: the plan's "
-             "alternatives; run: a run's progress; change: a run's change (its diff); file: a "
+             "alternatives; run: a run's progress; change: a run's change (its diff); graph: "
+             "the run's live workflow graph (it updates as steps move; point at a step with "
+             "node:<step>); deliverable: one of the run's deliverables rendered as its kind (a "
+             "document formatted, a diff, slides, pictures; point at its parts with block:<n>); "
+             "pr: the run's pull request card (its state changes in place); file: a "
              "Library file (a picture is shown); sources: the Researcher's answer with its "
              "citations and sources (point at one with source:<n>); board: a blank board to "
              "draw on; nothing: stop showing"},
-    "run_id": {**_STR, "description": "run and change: which run of this conversation "
-               "(default: the latest)"},
+    "run_id": {**_STR, "description": "run, change, graph, deliverable and pr: which run of "
+               "this conversation (default: the latest)"},
+    "deliverable": {**_STR, "description": "deliverable: its name or id, as the ledger lists "
+                    "it"},
     "answer": {**_STR, "description": "sources: which Sources card (its id; default: the "
                "latest)"},
     "file": {**_STR, "description": "file: the Library file's name"}}, ["what"])
@@ -48,7 +57,9 @@ INK_SCHEMA = _obj({
                                          "label"]},
     "at": {**_STR, "description": "An anchor, never coordinates: node:<entry or number>, "
            "lines:<from>-<to> or lines:<file>:<from>-<to>, file:<path>, source:<n> (a source of "
-           "the Sources card shown), region:<top | bottom | left | right | center | top-left | "
+           "the Sources card shown), block:<n> (the nth heading, paragraph, list item, table, "
+           "picture or code block of the deliverable shown), region:<top | bottom | left | "
+           "right | center | top-left | "
            "top-right | bottom-left | bottom-right | title>, slide:<n>"},
     "to": {**_STR, "description": "arrow: the anchor it points to"},
     "label": {**_STR, "description": "A few words written beside it"}}, ["shape", "at"])
@@ -58,6 +69,17 @@ ASK_SCHEMA = _obj({
     "run_id": {**_STR, "description": "pause_run: which run (default: the latest)"},
     "member": {**_STR, "description": "remove_member: the guest's name"},
     "why": {**_STR, "description": "One short sentence the person reads"}}, ["action"])
+DO_SCHEMA = _obj({
+    "action": {"type": "string", "enum": ["approve", "go_on", "raise_limit", "fix", "merge",
+                                          "move_step", "stop_run", "pause_run"],
+               "description": "approve: what waits for their approval (the Done card, a step, "
+               "a browser's sign-in, a request on the call); go_on: let the run go on; "
+               "raise_limit: raise its spending limit (usd) and go on; fix: Fix it on the pull "
+               "request or the failed step; merge: merge the ready pull request; move_step: move "
+               "a step that has not run to another machine (step, machine); stop_run, pause_run"},
+    "usd": {"type": "number", "description": "raise_limit: the new limit in US dollars"},
+    "step": {**_STR, "description": "move_step: the step's name"},
+    "machine": {**_STR, "description": "move_step: the machine's name"}}, ["action"])
 
 # Returns: The note a member's turn starts with while a call is on ("" when none): talk in a few
 #   short spoken sentences; Haskap also gets the stage skill (skills/stage.md), a guest the
@@ -83,7 +105,11 @@ def note(cid: str, name: str = "Haskap") -> str:
                                                 if st.get("kind") == "deck" else "")
              if st else "Shown now: nothing (the blank board).")
     return (head + "To start or pause a run, or to remove someone from the call, use "
-            "ask_person: the person approves it; never say it is done before they do.\n"
+            "ask_person: the person approves it; never say it is done before they do. When the "
+            "person asks you to act on the run (approve it, go on, raise its limit, fix it, merge "
+            "it, move a step to another machine, stop or pause it), use ask_to_do: the call says "
+            "in one sentence what will be done and waits for their yes; never do it on a guess "
+            "and never say it is done.\n"
             + shown + "\n\n" + skill("stage.md") + "\n\n")
 
 
@@ -114,6 +140,19 @@ def library_file(state, name: str) -> dict | None:
     low = name.strip().lower()
     return next((r for r in rows if r["id"] == name or r["name"].lower() == low), None) or \
         next((r for r in rows if low and low in r["name"].lower()), None)
+
+
+# Returns: The finish card of run rid (harness.ui.run_finish, through the run's view): a dict,
+#   False when the run has none yet, or None when it cannot be read here (no UI state).
+def _finish(state, rid: str):
+    if state is None:
+        return None
+    from harness.ui import host_runs
+
+    code, v = host_runs.view(state, rid)
+    if code != 200:
+        return None
+    return v.get("finish") or False
 
 
 # Returns: Haskap's call tools for its turn writing conversation conv; [] when no call is on.
@@ -150,12 +189,39 @@ def specs(conv) -> list[Spec]:
                     "task": str((doc["task"] or {}).get("title") or ""),
                     "version": int((doc["task"] or {}).get("version") or 0),
                     "steps": _steps(doc)}
-        elif what in ("run", "change"):
+        elif what in ("run", "change", "graph", "pr"):
             r = _run(doc, str(a.get("run_id") or ""))
             if r is None:
                 return "This conversation has no such run.", True
             item = {"kind": what, "run_id": r["run_id"],
-                    "title": "the run's progress" if what == "run" else "the run's change"}
+                    "title": {"run": "the run's progress", "change": "the run's change",
+                              "graph": "the run's workflow", "pr": "the pull request"}[what]}
+            if what == "pr":
+                f = _finish(c.state, r["run_id"])
+                if f is False:
+                    return ("This run has no finish card or pull request yet: it shows once the "
+                            "run is done."), True
+                if isinstance(f, dict) and (f.get("pr") or {}).get("number"):
+                    item["title"] = f"pull request #{f['pr']['number']}"
+                elif isinstance(f, dict):
+                    item["title"] = "the run's result"
+        elif what == "deliverable":
+            import hashlib
+
+            from harness.haskap_agents import run_tools
+
+            folder = run_tools.run_folder(conv, str(a.get("run_id") or ""))
+            if folder is None:
+                return "This conversation has no run with deliverables yet.", True
+            got = run_tools.find_deliverable(folder, str(a.get("deliverable") or ""))
+            if got is None:
+                return ("That run has no finished deliverable by that name yet; the ledger lists "
+                        "the ones it has."), True
+            item = {"kind": "deliverable", "run_id": folder.name, "dv": got["id"],
+                    "name": got["name"], "entry": got["entry"], "dkind": got["kind"],
+                    "version": got["version"], "title": got["name"],
+                    "ref": folder.name + "." + hashlib.sha256(
+                        got["id"].encode()).hexdigest()[:12]}
         elif what == "sources":
             from harness.haskap_agents import researcher
 
@@ -173,8 +239,9 @@ def specs(conv) -> list[Spec]:
                     "label": str(f.get("label") or ""), "size": int(f.get("size") or 0),
                     "image": str(f.get("label") or "") in IMAGES}
         else:
-            return ("Show the plan, its options, a run, a run's change, a Library file, the "
-                    "Researcher's sources, the board, or nothing."), True
+            return ("Show the plan, its options, a run, a run's change, its graph, one of its "
+                    "deliverables, its pull request, a Library file, the Researcher's sources, "
+                    "the board, or nothing."), True
         c.share(item, "Haskap", conv)
         return f"It is on the stage for everyone on the call: {item['title']}.", False
 
@@ -245,11 +312,25 @@ def specs(conv) -> list[Spec]:
         return (f"Asked: {req['text']} The person answers on the call; it is not done until "
                 "they approve it."), False
 
+    def ask_to_do(a: dict) -> tuple[str, bool]:
+        try:
+            c = live()
+        except LookupError as exc:
+            return str(exc), True
+        intent = {k: a[k] for k in ("action", "usd", "step", "machine") if a.get(k) is not None}
+        planned = c.ask_to_do(intent, doc=conv.doc, speak=False)
+        if not planned["ok"]:
+            return f"Not asked: {planned['say']} Tell the person that, in your words.", True
+        return (f"The call asks the person, after your reply: \"{planned['say']}\" It is done "
+                "only on their yes. Don't ask it again in your words and don't say it is done; "
+                "say at most one short sentence before it."), False
+
     return [
         Spec("share_on_stage", "Show something on the call's stage, as the chat shows it: the "
-             "proposed plan with its graph, its options, a run's progress, a run's change, a "
-             "Library file, the Researcher's Sources card, the blank board, or nothing. Showing does nothing else: a run still "
-             "starts only when the person approves it.", SHARE_SCHEMA, share),
+             "proposed plan with its graph, its options, a run's progress, a run's change, the "
+             "run's live graph, one of its deliverables, its pull request card, a Library file, "
+             "the Researcher's Sources card, the blank board, or nothing. Showing does nothing "
+             "else: a run still starts only when the person approves it.", SHARE_SCHEMA, share),
         Spec("present_deck", "Present a short slide deck (a Markdown outline) on the stage, in "
              "the person's theme; it is kept in the chat to present again.", DECK_SCHEMA,
              present),
@@ -259,4 +340,9 @@ def specs(conv) -> list[Spec]:
         Spec("clear_ink", "Clear your ink on what is shown.", _obj({}), clear),
         Spec("ask_person", "Ask the person to approve starting the plan's run, pausing a run, "
              "or removing a member from the call. Only the person does these; they approve or "
-             "decline on the call.", ASK_SCHEMA, ask)]
+             "decline on the call.", ASK_SCHEMA, ask),
+        Spec("ask_to_do", "When the person asks you to act on the run (approve it, go on, raise "
+             "its limit, fix it, merge it, move a step to another machine, stop or pause it): "
+             "the call says back in one sentence what will be done and waits for their yes; "
+             "only then is it done, through the same path as the card's button.", DO_SCHEMA,
+             ask_to_do)]

@@ -10,7 +10,8 @@
 #   and honouring a standing "merge it when it's green". Fix it runs a small follow-up round that
 #   pushes to the same pull request with what GitHub said. Nothing is posted to GitHub without the
 #   person's press, except what a standing request asked for.
-# Used by: harness.ui.host_runs (view parts, listing, routes), harness.ui.entries_routes
+# Used by: harness.ui.host_runs (view parts, listing, routes), harness.voice.call_actions (the
+#   card's presses said on a voice call: act, opens_pr), harness.ui.entries_routes
 #   (GET/POST /api/finish-settings), page/run_cards.js, page/running_settings.js,
 #   tests/ui/test_run_finish.py and the browser tests of the cards.
 #
@@ -823,19 +824,28 @@ def approve(state, rid: str) -> tuple[int, dict]:
 # the project is on GitHub, its pull request is opened once the approved change is on its branch
 # (advance). An approval before a step that others follow opens nothing.
 def approved(state, rid: str, v: dict) -> None:
-    from harness.host import publish
-
     if (decision_of(v) or {}).get("kind") != "finish":
         return
     folder = _folder(state, rid)
     if folder is None:
         return
-    run = _read(folder / "host" / "run.json") or {}
-    want = settings()["open_pr"] and publish.has_github_origin(run.get("repo") or "",
-                                                               git_base=_git_base(state))
-    _set_intent(state, rid, approved_at=_now(), open_pr=bool(want), error="", recovery="",
-                request_id=f"card-open-{rid}")
+    _set_intent(state, rid, approved_at=_now(), open_pr=opens_pr(state, rid), error="",
+                recovery="", request_id=f"card-open-{rid}")
     ensure(state, rid, folder)
+
+
+# Returns: Whether approving run rid's last decision opens its pull request: the person's
+#   settings say so and the project is on GitHub (what approved() records; a voice call says it
+#   before the person's yes: harness.voice.call_actions).
+def opens_pr(state, rid: str) -> bool:
+    from harness.host import publish
+
+    folder = _folder(state, rid)
+    if folder is None:
+        return False
+    run = _read(folder / "host" / "run.json") or {}
+    return bool(settings()["open_pr"] and publish.has_github_origin(
+        run.get("repo") or "", git_base=_git_base(state)))
 
 
 # Opens run rid's pull request once its approved change is on its branch (Approve's press),
@@ -1335,6 +1345,7 @@ def post(handler, path: str, body) -> bool:
 
 
 __all__ = ("act", "advance", "approve", "approved", "budget_of", "decision_of", "ensure",
-           "failure_of", "finish_of", "fix", "listing_pr", "merge", "open_pr", "phase_of",
+           "failure_of", "finish_of", "fix", "listing_pr", "merge", "open_pr", "opens_pr",
+           "phase_of",
            "plan_limit_of", "poll", "relaunch", "retries_of", "save_settings", "schedule",
            "settings", "summary", "switch", "view_parts", "watch_all", "with_note")
