@@ -6,7 +6,7 @@
 # Used by: harness.ui.entries_routes (POST /api/catalog/<id>/install, GET /api/catalog/installs,
 #   each card's install state), harness.haskap_agents.planner (the install question's answer),
 #   harness.ui.plan_runs (the plan card's steps), tests/entries/test_install_queue.py,
-#   tests/entries/test_uninstall.py, tests/support/install_standin.py.
+#   tests/entries/test_entry_uninstall.py, tests/support/install_standin.py.
 #
 # Before an entry is queued, and again when its turn comes, this computer's free space is checked
 # against its size (harness.entries.sizes; the entries waiting before it counted first): without

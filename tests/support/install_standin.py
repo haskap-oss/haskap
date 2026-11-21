@@ -11,7 +11,7 @@
 #   installed that way; nothing of this computer's own installations is ever touched. An
 #   installed entry that needs a virtual display counts as having brought its Xvfb, as a real
 #   install does.
-# Used by: tests/entries/test_install_queue.py, tests/entries/test_uninstall.py,
+# Used by: tests/entries/test_install_queue.py, tests/entries/test_entry_uninstall.py,
 #   tests/haskap_agents/test_install_questions.py, tests/ui/test_entry_install_ui.py.
 
 from __future__ import annotations

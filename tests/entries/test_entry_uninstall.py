@@ -1,4 +1,4 @@
-# tests/entries/test_uninstall.py
+# tests/entries/test_entry_uninstall.py
 # Purpose: Checks uninstalling a catalog entry (Uninstall on its card and in View workflow):
 #   the installer (harness.entries.install.uninstall) removes only the entry's own folder under
 #   toolchains/entries/<id>/ and its data files nothing else uses, never its pinned source,
