@@ -136,10 +136,23 @@ def from_source(e, root: Path) -> list[dict] | None:
 
     if e.source_dir is None:
         return []
-    if not e.source_dir.is_dir() or upstream.missing_source(e.source_dir):
-        return None
+    other = e.manifest.pack.skills_from if e.manifest.pack is not None else ""
+    if other:
+        # A pack whose skills are another entry's (pack.skills_from): the skills it offers,
+        # from that entry's pinned source.
+        from harness.entries import registry
+
+        found = registry.get(other)
+        src = found.source_dir if found is not None else None
+        if src is None or not src.is_dir() or upstream.missing_source(src):
+            return None
+        files = [src / s.path / "SKILL.md" for s in e.manifest.pack.skills]
+    else:
+        if not e.source_dir.is_dir() or upstream.missing_source(e.source_dir):
+            return None
+        files = sorted(e.source_dir.rglob("SKILL.md"))
     out, seen = [], set()
-    for f in sorted(e.source_dir.rglob("SKILL.md")):
+    for f in files:
         try:
             text = f.read_text(encoding="utf-8", errors="replace")
         except OSError:

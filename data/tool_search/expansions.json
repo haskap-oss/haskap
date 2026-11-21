@@ -6221,6 +6221,87 @@
     "People ask for this when checking accessibility, responsive layout, interaction and UX guidelines or stack-specific UI code.",
     "People ask for this when saying \"make this app look professional\" or \"improve the UI\"."
    ]
+  },
+  "unity/unity-animation": {
+   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
+   "lines": [
+    "People ask for this when they need a character's animations wired up in Unity's Animator, with states, transitions and blend trees.",
+    "People ask for this when a Unity animation transition lags, never fires, or a trigger does nothing.",
+    "People ask for this when root motion makes their Unity character slide, or an upper-body layer overrides the legs.",
+    "People ask for this when they want humanoid IK, such as feet planted on slopes or hands on a weapon, in a Unity game."
+   ]
+  },
+  "unity/unity-build-pipeline": {
+   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
+   "lines": [
+    "People ask for this when they need their Unity game built for Windows, macOS, Linux, Android, iOS or the web.",
+    "People ask for this when they want Unity builds automated from the command line or in CI, with a build script.",
+    "People ask for this when a Unity game works in the editor but throws MissingMethodException in the built player.",
+    "People ask for this when they need to choose between IL2CPP and Mono or set up code stripping for a Unity build."
+   ]
+  },
+  "unity/unity-build-size": {
+   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
+   "lines": [
+    "People ask for this when their Unity build, APK, AAB or web build is too big for a store or download limit.",
+    "People ask for this when they want to know what makes their Unity build large and how to shrink it.",
+    "People ask for this when textures, audio or models are bloating a Unity game's download size.",
+    "People ask for this when a Steam depot or app store upload from Unity is over its size limit."
+   ]
+  },
+  "unity/unity-csharp-scripting": {
+   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
+   "lines": [
+    "People ask for this when they need a new gameplay script written in C# for their Unity game, or an existing MonoBehaviour fixed.",
+    "People ask for this when Unity says \"Missing script\" on an object, or a field they added does not show in the Inspector.",
+    "People ask for this when they renamed or moved a .cs file in a Unity project and the references broke.",
+    "People ask for this when they want their Unity scripts' tests run from the command line rather than in the editor."
+   ]
+  },
+  "unity/unity-input-system": {
+   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
+   "lines": [
+    "People ask for this when keyboard, mouse or gamepad input does nothing in their Unity game.",
+    "People ask for this when they want player controls set up with Unity's Input System, action maps and control schemes.",
+    "People ask for this when old Input.GetAxis code needs porting to Unity's new Input System, or the old Input class throws errors.",
+    "People ask for this when game input still fires while a menu is open in their Unity game."
+   ]
+  },
+  "unity/unity-navmesh": {
+   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
+   "lines": [
+    "People ask for this when they want enemies in their Unity game to chase the player or patrol a level.",
+    "People ask for this when a Unity NavMeshAgent will not move, warps, or only gets a partial path.",
+    "People ask for this when they need a navigation mesh baked in Unity, rebaked at run time, or links for jumps and drops.",
+    "People ask for this when the Bake tab they expected for navigation is missing in their Unity version."
+   ]
+  },
+  "unity/unity-physics": {
+   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
+   "lines": [
+    "People ask for this when an object in their Unity game falls through the floor or passes through walls.",
+    "People ask for this when OnTriggerEnter or OnCollisionEnter never fires in their Unity scene.",
+    "People ask for this when they need forces, velocity, raycasts or the collision layers set up for a 3D or 2D Unity game.",
+    "People ask for this when a ground check ray in Unity keeps hitting the player instead of the floor."
+   ]
+  },
+  "unity/unity-scriptableobjects": {
+   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
+   "lines": [
+    "People ask for this when they want game data such as items, cards or enemy stats kept as assets in their Unity project instead of hard-coded.",
+    "People ask for this when they want to get rid of singletons in a Unity game and connect systems through shared data or event channels.",
+    "People ask for this when values they changed in Unity's Play mode keep coming back after they stop playing.",
+    "People ask for this when they need Unity .asset files created from code in bulk."
+   ]
+  },
+  "unity/unity-tilemap-2d": {
+   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
+   "lines": [
+    "People ask for this when they want a 2D level painted or generated with tiles in Unity.",
+    "People ask for this when a Unity player catches on the seams between tile colliders.",
+    "People ask for this when they need Rule Tiles, hex or isometric grids, or tiles set from code in a Unity 2D game.",
+    "People ask for this when Unity cannot find RuleTile or their tile palette is not working."
+   ]
   }
  }
 }

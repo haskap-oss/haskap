@@ -169,7 +169,10 @@ class Download(_Strict):
     #   way (its control files and scripts are never read or run); "file": kept as it is,
     #   at path ``to``; "gz": one gzip-compressed file, kept decompressed at path ``to`` (a
     #   project that publishes each file compressed, such as DuckDB's extensions).
-    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file", "gz"]
+    #   "pkg": a macOS installer package, each Payload's files unpacked the same way
+    #   (harness.entries.pkg_unpack; its scripts are never read or run), for a vendor that
+    #   publishes a cross-platform part only as one (Unity's Android build support).
+    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file", "gz", "pkg"]
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
@@ -1104,8 +1107,9 @@ class PackSkill(_Strict):
 
 
 # A command name a pack's tool is called by on its host's PATH ("godot", "blender",
-# "clang++").
-_TOOL_NAME = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,63}$")
+# "clang++", and a vendor's own capitalised name its instructions use: "Unity",
+# "UnrealEditor-Cmd").
+_TOOL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 
 
 # An MCP server a pack gives its host (MCP for Blender's), served over stdio by a program of
@@ -1266,12 +1270,21 @@ class PackPlugin(_Strict):
 class PackAccount(_Strict):
     # The account as the person reads it ("Impeccable account").
     name: str
-    env: dict[str, str]
+    env: dict[str, str] = Field(default_factory=dict)
+    # Folders under a home where the vendor's own tools keep their sign-in, activation or
+    #   licence, for tools that have no setting to keep it elsewhere (Unity's licence in
+    #   .local/share/unity3d, SteamCMD's login in Steam/): each is kept in the account folder
+    #   as home/<the same path> and bound read-write at that path in its host's jail home.
+    #   The person's own sign-in command, run in their terminal, is given that folder as its
+    #   home ("HOME={account}/home ..."), so it writes there.
+    home: tuple[str, ...] = ()
     # The sign-in and sign-out commands, as words for the person's terminal: "{account}" is
     #   the folder, "{install}" the pack's installation.
     signin: str
     signout: str = ""
-    # A glob in the folder for the vendor's signed-in marker, and its key.
+    # A glob in the folder for the vendor's signed-in marker, and its key; with no key, the
+    #   marker's being there is the sign-in (a vendor whose marker is not JSON, such as a
+    #   licence file; Haskap never reads it).
     state_file: str
     state_key: str = "signed_in"
 
@@ -1279,10 +1292,16 @@ class PackAccount(_Strict):
     def _sound(self) -> PackAccount:
         bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
                or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)]
-        if bad or not self.env:
+        if bad or not (self.env or self.home):
             raise ValueError(f"pack.account env must name its tools' own settings: {bad}")
-        if not any("{account}" in v for v in self.env.values()):
+        if self.env and not self.home and not any("{account}" in v for v in self.env.values()):
             raise ValueError("pack.account env points its tools at the account folder")
+        for h in self.home:
+            p = Path(h)
+            if not h or p.is_absolute() or ".." in p.parts or h in (".", "./") \
+                    or p.parts[0] in (".ssh", ".gnupg", ".haskap", ".claude", ".codex"):
+                raise ValueError(f"pack.account home names a vendor's own folder under a home: "
+                                 f"{h!r}")
         if not self.signin.strip():
             raise ValueError("pack.account signin is the vendor's own sign-in command")
         p = Path(self.state_file)
@@ -1294,6 +1313,11 @@ class PackAccount(_Strict):
 class Pack(_Strict):
     hosts: tuple[str, ...]
     skills: tuple[PackSkill, ...] = ()
+    # The listed entry whose pinned source ``skills``' folders are in, when not this pack's own
+    #   ("" for its own): a non-free entry that gives a free pack's skills for its vendor's
+    #   program (Unity's editor for Game Dev Skills' unity-* skills), those skills read from
+    #   that pack's source, unmodified at its pin and under its licence.
+    skills_from: str = ""
     # Programs of the pack's own installation (install.method release: the engine its
     #   instructions run, such as Godot), by the command name its instructions call them by
     #   ({"godot": "<path in the installation>"}): each is bound read-only into its host's

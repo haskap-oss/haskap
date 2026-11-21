@@ -131,6 +131,23 @@ def choose_host(pack: registry.Entry, connection: str, model: str,
     return next((h for h in able if h.manifest.models.protocol == want), able[0])
 
 
+# Returns: The pinned source ``pack``'s skills are in: its own, or that of the entry its
+#   pack.skills_from names (None when it has none).
+# Errors: ValueError when that entry is not listed or its source is not as pinned.
+def skills_source(pack: registry.Entry) -> Path | None:
+    m = pack.manifest
+    other = m.pack.skills_from if m.pack is not None else ""
+    if not other:
+        return pack.source_dir
+    found = registry.get(other)
+    if found is None or found.source_dir is None:
+        raise ValueError(f"{m.name}: its skills are in {other}'s source, which is not listed")
+    why = found.source_refusal()
+    if why:
+        raise ValueError(f"{m.name}: its skills' source ({other}) is not as pinned: {why}")
+    return found.source_dir
+
+
 # Returns: Each skill ``pack`` offers as (its name, its folder in the pinned source, links
 #   resolved), in the manifest's order.
 # Errors: ValueError for a folder that is missing, has no SKILL.md, or leads out of the
@@ -140,9 +157,12 @@ def choose_host(pack: registry.Entry, connection: str, model: str,
 #   editing the pinned source.
 def skills(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
     m = pack.manifest
-    if m.pack is None or pack.source_dir is None:
+    if m.pack is None:
         return ()
-    root = pack.source_dir.resolve()
+    source = skills_source(pack)
+    if source is None:
+        return ()
+    root = source.resolve()
     out = []
     for s in m.pack.skills:
         folder = (root / s.path).resolve()

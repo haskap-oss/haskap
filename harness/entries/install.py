@@ -324,6 +324,7 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     why = entry.source_refusal()
     if why:
         _refuse(f"refused: {why}")
+    _restore_skills_source(entry)
     m = entry.manifest.install
     if m.method == "binary" and m.toolchain not in BINARIES:
         _refuse(f"refused: no pinned binary toolchain named {m.toolchain!r}")
@@ -354,6 +355,31 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     except (ImageError, DisplayError) as exc:
         _refuse(f"refused: {exc}")
         raise
+
+
+# Fetches the pinned source of the entry whose skills ``entry`` gives (pack.skills_from) when it
+# is not here, kept only when its tree hash is its record's.
+# Errors: InstallError when it is not listed or cannot be restored as pinned.
+def _restore_skills_source(entry: Entry) -> None:
+    from harness.entries import registry, upstream
+
+    pack = entry.manifest.pack
+    if pack is None or not pack.skills_from:
+        return
+    other = registry.get(pack.skills_from)
+    if other is None or other.source_dir is None:
+        _refuse(f"refused: {entry.manifest.name}'s skills are in {pack.skills_from}'s source, "
+                "which is not listed")
+    if upstream.missing_source(other.source_dir):
+        _say("Fetching its skills' pinned source")
+        try:
+            upstream.restore_from(other.source_dir)
+        except (ValueError, subprocess.CalledProcessError) as exc:
+            _refuse(f"refused: {other.manifest.name}'s pinned source could not be restored: "
+                    f"{exc}")
+    why = other.source_refusal()
+    if why:
+        _refuse(f"refused: {why}")
 
 
 # Returns: "<version>+<release>" of the Python config/toolchains.yaml pins for catalog entries
@@ -735,6 +761,13 @@ def _place(d, got: Path, work: Path) -> None:
     elif d.unpack == "zip":
         target.mkdir(parents=True, exist_ok=True)
         _unzip(got, target, d.strip, d.only)
+    elif d.unpack == "pkg":
+        from harness.entries import pkg_unpack
+
+        try:
+            pkg_unpack.unpack(got, target, d.strip, d.only)
+        except (pkg_unpack.PkgError, OSError, EOFError, ValueError) as exc:
+            _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
     elif d.unpack == "deb":
         target.mkdir(parents=True, exist_ok=True)
         try:
