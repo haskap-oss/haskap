@@ -40,6 +40,9 @@ NOTE = ("Each catalog entry's star count on its repository's forge (GitHub unles
         "Written by scripts/entry_stars.py; read by harness.entries.stars (the Catalog's order "
         "within a group, and which entries setup installs by default).")
 AGENT = "haskap-entry-stars"
+# Why an entry has no stars: its upstream is not a repository on a forge this reads.
+NO_FORGE = ("It has no repository to read stars from (its upstream is its maker's terms), so "
+            "it is ordered last in its group and is not installed by default.")
 # GitHub's search API takes a query of at most 256 characters.
 QUERY_MAX = 256
 
@@ -164,7 +167,11 @@ def main(argv: list[str] | None = None) -> int:
     for i, e in listed.items():
         forge, name = where(e.manifest.upstream.repo)
         if forge is None:
-            rows.pop(i, None)
+            # No repository to read (a vendor-terms entry: its upstream is its maker's terms
+            # page): recorded as such, so it is ordered last in its group and never installed
+            # by default (harness.entries.stars.count gives None for it).
+            rows[i] = {"repo": name, "forge": None, "stars": 0, "read": today.isoformat(),
+                       "why": NO_FORGE}
             print(f"{i}: its repository ({e.manifest.upstream.repo}) is on no forge this reads")
             continue
         old = rows.get(i) or {}

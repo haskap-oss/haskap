@@ -18,6 +18,12 @@
    "pin": "6568c8bc27af-211099faee05",
    "source": 1597440
   },
+  "android-sdk": {
+   "basis": "unknown",
+   "bytes": null,
+   "measured": "2026-11-21",
+   "why": "It is not installed on the computer its size was measured on, and its pinned downloads give no unpacked size."
+  },
   "anthropic-skills": {
    "basis": "unknown",
    "bytes": null,
@@ -643,6 +649,15 @@
    "pin": "0019fa14d12f-d3683b15bdce",
    "source": 5980160
   },
+  "steamcmd": {
+   "basis": "measured",
+   "bytes": 11563008,
+   "images": 0,
+   "install": 11563008,
+   "measured": "2026-11-21",
+   "pin": "terms20260910-6ed3a6e37a1d",
+   "source": 0
+  },
   "strix": {
    "basis": "measured",
    "bytes": 4362715136,
@@ -748,6 +763,12 @@
    "pin": "96d3fd20ad86-4e7dcf057ce3",
    "source": 9744384
   },
+  "what-if-oracle": {
+   "basis": "unknown",
+   "bytes": null,
+   "measured": "2026-11-21",
+   "why": "It is not installed on the computer its size was measured on, and its pinned source is not fetched here."
+  },
   "zaproxy": {
    "basis": "unknown",
    "bytes": null,
@@ -758,5 +779,5 @@
  "format": 1,
  "measured": "2026-11-20",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 61511325583
+ "total_bytes": 83567642511
 }
