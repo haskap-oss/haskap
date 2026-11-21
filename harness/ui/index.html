@@ -3710,8 +3710,9 @@ async function drawSystemSection(page, mine, tab){
 }
 // Settings, Voice and look: every theme as a tile with Create a theme, the background and the
 // sidebar's width (page/appearance_studio.js; Create a theme and Change background open the
-// theme pop-up, page/theme_wizard.js); then the speech model voice input uses
-// (page/voice_settings.js) and Haskap's voice on calls (page/voice_call.js's ready-made row).
+// theme pop-up, page/theme_wizard.js); then the speech models, the microphone's state and the
+// noise filter (page/voice_settings.js) and Haskap's voice on calls (page/voice_call.js's
+// ready-made row, with Kokoro's download state under it: voiceSpeechLine).
 // The old address #settings/look/customize opens the theme pop-up.
 async function drawLookSettings(page, mine, tab){
   const look = setCard('Theme', null, 'settings-group-appearance');
@@ -3727,6 +3728,7 @@ async function drawLookSettings(page, mine, tab){
   if (window.HaskapCall && window.HaskapCall.haskapVoiceRow) {
     const r = el('div', 'set-row'); r.id = 'haskap-voice-row'; r.dataset.part = 'settings-row';
     const g = el('div', 'set-grow'); g.append(window.HaskapCall.haskapVoiceRow(),
+      ...(typeof voiceSpeechLine === 'function' ? [voiceSpeechLine()] : []),
       el('p', 'set-d', 'Everyone else on a call gets a different voice of their own.'));
     r.append(g); voice.append(r);
   }

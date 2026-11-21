@@ -7,7 +7,9 @@
 # It imports nothing of Haskap's: the standard library, and sherpa_onnx from the engine folder
 # the request names (read-only to it). It reads one request, lowers its own limits (CPU seconds,
 # memory MB, largest file MB, no core files) before the engine loads the model of the kind the
-# request names, decodes each chunk the caller chose (Whisper reads at most 30 seconds at a
+# request names, cleans the clip first with the request's speech-enhancement model when it names
+# one ("denoise": the noise filter, harness.voice.denoise), decodes each chunk the caller chose
+# (Whisper reads at most 30 seconds at a
 # time) and prints one answer line: RESULT_MARK followed by JSON ({"ok": true, "text",
 # "language"} or {"ok": false, "error"}, with "stage": "load" when the model did not load).
 # It has no network (seccomp, harness.runtime.confine) and writes only its scratch folder.
@@ -68,6 +70,28 @@ def _recognizer(sherpa_onnx, req: dict):
     raise ValueError(f"this driver loads no {kind!r} model")
 
 
+# Returns: (the clip cleaned by the request's speech-enhancement model, its rate, the chunks in
+#   samples of that rate) for samples (floats, -1 to 1) at rate. sherpa-onnx's
+#   OfflineSpeechDenoiser gives the clip at the model's own rate, so the chunk bounds are scaled
+#   when that differs.
+# Errors: ValueError for a kind it does not run; whatever the engine raises when it does not load.
+def denoise(sherpa_onnx, req: dict, samples: list, rate: int, chunks: list) -> tuple:
+    spec = req["denoise"]
+    if str(spec.get("kind") or "gtcrn") != "gtcrn":
+        raise ValueError(f"this driver runs no {spec.get('kind')!r} noise filter")
+    threads = max(1, min(8, int(req.get("threads") or 2)))
+    config = sherpa_onnx.OfflineSpeechDenoiserConfig(
+        model=sherpa_onnx.OfflineSpeechDenoiserModelConfig(
+            gtcrn=sherpa_onnx.OfflineSpeechDenoiserGtcrnModelConfig(model=str(spec["model"])),
+            num_threads=threads))
+    out = sherpa_onnx.OfflineSpeechDenoiser(config)(samples, rate)
+    got, got_rate = list(out.samples), int(out.sample_rate)
+    if got_rate != rate:
+        ratio = got_rate / rate
+        chunks = [[int(s * ratio), min(len(got), int(e * ratio))] for s, e in chunks]
+    return got, got_rate, chunks
+
+
 # Returns: The text of the clip (each chunk decoded on its own, the texts joined with spaces)
 #   and the language the engine heard first; {"ok": False, "stage": "load", "error"} when the
 #   model does not load.
@@ -87,11 +111,25 @@ def transcribe(req: dict) -> dict:
     pcm.frombytes(base64.b64decode(req["pcm"]))
     if sys.byteorder != "little":
         pcm.byteswap()
+    samples = None
+    chunks = req.get("chunks") or [[0, len(pcm)]]
+    if req.get("denoise"):
+        try:
+            samples, rate, chunks = denoise(sherpa_onnx, req, [x / 32768.0 for x in pcm], rate,
+                                            chunks)
+        except MemoryError:
+            return {"ok": False, "stage": "load", "error": "it ran out of its memory limit while "
+                                                            "loading the noise filter"}
+        except Exception as exc:  # noqa: BLE001 - a filter that does not run is the answer
+            return {"ok": False, "stage": "load",
+                    "error": f"the noise filter did not run: {type(exc).__name__}: "
+                             f"{str(exc)[:300]}"}
     texts, language = [], ""
     started = time.monotonic()
-    for start, end in req.get("chunks") or [[0, len(pcm)]]:
+    for start, end in chunks:
         stream = rec.create_stream()
-        stream.accept_waveform(rate, [x / 32768.0 for x in pcm[int(start):int(end)]])
+        stream.accept_waveform(rate, samples[int(start):int(end)] if samples is not None
+                               else [x / 32768.0 for x in pcm[int(start):int(end)]])
         rec.decode_stream(stream)
         text = (stream.result.text or "").strip()
         if text:

@@ -11,12 +11,19 @@
 // 16 kHz mono 16-bit WAV, so the server needs no audio decoder; it is turned into text on this
 // computer (the pinned speech model), and the text goes in at the box's cursor (or replaces its
 // selection) without sending anything, so it can be corrected before Send. The microphone is
-// released after every recording. Nothing is stored in the browser.
+// released after every recording. Nothing is stored in the browser. Until the chosen speech model
+// is downloaded and checked (the status's "ready", harness.voice.choices.readiness), Talk says
+// "Getting voice ready…" and starts once it is ready; with none downloaded it points to Settings,
+// Voice and look. HaskapVoice.watchReady tells other parts (the composer's mic and call buttons)
+// the same; HaskapVoice.recordFor records a few seconds for Settings' Try it.
 (function () {
   'use strict';
   const ROUTE = '/api/voice/transcribe';
   const RATE = 16000;
   const HOLD_MS = 350;           // held longer than this, Talk works as press-to-talk
+  const READY_POLL_MS = 1500;    // how often the status is read while voice is getting ready
+  const SETTINGS = '#settings/look/voice';   // where the speech models are downloaded
+  const READYING = 'Getting voice ready…';
   const VOICE_CSS = `
 .vc{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;max-width:100%}
 .vc-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 10px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--panel);color:var(--ink);font:inherit;font-size:13.5px;cursor:pointer;touch-action:none;user-select:none}
@@ -29,6 +36,8 @@
 .vc-meter[hidden]{display:none}
 .vc-level{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent);transition:width 60ms linear}
 .vc-said{font-size:12.5px;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vc-go{font-size:12.5px;white-space:nowrap}
+.vc-go[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){.vc-level{transition:none}}`;
   let statusOnce = null;
 
@@ -56,13 +65,59 @@
   // Returns: whether voice input is ready here ({state, detail, fix, max_seconds}), asked once,
   // with a read (GET /api/voice/status): drawing a page sends nothing that changes anything.
   function voiceStatus(fresh) {
-    if (!statusOnce || fresh) statusOnce = (async () => {
-      try {
-        if (typeof api === 'function') return await api('/api/voice/status');
-        return await (await fetch('/api/voice/status', {headers: {'X-Haskap-Session': (typeof SESSION === 'string') ? SESSION : ''}})).json();
-      } catch (e) { if (e && e.message === 'locked') throw e; return {state: 'unknown'}; }
-    })().catch(() => ({state: 'unknown'}));
+    if (!statusOnce || fresh) {
+      statusOnce = (async () => {
+        try {
+          if (typeof api === 'function') return await api('/api/voice/status');
+          return await (await fetch('/api/voice/status', {headers: {'X-Haskap-Session': (typeof SESSION === 'string') ? SESSION : ''}})).json();
+        } catch (e) { if (e && e.message === 'locked') throw e; return {state: 'unknown'}; }
+      })().catch(() => ({state: 'unknown'}));
+      if (fresh) statusOnce.then(tellReady);
+    }
     return statusOnce;
+  }
+
+  // Returns: whether the microphone can listen now, from a status (harness.voice.choices
+  //   .readiness): {state: 'ready' | 'preparing' | 'none' | 'unknown', detail, settings}. A
+  //   status without it (an older server) counts as ready when voice input is.
+  function readiness(st) {
+    st = st || {};
+    if (st.ready && st.ready.state) return st.ready;
+    if (st.state === 'ready') return {state: 'ready', detail: 'Voice: ready.'};
+    if (st.state === 'unknown' || !st.state) return {state: 'unknown', detail: ''};
+    return {state: 'none', detail: st.detail || 'Voice input is not available.', settings: SETTINGS};
+  }
+
+  // The parts of the page that show whether the microphone is ready (the mic and call buttons):
+  // each told the readiness now and whenever it changes. While it is not ready, the status is read
+  // again every READY_POLL_MS while it is getting ready (a read, GET /api/voice/status: the server checks the chosen model
+  // in the background and the download moves on), and only while someone is listening.
+  const watchers = new Set();
+  let lastReady = null, readyTimer = 0;
+  // Tells every watcher the readiness of status st when it changed; polls while not ready.
+  function tellReady(st) {
+    const r = readiness(st), key = r.state + '|' + (r.detail || '');
+    if (key !== lastReady) { lastReady = key; for (const fn of [...watchers]) { try { fn(r); } catch (e) { /* a watcher's own problem */ } } }
+    clearTimeout(readyTimer); readyTimer = 0;
+    if (watchers.size && r.state === 'preparing') readyTimer = setTimeout(() => { voiceStatus(true); }, READY_POLL_MS);
+  }
+  // Calls fn(readiness) now and on each change. Returns: a function that stops it.
+  function watchReady(fn) {
+    watchers.add(fn);
+    voiceStatus().then(st => { if (watchers.has(fn)) { try { fn(readiness(st)); } catch (e) { /* its own */ } } tellReady(st); });
+    return () => { watchers.delete(fn); if (!watchers.size) { clearTimeout(readyTimer); readyTimer = 0; } };
+  }
+  // Returns: a Promise of the status once the microphone is no longer getting ready (or gone).
+  function untilReady(stillWanted) {
+    return new Promise(resolve => {
+      const step = async () => {
+        if (stillWanted && !stillWanted()) { resolve(null); return; }
+        const st = await voiceStatus(true);
+        if (readiness(st).state !== 'preparing') { resolve(st); return; }
+        setTimeout(step, READY_POLL_MS);
+      };
+      setTimeout(step, READY_POLL_MS);
+    });
   }
 
   // Returns: the mono Float32 chunks joined and resampled from rate to RATE (averaging each
@@ -171,8 +226,10 @@
     meter.setAttribute('aria-hidden', 'true');
     const bar = document.createElement('span'); bar.className = 'vc-level'; meter.append(bar);
     const said = document.createElement('span'); said.className = 'vc-said'; said.setAttribute('role', 'status');
-    root.append(btn, meter, said);
-    let rec = null, busy = false, raf = 0, downAt = 0, maxSeconds = 120;
+    const go = document.createElement('a'); go.className = 'vc-go'; go.href = SETTINGS; go.hidden = true;
+    go.textContent = 'Open Settings'; go.dataset.part = 'voice-settings-link';
+    root.append(btn, meter, said, go);
+    let rec = null, busy = false, raf = 0, downAt = 0, maxSeconds = 120, waiting = false;
     btn.title = 'Talk: click to start and again to stop, or hold and let go. The words go in at the cursor; nothing is sent.';
 
     const say = t => { said.textContent = t || ''; said.title = t || ''; };
@@ -184,17 +241,31 @@
       if (s >= maxSeconds) { stop(); return; }
       raf = requestAnimationFrame(tick);
     };
-    // Shows idle, recording or working.
+    // Shows idle, waiting (voice getting ready), recording or working.
     const show = state => {
       btn.setAttribute('aria-pressed', state === 'recording' ? 'true' : 'false');
-      word.textContent = state === 'recording' ? 'Stop' : state === 'working' ? 'Writing…' : 'Talk';
+      word.textContent = state === 'recording' ? 'Stop' : state === 'working' ? 'Writing…' : state === 'waiting' ? READYING : 'Talk';
       btn.disabled = state === 'working'; meter.hidden = state !== 'recording';
       if (state !== 'recording') { cancelAnimationFrame(raf); bar.style.width = '0'; }
     };
-    // Starts a recording, or says why it cannot.
+    // Shows or hides the link to Settings (no speech model downloaded).
+    const goSettings = show => { go.hidden = !show; };
+    // Starts a recording, or says why it cannot. While voice is getting ready (the chosen model
+    // downloading or being checked) it says so and starts once it is ready, unless Talk is
+    // pressed again meanwhile; with no model downloaded it points to Settings.
     async function start() {
       if (rec || busy) return;
-      const st = await voiceStatus();
+      if (waiting) { waiting = false; say(''); show('idle'); return; }
+      let st = await voiceStatus(true);
+      let ready = readiness(st);
+      if (ready.state === 'preparing') {
+        waiting = true; show('waiting'); say(ready.detail || READYING); goSettings(false);
+        st = await untilReady(() => waiting);
+        if (!waiting || !st) return;
+        waiting = false; show('idle'); ready = readiness(st);
+      }
+      if (ready.state === 'none') { say(ready.detail || 'No speech model is downloaded yet.'); goSettings(true); return; }
+      goSettings(false);
       if (st.state && st.state !== 'ready') { say(st.detail || st.error || 'Voice input is not available.'); return; }
       if (st.max_seconds) maxSeconds = st.max_seconds;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say('This browser cannot record here.'); return; }
@@ -209,7 +280,7 @@
     }
     // Stops the recording and puts its words in at the cursor.
     async function stop() {
-      if (!rec) return;
+      if (!rec) { if (waiting) { waiting = false; show('idle'); say(''); } return; }
       const r = rec; rec = null; const samples = r.stop(); show('working'); busy = true;
       say('Turning speech into text on this computer…');
       try {
@@ -224,7 +295,10 @@
       finally { busy = false; show('idle'); }
     }
     // Discards a recording in progress.
-    function cancel() { if (!rec) return; rec.cancel(); rec = null; show('idle'); say('Recording discarded.'); }
+    function cancel() {
+      if (!rec) { if (waiting) { waiting = false; show('idle'); say(''); } return; }
+      rec.cancel(); rec = null; show('idle'); say('Recording discarded.');
+    }
     const toggle = () => (rec ? stop() : start());
 
     btn.addEventListener('pointerdown', e => { if (e.button !== 0) return; downAt = performance.now(); if (!rec) start(); else downAt = 0; });
@@ -237,12 +311,44 @@
     const onKey = e => { if (e.key === 'Escape' && rec) { e.preventDefault(); cancel(); } };
     document.addEventListener('keydown', onKey, true);
     show('idle');
-    voiceStatus().then(st => {
-      if (st.state && st.state !== 'ready' && st.state !== 'unknown') btn.title = st.detail || btn.title;
+    // Talk's tooltip says whether voice is ready: "Getting voice ready…", or where to download a
+    // speech model.
+    const talkTitle = btn.title;
+    const unwatch = watchReady(r => {
+      btn.dataset.ready = r.state;
+      btn.title = r.state === 'ready' || r.state === 'unknown' ? talkTitle : (r.detail || READYING);
+      if (r.state === 'ready') goSettings(false);
     });
     return {el: root, toggle, stop, cancel,
-            destroy() { cancel(); document.removeEventListener('keydown', onKey, true); root.remove(); }};
+            destroy() { cancel(); unwatch(); document.removeEventListener('keydown', onKey, true); root.remove(); }};
   }
 
-  window.HaskapVoice = {attach, insertAtCursor, status: voiceStatus, _wav: wav, _resample: resample};
+  // Records seconds of the microphone in this browser (Settings' Try it), calling tick(seconds
+  // left) as it goes.
+  // Returns: {audio: a 16 kHz mono 16-bit WAV, base64} or {error} in words. The microphone is
+  //   released afterwards; nothing is stored.
+  async function recordFor(seconds, tick) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return {error: 'This browser cannot record here.'};
+    const r = new Recorder();
+    try { await r.start(); } catch (e) {
+      r.cancel();
+      return {error: e && e.name === 'NotAllowedError' ? 'The microphone was not allowed. Allow it in the browser to try it.' :
+              e && e.name === 'NotFoundError' ? 'No microphone was found.' : 'The microphone could not be opened.'};
+    }
+    await new Promise(resolve => {
+      const step = () => {
+        const left = Math.max(0, seconds - r.seconds());
+        if (tick) tick(left);
+        if (left <= 0) { resolve(); return; }
+        setTimeout(step, 100);
+      };
+      step();
+    });
+    const samples = r.stop();
+    if (samples.length < RATE * 0.25) return {error: 'Too short to hear anything.'};
+    return {audio: base64(wav(samples))};
+  }
+
+  window.HaskapVoice = {attach, insertAtCursor, status: voiceStatus, readiness, watchReady,
+    recordFor, settingsAddress: SETTINGS, _wav: wav, _resample: resample};
 })();

@@ -144,11 +144,14 @@ def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
 
 
 # Installs the declared voice input unless it is installed already.
+# Inputs: progress(done_bytes), when given, is called as the model files and the check clip
+#   arrive (Settings' Download of the default model, harness.voice.choices; it may raise to
+#   stop the install, which then leaves nothing behind).
 # Returns: A line for the person.
 # Errors: InstallError when nothing is pinned, uv is missing, a wheel or file is not the pinned
 #   one, the licence scan objects, or the self-check does not hear the check clip's words (then
 #   nothing is installed). OSError and URLError propagate.
-def install_voice() -> str:
+def install_voice(progress=None) -> str:
     from harness.paths import harness_root
     from harness.voice import transcribe
 
@@ -177,13 +180,18 @@ def install_voice() -> str:
         if problems:
             raise InstallError("refused: the speech engine would hold parts outside the declared "
                                "licence policy: " + "; ".join(problems[:5]))
+        done = 0
         for folder, name, url, size, sha256 in files:
             (home / folder).mkdir(exist_ok=True)
             earlier = _earlier_copy(folder, name, size, sha256, dest)
             if earlier is not None:
                 shutil.copyfile(earlier, home / folder / name)
             else:
-                fetch(url, home / folder / name, size, sha256)
+                fetch(url, home / folder / name, size, sha256,
+                      progress=(lambda got, b=done: progress(b + got)) if progress else None)
+            done += size
+            if progress is not None:
+                progress(done)
         from harness.runtime import licences
 
         licences.write_notices(home / runtime.ENGINE)

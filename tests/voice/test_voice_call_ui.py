@@ -74,8 +74,12 @@ def _stand_ins(monkeypatch, *scripts) -> dict:
     monkeypatch.setattr(groupchat, "skill_text", lambda g: f"# {g.skill}\nThe skill.")
     monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
     monkeypatch.setattr(call_route, "ready", lambda: None)
-    from harness.voice import speech
+    from harness.voice import choices, speech
 
+    # Speech recognition is the stand-in engine's, so the call button need not wait for a
+    # speech model ("Getting voice ready…", harness.voice.choices.readiness).
+    monkeypatch.setattr(choices, "readiness", lambda: {"state": "ready", "model": "stand-in",
+                                                       "detail": "Voice: ready.", "settings": ""})
     monkeypatch.setattr(speech, "sample", lambda v: (16000, _tone(0.5)))
     # (The stage's drawing and slide tools are not installed here: nothing is downloaded.)
     from harness.voice import stage

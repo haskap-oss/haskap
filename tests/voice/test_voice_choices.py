@@ -1,5 +1,5 @@
 # tests/voice/test_voice_choices.py
-# Purpose: Checks the speech model choice of voice input: only pinned models are offered, the choice saves and applies, choosing one not installed installs it (checked by sha256) and then uses it, a model that fails to load falls back to the default, and removing one.
+# Purpose: Checks the speech model choice of voice input: only pinned models are offered, downloading one installs it (checked by sha256) without switching, picking a downloaded one saves and applies, a model that fails to load falls back to the default, and deleting one.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Downloads come from file:// URLs in the test's folder and the engine is a stand-in, so nothing
@@ -100,20 +100,29 @@ def test_an_incomplete_pin_is_not_offered(world):
     assert [c["id"] for c in route.status()[1]["choices"]] == ids
 
 
-# Choosing a model not installed downloads it (each file checked), shows its progress, installs
-# it in its own folder and then uses it; it is not installed before it is chosen.
-def test_choosing_installs_then_uses_it(world):
+# Downloads cid in the background and waits for it.
+def _download(cid: str) -> dict:
+    got = choices.start_download(cid)
+    _wait(cid)
+    return got
+
+
+# Downloading a model not installed fetches it (each file checked), shows its progress and
+# installs it in its own folder, without changing the model in use; picking it then uses it.
+# It is not installed before it is downloaded.
+def test_downloading_then_picking_uses_it(world):
     big = choices.find("big")
     assert not choices.installed(big)
     assert choices.in_use()[0].id == choices.DEFAULT_ID
-    got = choices.choose("big")
+    got = _download("big")
     assert got["state"] == "installing" and got["total"] == big.size
-    _wait("big")
-    assert choices.installed(big) and choices.saved()["model"] == "big"
+    assert choices.installed(big) and "model" not in choices.saved()
+    assert choices.in_use()[0].id == choices.DEFAULT_ID, "a download never switches"
     home = choices.home_dir(big)
     assert home.parent == toolchains.install_root() and home.name.startswith("voice-model-big-")
     for f in big.files.values():
         assert runtime.sha256_file(home / runtime.MODEL / f["path"]) == f["sha256"]
+    assert choices.choose("big") == {"state": "chosen"}
     cur, notice = choices.in_use()
     assert cur.id == "big" and notice == ""
     model = transcribe.choose_model(world["rt"])
@@ -134,22 +143,23 @@ def test_a_wrong_download_installs_nothing(world):
     big = choices.find("big")
     src = Path(big.source.removeprefix("file://")) / "resolve" / "r1" / "decoder.bin"
     src.write_bytes(b"x" * int(big.files["decoder"]["size"]))
-    choices.choose("big")
-    _wait("big")
+    _download("big")
     st = choices.installs()["big"]
     assert st["state"] == "failed" and "not the pinned file" in st["error"]
     assert not choices.installed(big) and choices.in_use()[0].id == choices.DEFAULT_ID
     assert not list(toolchains.install_root().glob("voice-model-big-*"))
+    row = {r["id"]: r for r in route.status()[1]["choices"]}["big"]
+    assert row["state"] == "failed" and "not the pinned file" in row["error"]
 
 
 # A chosen model that fails to load: the clip is turned into text with the default, the answer
 # says so plainly, and the default stays in use until the model is chosen again.
 def test_a_model_that_fails_to_load_falls_back(world, monkeypatch):
+    _download("big")
     choices.choose("big")
-    _wait("big")
     tried = []
 
-    def run(clip, model, rt, language, cancel):
+    def run(clip, model, rt, language, cancel, clean=None):
         tried.append(model.id)
         if model.id == "big":
             return {"ok": False, "stage": "load", "error": "RuntimeError: bad model file"}
@@ -177,11 +187,15 @@ def test_the_default_failing_is_not_retried(world, monkeypatch):
         transcribe.transcribe(clips.wav(clips.tone(1.0)), rt=world["rt"])
 
 
-# Removing a model deletes its folder; when it was in use the default is used from then on.
-# The default cannot be removed.
+# Deleting a model removes its folder. The one in use is not deleted (pick another first), and
+# the default cannot be deleted.
 def test_removing_a_model(world):
+    _download("big")
     choices.choose("big")
-    _wait("big")
+    with pytest.raises(choices.ChoiceError, match="in use"):
+        choices.remove("big")
+    assert choices.installed(choices.find("big"))
+    choices.choose(choices.DEFAULT_ID)
     choices.remove("big")
     assert not choices.installed(choices.find("big"))
     assert not list(toolchains.install_root().glob("voice-model-big-*"))
@@ -191,8 +205,9 @@ def test_removing_a_model(world):
         choices.remove(choices.DEFAULT_ID)
 
 
-# The route: choose and remove answer with the new status; an unknown model is refused in words.
-def test_the_route_chooses_and_removes(world):
+# The route: download, choose and remove answer with the new status; an unknown model, and one
+# not downloaded, are refused in words.
+def test_the_route_downloads_chooses_and_removes(world):
     import io
 
     def call(body):
@@ -202,10 +217,15 @@ def test_the_route_chooses_and_removes(world):
     code, body = call({"op": "choose", "model": "nope"})
     assert code == 409 and "not one of the speech models" in body["error"]
     code, body = call({"op": "choose", "model": "big"})
+    assert code == 409 and "not downloaded" in body["error"]
+    code, body = call({"op": "download", "model": "big"})
     assert code == 200 and body["result"]["state"] == "installing"
     _wait("big")
-    code, body = call({"op": "status"})
-    assert body["in_use"] == "big"
+    code, body = call({"op": "choose", "model": "big"})
+    assert code == 200 and body["in_use"] == "big"
+    code, body = call({"op": "remove", "model": "big"})
+    assert code == 409 and "in use" in body["error"]
+    call({"op": "choose", "model": choices.DEFAULT_ID})
     code, body = call({"op": "remove", "model": "big"})
     assert code == 200 and body["result"] == {"state": "removed"} and body["in_use"] == choices.DEFAULT_ID
     assert call({"op": "remove"})[0] == 400

@@ -12,6 +12,13 @@
    "repo": "WecoAI/aideml",
    "stars": 1627
   },
+  "android-sdk": {
+   "forge": null,
+   "read": "2026-11-21",
+   "repo": "android/repository/repository2-3.xml",
+   "stars": 0,
+   "why": "It has no repository to read stars from (its upstream is its maker's terms), so it is ordered last in its group and is not installed by default."
+  },
   "anthropic-skills": {
    "forge": "github",
    "read": "2026-11-20",
@@ -438,6 +445,13 @@
    "repo": "github/spec-kit",
    "stars": 150747
   },
+  "steamcmd": {
+   "forge": null,
+   "read": "2026-11-21",
+   "repo": "subscriber_agreement/english",
+   "stars": 0,
+   "why": "It has no repository to read stars from (its upstream is its maker's terms), so it is ordered last in its group and is not installed by default."
+  },
   "strix": {
    "forge": "github",
    "read": "2026-11-20",
@@ -510,6 +524,12 @@
    "repo": "Huanshere/VideoLingo",
    "stars": 19330
   },
+  "what-if-oracle": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "K-Dense-AI/scientific-agent-skills",
+   "stars": 57886
+  },
   "zaproxy": {
    "forge": "github",
    "read": "2026-11-20",
@@ -519,5 +539,5 @@
  },
  "format": 1,
  "note": "Each catalog entry's star count on its repository's forge (GitHub unless it says otherwise), read from the forge's public API without a token on the day it says. Written by scripts/entry_stars.py; read by harness.entries.stars (the Catalog's order within a group, and which entries setup installs by default).",
- "read": "2026-11-20"
+ "read": "2026-11-21"
 }
