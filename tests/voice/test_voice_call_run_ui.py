@@ -1,5 +1,5 @@
 # tests/voice/test_voice_call_run_ui.py
-# Purpose: Checks a voice call while a run lives in its conversation, in the real page in headless Chrome (page/voice_call.js): the top bar says where the run is ("Running · step 1 of 3"); Haskap puts the run's live graph on the stage and it updates on the graph's next poll (the step that finished, the one working now), a click on a step shows its details there, and ink anchors on a step; a Markdown deliverable renders formatted and a code change as its diff, with ink anchors on a block and on lines; the pull request card changes in place from checks running to ready; "approve it" is said back in one sentence ("I'll approve “gitleaks” and open the pull request. Shall I?") with Yes and No on the stage, and "yes" approves it, starting what the card's Approve starts; a guest whose claimed topic it is raises a hand (its tile says so) and speaks once Haskap gives it the floor. Light and dark, 1280 and 390 wide.
+# Purpose: Checks a voice call while a run lives in its conversation, in the real page in headless Chrome (page/voice_call.js): the top bar says where the run is ("Running · step 1 of 3"); Haskap puts the run's live graph on the stage and it updates on the graph's next poll (the step that finished, the one working now), a click on a step shows its details there, and ink anchors on a step; a Markdown deliverable renders formatted and a code change as its diff, with ink anchors on a block and on lines; the pull request card changes in place from checks running to ready, and its buttons work there (Show me, Fix it, Merge, through the chat's own presses); a step's "Ask Haskap about it" asks Haskap on the call and "Watch its output" opens that step's Activity beside the chat; "approve it" is said back in one sentence ("I'll approve “Fix the login bug” and open the pull request. Shall I?", naming the run as the person knows it) with Yes and No on the stage, and "yes" approves it, starting what the card's Approve starts; a guest whose claimed topic it is raises a hand (its tile says so) and speaks once Haskap gives it the floor. Light and dark, 1280 and 390 wide.
 # Used by: pytest (scripts/run_tests.py collects it). Run on its own (one browser file at a time).
 #   HASKAP_TEST_SHOTS=<folder> keeps screenshots in <folder>/call-stage.
 #
@@ -83,10 +83,10 @@ def _pr(root, rid, phase="pending", done=1):
     return d
 
 
-def _watch(d, phase, done):
+def _watch(d, phase, done, failed=(), **more):
     (d / "host" / "publish" / "watch.json").write_text(json.dumps(
-        {"phase": phase, "checks": {"total": 3, "done": done, "failed": []},
-         "read_at": time.time()}))
+        {"phase": phase, "checks": {"total": 3, "done": done, "failed": list(failed)},
+         "read_at": time.time(), **more}))
 
 
 @pytest.fixture
@@ -101,6 +101,7 @@ def world(auth, monkeypatch, tmp_path):
         # Haskap on the call, one turn for each thing the person says.
         [[("call", "share_on_stage", {"what": "graph", "run_id": RUN_A}),
           ("text", "Here is the run.")],
+         [("text", "Gitleaks reads the files now.")],
          [("call", "share_on_stage", {"what": "deliverable", "run_id": RUN_B,
                                       "deliverable": "report"}),
           ("text", "Here is the report.")],
@@ -129,6 +130,22 @@ def world(auth, monkeypatch, tmp_path):
     monkeypatch.setattr(run_finish, "AUTO", False)
     # The project is on GitHub: approving opens its pull request (nothing reaches GitHub).
     monkeypatch.setattr(publish, "has_github_origin", lambda repo, git_base=None: True)
+    # GitHub's side of Fix it and Merge (what run_finish.act calls for the card's presses, in the
+    # chat and on the stage alike): recorded, and the watch moves on as GitHub would say.
+    pressed: list[tuple[str, str]] = []
+
+    def fix(st, rid):
+        pressed.append(("fix", rid))
+        _watch(root / rid, "fixing", 3, fix_run="host-fix-1")
+        return 202, {"run_id": "host-fix-1"}
+
+    def merge(st, rid):
+        pressed.append(("merge", rid))
+        _watch(root / rid, "merged", 3, merged_by="you")
+        return 200, {"ok": True, "words": "Merged #12."}
+
+    monkeypatch.setattr(run_finish, "fix", fix)
+    monkeypatch.setattr(run_finish, "merge", merge)
     v = planner.start("Fix my login bug", CLAUDE, opener=got["opener"])
     cid = v["id"]
     from tests.ui.test_step_details import SCAN, WRITE, stage
@@ -144,7 +161,7 @@ def world(auth, monkeypatch, tmp_path):
         planner.record_run(cid, {"run_id": rid, "at": time.time(), "task_version": 1,
                                  "folder": str(root / rid)})
     yield {**got, "cid": cid, "state": state, "root": root, "started": started, "a": a, "c": c,
-           "write": WRITE, "scan": SCAN}
+           "write": WRITE, "scan": SCAN, "pressed": pressed}
     driver.kill()
     driver.wait(10)
     _end_calls()
@@ -225,6 +242,26 @@ def test_a_call_with_a_run_on_the_stage(auth, world, tmp_path):
         assert "gitleaks" in details.lower(), details
         assert not page.js("return document.querySelector('.vcall').hidden")
         _shot(page, "graph-details-light-1280")
+        # Its buttons work on a call: Ask Haskap about it asks Haskap on the call (answered aloud)...
+        page.click(".vcall [data-part=graph-step-ask]")
+        _until(page, "/Asked Haskap: Tell me about the/.test(document.querySelector('[data-part=vc-pill] span').textContent)", 10000)
+        end = time.monotonic() + 30
+        while time.monotonic() < end and "Gitleaks reads the files now." not in [
+                m["text"] for m in planner.get(cid)["messages"] if m["who"] == "planner"]:
+            time.sleep(0.1)
+        msgs = planner.get(cid)["messages"]
+        asked = next(m for m in reversed(msgs) if m["who"] == "person")
+        assert asked["text"].startswith("Tell me about the ") and asked["text"].endswith(" step"), asked
+        reply = next(m for m in reversed(msgs) if m["who"] == "planner")
+        assert reply["text"] == "Gitleaks reads the files now." and reply.get("spoken"), reply
+        # ... and Watch its output opens the run's Activity beside the chat, that step only, the
+        # call small in the corner.
+        page.click(".vcall [data-part=graph-step-watch]")
+        _until(page, "document.querySelector('.vcall').hidden && !!document.querySelector('[data-part=vc-mini]')"
+                     " && !!document.querySelector('[data-part=run-side]:not([hidden]) [data-part=entry-run-activity]:not([hidden])')", 15000)
+        _shot(page, "watch-output-light-1280")
+        page.click("[data-part=vc-mini] [data-vc=back]")
+        _until(page, "!document.querySelector('.vcall').hidden")
 
         # A deliverable rendered as its kind: the report formatted; ink anchors on its blocks.
         _say(world, "Show me the report.")
@@ -264,13 +301,36 @@ def test_a_call_with_a_run_on_the_stage(auth, world, tmp_path):
         _shot(page, "pr-ready-light-390")
         page.size(1280, 900)
 
+        # The card's buttons work on the stage, through the chat's own presses (run_finish.act):
+        # a failed check's Show me opens the check on GitHub and Fix it starts the round 2...
+        _watch(world["c"], "failed", 3, failed=[{"name": "tests", "url": "https://github.com/o/r/runs/7",
+                                                 "summary": "2 tests failed"}])
+        _until(page, "!!document.querySelector('[data-part=vc-pr][data-stage=failed] [data-part=rc-fix]')", 20000)
+        page.js("window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; return 1")
+        page.click("[data-part=vc-pr] [data-part=rc-show-me]")
+        assert page.js("return window.__opened") == ["https://github.com/o/r/runs/7"]
+        assert not page.js("return document.querySelector('.vcall').hidden")
+        _shot(page, "pr-failed-light-1280")
+        page.click("[data-part=vc-pr] [data-part=rc-fix]")
+        _until(page, "!!document.querySelector('[data-part=vc-pr][data-stage=fixing]')", 20000)
+        assert world["pressed"] == [("fix", RUN_C)]
+        # ... and Ready's Merge merges it; the card says so in place.
+        _watch(world["c"], "ready", 3)
+        _until(page, "!!document.querySelector('[data-part=vc-pr][data-stage=ready] [data-part=rc-merge]')", 20000)
+        page.click("[data-part=vc-pr] [data-part=rc-merge]")
+        _until(page, "!!document.querySelector('[data-part=vc-pr][data-stage=merged]')", 20000)
+        assert world["pressed"] == [("fix", RUN_C), ("merge", RUN_C)]
+        text = page.js("return document.querySelector('[data-part=vc-pr]').innerText")
+        assert "Merged #12." in text, text
+        _shot(page, "pr-merged-light-1280")
+
         # "Approve it": said back in one sentence with Yes and No; only "yes" approves it, and it
         # starts what the Done card's Approve starts.
         _done(world["root"], RUN_D)
         planner.record_run(cid, {"run_id": RUN_D, "at": time.time(), "task_version": 1,
                                  "folder": str(world["root"] / RUN_D)})
         _say(world, "Approve it.")
-        ask = "I'll approve “gitleaks” and open the pull request. Shall I?"
+        ask = "I'll approve “Fix the login bug” and open the pull request. Shall I?"
         got = _until(page, "(document.querySelector('[data-part=vc-confirm] p') || {}).firstChild"
                            " && document.querySelector('[data-part=vc-confirm] p').firstChild.textContent", 20000)
         assert got == ask, got
@@ -294,7 +354,7 @@ def test_a_call_with_a_run_on_the_stage(auth, world, tmp_path):
         assert [x.replace(RUN_D, "<run>") for x in started[0]] == \
             [x.replace(RUN_B, "<run>") for x in started[1]]
         page.click("[data-vc=chat]")
-        _until(page, "/Done. I approved “gitleaks”/.test(document.querySelector('[data-part=vc-chat]').innerText)", 20000)
+        _until(page, "/Done. I approved “Fix the login bug”/.test(document.querySelector('[data-part=vc-chat]').innerText)", 20000)
         text = page.js("return document.querySelector('[data-part=vc-chat]').innerText")
         assert "Approve it." in text and ask in text, text
         page.click("[data-vc=chat]")

@@ -23,6 +23,9 @@
 //   rendered as its kind (the chat's own viewer, page/conversation_run.js crShowInto) and its
 //   pull request's card (page/run_cards.js crCard, read again every RUN_MS so it changes state
 //   in place); ink anchors on the graph's steps (node:) and the deliverable's blocks (block:).
+//   What is shown is the chat's own card, and its buttons work as they do there (the same
+//   functions, the same questions first); what a card says to Haskap, and "Ask Haskap about it"
+//   on a step, is asked of Haskap on the call.
 //   The top bar says where the run is ("Running · step 2 of 4", the strip's words); an approval
 //   or run change the person said, which Haskap said back and waits on, shows with Yes and No.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/composer.js starts it from
@@ -1129,7 +1132,11 @@
         const box = this.box = mk('div', 'vc-share'); box.dataset.part = 'vc-share';
         this.head = mk('div', 'vc-share-head');
         const canvas = this.canvasEl = mk('div', 'vc-canvas'); canvas.dataset.part = 'vc-canvas';
-        canvas.onclick = () => { if (!this.drawing) { const s2 = this.view && this.view.stage; if (s2 && s2.kind !== 'board') this.openInChat(s2); } };
+        canvas.onclick = e => {
+          if (this.drawing) return;
+          // (A press on a control of what is shown is that control's.)
+          if (e.target.closest && e.target.closest('a,button,input,select,textarea,label,summary,[role=button],[role=menu],[data-part=vc-run-graph]')) return;
+          const s2 = this.view && this.view.stage; if (s2 && s2.kind !== 'board') this.openInChat(s2); };
         const wrap = this.wrap = mk('div', 'vc-wrap'); wrap.dataset.part = 'vc-wrap';
         this.holder = mk('div', 'vc-holder');
         const ink = this.inkFrame = mk('iframe', 'vc-ink'); ink.dataset.part = 'vc-ink';
@@ -1342,10 +1349,10 @@
         }
       }
     }
-    // The content layer: the item drawn by the chat's own renderers (inert: to look at), the
-    // deck frame, or the blank board.
+    // The content layer: the item drawn by the chat's own renderers (its buttons work as in the
+    // chat), the deck frame, or the blank board.
     renderContent(st) {
-      this.unmountGraph(); this.prSig = '';
+      this.unmountGraph(); this.prSig = ''; this.prNote = ''; if (this.prSay) this.prSay.textContent = '';
       const holder = this.holder; holder.textContent = ''; this.deckFrame = null; this.deckAnchors = null; this.deckPictures = {}; this.deckTheme = '';
       if (this.canvasEl) this.canvasEl.scrollTop = 0;
       if (!st || st.kind === 'board' || st.kind === 'deck') this.readyKey = this.contentKey;
@@ -1357,8 +1364,14 @@
         else holder.append(mk('div', 'dim', (this.tools && this.tools.detail) || 'The slide tools are installing…'));
         return;
       }
-      // (The run's graph answers clicks: a step's details. Everything else is to look at.)
-      const node = mk('div', 'vc-shown'); node.inert = st.kind !== 'graph'; holder.append(node);
+      // Its buttons and links do what they do in the chat, through the same functions; one that
+      // opens something in the chat (a run's panel, a page) shows the call small in the corner.
+      const node = mk('div', 'vc-shown'); holder.append(node);
+      node.addEventListener('click', e => {
+        if (!e.target.closest || !e.target.closest('a,button,[role=button],[role=menuitem]')) return;
+        const was = this.chatPlace();
+        setTimeout(() => { if (!this.closed && !this.root.hidden && this.chatPlace() !== was) this.minimize(true); }, 250);
+      }, true);
       this.render(node, st, this.contentKey);
     }
     // Sends the deck shown to its frame, with what its embeds describe (the pictures of real cards
@@ -1397,10 +1410,34 @@
       if (!made) { this.say('Haskap pointed at ' + op.at + ', which is not shown.', 4000); return; }
       this.postInk({type: 'add', key, skeletons: made.skeletons, anc: made.anc, member});
     }
+    // Returns: where the chat behind the call is (its address and the run panel open beside it),
+    // to tell whether a press on the stage opened something there.
+    chatPlace() {
+      const side = document.querySelector('.cr-side:not([hidden])');
+      const panel = side && side.querySelector('.er-panel:not([hidden])');
+      return location.hash + '|' + (side ? side.dataset.run + ':' + ((panel && panel.dataset.part) || '') : '');
+    }
+    // Says text to Haskap on the call (as if typed in the call's chat): a card's words for Haskap
+    // ("Use alternative 2 instead", "Tell me about the tests step") are answered aloud.
+    async sayToHaskap(text) {
+      const r = await send({op: 'typed', c: this.cid, text});
+      if (r && r.error) this.say(r.error, 6000); else this.say('Asked Haskap: ' + text, 4000);
+    }
+    // After its card was drawn in node: an id another element of the page has, and a radio
+    // group's name, are made the stage copy's own (the chat's card keeps its own).
+    ownIds(node) {
+      for (const e of node.querySelectorAll('[id]')) {
+        const others = [...document.querySelectorAll('[id="' + window.CSS.escape(e.id) + '"]')].filter(x => !node.contains(x));
+        if (others.length) e.id = e.id + '-stage';
+      }
+      for (const r of node.querySelectorAll('input[type=radio][name]')) if (!r.name.endsWith('-stage')) r.name += '-stage';
+    }
     // Draws item st into node with the chat's own renderers (the Proposed plan card with its graph
     // and alternatives, page/plan.js, its graph its own: scope "stage"; a run as its chat line and
-    // status, a change file by file, page/entry_run.js; a Library file's card, page/library.js),
-    // inert: to look at only.
+    // status, a change file by file, page/entry_run.js; a Library file's card, page/library.js;
+    // the run's graph, a deliverable, the pull request card). Their buttons work as in the chat,
+    // through the same functions and with the same questions first: what a card says to Haskap is
+    // said to Haskap on the call, and what opens in the chat opens there (the call goes small).
     async render(node, st, key) {
       node.dataset.part = 'vc-shown'; node.append(mk('div', 'dim', 'Loading…'));
       const current = () => this.contentKey === key;
@@ -1408,13 +1445,21 @@
       if (!current()) return;
       const out = [];
       if ((st.kind === 'plan' || st.kind === 'options') && conv && conv.task && typeof hostPlanCard === 'function') {
-        const card = hostPlanCard(conv, {say: () => {}, scope: 'stage'}); card.removeAttribute('id'); out.push(card);
+        const card = hostPlanCard(conv, {say: t => this.sayToHaskap(t), scope: 'stage'}); card.removeAttribute('id'); out.push(card);
+        card.filled = Promise.resolve(card.filled).then(() => this.ownIds(card));
         if (st.kind === 'options') setTimeout(() => { const alt = node.querySelector('[data-part=plan-alternative]'); if (alt) alt.scrollIntoView({block: 'center'}); }, 1200);
       } else if (st.kind === 'run') {
         const r = ((conv && conv.runs) || []).find(x => x.run_id === st.run_id);
         if (r && typeof hostPlanStarted === 'function') out.push(hostPlanStarted(r));
         const v = await call('/api/entry-runs/' + encodeURIComponent(st.run_id)).catch(() => null);
-        if (v && !v.error && typeof erStatus === 'function') { const line = mk('div', 'er-status'); erStatus(line, v, {steps: {}, all: []}, mk('span'), () => {}); out.push(line); }
+        if (v && !v.error && typeof erStatus === 'function') {
+          // Its status with Pause, Resume and Stop, as on the run's own page; read again after a press.
+          const line = mk('div', 'er-status'), said = mk('span', 'cr-said'); said.setAttribute('role', 'status'); said.dataset.part = 'vc-run-said';
+          const draw = w => { erStatus(line, w, {steps: {}, all: []}, said, again); };
+          const again = () => setTimeout(async () => { const w = await call('/api/entry-runs/' + encodeURIComponent(st.run_id)).catch(() => null);
+            if (w && !w.error && this.contentKey === key) { draw(w); this.scheduleRelayout(0); } }, 400);
+          draw(v); out.push(line);
+        }
         else out.push(mk('div', null, 'The run is starting.'));
       } else if (st.kind === 'change') {
         const r = await call('/api/entry-runs/' + encodeURIComponent(st.run_id) + '/change').catch(() => ({}));
@@ -1424,7 +1469,7 @@
       } else if (st.kind === 'sources') {
         // The Researcher's Sources card, as the chat draws it (page/sources.js).
         const card = ((conv && conv.answers) || []).find(x => x.id === st.answer);
-        if (card && typeof hostSourcesCard === 'function') out.push(hostSourcesCard(card, {inert: true}));
+        if (card && typeof hostSourcesCard === 'function') out.push(hostSourcesCard(card, {}));
         else out.push(mk('div', null, 'The Researcher’s answer is not here any more.'));
       } else if (st.kind === 'file') {
         if (st.image) {
@@ -1433,7 +1478,10 @@
         }
         const lib = await call('/api/library/items?search=' + encodeURIComponent(st.name || '')).catch(() => null);
         const item = ((lib && lib.items) || []).find(x => x.id === st.file);
-        out.push(item && typeof libraryCard === 'function' ? libraryCard(item) : mk('div', null, (st.name || '') + (st.label ? ' · ' + st.label : '')));
+        const lib2 = item && typeof libraryCard === 'function' ? libraryCard(item) : null;
+        // (Its tick selects files on the Library page; the stage is not that page.)
+        if (lib2) lib2.querySelectorAll('.lib-check').forEach(x => x.remove());
+        out.push(lib2 || mk('div', null, (st.name || '') + (st.label ? ' · ' + st.label : '')));
       }
       else if (st.kind === 'graph') {
         // The run's live graph, as its Workflow panel draws it (its own poll moves its steps).
@@ -1474,7 +1522,8 @@
     }
     // Returns: the run's live graph for stage item st (page/graph.js over the run's graph route,
     // polled by the graph itself; a step's click shows its details; Watch its output opens the
-    // run's Activity in the chat; Ask Haskap about it puts the question in the call's chat box).
+    // run's Activity in the chat showing that step only; Ask Haskap about it asks Haskap on the
+    // call, answered aloud).
     // Its filled promise ends once the graph is laid out (Haskap's ink waits for it).
     runGraph(st) {
       const wrap = mk('div', 'vc-rgraph-wrap'); wrap.dataset.part = 'vc-run-graph'; wrap.dataset.run = st.run_id;
@@ -1488,8 +1537,8 @@
       wrap.mount = () => {
         const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(st.run_id) + '/graph',
           {key, preview: false, remember: false, poll: true, fill: true,
-            watchStep: () => this.openRunPanel('activity', st.run_id),
-            askAbout: s => { this.openPanel('chat'); const i = this.panelEl.querySelector('[data-part=vc-type]'); if (i) { i.value = s.text; i.focus(); } },
+            watchStep: s => this.watchStep(st.run_id, s),
+            askAbout: s => this.sayToHaskap(s.text),
             headers: () => Object.assign({'X-Haskap-Session': typeof SESSION === 'string' ? SESSION : ''}, zone)});
         wrap.filled = (async () => {
           for (let i = 0; i < 150 && !((window.HaskapGraph.state(key) || {}).bounds); i++) await new Promise(r => setTimeout(r, 40));
@@ -1502,13 +1551,33 @@
     unmountGraph() { if (this.graphKey && window.HaskapGraph) window.HaskapGraph.unmount(this.graphKey); this.graphKey = ''; }
     // Returns: what of run v a pull request card shows that can change (its stage and state).
     prKey(v) { return JSON.stringify([v.finish, v.state, v.busy, v.decision, v.failure, v.budget]); }
-    // Fills box with run v's card (page/run_cards.js crCard): the finish card and its pull request.
+    // Opens run rid's Activity beside the chat showing step s's output only (Watch its output, as
+    // the Workflow panel's: page/conversation_run.js), the call small in the corner.
+    watchStep(rid, s) {
+      this.openRunPanel('activity', rid);
+      setTimeout(() => { const c = typeof crConvs !== 'undefined' ? crConvs.get(this.cid) : null;
+        if (c && c.live && c.live.rid === rid && c.live.act && c.live.act.only) c.live.act.only(s.node, s.name); }, 300);
+    }
+    // Fills box with run v's card (page/run_cards.js crCard): the finish card and its pull request,
+    // its buttons the chat's own (Approve, Merge, Fix it, Show me, See the change...): what it says
+    // stays in its status line, a press reads the run again, a panel opens beside the chat.
     fillPr(box, v) {
-      const ctx = {say: mk('span'), again: () => {}, select: () => {}, getNote: () => '', setNote: () => {}};
+      if (!this.prSay) { this.prSay = mk('span'); this.prSay.setAttribute('role', 'status'); this.prSay.dataset.part = 'vc-pr-said'; }
+      const ctx = {say: this.prSay, again: () => setTimeout(() => this.refreshPr(v.run_id), 400),
+        select: name => this.openRunPanel(name, v.run_id),
+        getNote: () => this.prNote || '', setNote: n => { this.prNote = n; }};
       const card = typeof crCard === 'function' ? crCard(v, ctx) : null;
       box.dataset.stage = (v.finish && v.finish.stage) || '';
       box.replaceChildren(card || mk('p', null, 'The run isn’t at its end yet, so there’s no pull request to show.'));
       this.prSig = this.prKey(v);
+    }
+    // Reads run rid again and draws the pull request card shown when it changed.
+    async refreshPr(rid) {
+      const v = await call('/api/entry-runs/' + encodeURIComponent(rid)).catch(() => null);
+      if (!v || v.error || this.closed) return;
+      this.runViews[rid] = v;
+      const st = this.view && this.view.stage, box = this.holder && this.holder.querySelector('[data-part=vc-pr]');
+      if (st && st.kind === 'pr' && st.run_id === rid && box && this.prKey(v) !== this.prSig) { this.fillPr(box, v); this.scheduleRelayout(0); }
     }
     // Reads the conversation's latest run (and the run shown on the stage) every RUN_MS: the top
     // bar's status, and a shown pull request's card changed in place.

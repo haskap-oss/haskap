@@ -814,8 +814,10 @@ class Call:
                     self.pending = None
             self.emit("confirm", confirm=None)
             if intent is None:
-                self.emit("notice", text="Nothing was done. " + p["say"].replace(
-                    " Shall I?", "").replace("I'll ", "Haskap didn't ", 1))
+                said = p["say"].replace(" Shall I?", "")
+                self.emit("notice", text="Nothing was done. " + (
+                    said.replace("I'll ", "Haskap didn't ", 1) if said.startswith("I'll ")
+                    else "Say it again when you want it."))
                 return False
         intent = ca.parse(text)
         if intent is None:

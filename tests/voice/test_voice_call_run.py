@@ -157,15 +157,15 @@ def test_approve_it_is_said_back_and_done_only_on_a_yes_like_the_button(tmp_path
     cid, op, made = _conversation(tmp_path)
     c = _call(tmp_path, cid, op, state, by_voice)
     c.route("Approve it.", spoken=True)
-    ask = "I'll approve “gitleaks” and open the pull request. Shall I?"
+    ask = "I'll approve “Fix the login bug” and open the pull request. Shall I?"
     assert _said(c) == [ask] and started == []
     assert c.view()["call"]["confirm"]["text"] == ask
     c.route("Maybe.", spoken=True)
     assert _said(c)[-1] == "Sorry, I didn't catch a yes or a no. " + ask and started == []
     c.route("Yes.", spoken=True)
     assert len(started) == 1 and c.pending is None and c.view()["call"]["confirm"] is None
-    assert _said(c)[-1] == ("Done. I approved “gitleaks”. I'll open the pull request once the "
-                            "change is on its branch.")
+    assert _said(c)[-1] == ("Done. I approved “Fix the login bug”. I'll open the pull request "
+                            "once the change is on its branch.")
     # The card's Approve on the other run starts the same thing.
     status, out = http(ui, "POST", f"/api/entry-runs/{by_button.name}/finish", {"action": "approve"})
     assert status == 202 and out["open_pr"] is True
@@ -194,7 +194,7 @@ def test_no_leaves_it_and_what_cannot_be_done_now_says_why(tmp_path, ready):  # 
     c.route("No.", spoken=True)
     assert _said(c)[-1] == "Okay, I won't." and started == [] and c.pending is None
     c.route("Merge it.", spoken=True)
-    assert _said(c)[-1] == "“gitleaks” isn't approved yet. Say “approve it” first."
+    assert _said(c)[-1] == "“Fix the login bug” isn't approved yet. Say “approve it” first."
     assert c.pending is None
     c.route("Stop the run.", spoken=True)
     assert _said(c)[-1] == "The run isn't running now, so there's nothing to stop."
@@ -210,7 +210,16 @@ def test_no_leaves_it_and_what_cannot_be_done_now_says_why(tmp_path, ready):  # 
 @pytest.mark.parametrize(("view", "said", "route", "body", "words"), [
     ({"state": "waiting", "can": {"decide": True}, "decision": {"kind": "step", "next": "tests"}},
      "Go on.", "decide", {"decision": "approve", "note": ""},
-     "I'll let it go on to “tests”. Shall I?"),
+     "Go on to “tests”?"),
+    # "Approve it" before one step names the step, as its card does ...
+    ({"state": "waiting", "can": {"decide": True}, "decision": {"kind": "step", "next": "tests"},
+      "plan": {"title": "Fix login"}},
+     "Approve it.", "decide", {"decision": "approve", "note": ""}, "Go on to “tests”?"),
+    # ... and at the end of the run names the run by its plan's title (not its entry).
+    ({"state": "waiting", "can": {"decide": True}, "decision": {"kind": "finish"},
+      "plan": {"title": "Fix login"}, "entry": {"name": "gitleaks"}},
+     "Approve it.", "decide", {"decision": "approve", "note": ""},
+     "I'll approve “Fix login”. Shall I?"),
     ({"state": "paused", "reason": "budget", "max_usd": 5, "can": {"resume": True},
       "budget": {"limit": 5, "raise_to": 7}},
      "Raise the limit to 7 dollars.", "resume", {"max_usd": "7"},
@@ -343,7 +352,7 @@ def test_haskaps_ask_to_do_only_asks_and_pushing_still_waits(tmp_path, ready, mo
     c.route("Ship it, it looks great.", spoken=True)
     ok = made[-1].results[0]
     assert not ok["isError"] and "only on their yes" in ok["content"][0]["text"]
-    ask = "I'll approve “gitleaks” and open the pull request. Shall I?"
+    ask = "I'll approve “Fix the login bug” and open the pull request. Shall I?"
     assert _said(c) == ["Sure.", ask] and started == []
     c.route("No, wait.", spoken=True)
     assert started == [] and _said(c)[-1] == "Okay, I won't."
