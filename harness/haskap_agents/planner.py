@@ -635,8 +635,8 @@ class Planner(Conversation):
         return (f"Recorded agent version {version}; the person sees it now and saves it "
                 "(nothing is saved until they do)."), False
 
-    # invite_guest: Haskap invites a guest; it joins after this turn, speaks once (its verdict)
-    #   and leaves, and Haskap then replies to its critique (harness.haskap_agents.groupchat
+    # invite_guest: Haskap invites a guest; it joins after this turn, speaks (its verdict) and
+    #   stays in the group chat, and Haskap then replies to its critique (harness.haskap_agents.groupchat
     #   .follow_invites).
     # Returns: (what the agent is told, is_error).
     def invite_guest(self, a: dict) -> tuple[str, bool]:
@@ -655,7 +655,7 @@ class Planner(Conversation):
             invites.append({"guest": g.id, "name": g.name, "why": str(a.get("why") or "")
                             .strip(), "at": _now()})
         self.add("system", f"Haskap invited {g.name}")
-        return (f"Invited; the {g.name} joins after your turn, gives its verdict and leaves. "
+        return (f"Invited; the {g.name} joins after your turn, gives its verdict and stays. "
                 "Then reply to its critique before you revise the plan."), False
 
     # ask_researcher: Haskap hands a question to the Researcher; it joins (once) after this

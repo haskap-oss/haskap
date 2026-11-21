@@ -45,15 +45,22 @@
 #                                           run on the LangGraph host (harness.ui.plan_runs)
 # GET  /api/agents/job/<job>                {state: running|done|failed, id, error}
 # GET  /api/agents/c/<id>                   the view (+ roster, + error, + the
-#                                           plan's limit now when its stop is a plan_limit)
+#                                           plan's limit now when its stop is a plan_limit,
+#                                           + here: the chips strip, who's on what, idle
+#                                           agents; + floor: who speaks, who waits)
 # POST /api/agents/c/<id>/say {text, spoken, attachments, acknowledge_partial}
 #                                           chat box (202); files go to Haskap, checked
-#                                           as a first message's are
+#                                           as a first message's are; taken while an agent
+#                                           of the group chat speaks (the person goes first:
+#                                           its reply stops), 409 while Haskap's turn runs
 # POST /api/agents/c/<id>/answer {choice, note}                  answer the question (202)
 # POST /api/agents/c/<id>/survey {answers: [{choice} | {other}]}  answer Haskap's questions (202)
 # POST /api/agents/c/<id>/survey-reject                          reject them (202)
 # POST /api/agents/c/<id>/invite {guest, connection}             invite a guest (200 view)
-# POST /api/agents/c/<id>/dismiss {guest}                        dismiss a guest (200 view)
+# POST /api/agents/c/<id>/dismiss {guest}                        × on an agent's chip: it leaves
+#                                           (one speaking is stopped first; 200 view)
+# POST /api/agents/c/<id>/idle {guest, op: shown|keep|remove}    the corner notification about an
+#                                           idle agent (nothing goes into the chat; 200 view)
 # POST /api/agents/c/<id>/retry                                  retry the stopped turn (202)
 # POST /api/agents/c/<id>/approve-more                           the larger request budget,
 #                                           then the stopped turn retried (202)
@@ -196,6 +203,14 @@ def view(cid: str) -> tuple[int, dict]:
         # A guest the person deleted (in Trash) cannot be invited: it is not on the roster.
         gone = agent_trash.removed_guests()
         out["roster"] = [g for g in groupchat.roster(cid) if g["id"] not in gone]
+        # Who's here (the chips strip, who's on what, the agents to ask about in the corner
+        # notification) and the floor (who speaks now, who waits: harness.haskap_agents.floor).
+        from harness.haskap_agents import floor
+
+        out["here"] = groupchat.here(out)
+        out["floor"] = floor.of(cid).view()
+        if out["floor"]["busy"]:
+            out["speaking"] = True
         out["memory_state"] = memory_state(out)
         from harness.haskap_agents import hosting
 
@@ -372,6 +387,14 @@ def _busy(cid: str):
         return 409, {"error": "Someone is speaking in this conversation; wait for them to finish.",
                      "kind": "busy"}
     return None
+
+
+# Returns: Whether an agent of conversation ``cid``'s group chat (not Haskap) speaks now or
+#   waits for the floor (harness.haskap_agents.floor): the person's message then goes first.
+def _agents_speaking(cid: str) -> bool:
+    from harness.haskap_agents import floor
+
+    return floor.of(cid).agents_busy()
 
 
 # Returns: (status, GET /api/agents/opening?for=agent|workflow&pack=<id>): Haskap's own first
@@ -617,7 +640,7 @@ def post(handler, path: str, body: dict) -> bool:
         handler._json(200, {"ok": True, "roster": spread.roster_view(m.group(1))})
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
-                 r"retry-guest|save-agent|survey|survey-reject)$", path)
+                 r"retry-guest|save-agent|survey|survey-reject|idle)$", path)
     if not m:
         return False
     cid, action = m.groups()
@@ -639,7 +662,25 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         handler._json(202, {"stopping": True})
         return True
+    if action in ("dismiss", "idle"):
+        # × on an agent's chip, or the corner notification about an idle agent: taken while
+        # agents speak (one speaking is stopped first, then it leaves), never in the chat but
+        # for the quiet line of a leave.
+        try:
+            if action == "dismiss":
+                groupchat.remove(cid, text("guest"), why="removed")
+            else:
+                groupchat.idle_answer(cid, text("guest"), text("op"))
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            handler._json(*_error(exc))
+            return True
+        handler._json(*view(cid))
+        return True
     busy = _busy(cid)
+    if busy is not None and action == "say" and _agents_speaking(cid):
+        # The person goes first: a message sent while an agent (not Haskap) speaks or waits for
+        # the floor stops that reply, and the agents answer the new message instead.
+        busy = None
     if busy is not None:
         handler._json(*busy)
         return True
@@ -733,14 +774,11 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(*_error(exc))
         return True
     try:
-        if action == "invite":
-            refused = removed_guest_in("/invite " + text("guest"))
-            if refused:
-                handler._json(409, {"error": refused, "kind": "agent"})
-                return True
-            groupchat.invite(cid, text("guest"), connection=text("connection"))
-        else:
-            groupchat.dismiss(cid, text("guest"))
+        refused = removed_guest_in("/invite " + text("guest"))
+        if refused:
+            handler._json(409, {"error": refused, "kind": "agent"})
+            return True
+        groupchat.invite(cid, text("guest"), connection=text("connection"))
     except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
         handler._json(*_error(exc))
         return True
