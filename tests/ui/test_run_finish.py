@@ -60,12 +60,15 @@ class _Proc:
 
 # A host run of the fix-greet workflow waiting for the person's decision, on a repository
 # cloned from the stand-in GitHub; a UI state over its runs folder whose `harness host` is the
-# world's own host (a resume with a decision drives the same run in this process).
+# world's own host (a resume with a decision drives the same run in this process). With
+# ``state`` (a real UI's, for the browser tests), that state is set up so, and the watcher
+# runs by itself.
 # Returns: (World, {"bare", "git_base", "fake", "client", "state", "seen"}).
-def _waiting(tmp_path, monkeypatch, *, conversation: str = ""):
+def _waiting(tmp_path, monkeypatch, *, conversation: str = "", state=None):
     from harness.runtime import child_reaper
 
-    monkeypatch.setattr(run_finish, "AUTO", False)
+    if state is None:
+        monkeypatch.setattr(run_finish, "AUTO", False)
     w = World(tmp_path, monkeypatch, git=True)
     gh = tmp_path / "gh"
     bare = gh / f"{FULL}.git"
@@ -96,8 +99,11 @@ def _waiting(tmp_path, monkeypatch, *, conversation: str = ""):
         return _Proc(argv)
 
     w.wf, w.settings = _wf(), SETTINGS
-    state = SimpleNamespace(host_runs_root=w.root, github_git=git_base, host_spawn=spawn,
-                            _client=lambda: client, popen=None, worlds=worlds)
+    if state is None:
+        state = SimpleNamespace(popen=None)
+    for k, x in (("host_runs_root", w.root), ("github_git", git_base), ("host_spawn", spawn),
+                 ("_client", lambda: client), ("worlds", worlds)):
+        monkeypatch.setattr(state, k, x, raising=False)
     monkeypatch.setattr(child_reaper, "watch", lambda proc: None)
     monkeypatch.setattr(auth, "load_token", lambda: (TOKEN, "file"))
     started = {"run_id": w.run_id, "works_on": "project", "model": "a/b", "max_usd": 5}

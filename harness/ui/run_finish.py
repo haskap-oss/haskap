@@ -162,7 +162,7 @@ def _and(items: list[str]) -> str:
 # Returns: The name a run is said by on its card: its plan's title, else its entry's name.
 def _title(v: dict) -> str:
     return str(((v.get("plan") or {}).get("title")) or ((v.get("entry") or {}).get("name"))
-               or "The run")
+               or "")
 
 
 # Returns: The name of node ``nid`` of the run's flow (v["flow"]), else the id.
@@ -203,6 +203,10 @@ def _last_decision(folder: Path) -> str:
 # ------------------------------------------------------------------ the Done sentence
 
 _SUMMARY: dict[str, tuple[str, dict]] = {}
+# The gate's checks a person does not know by name: said after the others, or only counted.
+QUIET_CHECKS = frozenset({"efficacy", "fail to pass", "denylist paths", "protected files",
+                          "max diff files", "max diff lines", "verdict freshness",
+                          "reviewer coverage", "test change analysis", "dependency scan"})
 
 
 # Returns: What a check is called in a sentence ("required_check:tests" -> "tests").
@@ -290,6 +294,11 @@ def _summary(folder: Path, v: dict) -> dict:
                            for x in said])
             review = _cap(review) + "."
     ok, bad = list(dict.fromkeys(ok)), list(dict.fromkeys(bad))
+    # The checks a person knows by name first (the tests, the build, a check step's entry), the
+    # gate's own bookkeeping last; past three, the rest are counted.
+    ok.sort(key=lambda x: x in QUIET_CHECKS)
+    if len(ok) > 3:
+        ok = ok[:2] + [f"{len(ok) - 2} other checks"]
     checks = ""
     if ok:
         checks = _cap(_and(ok)) + " passed."
@@ -1208,10 +1217,42 @@ def _loop() -> None:
                         del _WATCHED[rid]
 
 
+# Where a run keeps what its browser shows while it waits for an approval (a PNG per approval,
+# written by harness.runtime.browser_relay), and the most bytes one is served.
+SCREENS = "browser-screens"
+MAX_SCREEN = 8 * 1024 * 1024
+_APPROVAL_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+# Returns: The picture of what run rid's browser shows while approval ``aid`` waits (PNG
+#   bytes), or None when there is none.
+def screen(state, rid: str, aid: str) -> bytes | None:
+    folder = _folder(state, rid)
+    if folder is None or not _APPROVAL_ID.match(aid or ""):
+        return None
+    p = folder / SCREENS / f"{aid}.png"
+    try:
+        if p.is_symlink() or not p.is_file() or p.stat().st_size > MAX_SCREEN:
+            return None
+        return p.read_bytes()
+    except OSError:
+        return None
+
+
 # Answers this module's routes. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
     if path == "/api/finish-settings":
         handler._json(200, settings())
+        return True
+    m = re.match(r"^/api/entry-runs/([^/]+)/screen$", path)
+    if m:
+        got = query.get("id") if isinstance(query, dict) else ""
+        aid = str((got[0] if isinstance(got, list) and got else got) or "")
+        data = screen(handler.state, m.group(1), aid)
+        if data is None:
+            handler._json(404, {"error": "There is no picture of its screen."})
+        else:
+            handler._send(200, data, "image/png")
         return True
     return False
 

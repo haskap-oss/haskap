@@ -68,17 +68,18 @@ def test_the_needs_you_card_explain_this_and_the_estimate(journey, tmp_path, mon
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#entryrun/host-help1';"
-                " await until(() => document.querySelector('[data-part=run-state-card] [data-part=entry-run-state] [data-part=needs-you]'), 20000); return 1")
+                " await until(() => document.querySelector('[data-part=run-state-card] [data-part=entry-run-state] [data-part=rc-more]'), 20000); return 1")
         got = page.js("""const c = document.querySelector('[data-part=entry-run-state]');
-            return {text: c.innerText, why: c.querySelector('[data-part=needs-you]').innerText,
-              buttons: [...c.querySelectorAll('button')].map(b => b.innerText),
+            return {text: c.innerText, buttons: [...c.querySelectorAll('button')].filter(b => b.offsetParent).map(b => b.innerText),
               est: document.querySelector('[data-part=estimate-actual]').textContent}""")
-        # Haskap's last message in the run's Chat: what it waits for, why, the options as buttons,
-        # Explain this; the estimate against what it used is with the Activity totals.
-        assert got["text"].startswith("Waiting for you. Keep it?"), got["text"]
-        assert "Every one of Haskap's checks passed" in got["why"]
-        assert got["buttons"] == ["Approve", "Ask for changes", "Reject", "Explain this"], got["buttons"]
+        # Haskap's last card in the run's chat is the finish card: what it made, its checks, Approve
+        # and Ask for changes; Reject and Explain this are in ⋯. The estimate against what it used
+        # is with the Activity totals.
+        assert got["text"].startswith("“gitleaks” is done. Everything passed."), got["text"]
+        assert got["buttons"] == ["Approve", "Ask for changes", "See the change", "⋯"], got["buttons"]
         assert got["est"] == "Estimated 1–2 requests; used so far 1 (Haskap’s own: 1)."
+        page.js("document.querySelector('[data-part=rc-more]').click();"
+                " document.querySelector('[data-part=rc-explain-open]').click(); return 1")
         # Explain this asks at the level chosen beside it (the one saved earlier, at first).
         assert page.js("return document.querySelector('[data-part=needs-you-level]').value") == "detailed"
         page.js("document.querySelector('[data-part=needs-you-ask]').click();"

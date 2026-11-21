@@ -6,7 +6,8 @@
 //   for a machine added, Check now and Remove. Add machine opens a guide: a computer reached over
 //   SSH (Haskap sets Incus up on it with Ansible) or a new VM or server (a one-time setup snippet
 //   to paste into its cloud-init, then its address), what Haskap checks, and the real join flow.
-//   Then the Safety checks switch and this PC's limits for measurements, one row of three fields.
+//   Then the Safety checks switch, "When you approve, open a pull request" (page/run_cards.js) and
+//   this PC's limits for measurements, one row of three fields.
 // Used by: index.html renderSettings (drawMachinesSettings); reads GET /api/machines and changes
 //   machines with POST /api/machines/... (harness.ui.machines_routes). Works at 390px wide.
 
@@ -276,6 +277,8 @@ async function drawMachinesSettings(page, mine){
   list.append(setRow(null, null, add));
   const more = setCard(null, null, 'settings-group-checker'); page.append(more);
   more.append(await riskCheckerRow());
+  // When you approve, open a pull request (page/run_cards.js).
+  if (typeof crOpenPrRow === 'function') more.append(await crOpenPrRow());
   const here = (data.machines || []).find(m => m.id === 'this-pc');
   more.append(measureLimitsRow(here));
 }

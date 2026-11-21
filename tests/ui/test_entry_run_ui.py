@@ -125,7 +125,7 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
               start: document.getElementById('plan-start').disabled,
               startSaid: document.querySelector('[data-part=plan-start-said]').innerText}""")
         assert got["hash"] == "#planner/" + cid, got
-        assert "Keep it?" in got["state"] and "(Ask)" in got["state"], got
+        assert "is done. Everything passed." in got["state"] and "Approve" in got["state"], got
         assert "Waiting for your decision" in got["strip"], got
         # (This version of the plan is running: Start run is not offered twice.)
         assert got["start"] and "running now" in got["startSaid"], got
@@ -302,10 +302,11 @@ def test_a_running_runs_browser_pages_and_its_approval(journey, tmp_path):
                 " await until(() => document.querySelector('[data-part=entry-run-browser-approval]'), 20000);"
                 " document.querySelector('[data-part=run-strip] [data-panel=activity]').click();"
                 " await until(() => document.querySelector('[data-part=entry-run-browser]'), 20000); return 1")
-        got = page.js("""return {ask: document.querySelector('[data-part=entry-run-browser-approval]').innerText,
+        got = page.js("""return {ask: document.querySelector('[data-part=run-state-card] [data-part=entry-run-state]').innerText,
             pages: [...document.querySelectorAll('[data-part=entry-run-browser] li')].map(l => l.innerText),
             head: document.querySelector('[data-part=entry-run-browser] h4').innerText}""")
-        assert "about to make a login on https://shop.example/" in got["ask"]
+        assert got["ask"].startswith("browser-use wants to sign in to shop.example."), got["ask"]
+        assert "Allow" in got["ask"] and "Decline" in got["ask"] and "Watch its screen" in got["ask"]
         assert "Pages its browser visited (1 of the 20 left to the run)" in got["head"]
         assert any("Visited https://shop.example/ (200)" in p for p in got["pages"]), got
         assert any("Refused http://10.0.0.1/" in p and "private address" in p
@@ -346,10 +347,12 @@ def test_a_run_that_needed_a_connection_offers_connect_in_place(journey, tmp_pat
                 " return 1")
         rows = page.js("return [...document.querySelectorAll('[data-part=entry-run-connect-row]')]"
                        ".map(r => [r.dataset.kind, r.dataset.route || r.dataset.account, r.innerText])")
-        assert [(k, w) for k, w, _t in rows] == [("provider", "openai"),
-                                                 ("provider", "openrouter"),
-                                                 ("account", "elevenlabs")], rows
-        assert "needs your ElevenLabs, which isn’t connected" in rows[2][2]
+        assert [(k, w) for k, w, _t in rows] == [("account", "elevenlabs"),
+                                                 ("provider", "openai"),
+                                                 ("provider", "openrouter")], rows
+        lead = page.js("return document.querySelector('[data-part=entry-run-connect]').innerText")
+        assert lead == "Podcastfy needs your ElevenLabs account.", lead
+        assert rows[0][2] == "Connect ElevenLabs" and "It also asked for OpenAI" in rows[1][2], rows
         page.size(390, 844)
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
         page.size(1280, 900)
