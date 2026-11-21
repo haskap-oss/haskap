@@ -25,6 +25,7 @@ _ALIASES = {
     "moonshotai": "moonshot", "moonshot": "moonshot", "kimi": "moonshot",
     "zai": "zai", "z-ai": "zai", "zai-org": "zai", "glm": "zai", "zhipuai": "zai",
     "qwen": "qwen", "qwq": "qwen", "qvq": "qwen", "alibaba": "qwen", "dashscope": "qwen",
+    "gemini": "google", "google": "google", "gemma": "google",
 }
 
 

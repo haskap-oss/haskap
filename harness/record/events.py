@@ -3226,7 +3226,7 @@ class AdapterGrantRevoked(AuditEvent):
     entry_id: str
     grant_id: str
     grant_role: str
-    use: Literal["model", "second_connection", "safety_check", "review", "search",
+    use: Literal["model", "second_connection", "tool_route", "safety_check", "review", "search",
                  "explanation"]
     requests: int
     reason: Literal["finished", "stopped", "failed", "expired"]
