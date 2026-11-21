@@ -191,6 +191,8 @@ def _environments_pin(entry: Entry) -> dict:
         one: dict = {"python": version, "interpreter": _pinned_interpreter(version)}
         if env.layered:
             one["layered"] = True
+        if env.preload:
+            one["preload"] = list(env.preload)
         for what in ("lockfile", "builds", "build_requirements"):
             rel = getattr(env, what)
             if rel:
@@ -573,6 +575,8 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
             _say(f"Installing its {name} environment", n, len(jobs))
             dest.parent.mkdir(parents=True, exist_ok=True)
             venv(name, dest, python, entry.adapter_dir / env.lockfile, layered=env.layered)
+            if env.preload:
+                _preload_in(dest, env.preload)
             if env.layered:
                 # And the main environment finds the layer's packages after its own, so the
                 # main `python3` imports a plugin the layer holds.
@@ -618,6 +622,28 @@ def _layer_over(env: Path, main: Path, pth: str = "_haskap_main_environment.pth"
         _refuse(f"refused: a layered environment needs the main one's Python ({main})")
     (sites[0] / pth).write_text(
         os.path.relpath(mains[0], sites[0]) + "\n", encoding="utf-8")
+
+
+# The .pth file of an environment's preloaded libraries (PyEnvironment.preload); its one line: Python
+# runs a .pth line that starts with "import" as it starts (site.addpackage), with ``sitedir``
+# the folder the file is in.
+PRELOAD_PTH = "_haskap_preload.pth"
+
+
+# Writes environment ``env``'s preload .pth: each of ``libs`` ("{prefix}/..." under the
+# interpreter's own folder, "{site}/..." under its site-packages) loaded by its full path with
+# ctypes as its Python starts, so a package that later loads it by name finds it loaded.
+def _preload_in(env: Path, libs: tuple[str, ...]) -> None:
+    sites = sorted(env.glob("lib/python3*/site-packages"))
+    if len(sites) != 1:
+        _refuse(f"refused: {env} has no single site-packages to preload its libraries from")
+    parts = []
+    for lib in libs:
+        where, _, rest = lib.partition("/")
+        base = "sys.base_prefix" if where == "{prefix}" else "sitedir"
+        parts.append(f"ctypes.CDLL(os.path.join({base}, {rest!r}), mode=ctypes.RTLD_GLOBAL)")
+    (sites[0] / PRELOAD_PTH).write_text(
+        "import ctypes, os, sys; " + "; ".join(parts) + "\n", encoding="utf-8")
 
 
 # Records ``entry``'s upstream folder as environment ``venv``'s install of the project (its

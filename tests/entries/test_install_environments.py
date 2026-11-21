@@ -257,6 +257,25 @@ def test_a_layered_environment_sees_the_main_one_and_takes_a_vendors_wheel(
         manifest.PyEnvironment(lockfile="a.lock", layered=True, python="3.11")
 
 
+# An environment's preloaded library is loaded by its full path as its Python starts (so a
+# package that asks for it by name finds it), and the preload is part of the pin.
+def test_an_environments_preload_is_loaded_as_its_python_starts(entry_with_index):  # noqa: F811
+    entry, url, _, lock = entry_with_index
+    (entry.adapter_dir / "pre.lock").write_text(lock.read_text())
+    plain = _with_envs(entry, {"pre": {"lockfile": "pre.lock"}})
+    bare = install.lock_sha256(plain)
+    lib = "{prefix}/lib/libpython3.12.so.1.0"
+    entry = _with_envs(entry, {"pre": {"lockfile": "pre.lock", "preload": [lib]}})
+    assert install.lock_sha256(entry) != bare
+    install.install(entry, index_url=url)
+    dest = install.installed(entry)
+    maps = _python(dest, "pre", "print(open('/proc/self/maps').read())")
+    assert "libpython3.12.so.1.0" in maps
+    for bad in ("/usr/lib/libx.so", "{site}/../x.so", "{prefix}/lib/notalib"):
+        with pytest.raises(ValueError):
+            manifest.PyEnvironment(lockfile="a.lock", preload=(bad,))
+
+
 # The main environment's own source builds (install.source_builds) land in it, built the same
 # way, and pin the installation.
 def test_the_main_environments_source_builds_are_built_into_it(

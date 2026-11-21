@@ -252,6 +252,14 @@ class PyEnvironment(_Strict):
     #   lockfile as its constraints (a library's plugins beside the scientific stack), and the
     #   main `python3` imports them too. Its Python is the main one's.
     layered: bool = False
+    # Shared libraries its Python loads by their full path as it starts, before any package
+    #   asks for them by name (a .pth file in it): for a package that loads a library by name
+    #   from the system's library path, where the library is in fact the pinned interpreter's
+    #   (tellurium's libroadrunner and libpython) or a wheel's (openslide-python and the
+    #   openslide-bin wheel's libopenslide). Once loaded, the dynamic linker finds it by name.
+    #   Each is "{prefix}/<path>" (the interpreter's own folder) or "{site}/<path>" (the
+    #   environment's site-packages). Nothing changes the library path itself.
+    preload: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _files(self) -> PyEnvironment:
@@ -263,6 +271,12 @@ class PyEnvironment(_Strict):
             raise ValueError("an environment's build_requirements are for its builds")
         if self.layered and self.python:
             raise ValueError("a layered environment runs on the main one's Python")
+        for lib in self.preload:
+            where, _, rest = lib.partition("/")
+            if where not in ("{prefix}", "{site}") or not rest or ".." in Path(rest).parts \
+                    or not re.fullmatch(r"[A-Za-z0-9_./+-]+", rest) or ".so" not in rest:
+                raise ValueError(f"an environment's preload is a shared library under "
+                                 f"{{prefix}}/ or {{site}}/: {lib!r}")
         if self.python and not re.fullmatch(r"3\.\d{1,2}", self.python):
             raise ValueError(f"an environment's python is a version such as 3.12: {self.python!r}")
         return self
